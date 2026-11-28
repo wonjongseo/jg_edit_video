@@ -1,0 +1,787 @@
+package com.jongseowon.frameeditor
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
+import com.jongseowon.frameeditor.model.TextOverlay
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Redo
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.jongseowon.frameeditor.data.ProjectRepository
+import com.jongseowon.frameeditor.media.MediaRenderer
+import com.jongseowon.frameeditor.model.EditClip
+import com.jongseowon.frameeditor.model.EditProject
+import java.io.File
+import java.util.Locale
+import java.util.ArrayDeque
+import kotlin.math.abs
+
+private val Background = Color(0xFF0A0B0D)
+private val SurfaceColor = Color(0xFF181A1F)
+private val Elevated = Color(0xFF22252C)
+private val Accent = Color(0xFFB5F36B)
+private val MainText = Color(0xFFF5F6F7)
+private val SecondaryText = Color(0xFF9A9DA7)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(10, 11, 13)
+        window.navigationBarColor = android.graphics.Color.rgb(10, 11, 13)
+        window.decorView.systemUiVisibility = 0
+        setContent { FrameApp() }
+    }
+}
+
+@Composable
+private fun FrameApp() {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val repository = remember { ProjectRepository(context) }
+    val renderer = remember { MediaRenderer(context, repository) }
+    val projects = remember { mutableStateListOf<EditProject>().apply { addAll(repository.projects()) } }
+    var current by remember { mutableStateOf<EditProject?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var exportFile by remember { mutableStateOf<File?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableFloatStateOf(0f) }
+    var renameProject by remember { mutableStateOf<EditProject?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteProject by remember { mutableStateOf<EditProject?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) runCatching {
+            uris.forEach { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            repository.importProject(context, uris)
+        }.onSuccess { project -> projects.add(0, project); current = project }
+            .onFailure { error = it.message ?: "미디어를 가져오지 못했습니다." }
+    }
+    val exporterPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
+        val source = exportFile
+        if (uri != null && source != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { input -> input.copyTo(output) } }
+                ?: error("저장 위치를 열지 못했습니다.")
+        }.onFailure { error = it.message ?: "내보낸 영상을 저장하지 못했습니다." }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(background = Background, surface = SurfaceColor, primary = Accent, onPrimary = Color(0xFF11130C), onBackground = MainText, onSurface = MainText)) {
+        Surface(Modifier.fillMaxSize(), color = Background) {
+            if (current == null) HomeScreen(
+                projects = projects,
+                onCreate = { picker.launch(arrayOf("video/*")) },
+                onOpen = { current = it },
+                onRename = { renameProject = it; renameText = it.name },
+                onDuplicate = { project -> runCatching { repository.duplicate(project) }.onSuccess { projects.add(0, it) }.onFailure { error = it.message } },
+                onDelete = { deleteProject = it },
+            ) else EditorScreen(
+                initialProject = current!!,
+                repository = repository,
+                landscape = landscape,
+                onBack = { current?.let(repository::save); projects.clear(); projects.addAll(repository.projects()); current = null },
+                onProjectChange = { current = it },
+                onExport = { project ->
+                    if (project.clips.isEmpty()) { error = "내보낼 영상 클립이 없습니다."; return@EditorScreen }
+                    exporting = true
+                    exportProgress = 0f
+                    val output = File(context.cacheDir, "FRAME-${System.currentTimeMillis()}.mp4")
+                    runCatching { renderer.export(project, output, { exportProgress = it }) { result ->
+                        exporting = false
+                        result.onSuccess { exportFile = it; exporterPicker.launch("${project.name}.mp4") }
+                            .onFailure { error = it.message ?: "MP4 내보내기에 실패했습니다." }
+                    } }.onFailure {
+                        exporting = false
+                        error = it.message ?: "내보내기를 시작하지 못했습니다."
+                    }
+                },
+                onImport = { picker.launch(arrayOf("video/*")) },
+                onError = { error = it },
+            )
+        }
+        if (exporting) AlertDialog(
+            onDismissRequest = {},
+            title = { Text("MP4 내보내기") },
+            text = { Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(progress = { exportProgress }, color = Accent); Spacer(Modifier.height(12.dp)); Text("${(exportProgress * 100).toInt()}%") } },
+            confirmButton = { TextButton(onClick = { renderer.cancel(); exporting = false }) { Text("취소") } },
+        )
+        error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text("문제가 발생했습니다") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("확인") } }) }
+        renameProject?.let { project -> AlertDialog(
+            onDismissRequest = { renameProject = null }, title = { Text("프로젝트 이름 변경") },
+            text = { androidx.compose.material3.OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text("프로젝트 이름") }) },
+            confirmButton = { TextButton(onClick = { repository.rename(project, renameText); projects.clear(); projects.addAll(repository.projects()); renameProject = null }) { Text("저장") } },
+            dismissButton = { TextButton(onClick = { renameProject = null }) { Text("취소") } },
+        ) }
+        deleteProject?.let { project -> AlertDialog(
+            onDismissRequest = { deleteProject = null }, title = { Text("프로젝트 삭제") },
+            text = { Text("프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 파일은 유지됩니다.") },
+            confirmButton = { TextButton(onClick = { repository.delete(project); projects.removeAll { it.id == project.id }; deleteProject = null }) { Text("삭제") } },
+            dismissButton = { TextButton(onClick = { deleteProject = null }) { Text("취소") } },
+        ) }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    projects: List<EditProject>, onCreate: () -> Unit, onOpen: (EditProject) -> Unit,
+    onRename: (EditProject) -> Unit, onDuplicate: (EditProject) -> Unit, onDelete: (EditProject) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var newestFirst by remember { mutableStateOf(true) }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item { Spacer(Modifier.height(18.dp)); Text("F R A M E", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(10.dp)); Text("만들고 싶은 순간을\n바로 편집하세요", color = MainText, fontSize = 29.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold) }
+        item {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Accent).clickable(onClick = onCreate).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x3393C84E)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Color(0xFF12150E), modifier = Modifier.size(34.dp)) }
+                Spacer(Modifier.width(16.dp)); Column(Modifier.weight(1f)) { Text("새 프로젝트", color = Color(0xFF10130D), fontSize = 18.sp, fontWeight = FontWeight.Bold); Text("영상과 사진을 선택해 시작하기", color = Color(0xFF485438), fontSize = 12.sp) }
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = Color(0xFF10130D))
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("최근 프로젝트", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); if (projects.isNotEmpty()) TextButton(onClick = { newestFirst = !newestFirst }) { Text(if (newestFirst) "최신순" else "이름순", color = SecondaryText) } }
+        }
+        if (projects.isNotEmpty()) item { androidx.compose.material3.OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("프로젝트 검색") }) }
+        val shown = projects.filter { it.name.contains(query, true) }.let { if (newestFirst) it else it.sortedBy(EditProject::name) }
+        if (projects.isEmpty()) item { EmptyState(onCreate) }
+        else if (shown.isEmpty()) item { Text("검색 결과가 없어요", Modifier.fillMaxWidth().padding(vertical = 30.dp), color = SecondaryText) }
+        items(shown, key = EditProject::id) { project ->
+            ProjectCard(project, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) })
+        }
+        item { Spacer(Modifier.height(30.dp)) }
+    }
+}
+
+@Composable
+private fun EmptyState(onCreate: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(SurfaceColor).padding(vertical = 42.dp, horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(44.dp)); Text("아직 프로젝트가 없어요", color = MainText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text("첫 영상을 가져와 나만의 이야기를 만들어보세요.", color = SecondaryText, fontSize = 13.sp)
+        TextButton(onClick = onCreate) { Text("영상 선택하기", color = Accent, fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
+private fun ProjectCard(project: EditProject, onClick: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceColor).clickable(onClick = onClick).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(72.dp).clip(RoundedCornerShape(15.dp)).background(Elevated), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(25.dp)) }
+        Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold); Text("${project.clips.size}개 클립 · ${project.duration.timeLabel()}", color = SecondaryText, fontSize = 12.sp); Text(project.modifiedAt.take(10), color = SecondaryText, fontSize = 11.sp) }
+        Box {
+            Text("···", Modifier.clickable { menu = true }.padding(12.dp), color = SecondaryText, fontSize = 20.sp)
+            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("이름 변경") }, onClick = { menu = false; onRename() })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("복제") }, onClick = { menu = false; onDuplicate() })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("삭제") }, onClick = { menu = false; onDelete() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorScreen(
+    initialProject: EditProject,
+    repository: ProjectRepository,
+    landscape: Boolean,
+    onBack: () -> Unit,
+    onProjectChange: (EditProject) -> Unit,
+    onExport: (EditProject) -> Unit,
+    onImport: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var project by remember(initialProject.id) { mutableStateOf(initialProject) }
+    var selectedId by remember(initialProject.id) { mutableStateOf(initialProject.clips.firstOrNull()?.id) }
+    var activeTool by remember { mutableStateOf("자르기") }
+    var textDialog by remember { mutableStateOf(false) }
+    var textDraft by remember { mutableStateOf("") }
+    var draftOverlay by remember { mutableStateOf<TextOverlay?>(null) }
+    var textTab by remember { mutableStateOf("입력") }
+    var animationTab by remember { mutableStateOf("인") }
+    var animationPreviewSeconds by remember { mutableFloatStateOf(0f) }
+    var showPause by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var playhead by remember { mutableFloatStateOf(0f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var previewPositionMs by remember(initialProject.id) { mutableStateOf(((initialProject.clips.firstOrNull()?.start ?: 0.0) * 1000).toLong()) }
+    val undoStack = remember(initialProject.id) { ArrayDeque<List<EditClip>>() }
+    val redoStack = remember(initialProject.id) { ArrayDeque<List<EditClip>>() }
+    LaunchedEffect(initialProject.id) {
+        val history = repository.history(initialProject.id)
+        undoStack.clear(); undoStack.addAll(history.undo.takeLast(50))
+        redoStack.clear(); redoStack.addAll(history.redo.takeLast(50))
+    }
+    val player = remember(initialProject.id) {
+        ExoPlayer.Builder(context).apply {
+            setSeekBackIncrementMs(33L)
+            setSeekForwardIncrementMs(33L)
+        }.build()
+    }
+    val selected = project.clips.firstOrNull { it.id == selectedId } ?: project.clips.firstOrNull()
+
+    fun commit(updated: EditProject, recordUndo: Boolean = true) {
+        if (recordUndo) {
+            undoStack.addLast(project.clips)
+            while (undoStack.size > 50) undoStack.removeFirst()
+            redoStack.clear()
+        }
+        project = updated
+        repository.save(updated)
+        repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList())
+        onProjectChange(updated)
+        val item = updated.clips.firstOrNull { it.id == selectedId } ?: updated.clips.firstOrNull()
+        selectedId = item?.id
+        if (item != null) {
+            val file = repository.mediaFile(updated, item)
+            if (file.exists()) {
+                previewPositionMs = (item.start * 1000).toLong()
+                player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), previewPositionMs)
+                player.setPlaybackSpeed(item.speed.toFloat())
+            }
+            player.prepare()
+        } else player.clearMediaItems()
+    }
+
+    DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(project.id, selected?.id) {
+        val clip = selected ?: return@LaunchedEffect
+        val file = repository.mediaFile(project, clip)
+        if (file.exists()) {
+            val index = project.clips.indexOfFirst { it.id == clip.id }
+            val offset = project.clips.take(index).sumOf(EditClip::duration)
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), (clip.start * 1000).toLong())
+            player.setPlaybackSpeed(clip.speed.toFloat())
+            player.prepare()
+            player.seekTo(previewPositionMs.coerceIn((clip.start * 1000).toLong(), (clip.end * 1000).toLong()))
+            playhead = offset.toFloat() + ((previewPositionMs / 1000.0) - clip.start).coerceAtLeast(0.0).toFloat() / clip.speed.toFloat()
+        }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                showPause = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            }
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    LaunchedEffect(isPlaying, project.clips, selected?.id) {
+        while (isPlaying) {
+            val clip = selected ?: break
+            previewPositionMs = player.currentPosition.coerceAtLeast(0L)
+            val index = project.clips.indexOfFirst { it.id == clip.id }
+            if (index < 0) break
+            val offset = project.clips.take(index).sumOf(EditClip::duration)
+            if (previewPositionMs >= (clip.end * 1000).toLong()) {
+                player.pause()
+                previewPositionMs = (clip.end * 1000).toLong()
+                player.seekTo(previewPositionMs)
+                playhead = (offset + clip.duration).toFloat()
+                break
+            }
+            playhead = offset.toFloat() + ((previewPositionMs / 1000.0) - clip.start).coerceAtLeast(0.0).toFloat() / clip.speed.toFloat()
+            kotlinx.coroutines.delay(100)
+        }
+    }
+
+    val seekToTimeline: (Float) -> Unit = { fraction ->
+        if (project.clips.isNotEmpty()) {
+            val target = (fraction.coerceIn(0f, 1f) * project.duration.toFloat()).toDouble()
+            var cursor = 0.0
+            val targetClip = project.clips.firstOrNull { clip ->
+                val hit = target <= cursor + clip.duration
+                if (!hit) cursor += clip.duration
+                hit
+            } ?: project.clips.last()
+            val clipStart = project.clips.takeWhile { it.id != targetClip.id }.sumOf(EditClip::duration)
+            val localOutputTime = (target - clipStart).coerceIn(0.0, targetClip.duration)
+            selectedId = targetClip.id
+            previewPositionMs = ((targetClip.start + localOutputTime * targetClip.speed) * 1000).toLong()
+            playhead = target.toFloat()
+            player.pause()
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(repository.mediaFile(project, targetClip))), previewPositionMs)
+            player.setPlaybackSpeed(targetClip.speed.toFloat())
+            player.prepare()
+        }
+    }
+
+    fun startTextMode(item: TextOverlay? = null) {
+        player.pause()
+        val start = playhead.toDouble().coerceIn(0.0, (project.duration - 0.1).coerceAtLeast(0.0))
+        draftOverlay = item ?: TextOverlay(text = "", start = start, end = minOf(project.duration, start + 3.0))
+        textDraft = draftOverlay?.text.orEmpty()
+        textTab = "입력"
+        textDialog = true
+    }
+
+    LaunchedEffect(textDialog, textTab, animationTab) {
+        animationPreviewSeconds = 0f
+        if (textDialog && textTab == "애니메이션") {
+            while (true) { kotlinx.coroutines.delay(33); animationPreviewSeconds += 0.033f }
+        }
+    }
+    if (textDialog && draftOverlay != null) {
+        val draft = draftOverlay!!
+        val previewProject = project.copy(overlays = project.overlays.filterNot { it.id == draft.id } + draft)
+        val cycle = animationPreviewSeconds % 1.5f
+        val previewTime = if (textTab == "애니메이션") {
+            if (animationTab == "아웃") maxOf(draft.start, draft.end - 0.6 + minOf(cycle.toDouble(), 0.59)).toFloat()
+            else minOf(draft.end - 0.001, draft.start + cycle).toFloat()
+        } else playhead
+        val preview: @Composable (Modifier) -> Unit = { modifier ->
+            previewSurface(player, selected, previewProject, repository, previewTime, {}, modifier, showAdd = false, suppressAnimation = textTab != "애니메이션", onOverlaySelect = {}, onOverlayMove = { id, dx, dy ->
+                if (id == draft.id) draftOverlay = draftOverlay?.copy(x = (draft.x + dx).coerceIn(0f, 1f), y = (draft.y + dy).coerceIn(0f, 1f))
+            })
+        }
+        val panel: @Composable (Modifier) -> Unit = { modifier ->
+            Column(modifier.background(SurfaceColor).padding(8.dp)) {
+                if (textTab == "입력") androidx.compose.material3.OutlinedTextField(value = textDraft, onValueChange = { value -> textDraft = value.take(80); draftOverlay = draftOverlay?.copy(text = textDraft) }, modifier = Modifier.fillMaxWidth(), label = { Text("여기에 입력") })
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { textDialog = false; draftOverlay = null }) { Text("✕") }
+                    listOf("입력" to "⌨", "스타일" to "✦", "색상" to "◉", "글꼴" to "Aa", "정렬" to "☰", "애니메이션" to "◌").forEach { (tab, icon) ->
+                        TextButton(onClick = { textTab = tab }) { Text(icon, color = if (textTab == tab) Accent else MainText, fontSize = 20.sp) }
+                    }
+                    TextButton(onClick = {
+                        if (textDraft.isNotBlank()) {
+                            val final = draft.copy(text = textDraft.trim())
+                            project = project.copy(overlays = project.overlays.filterNot { it.id == final.id } + final)
+                            repository.save(project); onProjectChange(project)
+                        }
+                        textDialog = false; draftOverlay = null
+                    }) { Text("✓", color = Accent, fontSize = 22.sp) }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    when (textTab) {
+                        "스타일" -> listOf("기본" to "default", "클린" to "clean", "페이퍼" to "paper", "바이올렛" to "violet").forEach { (label, value) -> TextButton(onClick = { draftOverlay = draft.copy(style = value, color = if (value == "paper") 0xFF1F1F1FL else 0xFFFFFFFFL) }) { Text(label, color = if (draft.style == value) Accent else MainText) } }
+                        "색상" -> listOf(0xFFFFFFFFL, 0xFF000000L, 0xFFFF334FL, 0xFFFFD84DL, 0xFF58A6FFL).forEach { value -> TextButton(onClick = { draftOverlay = draft.copy(color = value) }) { Text("●", color = Color(value), fontSize = 28.sp) } }
+                        "글꼴" -> listOf("시스템" to "system", "명조" to "serif", "고정폭" to "mono").forEach { (label, value) -> TextButton(onClick = { draftOverlay = draft.copy(font = value) }) { Text(label, color = if (draft.font == value) Accent else MainText) } }
+                        "정렬" -> listOf("왼쪽" to "left", "가운데" to "center", "오른쪽" to "right").forEach { (label, value) -> TextButton(onClick = { draftOverlay = draft.copy(alignment = value) }) { Text(label, color = if (draft.alignment == value) Accent else MainText) } }
+                        "애니메이션" -> {
+                            listOf("인", "아웃", "루프").forEach { part -> TextButton(onClick = { animationTab = part }) { Text(part, color = if (part == animationTab) Accent else MainText) } }
+                            val options = if (animationTab == "루프") listOf("없음" to "none", "두근" to "pulse", "둥실" to "float", "깜빡" to "blink") else listOf("없음" to "none", "페이드" to "fade", "확대" to "zoom", "왼쪽" to "left", "오른쪽" to "right", "위" to "up", "아래" to "down")
+                            options.forEach { (label, value) ->
+                                val current = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
+                                TextButton(onClick = { draftOverlay = when (animationTab) { "인" -> draft.copy(animationIn = value); "아웃" -> draft.copy(animationOut = value); else -> draft.copy(animationLoop = value) } }) { Text(label, color = if (current == value) Accent else MainText) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (landscape) Row(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(1f).fillMaxHeight()); panel(Modifier.weight(1f).fillMaxHeight()) }
+        else Column(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(1f).fillMaxWidth()); panel(Modifier.fillMaxWidth()) }
+    } else     if (landscape) {
+        Row(Modifier.fillMaxSize().background(Background).padding(bottom = 4.dp)) {
+            Column(Modifier.weight(1.15f).fillMaxHeight()) {
+                previewSurface(player, selected, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { startTextMode(it) })
+                playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline)
+            }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                editorHeader(project, undoStack, redoStack, onBack, onUndo = {
+                    if (undoStack.isNotEmpty()) { redoStack.addLast(project.clips); commit(project.copy(clips = undoStack.removeLast()), false) }
+                }, onRedo = {
+                    if (redoStack.isNotEmpty()) { undoStack.addLast(project.clips); commit(project.copy(clips = redoStack.removeLast()), false) }
+                }, onExport = { onExport(project) })
+                timelinePanel(project, selectedId, zoom, playhead, landscape = true, onZoom = { zoom = it }, onSelect = { id ->
+                    project.clips.firstOrNull { it.id == id }?.let { previewPositionMs = (it.start * 1000).toLong() }
+                    selectedId = id
+                }, onMove = { id, delta ->
+                    val from = project.clips.indexOfFirst { it.id == id }
+                    val to = (from + delta).coerceIn(0, project.clips.lastIndex)
+                    if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
+                }, onSeek = seekToTimeline, modifier = Modifier.weight(1f))
+                toolPanel(project, selected, activeTool, onTool = { activeTool = it }, onImport = onImport, onSplit = {
+                    selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
+                }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
+                    selected?.let { clip -> commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
+                }, onSpeed = { clip, speed -> commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })) }, onUndo = {
+                    if (undoStack.isNotEmpty()) { redoStack.addLast(project.clips); commit(project.copy(clips = undoStack.removeLast()), false) }
+                }, onRedo = {
+                    if (redoStack.isNotEmpty()) { undoStack.addLast(project.clips); commit(project.copy(clips = redoStack.removeLast()), false) }
+                }, landscape = true)
+            }
+        }
+    } else Column(Modifier.fillMaxSize().background(Background)) {
+        editorHeader(project, undoStack, redoStack, onBack, onUndo = {
+            if (undoStack.isNotEmpty()) { redoStack.addLast(project.clips); commit(project.copy(clips = undoStack.removeLast()), false) }
+        }, onRedo = {
+            if (redoStack.isNotEmpty()) { undoStack.addLast(project.clips); commit(project.copy(clips = redoStack.removeLast()), false) }
+        }, onExport = { onExport(project) })
+        previewSurface(player, selected, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) })
+        playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline)
+        timelinePanel(project, selectedId, zoom, playhead, landscape = false, onZoom = { zoom = it }, onSelect = { id ->
+            project.clips.firstOrNull { it.id == id }?.let { previewPositionMs = (it.start * 1000).toLong() }
+            selectedId = id
+        }, onMove = { id, delta ->
+            val from = project.clips.indexOfFirst { it.id == id }
+            val to = (from + delta).coerceIn(0, project.clips.lastIndex)
+            if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
+        }, onSeek = seekToTimeline, modifier = Modifier.fillMaxWidth().weight(0.48f))
+        toolPanel(project, selected, activeTool, onTool = { activeTool = it }, onImport = onImport, onSplit = {
+            selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
+        }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
+            selected?.let { clip -> commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
+        }, onSpeed = { clip, speed -> commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })) }, onUndo = {
+            if (undoStack.isNotEmpty()) { redoStack.addLast(project.clips); commit(project.copy(clips = undoStack.removeLast()), false) }
+        }, onRedo = {
+            if (redoStack.isNotEmpty()) { undoStack.addLast(project.clips); commit(project.copy(clips = redoStack.removeLast()), false) }
+        }, landscape = false)
+    }
+}
+
+@Composable
+private fun ClipTile(clip: EditClip, selected: Boolean, width: androidx.compose.ui.unit.Dp, onSelect: () -> Unit, onMove: (Float) -> Unit) {
+    var dragDistance by remember(clip.id) { mutableFloatStateOf(0f) }
+    Column(
+        Modifier.width(width).height(68.dp).clip(RoundedCornerShape(10.dp))
+            .background(if (selected) Color(0xFF293320) else Elevated)
+            .pointerInput(clip.id) {
+                detectDragGesturesAfterLongPress(onDragEnd = {
+                    if (abs(dragDistance) > 28f) onMove(if (dragDistance > 0) 1f else -1f)
+                    dragDistance = 0f
+                }, onDragCancel = { dragDistance = 0f }) { change, amount ->
+                    change.consume(); dragDistance += amount.x
+                }
+            }
+            .clickable(onClick = onSelect)
+            .padding(10.dp),
+    ) {
+        Text("클립", color = if (selected) Accent else SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.weight(1f))
+        Text("${clip.duration.timeLabel()} · ${String.format(Locale.US, "%.2g", clip.speed)}×", color = MainText, fontSize = 9.sp)
+    }
+}
+
+@Composable
+private fun editorHeader(
+    project: EditProject,
+    undoStack: ArrayDeque<List<EditClip>>,
+    redoStack: ArrayDeque<List<EditClip>>,
+    onBack: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onExport: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로", tint = MainText) }
+        Column(Modifier.weight(1f)) { Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1); Text("자동 저장됨", color = SecondaryText, fontSize = 10.sp) }
+        IconButton(onClick = onUndo, enabled = undoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Undo, "실행 취소", tint = if (undoStack.isNotEmpty()) MainText else SecondaryText) }
+        IconButton(onClick = onRedo, enabled = redoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Redo, "다시 실행", tint = if (redoStack.isNotEmpty()) MainText else SecondaryText) }
+        Button(onClick = onExport, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF12150E))) { Text("내보내기", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
+private fun previewSurface(
+    player: ExoPlayer,
+    selected: EditClip?,
+    project: EditProject,
+    repository: ProjectRepository,
+    playhead: Float,
+    onAddText: () -> Unit,
+    modifier: Modifier,
+    showAdd: Boolean = true,
+    suppressAnimation: Boolean = false,
+    onOverlaySelect: (TextOverlay) -> Unit = {},
+    onOverlayMove: (String, Float, Float) -> Unit = { _, _, _ -> },
+) {
+    BoxWithConstraints(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+        if (selected != null && repository.mediaFile(project, selected).exists()) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext -> PlayerView(viewContext).apply { this.player = player; useController = false; resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT } },
+                update = { it.player = player },
+            )
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(34.dp)); Text("클립을 선택하세요", color = SecondaryText) }
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        project.overlays.filter { playhead.toDouble() >= it.start && playhead.toDouble() <= it.end }.forEach { item ->
+            val span = minOf(0.5, (item.end - item.start).coerceAtLeast(0.001) / 2)
+            val incoming = ((playhead - item.start) / span).coerceIn(0.0, 1.0).toFloat()
+            val outgoing = ((item.end - playhead) / span).coerceIn(0.0, 1.0).toFloat()
+            val phase = (playhead - item.start).coerceAtLeast(0.0) * 2 * Math.PI
+            var alpha = 1f; var scale = 1f; var x = 0f; var y = 0f
+            fun apply(kind: String, progress: Float) { when (kind) {
+                "fade" -> alpha *= progress; "zoom" -> scale *= 0.3f + 0.7f * progress
+                "left" -> x -= 0.18f * (1 - progress); "right" -> x += 0.18f * (1 - progress)
+                "up" -> y -= 0.18f * (1 - progress); "down" -> y += 0.18f * (1 - progress)
+            } }
+            if (!suppressAnimation) { apply(item.animationIn, incoming); apply(item.animationOut, outgoing) }
+            when (if (suppressAnimation) "none" else item.animationLoop) { "pulse" -> scale *= 1f + 0.1f * kotlin.math.sin(phase).toFloat(); "float" -> y += 0.025f * kotlin.math.sin(phase).toFloat(); "blink" -> alpha *= 0.65f + 0.35f * kotlin.math.sin(phase).toFloat() }
+            val font = when (item.font) { "serif" -> FontFamily.Serif; "mono" -> FontFamily.Monospace; else -> FontFamily.Default }
+            val alignment = when (item.alignment) { "left" -> TextAlign.Left; "right" -> TextAlign.Right; else -> TextAlign.Center }
+            val background = when (item.style) { "paper" -> Color.White; "violet" -> Color(0xFF5731BA); "clean" -> Color.Transparent; else -> Color.Black.copy(alpha = 0.65f) }
+            Text(item.text.ifEmpty { " " }, modifier = Modifier.fillMaxWidth(0.8f).offset(x = with(density) { ((item.x + x - 0.5f) * widthPx).toDp() }, y = with(density) { ((item.y + y - 0.5f) * heightPx).toDp() })
+                .graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale }
+                .background(background, RoundedCornerShape(8.dp)).clickable { onOverlaySelect(item) }
+                .pointerInput(item.id, widthPx, heightPx) { detectDragGestures { change, amount -> change.consume(); onOverlayMove(item.id, amount.x / widthPx, amount.y / heightPx) } }.padding(6.dp),
+                color = Color(item.color), fontSize = item.fontSize.sp, fontWeight = FontWeight.Bold, fontFamily = font, textAlign = alignment)
+        }
+        if (showAdd) TextButton(onClick = onAddText, modifier = Modifier.align(Alignment.TopEnd)) { Text("텍스트 +", color = Color.White) }
+        Text("선택 클립 미리보기", Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun playbackControls(
+    player: ExoPlayer,
+    isPlaying: Boolean,
+    playhead: Float,
+    project: EditProject,
+    selected: EditClip?,
+    onSeek: (Float) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${playhead.toDouble().timeLabel()} / ${project.duration.timeLabel()}", color = SecondaryText, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = { player.seekBack() }, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Replay, "뒤로", tint = MainText) }
+        IconButton(onClick = { if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+            player.pause()
+        } else {
+            if (selected != null && (player.playbackState == Player.STATE_ENDED ||
+                    player.currentPosition >= (selected.end * 1000).toLong())) {
+                player.seekTo((selected.start * 1000).toLong())
+            }
+            player.play()
+        } }, modifier = Modifier.size(48.dp)) { Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "재생/일시정지", tint = Accent, modifier = Modifier.size(28.dp)) }
+        IconButton(onClick = { player.seekForward() }, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "앞으로", tint = MainText) }
+        Text("${String.format(Locale.US, "%.2g", selected?.speed ?: 1.0)}×", color = SecondaryText, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun timelinePanel(
+    project: EditProject,
+    selectedId: String?,
+    zoom: Float,
+    playhead: Float,
+    landscape: Boolean,
+    onZoom: (Float) -> Unit,
+    onSelect: (String) -> Unit,
+    onMove: (String, Int) -> Unit,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier,
+) {
+    val latestZoom = rememberUpdatedState(zoom)
+    val latestOnZoom = rememberUpdatedState(onZoom)
+    val latestOnSeek = rememberUpdatedState(onSeek)
+    Column(modifier.background(SurfaceColor).padding(vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("타임라인", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Text("위치 바 이동 · 클립 스와이프 / 길게 눌러 이동", color = SecondaryText, fontSize = 9.sp)
+        }
+        val progress = (playhead / project.duration.toFloat().coerceAtLeast(0.1f)).coerceIn(0f, 1f)
+        Box(
+            Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 14.dp)
+                .pointerInput(project.id, project.clips) {
+                    detectTapGestures { position -> latestOnSeek.value(position.x / size.width.coerceAtLeast(1).toFloat()) }
+                }
+                .pointerInput(project.id, project.clips) {
+                    detectDragGestures(onDragStart = { position -> latestOnSeek.value(position.x / size.width.coerceAtLeast(1).toFloat()) }) { change, _ ->
+                        change.consume()
+                        latestOnSeek.value(change.position.x / size.width.coerceAtLeast(1).toFloat())
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Elevated))
+            Box(Modifier.fillMaxWidth(progress.coerceAtLeast(0.003f)).height(6.dp).clip(CircleShape).background(Accent))
+            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(progress.coerceAtLeast(0.003f)), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.width(3.dp).height(24.dp).background(Color.White, CircleShape))
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().weight(1f)
+                .pointerInput(project.id, project.clips) {
+                    detectTransformGestures { _, _, scale, _ -> latestOnZoom.value((latestZoom.value * scale).coerceIn(0.6f, 4f)) }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            androidx.compose.foundation.lazy.LazyRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                userScrollEnabled = true,
+            ) {
+                items(project.clips, key = EditClip::id) { clip ->
+                    val tileWidth = (clip.duration.toFloat() * (if (landscape) 42f else 34f) * zoom).coerceIn(88f, 420f).dp
+                    ClipTile(clip, selectedId == clip.id, tileWidth, onSelect = { onSelect(clip.id) }, onMove = { delta -> onMove(clip.id, delta.toInt()) })
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            project.clips.forEach { clip ->
+                Box(Modifier.weight(clip.duration.toFloat().coerceAtLeast(0.1f)).height(20.dp).clip(RoundedCornerShape(5.dp)).background(Elevated).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
+                    Text("비디오", color = SecondaryText, fontSize = 8.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+private fun trimClip(project: EditProject, clip: EditClip, playhead: Float, leading: Boolean): EditProject? {
+    val index = project.clips.indexOf(clip)
+    if (index < 0) return null
+    val clipStart = project.clips.take(index).sumOf(EditClip::duration)
+    val localTime = (playhead - clipStart).toDouble()
+    if (localTime <= 0.05 || localTime >= clip.duration - 0.05) return null
+    val sourceTime = (clip.start + localTime * clip.speed).coerceIn(clip.start + 0.05, clip.end - 0.05)
+    val updated = if (leading) clip.copy(start = sourceTime) else clip.copy(end = sourceTime)
+    return project.copy(clips = project.clips.toMutableList().apply { this[index] = updated })
+}
+
+private fun splitClip(project: EditProject, clip: EditClip, playhead: Float): EditProject? {
+    val index = project.clips.indexOf(clip)
+    if (index < 0) return null
+    val clipStart = project.clips.take(index).sumOf(EditClip::duration)
+    val sourceTime = clip.start + (playhead - clipStart) * clip.speed
+    if (sourceTime <= clip.start + 0.05 || sourceTime >= clip.end - 0.05) return null
+    val first = clip.copy(end = sourceTime)
+    val second = clip.copy(id = java.util.UUID.randomUUID().toString().uppercase(), start = sourceTime)
+    return project.copy(clips = project.clips.toMutableList().apply { removeAt(index); add(index, second); add(index, first) })
+}
+
+@Composable
+private fun toolPanel(
+    project: EditProject,
+    selected: EditClip?,
+    activeTool: String,
+    onTool: (String) -> Unit,
+    onImport: () -> Unit,
+    onSplit: () -> Unit,
+    onTrimStart: () -> Unit,
+    onTrimEnd: () -> Unit,
+    onDelete: () -> Unit,
+    onSpeed: (EditClip, Float) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    landscape: Boolean,
+) {
+    Column(Modifier.fillMaxWidth().background(Background).padding(top = 6.dp, bottom = if (landscape) 6.dp else 14.dp)) {
+        AnimatedVisibility(activeTool == "자르기" && selected != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
+                Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("분할", fontSize = 10.sp) }
+                Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
+                IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
+            }
+        }
+        AnimatedVisibility(activeTool == "속도" && selected != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+                var speed by remember(selected?.id, selected?.speed) { mutableFloatStateOf((selected?.speed ?: 1.0).toFloat()) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("속도", color = MainText, fontSize = 11.sp)
+                    Slider(value = speed, onValueChange = { speed = it }, modifier = Modifier.weight(1f), valueRange = 0.25f..2f, onValueChangeFinished = { selected?.let { onSpeed(it, speed) } })
+                    Text("${String.format(Locale.US, "%.2g", speed)}×", color = Accent, fontSize = 11.sp, modifier = Modifier.width(40.dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            listOf("자르기" to Icons.Rounded.ContentCut, "순서" to Icons.AutoMirrored.Rounded.ArrowForward, "속도" to Icons.Rounded.Speed).forEach { (title, icon) ->
+                Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { onTool(title) }.padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icon, null, tint = if (activeTool == title) Accent else SecondaryText, modifier = Modifier.size(20.dp))
+                    Text(title, color = if (activeTool == title) Accent else SecondaryText, fontSize = 9.sp)
+                }
+            }
+            Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onImport).padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.Add, null, tint = SecondaryText, modifier = Modifier.size(20.dp)); Text("추가", color = SecondaryText, fontSize = 9.sp)
+            }
+            Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onUndo).padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.Undo, null, tint = SecondaryText, modifier = Modifier.size(20.dp)); Text("실행취소", color = SecondaryText, fontSize = 9.sp)
+            }
+            Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onRedo).padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.Redo, null, tint = SecondaryText, modifier = Modifier.size(20.dp)); Text("다시실행", color = SecondaryText, fontSize = 9.sp)
+            }
+        }
+    }
+}
+
+private fun Double.timeLabel(): String {
+    val totalMs = (this.coerceAtLeast(0.0) * 1000).toLong()
+    val minutes = totalMs / 60_000
+    val seconds = (totalMs / 1000) % 60
+    val centiseconds = (totalMs % 1000) / 10
+    return String.format(Locale.US, "%02d:%02d.%02d", minutes, seconds, centiseconds)
+}
+

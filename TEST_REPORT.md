@@ -1,0 +1,59 @@
+# 테스트 보고서
+
+## 2026-11-26
+
+- iOS 타임라인을 중앙 재생 헤드와 클립 드래그 방식으로 변경하고, 재생 중인 클립과 편집 선택을 구분함. 변경 후 iOS Simulator SDK 빌드는 성공함. 시뮬레이터에서 터치, 핀치, 트림 및 클립 경계 동작은 미검증.
+
+### 빌드 검증
+
+- 환경: Xcode 26.6, iOS Deployment Target 17.0.
+- 변경된 프로젝트를 iOS Simulator SDK로 빌드: 성공 (`CODE_SIGNING_ALLOWED=NO`, exit code 0).
+- 변경된 프로젝트를 iPhoneOS SDK로 빌드: 성공 (`CODE_SIGNING_ALLOWED=NO`, exit code 0).
+- 사진 → H.264 클립 변환, 해상도별 합성 캔버스, 혼합 화면비/방향 처리 코드까지 컴파일됨.
+- 마지막 코드 변경 후 두 SDK 빌드 모두 exit code 0으로 종료됨. Xcode는 CoreSimulator 런타임/로그 서비스 오류를 출력하지만 컴파일 결과는 성공함.
+- 다크/라이트/시스템 색상 모드, 전체 화면 미리보기, 클립 재정렬 제스처, 실영상 썸네일 코드도 최신 빌드에 포함됨.
+- Undo/Redo 스냅샷을 프로젝트별 원자적 JSON 파일로 저장하고 앱 재진입 시 복원하도록 변경됨. 실제 앱 강제 종료 후 복원 동작은 런타임 검증 전.
+- XCTest 타깃을 Xcode 프로젝트/공유 scheme에 추가하고 클립 시간·속도 한계·출력 해상도·Undo/Redo JSON 왕복·프로젝트 길이 검증 5개를 작성함. `build-for-testing`은 exit code 0.
+- `xcodebuild test`는 실행 시도했으나 실패 코드 70: 테스트가 구체적인 시뮬레이터 대상을 요구하고 CoreSimulatorService에 연결되지 않아 테스트를 시작하지 못함. 따라서 테스트 코드 컴파일은 확인했지만 테스트 통과로 보고하지 않음.
+
+### 실행 및 미디어 검증
+
+- 디스크의 CoreSimulator 기기 상태를 직접 확인해 iPhone 17 Pro (iOS 26.5, UDID `D20F366F-3999-401E-9887-0E6AA87E951E`)가 부팅 상태이며 `com.jongseowon.frameeditor`가 설치되어 있음을 확인함. 이전의 “시뮬레이터가 없다”는 판단은 잘못이었음.
+- 다만 현재 Codex 실행 세션에서 CoreSimulatorService가 등록/연결되지 않아 `simctl`과 `xcodebuild test`가 해당 기기를 열거하지 못함. 사용자 화면 캡처 API도 이 세션에 연결되어 있지 않아 현재 프레임을 읽지는 못함.
+- Simulator 앱 바이너리를 셸에서 직접 실행한 추가 프로세스는 `NSApplication`의 AppKit 메뉴바 세션 등록 중 `SIGABRT`로 종료됨. 크래시 보고의 parent process는 Codex이며, 이는 사용자가 이미 열어 둔 시뮬레이터 프로세스의 크래시가 아님.
+- 시뮬레이터에 설치된 앱 번들은 11:00경 설치된 이전 산출물임. 이후 소스 변경분은 시뮬레이터에 설치되지 않았음.
+- 현재 키체인에서 유효한 Apple Development 서명 ID를 찾지 못함. 따라서 iPhoneOS 산출물은 설치용 서명이 없는 빌드임.
+- 사용자가 이전에 제공한 스크린샷에서는 FRAME 홈 화면 실행을 확인했으나, 이번 수정분은 해당 기기에 설치되지 않았음.
+- Photos Picker 가져오기, 사진 클립 인코딩, 타임라인 조작, 최종 MP4 재생/방향/오디오 동기화는 기기에서 확인 전임.
+- UI 흐름 테스트는 별도 시뮬레이터가 필요한 상태이며 현재 실행 검증 전.
+
+### 구현 범위와 제한
+
+- 사진은 기기에서 긴 변 최대 1920px, 3초 H.264 MP4 클립으로 변환됨. 원본 사진은 수정하지 않음.
+- 출력 합성 프레임은 선택 해상도(720p/1080p/4K), 첫 클립의 화면비, 세로/가로 혼합 클립의 중앙 맞춤을 반영함. 실기기 출력 인코딩은 미측정.
+- 미리보기는 클립별 AVPlayerItem 교체 방식이며 경계에서 연속 재생 품질은 미검증.
+- 기본 출력 프레임률은 30fps. 추가 음악 믹싱, 실제 파형, 텍스트/SRT, 필터, PIP/멀티트랙은 아직 구현되지 않음.
+- 4K 성능, 메모리, 발열, 배터리, 저장 공간 부족/백그라운드 복구는 실기기 측정 전임.
+
+### Android 구현 및 검증
+
+- Kotlin/Jetpack Compose 프로젝트 뼈대, Android Manifest, minSdk 26 / targetSdk 35 설정을 추가함.
+- 홈의 빈 상태·프로젝트 목록/검색/정렬·이름 변경·복제·삭제와 SAF 영상 선택을 연결함.
+- 프로젝트/클립 JSON 필드를 iOS 모델과 동일한 논리 규격으로 구성하고 가져온 미디어는 앱 내부 프로젝트별 폴더로 복사함.
+- 편집 화면에 선택 클립 ExoPlayer 미리보기, 타임라인 클립 선택/순서 조정, 시작/종료점, 분할, 속도 조절, 삭제, Undo/Redo를 구현함. 프로젝트 전체 클립의 연속 프리뷰는 미구현.
+- AndroidX Media3 Transformer MP4 내보내기, 클립 속도 설정, SAF 저장 위치 선택 코드를 추가함. API 호환, 내보내기 완료·취소·진행률은 Android 기기에서 실행 검증 전임.
+- Android SDK에 `Pixel_9_SDK36` AVD 및 Android 36 플랫폼이 있음을 확인함. ADB 서버는 포트 5037 바인딩에서 `Operation not permitted`로 시작하지 못함.
+- Android Studio 설치는 확인했으나 IDE 자동화 인터페이스는 이 세션에 연결되지 않음. Wrapper 실행 스크립트/JAR은 로컬에서 찾지 못했으므로 Android Studio에서 `android` 폴더를 여는 경로를 문서화함.
+- Gradle 빌드는 시도했으나 기본 Gradle 홈에서 `~/.gradle/native/...lock (Operation not permitted)`로 중단됨. 쓰기 가능한 `/tmp` Gradle 홈에서는 Native Services를 통과했지만 UDP 소켓 생성이 `Operation not permitted`로 거부되어 Gradle lock service 초기화에서 다시 중단됨. Compose/Transformer 라이브러리는 캐시에 없어 의존성 해석/소스 컴파일은 실행되지 못했음.
+- 추가 제한: 현재 Android 가져오기는 영상만 지원하며 사진→영상 클립 변환은 미구현. Transformer composition의 복수 클립 이어붙이기/속도/오디오 결과는 API 컴파일 및 실기기 확인이 필요함.
+- Android 편집 화면의 가로 레이아웃, 재생 위치 바 탭/드래그 스크럽, 클립 행 스크롤/핀치 확대, 길게 누른 클립 재정렬을 코드에 반영함. 에뮬레이터 실행과 터치 체감은 ADB/Gradle 제약으로 검증 전임.
+- iOS 편집 화면도 가로 레이아웃, 클립 행 핀치 확대, 재생 위치 전용 드래그 영역, 24pt 트림 터치 영역을 반영함. iPhone 세로/가로 방향을 Info.plist에서 허용함. 이 수정분의 빌드와 기기 회전·터치 동작은 아직 검증 전임.
+- 위 iOS 편집기 수정 후 `xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp -sdk iphonesimulator -configuration Debug -derivedDataPath /tmp/frame-ios-derived CODE_SIGNING_ALLOWED=NO build` 성공(exit code 0). CoreSimulatorService 연결이 끊겨 시뮬레이터 설치·회전·터치 검증은 수행하지 못함.
+
+### 재생 제어와 내보내기 점검
+
+- iPhone 편집기에서 재생·대기·일시정지 상태를 관찰해 버튼을 갱신한다. 버퍼링 도중 일시정지, 앱 배경 전환과 내보내기 진입, 타임라인 터치 영역을 점검했다.
+- iOS 시뮬레이터 SDK의 build-for-testing이 성공했다. macOS AVPlayer에서 재생 대기 상태를 만들고 일시정지 후 상태가 paused로 바뀌는 것을 실행 확인했다. 앱의 터치·영상 출력 테스트는 CoreSimulatorService 연결 거부로 실행하지 못했다.
+- Android 재생 의도와 실제 재생 여부를 구분하고, 선택 클립의 종료 지점과 내보내기 취소를 처리했다. Gradle은 FileLockContentionHandler 소켓 생성이 거부되어 소스 컴파일에 도달하지 못했다.
+- iOS 프로젝트 인덱스 쓰기 실패 시 편집기에 저장 실패와 재시도 버튼을 표시하도록 수정했다. 저장 공간 부족을 재현한 테스트는 미실행.
+- macOS에서 4초 로컬 WAV를 AVPlayer로 재생한 뒤 약 0.209초에서 일시정지했다. 0.4초 후에도 재생 시간이 0.209012542초로 같고 상태가 paused임을 확인했다. iPhone 편집 화면을 경유한 검증은 아니다.

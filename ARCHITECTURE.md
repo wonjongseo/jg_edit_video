@@ -1,0 +1,32 @@
+# 아키텍처 및 기술 선정
+
+## 기술 선택
+
+Phase 1은 Swift, SwiftUI, UIKit 브리지, AVFoundation, AVKit, PhotosUI를 사용합니다. iOS 편집/출력에서는 AVFoundation의 AVMutableComposition 및 AVAssetExportSession을 우선합니다. 이는 시스템 미디어 디코더/인코더와 연동되고 의존성 및 라이선스 부담이 없으며, 오프라인 편집과 MP4 출력에 적합합니다. 화면과 시스템 권한 처리도 플랫폼 네이티브 API로 구현합니다.
+
+공통 C++ 엔진은 초기 범위에서 제외합니다. AVFoundation/Media3 파이프라인을 C++로 감싸면 하드웨어 미디어 기능과 플랫폼 통합 이점을 잃고 복잡도만 증가합니다. Android 구현은 Kotlin, Jetpack Compose, Media3 Transformer를 우선 검증합니다. 양 플랫폼의 프로젝트 JSON 스키마와 편집 연산 의미만 공유하고 미디어 렌더러는 플랫폼별로 둡니다.
+
+FFmpeg는 현재 사용하지 않습니다. 향후 시스템 API로 구현하기 어려운 코덱/필터가 요구될 때만 배포 형태별 LGPL/GPL, 특허 및 앱스토어 조건을 별도 검토합니다.
+
+## 계층
+
+- Presentation: SwiftUI 홈, 미디어 선택, 편집기, 내보내기 진행 UI
+- Domain: 프로젝트, 클립, 편집 액션 및 Undo/Redo 의미
+- Media: AVFoundation 프리뷰, 타임라인 구성, 내보내기
+- Persistence: 버전이 명시된 JSON 프로젝트와 앱 컨테이너 내 미디어 복사본
+- Android: Kotlin, Jetpack Compose, AndroidX Media3 ExoPlayer/Transformer를 사용합니다. 미디어 선택은 Storage Access Framework로 하고 선택한 파일을 앱 전용 프로젝트 폴더에 복사합니다. 미리보기는 ExoPlayer, MP4 렌더링은 Media3 Transformer와 기기 코덱을 사용합니다. C++/FFmpeg는 현재 불필요하므로 포함하지 않습니다.
+
+## 프로젝트 저장 규칙
+
+원본은 변경하지 않습니다. 선택한 영상은 PhotosUI 파일 전송으로 앱 전용 프로젝트 디렉터리에 복사합니다. 사진은 ImageIO로 방향을 보정하고 긴 변을 최대 1920px로 축소한 뒤 AVAssetWriter로 3초 H.264 MP4 클립을 생성합니다. 따라서 원본 사진은 보존되며, 현재 사진 클립의 기본 길이는 3초입니다. 프로젝트 JSON은 미디어 파일명, 원본 구간, 속도와 순서를 기록하고 원자적으로 교체합니다. 최대 50개의 Undo/Redo 스냅샷은 프로젝트별 별도 JSON 파일에 원자적으로 저장합니다. 현재 MVP는 하나의 순차 비디오 트랙과 클립 원본 오디오를 지원합니다. 음악 추가 트랙, SRT 자막 합성은 아직 지원하지 않습니다.
+
+## 출력
+
+AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반영합니다. AVMutableVideoComposition은 첫 클립의 화면비를 기준으로 선택 품질(720p/1080p/4K)에 맞는 짝수 픽셀 캔버스를 만들고, 다른 방향/크기의 클립은 검은 배경 중앙에 비율을 유지해 배치합니다. AVAssetExportSession은 해당 프리셋과 MP4 지원 여부를 검사합니다. 사용자 기기에서 코덱, 방향, 오디오와 결과 재생을 검증하기 전에는 실제 지원 품질을 확정하지 않습니다.
+
+## 플랫폼 공통 프로젝트 형식
+
+- iOS와 Android는 동일한 JSON 필드와 의미를 사용합니다: `id`, `schemaVersion`, `name`, `createdAt`, `modifiedAt`, `clips`; 클립은 `id`, `fileName`, `start`, `end`, `speed`, `sourceDuration`을 가집니다.
+- 날짜는 ISO-8601 UTC, 식별자는 UUID 문자열, 시간은 초 단위 실수로 직렬화합니다. Android는 플랫폼별 URI 대신 앱 프로젝트 폴더 안의 파일명을 기록합니다.
+- Android MVP도 원본을 수정하지 않고 SAF에서 가져온 미디어를 프로젝트 전용 폴더에 보관합니다. 편집 변경은 JSON에 저장합니다.
+- Media3 Transformer 버전과 지원하는 변환 효과는 Gradle 의존성/기기 코덱 조합에 종속됩니다. 빌드 및 실기기 검증 전 지원 코덱·속도를 보장한다고 표시하지 않습니다.

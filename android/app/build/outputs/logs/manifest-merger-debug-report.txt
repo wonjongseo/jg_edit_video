@@ -1,0 +1,419 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:1:1-18:12
+INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:1:1-18:12
+INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:1:1-18:12
+INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:1:1-18:12
+MERGED from [androidx.media3:media3-inspector:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7e83bd362262806070ecd3ab147e887d/transformed/media3-inspector-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-exoplayer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8fcafa5930bc4686aae27266d37ea72/transformed/media3-exoplayer-1.9.2/AndroidManifest.xml:17:1-25:12
+MERGED from [androidx.media3:media3-ui:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2abb516abae60725a75f3b11a632671d/transformed/media3-ui-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-extractor:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/029ce82cdc68347033a19d2528549f67/transformed/media3-extractor-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-muxer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/dc70fcdd1e35ea6effc62ddf7e1fc4e4/transformed/media3-muxer-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-container:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/4c3488b507c8d23fb0b1d2ea1626d74f/transformed/media3-container-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-datasource:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/737ec5e27b355fb2eea143d730e9c34a/transformed/media3-datasource-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-decoder:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/1b8e1c0a64339141641db08e4f85c68d/transformed/media3-decoder-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-database:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a228cbd344d93f232a5e8ab679d72359/transformed/media3-database-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-common:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d859a88d3bf57f31edbcf1a6bfde230e/transformed/media3-common-1.9.2/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.media3:media3-transformer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f9303dcc19bafe550731875146c2d5a5/transformed/media3-transformer-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.media3:media3-effect:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/61236ccdd62b10e7e927189a2fdc85f8/transformed/media3-effect-1.9.2/AndroidManifest.xml:17:1-22:12
+MERGED from [com.airbnb.android:lottie:6.6.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ead9b6bfbdde524a9bf6280d1a038d87/transformed/lottie-6.6.0/AndroidManifest.xml:2:1-9:12
+MERGED from [androidx.appcompat:appcompat-resources:1.6.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2784e5fd64e54bcf87bf18d74f854801/transformed/appcompat-resources-1.6.1/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.appcompat:appcompat:1.6.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c544a622ee839e293e5f4cadc95fd3ff/transformed/appcompat-1.6.1/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.compose.material3:material3-android:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e69d4a943990849b5951b2a92300a60d/transformed/material3/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.compose.material:material-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6a0564e6225431e879345169d515b652/transformed/material/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.animation:animation-core-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/5ac0a5c097e8551edcceea02def91c0e/transformed/animation-core/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.material:material-ripple-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/36a9f1842bf938fea23405dd63acd2d9/transformed/material-ripple/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.animation:animation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3769539d84c6b91ac6ca29c33f321b06/transformed/animation/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.foundation:foundation-layout-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/87c402552d1d9720059367ec5618d07b/transformed/foundation-layout/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.foundation:foundation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/739d5622fef3d3d7e21c86c4efba0d5d/transformed/foundation-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-tooling-data-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/cf8db44849771c526c1dce297fd28877/transformed/ui-tooling-data/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-unit-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d5687fa02d5b20dab7a007e4c94e4daa/transformed/ui-unit/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-graphics-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3e20193baf0e4eb8c78aa1f6f617ef15/transformed/ui-graphics-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-geometry-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/725bf529a2f1e47c626bab1b0e98e1cd/transformed/ui-geometry/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-util-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/fa50c93a774ba269149bcf56132e6269/transformed/ui-util/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-text-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e03ca90afacfd8861f2123eced543b07/transformed/ui-text/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-tooling-preview-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7322396f2af31a06f4c9fd07ecd55783/transformed/ui-tooling-preview/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.compose.ui:ui-tooling-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2ac370a5f6a0b1a8fdbf27e838a5eaa6/transformed/ui-tooling/AndroidManifest.xml:17:1-28:12
+MERGED from [androidx.navigationevent:navigationevent-android:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ae77b39c8eddde3632bc87535961c939/transformed/navigationevent/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.navigationevent:navigationevent-compose-android:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/bd8bbcbd5b255d02d2a44f801d8afecf/transformed/navigationevent-compose/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.material:material-icons-extended-android:1.7.8] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9abbf5c8745ab82763d1285958ea0f26/transformed/material-icons-extended-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.material:material-icons-core-android:1.7.8] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8f3e2d517fdd6141351b79d4155cd7c/transformed/material-icons-core-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/4c097c3d61da555d51657ce9486cd150/transformed/ui-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.activity:activity-ktx:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e05c5f320ae12b3b63747a06493f4acc/transformed/activity-ktx-1.12.0/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.fragment:fragment:1.3.6] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a04c52494bf421d812651f3066bcdb4e/transformed/fragment-1.3.6/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.activity:activity:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9471646e10910c688f0d14e47ddd40d1/transformed/activity-1.12.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.activity:activity-compose:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/fb29ea8b6174dad33c42a403f4e57e3b/transformed/activity-compose-1.12.0/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.loader:loader:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/813446dfeda6ede98ae73f89226e22a4/transformed/loader-1.0.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.emoji2:emoji2-views-helper:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/829355dc65f838b9b16b33e0cce5a520/transformed/emoji2-views-helper-1.4.0/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:17:1-35:12
+MERGED from [androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9914bbe20831e110577df70d99aa20f2/transformed/lifecycle-livedata-core-ktx-2.9.4/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:17:1-35:12
+MERGED from [androidx.lifecycle:lifecycle-livedata:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ac943099994a8ecf59efc2b13ba79748/transformed/lifecycle-livedata-2.9.4/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9e5c1dd4eb5bd5292b2a23d1da9d70e5/transformed/lifecycle-livedata-core-2.9.4/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ff77dc11308fe6fd06ac3a707ff473fe/transformed/lifecycle-viewmodel-savedstate-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6c801a2e5fedb0c31faee478a47f96ad/transformed/lifecycle-viewmodel-ktx-2.9.4/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/849585775e99e57796f38fff634665e1/transformed/lifecycle-viewmodel-2.9.4/AndroidManifest.xml:2:1-5:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9ca924c709f609ca870165f1065e13b0/transformed/lifecycle-viewmodel-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.compose.runtime:runtime-annotation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3372989c1468b977f855a492fcc25519/transformed/runtime-annotation/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.savedstate:savedstate-android:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/aa4c730aedccf3eb890437cbd640847e/transformed/savedstate-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.savedstate:savedstate-ktx:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3c008c81235fb0ce0f892ca33a3a6640/transformed/savedstate-ktx-1.3.3/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.savedstate:savedstate-compose-android:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/724b2b8b964f365f5814271c80d064bc/transformed/savedstate-compose/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.runtime:runtime-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/efdc3cab94a30bc21baa6c57babbeb38/transformed/runtime/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.runtime:runtime-saveable-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a2ea0f136659ef777dbc22d0a52ad402/transformed/runtime-saveable/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.lifecycle:lifecycle-runtime-compose-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/153e39b085512dd5fe19b09efa747615/transformed/lifecycle-runtime-compose-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.recyclerview:recyclerview:1.3.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/abdf26a0886645a3cb3bf06c6a0f0d9b/transformed/recyclerview-1.3.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.customview:customview-poolingcontainer:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/67bb56abb1a3603f1954c979a58d9052/transformed/customview-poolingcontainer-1.0.0/AndroidManifest.xml:17:1-23:12
+MERGED from [androidx.core:core-ktx:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c6d22b71dd9fa43aa0b4bede68f93fd7/transformed/core-ktx-1.16.0/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/28dcaea81c5fb743f89a61fd91e1d478/transformed/drawerlayout-1.0.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.viewpager:viewpager:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e818d51c20bf04949ea8f7ede7a93ee3/transformed/viewpager-1.0.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.customview:customview:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/381a0417f15dc9e71703c371f4a6eb8b/transformed/customview-1.0.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.autofill:autofill:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7a8892f92f1796c2eff5ff622110a0ad/transformed/autofill-1.0.0/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6a62f43417d4d0c866e96872f34b6fde/transformed/vectordrawable-animated-1.1.0/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e41768fc2e8251b5acdb7034eff3e9fe/transformed/vectordrawable-1.1.0/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.graphics:graphics-path:1.0.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a8ba09b3a54d3b25506c3c10bc19685d/transformed/graphics-path-1.0.1/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:17:1-30:12
+MERGED from [androidx.lifecycle:lifecycle-runtime-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c7e0426374c8bb4dfa4b149cf48c9f7e/transformed/lifecycle-runtime-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9dcff347719ff973b37e147b629dd49b/transformed/lifecycle-runtime-ktx/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.core:core-viewtree:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/46a1382b6c5f2011b171ab1010a183fc/transformed/core-viewtree-1.0.0/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2dfb0a32be250536ab0402747a0a1d31/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.exifinterface:exifinterface:1.3.6] /Users/jongseowon/.gradle/caches/8.11.1/transforms/0269e06aa826b0f7e43b74f0194c4f9b/transformed/exifinterface-1.3.6/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:17:1-55:12
+MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f5c33aca231ed25e42ebcd5018884e63/transformed/startup-runtime-1.1.1/AndroidManifest.xml:17:1-33:12
+MERGED from [androidx.arch.core:core-runtime:2.2.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/429cacee529686fb0df3d6b8679e0e7a/transformed/core-runtime-2.2.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/cd8473e7f43845726e112a3f1d57661a/transformed/cursoradapter-1.0.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/07ecbb463178328a1531ecd0ed1777d5/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:17:1-27:12
+MERGED from [androidx.tracing:tracing:1.2.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d65680673ce109e76d5420460dc46229/transformed/tracing-1.2.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.interpolator:interpolator:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/eaa6a0019f0e72e5d203eafcffb53caf/transformed/interpolator-1.0.0/AndroidManifest.xml:17:1-22:12
+	package
+		INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml
+	android:versionName
+		INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml
+	android:versionCode
+		INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:1:11-69
+application
+ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:2:5-17:19
+INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:2:5-17:19
+MERGED from [com.airbnb.android:lottie:6.6.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ead9b6bfbdde524a9bf6280d1a038d87/transformed/lottie-6.6.0/AndroidManifest.xml:7:5-20
+MERGED from [com.airbnb.android:lottie:6.6.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ead9b6bfbdde524a9bf6280d1a038d87/transformed/lottie-6.6.0/AndroidManifest.xml:7:5-20
+MERGED from [androidx.compose.ui:ui-tooling-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2ac370a5f6a0b1a8fdbf27e838a5eaa6/transformed/ui-tooling/AndroidManifest.xml:22:5-26:19
+MERGED from [androidx.compose.ui:ui-tooling-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2ac370a5f6a0b1a8fdbf27e838a5eaa6/transformed/ui-tooling/AndroidManifest.xml:22:5-26:19
+MERGED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:28:5-89
+MERGED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:28:5-89
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:23:5-53:19
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:23:5-53:19
+MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f5c33aca231ed25e42ebcd5018884e63/transformed/startup-runtime-1.1.1/AndroidManifest.xml:25:5-31:19
+MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f5c33aca231ed25e42ebcd5018884e63/transformed/startup-runtime-1.1.1/AndroidManifest.xml:25:5-31:19
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/07ecbb463178328a1531ecd0ed1777d5/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:24:5-25:19
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/07ecbb463178328a1531ecd0ed1777d5/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:24:5-25:19
+	android:extractNativeLibs
+		INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml
+	android:appComponentFactory
+		ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:28:18-86
+	android:supportsRtl
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:5:9-35
+	android:label
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:4:9-30
+	android:allowBackup
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:3:9-35
+	android:theme
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:6:9-72
+	android:usesCleartextTraffic
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:7:9-45
+activity#com.jongseowon.frameeditor.MainActivity
+ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:8:9-16:20
+	android:exported
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:11:13-36
+	android:configChanges
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:10:13-74
+	android:name
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:9:13-41
+intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
+ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:12:13-15:29
+action#android.intent.action.MAIN
+ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:13:17-69
+	android:name
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:13:25-66
+category#android.intent.category.LAUNCHER
+ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:14:17-77
+	android:name
+		ADDED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml:14:27-74
+uses-sdk
+INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml
+INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml
+MERGED from [androidx.media3:media3-inspector:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7e83bd362262806070ecd3ab147e887d/transformed/media3-inspector-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-inspector:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7e83bd362262806070ecd3ab147e887d/transformed/media3-inspector-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-exoplayer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8fcafa5930bc4686aae27266d37ea72/transformed/media3-exoplayer-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-exoplayer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8fcafa5930bc4686aae27266d37ea72/transformed/media3-exoplayer-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-ui:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2abb516abae60725a75f3b11a632671d/transformed/media3-ui-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-ui:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2abb516abae60725a75f3b11a632671d/transformed/media3-ui-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-extractor:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/029ce82cdc68347033a19d2528549f67/transformed/media3-extractor-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-extractor:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/029ce82cdc68347033a19d2528549f67/transformed/media3-extractor-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-muxer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/dc70fcdd1e35ea6effc62ddf7e1fc4e4/transformed/media3-muxer-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-muxer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/dc70fcdd1e35ea6effc62ddf7e1fc4e4/transformed/media3-muxer-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-container:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/4c3488b507c8d23fb0b1d2ea1626d74f/transformed/media3-container-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-container:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/4c3488b507c8d23fb0b1d2ea1626d74f/transformed/media3-container-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-datasource:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/737ec5e27b355fb2eea143d730e9c34a/transformed/media3-datasource-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-datasource:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/737ec5e27b355fb2eea143d730e9c34a/transformed/media3-datasource-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-decoder:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/1b8e1c0a64339141641db08e4f85c68d/transformed/media3-decoder-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-decoder:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/1b8e1c0a64339141641db08e4f85c68d/transformed/media3-decoder-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-database:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a228cbd344d93f232a5e8ab679d72359/transformed/media3-database-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-database:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a228cbd344d93f232a5e8ab679d72359/transformed/media3-database-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-common:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d859a88d3bf57f31edbcf1a6bfde230e/transformed/media3-common-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-common:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d859a88d3bf57f31edbcf1a6bfde230e/transformed/media3-common-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-transformer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f9303dcc19bafe550731875146c2d5a5/transformed/media3-transformer-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-transformer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f9303dcc19bafe550731875146c2d5a5/transformed/media3-transformer-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-effect:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/61236ccdd62b10e7e927189a2fdc85f8/transformed/media3-effect-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [androidx.media3:media3-effect:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/61236ccdd62b10e7e927189a2fdc85f8/transformed/media3-effect-1.9.2/AndroidManifest.xml:20:5-44
+MERGED from [com.airbnb.android:lottie:6.6.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ead9b6bfbdde524a9bf6280d1a038d87/transformed/lottie-6.6.0/AndroidManifest.xml:5:5-44
+MERGED from [com.airbnb.android:lottie:6.6.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ead9b6bfbdde524a9bf6280d1a038d87/transformed/lottie-6.6.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.appcompat:appcompat-resources:1.6.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2784e5fd64e54bcf87bf18d74f854801/transformed/appcompat-resources-1.6.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.appcompat:appcompat-resources:1.6.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2784e5fd64e54bcf87bf18d74f854801/transformed/appcompat-resources-1.6.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.appcompat:appcompat:1.6.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c544a622ee839e293e5f4cadc95fd3ff/transformed/appcompat-1.6.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.appcompat:appcompat:1.6.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c544a622ee839e293e5f4cadc95fd3ff/transformed/appcompat-1.6.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.material3:material3-android:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e69d4a943990849b5951b2a92300a60d/transformed/material3/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.material3:material3-android:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e69d4a943990849b5951b2a92300a60d/transformed/material3/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.material:material-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6a0564e6225431e879345169d515b652/transformed/material/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6a0564e6225431e879345169d515b652/transformed/material/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.animation:animation-core-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/5ac0a5c097e8551edcceea02def91c0e/transformed/animation-core/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.animation:animation-core-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/5ac0a5c097e8551edcceea02def91c0e/transformed/animation-core/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-ripple-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/36a9f1842bf938fea23405dd63acd2d9/transformed/material-ripple/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-ripple-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/36a9f1842bf938fea23405dd63acd2d9/transformed/material-ripple/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.animation:animation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3769539d84c6b91ac6ca29c33f321b06/transformed/animation/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.animation:animation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3769539d84c6b91ac6ca29c33f321b06/transformed/animation/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.foundation:foundation-layout-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/87c402552d1d9720059367ec5618d07b/transformed/foundation-layout/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.foundation:foundation-layout-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/87c402552d1d9720059367ec5618d07b/transformed/foundation-layout/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.foundation:foundation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/739d5622fef3d3d7e21c86c4efba0d5d/transformed/foundation-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.foundation:foundation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/739d5622fef3d3d7e21c86c4efba0d5d/transformed/foundation-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-tooling-data-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/cf8db44849771c526c1dce297fd28877/transformed/ui-tooling-data/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-tooling-data-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/cf8db44849771c526c1dce297fd28877/transformed/ui-tooling-data/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-unit-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d5687fa02d5b20dab7a007e4c94e4daa/transformed/ui-unit/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-unit-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d5687fa02d5b20dab7a007e4c94e4daa/transformed/ui-unit/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-graphics-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3e20193baf0e4eb8c78aa1f6f617ef15/transformed/ui-graphics-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-graphics-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3e20193baf0e4eb8c78aa1f6f617ef15/transformed/ui-graphics-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-geometry-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/725bf529a2f1e47c626bab1b0e98e1cd/transformed/ui-geometry/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-geometry-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/725bf529a2f1e47c626bab1b0e98e1cd/transformed/ui-geometry/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-util-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/fa50c93a774ba269149bcf56132e6269/transformed/ui-util/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-util-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/fa50c93a774ba269149bcf56132e6269/transformed/ui-util/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-text-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e03ca90afacfd8861f2123eced543b07/transformed/ui-text/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-text-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e03ca90afacfd8861f2123eced543b07/transformed/ui-text/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-tooling-preview-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7322396f2af31a06f4c9fd07ecd55783/transformed/ui-tooling-preview/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.ui:ui-tooling-preview-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7322396f2af31a06f4c9fd07ecd55783/transformed/ui-tooling-preview/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.ui:ui-tooling-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2ac370a5f6a0b1a8fdbf27e838a5eaa6/transformed/ui-tooling/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.ui:ui-tooling-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2ac370a5f6a0b1a8fdbf27e838a5eaa6/transformed/ui-tooling/AndroidManifest.xml:20:5-44
+MERGED from [androidx.navigationevent:navigationevent-android:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ae77b39c8eddde3632bc87535961c939/transformed/navigationevent/AndroidManifest.xml:5:5-44
+MERGED from [androidx.navigationevent:navigationevent-android:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ae77b39c8eddde3632bc87535961c939/transformed/navigationevent/AndroidManifest.xml:5:5-44
+MERGED from [androidx.navigationevent:navigationevent-compose-android:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/bd8bbcbd5b255d02d2a44f801d8afecf/transformed/navigationevent-compose/AndroidManifest.xml:5:5-44
+MERGED from [androidx.navigationevent:navigationevent-compose-android:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/bd8bbcbd5b255d02d2a44f801d8afecf/transformed/navigationevent-compose/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-icons-extended-android:1.7.8] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9abbf5c8745ab82763d1285958ea0f26/transformed/material-icons-extended-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-icons-extended-android:1.7.8] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9abbf5c8745ab82763d1285958ea0f26/transformed/material-icons-extended-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-icons-core-android:1.7.8] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8f3e2d517fdd6141351b79d4155cd7c/transformed/material-icons-core-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-icons-core-android:1.7.8] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8f3e2d517fdd6141351b79d4155cd7c/transformed/material-icons-core-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/4c097c3d61da555d51657ce9486cd150/transformed/ui-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/4c097c3d61da555d51657ce9486cd150/transformed/ui-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity-ktx:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e05c5f320ae12b3b63747a06493f4acc/transformed/activity-ktx-1.12.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity-ktx:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e05c5f320ae12b3b63747a06493f4acc/transformed/activity-ktx-1.12.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.fragment:fragment:1.3.6] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a04c52494bf421d812651f3066bcdb4e/transformed/fragment-1.3.6/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.fragment:fragment:1.3.6] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a04c52494bf421d812651f3066bcdb4e/transformed/fragment-1.3.6/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.activity:activity:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9471646e10910c688f0d14e47ddd40d1/transformed/activity-1.12.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.activity:activity:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9471646e10910c688f0d14e47ddd40d1/transformed/activity-1.12.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.activity:activity-compose:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/fb29ea8b6174dad33c42a403f4e57e3b/transformed/activity-compose-1.12.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity-compose:1.12.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/fb29ea8b6174dad33c42a403f4e57e3b/transformed/activity-compose-1.12.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.loader:loader:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/813446dfeda6ede98ae73f89226e22a4/transformed/loader-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.loader:loader:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/813446dfeda6ede98ae73f89226e22a4/transformed/loader-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.emoji2:emoji2-views-helper:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/829355dc65f838b9b16b33e0cce5a520/transformed/emoji2-views-helper-1.4.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.emoji2:emoji2-views-helper:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/829355dc65f838b9b16b33e0cce5a520/transformed/emoji2-views-helper-1.4.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:21:5-44
+MERGED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:21:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9914bbe20831e110577df70d99aa20f2/transformed/lifecycle-livedata-core-ktx-2.9.4/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9914bbe20831e110577df70d99aa20f2/transformed/lifecycle-livedata-core-ktx-2.9.4/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:21:5-44
+MERGED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:21:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ac943099994a8ecf59efc2b13ba79748/transformed/lifecycle-livedata-2.9.4/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ac943099994a8ecf59efc2b13ba79748/transformed/lifecycle-livedata-2.9.4/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9e5c1dd4eb5bd5292b2a23d1da9d70e5/transformed/lifecycle-livedata-core-2.9.4/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9e5c1dd4eb5bd5292b2a23d1da9d70e5/transformed/lifecycle-livedata-core-2.9.4/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ff77dc11308fe6fd06ac3a707ff473fe/transformed/lifecycle-viewmodel-savedstate-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/ff77dc11308fe6fd06ac3a707ff473fe/transformed/lifecycle-viewmodel-savedstate-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6c801a2e5fedb0c31faee478a47f96ad/transformed/lifecycle-viewmodel-ktx-2.9.4/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6c801a2e5fedb0c31faee478a47f96ad/transformed/lifecycle-viewmodel-ktx-2.9.4/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/849585775e99e57796f38fff634665e1/transformed/lifecycle-viewmodel-2.9.4/AndroidManifest.xml:4:5-43
+MERGED from [androidx.lifecycle:lifecycle-viewmodel:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/849585775e99e57796f38fff634665e1/transformed/lifecycle-viewmodel-2.9.4/AndroidManifest.xml:4:5-43
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9ca924c709f609ca870165f1065e13b0/transformed/lifecycle-viewmodel-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9ca924c709f609ca870165f1065e13b0/transformed/lifecycle-viewmodel-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.runtime:runtime-annotation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3372989c1468b977f855a492fcc25519/transformed/runtime-annotation/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.runtime:runtime-annotation-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3372989c1468b977f855a492fcc25519/transformed/runtime-annotation/AndroidManifest.xml:5:5-44
+MERGED from [androidx.savedstate:savedstate-android:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/aa4c730aedccf3eb890437cbd640847e/transformed/savedstate-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate-android:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/aa4c730aedccf3eb890437cbd640847e/transformed/savedstate-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate-ktx:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3c008c81235fb0ce0f892ca33a3a6640/transformed/savedstate-ktx-1.3.3/AndroidManifest.xml:5:5-44
+MERGED from [androidx.savedstate:savedstate-ktx:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/3c008c81235fb0ce0f892ca33a3a6640/transformed/savedstate-ktx-1.3.3/AndroidManifest.xml:5:5-44
+MERGED from [androidx.savedstate:savedstate-compose-android:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/724b2b8b964f365f5814271c80d064bc/transformed/savedstate-compose/AndroidManifest.xml:5:5-44
+MERGED from [androidx.savedstate:savedstate-compose-android:1.3.3] /Users/jongseowon/.gradle/caches/8.11.1/transforms/724b2b8b964f365f5814271c80d064bc/transformed/savedstate-compose/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.runtime:runtime-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/efdc3cab94a30bc21baa6c57babbeb38/transformed/runtime/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.runtime:runtime-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/efdc3cab94a30bc21baa6c57babbeb38/transformed/runtime/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.runtime:runtime-saveable-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a2ea0f136659ef777dbc22d0a52ad402/transformed/runtime-saveable/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.runtime:runtime-saveable-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a2ea0f136659ef777dbc22d0a52ad402/transformed/runtime-saveable/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-compose-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/153e39b085512dd5fe19b09efa747615/transformed/lifecycle-runtime-compose-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-compose-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/153e39b085512dd5fe19b09efa747615/transformed/lifecycle-runtime-compose-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.recyclerview:recyclerview:1.3.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/abdf26a0886645a3cb3bf06c6a0f0d9b/transformed/recyclerview-1.3.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.recyclerview:recyclerview:1.3.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/abdf26a0886645a3cb3bf06c6a0f0d9b/transformed/recyclerview-1.3.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.customview:customview-poolingcontainer:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/67bb56abb1a3603f1954c979a58d9052/transformed/customview-poolingcontainer-1.0.0/AndroidManifest.xml:20:5-21:38
+MERGED from [androidx.customview:customview-poolingcontainer:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/67bb56abb1a3603f1954c979a58d9052/transformed/customview-poolingcontainer-1.0.0/AndroidManifest.xml:20:5-21:38
+MERGED from [androidx.core:core-ktx:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c6d22b71dd9fa43aa0b4bede68f93fd7/transformed/core-ktx-1.16.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.core:core-ktx:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c6d22b71dd9fa43aa0b4bede68f93fd7/transformed/core-ktx-1.16.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/28dcaea81c5fb743f89a61fd91e1d478/transformed/drawerlayout-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/28dcaea81c5fb743f89a61fd91e1d478/transformed/drawerlayout-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.viewpager:viewpager:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e818d51c20bf04949ea8f7ede7a93ee3/transformed/viewpager-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.viewpager:viewpager:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e818d51c20bf04949ea8f7ede7a93ee3/transformed/viewpager-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.customview:customview:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/381a0417f15dc9e71703c371f4a6eb8b/transformed/customview-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.customview:customview:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/381a0417f15dc9e71703c371f4a6eb8b/transformed/customview-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.autofill:autofill:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7a8892f92f1796c2eff5ff622110a0ad/transformed/autofill-1.0.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.autofill:autofill:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7a8892f92f1796c2eff5ff622110a0ad/transformed/autofill-1.0.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6a62f43417d4d0c866e96872f34b6fde/transformed/vectordrawable-animated-1.1.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/6a62f43417d4d0c866e96872f34b6fde/transformed/vectordrawable-animated-1.1.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e41768fc2e8251b5acdb7034eff3e9fe/transformed/vectordrawable-1.1.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/e41768fc2e8251b5acdb7034eff3e9fe/transformed/vectordrawable-1.1.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.graphics:graphics-path:1.0.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a8ba09b3a54d3b25506c3c10bc19685d/transformed/graphics-path-1.0.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.graphics:graphics-path:1.0.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/a8ba09b3a54d3b25506c3c10bc19685d/transformed/graphics-path-1.0.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c7e0426374c8bb4dfa4b149cf48c9f7e/transformed/lifecycle-runtime-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/c7e0426374c8bb4dfa4b149cf48c9f7e/transformed/lifecycle-runtime-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9dcff347719ff973b37e147b629dd49b/transformed/lifecycle-runtime-ktx/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9dcff347719ff973b37e147b629dd49b/transformed/lifecycle-runtime-ktx/AndroidManifest.xml:5:5-44
+MERGED from [androidx.core:core-viewtree:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/46a1382b6c5f2011b171ab1010a183fc/transformed/core-viewtree-1.0.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.core:core-viewtree:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/46a1382b6c5f2011b171ab1010a183fc/transformed/core-viewtree-1.0.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2dfb0a32be250536ab0402747a0a1d31/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2dfb0a32be250536ab0402747a0a1d31/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.exifinterface:exifinterface:1.3.6] /Users/jongseowon/.gradle/caches/8.11.1/transforms/0269e06aa826b0f7e43b74f0194c4f9b/transformed/exifinterface-1.3.6/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.exifinterface:exifinterface:1.3.6] /Users/jongseowon/.gradle/caches/8.11.1/transforms/0269e06aa826b0f7e43b74f0194c4f9b/transformed/exifinterface-1.3.6/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:21:5-44
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:21:5-44
+MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f5c33aca231ed25e42ebcd5018884e63/transformed/startup-runtime-1.1.1/AndroidManifest.xml:21:5-23:41
+MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f5c33aca231ed25e42ebcd5018884e63/transformed/startup-runtime-1.1.1/AndroidManifest.xml:21:5-23:41
+MERGED from [androidx.arch.core:core-runtime:2.2.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/429cacee529686fb0df3d6b8679e0e7a/transformed/core-runtime-2.2.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.arch.core:core-runtime:2.2.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/429cacee529686fb0df3d6b8679e0e7a/transformed/core-runtime-2.2.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/cd8473e7f43845726e112a3f1d57661a/transformed/cursoradapter-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/cd8473e7f43845726e112a3f1d57661a/transformed/cursoradapter-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/07ecbb463178328a1531ecd0ed1777d5/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/07ecbb463178328a1531ecd0ed1777d5/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.tracing:tracing:1.2.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d65680673ce109e76d5420460dc46229/transformed/tracing-1.2.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.tracing:tracing:1.2.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d65680673ce109e76d5420460dc46229/transformed/tracing-1.2.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.interpolator:interpolator:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/eaa6a0019f0e72e5d203eafcffb53caf/transformed/interpolator-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.interpolator:interpolator:1.0.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/eaa6a0019f0e72e5d203eafcffb53caf/transformed/interpolator-1.0.0/AndroidManifest.xml:20:5-44
+	android:targetSdkVersion
+		INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /Users/jongseowon/Documents/ChatGPT/영상편집앱/android/app/src/main/AndroidManifest.xml
+uses-permission#android.permission.ACCESS_NETWORK_STATE
+ADDED from [androidx.media3:media3-exoplayer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8fcafa5930bc4686aae27266d37ea72/transformed/media3-exoplayer-1.9.2/AndroidManifest.xml:22:5-79
+MERGED from [androidx.media3:media3-common:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d859a88d3bf57f31edbcf1a6bfde230e/transformed/media3-common-1.9.2/AndroidManifest.xml:22:5-79
+MERGED from [androidx.media3:media3-common:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d859a88d3bf57f31edbcf1a6bfde230e/transformed/media3-common-1.9.2/AndroidManifest.xml:22:5-79
+	android:name
+		ADDED from [androidx.media3:media3-exoplayer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8fcafa5930bc4686aae27266d37ea72/transformed/media3-exoplayer-1.9.2/AndroidManifest.xml:22:22-76
+uses-permission#android.permission.WAKE_LOCK
+ADDED from [androidx.media3:media3-exoplayer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8fcafa5930bc4686aae27266d37ea72/transformed/media3-exoplayer-1.9.2/AndroidManifest.xml:23:5-68
+	android:name
+		ADDED from [androidx.media3:media3-exoplayer:1.9.2] /Users/jongseowon/.gradle/caches/8.11.1/transforms/d8fcafa5930bc4686aae27266d37ea72/transformed/media3-exoplayer-1.9.2/AndroidManifest.xml:23:22-65
+activity#androidx.compose.ui.tooling.PreviewActivity
+ADDED from [androidx.compose.ui:ui-tooling-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2ac370a5f6a0b1a8fdbf27e838a5eaa6/transformed/ui-tooling/AndroidManifest.xml:23:9-25:39
+	android:exported
+		ADDED from [androidx.compose.ui:ui-tooling-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2ac370a5f6a0b1a8fdbf27e838a5eaa6/transformed/ui-tooling/AndroidManifest.xml:25:13-36
+	android:name
+		ADDED from [androidx.compose.ui:ui-tooling-android:1.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/2ac370a5f6a0b1a8fdbf27e838a5eaa6/transformed/ui-tooling/AndroidManifest.xml:24:13-71
+provider#androidx.startup.InitializationProvider
+ADDED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f5c33aca231ed25e42ebcd5018884e63/transformed/startup-runtime-1.1.1/AndroidManifest.xml:26:9-30:34
+MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/jongseowon/.gradle/caches/8.11.1/transforms/f5c33aca231ed25e42ebcd5018884e63/transformed/startup-runtime-1.1.1/AndroidManifest.xml:26:9-30:34
+	tools:node
+		ADDED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:28:13-31
+	android:authorities
+		ADDED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
+	android:exported
+		ADDED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
+	android:name
+		ADDED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
+meta-data#androidx.emoji2.text.EmojiCompatInitializer
+ADDED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.emoji2:emoji2:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/778d4658b9f38fc1885c48548f183779/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
+meta-data#androidx.lifecycle.ProcessLifecycleInitializer
+ADDED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.lifecycle:lifecycle-process:2.9.4] /Users/jongseowon/.gradle/caches/8.11.1/transforms/93efa4183e08e639f62ef2c0a72dedf2/transformed/lifecycle-process-2.9.4/AndroidManifest.xml:30:17-78
+permission#${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:22:5-24:47
+	android:protectionLevel
+		ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:24:9-44
+	android:name
+		ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:23:9-81
+permission#com.jongseowon.frameeditor.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:22:5-24:47
+	android:protectionLevel
+		ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:24:9-44
+	android:name
+		ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:23:9-81
+uses-permission#${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:26:5-97
+	android:name
+		ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:26:22-94
+uses-permission#com.jongseowon.frameeditor.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:26:5-97
+	android:name
+		ADDED from [androidx.core:core:1.16.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/7c5e831fc8ea101470fc6d07299a0a2d/transformed/core-1.16.0/AndroidManifest.xml:26:22-94
+meta-data#androidx.profileinstaller.ProfileInstallerInitializer
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+receiver#androidx.profileinstaller.ProfileInstallReceiver
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+	android:enabled
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+	android:exported
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+	android:permission
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
+	android:directBootAware
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+intent-filter#action:name:androidx.profileinstaller.action.INSTALL_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+action#androidx.profileinstaller.action.INSTALL_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
+intent-filter#action:name:androidx.profileinstaller.action.SKIP_FILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+action#androidx.profileinstaller.action.SKIP_FILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+intent-filter#action:name:androidx.profileinstaller.action.SAVE_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+action#androidx.profileinstaller.action.SAVE_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+intent-filter#action:name:androidx.profileinstaller.action.BENCHMARK_OPERATION
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+action#androidx.profileinstaller.action.BENCHMARK_OPERATION
+ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.4.0] /Users/jongseowon/.gradle/caches/8.11.1/transforms/9c724b334cfaa0cefa5b77567ed5db88/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92

@@ -1,0 +1,20 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.jongseowon.frameeditor.app-mergeDebugResources-43:/values-v16/values-v16.xml",
+            "map": [
+                {
+                    "source": "/Users/jongseowon/.gradle/caches/8.11.1/transforms/c544a622ee839e293e5f4cadc95fd3ff/transformed/appcompat-1.6.1/res/values-v16/values-v16.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "5",
+                        "endColumns": "12",
+                        "endOffsets": "223"
+                    }
+                }
+            ]
+        }
+    ]
+}

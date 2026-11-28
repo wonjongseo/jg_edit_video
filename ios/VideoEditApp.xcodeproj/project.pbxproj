@@ -1,0 +1,371 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		ABCDEF000000000000000001 = {isa = PBXBuildFile; fileRef = ABCDEF000000000000000002; };
+		A00000000000000000000001 /* VideoEditAppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* VideoEditAppApp.swift */; };
+		A00000000000000000000002 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* Project.swift */; };
+		A00000000000000000000003 /* ProjectLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* ProjectLibrary.swift */; };
+		A00000000000000000000004 /* CompositionBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* CompositionBuilder.swift */; };
+		A00000000000000000000005 /* VideoExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* VideoExporter.swift */; };
+		A00000000000000000000006 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* Theme.swift */; };
+		A00000000000000000000007 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* HomeView.swift */; };
+		A00000000000000000000008 /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* EditorView.swift */; };
+		A00000000000000000000009 /* ExportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* ExportSheet.swift */; };
+		A0000000000000000000000A /* StillImageMovieWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* StillImageMovieWriter.swift */; };
+		A0000000000000000000000B /* ProjectModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* ProjectModelTests.swift */; };
+		A0000000000000000000000C /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* XCTest.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F00000000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D00000000000000000000002 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D00000000000000000000001;
+			remoteInfo = VideoEditApp;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		ABCDEF000000000000000002 = {isa = PBXFileReference; lastKnownFileType = image.png; path = FrameSparkle.png; sourceTree = "<group>"; };
+		B00000000000000000000001 /* VideoEditAppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEditAppApp.swift; sourceTree = "<group>"; };
+		B00000000000000000000002 /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
+		B00000000000000000000003 /* ProjectLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectLibrary.swift; sourceTree = "<group>"; };
+		B00000000000000000000004 /* CompositionBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositionBuilder.swift; sourceTree = "<group>"; };
+		B00000000000000000000005 /* VideoExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoExporter.swift; sourceTree = "<group>"; };
+		B00000000000000000000006 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		B00000000000000000000007 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		B00000000000000000000008 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
+		B00000000000000000000009 /* ExportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportSheet.swift; sourceTree = "<group>"; };
+		B00000000000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B00000000000000000000011 /* VideoEditApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VideoEditApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000012 /* StillImageMovieWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillImageMovieWriter.swift; sourceTree = "<group>"; };
+		B00000000000000000000013 /* VideoEditAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VideoEditAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000014 /* ProjectModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectModelTests.swift; sourceTree = "<group>"; };
+		B00000000000000000000015 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		C00000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				C00000000000000000000002 /* VideoEditApp */,
+				C00000000000000000000003 /* Products */,
+				C00000000000000000000007 /* VideoEditAppTests */,
+			);
+			sourceTree = "<group>";
+		};
+		C00000000000000000000002 /* VideoEditApp */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000001 /* VideoEditAppApp.swift */,
+				C00000000000000000000004 /* Media */,
+				C00000000000000000000005 /* Models */,
+				C00000000000000000000006 /* Views */,
+				B00000000000000000000010 /* Info.plist */,
+				ABCDEF000000000000000002,
+			);
+			path = VideoEditApp;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000011 /* VideoEditApp.app */,
+				B00000000000000000000013 /* VideoEditAppTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000004 /* Media */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000004 /* CompositionBuilder.swift */,
+				B00000000000000000000005 /* VideoExporter.swift */,
+				B00000000000000000000012 /* StillImageMovieWriter.swift */,
+			);
+			path = Media;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000005 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000002 /* Project.swift */,
+				B00000000000000000000003 /* ProjectLibrary.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000006 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000006 /* Theme.swift */,
+				B00000000000000000000007 /* HomeView.swift */,
+				B00000000000000000000008 /* EditorView.swift */,
+				B00000000000000000000009 /* ExportSheet.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000007 /* VideoEditAppTests */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000014 /* ProjectModelTests.swift */,
+			);
+			path = VideoEditAppTests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D00000000000000000000001 /* VideoEditApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000002 /* Build configuration list for PBXNativeTarget "VideoEditApp" */;
+			buildPhases = (
+				F00000000000000000000001 /* Sources */,
+				F00000000000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VideoEditApp;
+			productName = VideoEditApp;
+			productReference = B00000000000000000000011 /* VideoEditApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D00000000000000000000003 /* VideoEditAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000009 /* Build configuration list for PBXNativeTarget "VideoEditAppTests" */;
+			buildPhases = (
+				F00000000000000000000003 /* Frameworks */,
+				F00000000000000000000004 /* Sources */,
+			);
+			buildRules = ();
+			dependencies = (
+				D00000000000000000000004 /* PBXTargetDependency */,
+			);
+			name = VideoEditAppTests;
+			productName = VideoEditAppTests;
+			productReference = B00000000000000000000013 /* VideoEditAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXTargetDependency section */
+		D00000000000000000000004 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D00000000000000000000001 /* VideoEditApp */;
+			targetProxy = F00000000000000000000005 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXProject section */
+		D00000000000000000000002 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					D00000000000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = E00000000000000000000001 /* Build configuration list for PBXProject "VideoEditApp" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ko,
+				ja,
+				Base,
+			);
+			mainGroup = C00000000000000000000001;
+			productRefGroup = C00000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D00000000000000000000001 /* VideoEditApp */,
+				D00000000000000000000003 /* VideoEditAppTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F00000000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				ABCDEF000000000000000001,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F00000000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A0000000000000000000000C /* XCTest.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F00000000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A0000000000000000000000B /* ProjectModelTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F00000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000001 /* VideoEditAppApp.swift in Sources */,
+				A00000000000000000000002 /* Project.swift in Sources */,
+				A00000000000000000000003 /* ProjectLibrary.swift in Sources */,
+				A00000000000000000000004 /* CompositionBuilder.swift in Sources */,
+				A00000000000000000000005 /* VideoExporter.swift in Sources */,
+				A00000000000000000000006 /* Theme.swift in Sources */,
+				A00000000000000000000007 /* HomeView.swift in Sources */,
+				A00000000000000000000008 /* EditorView.swift in Sources */,
+				A00000000000000000000009 /* ExportSheet.swift in Sources */,
+				A0000000000000000000000A /* StillImageMovieWriter.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		E00000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		E00000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		E00000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_TESTABILITY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6B7JBM5DS9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E00000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6B7JBM5DS9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E0000000000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
+			};
+			name = Debug;
+		};
+		E0000000000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		E00000000000000000000001 /* Build configuration list for PBXProject "VideoEditApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000000000000000000003 /* Debug */,
+				E00000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E00000000000000000000002 /* Build configuration list for PBXNativeTarget "VideoEditApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000000000000000000005 /* Debug */,
+				E00000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E00000000000000000000009 /* Build configuration list for PBXNativeTarget "VideoEditAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E0000000000000000000000A /* Debug */,
+				E0000000000000000000000B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D00000000000000000000002 /* Project object */;
+}
