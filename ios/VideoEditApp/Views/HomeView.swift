@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import Photos
 import AVFoundation
 import UIKit
 
@@ -43,6 +44,21 @@ struct HomeView: View {
                                 Image(systemName: "slider.horizontal.3").font(.title3).foregroundStyle(AppTheme.primaryText).frame(width: 46, height: 46).background(AppTheme.surface, in: Circle())
                             }.accessibilityLabel("화면 모드 설정")
                         }
+                        if library.indexLoadFailed {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("프로젝트 목록을 불러오지 못했어요").font(.headline)
+                                Text("기존 데이터를 보호하기 위해 새 프로젝트 저장을 잠시 중지했습니다. 앱을 삭제하지 말고 다시 시도해 주세요.")
+                                    .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                                Button("다시 불러오기") { library.retryLoadIndex() }.buttonStyle(.bordered)
+                            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        if library.indexSaveFailed && !library.indexLoadFailed {
+                            Text("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
+                                .font(.subheadline).foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
+                        }
                         Button { showPicker = true } label: {
                             ZStack(alignment: .topLeading) {
                                 RoundedRectangle(cornerRadius: 26).fill(
@@ -68,7 +84,7 @@ struct HomeView: View {
                                         .padding(.horizontal, 16).padding(.vertical, 11).background(.white, in: Capsule())
                                 }.foregroundStyle(.white).padding(20)
                             }.frame(height: 196).clipShape(RoundedRectangle(cornerRadius: 26))
-                        }.buttonStyle(.plain).disabled(importing).accessibilityIdentifier("home.importVideos")
+                        }.buttonStyle(.plain).disabled(importing || library.indexLoadFailed).accessibilityIdentifier("home.importVideos")
                         if let recent = library.projects.max(by: { $0.modifiedAt < $1.modifiedAt }) {
                             Button { activeProject = recent } label: {
                                 HStack(spacing: 12) {
@@ -88,49 +104,51 @@ struct HomeView: View {
                         if !library.projects.isEmpty {
                             HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField("프로젝트 검색", text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                         }
-                        if library.projects.isEmpty {
+                        if library.indexLoadFailed {
+                            EmptyView()
+                        } else if library.projects.isEmpty {
                             VStack(spacing: 14) {
                                 Image(systemName: "film.stack").font(.system(size: 34, weight: .light)).foregroundStyle(AppTheme.accent)
                                     .frame(width: 76, height: 76).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 24))
                                 Text("아직 프로젝트가 없어요").font(.system(size: 16, weight: .semibold))
                                 Text("첫 영상을 가져와 나만의 이야기를 만들어보세요.").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
-                                Button("영상 선택하기") { showPicker = true }.font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
+                                Button("영상 선택하기") { showPicker = true }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
                             }.frame(maxWidth: .infinity).padding(.vertical, 44).padding(.horizontal, 20).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 24))
                         } else {
                             if visibleProjects.isEmpty {
-                                Text("검색 결과가 없어요").foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
+                                VStack(spacing: 8) {
+                                    Image(systemName: "magnifyingglass").font(.title2)
+                                    Text("검색 결과가 없어요")
+                                    Button("검색어 지우기") { searchText = "" }.buttonStyle(.bordered)
+                                }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 14)], spacing: 14) {
                                 ForEach(visibleProjects) { project in
-                                    Button { activeProject = project } label: {
-                                        ProjectCard(project: project, firstClipURL: project.clips.first.map { library.mediaURL(for: $0, projectID: project.id) })
-                                    }.buttonStyle(.plain)
-                                        .overlay(alignment: .topTrailing) {
-                                            Menu {
+                                    VStack(spacing: 5) {
+                                        Button { activeProject = project } label: {
+                                            ProjectCard(project: project, firstClipURL: project.clips.first.map { library.mediaURL(for: $0, projectID: project.id) })
+                                        }.buttonStyle(.plain)
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 4) {
                                                 Button("이름 변경", systemImage: "pencil") { editingNameProject = project; projectName = project.name }
                                                 Button("복제", systemImage: "plus.square.on.square") {
                                                     do { activeProject = try library.duplicate(project) } catch { errorMessage = error.localizedDescription }
                                                 }
-                                                Button("삭제", role: .destructive) { deletingProject = project }
-                                            } label: {
-                                                Image(systemName: "ellipsis").font(.system(size: 16, weight: .bold))
-                                                    .foregroundStyle(.white).frame(width: 38, height: 38).background(.black.opacity(0.52), in: Circle())
-                                            }.padding(8).accessibilityLabel("프로젝트 관리")
+                                                Button("삭제", systemImage: "trash", role: .destructive) { deletingProject = project }
+                                            }.font(.caption).buttonStyle(.bordered)
                                         }
-                                        .contextMenu {
-                                            Button("이름 변경", systemImage: "pencil") { editingNameProject = project; projectName = project.name }
-                                            Button("복제", systemImage: "plus.square.on.square") { do { activeProject = try library.duplicate(project) } catch { errorMessage = error.localizedDescription } }
-                                            Button("삭제", role: .destructive) { deletingProject = project }
-                                        }
+                                    }
                                 }
                             }
                         }
                         if importing { ProgressView("미디어 가져오는 중…").tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
                     }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
+                        .frame(maxWidth: 1100).frame(maxWidth: .infinity)
                 }
             }.toolbar(.hidden, for: .navigationBar)
-                .photosPicker(isPresented: $showPicker, selection: $selectedItems, maxSelectionCount: 20, selectionBehavior: .ordered, matching: .any(of: [.videos, .images]))
-                .onChange(of: selectedItems) { _, items in guard !items.isEmpty else { return }; Task { await importItems(items) } }
+                .sheet(isPresented: $showPicker) {
+                    MediaSelectionView { assets in Task { await importAssets(assets) } }
+                }
                 .navigationDestination(item: $activeProject) { project in EditorView(project: project) }
                 .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) {} } message: { Text(errorMessage ?? "") }
                 .alert("프로젝트 이름 변경", isPresented: Binding(get: { editingNameProject != nil }, set: { if !$0 { editingNameProject = nil } })) {
@@ -145,6 +163,14 @@ struct HomeView: View {
                     Text("프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다.")
                 }
         }.tint(AppTheme.accent)
+    }
+
+    private func importAssets(_ assets: [PHAsset]) async {
+        guard !assets.isEmpty, !importing else { return }
+        importing = true
+        defer { importing = false }
+        do { activeProject = try await library.createProject(fromAssets: assets) }
+        catch { errorMessage = error.localizedDescription }
     }
 
     private func importItems(_ items: [PhotosPickerItem]) async {
@@ -206,5 +232,111 @@ private struct ProjectCard: View {
         } catch {
             thumbnail = nil
         }
+    }
+}
+
+// 사진 보관함에서 선택 순서를 유지하며 미디어 종류를 전환합니다.
+struct MediaSelectionView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    let onSelect: ([PHAsset]) -> Void
+    @State private var authorization: PHAuthorizationStatus = .notDetermined
+    @State private var assets: [PHAsset] = []
+    @State private var selected: [PHAsset] = []
+    @State private var filter = "동영상"
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("미디어 종류", selection: $filter) {
+                    Text("동영상").tag("동영상")
+                    Text("사진").tag("사진")
+                    Text("전체").tag("전체")
+                }.pickerStyle(.segmented).padding(12)
+                if authorization == .authorized || authorization == .limited {
+                    if authorization == .limited {
+                        Text("선택한 사진에만 접근할 수 있습니다. 설정에서 접근 범위를 변경할 수 있습니다.")
+                            .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+                    }
+                    ScrollView {
+                        LazyVGrid(columns: columns, spacing: 2) {
+                            ForEach(assets.filter { filter == "전체" || (filter == "동영상" ? $0.mediaType == .video : $0.mediaType == .image) }, id: \.localIdentifier) { asset in
+                                let position = selected.firstIndex { $0.localIdentifier == asset.localIdentifier }
+                                Button {
+                                    if let position { selected.remove(at: position) }
+                                    else if selected.count < 20 { selected.append(asset) }
+                                } label: {
+                                    MediaAssetThumbnail(asset: asset, position: position)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    HStack {
+                        Text("선택 \(selected.count)/20").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("추가") {
+                            let result = selected
+                            dismiss()
+                            onSelect(result)
+                        }.buttonStyle(.borderedProminent).disabled(selected.isEmpty)
+                    }.padding(14)
+                } else if authorization == .notDetermined {
+                    Spacer(); ProgressView(); Spacer()
+                } else {
+                    Spacer()
+                    Text("사진과 동영상을 보려면 사진 보관함 접근을 허용해 주세요.").multilineTextAlignment(.center).padding()
+                    Button("설정 열기") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                    Spacer()
+                }
+            }
+            .navigationTitle("미디어 선택")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
+            .task {
+                authorization = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                guard authorization == .authorized || authorization == .limited else { return }
+                let options = PHFetchOptions()
+                options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+                options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+                let result = PHAsset.fetchAssets(with: options)
+                var found: [PHAsset] = []
+                result.enumerateObjects { asset, _, _ in found.append(asset) }
+                assets = found
+            }
+        }
+    }
+}
+
+private struct MediaAssetThumbnail: View {
+    let asset: PHAsset
+    let position: Int?
+    @State private var image: UIImage?
+    @State private var requestID: PHImageRequestID?
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topTrailing) {
+                Color.gray.opacity(0.25)
+                if let image { Image(uiImage: image).resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height).clipped() }
+                if asset.mediaType == .video {
+                    VStack { Spacer(); HStack { Text(asset.duration.timeLabel).font(.caption2.bold()).padding(4).background(.black.opacity(0.65)); Spacer() } }.foregroundStyle(.white)
+                }
+                if let position {
+                    Text("\(position + 1)").font(.caption.bold()).foregroundStyle(.white).frame(width: 24, height: 24).background(AppTheme.accent, in: Circle()).padding(5)
+                }
+            }.contentShape(Rectangle()).clipped()
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .onAppear {
+            let options = PHImageRequestOptions()
+            options.deliveryMode = .opportunistic
+            options.resizeMode = .fast
+            requestID = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 300, height: 300), contentMode: .aspectFill, options: options) { result, _ in
+                if let result { DispatchQueue.main.async { image = result } }
+            }
+        }
+        .onDisappear { if let requestID { PHImageManager.default().cancelImageRequest(requestID) }; requestID = nil }
+        .accessibilityLabel(asset.mediaType == .video ? "동영상 \(asset.duration.timeLabel)" : "사진")
+        .accessibilityValue(position.map { "선택 순서 \($0 + 1)" } ?? "선택 안 됨")
     }
 }

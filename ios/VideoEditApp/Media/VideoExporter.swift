@@ -15,11 +15,13 @@ final class VideoExporter: ObservableObject {
         session?.cancelExport()
     }
 
-    func export(project: EditProject, library: ProjectLibrary, quality: ExportQuality) async throws -> URL {
+    func export(project: EditProject, library: ProjectLibrary, quality: ExportQuality, frameRate: Int = 30) async throws -> URL {
+        try Task.checkCancellation()
         cancellationRequested = false
         isExporting = true; progress = 0
         defer { isExporting = false; session = nil }
-        let result = try await CompositionBuilder.make(project: project, library: library, quality: quality, includeOverlays: true)
+        let result = try await CompositionBuilder.make(project: project, library: library, quality: quality, includeOverlays: true, frameRate: frameRate)
+        try Task.checkCancellation()
         guard !cancellationRequested else { throw CancellationError() }
         let composition = result.composition
         guard let exporter = AVAssetExportSession(asset: composition, presetName: quality.presetName),
@@ -46,6 +48,23 @@ final class VideoExporter: ObservableObject {
             try? FileManager.default.removeItem(at: output)
             if exporter.status == .cancelled { throw CancellationError() }
             throw exporter.error ?? ExportError.exportFailed
+        }
+        do {
+            let asset = AVURLAsset(url: output)
+            guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ExportError.exportFailed }
+            let size = try await track.load(.naturalSize)
+            let transform = try await track.load(.preferredTransform)
+            let dimensions = CGRect(origin: .zero, size: size).applying(transform).standardized.size
+            let expected = result.videoComposition.renderSize
+            let outputFPS = try await track.load(.nominalFrameRate)
+            try Task.checkCancellation()
+            guard abs(dimensions.width - expected.width) <= 2, abs(dimensions.height - expected.height) <= 2,
+                  outputFPS.isFinite, abs(Double(outputFPS) - Double(frameRate)) <= 0.5 else {
+                throw ExportError.outputSettingsMismatch
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            throw error
         }
         progress = 1
         session = nil

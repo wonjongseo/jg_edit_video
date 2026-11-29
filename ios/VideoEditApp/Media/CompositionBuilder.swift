@@ -9,9 +9,28 @@ struct CompositionResult {
 }
 
 enum CompositionBuilder {
+    static func validatedClips(_ clips: [EditClip]) throws -> [EditClip] {
+        guard !clips.isEmpty else { throw ExportError.noClips }
+        for clip in clips {
+            guard clip.start.isFinite, clip.end.isFinite, clip.speed.isFinite,
+                  clip.sourceDuration.isFinite, clip.start >= 0, clip.end <= clip.sourceDuration + 0.02,
+                  clip.end > clip.start, clip.duration.isFinite, clip.duration > 0.02 else {
+                throw CompositionError.invalidClipRange(clip.fileName)
+            }
+        }
+        return clips
+    }
+    static func rotatedBounds(size: CGSize, degrees: Double) -> CGRect {
+        CGRect(origin: .zero, size: size)
+            .applying(CGAffineTransform(rotationAngle: degrees * .pi / 180))
+            .standardized
+    }
+
     @MainActor
-    static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false) async throws -> CompositionResult {
-        let usableClips = project.clips.filter { $0.duration.isFinite && $0.duration > 0.02 }
+    static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30) async throws -> CompositionResult {
+        try Task.checkCancellation()
+        guard [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
+        let usableClips = try validatedClips(project.clips)
         guard let firstClip = usableClips.first else { throw ExportError.noClips }
 
         let firstURL = library.mediaURL(for: firstClip, projectID: project.id)
@@ -32,14 +51,11 @@ enum CompositionBuilder {
         }
 
         let aspectRatio: CGFloat
-        switch project.canvas {
-        case "9:16": aspectRatio = 9.0 / 16
-        case "16:9": aspectRatio = 16.0 / 9
-        case "1:1": aspectRatio = 1
-        case "4:5": aspectRatio = 4.0 / 5
-        case "4:3": aspectRatio = 4.0 / 3
-        case "3:4": aspectRatio = 3.0 / 4
-        default: aspectRatio = sourceWidth / sourceHeight
+        if let value = CanvasAspectRatio.value(project.canvas) {
+            aspectRatio = CGFloat(value)
+        } else {
+            let rotated = rotatedBounds(size: CGSize(width: sourceWidth, height: sourceHeight), degrees: firstClip.rotationDegrees ?? 0)
+            aspectRatio = rotated.width / rotated.height
         }
         let longEdge = CGFloat(quality.longEdge)
         let rawSize = aspectRatio >= 1
@@ -59,6 +75,7 @@ enum CompositionBuilder {
         var instructions: [AVMutableVideoCompositionInstruction] = []
 
         for (clipIndex, clip) in usableClips.enumerated() {
+            try Task.checkCancellation()
             let url = library.mediaURL(for: clip, projectID: project.id)
             guard FileManager.default.fileExists(atPath: url.path) else {
                 throw CompositionError.missingMedia(clip.fileName)
@@ -100,21 +117,24 @@ enum CompositionBuilder {
                 throw CompositionError.invalidDimensions(clip.fileName)
             }
 
-            // 크기와 방향이 다른 영상은 첫 영상의 캔버스 가운데에 비율을 유지해 배치합니다.
-            let scale = min(renderSize.width / clipWidth, renderSize.height / clipHeight) * min(3, max(0.3, clip.canvasScale ?? 1))
-            let displayedWidth = clipWidth * scale
-            let displayedHeight = clipHeight * scale
-            let offsetX = (renderSize.width - displayedWidth) * (clip.canvasX ?? clip.alignment ?? 0.5)
-            let offsetY = (renderSize.height - displayedHeight) * (clip.canvasY ?? clip.alignment ?? 0.5)
+            // 회전된 실제 크기를 기준으로 캔버스에 맞춰 잘림을 방지합니다.
+            let rotated = rotatedBounds(size: CGSize(width: clipWidth, height: clipHeight), degrees: clip.rotationDegrees ?? 0)
+            let fit = min(renderSize.width / rotated.width, renderSize.height / rotated.height)
+            let fill = max(renderSize.width / rotated.width, renderSize.height / rotated.height)
+            let scale = (clip.canvasFill == true ? fill : fit) * min(3, max(0.3, clip.canvasScale ?? 1))
+            let offsetX = (renderSize.width - rotated.width * scale) * (clip.canvasX ?? clip.alignment ?? 0.5)
+            let offsetY = (renderSize.height - rotated.height * scale) * (clip.canvasY ?? clip.alignment ?? 0.5)
             let angle = (clip.rotationDegrees ?? 0) * .pi / 180
+            let mirror = clip.mirrored == true
+                ? CGAffineTransform(scaleX: -1, y: 1).concatenating(CGAffineTransform(translationX: rotated.width, y: 0))
+                : .identity
             let transform = preferredTransform
                 .concatenating(CGAffineTransform(translationX: -transformedBounds.minX, y: -transformedBounds.minY))
+                .concatenating(CGAffineTransform(rotationAngle: angle))
+                .concatenating(CGAffineTransform(translationX: -rotated.minX, y: -rotated.minY))
+                .concatenating(mirror)
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(translationX: offsetX, y: offsetY))
-                .concatenating(CGAffineTransform(translationX: -renderSize.width / 2, y: -renderSize.height / 2))
-                .concatenating(CGAffineTransform(scaleX: clip.mirrored == true ? -1 : 1, y: 1))
-                .concatenating(CGAffineTransform(rotationAngle: angle))
-                .concatenating(CGAffineTransform(translationX: renderSize.width / 2, y: renderSize.height / 2))
 
             let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
             let previous = clipIndex > 0 ? usableClips[clipIndex - 1] : nil
@@ -123,8 +143,21 @@ enum CompositionBuilder {
             let outgoing = clip.transitionTarget == next?.id ? clip.transitionOut : nil
             let inDuration = incoming == nil ? 0 : min(max(0, previous?.transitionAfter ?? (min(previous?.transitionDuration ?? 0.6, clip.duration, previous?.duration ?? 0) / 2)), clip.duration)
             let outDuration = outgoing == nil ? 0 : min(max(0, clip.transitionBefore ?? (min(clip.transitionDuration ?? 0.6, clip.duration, next?.duration ?? 0) / 2)), clip.duration)
-            let backgroundImage = clip.backgroundFile.flatMap { name in CIImage(contentsOf: library.projectFile(name, projectID: project.id), options: [.applyOrientationProperty: true]) }
-            planes[videoTrack.trackID, default: []].append(FramePlane(track: videoTrack.trackID, transform: transform, clip: clip, start: cursor.seconds, backgroundImage: backgroundImage, incomingTransition: incoming, outgoingTransition: outgoing, inDuration: inDuration, outDuration: outDuration))
+            var backgroundImage: CIImage?
+            if clip.backdrop == "image", let name = clip.backgroundFile {
+                let url = library.projectFile(name, projectID: project.id)
+                guard FileManager.default.fileExists(atPath: url.path),
+                      let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else {
+                    throw CompositionError.missingMedia(name)
+                }
+                backgroundImage = image
+            }
+            let lut = try clip.lutFile.map { name in
+                let url = library.projectFile(name, projectID: project.id)
+                guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(name) }
+                return try CubeLUT.parse(Data(contentsOf: url))
+            }
+            planes[videoTrack.trackID, default: []].append(FramePlane(track: videoTrack.trackID, transform: transform, clip: clip, start: cursor.seconds, backgroundImage: backgroundImage, lut: lut, rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube(), incomingTransition: incoming, outgoingTransition: outgoing, inDuration: inDuration, outDuration: outDuration))
             layerInstruction.setTransform(transform, at: cursor)
             let tint: CGColor?
             switch clip.tintFilter {
@@ -168,19 +201,31 @@ enum CompositionBuilder {
         var pipAudio: [AVAudioMixInputParameters] = []
         var pipLayers: [(range: CMTimeRange, instruction: AVMutableVideoCompositionLayerInstruction)] = []
         for (index, layer) in (project.videoLayers ?? []).enumerated() {
+            try Task.checkCancellation()
+            if layer.hidden == true { continue }
+            guard layer.start.isFinite, layer.clip.start.isFinite, layer.clip.end.isFinite,
+                  layer.clip.speed.isFinite, layer.clip.end > layer.clip.start else {
+                throw CompositionError.invalidClipRange(layer.clip.fileName)
+            }
             let start = CMTime(seconds: max(0, layer.start), preferredTimescale: 600)
             guard start < cursor else { continue }
-            let asset = AVURLAsset(url: library.mediaURL(for: layer.clip, projectID: project.id))
-            guard let source = try await asset.loadTracks(withMediaType: .video).first,
-                  let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-                throw ExportError.cannotCreateTrack
-            }
+            let layerURL = library.mediaURL(for: layer.clip, projectID: project.id)
+            guard FileManager.default.fileExists(atPath: layerURL.path) else { throw CompositionError.missingMedia(layer.clip.fileName) }
+            let asset = AVURLAsset(url: layerURL)
+            guard let source = try await asset.loadTracks(withMediaType: .video).first else { throw CompositionError.noVideoTrack(layer.clip.fileName) }
+            guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ExportError.cannotCreateTrack }
             let available = try await source.load(.timeRange)
-            let sourceStart = CMTimeMaximum(available.start, CMTime(seconds: layer.clip.start, preferredTimescale: 600))
-            let sourceEnd = CMTimeMinimum(CMTimeRangeGetEnd(available), CMTime(seconds: layer.clip.end, preferredTimescale: 600))
+            let requestedStart = CMTime(seconds: layer.clip.start, preferredTimescale: 600)
+            let requestedEnd = CMTime(seconds: layer.clip.end, preferredTimescale: 600)
+            guard requestedStart.seconds >= available.start.seconds - 0.02,
+                  requestedEnd.seconds <= available.end.seconds + 0.02 else {
+                throw CompositionError.invalidClipRange(layer.clip.fileName)
+            }
+            let sourceStart = CMTimeMaximum(available.start, requestedStart)
+            let sourceEnd = CMTimeMinimum(CMTimeRangeGetEnd(available), requestedEnd)
             let speed = min(2, max(0.25, layer.clip.speed))
             let sourceDuration = CMTimeMinimum(sourceEnd - sourceStart, CMTimeMultiplyByFloat64(cursor - start, multiplier: speed))
-            guard sourceDuration > .zero else { continue }
+            guard sourceDuration > .zero else { throw CompositionError.invalidClipRange(layer.clip.fileName) }
             let duration = CMTimeMinimum(cursor - start, CMTimeMultiplyByFloat64(sourceDuration, multiplier: 1 / speed))
             try track.insertTimeRange(CMTimeRange(start: sourceStart, duration: sourceDuration), of: source, at: start)
             if abs(speed - 1) > 0.001 {
@@ -218,7 +263,7 @@ enum CompositionBuilder {
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(translationX: x, y: y))
             instruction.setTransform(placement, at: start)
-            planes[track.trackID] = [FramePlane(track: track.trackID, transform: placement, clip: layer.clip, start: start.seconds, pip: layer)]
+            planes[track.trackID] = [FramePlane(track: track.trackID, transform: placement, clip: layer.clip, start: start.seconds, pip: layer, chromaData: layer.greenScreen == true ? layer.chromaCube() : nil, maskImage: LayerMask.make(for: layer))]
             pipLayers.append((CMTimeRange(start: start, duration: duration), instruction))
         }
 
@@ -242,15 +287,18 @@ enum CompositionBuilder {
 
         let videoComposition = AVMutableVideoComposition()
         videoComposition.renderSize = renderSize
-        videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
+        videoComposition.frameDuration = CMTime(value: 1, timescale: Int32(frameRate))
         // 내보내기에서는 미리보기와 동일한 텍스트/스티커 이미지를 합성합니다.
-        let artwork: [FrameArtwork] = includeOverlays ? project.canvasOverlays.compactMap { item in
-            let image = OverlayArtwork.image(for: item, size: item.size(in: renderSize))
-            guard let cgImage = image.cgImage else { return nil }
+        let artwork: [FrameArtwork] = try includeOverlays ? project.canvasOverlays.filter { $0.hidden != true }.map { item in
+            if let file = item.fontFile { _ = try ProjectFont.register(library.projectFile(file, projectID: project.id)) }
+            let layout = OverlayArtwork.layout(for: item, in: renderSize)
+            let image = OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize)
+            guard let cgImage = image.cgImage else { throw ExportError.exportFailed }
             let frames = item.gifFile.map { GIFFrames.load(library.projectFile($0, projectID: project.id)) } ?? []
+            if let name = item.gifFile, frames.isEmpty { throw CompositionError.missingMedia(name) }
             return FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames)
         } : []
-        let needsEffects = !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.visualEffect != nil || $0.backdrop != nil || $0.tintFilter != nil || $0.transitionOut != nil }
+        let needsEffects = !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.transitionOut != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil }
             || (project.videoLayers ?? []).contains { $0.circleMask == true || $0.greenScreen == true || $0.motion != nil }
         if needsEffects {
             videoComposition.customVideoCompositorClass = FrameCompositor.self
@@ -264,7 +312,9 @@ enum CompositionBuilder {
         var inputs: [AVAudioMixInputParameters] = [audioParameters] + pipAudio
         let musicStart = CMTime(seconds: max(0, project.musicStart ?? 0), preferredTimescale: 600)
         if let filename = project.musicFile, musicStart < cursor {
-            let asset = AVURLAsset(url: library.projectFile(filename, projectID: project.id))
+            let url = library.projectFile(filename, projectID: project.id)
+            guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(filename) }
+            let asset = AVURLAsset(url: url)
             guard let source = try await asset.loadTracks(withMediaType: .audio).first,
                   let musicTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                 throw ExportError.cannotCreateTrack
@@ -276,10 +326,35 @@ enum CompositionBuilder {
             parameters.setVolume(0.25, at: .zero)
             inputs.append(parameters)
         }
+        var voiceRanges: [Range<Double>] = []
+        if (project.cues ?? []).contains(where: { $0.duckUnderVoice == true && $0.muted != true }) {
+            for voice in project.cues ?? [] where (voice.kind == "voice" || (voice.kind == nil && voice.label == "내레이션")) && voice.muted != true {
+                guard voice.start.isFinite, voice.sourceStart.isFinite, voice.speed.isFinite, voice.speed > 0 else { continue }
+                let url = library.projectFile(voice.file, projectID: project.id)
+                guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(voice.file) }
+                let asset = AVURLAsset(url: url)
+                guard let track = try await asset.loadTracks(withMediaType: .audio).first else { continue }
+                let available = try await track.load(.timeRange)
+                let from = max(voice.sourceStart, available.start.seconds)
+                let delay = max(0, from - voice.sourceStart) / voice.speed
+                let length = min(available.end.seconds - from, (voice.length ?? available.duration.seconds) - (from - voice.sourceStart))
+                let start = voice.start + delay
+                let end = min(cursor.seconds, start + max(0, length) / voice.speed)
+                if start.isFinite, end.isFinite, end > start { voiceRanges.append(start..<end) }
+            }
+        }
         for cue in project.cues ?? [] {
+            try Task.checkCancellation()
+            if cue.muted == true { continue }
+            guard cue.start.isFinite, cue.sourceStart.isFinite, cue.speed.isFinite, cue.speed > 0,
+                  cue.length?.isFinite != false, cue.start >= 0, cue.sourceStart >= 0 else {
+                throw CompositionError.invalidAudioRange(cue.label)
+            }
             let destination = CMTime(seconds: cue.start, preferredTimescale: 600)
             guard destination < cursor else { continue }
-            let asset = AVURLAsset(url: library.projectFile(cue.file, projectID: project.id))
+            let url = library.projectFile(cue.file, projectID: project.id)
+            guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(cue.file) }
+            let asset = AVURLAsset(url: url)
             guard let source = try await asset.loadTracks(withMediaType: .audio).first,
                   let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                 throw ExportError.cannotCreateTrack
@@ -297,7 +372,35 @@ enum CompositionBuilder {
             track.scaleTimeRange(CMTimeRange(start: insertAt, duration: range.duration),
                                  toDuration: CMTime(seconds: length / cue.speed, preferredTimescale: 600))
             let parameters = AVMutableAudioMixInputParameters(track: track)
-            parameters.setVolume(cue.volume, at: insertAt)
+            let outputLength = length / cue.speed
+            let (fadeIn, fadeOut) = cue.fadeDurations(for: outputLength)
+            let pointTimes = (cue.volumePoints ?? []).map { ($0.sourceTime - start) / cue.speed }.filter { $0.isFinite && $0 > 0 && $0 < outputLength }
+            let duckTimes: [Double] = cue.duckUnderVoice == true ? voiceRanges.flatMap { voice in
+                [voice.lowerBound - 0.2, voice.lowerBound, voice.upperBound, voice.upperBound + 0.3].map { $0 - insertAt.seconds }
+            } : []
+            let ticks = Set(([0, outputLength, fadeIn, outputLength - fadeOut] + pointTimes + duckTimes)
+                .filter { $0.isFinite && $0 >= 0 && $0 <= outputLength }
+                .map { CMTime(seconds: $0, preferredTimescale: 600).value }).sorted()
+            func gain(_ seconds: Double) -> Float {
+                let incoming = fadeIn > 0 ? min(1, max(0, seconds / fadeIn)) : 1
+                let outgoing = fadeOut > 0 ? min(1, max(0, (outputLength - seconds) / fadeOut)) : 1
+                let absoluteTime = insertAt.seconds + seconds
+                let duck = cue.duckUnderVoice == true ? voiceRanges.reduce(1.0) { current, voice in
+                    let level: Double
+                    if absoluteTime >= voice.lowerBound && absoluteTime <= voice.upperBound { level = 0.25 }
+                    else if absoluteTime >= voice.lowerBound - 0.2 && absoluteTime < voice.lowerBound { level = 1 - 0.75 * (absoluteTime - (voice.lowerBound - 0.2)) / 0.2 }
+                    else if absoluteTime > voice.upperBound && absoluteTime <= voice.upperBound + 0.3 { level = 0.25 + 0.75 * (absoluteTime - voice.upperBound) / 0.3 }
+                    else { level = 1 }
+                    return min(current, level)
+                } : 1
+                return min(1, max(0, cue.volume)) * Float(cue.volumeMultiplier(at: start + seconds * cue.speed) * incoming * outgoing * duck)
+            }
+            if ticks.count < 2 { parameters.setVolume(gain(0), at: insertAt) }
+            for (first, last) in zip(ticks, ticks.dropFirst()) where last > first {
+                let begin = CMTime(value: first, timescale: 600)
+                parameters.setVolumeRamp(fromStartVolume: gain(begin.seconds), toEndVolume: gain(CMTime(value: last, timescale: 600).seconds),
+                                         timeRange: CMTimeRange(start: insertAt + begin, duration: CMTime(value: last - first, timescale: 600)))
+            }
             inputs.append(parameters)
         }
         mix.inputParameters = inputs
@@ -314,6 +417,8 @@ enum ExportError: LocalizedError {
     case exportFailed
     case unsupportedQuality(String)
     case noClips
+    case unsupportedFrameRate
+    case outputSettingsMismatch
 
     var errorDescription: String? {
         switch self {
@@ -321,6 +426,8 @@ enum ExportError: LocalizedError {
         case .exportFailed: "영상 내보내기에 실패했습니다."
         case .unsupportedQuality(let quality): "이 기기에서 \(quality) MP4 출력을 지원하지 않습니다. 다른 해상도를 선택해 주세요."
         case .noClips: "내보낼 영상 클립이 없습니다."
+        case .unsupportedFrameRate: "지원하지 않는 프레임 속도입니다."
+        case .outputSettingsMismatch: "선택한 해상도 또는 프레임 속도로 출력할 수 없습니다. 다른 설정으로 다시 시도해 주세요."
         }
     }
 }
@@ -330,6 +437,7 @@ enum CompositionError: LocalizedError {
     case noVideoTrack(String)
     case invalidClipRange(String)
     case invalidDimensions(String)
+    case invalidAudioRange(String)
 
     var errorDescription: String? {
         switch self {
@@ -337,7 +445,42 @@ enum CompositionError: LocalizedError {
         case .noVideoTrack(let file): "영상 트랙을 읽을 수 없습니다: \(file)"
         case .invalidClipRange(let file): "클립의 시작/종료 구간이 원본 영상 범위를 벗어났습니다: \(file)"
         case .invalidDimensions(let file): "영상 크기 정보를 읽을 수 없습니다: \(file)"
+        case .invalidAudioRange(let label): "오디오 구간을 읽을 수 없습니다: \(label)"
         }
+    }
+}
+
+private enum LayerMask {
+    static func make(for layer: VideoLayer) -> CIImage? {
+        guard let shape = layer.maskShape ?? (layer.circleMask == true ? "circle" : nil), shape != "none" else { return nil }
+        let dimension = 256
+        guard let context = CGContext(data: nil, width: dimension, height: dimension, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: dimension, height: dimension)
+        context.setFillColor(gray: 0, alpha: 1); context.fill(rect)
+        context.setFillColor(gray: 1, alpha: 1)
+        let scale = min(1, max(0.1, layer.maskScale ?? 1))
+        let centerX = min(1, max(0, layer.maskX ?? 0.5)) * Double(dimension)
+        let centerY = (1 - min(1, max(0, layer.maskY ?? 0.5))) * Double(dimension)
+        let side = (Double(dimension) - 2) * scale
+        let inner = CGRect(x: centerX - side / 2, y: centerY - side / 2, width: side, height: side)
+        switch shape {
+        case "circle", "ellipse": context.fillEllipse(in: inner)
+        case "rectangle": context.fill(inner.insetBy(dx: 24 * scale, dy: 24 * scale))
+        case "rounded": context.addPath(CGPath(roundedRect: inner.insetBy(dx: 12 * scale, dy: 12 * scale), cornerWidth: 38 * scale, cornerHeight: 38 * scale, transform: nil)); context.fillPath()
+        case "diamond":
+            context.move(to: CGPoint(x: inner.midX, y: inner.maxY)); context.addLine(to: CGPoint(x: inner.maxX, y: inner.midY))
+            context.addLine(to: CGPoint(x: inner.midX, y: inner.minY)); context.addLine(to: CGPoint(x: inner.minX, y: inner.midY))
+            context.closePath(); context.fillPath()
+        default: return nil
+        }
+        guard let cg = context.makeImage() else { return nil }
+        var image = CIImage(cgImage: cg)
+        let feather = min(0.2, max(0, layer.maskFeather ?? 0)) * Double(dimension)
+        if feather > 0 { image = image.clampedToExtent().applyingGaussianBlur(sigma: feather).cropped(to: rect) }
+        if layer.maskInverted == true { image = image.applyingFilter("CIColorInvert").cropped(to: rect) }
+        return image
     }
 }
 
@@ -347,7 +490,12 @@ private struct FramePlane {
     let clip: EditClip
     let start: Double
     var pip: VideoLayer?
+    var chromaData: Data? = nil
+    var maskImage: CIImage? = nil
     var backgroundImage: CIImage? = nil
+    var lut: CubeLUT? = nil
+    var rgbCurveData: Data? = nil
+    var hslData: Data? = nil
     var incomingTransition: String? = nil
     var outgoingTransition: String? = nil
     var inDuration: Double = 0
@@ -397,31 +545,85 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                 guard let source = request.sourceFrame(byTrackID: plane.track) else { continue }
                 var image = CIImage(cvPixelBuffer: source)
                 let sourceBounds = image.extent
-                if plane.pip?.greenScreen == true {
-                    image = image.applyingFilter("CIColorCube", parameters: ["inputCubeDimension": 32, "inputCubeData": Self.greenKey])
+                if let cube = plane.chromaData {
+                    image = image.applyingFilter("CIColorCube", parameters: ["inputCubeDimension": 32, "inputCubeData": cube])
                 }
                 let presets = ["warm":"CIPhotoEffectTransfer", "cool":"CIPhotoEffectProcess",
                                "mono":"CIPhotoEffectMono", "noir":"CIPhotoEffectNoir",
                                "fade":"CIPhotoEffectFade", "chrome":"CIPhotoEffectChrome",
                                "instant":"CIPhotoEffectInstant", "tonal":"CIPhotoEffectTonal"]
-                if let filter = presets[plane.clip.tintFilter ?? ""] { image = image.applyingFilter(filter) }
-                if plane.clip.visualEffect == "noise" || plane.clip.visualEffect == "retro" {
+                if let filter = presets[plane.clip.tintFilter ?? ""] {
+                    let filtered = image.applyingFilter(filter).cropped(to: sourceBounds)
+                    let amount = min(1, max(0, plane.clip.filterIntensity ?? 1))
+                    image = amount < 1 ? image.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: filtered, kCIInputTimeKey: amount]) : filtered
+                }
+                if let lut = plane.lut {
+                    let filtered = image.applyingFilter("CIColorCube", parameters: ["inputCubeDimension": lut.dimension, "inputCubeData": lut.data]).cropped(to: sourceBounds)
+                    let amount = min(1, max(0, plane.clip.lutIntensity ?? 1))
+                    image = amount < 1 ? image.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: filtered, kCIInputTimeKey: amount]) : filtered
+                }
+                if let cube = plane.hslData {
+                    image = image.applyingFilter("CIColorCube", parameters: ["inputCubeDimension": 32, "inputCubeData": cube]).cropped(to: sourceBounds)
+                }
+                if let cube = plane.rgbCurveData {
+                    image = image.applyingFilter("CIColorCube", parameters: ["inputCubeDimension": 32, "inputCubeData": cube]).cropped(to: sourceBounds)
+                }
+                if plane.clip.brightness != nil || plane.clip.contrast != nil || plane.clip.saturation != nil {
+                    image = image.applyingFilter("CIColorControls", parameters: [
+                        kCIInputBrightnessKey: min(0.5, max(-0.5, plane.clip.brightness ?? 0)),
+                        kCIInputContrastKey: min(2, max(0, plane.clip.contrast ?? 1)),
+                        kCIInputSaturationKey: min(2, max(0, plane.clip.saturation ?? 1))
+                    ])
+                }
+                if let value = plane.clip.exposure {
+                    image = image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: min(2, max(-2, value))])
+                }
+                if let value = plane.clip.warmth {
+                    image = image.applyingFilter("CITemperatureAndTint", parameters: ["inputNeutral": CIVector(x: 6500, y: 0), "inputTargetNeutral": CIVector(x: 6500 + min(1, max(-1, value)) * 2500, y: 0)])
+                }
+                if let value = plane.clip.hue {
+                    image = image.applyingFilter("CIHueAdjust", parameters: [kCIInputAngleKey: min(1, max(-1, value)) * Double.pi])
+                }
+                if plane.clip.highlights != nil || plane.clip.shadows != nil {
+                    image = image.applyingFilter("CIHighlightShadowAdjust", parameters: [
+                        "inputHighlightAmount": min(1, max(0, plane.clip.highlights ?? 1)),
+                        "inputShadowAmount": min(1, max(0, plane.clip.shadows ?? 0))
+                    ])
+                }
+                if let value = plane.clip.sharpness {
+                    image = image.applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: min(2, max(0, value))])
+                }
+                if let value = plane.clip.vignetteAmount {
+                    image = image.applyingFilter("CIVignette", parameters: [kCIInputIntensityKey: min(2, max(0, value)), kCIInputRadiusKey: max(sourceBounds.width, sourceBounds.height) * 0.7])
+                }
+                let localTime = max(0, time - plane.start)
+                for activeEffect in plane.clip.allEffects {
+                let effectStart = min(plane.clip.duration, max(0, activeEffect.start))
+                let effectEnd = min(plane.clip.duration, max(effectStart, activeEffect.end))
+                let originalImage = image
+                let intensity = min(1, max(0, activeEffect.intensity))
+                let effectTime = max(0, localTime - effectStart)
+                if localTime >= effectStart && localTime < effectEnd && intensity > 0 {
+                if activeEffect.kind == "noise" || activeEffect.kind == "retro" || activeEffect.kind == "vhs" {
                     let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!
                         .transformed(by: CGAffineTransform(translationX: floor(time * 30), y: 0))
                         .cropped(to: sourceBounds).applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0,y: 0,z: 0,w: 0.12)])
                     image = noise.composited(over: image)
-                    if plane.clip.visualEffect == "retro" { image = image.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: max(2,sourceBounds.width / 320)]).cropped(to: sourceBounds) }
+                    if activeEffect.kind == "vhs" {
+                        let stripes = CIFilter(name: "CIStripesGenerator", parameters: ["inputCenter": CIVector(x: 0, y: floor(time * 4)), "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 0.12), "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0), "inputWidth": 2, "inputSharpness": 1])?.outputImage
+                        if let stripes { image = stripes.cropped(to: sourceBounds).composited(over: image) }
+                    }
+                    if activeEffect.kind == "retro" { image = image.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: max(2,sourceBounds.width / 320)]).cropped(to: sourceBounds) }
                 }
-                if plane.clip.visualEffect == "glitch", Int(time * 12) % 5 == 0 {
+                if activeEffect.kind == "glitch", Int(time * 12) % 5 == 0 {
                     image = image.applyingFilter("CIColorPosterize", parameters: ["inputLevels": 5])
                         .clampedToExtent().transformed(by: CGAffineTransform(translationX: sourceBounds.width * 0.015, y: 0)).cropped(to: sourceBounds)
                 }
-                if plane.clip.visualEffect == "beat" {
+                if activeEffect.kind == "beat" {
                     image = image.applyingFilter("CIExposureAdjust", parameters: ["inputEV": 0.55 * pow(max(0, cos(time * 4 * .pi)), 6)])
                 }
                 // 모든 효과는 원본 프레임을 보존하고 미리보기와 출력에서 같은 시점에 계산합니다.
-                let localTime = max(0, time - plane.start)
-                let effect = plane.clip.visualEffect ?? ""
+                let effect = activeEffect.kind
                 switch effect {
                 case "mono": image = image.applyingFilter("CIPhotoEffectMono")
                 case "noir": image = image.applyingFilter("CIPhotoEffectNoir")
@@ -438,20 +640,33 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                 case "mosaic": image = image.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: max(8, sourceBounds.width / 45)])
                 case "blur": image = image.clampedToExtent().applyingGaussianBlur(sigma: max(2, sourceBounds.width / 150))
                 case "motion_blur": image = image.clampedToExtent().applyingFilter("CIMotionBlur", parameters: [kCIInputRadiusKey: max(4, sourceBounds.width / 100), kCIInputAngleKey: 0])
+                case "rgb_split":
+                    let red = image.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0)])
+                        .transformed(by: CGAffineTransform(translationX: sourceBounds.width * 0.012, y: 0)).cropped(to: sourceBounds)
+                    let cyan = image.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 1, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: 1, w: 0)])
+                    image = red.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: cyan])
+                case "swirl": image = image.applyingFilter("CITwirlDistortion", parameters: [kCIInputCenterKey: CIVector(x: sourceBounds.midX, y: sourceBounds.midY), kCIInputRadiusKey: min(sourceBounds.width, sourceBounds.height) * 0.45, kCIInputAngleKey: sin(effectTime * 2) * 2])
                 case "crystal": image = image.applyingFilter("CICrystallize", parameters: [kCIInputRadiusKey: max(5, sourceBounds.width / 70)])
                 case "comic": image = image.applyingFilter("CIComicEffect")
                 case "edges": image = image.applyingFilter("CIEdges", parameters: [kCIInputIntensityKey: 2.5])
-                case "flash": image = image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: pow(max(0, cos(localTime * 2 * .pi)), 18) * 2])
-                case "flicker": image = image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: sin(localTime * 31) * 0.14 + sin(localTime * 17) * 0.12])
+                case "flash": image = image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: pow(max(0, cos(effectTime * 2 * .pi)), 18) * 2])
+                case "flicker": image = image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: sin(effectTime * 31) * 0.14 + sin(effectTime * 17) * 0.12])
                 case "mirror":
                     image = image.transformed(by: CGAffineTransform(translationX: sourceBounds.minX + sourceBounds.maxX, y: 0).scaledBy(x: -1, y: 1))
                 case "zoom_in", "zoom_out", "pulse_zoom", "shake":
-                    let progress = min(1, localTime / max(0.1, plane.clip.duration))
-                    let zoom = effect == "zoom_in" ? 1 + 0.2 * progress : effect == "zoom_out" ? 1.2 - 0.2 * progress : effect == "pulse_zoom" ? 1 + 0.08 * pow(max(0, cos(localTime * 4 * .pi)), 6) : 1.04
-                    let dx = effect == "shake" ? sourceBounds.width * 0.012 * sin(localTime * 37) : 0
-                    let dy = effect == "shake" ? sourceBounds.height * 0.012 * cos(localTime * 29) : 0
+                    let progress = min(1, effectTime / max(0.1, effectEnd - effectStart))
+                    let zoom = effect == "zoom_in" ? 1 + 0.2 * progress : effect == "zoom_out" ? 1.2 - 0.2 * progress : effect == "pulse_zoom" ? 1 + 0.08 * pow(max(0, cos(effectTime * 4 * .pi)), 6) : 1.04
+                    let dx = effect == "shake" ? sourceBounds.width * 0.012 * sin(effectTime * 37) : 0
+                    let dy = effect == "shake" ? sourceBounds.height * 0.012 * cos(effectTime * 29) : 0
                     image = image.transformed(by: CGAffineTransform(translationX: -sourceBounds.midX, y: -sourceBounds.midY).scaledBy(x: zoom, y: zoom).translatedBy(x: sourceBounds.midX + dx, y: sourceBounds.midY + dy))
                 default: break
+                }
+                if intensity < 1 {
+                    image = originalImage.applyingFilter("CIDissolveTransition", parameters: [
+                        kCIInputTargetImageKey: image.cropped(to: sourceBounds), kCIInputTimeKey: intensity
+                    ])
+                }
+                }
                 }
                 image = image.cropped(to: sourceBounds)
                 let flipSource = CGAffineTransform(translationX: 0, y: sourceBounds.height).scaledBy(x: 1, y: -1)
@@ -461,12 +676,24 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                     let box = image.extent
                     let normalized = CGPoint(x: box.midX / bounds.width, y: 1 - box.midY / bounds.height)
                     let pos = MotionPoint.position(pip.motion, at: time - pip.start, fallback: normalized)
-                    if pip.circleMask == true, let mask = CIFilter(name: "CIRadialGradient", parameters: ["inputCenter": CIVector(x: box.midX,y: box.midY), "inputRadius0": max(0, min(box.width,box.height)/2-1), "inputRadius1": min(box.width,box.height)/2, "inputColor0": CIColor.white, "inputColor1": CIColor.black])?.outputImage {
+                    if let sourceMask = plane.maskImage, box.width > 0, box.height > 0 {
+                        let maskBox: CGRect
+                        if pip.maskShape == nil && pip.circleMask == true {
+                            let side = min(box.width, box.height)
+                            maskBox = CGRect(x: box.midX - side / 2, y: box.midY - side / 2, width: side, height: side)
+                        } else { maskBox = box }
+                        let mask = sourceMask.transformed(by: CGAffineTransform(scaleX: maskBox.width / sourceMask.extent.width, y: maskBox.height / sourceMask.extent.height)
+                            .concatenating(CGAffineTransform(translationX: maskBox.minX, y: maskBox.minY)))
                         image = image.applyingFilter("CIBlendWithMask", parameters: [kCIInputMaskImageKey: mask, kCIInputBackgroundImageKey: CIImage.empty()]).cropped(to: box)
                     }
-                    image = image.transformed(by: CGAffineTransform(translationX: pos.x * bounds.width - box.midX, y: (1-pos.y)*bounds.height-box.midY))
-                    if pip.safeOpacity < 1 {
-                        let alpha = CGFloat(pip.safeOpacity)
+                    let angle = -pip.rotation(at: time) * .pi / 180
+                    let scale = pip.scale(at: time) / pip.safeScale
+                    image = image.transformed(by: CGAffineTransform(translationX: -box.midX, y: -box.midY)
+                        .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+                        .concatenating(CGAffineTransform(rotationAngle: angle))
+                        .concatenating(CGAffineTransform(translationX: pos.x * bounds.width, y: (1-pos.y) * bounds.height)))
+                    if pip.opacity(at: time) < 1 {
+                        let alpha = CGFloat(pip.opacity(at: time))
                         image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)])
                     }
                 } else if plane.clip.backdrop == "image", let background = plane.backgroundImage, background.extent.width > 0, background.extent.height > 0 {
@@ -478,6 +705,18 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                     let factor = max(bounds.width/box.width, bounds.height/box.height)
                     output = image.transformed(by: CGAffineTransform(translationX: -box.midX, y: -box.midY)
                         .scaledThenCentered(factor, bounds)).clampedToExtent().applyingGaussianBlur(sigma: bounds.width/40).cropped(to: bounds)
+                } else if let background = plane.clip.backdrop, background.hasPrefix("gradient_") {
+                    let colors: (CIColor, CIColor)
+                    switch background {
+                    case "gradient_sunset": colors = (CIColor(red: 1, green: 0.48, blue: 0.36), CIColor(red: 0.52, green: 0.26, blue: 0.68))
+                    case "gradient_ocean": colors = (CIColor(red: 0.16, green: 0.38, blue: 0.68), CIColor(red: 0.25, green: 0.75, blue: 0.72))
+                    case "gradient_mint": colors = (CIColor(red: 0.63, green: 0.87, blue: 0.76), CIColor(red: 0.35, green: 0.59, blue: 0.76))
+                    default: colors = (CIColor(red: 0.75, green: 0.68, blue: 0.95), CIColor(red: 0.97, green: 0.77, blue: 0.85))
+                    }
+                    output = CIFilter(name: "CILinearGradient", parameters: [
+                        "inputPoint0": CIVector(x: 0, y: 0), "inputPoint1": CIVector(x: bounds.width, y: bounds.height),
+                        "inputColor0": colors.0, "inputColor1": colors.1
+                    ])?.outputImage?.cropped(to: bounds) ?? output
                 } else if let background = plane.clip.backdrop {
                     let color: CIColor = background == "cream" ? CIColor(red: 1, green: 0.94, blue: 0.79)
                         : background == "blue" ? CIColor(red: 0.28, green: 0.45, blue: 0.74)
@@ -501,6 +740,21 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                             let sign: CGFloat = kind == "slide_left" ? -1 : 1
                             let direction: CGFloat = isIncoming ? -sign : sign
                             image = image.transformed(by: CGAffineTransform(translationX: direction * bounds.width * (1 - progress), y: 0))
+                        case "slide_up", "slide_down":
+                            let sign: CGFloat = kind == "slide_up" ? 1 : -1
+                            let direction: CGFloat = isIncoming ? -sign : sign
+                            image = image.transformed(by: CGAffineTransform(translationX: 0, y: direction * bounds.height * (1 - progress)))
+                        case "blur":
+                            image = image.clampedToExtent().applyingGaussianBlur(sigma: bounds.width * 0.035 * (1 - progress)).cropped(to: bounds)
+                            image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: progress)])
+                        case "spin":
+                            let angle = (isIncoming ? -1.0 : 1.0) * (1 - progress) * Double.pi / 2
+                            image = image.transformed(by: CGAffineTransform(translationX: -bounds.midX, y: -bounds.midY).rotated(by: angle).translatedBy(x: bounds.midX, y: bounds.midY))
+                            image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: progress)])
+                        case "wipe":
+                            let visibleWidth = bounds.width * progress
+                            let x = isIncoming ? bounds.minX : bounds.maxX - visibleWidth
+                            image = image.cropped(to: CGRect(x: x, y: bounds.minY, width: visibleWidth, height: bounds.height))
                         case "zoom":
                             let zoom = isIncoming ? 0.65 + 0.35 * progress : 1 + 0.35 * (1 - progress)
                             image = image.transformed(by: CGAffineTransform(translationX: -bounds.midX, y: -bounds.midY).scaledBy(x: zoom, y: zoom).translatedBy(x: bounds.midX, y: bounds.midY))
@@ -513,7 +767,14 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                     let alpha = min(1,max(0,(time-plane.start)/min(0.5,plane.clip.duration)))
                     image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0,y: 0,z: 0,w: alpha)])
                 }
-                output = image.composited(over: output)
+                let blendFilters = ["multiply": "CIMultiplyBlendMode", "screen": "CIScreenBlendMode",
+                                    "overlay": "CIOverlayBlendMode", "softLight": "CISoftLightBlendMode",
+                                    "darken": "CIDarkenBlendMode", "lighten": "CILightenBlendMode"]
+                if let mode = plane.pip?.blendMode, let filter = blendFilters[mode] {
+                    output = image.applyingFilter(filter, parameters: [kCIInputBackgroundImageKey: output]).cropped(to: bounds)
+                } else {
+                    output = image.composited(over: output)
+                }
             }
             for art in scene.artwork {
                 let item = art.overlay
@@ -530,10 +791,10 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                 let animation = OverlayAnimationState.value(for: item, time: time, duration: scene.duration)
                 let imageBounds = sourceImage.extent
                 var image = sourceImage.transformed(by: CGAffineTransform(translationX: -imageBounds.midX, y: -imageBounds.midY)
-                    .concatenating(CGAffineTransform(scaleX: animation.scale, y: animation.scale))
-                    .concatenating(CGAffineTransform(rotationAngle: -item.safeRotation * .pi / 180))
+                    .concatenating(CGAffineTransform(scaleX: animation.scale * item.scale(at: time) / item.safeScale, y: animation.scale * item.scale(at: time) / item.safeScale))
+                    .concatenating(CGAffineTransform(rotationAngle: -item.rotation(at: time) * .pi / 180))
                     .concatenating(CGAffineTransform(translationX: (pos.x + animation.x) * bounds.width, y: (1 - pos.y - animation.y) * bounds.height)))
-                let opacity = item.safeOpacity * animation.opacity
+                let opacity = item.opacity(at: time) * animation.opacity
                 if opacity < 1 {
                     image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity)])
                 }
@@ -543,20 +804,7 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
             request.finish(withComposedVideoFrame: buffer)
         }
     }
-    private static let greenKey: Data = {
-        var values: [Float] = []
-        values.reserveCapacity(32 * 32 * 32 * 4)
-        for blue in 0..<32 {
-            for green in 0..<32 {
-                for red in 0..<32 {
-                    let r = Float(red)/31, g = Float(green)/31, b = Float(blue)/31
-                    let alpha = 1 - min(1, max(0, (g - max(r,b) - 0.05) / 0.23))
-                    values.append(contentsOf: [r*alpha, g*alpha, b*alpha, alpha])
-                }
-            }
-        }
-        return values.withUnsafeBytes { Data($0) }
-    }()
+
 }
 
 private extension CGAffineTransform {

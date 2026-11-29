@@ -2,17 +2,20 @@ import Foundation
 import SwiftUI
 import AVFoundation
 import PhotosUI
+import Photos
 import UniformTypeIdentifiers
 
 @MainActor
 final class ProjectLibrary: ObservableObject {
     @Published private(set) var indexSaveFailed = false
+    @Published private(set) var indexLoadFailed = false
+    @Published private(set) var historySaveFailed = false
     @Published private(set) var projects: [EditProject] = []
     private let root: URL
     private let indexURL: URL
 
-    init() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    init(documentsDirectory: URL? = nil) {
+        let docs = documentsDirectory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         root = docs.appendingPathComponent("Projects", isDirectory: true)
         indexURL = docs.appendingPathComponent("projects.json")
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -129,14 +132,20 @@ final class ProjectLibrary: ObservableObject {
         let url = historyURL(for: projectID)
         guard let data = try? Data(contentsOf: url),
               let history = try? JSONDecoder.projectDecoder.decode(EditorHistory.self, from: data) else { return EditorHistory() }
-        return EditorHistory(undo: Array(history.undo.suffix(50)), redo: Array(history.redo.suffix(50)))
+        guard let project = projects.first(where: { $0.id == projectID }),
+              history.revision == project.historyRevision else { return EditorHistory() }
+        return EditorHistory(undo: Array(history.undo.suffix(50)), redo: Array(history.redo.suffix(50)), revision: history.revision)
     }
 
-    func saveHistory(_ history: EditorHistory, projectID: UUID) {
+    private func saveHistory(_ history: EditorHistory, projectID: UUID) {
         do {
-            let data = try JSONEncoder.projectEncoder.encode(EditorHistory(undo: Array(history.undo.suffix(50)), redo: Array(history.redo.suffix(50))))
+            let data = try JSONEncoder.projectEncoder.encode(EditorHistory(undo: Array(history.undo.suffix(50)), redo: Array(history.redo.suffix(50)), revision: history.revision))
             try data.write(to: historyURL(for: projectID), options: .atomic)
-        } catch { print("실행 취소 기록 저장 실패: \(error)") }
+            historySaveFailed = false
+        } catch {
+            historySaveFailed = true
+            print("실행 취소 기록 저장 실패: \(error)")
+        }
     }
 
     private func historyURL(for projectID: UUID) -> URL {
@@ -144,6 +153,7 @@ final class ProjectLibrary: ObservableObject {
     }
 
     func createProject(from urls: [URL]) async throws -> EditProject {
+        guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         let project = EditProject(name: "새 프로젝트", clips: [])
         let folder = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -168,10 +178,74 @@ final class ProjectLibrary: ObservableObject {
     }
 
     func createProject(from items: [PhotosPickerItem]) async throws -> EditProject {
+        guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         var project = EditProject(name: "새 프로젝트", clips: [])
         project.clips = try await importClips(from: items, projectID: project.id)
         save(project)
         return project
+    }
+
+    func createProject(fromAssets assets: [PHAsset]) async throws -> EditProject {
+        guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
+        var project = EditProject(name: "새 프로젝트", clips: [])
+        project.clips = try await importClips(fromAssets: assets, projectID: project.id)
+        save(project)
+        return project
+    }
+
+    func importClips(fromAssets assets: [PHAsset], projectID: UUID) async throws -> [EditClip] {
+        let folder = root.appendingPathComponent(projectID.uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var created: [URL] = []
+        do {
+            var clips: [EditClip] = []
+            for asset in assets {
+                try Task.checkCancellation()
+                let resources = PHAssetResource.assetResources(for: asset)
+                guard let resource = resources.first(where: { asset.mediaType == .video ? $0.type == .video || $0.type == .fullSizeVideo : $0.type == .photo || $0.type == .fullSizePhoto }) else { throw ProjectError.cannotReadSelectedMedia }
+                let ext = URL(fileURLWithPath: resource.originalFilename).pathExtension
+                let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext.isEmpty ? (asset.mediaType == .video ? "mov" : "jpg") : ext)
+                let options = PHAssetResourceRequestOptions()
+                options.isNetworkAccessAllowed = true
+                do {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        PHAssetResourceManager.default().writeData(for: resource, toFile: temp, options: options) { error in
+                            if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                        }
+                    }
+                    defer { try? FileManager.default.removeItem(at: temp) }
+                    if asset.mediaType == .video {
+                        let source = AVURLAsset(url: temp)
+                        guard let track = try await source.loadTracks(withMediaType: .video).first else { throw ProjectError.cannotReadSelectedMedia }
+                        let range = try await track.load(.timeRange)
+                        guard range.start.seconds.isFinite, range.end.seconds.isFinite, range.duration.seconds > 0.02 else { throw ProjectError.cannotReadSelectedMedia }
+                        let name = "clip_\(UUID().uuidString).\(temp.pathExtension)"
+                        let dest = folder.appendingPathComponent(name)
+                        created.append(dest)
+                        try FileManager.default.copyItem(at: temp, to: dest)
+                        clips.append(EditClip(fileName: name, sourceDuration: range.end.seconds, start: range.start.seconds, end: range.end.seconds))
+                    } else {
+                        let name = "clip_\(UUID().uuidString).mp4"
+                        let dest = folder.appendingPathComponent(name)
+                        created.append(dest)
+                        _ = try await StillImageMovieWriter.write(imageData: Data(contentsOf: temp), to: dest)
+                        let generated = AVURLAsset(url: dest)
+                        guard let track = try await generated.loadTracks(withMediaType: .video).first else { throw ProjectError.cannotReadSelectedMedia }
+                        let duration = try await track.load(.timeRange).duration.seconds
+                        guard duration.isFinite, duration > 0 else { throw ProjectError.cannotReadSelectedMedia }
+                        clips.append(EditClip(fileName: name, sourceDuration: duration, end: duration))
+                    }
+                } catch {
+                    try? FileManager.default.removeItem(at: temp)
+                    throw error
+                }
+            }
+            guard !clips.isEmpty else { throw ProjectError.noPlayableMedia }
+            return clips
+        } catch {
+            for url in created { try? FileManager.default.removeItem(at: url) }
+            throw error
+        }
     }
 
     func importClips(from items: [PhotosPickerItem], projectID: UUID) async throws -> [EditClip] {
@@ -225,12 +299,19 @@ final class ProjectLibrary: ObservableObject {
         }
     }
 
-    func save(_ project: EditProject) {
+    @discardableResult
+    func save(_ project: EditProject, history: EditorHistory? = nil) -> Bool {
         var updated = project
         updated.modifiedAt = .now
+        if history != nil { updated.historyRevision = UUID() }
         if let index = projects.firstIndex(where: { $0.id == updated.id }) { projects[index] = updated; projects.insert(projects.remove(at: index), at: 0) }
         else { projects.insert(updated, at: 0) }
-        persistIndex()
+        guard persistIndex() else { return false }
+        if var history {
+            history.revision = updated.historyRevision
+            saveHistory(history, projectID: updated.id)
+        }
+        return true
     }
 
     func rename(_ project: EditProject, to name: String) {
@@ -240,6 +321,7 @@ final class ProjectLibrary: ObservableObject {
     }
 
     func duplicate(_ project: EditProject) throws -> EditProject {
+        guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         var copy = project
         copy.id = UUID()
         copy.name = "\(project.name) 복사본"
@@ -253,25 +335,52 @@ final class ProjectLibrary: ObservableObject {
     }
 
     func delete(_ project: EditProject) {
+        guard !indexLoadFailed else { indexSaveFailed = true; return }
+        let previousProjects = projects
         projects.removeAll { $0.id == project.id }
+        guard persistIndex() else {
+            projects = previousProjects
+            return
+        }
         try? FileManager.default.removeItem(at: root.appendingPathComponent(project.id.uuidString))
         try? FileManager.default.removeItem(at: historyURL(for: project.id))
-        persistIndex()
+    }
+
+    func retryLoadIndex() {
+        loadIndex()
     }
 
     private func loadIndex() {
-        guard let data = try? Data(contentsOf: indexURL),
-              let decoded = try? JSONDecoder.projectDecoder.decode([EditProject].self, from: data) else { return }
-        // 누락 미디어가 있는 프로젝트도 목록에 남겨 이후 재연결 UX를 제공한다.
-        projects = decoded
+        guard FileManager.default.fileExists(atPath: indexURL.path) else {
+            indexLoadFailed = false
+            return
+        }
+        do {
+            let data = try Data(contentsOf: indexURL)
+            let decoded = try JSONDecoder.projectDecoder.decode([EditProject].self, from: data)
+            // 누락 미디어가 있는 프로젝트도 목록에 남깁니다.
+            projects = decoded
+            indexLoadFailed = false
+        } catch {
+            // 읽을 수 없는 기존 목록은 새 빈 목록으로 덮어쓰지 않습니다.
+            indexLoadFailed = true
+            print("프로젝트 목록 읽기 실패: \(error)")
+        }
     }
 
-    private func persistIndex() {
+    @discardableResult
+    private func persistIndex() -> Bool {
+        guard !indexLoadFailed else { indexSaveFailed = true; return false }
         do {
             let data = try JSONEncoder.projectEncoder.encode(projects)
             try data.write(to: indexURL, options: .atomic)
             indexSaveFailed = false
-        } catch { indexSaveFailed = true; print("프로젝트 저장 실패: \(error)") }
+            return true
+        } catch {
+            indexSaveFailed = true
+            print("프로젝트 저장 실패: \(error)")
+            return false
+        }
     }
 }
 
@@ -290,10 +399,12 @@ struct ImportedMovie: Transferable {
 enum ProjectError: LocalizedError {
     case noPlayableMedia
     case cannotReadSelectedMedia
+    case projectIndexUnavailable
     var errorDescription: String? {
         switch self {
         case .noPlayableMedia: "재생할 수 있는 영상 또는 사진을 가져오지 못했습니다."
         case .cannotReadSelectedMedia: "선택한 항목을 읽을 수 없습니다. 다른 영상이나 사진을 선택해 주세요."
+        case .projectIndexUnavailable: "프로젝트 목록을 읽지 못했습니다. 기존 프로젝트를 보호하기 위해 새 프로젝트 저장을 중지했습니다."
         }
     }
 }

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A0000000000000000000000D /* AudioWaveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000016 /* AudioWaveform.swift */; };
 		ABCDEF000000000000000001 = {isa = PBXBuildFile; fileRef = ABCDEF000000000000000002; };
 		A00000000000000000000001 /* VideoEditAppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* VideoEditAppApp.swift */; };
 		A00000000000000000000002 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* Project.swift */; };
@@ -33,6 +34,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B00000000000000000000016 /* AudioWaveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioWaveform.swift; sourceTree = "<group>"; };
 		ABCDEF000000000000000002 = {isa = PBXFileReference; lastKnownFileType = image.png; path = FrameSparkle.png; sourceTree = "<group>"; };
 		B00000000000000000000001 /* VideoEditAppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEditAppApp.swift; sourceTree = "<group>"; };
 		B00000000000000000000002 /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
@@ -86,6 +88,7 @@
 		C00000000000000000000004 /* Media */ = {
 			isa = PBXGroup;
 			children = (
+				B00000000000000000000016 /* AudioWaveform.swift */,
 				B00000000000000000000004 /* CompositionBuilder.swift */,
 				B00000000000000000000005 /* VideoExporter.swift */,
 				B00000000000000000000012 /* StillImageMovieWriter.swift */,
@@ -231,6 +234,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A0000000000000000000000D /* AudioWaveform.swift in Sources */,
 				A00000000000000000000001 /* VideoEditAppApp.swift in Sources */,
 				A00000000000000000000002 /* Project.swift in Sources */,
 				A00000000000000000000003 /* ProjectLibrary.swift in Sources */,

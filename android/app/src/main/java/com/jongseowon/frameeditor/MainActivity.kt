@@ -162,6 +162,10 @@ private fun FrameApp() {
                 onProjectChange = { current = it },
                 onExport = { project ->
                     if (project.clips.isEmpty()) { error = "내보낼 영상 클립이 없습니다."; return@EditorScreen }
+                    if (project.overlays.isNotEmpty()) {
+                        error = "현재 Android 내보내기는 텍스트를 영상에 포함하지 못합니다. 텍스트 레이어를 삭제하면 영상을 내보낼 수 있습니다."
+                        return@EditorScreen
+                    }
                     exporting = true
                     exportProgress = 0f
                     val output = File(context.cacheDir, "FRAME-${System.currentTimeMillis()}.mp4")

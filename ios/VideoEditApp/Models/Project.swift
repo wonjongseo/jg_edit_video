@@ -2,6 +2,87 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+enum CanvasAspectRatio {
+    static func value(_ text: String?) -> Double? {
+        guard let text else { return nil }
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, let width = Int(parts[0]), let height = Int(parts[1]),
+              (1...1000).contains(width), (1...1000).contains(height) else { return nil }
+        let ratio = Double(width) / Double(height)
+        return (0.1...10).contains(ratio) ? ratio : nil
+    }
+}
+
+struct SubtitleCue: Equatable {
+    var start: Double
+    var end: Double
+    var text: String
+}
+
+enum SubtitleError: LocalizedError {
+    case invalidFile
+    case outsideProject
+    var errorDescription: String? {
+        switch self {
+        case .invalidFile: "SRT 자막 형식을 읽을 수 없습니다. UTF-8 파일과 시간 형식을 확인해 주세요."
+        case .outsideProject: "자막이 영상 길이를 벗어납니다. 영상 범위에 맞춘 뒤 다시 가져와 주세요."
+        }
+    }
+}
+
+enum SubtitleCodec {
+    static func parse(_ data: Data) throws -> [SubtitleCue] {
+        guard var value = String(data: data, encoding: .utf8) else { throw SubtitleError.invalidFile }
+        if value.hasPrefix("\u{FEFF}") { value.removeFirst() }
+        value = value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let blocks = value.components(separatedBy: try NSRegularExpression(pattern: "\\n[ \\t]*\\n+").matches(in: value, range: NSRange(value.startIndex..., in: value)).reversed().map { Range($0.range, in: value)! })
+        var cues: [SubtitleCue] = []
+        for block in blocks {
+            let lines = block.components(separatedBy: "\n")
+            if lines.allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) { continue }
+            guard let timeIndex = lines.firstIndex(where: { $0.contains("-->") }), timeIndex <= 1 else { throw SubtitleError.invalidFile }
+            let times = lines[timeIndex].components(separatedBy: "-->")
+            guard times.count == 2, let start = timestamp(times[0]), let end = timestamp(times[1]), end > start else { throw SubtitleError.invalidFile }
+            let text = lines.dropFirst(timeIndex + 1).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { throw SubtitleError.invalidFile }
+            cues.append(SubtitleCue(start: start, end: end, text: text))
+        }
+        guard !cues.isEmpty else { throw SubtitleError.invalidFile }
+        return cues
+    }
+
+    private static func timestamp(_ raw: String) -> Double? {
+        let parts = raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").split(separator: ":")
+        guard parts.count == 3, let hour = Int(parts[0]), let minute = Int(parts[1]), let second = Double(parts[2]),
+              (0...999).contains(hour), (0..<60).contains(minute), second.isFinite, second >= 0, second < 60 else { return nil }
+        return Double(hour * 3600 + minute * 60) + second
+    }
+
+    static func encode(_ cues: [SubtitleCue]) -> String {
+        cues.enumerated().map { index, cue in
+            "\(index + 1)\n\(format(cue.start)) --> \(format(cue.end))\n\(cue.text)"
+        }.joined(separator: "\n\n") + "\n"
+    }
+
+    private static func format(_ seconds: Double) -> String {
+        let milliseconds = Int((max(0, seconds) * 1000).rounded())
+        return String(format: "%02d:%02d:%02d,%03d", milliseconds / 3_600_000, (milliseconds / 60_000) % 60, (milliseconds / 1000) % 60, milliseconds % 1000)
+    }
+}
+
+private extension String {
+    func components(separatedBy ranges: [Range<String.Index>]) -> [String] {
+        var current = endIndex
+        var result: [String] = []
+        for range in ranges {
+            result.append(String(self[range.upperBound..<current]))
+            current = range.lowerBound
+        }
+        result.append(String(self[startIndex..<current]))
+        return result.reversed()
+    }
+}
+
 struct CanvasOverlay: Codable, Identifiable, Equatable {
     var id = UUID()
     var text: String?
@@ -9,6 +90,9 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var y: Double
 
     var motion: [MotionPoint]? = nil
+    var scaleMotion: [MotionPoint]? = nil
+    var rotationMotion: [MotionPoint]? = nil
+    var opacityMotion: [MotionPoint]? = nil
     var visibleFrom: Double? = nil
     var visibleUntil: Double? = nil
     // 선택형 필드로 기존 프로젝트 JSON을 그대로 읽을 수 있습니다.
@@ -17,11 +101,22 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var opacity: Double? = nil
     var style: String? = nil
     var sticker: String? = nil
+    var shape: String? = nil
+    var hidden: Bool? = nil
+    var locked: Bool? = nil
     var gifFile: String? = nil
     var textColor: String? = nil
+    // 캔버스 너비에 대한 텍스트 상자의 너비입니다. nil은 기존 기본 너비입니다.
+    var textBoxWidth: Double? = nil
+    // nil이면 내용에 맞춰 높이를 자동으로 계산합니다.
+    var textBoxHeight: Double? = nil
     var fontName: String? = nil
+    var fontFile: String? = nil
     var textAlignment: String? = nil
     var letterSpacing: Double? = nil
+    var lineSpacing: Double? = nil
+    var textShadow: Bool? = nil
+    var textBackground: String? = nil
     var isItalic: Bool? = nil
     var isUnderlined: Bool? = nil
     var outline: Bool? = nil
@@ -29,10 +124,30 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var animationOut: String? = nil
     var animationLoop: String? = nil
 
+    mutating func applyTextStyle(from source: CanvasOverlay) {
+        scale = source.scale; opacity = source.opacity; style = source.style
+        textColor = source.textColor; fontName = source.fontName; fontFile = source.fontFile; textAlignment = source.textAlignment
+        letterSpacing = source.letterSpacing; lineSpacing = source.lineSpacing
+        textShadow = source.textShadow; textBackground = source.textBackground
+        isItalic = source.isItalic; isUnderlined = source.isUnderlined; outline = source.outline
+    }
+
     var safeScale: Double { min(2, max(0.35, scale ?? 1)) }
     var safeOpacity: Double { min(1, max(0, opacity ?? 1)) }
     var safeRotation: Double { rotation ?? 0 }
-    var label: String { text ?? sticker ?? "반짝이" }
+    var label: String { text ?? sticker ?? (shape == nil ? "반짝이" : "도형") }
+    func scale(at time: Double) -> Double { min(2, max(0.35, MotionPoint.position(scaleMotion, at: time, fallback: CGPoint(x: safeScale, y: 0)).x)) }
+    func rotation(at time: Double) -> Double { MotionPoint.position(rotationMotion, at: time, fallback: CGPoint(x: safeRotation, y: 0)).x }
+    func opacity(at time: Double) -> Double { min(1, max(0, MotionPoint.position(opacityMotion, at: time, fallback: CGPoint(x: safeOpacity, y: 0)).x)) }
+    mutating func setScale(_ value: Double, at time: Double) {
+        if scaleMotion != nil { scaleMotion = MotionPoint.setting(scaleMotion, time: time, position: CGPoint(x: value, y: 0)) } else { scale = value }
+    }
+    mutating func setRotation(_ value: Double, at time: Double) {
+        if rotationMotion != nil { rotationMotion = MotionPoint.setting(rotationMotion, time: time, position: CGPoint(x: value, y: 0)) } else { rotation = value }
+    }
+    mutating func setOpacity(_ value: Double, at time: Double) {
+        if opacityMotion != nil { opacityMotion = MotionPoint.setting(opacityMotion, time: time, position: CGPoint(x: value, y: 0)) } else { opacity = value }
+    }
 
     func interval(duration: Double) -> ClosedRange<Double> {
         let lower = min(duration, max(0, visibleFrom ?? 0))
@@ -90,15 +205,69 @@ struct VideoLayer: Codable, Identifiable, Equatable {
     var clip: EditClip
     var start: Double
     var motion: [MotionPoint]? = nil
+    var scaleMotion: [MotionPoint]? = nil
+    var rotationMotion: [MotionPoint]? = nil
+    var opacityMotion: [MotionPoint]? = nil
     var greenScreen: Bool? = nil
+    var chromaColor: String? = nil
+    var chromaStrength: Double? = nil
     var circleMask: Bool? = nil
+    var maskShape: String? = nil
+    var maskFeather: Double? = nil
+    var maskInverted: Bool? = nil
+    var maskScale: Double? = nil
+    var maskX: Double? = nil
+    var maskY: Double? = nil
+    var blendMode: String? = nil
+    var rotation: Double? = nil
     var x: Double? = nil
     var y: Double? = nil
     var scale: Double? = nil
     var opacity: Double? = nil
+    var layoutIndex: Int? = nil
+    var hidden: Bool? = nil
+    var locked: Bool? = nil
 
     var safeScale: Double { min(3, max(0.4, scale ?? 1)) }
     var safeOpacity: Double { min(1, max(0, opacity ?? 1)) }
+
+    func chromaCube() -> Data {
+        let strength = min(1, max(0, chromaStrength ?? 0.5))
+        let threshold = Float(0.18 - strength * 0.26)
+        var values: [Float] = []
+        values.reserveCapacity(32 * 32 * 32 * 4)
+        for blue in 0..<32 { for green in 0..<32 { for red in 0..<32 {
+            let r = Float(red) / 31, g = Float(green) / 31, b = Float(blue) / 31
+            let difference: Float
+            switch chromaColor {
+            case "blue": difference = b - max(r, g)
+            case "red": difference = r - max(g, b)
+            default: difference = g - max(r, b)
+            }
+            let alpha = 1 - min(1, max(0, (difference - threshold) / 0.23))
+            values.append(contentsOf: [r * alpha, g * alpha, b * alpha, alpha])
+        } } }
+        return values.withUnsafeBytes { Data($0) }
+    }
+
+    func scale(at time: Double) -> Double { min(3, max(0.4, MotionPoint.position(scaleMotion, at: time - start, fallback: CGPoint(x: safeScale, y: 0)).x)) }
+    func rotation(at time: Double) -> Double { MotionPoint.position(rotationMotion, at: time - start, fallback: CGPoint(x: rotation ?? 0, y: 0)).x }
+    func opacity(at time: Double) -> Double { min(1, max(0, MotionPoint.position(opacityMotion, at: time - start, fallback: CGPoint(x: safeOpacity, y: 0)).x)) }
+    mutating func setScale(_ value: Double, at time: Double) {
+        if scaleMotion != nil { scaleMotion = MotionPoint.setting(scaleMotion, time: time - start, position: CGPoint(x: value, y: 0)) } else { scale = value }
+    }
+    mutating func setRotation(_ value: Double, at time: Double) {
+        if rotationMotion != nil { rotationMotion = MotionPoint.setting(rotationMotion, time: time - start, position: CGPoint(x: value, y: 0)) } else { rotation = value }
+    }
+    mutating func setOpacity(_ value: Double, at time: Double) {
+        if opacityMotion != nil { opacityMotion = MotionPoint.setting(opacityMotion, time: time - start, position: CGPoint(x: value, y: 0)) } else { opacity = value }
+    }
+    mutating func sliceMotion(from: Double, to: Double) {
+        motion = MotionPoint.slice(motion, from: from, to: to)
+        scaleMotion = MotionPoint.slice(scaleMotion, from: from, to: to)
+        rotationMotion = MotionPoint.slice(rotationMotion, from: from, to: to)
+        opacityMotion = MotionPoint.slice(opacityMotion, from: from, to: to)
+    }
 
     func fittedSize(in canvas: CGSize, source: CGSize) -> CGSize {
         guard source.width > 0, source.height > 0 else { return .zero }
@@ -106,11 +275,149 @@ struct VideoLayer: Codable, Identifiable, Equatable {
         return CGSize(width: source.width * factor, height: source.height * factor)
     }
     func defaultPosition(index: Int, in canvas: CGSize, size: CGSize) -> CGPoint {
-        CGPoint(x: x ?? (0.04 + Double(index % 3) * 0.315 + size.width / max(1, canvas.width) / 2),
-                y: y ?? (0.04 + Double((index / 3) % 3) * 0.29 + size.height / max(1, canvas.height) / 2))
+        let slot = max(0, layoutIndex ?? index)
+        return CGPoint(x: x ?? (0.04 + Double(slot % 3) * 0.315 + size.width / max(1, canvas.width) / 2),
+                       y: y ?? (0.04 + Double((slot / 3) % 3) * 0.29 + size.height / max(1, canvas.height) / 2))
     }
     func position(index: Int, in canvas: CGSize, size: CGSize, at time: Double) -> CGPoint {
         MotionPoint.position(motion, at: time - start, fallback: defaultPosition(index: index, in: canvas, size: size))
+    }
+}
+
+enum CubeLUTError: LocalizedError {
+    case invalidFormat
+    var errorDescription: String? { "유효한 3D .cube LUT 파일을 선택하세요. 기본 입력 범위 0~1을 지원합니다." }
+}
+
+struct HSLBand: Codable, Equatable {
+    var hue: Double = 0
+    var saturation: Double = 0
+    var lightness: Double = 0
+}
+
+struct HSLAdjustments: Codable, Equatable {
+    var bands = Array(repeating: HSLBand(), count: 6)
+
+    func cube(dimension: Int = 32) -> Data {
+        var result: [Float] = []
+        result.reserveCapacity(dimension * dimension * dimension * 4)
+        for b in 0..<dimension { for g in 0..<dimension { for r in 0..<dimension {
+            let red = Double(r) / Double(dimension - 1), green = Double(g) / Double(dimension - 1), blue = Double(b) / Double(dimension - 1)
+            let high = max(red, green, blue), low = min(red, green, blue), delta = high - low
+            var hue = 0.0
+            let light = (high + low) / 2
+            var saturation = delta == 0 ? 0 : delta / (1 - abs(2 * light - 1))
+            if delta > 0 {
+                if high == red { hue = ((green - blue) / delta).truncatingRemainder(dividingBy: 6) }
+                else if high == green { hue = (blue - red) / delta + 2 }
+                else { hue = (red - green) / delta + 4 }
+                hue = (hue / 6 + 1).truncatingRemainder(dividingBy: 1)
+            }
+            var dh = 0.0, ds = 0.0, dl = 0.0
+            if bands.count == 6 {
+                for i in 0..<6 {
+                    let distance = abs(hue * 6 - Double(i))
+                    let weight = max(0, 1 - min(distance, 6 - distance))
+                    let band = bands[i]
+                    dh += (band.hue.isFinite ? band.hue : 0) * weight
+                    ds += (band.saturation.isFinite ? band.saturation : 0) * weight
+                    dl += (band.lightness.isFinite ? band.lightness : 0) * weight
+                }
+            }
+            hue = (hue + dh / 12 + 1).truncatingRemainder(dividingBy: 1)
+            saturation = min(1, max(0, saturation * (1 + ds)))
+            let l = min(1, max(0, light + dl * 0.5))
+            let chroma = (1 - abs(2 * l - 1)) * saturation
+            let x = chroma * (1 - abs((hue * 6).truncatingRemainder(dividingBy: 2) - 1))
+            let tuple: (Double, Double, Double)
+            switch Int(hue * 6) {
+            case 0: tuple = (chroma, x, 0)
+            case 1: tuple = (x, chroma, 0)
+            case 2: tuple = (0, chroma, x)
+            case 3: tuple = (0, x, chroma)
+            case 4: tuple = (x, 0, chroma)
+            default: tuple = (chroma, 0, x)
+            }
+            let offset = l - chroma / 2
+            result.append(contentsOf: [Float(tuple.0 + offset), Float(tuple.1 + offset), Float(tuple.2 + offset), 1])
+        } } }
+        return result.withUnsafeBytes { Data($0) }
+    }
+}
+
+struct RGBCurves: Codable, Equatable {
+    var red = [0.0, 0.25, 0.5, 0.75, 1.0]
+    var green = [0.0, 0.25, 0.5, 0.75, 1.0]
+    var blue = [0.0, 0.25, 0.5, 0.75, 1.0]
+
+    private static func value(_ x: Double, points: [Double]) -> Float {
+        guard points.count == 5, points.allSatisfy(\.isFinite) else { return Float(x) }
+        let position = min(1, max(0, x)) * 4
+        let index = min(3, Int(position))
+        let fraction = position - Double(index)
+        return Float(min(1, max(0, points[index] * (1 - fraction) + points[index + 1] * fraction)))
+    }
+
+    func cube(dimension: Int = 32) -> Data {
+        var values: [Float] = []
+        values.reserveCapacity(dimension * dimension * dimension * 4)
+        for b in 0..<dimension { for g in 0..<dimension { for r in 0..<dimension {
+            values.append(Self.value(Double(r) / Double(dimension - 1), points: red))
+            values.append(Self.value(Double(g) / Double(dimension - 1), points: green))
+            values.append(Self.value(Double(b) / Double(dimension - 1), points: blue))
+            values.append(1)
+        } } }
+        return values.withUnsafeBytes { Data($0) }
+    }
+}
+
+struct CubeLUT {
+    let dimension: Int
+    let data: Data
+
+    static func parse(_ data: Data) throws -> CubeLUT {
+        guard let content = String(data: data, encoding: .utf8) else { throw CubeLUTError.invalidFormat }
+        var dimension: Int?
+        var values: [Float] = []
+        for line in content.components(separatedBy: .newlines) {
+            let clean = line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0]
+            let parts = clean.split(whereSeparator: { $0.isWhitespace })
+            guard let first = parts.first else { continue }
+            if first == "TITLE" { continue }
+            if first == "LUT_3D_SIZE" {
+                guard parts.count == 2, let size = Int(parts[1]), (2...64).contains(size), dimension == nil else { throw CubeLUTError.invalidFormat }
+                dimension = size
+                continue
+            }
+            if first == "DOMAIN_MIN" || first == "DOMAIN_MAX" {
+                let expected: Float = first == "DOMAIN_MIN" ? 0 : 1
+                guard parts.count == 4, parts.dropFirst().allSatisfy({ Float($0) == expected }) else { throw CubeLUTError.invalidFormat }
+                continue
+            }
+            guard let size = dimension, parts.count == 3,
+                  let r = Float(parts[0]), let g = Float(parts[1]), let b = Float(parts[2]),
+                  r.isFinite, g.isFinite, b.isFinite, values.count < size * size * size * 4 else { throw CubeLUTError.invalidFormat }
+            values.append(contentsOf: [r, g, b, 1])
+        }
+        guard let size = dimension, values.count == size * size * size * 4 else { throw CubeLUTError.invalidFormat }
+        return CubeLUT(dimension: size, data: values.withUnsafeBytes { Data($0) })
+    }
+}
+
+struct ClipEffect: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var kind: String
+    var start: Double = 0
+    var end: Double
+    var intensity: Double = 1
+
+    func slice(_ segment: Range<Double>) -> ClipEffect? {
+        let lower = max(start, segment.lowerBound), upper = min(end, segment.upperBound)
+        guard upper > lower else { return nil }
+        var result = self
+        result.start = lower - segment.lowerBound
+        result.end = upper - segment.lowerBound
+        return result
     }
 }
 
@@ -123,13 +430,33 @@ struct EditClip: Identifiable, Codable, Equatable {
     var volume: Float? = nil
     var fadeIn: Bool? = nil
     var visualEffect: String? = nil
+    var additionalEffects: [ClipEffect]? = nil
+    var effectStart: Double? = nil
+    var effectEnd: Double? = nil
+    var effectIntensity: Double? = nil
     var backdrop: String? = nil
     var alignment: Double? = nil
     var canvasScale: Double? = nil
+    var canvasFill: Bool? = nil
     var canvasX: Double? = nil
     var canvasY: Double? = nil
     var backgroundFile: String? = nil
     var tintFilter: String? = nil
+    var rgbCurves: RGBCurves? = nil
+    var hslAdjustments: HSLAdjustments? = nil
+    var lutFile: String? = nil
+    var lutIntensity: Double? = nil
+    var filterIntensity: Double? = nil
+    var brightness: Double? = nil
+    var contrast: Double? = nil
+    var saturation: Double? = nil
+    var exposure: Double? = nil
+    var warmth: Double? = nil
+    var hue: Double? = nil
+    var sharpness: Double? = nil
+    var vignetteAmount: Double? = nil
+    var highlights: Double? = nil
+    var shadows: Double? = nil
     var rotationDegrees: Double? = nil
     var mirrored: Bool? = nil
     var transitionOut: String? = nil
@@ -147,6 +474,25 @@ struct EditClip: Identifiable, Codable, Equatable {
         self.id = id; self.fileName = fileName; self.sourceDuration = sourceDuration
         self.start = start; self.end = end; self.speed = speed; self.sourceStart = start > 0 ? start : nil
     }
+
+    var allEffects: [ClipEffect] {
+        var effects: [ClipEffect] = []
+        if let kind = visualEffect {
+            effects.append(ClipEffect(kind: kind, start: effectStart ?? 0, end: effectEnd ?? duration, intensity: effectIntensity ?? 1))
+        }
+        effects.append(contentsOf: additionalEffects ?? [])
+        return effects
+    }
+
+    func effectRange(in segment: Range<Double>) -> ClosedRange<Double>? {
+        guard visualEffect != nil, segment.upperBound > segment.lowerBound else { return nil }
+        let start = min(duration, max(0, effectStart ?? 0))
+        let end = min(duration, max(start, effectEnd ?? duration))
+        let lower = max(start, segment.lowerBound)
+        let upper = min(end, segment.upperBound)
+        guard upper > lower else { return nil }
+        return (lower - segment.lowerBound)...(upper - segment.lowerBound)
+    }
 }
 
 struct AudioCue: Identifiable, Codable, Equatable {
@@ -158,6 +504,83 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var length: Double? = nil
     var speed: Double = 1
     var volume: Float = 1
+    var fadeInDuration: Double? = nil
+    var duckUnderVoice: Bool? = nil
+    var pitchOriginalFile: String? = nil
+    var pitchSemitones: Double? = nil
+    var noiseReduction: Double? = nil
+    var fadeOutDuration: Double? = nil
+    var kind: String? = nil
+    var volumePoints: [AudioVolumePoint]? = nil
+    var muted: Bool? = nil
+    var locked: Bool? = nil
+
+    func volumeMultiplier(at sourceTime: Double) -> Double {
+        let points = (volumePoints ?? []).filter { $0.sourceTime.isFinite && $0.value.isFinite }.sorted { $0.sourceTime < $1.sourceTime }
+        guard let first = points.first, let last = points.last else { return 1 }
+        if sourceTime <= first.sourceTime { return min(1, max(0, first.value)) }
+        for (a, b) in zip(points, points.dropFirst()) where sourceTime <= b.sourceTime {
+            let fraction = (sourceTime - a.sourceTime) / max(0.000001, b.sourceTime - a.sourceTime)
+            return min(1, max(0, a.value + (b.value - a.value) * fraction))
+        }
+        return min(1, max(0, last.value))
+    }
+
+    mutating func setVolumePoint(at sourceTime: Double, value: Double) {
+        guard sourceTime.isFinite, value.isFinite else { return }
+        var points = (volumePoints ?? []).filter { abs($0.sourceTime - sourceTime) > 1.0 / 60 }
+        points.append(AudioVolumePoint(sourceTime: sourceTime, value: min(1, max(0, value))))
+        volumePoints = points.sorted { $0.sourceTime < $1.sourceTime }
+    }
+
+    func fadeDurations(for duration: Double) -> (Double, Double) {
+        let half = max(0, duration) / 2
+        let incoming = fadeInDuration ?? 0
+        let outgoing = fadeOutDuration ?? 0
+        return (incoming.isFinite ? min(half, max(0, incoming)) : 0,
+                outgoing.isFinite ? min(half, max(0, outgoing)) : 0)
+    }
+
+    // 원본을 보존하면서 타임라인 손잡이의 위치를 오디오 원본 구간으로 변환합니다.
+    func trimmed(to range: ClosedRange<Double>, leading: Bool, sourceEnd: Double) -> AudioCue {
+        var result = self
+        let rate = max(0.25, speed)
+        let available = max(0, sourceEnd - sourceStart)
+        let originalLength = min(max(0, length ?? available), available)
+        if leading {
+            let end = sourceStart + originalLength
+            let newStart = min(end, max(0, sourceStart + (range.lowerBound - start) * rate))
+            result.start = start + (newStart - sourceStart) / rate
+            result.sourceStart = newStart
+            result.length = end - newStart
+        } else {
+            result.length = min(available, max(0, (range.upperBound - start) * rate))
+        }
+        return result
+    }
+
+    func split(at time: Double, sourceEnd: Double) -> (AudioCue, AudioCue)? {
+        let rate = max(0.25, speed)
+        let available = max(0, sourceEnd - sourceStart)
+        let originalLength = min(max(0, length ?? available), available)
+        let offset = (time - start) * rate
+        guard offset > 0.05 * rate, originalLength - offset > 0.05 * rate else { return nil }
+        var left = self
+        left.length = offset
+        left.fadeOutDuration = nil
+        var right = self
+        right.id = UUID()
+        right.start = time
+        right.sourceStart += offset
+        right.length = originalLength - offset
+        right.fadeInDuration = nil
+        return (left, right)
+    }
+}
+
+struct AudioVolumePoint: Codable, Equatable {
+    var sourceTime: Double
+    var value: Double
 }
 
 struct EditProject: Identifiable, Codable, Hashable {
@@ -166,6 +589,8 @@ struct EditProject: Identifiable, Codable, Hashable {
     var name: String
     var createdAt: Date = .now
     var modifiedAt: Date = .now
+    // 프로젝트와 실행 취소 기록이 같은 저장 시점인지 확인합니다.
+    var historyRevision: UUID? = nil
     var clips: [EditClip]
     var canvas: String? = nil
     var titleOverlay: String? = nil
@@ -182,6 +607,182 @@ struct EditProject: Identifiable, Codable, Hashable {
         if let titleOverlay, !titleOverlay.isEmpty { legacy.append(CanvasOverlay(text: titleOverlay, x: 0.5, y: 0.87)) }
         if sparkleOverlay == true { legacy.append(CanvasOverlay(text: nil, x: 0.82, y: 0.17)) }
         return legacy
+    }
+
+    // 삭제 구간 이후에 시작하는 레이어는 메인 영상과 같은 시간만큼 당깁니다.
+    mutating func shiftLayers(afterRemoving range: Range<Double>, audioSourceEnds: [String: Double] = [:], audioSourceStarts: [String: Double] = [:]) {
+        let length = max(0, range.upperBound - range.lowerBound)
+        guard length > 0 else { return }
+        if let file = musicFile, let sourceEnd = audioSourceEnds[file] {
+            let sourceStart = audioSourceStarts[file] ?? 0
+            let start = musicStart ?? 0
+            let duration = sourceEnd - sourceStart
+            if duration.isFinite, duration > 0, start < range.upperBound, start + duration > range.lowerBound {
+                let cue = AudioCue(file: file, label: "배경 음악", start: start, sourceStart: sourceStart, length: duration, volume: 0.25, kind: "music")
+                cues = (cues ?? []) + [cue]
+                musicFile = nil
+                musicStart = nil
+            }
+        }
+        if let cues {
+            self.cues = cues.flatMap { cue -> [AudioCue] in
+                guard cue.locked != true else { return [cue] }
+                guard cue.speed.isFinite, cue.speed > 0 else { return [cue] }
+                let sourceEnd = audioSourceEnds[cue.file] ?? cue.length.map { cue.sourceStart + $0 }
+                guard let sourceEnd, sourceEnd.isFinite else { return [cue] }
+                let sourceLength = min(cue.length ?? max(0, sourceEnd - cue.sourceStart), max(0, sourceEnd - cue.sourceStart))
+                let end = cue.start + sourceLength / cue.speed
+                guard cue.start < range.upperBound, end > range.lowerBound else { return [cue] }
+                let leftEnd = min(end, range.lowerBound)
+                let rightStart = max(cue.start, range.upperBound)
+                var parts: [AudioCue] = []
+                if leftEnd > cue.start + 0.001 {
+                    var left = cue
+                    left.length = (leftEnd - cue.start) * cue.speed
+                    left.fadeOutDuration = nil
+                    parts.append(left)
+                }
+                if rightStart < end - 0.001 {
+                    var right = cue
+                    if !parts.isEmpty { right.id = UUID() }
+                    right.start = rightStart - length
+                    right.sourceStart += (rightStart - cue.start) * cue.speed
+                    right.length = (end - rightStart) * cue.speed
+                    right.fadeInDuration = nil
+                    parts.append(right)
+                }
+                // 잘린 구간에 완전히 포함된 레이어는 복구할 수 있도록 보존합니다.
+                return parts.isEmpty ? [cue] : parts
+            }
+        }
+        if var videoLayers {
+            let needsSplit = videoLayers.contains { layer in
+                layer.locked != true && layer.start < range.lowerBound - 0.02 && layer.start + layer.clip.duration > range.upperBound + 0.02
+            }
+            if needsSplit {
+                for index in videoLayers.indices where videoLayers[index].layoutIndex == nil {
+                    videoLayers[index].layoutIndex = index
+                }
+            }
+            var splitLayers: [VideoLayer] = []
+            for index in videoLayers.indices {
+                var layer = videoLayers[index]
+                if layer.locked == true { splitLayers.append(layer); continue }
+                let end = layer.start + layer.clip.duration
+                let rate = min(2, max(0.25, layer.clip.speed))
+                if layer.start < range.lowerBound - 0.02, end > range.upperBound + 0.02 {
+                    let original = layer
+                    let leftDuration = range.lowerBound - layer.start
+                    let rightOffset = range.upperBound - layer.start
+                    layer.clip.end = min(layer.clip.end, layer.clip.start + leftDuration * rate)
+                    layer.sliceMotion(from: 0, to: leftDuration)
+                    splitLayers.append(layer)
+                    var right = original
+                    right.clip.id = UUID()
+                    right.clip.start += rightOffset * rate
+                    right.start = range.lowerBound
+                    right.sliceMotion(from: rightOffset, to: original.clip.duration)
+                    splitLayers.append(right)
+                    continue
+                } else if layer.start < range.lowerBound, end > range.lowerBound, end <= range.upperBound {
+                    let retained = range.lowerBound - layer.start
+                    if retained > 0.02 {
+                        layer.clip.end = min(layer.clip.end, layer.clip.start + retained * rate)
+                        layer.sliceMotion(from: 0, to: retained)
+                    }
+                } else if layer.start >= range.lowerBound, layer.start < range.upperBound, end > range.upperBound {
+                    let removed = range.upperBound - layer.start
+                    let retained = end - range.upperBound
+                    if retained > 0.02 {
+                        layer.clip.start = min(layer.clip.end, layer.clip.start + removed * rate)
+                        layer.start = range.lowerBound
+                        layer.sliceMotion(from: removed, to: removed + retained)
+                    }
+                }
+                splitLayers.append(layer)
+            }
+            self.videoLayers = splitLayers
+        }
+        if var overlays {
+            for index in overlays.indices {
+                guard overlays[index].locked != true else { continue }
+                let start = overlays[index].visibleFrom ?? 0
+                let end = overlays[index].visibleUntil ?? duration
+                guard start < range.upperBound, end > range.lowerBound else { continue }
+                func mapped(_ time: Double) -> Double {
+                    if time <= range.lowerBound { return time }
+                    if time < range.upperBound { return range.lowerBound }
+                    return time - length
+                }
+                if overlays[index].visibleFrom != nil { overlays[index].visibleFrom = mapped(start) }
+                if overlays[index].visibleUntil != nil { overlays[index].visibleUntil = mapped(end) }
+                func mapScalar(_ points: [MotionPoint]?) -> [MotionPoint]? {
+                    guard let points, !points.isEmpty else { return points }
+                    var result = points.filter { $0.time < range.lowerBound || $0.time > range.upperBound }
+                        .map { MotionPoint(time: mapped($0.time), x: $0.x, y: $0.y, easing: $0.easing) }
+                    let sample = end > range.upperBound ? range.upperBound : range.lowerBound
+                    let value = MotionPoint.position(points, at: sample, fallback: .zero)
+                    result = MotionPoint.setting(result, time: range.lowerBound, position: value)
+                    return result
+                }
+                overlays[index].scaleMotion = mapScalar(overlays[index].scaleMotion)
+                overlays[index].rotationMotion = mapScalar(overlays[index].rotationMotion)
+                overlays[index].opacityMotion = mapScalar(overlays[index].opacityMotion)
+                if let points = overlays[index].motion, !points.isEmpty {
+                    var mappedPoints = points.filter { $0.time < range.lowerBound || $0.time > range.upperBound }
+                        .map { MotionPoint(time: mapped($0.time), x: $0.x, y: $0.y, easing: $0.easing) }
+                    if end > range.upperBound {
+                        let position = MotionPoint.position(points, at: range.upperBound, fallback: .zero)
+                        mappedPoints = MotionPoint.setting(mappedPoints, time: range.lowerBound, position: position)
+                    } else if start < range.lowerBound {
+                        let position = MotionPoint.position(points, at: range.lowerBound, fallback: .zero)
+                        mappedPoints = MotionPoint.setting(mappedPoints, time: range.lowerBound, position: position)
+                    }
+                    if mappedPoints.isEmpty, let last = points.last {
+                        mappedPoints = [MotionPoint(time: range.lowerBound, x: last.x, y: last.y)]
+                    }
+                    overlays[index].motion = mappedPoints.sorted { $0.time < $1.time }
+                }
+            }
+            self.overlays = overlays
+        }
+        shiftLayers(startingAt: range.upperBound, by: -length)
+    }
+
+    // 편집 경계 뒤에 시작하는 레이어의 영상과의 상대 위치를 유지합니다.
+    mutating func shiftLayers(startingAt boundary: Double, by delta: Double) {
+        guard boundary.isFinite, delta.isFinite, abs(delta) > 0.000001 else { return }
+        if let start = musicStart, start >= boundary { musicStart = max(0, start + delta) }
+        if var cues {
+            for index in cues.indices where cues[index].locked != true && cues[index].start >= boundary {
+                cues[index].start = max(0, cues[index].start + delta)
+            }
+            self.cues = cues
+        }
+        if var videoLayers {
+            for index in videoLayers.indices where videoLayers[index].locked != true && videoLayers[index].start >= boundary {
+                videoLayers[index].start = max(0, videoLayers[index].start + delta)
+            }
+            self.videoLayers = videoLayers
+        }
+        if var overlays {
+            for index in overlays.indices {
+                guard overlays[index].locked != true else { continue }
+                guard let start = overlays[index].visibleFrom, start >= boundary else { continue }
+                overlays[index].visibleFrom = max(0, start + delta)
+                if let end = overlays[index].visibleUntil { overlays[index].visibleUntil = max(0, end + delta) }
+                if let points = overlays[index].motion {
+                    overlays[index].motion = points.map { MotionPoint(time: max(0, $0.time + delta), x: $0.x, y: $0.y, easing: $0.easing) }
+                }
+                func shift(_ points: [MotionPoint]?) -> [MotionPoint]? {
+                    points?.map { MotionPoint(time: max(0, $0.time + delta), x: $0.x, y: $0.y, easing: $0.easing) }
+                }
+                overlays[index].scaleMotion = shift(overlays[index].scaleMotion)
+                overlays[index].rotationMotion = shift(overlays[index].rotationMotion)
+                overlays[index].opacityMotion = shift(overlays[index].opacityMotion)
+            }
+            self.overlays = overlays
+        }
     }
 
     var duration: Double { clips.reduce(0) { $0 + $1.duration } }
@@ -205,26 +806,29 @@ struct EditorSnapshot: Codable, Equatable {
 struct EditorHistory: Codable, Equatable {
     var undo: [EditorSnapshot] = []
     var redo: [EditorSnapshot] = []
+    var revision: UUID? = nil
 }
 
 enum ExportQuality: String, CaseIterable, Identifiable {
-    case p720, p1080, p4K
+    case p480, p720, p1080, p2K, p4K
     var id: String { rawValue }
     var title: String {
-        switch self { case .p720: "720p"; case .p1080: "1080p"; case .p4K: "4K" }
+        switch self { case .p480: "480p"; case .p720: "720p"; case .p1080: "1080p"; case .p2K: "2K"; case .p4K: "4K" }
     }
     var presetName: String {
         switch self {
-        case .p720: AVAssetExportPreset1280x720
+        case .p480, .p720: AVAssetExportPreset1280x720
         case .p1080: AVAssetExportPreset1920x1080
-        case .p4K: AVAssetExportPreset3840x2160
+        case .p2K, .p4K: AVAssetExportPreset3840x2160
         }
     }
 
     var longEdge: Int {
         switch self {
+        case .p480: 854
         case .p720: 1280
         case .p1080: 1920
+        case .p2K: 2048
         case .p4K: 3840
         }
     }
@@ -234,25 +838,79 @@ struct MotionPoint: Codable, Equatable {
     var time: Double
     var x: Double
     var y: Double
+    // 이 지점에서 다음 키프레임으로 이동할 때 적용합니다.
+    var easing: String? = nil
 
     static func position(_ points: [MotionPoint]?, at time: Double, fallback: CGPoint) -> CGPoint {
         guard let points, let first = points.first, let last = points.last else { return fallback }
         if time <= first.time { return CGPoint(x: first.x, y: first.y) }
         for (a, b) in zip(points, points.dropFirst()) where time <= b.time {
-            let t = (time - a.time) / max(0.00001, b.time - a.time)
+            let raw = min(1, max(0, (time - a.time) / max(0.00001, b.time - a.time)))
+            let t: Double
+            switch a.easing {
+            case "easeIn": t = raw * raw
+            case "easeOut": t = 1 - (1 - raw) * (1 - raw)
+            case "easeInOut": t = raw * raw * (3 - 2 * raw)
+            case "hold": t = 0
+            default: t = raw
+            }
             return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
         }
         return CGPoint(x: last.x, y: last.y)
     }
 
     static func setting(_ points: [MotionPoint]?, time: Double, position: CGPoint) -> [MotionPoint] {
+        let existing = (points ?? []).first { abs($0.time - time) <= 1.0 / 60 }
         var result = (points ?? []).filter { abs($0.time - time) > 1.0 / 60 }
-        result.append(MotionPoint(time: time, x: position.x, y: position.y))
+        result.append(MotionPoint(time: time, x: position.x, y: position.y, easing: existing?.easing))
         return result.sorted { $0.time < $1.time }
+    }
+
+    // PIP의 키프레임은 레이어 시작을 기준으로 하므로 자른 뒤 0부터 다시 배치합니다.
+    static func slice(_ points: [MotionPoint]?, from start: Double, to end: Double) -> [MotionPoint]? {
+        guard let points, !points.isEmpty, end > start else { return points }
+        let first = position(points, at: start, fallback: .zero)
+        let last = position(points, at: end, fallback: first)
+        var result = [MotionPoint(time: 0, x: first.x, y: first.y)]
+        result += points.filter { $0.time > start && $0.time < end }
+            .map { MotionPoint(time: $0.time - start, x: $0.x, y: $0.y, easing: $0.easing) }
+        result.append(MotionPoint(time: end - start, x: last.x, y: last.y))
+        return result
     }
 }
 
 // 타임라인 이동 시 길이는 유지하고 프로젝트 범위를 벗어나지 않습니다.
+// 합성 결과가 달라질 수 있는 경계는 미리보기에서도 보존합니다.
+enum PreviewClipOptimizer {
+    static func coalesced(_ clips: [EditClip]) -> [EditClip] {
+        clips.reduce(into: []) { result, clip in
+            if let previous = result.last,
+               !(result.count > 1 && result[result.count - 2].transitionOut != nil && result[result.count - 2].transitionTarget == previous.id),
+               previous.fileName == clip.fileName,
+               previous.end == clip.start,
+               previous.speed == clip.speed,
+               previous.transitionOut == nil, clip.transitionOut == nil,
+               previous.visualEffect == nil, clip.visualEffect == nil,
+               previous.additionalEffects?.isEmpty != false, clip.additionalEffects?.isEmpty != false,
+               previous.backdrop == clip.backdrop, previous.alignment == clip.alignment,
+               previous.rotationDegrees == clip.rotationDegrees, previous.mirrored == clip.mirrored,
+               previous.canvasScale == clip.canvasScale, previous.canvasFill == clip.canvasFill, previous.canvasX == clip.canvasX,
+               previous.canvasY == clip.canvasY, previous.backgroundFile == clip.backgroundFile,
+               previous.volume == clip.volume, previous.tintFilter == clip.tintFilter, previous.filterIntensity == clip.filterIntensity,
+               previous.lutFile == clip.lutFile, previous.lutIntensity == clip.lutIntensity, previous.rgbCurves == clip.rgbCurves, previous.hslAdjustments == clip.hslAdjustments,
+               previous.brightness == clip.brightness, previous.contrast == clip.contrast, previous.saturation == clip.saturation,
+               previous.exposure == clip.exposure, previous.warmth == clip.warmth, previous.hue == clip.hue,
+               previous.sharpness == clip.sharpness, previous.vignetteAmount == clip.vignetteAmount,
+               previous.highlights == clip.highlights, previous.shadows == clip.shadows,
+               previous.fadeIn != true, clip.fadeIn != true {
+                result[result.count - 1].end = clip.end
+            } else {
+                result.append(clip)
+            }
+        }
+    }
+}
+
 enum TimelineMath {
     static func moved(start: Double, length: Double, delta: Double, duration: Double) -> Double {
         min(max(0, duration - max(0, length)), max(0, start + delta))

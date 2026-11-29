@@ -1,6 +1,23 @@
 import SwiftUI
 import ImageIO
 import UIKit
+import CoreText
+
+enum ProjectFont {
+    @MainActor static func register(_ url: URL) throws -> String {
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let descriptor = descriptors.first,
+              let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String else {
+            throw ProjectError.cannotReadSelectedMedia
+        }
+        var error: Unmanaged<CFError>?
+        if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error), UIFont(name: name, size: 12) == nil {
+            throw error?.takeRetainedValue() as Error? ?? ProjectError.cannotReadSelectedMedia
+        }
+        OverlayArtwork.clearLayoutCache()
+        return name
+    }
+}
 
 enum AppTheme {
     static let background = adaptive(dark: UIColor(red: 0.055, green: 0.051, blue: 0.085, alpha: 1), light: UIColor(red: 0.96, green: 0.97, blue: 0.98, alpha: 1))
@@ -31,8 +48,75 @@ extension Double {
 
 // 렌더링에 사용하는 동일한 스티커/텍스트 원본을 미리보기와 내보내기가 공유합니다.
 enum OverlayArtwork {
+    struct Layout {
+        let size: CGSize
+        let fontSize: CGFloat?
+    }
+
+    private struct LayoutKey: Hashable {
+        let text: String
+        let fontName: String?
+        let style: String?
+        let italic: Bool
+        let letterSpacing: Double
+        let lineSpacing: Double
+        let scale: Double
+        let boxWidth: Double?
+        let boxHeight: Double?
+        let canvasWidth: CGFloat
+        let canvasHeight: CGFloat
+    }
+    @MainActor private static var layoutCache: [LayoutKey: Layout] = [:]
+    @MainActor static func clearLayoutCache() { layoutCache.removeAll() }
+
     @MainActor
-    static func image(for item: CanvasOverlay, size: CGSize) -> UIImage {
+    static func layout(for item: CanvasOverlay, in canvas: CGSize) -> Layout {
+        guard let text = item.text else { return Layout(size: item.size(in: canvas), fontSize: nil) }
+        let edge = min(canvas.width, canvas.height)
+        guard edge > 0, canvas.width > 0, canvas.height > 0 else { return Layout(size: .zero, fontSize: nil) }
+        let key = LayoutKey(text: text, fontName: item.fontName, style: item.style, italic: item.isItalic == true,
+                            letterSpacing: item.letterSpacing ?? 0, lineSpacing: item.lineSpacing ?? 0,
+                            scale: item.safeScale, boxWidth: item.textBoxWidth, boxHeight: item.textBoxHeight, canvasWidth: canvas.width, canvasHeight: canvas.height)
+        if let cached = layoutCache[key] { return cached }
+        let defaultWidth = min(canvas.width * 0.86, edge * 0.84)
+        let baseWidth = item.textBoxWidth.map { min(1, max(0.15, $0)) * canvas.width } ?? defaultWidth
+        let width = min(canvas.width * 0.96, max(1, baseWidth * item.safeScale))
+        let maxHeight = max(1, canvas.height * 0.96)
+        let manualHeight = item.textBoxHeight.map { min(maxHeight, max(canvas.height * 0.05, $0 * canvas.height * item.safeScale)) }
+        let availableHeight = manualHeight ?? maxHeight
+        let desiredFont = max(1, min(edge * 0.16 * 0.43 * item.safeScale, width * 0.14))
+        func textHeight(_ fontSize: CGFloat) -> CGFloat {
+            let weight: UIFont.Weight = item.style == "clean" ? .semibold : item.style == "cinema" ? .regular : .bold
+            let base = item.fontName.flatMap { UIFont(name: $0, size: fontSize) } ?? UIFont.systemFont(ofSize: fontSize, weight: weight)
+            let font: UIFont
+            if item.isItalic == true, let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.traitItalic)) {
+                font = UIFont(descriptor: descriptor, size: fontSize)
+            } else { font = base }
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byWordWrapping
+            paragraph.lineSpacing = CGFloat(max(0, item.lineSpacing ?? 0)) * fontSize / 20
+            let string = NSAttributedString(string: text.isEmpty ? " " : text, attributes: [.font: font, .paragraphStyle: paragraph, .kern: (item.letterSpacing ?? 0) * Double(fontSize) / 20])
+            return ceil(string.boundingRect(with: CGSize(width: width * 0.91, height: 1_000_000), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height)
+        }
+        var fontSize = desiredFont
+        if textHeight(fontSize) > availableHeight * 0.84 {
+            var low: CGFloat = 0.1, high = fontSize
+            for _ in 0..<14 {
+                let middle = (low + high) / 2
+                if textHeight(middle) <= availableHeight * 0.84 { low = middle } else { high = middle }
+            }
+            fontSize = low
+        }
+        let automaticHeight = min(maxHeight, max(min(edge * 0.16 * item.safeScale, maxHeight), ceil(textHeight(fontSize) / 0.88) + 2))
+        let height = manualHeight ?? automaticHeight
+        let layout = Layout(size: CGSize(width: width, height: height), fontSize: fontSize)
+        if layoutCache.count >= 256 { layoutCache.removeAll(keepingCapacity: true) }
+        layoutCache[key] = layout
+        return layout
+    }
+
+    @MainActor
+    static func image(for item: CanvasOverlay, size: CGSize, fontSize suppliedFontSize: CGFloat? = nil) -> UIImage {
         let size = CGSize(width: max(1, size.width), height: max(1, size.height))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -53,12 +137,17 @@ enum OverlayArtwork {
                 if let hex = item.textColor, let rgb = UInt(hex, radix: 16) {
                     foreground = UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
                 }
+                if item.textBackground == "transparent" { background = .clear }
+                else if let hex = item.textBackground, let rgb = UInt(hex, radix: 16) {
+                    background = UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 0.85)
+                }
                 background.setFill()
                 UIBezierPath(roundedRect: rect, cornerRadius: size.height * 0.16).fill()
                 let para = NSMutableParagraphStyle()
                 para.alignment = item.textAlignment == "left" ? .left : item.textAlignment == "right" ? .right : .center
                 para.lineBreakMode = .byWordWrapping
-                let fontSize = min(size.height * 0.43, size.width * 0.14)
+                let fontSize = suppliedFontSize ?? min(size.height * 0.43, size.width * 0.14)
+                para.lineSpacing = CGFloat(max(0, item.lineSpacing ?? 0)) * fontSize / 20
                 let baseFont = item.fontName.flatMap { UIFont(name: $0, size: fontSize) } ?? UIFont.systemFont(ofSize: fontSize, weight: weight)
                 let font: UIFont
                 if item.isItalic == true, let descriptor = baseFont.fontDescriptor.withSymbolicTraits(baseFont.fontDescriptor.symbolicTraits.union(.traitItalic)) {
@@ -70,12 +159,45 @@ enum OverlayArtwork {
                 ]
                 if item.isUnderlined == true { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
                 if item.outline == true { attributes[.strokeColor] = UIColor.black; attributes[.strokeWidth] = -3.0 }
+                if item.textShadow == true {
+                    let shadow = NSShadow()
+                    shadow.shadowColor = UIColor.black.withAlphaComponent(0.8)
+                    shadow.shadowBlurRadius = fontSize * 0.12
+                    shadow.shadowOffset = CGSize(width: fontSize * 0.06, height: fontSize * 0.08)
+                    attributes[.shadow] = shadow
+                }
                 let inset = rect.insetBy(dx: size.width * 0.045, dy: size.height * 0.06)
                 let string = NSAttributedString(string: value, attributes: attributes)
                 let measured = string.boundingRect(with: inset.size, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
                 let height = min(inset.height, ceil(measured.height))
                 string.draw(with: CGRect(x: inset.minX, y: rect.midY - height / 2, width: inset.width, height: height),
                             options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            } else if let shape = item.shape {
+                let inset = rect.insetBy(dx: size.width * 0.12, dy: size.height * 0.12)
+                let path: UIBezierPath
+                switch shape {
+                case "circle": path = UIBezierPath(ovalIn: inset)
+                case "square": path = UIBezierPath(roundedRect: inset, cornerRadius: size.width * 0.08)
+                case "bubble":
+                    path = UIBezierPath(roundedRect: CGRect(x: inset.minX, y: inset.minY, width: inset.width, height: inset.height * 0.78), cornerRadius: size.width * 0.12)
+                    path.move(to: CGPoint(x: size.width * 0.3, y: size.height * 0.69))
+                    path.addLine(to: CGPoint(x: size.width * 0.25, y: size.height * 0.88))
+                    path.addLine(to: CGPoint(x: size.width * 0.5, y: size.height * 0.69))
+                    path.close()
+                default:
+                    path = UIBezierPath()
+                    path.move(to: CGPoint(x: size.width * 0.12, y: size.height * 0.38))
+                    path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.38))
+                    path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.2))
+                    path.addLine(to: CGPoint(x: size.width * 0.88, y: size.height * 0.5))
+                    path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.8))
+                    path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.62))
+                    path.addLine(to: CGPoint(x: size.width * 0.12, y: size.height * 0.62))
+                    path.close()
+                }
+                let rgb = item.textColor.flatMap { UInt($0, radix: 16) } ?? 0xFFFFFF
+                UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1).setFill()
+                path.fill()
             } else if let sticker = item.sticker {
                 let font = UIFont.systemFont(ofSize: min(size.width, size.height) * 0.72)
                 let attributes: [NSAttributedString.Key: Any] = [.font: font]
