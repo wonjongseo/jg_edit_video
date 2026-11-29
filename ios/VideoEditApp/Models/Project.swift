@@ -13,6 +13,297 @@ enum CanvasAspectRatio {
     }
 }
 
+// 기존 backdrop 문자열을 유지하면서 사용자 지정 배경을 안전하게 구문 분석합니다.
+enum CanvasBackdrop: Equatable {
+    case solid(String)
+    case gradient(String, String, Double)
+    case blur(Double)
+    case pattern(String)
+    case image
+
+    static let solids: [(String, String)] = [
+        ("검정","000000"), ("흰색","FFFFFF"), ("아이보리","FFF0C9"), ("샌드","E2D0B6"),
+        ("코랄","FF796B"), ("로즈","F0ADB9"), ("라벤더","D4BBED"), ("하늘","AECDEB"),
+        ("민트","AADBC0"), ("옐로","F4CF83"), ("레드","B93B43"), ("네이비","253A56"),
+        ("청록","2B817D"), ("올리브","68754B"), ("회색","777777"), ("차콜","25272B"),
+        ("모카","926C53"), ("버건디","701D39"), ("보라","7045B8"), ("블루","4773BD"),
+        ("피치","FFE1CD"), ("베이지","D6C3AB"), ("파스텔 그린","D9E9D0"), ("연보라","F0E8FF")
+    ]
+    static let gradients: [(String, String, String)] = [
+        ("노을","FF7A5C","8542AD"), ("바다","2961AD","40BFB8"), ("민트","A1DEC2","5996C2"),
+        ("라벤더","BFAEF2","F7C4D9"), ("복숭아","FFD3A5","FD6585"), ("골든","F6D365","FDA085"),
+        ("오로라","43C6AC","191654"), ("스카이","2193B0","6DD5ED"), ("미드나이트","232526","777777"),
+        ("장미","E04B75","F4C6BD"), ("숲","1D604C","B9D6AB"), ("크림","FAF0D7","D1B391")
+    ]
+    static let patterns: [(String, String, String, String)] = [
+        ("grid","모던 그리드","F3EEE7","D8CFC2"), ("stripes","사선","D8E5F2","B9CDE0"),
+        ("checker","체크","E8D8CD","CBB4A3"), ("dots","도트","F4E8F5","C8AEDB"),
+        ("paper","종이 텍스처","F8EFD9","E9DCC0"), ("darkgrid","다크 그리드","252932","414652")
+    ]
+
+    static func hex(_ value: String) -> String? {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let clean = text.hasPrefix("#") ? String(text.dropFirst()) : text
+        guard clean.count == 6, clean.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) }) else { return nil }
+        return clean
+    }
+
+    static func parse(_ raw: String?) -> CanvasBackdrop {
+        guard let raw else { return .solid("000000") }
+        let legacy: [String: String] = ["black":"000000","white":"FFFFFF","cream":"FFF0C9","blue":"4773BD","pink":"F0ADB9"]
+        if let value = legacy[raw] { return .solid(value) }
+        switch raw {
+        case "blur": return .blur(0.5)
+        case "image": return .image
+        case "gradient_sunset": return .gradient("FF7A5C","8542AD",315)
+        case "gradient_ocean": return .gradient("2961AD","40BFB8",315)
+        case "gradient_mint": return .gradient("A1DEC2","5996C2",315)
+        case "gradient_lavender": return .gradient("BFAEF2","F7C4D9",315)
+        default: break
+        }
+        let parts = raw.split(separator: "_").map(String.init)
+        if parts.count == 2 {
+            if parts[0] == "solid", let color = hex(parts[1]) { return .solid(color) }
+            if parts[0] == "blur", let amount = Double(parts[1]), amount.isFinite { return .blur(min(1,max(0,amount))) }
+            if parts[0] == "pattern", patterns.contains(where: { $0.0 == parts[1] }) { return .pattern(parts[1]) }
+        }
+        if parts.count == 4, parts[0] == "gradient", let a = hex(parts[1]), let b = hex(parts[2]),
+           let angle = Double(parts[3]), angle.isFinite { return .gradient(a,b,min(360,max(0,angle))) }
+        return .solid("000000")
+    }
+
+    var storage: String {
+        switch self {
+        case .solid(let color): return "solid_" + (Self.hex(color) ?? "000000")
+        case .gradient(let a, let b, let angle):
+            return "gradient_\(Self.hex(a) ?? "000000")_\(Self.hex(b) ?? "FFFFFF")_\(Int((angle.isFinite ? min(360,max(0,angle)) : 45).rounded()))"
+        case .blur(let amount): return "blur_\(amount.isFinite ? min(1,max(0,amount)) : 0.5)"
+        case .pattern(let id): return "pattern_" + id
+        case .image: return "image"
+        }
+    }
+}
+
+// 새 중심 좌표는 캔버스 자체의 비율입니다. 이전 프로젝트의 정렬 좌표는 그대로 해석합니다.
+enum CanvasPlacement {
+    static func rect(source: CGSize, canvas: CGSize, clip: EditClip) -> CGRect {
+        guard source.width > 0, source.height > 0, canvas.width > 0, canvas.height > 0 else { return .zero }
+        let fit = min(canvas.width / source.width, canvas.height / source.height)
+        let fill = max(canvas.width / source.width, canvas.height / source.height)
+        let zoom = clip.canvasScale ?? 1
+        let factor = (clip.canvasFill == true ? fill : fit) * CGFloat(zoom.isFinite ? min(3,max(0.3,zoom)) : 1)
+        let size = CGSize(width: source.width * factor, height: source.height * factor)
+        func origin(_ center: Double?, legacy: Double?, available: CGFloat, content: CGFloat) -> CGFloat {
+            if let center, center.isFinite { return CGFloat(min(1,max(0,center))) * available - content / 2 }
+            let alignment = legacy ?? 0.5
+            return (available - content) * CGFloat(alignment.isFinite ? alignment : 0.5)
+        }
+        return CGRect(x: origin(clip.canvasCenterX, legacy: clip.canvasX ?? clip.alignment, available: canvas.width, content: size.width),
+                      y: origin(clip.canvasCenterY, legacy: clip.canvasY ?? clip.alignment, available: canvas.height, content: size.height),
+                      width: size.width, height: size.height)
+    }
+}
+
+// 비율은 프로젝트 전체, 배치와 배경은 선택한 클립에만 적용합니다.
+struct CanvasEditDraft: Equatable {
+    let original: EditClip
+    let originalRatio: String?
+    var ratio: String?
+    var clip: EditClip
+    var allClips = false
+    var additionalClipIDs: Set<UUID> = []
+    var copyPlacement = false
+    var copyBackground = false
+
+    init(clip: EditClip, ratio: String?) {
+        original = clip; self.clip = clip; originalRatio = ratio; self.ratio = ratio
+    }
+
+    var placementChanged: Bool {
+        clip.canvasScale != original.canvasScale || clip.canvasFill != original.canvasFill ||
+        clip.canvasX != original.canvasX || clip.canvasY != original.canvasY ||
+        clip.canvasCenterX != original.canvasCenterX || clip.canvasCenterY != original.canvasCenterY ||
+        clip.alignment != original.alignment
+    }
+
+    var backgroundChanged: Bool { clip.backdrop != original.backdrop || clip.backgroundFile != original.backgroundFile }
+    func affects(_ value: EditClip) -> Bool { allClips || value.id == original.id || additionalClipIDs.contains(value.id) }
+
+    func applying(to clips: [EditClip]) -> [EditClip] {
+        clips.map { value in
+            guard affects(value) else { return value }
+            var updated = value
+            if placementChanged || copyPlacement {
+                updated.canvasScale = clip.canvasScale; updated.canvasFill = clip.canvasFill
+                updated.canvasX = clip.canvasX; updated.canvasY = clip.canvasY; updated.alignment = clip.alignment
+                updated.canvasCenterX = clip.canvasCenterX; updated.canvasCenterY = clip.canvasCenterY
+            }
+            if backgroundChanged || copyBackground { updated.backdrop = clip.backdrop; updated.backgroundFile = clip.backgroundFile }
+            return updated
+        }
+    }
+}
+
+// 전환 ID는 프로젝트에 저장되므로 기존 10개 ID를 그대로 유지합니다.
+enum TransitionCatalog {
+    struct Entry: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let detail: String
+        let category: String
+        let icon: String
+        init(_ id: String, _ title: String, _ detail: String, _ category: String, _ icon: String) {
+            self.id = id; self.title = title; self.detail = detail; self.category = category; self.icon = icon
+        }
+    }
+
+    static let entries: [Entry] = [
+        .init("dissolve","디졸브","두 화면이 부드럽게 겹쳐요","기본","circle.lefthalf.filled"),
+        .init("fade_black","페이드 블랙","검정 화면을 거쳐 전환","기본","circle.fill"),
+        .init("fade_white","페이드 화이트","흰 화면을 거쳐 전환","기본","circle"),
+        .init("fade_gray","페이드 그레이","회색 화면을 거쳐 전환","기본","circle.lefthalf.filled"),
+        .init("flash","화이트 플래시","짧고 강한 빛으로 연결","기본","bolt.fill"),
+        .init("soft_flash","소프트 플래시","부드러운 빛과 디졸브","기본","sun.max"),
+        .init("slide_left","왼쪽 슬라이드","두 장면이 왼쪽으로 이동","이동","arrow.left"),
+        .init("slide_right","오른쪽 슬라이드","두 장면이 오른쪽으로 이동","이동","arrow.right"),
+        .init("slide_up","위 슬라이드","두 장면이 위쪽으로 이동","이동","arrow.up"),
+        .init("slide_down","아래 슬라이드","두 장면이 아래쪽으로 이동","이동","arrow.down"),
+        .init("slide_diagonal","대각선 슬라이드","대각선으로 밀어서 연결","이동","arrow.up.left"),
+        .init("cover_left","왼쪽 덮기","새 화면이 오른쪽에서 덮어요","이동","arrow.left.to.line"),
+        .init("cover_right","오른쪽 덮기","새 화면이 왼쪽에서 덮어요","이동","arrow.right.to.line"),
+        .init("cover_up","위 덮기","새 화면이 아래에서 덮어요","이동","arrow.up.to.line"),
+        .init("cover_down","아래 덮기","새 화면이 위에서 덮어요","이동","arrow.down.to.line"),
+        .init("reveal_left","왼쪽 걷어내기","앞 화면이 왼쪽으로 사라져요","이동","arrow.left"),
+        .init("reveal_right","오른쪽 걷어내기","앞 화면이 오른쪽으로 사라져요","이동","arrow.right"),
+        .init("reveal_up","위 걷어내기","앞 화면이 위로 사라져요","이동","arrow.up"),
+        .init("reveal_down","아래 걷어내기","앞 화면이 아래로 사라져요","이동","arrow.down"),
+        .init("wipe","왼쪽 와이프","왼쪽에서 오른쪽으로 교체","와이프","rectangle.lefthalf.inset.filled"),
+        .init("wipe_right","오른쪽 와이프","오른쪽에서 왼쪽으로 교체","와이프","rectangle.righthalf.inset.filled"),
+        .init("wipe_up","위 와이프","아래에서 위로 교체","와이프","rectangle.topthird.inset.filled"),
+        .init("wipe_down","아래 와이프","위에서 아래로 교체","와이프","rectangle.bottomthird.inset.filled"),
+        .init("wipe_soft","소프트 와이프","부드러운 경계로 교체","와이프","drop.halffull"),
+        .init("wipe_diagonal","대각선 와이프","대각선 경계가 이동","와이프","line.diagonal"),
+        .init("split_horizontal","가로 열기","중앙에서 좌우로 열려요","와이프","rectangle.split.2x1"),
+        .init("split_vertical","세로 열기","중앙에서 상하로 열려요","와이프","rectangle.split.1x2"),
+        .init("blinds_vertical","세로 블라인드","여러 세로 조각으로 교체","와이프","rectangle.split.3x1"),
+        .init("blinds_horizontal","가로 블라인드","여러 가로 조각으로 교체","와이프","rectangle.split.1x2"),
+        .init("checker","체크보드","격자 모양으로 화면 교체","와이프","square.grid.3x3"),
+        .init("iris_open","아이리스 오픈","원이 커지면서 장면 교체","모양","circle.dotted"),
+        .init("iris_close","아이리스 클로즈","원이 닫히며 장면 교체","모양","circle.inset.filled"),
+        .init("diamond","다이아몬드","마름모가 커지며 장면 교체","모양","diamond"),
+        .init("box_open","사각형 열기","중앙 사각형이 확대돼요","모양","square.dashed"),
+        .init("zoom","줌 인","새 화면을 확대하며 연결","줌·회전","arrow.up.left.and.arrow.down.right"),
+        .init("zoom_out","줌 아웃","새 화면을 축소하며 연결","줌·회전","arrow.down.right.and.arrow.up.left"),
+        .init("zoom_cross","줌 크로스","두 화면의 크기가 교차","줌·회전","plus.magnifyingglass"),
+        .init("spin","시계 회전","시계 방향으로 돌며 전환","줌·회전","arrow.clockwise"),
+        .init("spin_reverse","반시계 회전","반대 방향으로 돌며 전환","줌·회전","arrow.counterclockwise"),
+        .init("spin_zoom","회전 줌","확대와 회전이 함께 적용","줌·회전","arrow.triangle.2.circlepath"),
+        .init("blur","블러 디졸브","흐려졌다 선명해져요","효과","drop"),
+        .init("motion_blur_x","가로 모션 블러","가로 방향 속도감","효과","wind"),
+        .init("motion_blur_y","세로 모션 블러","세로 방향 속도감","효과","wind"),
+        .init("pixel","픽셀 전환","픽셀 블록이 커졌다 작아져요","효과","square.grid.3x3"),
+        .init("glitch","글리치","색 채널과 화면이 흔들려요","효과","waveform.path"),
+        .init("shake","셰이크","짧은 흔들림으로 연결","효과","camera.metering.unknown"),
+        .init("ripple","물결","중앙부터 물결 왜곡","효과","water.waves"),
+        .init("film_burn","필름 번","따뜻한 필름 빛과 전환","효과","flame")
+    ]
+    static let categories = ["인기","전체","기본","이동","와이프","모양","줌·회전","효과","즐겨찾기"]
+    static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+    static let popular = ["dissolve","fade_black","slide_left","wipe_soft","zoom","blur","flash","iris_open","glitch","spin"]
+    static func filtered(category: String, search: String, favorites: Set<String>) -> [Entry] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty {
+            return entries.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) || $0.detail.localizedCaseInsensitiveContains(query) }
+        }
+        if category == "인기" { return popular.compactMap { byID[$0] } }
+        if category == "전체" { return entries }
+        if category == "즐겨찾기" { return entries.filter { favorites.contains($0.id) } }
+        return entries.filter { $0.category == category }
+    }
+}
+
+// 전환은 경계 전후의 영상 구간만 사용하며 프로젝트 길이와 오디오를 변경하지 않습니다.
+struct TransitionTiming: Equatable {
+    let kind: String
+    var before: Double
+    var after: Double
+    var duration: Double { before + after }
+
+    static func safe(_ value: Double, maximum: Double) -> Double {
+        guard value.isFinite, maximum.isFinite else { return 0 }
+        return max(0, min(maximum, value))
+    }
+
+    static func raw(left: EditClip, right: EditClip) -> TransitionTiming? {
+        guard left.transitionTarget == right.id, let kind = left.transitionOut, TransitionCatalog.byID[kind] != nil else { return nil }
+        let fallback = safe(left.transitionDuration ?? 0.6, maximum: min(left.duration,right.duration)) / 2
+        return TransitionTiming(kind: kind,
+            before: safe(left.transitionBefore ?? fallback, maximum: left.duration),
+            after: safe(left.transitionAfter ?? fallback, maximum: right.duration))
+    }
+
+    // 한 클립의 시작/끝 전환이 겹치면 비례 축소하여 항상 한 경계만 활성화됩니다.
+    static func resolved(_ clips: [EditClip]) -> [TransitionTiming?] {
+        guard clips.count > 1 else { return [] }
+        var result = (0..<(clips.count-1)).map { raw(left: clips[$0], right: clips[$0+1]) }
+        for index in clips.indices {
+            let incoming = index > 0 ? result[index-1]?.after ?? 0 : 0
+            let outgoing = index < result.count ? result[index]?.before ?? 0 : 0
+            let total = incoming + outgoing
+            if total > clips[index].duration, total > 0 {
+                let scale = max(0,clips[index].duration) / total
+                if index > 0 { result[index-1]?.after = incoming * scale }
+                if index < result.count { result[index]?.before = outgoing * scale }
+            }
+        }
+        return result
+    }
+}
+
+struct TransitionEditDraft: Equatable {
+    let leftID: UUID
+    let rightID: UUID
+    var kind: String?
+    var before: Double
+    var after: Double
+    var allBoundaries = false
+    private let initialKind: String?
+    private let initialBefore: Double
+    private let initialAfter: Double
+
+    init(left: EditClip, right: EditClip, existing: TransitionTiming?) {
+        leftID = left.id; rightID = right.id; kind = existing?.kind
+        before = existing?.before ?? min(0.3,left.duration)
+        after = existing?.after ?? min(0.3,right.duration)
+        initialKind = kind; initialBefore = before; initialAfter = after
+    }
+
+    func index(in clips: [EditClip]) -> Int? {
+        guard let i = clips.firstIndex(where: { $0.id == leftID }), i+1 < clips.count, clips[i+1].id == rightID else { return nil }
+        return i
+    }
+
+    func applying(to clips: [EditClip]) -> [EditClip] {
+        guard let selected = index(in: clips) else { return clips }
+        if !allBoundaries, kind == initialKind, before == initialBefore, after == initialAfter { return clips }
+        var edited = clips
+        for i in 0..<(clips.count-1) where i == selected || allBoundaries {
+            if let kind, TransitionCatalog.byID[kind] != nil {
+                let a = TransitionTiming.safe(before, maximum: clips[i].duration)
+                let b = TransitionTiming.safe(after, maximum: clips[i+1].duration)
+                if a+b > 0.001 {
+                    edited[i].transitionOut = kind; edited[i].transitionTarget = clips[i+1].id
+                    edited[i].transitionBefore = a; edited[i].transitionAfter = b; edited[i].transitionDuration = a+b
+                    continue
+                }
+            }
+            edited[i].transitionOut = nil; edited[i].transitionTarget = nil
+            edited[i].transitionBefore = nil; edited[i].transitionAfter = nil; edited[i].transitionDuration = nil
+        }
+        return edited
+    }
+}
+
 struct SubtitleCue: Equatable {
     var start: Double
     var end: Double
@@ -909,6 +1200,8 @@ struct EditClip: Identifiable, Codable, Equatable {
     var canvasFill: Bool? = nil
     var canvasX: Double? = nil
     var canvasY: Double? = nil
+    var canvasCenterX: Double? = nil
+    var canvasCenterY: Double? = nil
     var backgroundFile: String? = nil
     var tintFilter: String? = nil
     var rgbCurves: RGBCurves? = nil
@@ -1603,7 +1896,8 @@ enum PreviewClipOptimizer {
                previous.backdrop == clip.backdrop, previous.alignment == clip.alignment,
                previous.rotationDegrees == clip.rotationDegrees, previous.mirrored == clip.mirrored,
                previous.canvasScale == clip.canvasScale, previous.canvasFill == clip.canvasFill, previous.canvasX == clip.canvasX,
-               previous.canvasY == clip.canvasY, previous.backgroundFile == clip.backgroundFile,
+               previous.canvasY == clip.canvasY, previous.canvasCenterX == clip.canvasCenterX,
+               previous.canvasCenterY == clip.canvasCenterY, previous.backgroundFile == clip.backgroundFile,
                previous.originalAudioSettings == nil, clip.originalAudioSettings == nil,
                (previous.originalAudioDetached == true) == (clip.originalAudioDetached == true),
                previous.volume == clip.volume, previous.tintFilter == clip.tintFilter, previous.filterIntensity == clip.filterIntensity,

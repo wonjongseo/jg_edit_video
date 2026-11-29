@@ -6,6 +6,144 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testTransitionCatalogAndDraftPreserveTimeline() throws {
+        XCTAssertEqual(TransitionCatalog.entries.count, 48)
+        XCTAssertEqual(Set(TransitionCatalog.entries.map(\.id)).count, 48)
+        let legacy = ["fade_black","fade_white","slide_left","slide_right","slide_up","slide_down","zoom","blur","spin","wipe"]
+        XCTAssertTrue(legacy.allSatisfy { TransitionCatalog.byID[$0] != nil })
+        XCTAssertTrue(TransitionCatalog.filtered(category:"전체",search:"디졸브",favorites:[]).contains { $0.id == "dissolve" })
+        XCTAssertEqual(TransitionCatalog.filtered(category:"즐겨찾기",search:"",favorites:["glitch"]).map(\.id), ["glitch"])
+
+        var a = EditClip(fileName:"a",sourceDuration:5,start:1,end:4)
+        let b = EditClip(fileName:"b",sourceDuration:4,end:4)
+        let c = EditClip(fileName:"c",sourceDuration:2,end:2)
+        a.tintFilter = "warm"
+        a.transitionOut = "fade_black"; a.transitionTarget = b.id; a.transitionDuration = 0.6
+        let source = [a,b,c]
+        let existing = try XCTUnwrap(TransitionTiming.resolved(source)[0])
+        var draft = TransitionEditDraft(left:a,right:b,existing:existing)
+        XCTAssertEqual(draft.applying(to:source),source)
+        draft.kind = "slide_left"; draft.before = 0.7; draft.after = 0.25
+        let edited = draft.applying(to:source)
+        XCTAssertEqual(edited[0].transitionTarget,b.id)
+        XCTAssertEqual(edited[0].transitionBefore,0.7)
+        XCTAssertEqual(edited[0].transitionAfter,0.25)
+        XCTAssertEqual(edited[0].tintFilter,"warm")
+        XCTAssertEqual(edited[0].start,a.start)
+        XCTAssertEqual(edited[0].end,a.end)
+        XCTAssertEqual(edited[1],b)
+        XCTAssertEqual(edited[2],c)
+        XCTAssertEqual(edited.map(\.duration),source.map(\.duration))
+        XCTAssertEqual(try JSONDecoder().decode([EditClip].self,from:JSONEncoder().encode(edited)), edited)
+        XCTAssertEqual(draft.applying(to:[b,a,c]), [b,a,c])
+        draft.allBoundaries = true
+        let all = draft.applying(to:source)
+        XCTAssertEqual(all[1].transitionTarget,c.id)
+        XCTAssertNil(all[2].transitionTarget)
+        draft.kind = nil
+        XCTAssertTrue(draft.applying(to:all).allSatisfy { $0.transitionOut == nil })
+    }
+
+    func testTransitionTimingClampsAndAvoidsAdjacentOverlap() throws {
+        var a = EditClip(fileName:"a",sourceDuration:3,end:3)
+        var b = EditClip(fileName:"b",sourceDuration:1,end:1)
+        let c = EditClip(fileName:"c",sourceDuration:2,end:2)
+        a.transitionOut = "dissolve"; a.transitionTarget = b.id
+        a.transitionBefore = 8; a.transitionAfter = 1
+        b.transitionOut = "zoom"; b.transitionTarget = c.id
+        b.transitionBefore = 1; b.transitionAfter = 0
+        let timings = TransitionTiming.resolved([a,b,c])
+        let first = try XCTUnwrap(timings[0]), second = try XCTUnwrap(timings[1])
+        XCTAssertEqual(first.before,3,accuracy:0.001)
+        XCTAssertEqual(first.after+second.before,1,accuracy:0.001)
+        XCTAssertEqual(second.after,0)
+        a.transitionBefore = .nan
+        XCTAssertEqual(TransitionTiming.raw(left:a,right:b)?.before,0)
+        a.transitionTarget = c.id
+        XCTAssertNil(TransitionTiming.raw(left:a,right:b))
+    }
+
+    func testAllTransitionRenderersPreserveEndpointsAndOpaqueFrames() throws {
+        let bounds = CGRect(x:0,y:0,width:64,height:36)
+        let a = CIImage(color:CIColor(red:1,green:0.1,blue:0.2)).cropped(to:bounds)
+        let b = CIImage(color:CIColor(red:0.2,green:0.8,blue:1)).cropped(to:bounds)
+        let context = CIContext(options:[.useSoftwareRenderer:true])
+        let space = try XCTUnwrap(CGColorSpace(name:CGColorSpace.sRGB))
+        func pixels(_ image: CIImage) -> [UInt8] {
+            var data = [UInt8](repeating:0,count:64*36*4)
+            data.withUnsafeMutableBytes { bytes in
+                if let buffer = bytes.baseAddress {
+                    context.render(image,toBitmap:buffer,rowBytes:64*4,bounds:bounds,format:.RGBA8,colorSpace:space)
+                }
+            }
+            return data
+        }
+        let original = pixels(a), destination = pixels(b)
+        for entry in TransitionCatalog.entries {
+            XCTAssertEqual(pixels(TransitionRenderer.render(entry.id,from:a,to:b,bounds:bounds,progress:0)),original,entry.id)
+            XCTAssertEqual(pixels(TransitionRenderer.render(entry.id,from:a,to:b,bounds:bounds,progress:1)),destination,entry.id)
+            for progress in [0.15,0.5,0.85] {
+                let data = pixels(TransitionRenderer.render(entry.id,from:a,to:b,bounds:bounds,progress:progress))
+                let opaque = stride(from:3,to:data.count,by:4).filter { data[$0] >= 250 }.count
+                XCTAssertGreaterThan(opaque,Int(64*36*0.98),entry.id)
+                if entry.id != "fade_black" {
+                    let nonBlack = stride(from:0,to:data.count,by:4).filter { max(data[$0],max(data[$0+1],data[$0+2])) > 20 }.count
+                    XCTAssertGreaterThan(nonBlack,Int(64*36*0.98),entry.id)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testDissolveUsesBothClipsWithoutChangingProjectDuration() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let library = ProjectLibrary(documentsDirectory:directory)
+        var project = EditProject(name:"전환 검증",clips:[])
+        let folder = directory.appendingPathComponent("Projects").appendingPathComponent(project.id.uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        for (name,color) in [("a.mp4",UIColor.red),("b.mp4",UIColor.blue)] {
+            let image = UIGraphicsImageRenderer(size:CGSize(width:64,height:36)).image { ctx in
+                color.setFill(); ctx.fill(CGRect(x:0,y:0,width:64,height:36))
+            }
+            _ = try await StillImageMovieWriter.write(imageData:try XCTUnwrap(image.pngData()),to:folder.appendingPathComponent(name))
+        }
+        let a = EditClip(fileName:"a.mp4",sourceDuration:3,end:3)
+        let b = EditClip(fileName:"b.mp4",sourceDuration:3,end:3)
+        var draft = TransitionEditDraft(left:a,right:b,existing:nil)
+        draft.kind = "dissolve"; draft.before = 0.4; draft.after = 0.4
+        project.clips = draft.applying(to:[a,b])
+        let result = try await CompositionBuilder.make(project:project,library:library,quality:.p720)
+        let duration = try await result.composition.load(.duration)
+        XCTAssertEqual(duration.seconds,6,accuracy:0.05)
+        func center(_ image: CGImage) throws -> [UInt8] {
+            let sample = try XCTUnwrap(image.cropping(to:CGRect(x:CGFloat(image.width/2),y:CGFloat(image.height/2),width:1,height:1)))
+            var rgba = [UInt8](repeating:0,count:4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let ctx = CGContext(data:bytes.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                ctx.draw(sample,in:CGRect(x:0,y:0,width:1,height:1)); return true
+            }
+            XCTAssertTrue(ok)
+            return rgba
+        }
+        for seconds in [2.9,3.0,3.1] {
+            let image = try await EditorPausedFrameRenderer.shared.frame(asset:result.composition,videoComposition:result.videoComposition,time:seconds)
+            let rgba = try center(image)
+            XCTAssertGreaterThan(rgba[0],65)
+            XCTAssertGreaterThan(rgba[2],65)
+        }
+        let generator = AVAssetImageGenerator(asset:result.composition)
+        generator.videoComposition = result.videoComposition
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let (rendered,_) = try await generator.image(at:CMTime(seconds:3,preferredTimescale:600))
+        let rgba = try center(rendered)
+        XCTAssertGreaterThan(rgba[0],65)
+        XCTAssertGreaterThan(rgba[2],65)
+    }
+
     func testColorHistoryAndSelectedClipScope() throws {
         let ids = ColorFilterCatalog.entries.map(\.id)
         var recent: [String] = []
@@ -977,6 +1115,174 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(decoded.defaultPosition(index: 1, in: CGSize(width: 100, height: 100), size: CGSize(width: 20, height: 20)),
                        original.defaultPosition(index: 1, in: CGSize(width: 100, height: 100), size: CGSize(width: 20, height: 20)))
     }
+    func testCanvasBackdropRoundTripAndValidation() throws {
+        XCTAssertEqual(CanvasBackdrop.hex(" #f0ab12 "), "F0AB12")
+        XCTAssertNil(CanvasBackdrop.hex("12#3456"))
+        XCTAssertNil(CanvasBackdrop.hex("12345"))
+        XCTAssertNil(CanvasBackdrop.hex("xyzxyz"))
+        XCTAssertEqual(CanvasBackdrop.parse(nil), .solid("000000"))
+        XCTAssertEqual(CanvasBackdrop.parse("black"), .solid("000000"))
+        XCTAssertEqual(CanvasBackdrop.parse("blur"), .blur(0.5))
+        XCTAssertEqual(CanvasBackdrop.parse("image"), .image)
+        XCTAssertEqual(CanvasBackdrop.parse("gradient_sunset"), .gradient("FF7A5C", "8542AD", 315))
+        XCTAssertEqual(CanvasBackdrop.parse("blur_nan"), .solid("000000"))
+        XCTAssertEqual(CanvasBackdrop.parse("blur_8"), .blur(1))
+        var styles = CanvasBackdrop.solids.map { CanvasBackdrop.solid($0.1) }
+        styles.append(contentsOf: CanvasBackdrop.gradients.map { CanvasBackdrop.gradient($0.1, $0.2, 45) })
+        styles.append(contentsOf: CanvasBackdrop.patterns.map { CanvasBackdrop.pattern($0.0) })
+        styles.append(contentsOf: [.blur(0.35), .gradient("123456", "FEDCBA", 135), .image])
+        for style in styles { XCTAssertEqual(CanvasBackdrop.parse(style.storage), style) }
+        XCTAssertEqual(Set(CanvasBackdrop.solids.map { $0.1 }).count, 24)
+        XCTAssertEqual(CanvasBackdrop.gradients.count, 12)
+        XCTAssertEqual(CanvasBackdrop.patterns.count, 6)
+    }
+
+    func testCanvasScopePreservesOtherClipFieldsAndUnchangedPlacement() throws {
+        var first = EditClip(fileName: "first.mp4", sourceDuration: 8, end: 8)
+        first.visualEffect = "invert"; first.tintFilter = "warm"; first.canvasScale = 0.8
+        var second = EditClip(fileName: "second.mp4", sourceDuration: 6, start: 1, end: 5, speed: 2)
+        second.canvasScale = 1.3; second.canvasX = 0.2; second.volume = 0.25
+        second.backdrop = "image"; second.backgroundFile = "original.jpg"
+        let third = EditClip(fileName: "third.mp4", sourceDuration: 3, end: 3)
+        let originals = [first, second, third]
+        var draft = CanvasEditDraft(clip: first, ratio: "9:16")
+        draft.ratio = "1:1"
+        XCTAssertEqual(draft.applying(to: originals), originals)
+        draft.clip.backdrop = CanvasBackdrop.solid("ABCDEF").storage
+        draft.clip.backgroundFile = nil
+        draft.additionalClipIDs = [second.id]
+        let applied = draft.applying(to: originals)
+        var expectedFirst = first; expectedFirst.backdrop = "solid_ABCDEF"
+        var expectedSecond = second; expectedSecond.backdrop = "solid_ABCDEF"; expectedSecond.backgroundFile = nil
+        XCTAssertEqual(applied, [expectedFirst, expectedSecond, third])
+        XCTAssertEqual(originals[1], second)
+        var scopeOnly = CanvasEditDraft(clip: first, ratio: nil)
+        scopeOnly.copyPlacement = true; scopeOnly.allClips = true
+        let copied = scopeOnly.applying(to: originals)
+        XCTAssertEqual(copied[1].canvasScale, first.canvasScale)
+        XCTAssertEqual(copied[1].backgroundFile, second.backgroundFile)
+        draft.clip.canvasScale = 0.6; draft.clip.canvasCenterX = 0.25; draft.clip.canvasCenterY = 0.75
+        draft.allClips = true
+        let all = draft.applying(to: originals)
+        XCTAssertTrue(all.allSatisfy { $0.canvasScale == 0.6 && $0.canvasCenterX == 0.25 && $0.canvasCenterY == 0.75 })
+        XCTAssertEqual(all[1].speed, second.speed)
+        XCTAssertEqual(all[1].volume, second.volume)
+        XCTAssertEqual(all[0].visualEffect, first.visualEffect)
+        XCTAssertEqual(all[0].tintFilter, first.tintFilter)
+        XCTAssertEqual(try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(all[0])), all[0])
+        let legacy = try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(first))
+        XCTAssertNil(legacy.canvasCenterX); XCTAssertNil(legacy.canvasCenterY)
+    }
+
+    func testCanvasPlacementLegacyAlignmentAndNormalizedCenter() {
+        var clip = EditClip(fileName: "a.mp4", sourceDuration: 4, end: 4)
+        let source = CGSize(width: 160, height: 90), canvas = CGSize(width: 100, height: 100)
+        clip.canvasX = 0; clip.canvasY = 1
+        let legacy = CanvasPlacement.rect(source: source, canvas: canvas, clip: clip)
+        XCTAssertEqual(legacy.minX, 0, accuracy: 0.001)
+        XCTAssertEqual(legacy.maxY, 100, accuracy: 0.001)
+        XCTAssertEqual(legacy.height, 56.25, accuracy: 0.001)
+        clip.canvasCenterX = 0.75; clip.canvasCenterY = 0.25; clip.canvasScale = 0.5
+        let moved = CanvasPlacement.rect(source: source, canvas: canvas, clip: clip)
+        XCTAssertEqual(moved.midX, 75, accuracy: 0.001)
+        XCTAssertEqual(moved.midY, 25, accuracy: 0.001)
+        XCTAssertEqual(moved.width, 50, accuracy: 0.001)
+        clip.canvasFill = true; clip.canvasScale = 1
+        let filled = CanvasPlacement.rect(source: source, canvas: canvas, clip: clip)
+        XCTAssertEqual(filled.height, 100, accuracy: 0.001)
+        XCTAssertEqual(filled.midX, 75, accuracy: 0.001)
+        XCTAssertEqual(filled.midY, 25, accuracy: 0.001)
+        let a = EditClip(fileName: "same.mp4", sourceDuration: 8, start: 0, end: 4)
+        var b = EditClip(fileName: "same.mp4", sourceDuration: 8, start: 4, end: 8)
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([a,b]).count, 1)
+        b.canvasCenterX = 0.25
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([a,b]).count, 2)
+    }
+
+    func testCanvasBackgroundRendererGeneratedPatternsAndCustomColors() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 180, height: 120)
+        let width = Int(bounds.width), height = Int(bounds.height)
+        let input = CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: bounds)
+        let context = CIContext(options: [.useSoftwareRenderer: true])
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        func pixels(_ style: CanvasBackdrop) -> [UInt8] {
+            let output = CanvasBackgroundRenderer.render(style, source: input, photo: nil, bounds: bounds)
+            XCTAssertEqual(output.extent, bounds)
+            var result = [UInt8](repeating: 0, count: width * height * 4)
+            result.withUnsafeMutableBytes {
+                context.render(output, toBitmap: $0.baseAddress!, rowBytes: width * 4, bounds: bounds,
+                               format: .RGBA8, colorSpace: colorSpace)
+            }
+            return result
+        }
+        let solid = pixels(.solid("FF0000"))
+        XCTAssertGreaterThan(solid[0], 240)
+        XCTAssertLessThan(solid[1], 15)
+        XCTAssertEqual(solid[3], 255)
+        XCTAssertNotEqual(pixels(.gradient("FF0000","0000FF",0)), pixels(.gradient("FF0000","0000FF",90)))
+        for pattern in CanvasBackdrop.patterns {
+            let data = pixels(.pattern(pattern.0))
+            let distinct = Set(stride(from: 0, to: data.count, by: 4).map { index in
+                let red = UInt32(data[index]) << 16, green = UInt32(data[index + 1]) << 8
+                return red | green | UInt32(data[index + 2])
+            })
+            XCTAssertGreaterThan(distinct.count, 1, pattern.0)
+            XCTAssertTrue(stride(from: 3, to: data.count, by: 4).allSatisfy { data[$0] == 255 }, pattern.0)
+        }
+    }
+
+    @MainActor
+    func testCanvasFastPreviewMatchesCommittedComposition() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        var project = EditProject(name: "캔버스 렌더링 검증", clips: [], canvas: "1:1")
+        let file = library.projectFile("source.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 36)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 36))
+        }
+        _ = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(image.pngData()), to: file)
+        let original = EditClip(fileName: file.lastPathComponent, sourceDuration: 3, end: 3)
+        project.clips = [original]
+        let before = try await CompositionBuilder.make(project: project, library: library, quality: .p480, forceCustomVideoComposition: true)
+        var draft = CanvasEditDraft(clip: original, ratio: project.canvas)
+        draft.clip.backdrop = "solid_00FF00"
+        draft.clip.canvasScale = 0.5
+        draft.clip.canvasCenterX = 0.25; draft.clip.canvasCenterY = 0.75
+        let edited = draft.applying(to: project.clips)
+        let fast = try await EditorPausedFrameRenderer.shared.frame(asset: before.composition, videoComposition: before.videoComposition,
+                                                                    time: 1, canvasOverrides: [original.id: edited[0]])
+        project.clips = edited
+        let committed = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
+        let normal = try await EditorPausedFrameRenderer.shared.frame(asset: committed.composition, videoComposition: committed.videoComposition, time: 1)
+        XCTAssertEqual(fast.width, normal.width)
+        XCTAssertEqual(fast.height, normal.height)
+        func sample(_ frame: CGImage, x: Int, y: Int) throws -> [UInt8] {
+            let crop = try XCTUnwrap(frame.cropping(to: CGRect(x: CGFloat(x), y: CGFloat(y), width: 1, height: 1)))
+            var value = [UInt8](repeating: 0, count: 4)
+            let ok = value.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return value
+        }
+        let background = try sample(fast, x: fast.width * 3 / 4, y: fast.height / 4)
+        XCTAssertGreaterThan(background[1], 220)
+        XCTAssertLessThan(background[0], 30)
+        let finalBackground = try sample(normal, x: normal.width * 3 / 4, y: normal.height / 4)
+        XCTAssertEqual(background, finalBackground)
+        let foreground = try sample(fast, x: fast.width / 4, y: fast.height * 3 / 4)
+        XCTAssertGreaterThan(foreground[0], 180)
+        let finalForeground = try sample(normal, x: normal.width / 4, y: normal.height * 3 / 4)
+        XCTAssertEqual(foreground, finalForeground)
+    }
+
     func testCustomCanvasRatioValidation() throws {
         XCTAssertEqual(try XCTUnwrap(CanvasAspectRatio.value("21:9")), 21.0 / 9, accuracy: 0.0001)
         XCTAssertEqual(try XCTUnwrap(CanvasAspectRatio.value("5:7")), 5.0 / 7, accuracy: 0.0001)

@@ -585,11 +585,6 @@ private struct TimelineAudioMedia {
     let cue: AudioCue?
 }
 
-private struct TransitionBoundary: Identifiable {
-    let id: UUID
-    let nextID: UUID
-}
-
 // 세로 정렬 드래그는 시간 이동 드래그와 별개의 상태입니다.
 private struct TrackRowDrag {
     let id: TrackKind
@@ -1087,6 +1082,76 @@ private struct AudioSpeedSettings: View {
 }
 
 // 화면에서 실제로 보이는 셀만 샘플 렌더링 및 반복 재생을 요청합니다.
+private struct TransitionSampleThumbnail: View {
+    static let viewport = "transitionSampleViewport"
+    let entry: TransitionCatalog.Entry
+    let viewportHeight: CGFloat
+    let autoplay: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+    @State private var poster: CGImage?
+    @State private var loop: VideoEffectSampleCache.Preview?
+    @State private var failed = false
+
+    private var mode: Int { visible ? (autoplay && !reduceMotion ? 2 : 1) : 0 }
+    var body: some View {
+        ZStack {
+            AppTheme.surface
+            if mode == 2, let loop {
+                TimelineView(.animation(minimumInterval: loop.interval, paused: !visible)) { tick in
+                    if let frame = loop.frame(at: tick.date) { sample(frame) }
+                }
+            } else if let poster { sample(poster) }
+            else {
+                VStack(spacing: 4) {
+                    Image(systemName: entry.icon).font(.system(size: 20, weight: .medium))
+                    Text(failed ? "샘플 없음" : "준비 중").font(.system(size: 9))
+                }.foregroundStyle(AppTheme.secondaryText)
+            }
+        }.frame(width: 112, height: 63).clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: mode == 2 && loop != nil ? "repeat" : "play.fill")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
+                    .padding(5).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 5)).padding(3)
+            }
+            .background {
+                GeometryReader { geo in
+                    let frame = geo.frame(in: .named(Self.viewport))
+                    Color.clear.onAppear { update(frame) }
+                        .onChange(of: frame) { _, rect in update(rect) }
+                        .onChange(of: viewportHeight) { _, _ in update(frame) }
+                }
+            }
+            .task(id: mode) {
+                let request = mode
+                guard request > 0 else { return }
+                failed = false
+                do {
+                    let still = try await TransitionSampleCache.shared.preview(kind: entry.id, animated: false)
+                    try Task.checkCancellation()
+                    poster = still.frames.first
+                    if request == 2 {
+                        let frames = try await TransitionSampleCache.shared.preview(kind: entry.id, animated: true)
+                        try Task.checkCancellation(); loop = frames
+                    }
+                } catch { if !Task.isCancelled { failed = true } }
+            }
+            .onChange(of: mode) { _, request in if request != 2 { loop = nil } }
+            .onDisappear { visible = false; poster = nil; loop = nil }
+            .accessibilityHidden(true)
+    }
+
+    private func update(_ frame: CGRect) {
+        let overlap = min(frame.maxY,viewportHeight) - max(frame.minY,0)
+        visible = viewportHeight > 0 && overlap > 8
+        if !visible { poster = nil; loop = nil }
+    }
+    private func sample(_ frame: CGImage) -> some View {
+        Image(decorative: frame, scale: 1, orientation: .up).resizable().scaledToFill()
+            .frame(width: 112,height: 63).clipped()
+    }
+}
+
 private struct EffectSampleThumbnail: View {
     static let viewport = "videoEffectSampleViewport"
     let entry: VideoEffectCatalog.Entry
@@ -1375,7 +1440,20 @@ struct EditorView: View {
     @State private var subtitleDocument = SubtitleDocument(text: "")
     @Environment(\.scenePhase) private var scenePhase
     @State private var playhead: Double = 0
-    @State private var transitionBoundary: TransitionBoundary?
+    @State private var transitionDraft: TransitionEditDraft?
+    @State private var transitionTab = "전환"
+    @State private var transitionCategory = "인기"
+    @State private var transitionSearchVisible = false
+    @State private var transitionSearch = ""
+    @FocusState private var transitionSearchFocused: Bool
+    @State private var transitionReturnPosition: (time: Double, offset: Double)?
+    @State private var transitionRefreshTask: Task<Void, Never>?
+    @State private var transitionPlaybackRange: ClosedRange<Double>?
+    @AppStorage("transitionFavorites") private var transitionFavoriteIDs = ""
+    @AppStorage("transitionSampleAutoplay") private var transitionSampleAutoplay = true
+    @AppStorage("transitionPortraitFraction") private var transitionPortraitFraction = 0.65
+    @AppStorage("transitionLandscapeFraction") private var transitionLandscapeFraction = 0.65
+    @GestureState private var transitionResizeTranslation: CGFloat = 0
     @State private var selectedClipID: UUID?
     @State private var previewTask: Task<Void, Never>?
     @State private var previewLoading = false
@@ -1407,6 +1485,30 @@ struct EditorView: View {
     @State private var showTitleEditor = false
     @State private var canvasMode = false
     @State private var canvasTab = "비율"
+    @State private var canvasDraft: CanvasEditDraft?
+    @State private var canvasScopeSheet = false
+    @State private var canvasBackgroundTab = "단색"
+    @State private var canvasSolidHex = "000000"
+    @State private var canvasGradientA = "FF7A5C"
+    @State private var canvasGradientB = "8542AD"
+    @State private var canvasGradientAngle = 45.0
+    @State private var canvasSessionID = UUID()
+    @State private var canvasDraftFiles: Set<String> = []
+    @State private var canvasImporting = false
+    @State private var canvasSourceSize: CGSize = .zero
+    @State private var canvasOriginalAspect = 1.0
+    @State private var canvasReturnPosition: (time: Double, offset: Double)?
+    @GestureState private var canvasPanActive = false
+    @GestureState private var canvasPinchActive = false
+    @State private var canvasDragOrigin: CGPoint?
+    @State private var canvasSnap = CanvasCenterSnap.Axes()
+    @State private var canvasRevision = UUID()
+    @State private var canvasTaskToken = UUID()
+    @State private var canvasPreviewRatio: String?
+    @State private var canvasSettleTask: Task<Void, Never>?
+    @AppStorage("canvasPortraitPanelFraction") private var canvasPortraitPanelFraction = 0.65
+    @AppStorage("canvasLandscapePanelFraction") private var canvasLandscapePanelFraction = 0.65
+    @GestureState private var canvasResizeTranslation: CGFloat = 0
     @State private var colorDraft: ColorEditDraft?
     @State private var colorTab = "필터"
     @State private var colorCategory = "인기"
@@ -1460,12 +1562,8 @@ struct EditorView: View {
     @State private var customRatioVisible = false
     @State private var customRatioWidth = "9"
     @State private var customRatioHeight = "16"
-    @State private var canvasBackgroundPrepared = false
     @State private var canvasPinchBase: Double?
     @State private var canvasRefreshTask: Task<Void, Never>?
-    @State private var canvasOriginal: EditorSnapshot?
-    @State private var canvasHistory: [EditorSnapshot] = []
-    @State private var canvasRedo: [EditorSnapshot] = []
     @State private var showBackgroundPicker = false
     @State private var backgroundItem: PhotosPickerItem?
     @State private var stickerMode = false
@@ -1582,6 +1680,11 @@ struct EditorView: View {
             guard let item = notification.object as? AVPlayerItem, item === player.currentItem,
                   wantsPlayback, !isSeeking, !previewLoading,
                   player.currentTime().seconds >= project.duration - 0.08 else { return }
+            if let range = transitionPlaybackRange {
+                playhead = range.lowerBound
+                seekPreview(playAfter: true)
+                return
+            }
             pausePlayback()
             playhead = project.duration
             schedulePreviewStill(item: item, logicalTime: playhead)
@@ -1629,6 +1732,8 @@ struct EditorView: View {
             // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
             guard !showFullPreview else { return }
             effectRefreshTask?.cancel()
+            transitionRefreshTask?.cancel(); transitionRefreshTask = nil
+            if canvasMode { discardCanvasDraft() }
             cancelColorFastPreview(); colorSourceTask?.cancel(); colorReferenceTask?.cancel()
             cancelPreviewStill(clear: true)
             finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
@@ -1718,18 +1823,8 @@ struct EditorView: View {
         }
         .photosPicker(isPresented: $showBackgroundPicker, selection: $backgroundItem, matching: .images)
         .onChange(of: backgroundItem) { _, item in
-            guard let item, let clipID = selectedClipID else { return }
-            Task {
-                do {
-                    guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data), let encoded = image.jpegData(compressionQuality: 0.9) else { throw ProjectError.cannotReadSelectedMedia }
-                    let name = "background_\(UUID().uuidString).jpg"
-                    try encoded.write(to: library.projectFile(name, projectID: project.id), options: .atomic)
-                    guard let index = project.clips.firstIndex(where: { $0.id == clipID }) else { return }
-                    project.clips[index].backgroundFile = name; project.clips[index].backdrop = "image"
-                    persist(); refreshPreview()
-                } catch { importError = error.localizedDescription }
-                backgroundItem = nil
-            }
+            guard let item, canvasDraft != nil, !canvasImporting else { return }
+            importCanvasBackground(item)
         }
     }
 
@@ -1821,7 +1916,6 @@ struct EditorView: View {
         .fileImporter(isPresented: $showMusicPicker,
                       allowedContentTypes: audioImportContentTypes,
                       onCompletion: handleAudioImport)
-        .sheet(item: $transitionBoundary) { boundary in transitionPicker(boundary) }
         .sheet(isPresented: $showSubtitleTranslation) {
             if #available(iOS 18.0, *) {
                 SubtitleTranslationView(items: project.canvasOverlays.filter { $0.hidden != true && $0.locked != true && !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { original, translated, keepOriginal in
@@ -1856,12 +1950,10 @@ struct EditorView: View {
     private var editorScreen: some View {
         GeometryReader { geometry in
             Group {
-                if canvasMode {
-                    if geometry.size.width > geometry.size.height {
-                        HStack(spacing: 0) { VStack { AnyView(canvasPreview).frame(width: editingPreviewSize.width > 0 ? min(editingPreviewSize.width, geometry.size.width * 0.57) : geometry.size.width * 0.52, height: editingPreviewSize.height > 0 ? min(editingPreviewSize.height, max(60, geometry.size.height - 64)) : nil); playbackBar }; Spacer(minLength: 0); AnyView(canvasPanel).frame(width: geometry.size.width * 0.43) }
-                    } else {
-                        VStack(spacing: 0) { AnyView(canvasPreview).frame(maxWidth: .infinity).frame(height: editingPreviewSize.height > 0 ? min(editingPreviewSize.height, geometry.size.height * 0.65) : geometry.size.height * 0.4); playbackBar; Spacer(minLength: 0); AnyView(canvasPanel) }
-                    }
+                if transitionDraft != nil {
+                    AnyView(transitionEditorLayout(size: geometry.size))
+                } else if canvasMode {
+                    AnyView(canvasEditorLayout(size: geometry.size))
                 } else if stickerMode {
                     stickerEditorLayout(size: geometry.size)
                 } else if effectDraft != nil || colorDraft != nil {
@@ -2040,7 +2132,7 @@ struct EditorView: View {
                 }.padding(8)
             }
             VStack { HStack {
-                Text(project.canvas ?? "원본 비율").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                Text(canvasDisplayRatio ?? "원본 비율").font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .padding(7).foregroundStyle(.white).background(.black.opacity(0.6), in: Capsule())
                 Spacer(minLength: 4)
                 if colorDraft != nil { colorPreviewCompareControls }
@@ -2200,7 +2292,7 @@ struct EditorView: View {
                 }.frame(width: width, height: height)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
-        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil && !audioMode && effectDraft == nil && colorDraft == nil &&
+        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil && !audioMode && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
                            !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of: overlayMoveGestureActive) { _, active in
             guard !active else { return }
@@ -2568,9 +2660,9 @@ struct EditorView: View {
                                 let boundary = project.clips.prefix(index + 1).reduce(0.0) { $0 + $1.duration }
                                 let target = project.clips[index + 1]
                                 Button {
-                                    pausePlayback(); transitionBoundary = TransitionBoundary(id: clip.id, nextID: target.id)
+                                    beginTransitionEditor(leftID: clip.id, rightID: target.id)
                                 } label: {
-                                    Image(systemName: "arrow.left.arrow.right")
+                                    Image(systemName: clip.transitionTarget == target.id ? (TransitionCatalog.byID[clip.transitionOut ?? ""]?.icon ?? "arrow.left.arrow.right") : "arrow.left.arrow.right")
                                         .font(.system(size: 11, weight: .bold))
                                         .foregroundStyle(clip.transitionTarget == target.id && clip.transitionOut != nil ? AppTheme.accentForeground : AppTheme.primaryText).frame(width: 32, height: 32)
                                         .background(clip.transitionTarget == target.id && clip.transitionOut != nil ? AppTheme.accent : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
@@ -3620,34 +3712,8 @@ struct EditorView: View {
                 })
             }
             if activeTool == "캔버스" {
-                AnyView(HStack(spacing: 12) {
-                HStack {
-                    ForEach(["원본", "9:16", "16:9", "1:1"], id: \.self) { ratio in
-                        Button(ratio) {
-                            let canvas = ratio == "원본" ? nil : ratio
-                            guard project.canvas != canvas else { return }
-                            pushUndo()
-                            project.canvas = canvas
-                            persist()
-                            refreshPreview()
-                        }.tint((project.canvas ?? "원본") == ratio ? AppTheme.accent : AppTheme.secondaryText)
-                    }
-                }.buttonStyle(.bordered)
-
-                })
-            }
-            if activeTool == "캔버스", let clip = selectedClip {
-                AnyView(HStack(spacing: 12) {
-                Menu("여백 · 화면 배치") {
-                    ForEach(["검정","흰색","크림","블루","흐림"], id: \.self) { label in
-                        Button(label) { editClip(clip) { $0.backdrop = ["흐림":"blur","흰색":"white","크림":"cream","블루":"blue"][label] } }
-                    }
-                    ForEach(["시작 가장자리","가운데","끝 가장자리"], id: \.self) { label in
-                        Button(label) { editClip(clip) { $0.alignment = label == "가운데" ? 0.5 : (label == "끝 가장자리" ? 1 : 0) } }
-                    }
-                }
-
-                })
+                Button("캔버스 편집", systemImage: "rectangle") { beginCanvasMode() }
+                    .buttonStyle(.bordered).tint(AppTheme.accent)
             }
             if activeTool == "오디오" {
                 AnyView(HStack(spacing: 8) {
@@ -3747,73 +3813,482 @@ struct EditorView: View {
             }
     }
 
-    private func transitionPicker(_ boundary: TransitionBoundary) -> some View {
-        NavigationStack {
-            ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("화면 전환").font(.title2.bold())
-                if let index = project.clips.firstIndex(where: { $0.id == boundary.id }), index + 1 < project.clips.count, project.clips[index + 1].id == boundary.nextID {
-                    Text("클립 \(index + 1) → 클립 \(index + 2)").font(.subheadline).foregroundStyle(AppTheme.secondaryText)
-                    let clip = project.clips[index]
-                    let next = project.clips[index + 1]
-                    let selected = clip.transitionTarget == next.id ? clip.transitionOut : nil
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 10) {
-                        ForEach(["없음", "페이드 블랙", "페이드 화이트", "왼쪽 슬라이드", "오른쪽 슬라이드", "위 슬라이드", "아래 슬라이드", "줌", "블러", "회전", "와이프"], id: \.self) { title in
-                            let value = ["페이드 블랙":"fade_black", "페이드 화이트":"fade_white", "왼쪽 슬라이드":"slide_left", "오른쪽 슬라이드":"slide_right", "위 슬라이드":"slide_up", "아래 슬라이드":"slide_down", "줌":"zoom", "블러":"blur", "회전":"spin", "와이프":"wipe"][title]
-                            Button {
-                                pushUndo(); project.clips[index].transitionOut = value
-                                project.clips[index].transitionTarget = value == nil ? nil : next.id
-                                project.clips[index].transitionDuration = value == nil ? nil : (clip.transitionDuration ?? 0.6)
-                                if value == nil {
-                                    project.clips[index].transitionBefore = nil
-                                    project.clips[index].transitionAfter = nil
-                                }
-                                persist(); refreshPreview()
-                            } label: {
-                                VStack(spacing: 8) {
-                                    Image(systemName: ["없음":"circle.slash", "페이드 블랙":"circle.lefthalf.filled", "페이드 화이트":"circle.righthalf.filled", "왼쪽 슬라이드":"arrow.left", "오른쪽 슬라이드":"arrow.right", "위 슬라이드":"arrow.up", "아래 슬라이드":"arrow.down", "줌":"arrow.up.left.and.arrow.down.right", "블러":"drop.halffull", "회전":"arrow.triangle.2.circlepath", "와이프":"rectangle.lefthalf.inset.filled"][title] ?? "circle").font(.title2)
-                                    Text(title).font(.caption)
-                                }.frame(maxWidth: .infinity, minHeight: 76)
-                                    .background(selected == value ? AppTheme.accent.opacity(0.25) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
-                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected == value ? AppTheme.accent : .clear, lineWidth: 2))
+    // MARK: - 화면 전환 스튜디오
+
+    private var transitionIndex: Int? { transitionDraft?.index(in: project.clips) }
+    private var transitionSelectedTiming: TransitionTiming? {
+        guard let draft = transitionDraft, let index = transitionIndex else { return nil }
+        return TransitionTiming.resolved(draft.applying(to: project.clips))[index]
+    }
+    private var transitionCut: Double {
+        guard let index = transitionIndex else { return 0 }
+        return project.clips.prefix(index+1).reduce(0) { $0+$1.duration }
+    }
+    private var transitionLimits: (before: Double, after: Double) {
+        guard let index = transitionIndex else { return (0,0) }
+        let left = project.clips[index], right = project.clips[index+1]
+        if transitionDraft?.allBoundaries == true { return (left.duration,right.duration) }
+        let timings = TransitionTiming.resolved(project.clips)
+        let previous = index > 0 ? timings[index-1]?.after ?? 0 : 0
+        let next = index+1 < timings.count ? timings[index+1]?.before ?? 0 : 0
+        return (max(0,left.duration-previous),max(0,right.duration-next))
+    }
+    private var transitionReplayRange: ClosedRange<Double> {
+        guard let index = transitionIndex else { return 0...max(0.001,project.duration) }
+        let cut = transitionCut
+        let timing = transitionSelectedTiming
+        let lower = max(cut-project.clips[index].duration, cut-(timing?.before ?? 0)-0.35)
+        let upper = min(cut+project.clips[index+1].duration, cut+(timing?.after ?? 0)+0.35)
+        return lower...max(lower+0.001, upper)
+    }
+
+    private func beginTransitionEditor(leftID: UUID, rightID: UUID) {
+        guard transitionDraft == nil, !canvasMode, !overlayDraftMode, !audioMode, !audioBusy,
+              effectDraft == nil, colorDraft == nil, !importing,
+              let index = project.clips.firstIndex(where: { $0.id == leftID }),
+              index+1 < project.clips.count, project.clips[index+1].id == rightID else { return }
+        pausePlayback()
+        transitionReturnPosition = (playhead,timelineViewportOffset)
+        let existing = TransitionTiming.resolved(project.clips)[index]
+        transitionDraft = TransitionEditDraft(left: project.clips[index], right: project.clips[index+1], existing: existing)
+        transitionTab = "전환"; transitionCategory = existing.flatMap { TransitionCatalog.byID[$0.kind]?.category } ?? "인기"
+        resetTransitionSearch()
+        showTransitionFrame()
+        refreshPreview()
+    }
+
+    private func finishTransitionEditor(save: Bool) {
+        guard let draft = transitionDraft else { return }
+        if save {
+            guard draft.index(in: project.clips) != nil else { return }
+            let updated = draft.applying(to: project.clips)
+            if updated != project.clips { pushUndo(); project.clips = updated; persist() }
+        }
+        transitionRefreshTask?.cancel(); transitionRefreshTask = nil
+        pausePlayback(); transitionDraft = nil; resetTransitionSearch()
+        if let position = transitionReturnPosition {
+            playhead = min(project.duration,max(0,position.time)); timelineViewportOffset = position.offset
+        }
+        transitionReturnPosition = nil
+        refreshPreview()
+    }
+
+    private func showTransitionFrame() {
+        let timing = transitionSelectedTiming
+        let cut = transitionCut
+        // 검정/흰색 페이드의 정확한 중앙만 멈춰 보이지 않도록 전환이 진행 중인 시점으로 이동합니다.
+        if let timing, timing.before > 0.001 { playhead = max(0,cut-timing.before*0.45) }
+        else if let timing, timing.after > 0.001 { playhead = min(project.duration,cut+timing.after*0.45) }
+        else { playhead = min(project.duration,max(0,cut-0.04)) }
+    }
+
+    private func scheduleTransitionPreview(immediate: Bool = false) {
+        transitionRefreshTask?.cancel(); transitionRefreshTask = nil
+        pausePlayback()
+        showTransitionFrame()
+        if immediate { refreshPreview(); return }
+        transitionRefreshTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, transitionDraft != nil else { return }
+            transitionRefreshTask = nil
+            refreshPreview()
+        }
+    }
+
+    private func chooseTransition(_ kind: String?) {
+        guard var draft = transitionDraft else { return }
+        transitionSearchFocused = false
+        draft.kind = kind
+        if kind != nil {
+            let limits = transitionLimits
+            draft.before = min(limits.before, max(0,draft.before))
+            draft.after = min(limits.after, max(0,draft.after))
+            if draft.before+draft.after <= 0.001 {
+                draft.before = min(0.3,limits.before); draft.after = min(0.3,limits.after)
+            }
+        }
+        transitionDraft = draft; scheduleTransitionPreview(immediate: true)
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private func setTransitionTime(before: Double? = nil, after: Double? = nil, immediate: Bool = false) {
+        guard var draft = transitionDraft, draft.kind != nil else { return }
+        let limits = transitionLimits
+        if let before { draft.before = TransitionTiming.safe(before, maximum: limits.before) }
+        if let after { draft.after = TransitionTiming.safe(after, maximum: limits.after) }
+        transitionDraft = draft; scheduleTransitionPreview(immediate: immediate)
+    }
+
+    private func setTransitionTotal(_ seconds: Double, immediate: Bool = false) {
+        let limits = transitionLimits
+        let target = min(limits.before+limits.after,max(0,seconds))
+        var before = min(limits.before,target/2), after = min(limits.after,target/2)
+        before += min(limits.before-before,max(0,target-before-after))
+        after += min(limits.after-after,max(0,target-before-after))
+        setTransitionTime(before: before, after: after, immediate: immediate)
+    }
+
+    private func toggleTransitionScope() {
+        guard var draft = transitionDraft else { return }
+        draft.allBoundaries.toggle(); transitionDraft = draft
+        let limits = transitionLimits
+        draft.before = min(limits.before,draft.before); draft.after = min(limits.after,draft.after)
+        transitionDraft = draft; scheduleTransitionPreview(immediate: true)
+    }
+
+    private func playTransitionPreview() {
+        if wantsPlayback { pausePlayback(); return }
+        guard transitionDraft != nil, !previewLoading, previewError == nil, transitionRefreshTask == nil,
+              player.currentItem != nil else { return }
+        let range = transitionReplayRange
+        playhead = range.lowerBound
+        transitionPlaybackRange = range
+        wantsPlayback = true
+        seekPreview(playAfter: true)
+    }
+
+    private func transitionPanelFraction(landscape: Bool, available: CGFloat) -> CGFloat {
+        let stored = landscape ? transitionLandscapeFraction : transitionPortraitFraction
+        return StickerPanelLayout.fraction(stored.isFinite ? stored : 0.65, available: available,
+                                          landscape: landscape, translation: transitionResizeTranslation)
+    }
+    private func saveTransitionFraction(_ fraction: CGFloat, landscape: Bool) {
+        if landscape { transitionLandscapeFraction = Double(fraction) }
+        else { transitionPortraitFraction = Double(fraction) }
+    }
+    private func transitionResizeHandle(landscape: Bool, available: CGFloat) -> some View {
+        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
+            .frame(width: landscape ? 4 : 36,height: landscape ? 36 : 4)
+            .frame(maxWidth: landscape ? 24 : .infinity,maxHeight: landscape ? .infinity : 24)
+            .background(AppTheme.surface).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3,coordinateSpace: .global)
+                .updating($transitionResizeTranslation) { value,state,transaction in
+                    transaction.animation = nil
+                    state = landscape ? value.translation.width : value.translation.height
+                }.onEnded { value in
+                    let stored = landscape ? transitionLandscapeFraction : transitionPortraitFraction
+                    let movement = landscape ? value.translation.width : value.translation.height
+                    saveTransitionFraction(StickerPanelLayout.fraction(stored, available: available,
+                                                landscape: landscape, translation: movement), landscape: landscape)
+                })
+            .onTapGesture(count: 2) { saveTransitionFraction(0.65,landscape: landscape) }
+            .accessibilityLabel("화면 전환 편집 패널 크기")
+            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
+            .accessibilityAdjustableAction { direction in
+                let movement: CGFloat
+                switch direction {
+                case .increment: movement = -available * 0.05
+                case .decrement: movement = available * 0.05
+                @unknown default: return
+                }
+                let stored = landscape ? transitionLandscapeFraction : transitionPortraitFraction
+                saveTransitionFraction(StickerPanelLayout.fraction(stored,available: available,
+                    landscape: landscape,translation: movement), landscape: landscape)
+            }
+    }
+
+    @ViewBuilder
+    private func transitionEditorLayout(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        let available = max(1,(landscape ? size.width : size.height)-24)
+        let panel = available * transitionPanelFraction(landscape: landscape,available: available)
+        if landscape {
+            HStack(spacing: 0) {
+                AnyView(transitionVideoPreview).frame(width: available-panel).frame(maxHeight: .infinity)
+                transitionResizeHandle(landscape: true,available: available).frame(width: 24)
+                AnyView(transitionEditorPanel).frame(width: panel).frame(maxHeight: .infinity)
+            }
+        } else {
+            VStack(spacing: 0) {
+                AnyView(transitionVideoPreview).frame(height: available-panel).frame(maxWidth: .infinity)
+                transitionResizeHandle(landscape: false,available: available).frame(height: 24)
+                AnyView(transitionEditorPanel).frame(height: panel).frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var transitionVideoPreview: some View {
+        VStack(spacing: 0) {
+            AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
+            transitionTransport
+        }
+    }
+
+    private var transitionTransport: some View {
+        let range = transitionReplayRange
+        return VStack(spacing: 1) {
+            HStack(spacing: 6) {
+                Text(playhead.timeLabel).font(.system(size: 11,weight: .bold,design: .monospaced))
+                Spacer(minLength: 2)
+                Button { playTransitionPreview() } label: {
+                    Label(wantsPlayback ? "일시정지" : "전환 재생",systemImage: wantsPlayback ? "pause.fill" : "play.fill")
+                        .font(.system(size: 12,weight: .bold)).padding(.horizontal,10).frame(height: 32)
+                        .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent,in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).disabled(previewLoading || previewError != nil || transitionRefreshTask != nil)
+                Spacer(minLength: 2)
+                Image(systemName: "repeat").font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+            }
+            Slider(value: Binding(get: { min(range.upperBound,max(range.lowerBound,playhead)) },
+                                  set: { seek(to: $0) }), in: range)
+                .tint(AppTheme.accent).frame(height: 20).accessibilityLabel("전환 미리보기 재생 위치")
+        }.padding(.horizontal,10).padding(.vertical,4).background(AppTheme.surface)
+    }
+
+    private var transitionEditorPanel: some View {
+        VStack(spacing: 0) {
+            transitionHeader
+            HStack(spacing: 5) {
+                fxTabButton("전환",icon: "arrow.left.arrow.right",active: transitionTab == "전환") {
+                    transitionTab = "전환"
+                }
+                fxTabButton("길이",icon: "clock",active: transitionTab == "길이") {
+                    resetTransitionSearch(); transitionTab = "길이"
+                }
+            }.padding(.horizontal,8).padding(.vertical,3)
+            if transitionTab == "전환" { transitionBrowser }
+            else {
+                ScrollView { transitionDurationContent.padding(10) }.frame(maxHeight: .infinity)
+            }
+            Divider()
+            transitionFooter
+        }.frame(maxWidth: .infinity,maxHeight: .infinity).background(AppTheme.background)
+    }
+
+    private var transitionHeader: some View {
+        HStack(spacing: 6) {
+            Button { finishTransitionEditor(save: false) } label: {
+                Image(systemName: "xmark").font(.system(size: 14,weight: .semibold))
+                    .frame(width:44,height:44).contentShape(Rectangle())
+            }.accessibilityLabel("화면 전환 취소")
+            VStack(alignment: .leading,spacing: 2) {
+                Text("화면 전환").font(.system(size: 15,weight: .bold))
+                if let index = transitionIndex {
+                    Text("클립 \(index+1) → \(index+2)").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                }
+            }
+            Spacer(minLength: 0)
+            Button { finishTransitionEditor(save: true) } label: {
+                Label("완료",systemImage: "checkmark").font(.system(size:12,weight:.bold))
+                    .foregroundStyle(AppTheme.accentForeground).padding(.horizontal,12).frame(height:32)
+                    .background(AppTheme.accent,in: RoundedRectangle(cornerRadius: 9)).frame(minHeight:44)
+            }.accessibilityLabel("화면 전환 적용 완료")
+        }.buttonStyle(.plain).padding(.horizontal,8).background(AppTheme.surface)
+    }
+
+    private var transitionFavorites: Set<String> { Set(transitionFavoriteIDs.split(separator: ",").map(String.init)) }
+    private func toggleTransitionFavorite(_ id: String) {
+        var favorites = transitionFavorites
+        if favorites.contains(id) { favorites.remove(id) } else { favorites.insert(id) }
+        transitionFavoriteIDs = favorites.sorted().joined(separator: ",")
+    }
+    private func resetTransitionSearch() {
+        transitionSearchFocused = false; transitionSearchVisible = false; transitionSearch = ""
+    }
+
+    private var transitionCategoryBar: some View {
+        HStack(spacing: 5) {
+            if transitionSearchVisible {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                    TextField("\(TransitionCatalog.entries.count)개 전환 검색",text: $transitionSearch)
+                        .font(.system(size:12)).focused($transitionSearchFocused).submitLabel(.search)
+                        .onSubmit { transitionSearchFocused = false }
+                    if !transitionSearch.isEmpty {
+                        Button { transitionSearch = "" } label: { Image(systemName:"xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("검색어 지우기")
+                    }
+                }.padding(.horizontal,8).frame(height:34)
+                    .foregroundStyle(AppTheme.secondaryText).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:8))
+                Button("닫기") { resetTransitionSearch() }
+                    .font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent).buttonStyle(.plain)
+            } else {
+                ScrollView(.horizontal,showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(TransitionCatalog.categories,id: \.self) { category in
+                            Button { transitionCategory = category } label: {
+                                Text(category).font(.system(size:12,weight:.medium)).padding(.horizontal,10).frame(height:30)
+                                    .foregroundStyle(transitionCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
+                                    .background(transitionCategory == category ? AppTheme.accent : AppTheme.elevated,in: Capsule())
+                                    .frame(minHeight:36)
                             }.buttonStyle(.plain)
                         }
                     }
-                    if selected != nil {
-                        let boundaryTime = project.clips.prefix(index + 1).reduce(0.0) { $0 + $1.duration }
-                        let before = min(clip.duration, max(0, clip.transitionBefore ?? min(clip.transitionDuration ?? 0.6, clip.duration, next.duration) / 2))
-                        let after = min(next.duration, max(0, clip.transitionAfter ?? min(clip.transitionDuration ?? 0.6, clip.duration, next.duration) / 2))
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("전환 범위").font(.headline)
-                            HStack {
-                                Text("시작 \((boundaryTime - before).timeLabel)")
-                                Spacer()
-                                Text("경계 \(boundaryTime.timeLabel)")
-                                Spacer()
-                                Text("끝 \((boundaryTime + after).timeLabel)")
-                            }.font(.caption).monospacedDigit().foregroundStyle(AppTheme.secondaryText)
-                            HStack { Text("앞 클립 시작점"); Spacer(); Text(String(format: "경계 %.1f초 전", before)) }
-                            Slider(value: Binding(get: {
-                                min(project.clips[index].duration, max(0, project.clips[index].transitionBefore ?? min(project.clips[index].transitionDuration ?? 0.6, project.clips[index].duration, project.clips[index + 1].duration) / 2))
-                            }, set: { project.clips[index].transitionBefore = $0 }), in: 0...max(0.001, clip.duration), onEditingChanged: { editing in
-                                if editing { pushUndo() } else { persist(); refreshPreview() }
-                            }).tint(AppTheme.accent)
-                            HStack { Text("뒤 클립 끝점"); Spacer(); Text(String(format: "경계 %.1f초 후", after)) }
-                            Slider(value: Binding(get: {
-                                min(project.clips[index + 1].duration, max(0, project.clips[index].transitionAfter ?? min(project.clips[index].transitionDuration ?? 0.6, project.clips[index].duration, project.clips[index + 1].duration) / 2))
-                            }, set: { project.clips[index].transitionAfter = $0 }), in: 0...max(0.001, next.duration), onEditingChanged: { editing in
-                                if editing { pushUndo() } else { persist(); refreshPreview() }
-                            }).tint(AppTheme.accent)
-                            Text("슬라이더로 각 클립에 적용되는 시작점과 끝점을 조절하세요.")
-                                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
+                Button {
+                    transitionSearchVisible = true; transitionSearchFocused = true
+                } label: {
+                    Image(systemName:"magnifyingglass").font(.system(size:15,weight:.semibold))
+                        .frame(width:36,height:34).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:8))
+                }.buttonStyle(.plain).accessibilityLabel("전환 검색")
+            }
+            Button { transitionSampleAutoplay.toggle() } label: {
+                Image(systemName: transitionSampleAutoplay ? "play.rectangle.fill" : "pause.rectangle")
+                    .font(.system(size:15)).foregroundStyle(transitionSampleAutoplay ? AppTheme.accent : AppTheme.secondaryText)
+                    .frame(width:32,height:34)
+            }.buttonStyle(.plain).accessibilityLabel("샘플 자동 재생")
+        }.padding(.horizontal,8)
+    }
+
+    private var transitionBrowser: some View {
+        let entries = TransitionCatalog.filtered(category: transitionCategory, search: transitionSearch, favorites: transitionFavorites)
+        return VStack(spacing: 2) {
+            transitionCategoryBar
+            GeometryReader { geo in
+                ScrollView {
+                    LazyVStack(spacing: 5) {
+                        if transitionSearch.isEmpty {
+                            Button { chooseTransition(nil) } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "circle.slash").font(.system(size: 19)).frame(width:42,height:40)
+                                    Text("전환 없음").font(.system(size:13,weight:.semibold))
+                                    Spacer()
+                                    if transitionDraft?.kind == nil { Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
+                                }.padding(.horizontal,8).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:9))
+                            }.buttonStyle(.plain)
+                        }
+                        ForEach(entries) { entry in transitionRow(entry,viewportHeight: geo.size.height) }
+                        if entries.isEmpty {
+                            Text("전환이 없어요. 다른 카테고리나 검색어를 선택하세요.")
+                                .font(.system(size:12)).foregroundStyle(AppTheme.secondaryText).padding(20)
+                        }
+                    }.padding(.horizontal,8).padding(.vertical,5)
+                }.coordinateSpace(name:TransitionSampleThumbnail.viewport).scrollDismissesKeyboard(.interactively)
+            }
+        }.frame(maxHeight:.infinity)
+    }
+
+    private func transitionRow(_ entry: TransitionCatalog.Entry, viewportHeight: CGFloat) -> some View {
+        let selected = transitionDraft?.kind == entry.id
+        return HStack(spacing: 6) {
+            Button { chooseTransition(entry.id) } label: {
+                HStack(spacing: 9) {
+                    TransitionSampleThumbnail(entry:entry,viewportHeight:viewportHeight,
+                        autoplay:transitionSampleAutoplay && !wantsPlayback && !previewLoading)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(entry.title).font(.system(size:13,weight:selected ? .bold : .semibold)).lineLimit(1)
+                            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                        Text(entry.detail).font(.system(size:10)).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
+                    }
+                    Spacer(minLength:0)
+                    if selected { Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+            Button { toggleTransitionFavorite(entry.id) } label: {
+                Image(systemName:transitionFavorites.contains(entry.id) ? "heart.fill" : "heart")
+                    .foregroundStyle(transitionFavorites.contains(entry.id) ? .pink : AppTheme.secondaryText)
+                    .font(.system(size:14,weight:.semibold)).frame(width:34,height:40)
+            }.buttonStyle(.plain).accessibilityLabel("전환 즐겨찾기")
+        }.padding(5).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:10))
+            .overlay { RoundedRectangle(cornerRadius:10).strokeBorder(selected ? AppTheme.accent : AppTheme.line,lineWidth:selected ? 2 : 1) }
+    }
+
+    private var transitionDurationContent: some View {
+        VStack(alignment:.leading,spacing:9) {
+            if let draft = transitionDraft, draft.kind != nil {
+                let timing = transitionSelectedTiming
+                let before = timing?.before ?? 0, after = timing?.after ?? 0
+                let limits = transitionLimits
+                HStack {
+                    Text("전환 길이").font(.system(size:13,weight:.bold))
+                    Spacer()
+                    Text(String(format:"%.2f초",before+after)).font(.system(size:13,weight:.bold,design:.monospaced)).foregroundStyle(AppTheme.accent)
+                }
+                transitionRangeDiagram(before:before,after:after)
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:5) {
+                        ForEach([0.2,0.5,1.0,1.5,2.0,3.0],id:\.self) { seconds in
+                            Button { setTransitionTotal(seconds,immediate:true) } label: {
+                                Text(String(format:"%.1f초",seconds)).font(.system(size:12,weight:.medium))
+                                    .padding(.horizontal,9).frame(height:32)
+                                    .foregroundStyle(abs(before+after-seconds)<0.04 ? AppTheme.accentForeground : AppTheme.secondaryText)
+                                    .background(abs(before+after-seconds)<0.04 ? AppTheme.accent : AppTheme.elevated,in:Capsule())
+                            }.buttonStyle(.plain)
                         }
                     }
-                } else {
-                    Text("클립 순서가 변경되어 이 전환을 편집할 수 없습니다.").foregroundStyle(AppTheme.secondaryText)
                 }
-            }.padding(20)
-            }.background(AppTheme.background).toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { transitionBoundary = nil } } }
-        }.presentationDetents([.medium, .large])
+                Slider(value:Binding(get:{ min(limits.before+limits.after,max(0, (transitionDraft?.before ?? 0)+(transitionDraft?.after ?? 0))) },
+                    set:{ setTransitionTotal($0) }),in:0...max(0.001,limits.before+limits.after),
+                    onEditingChanged:{ if !$0 { scheduleTransitionPreview(immediate:true) } })
+                    .tint(AppTheme.accent).accessibilityLabel("전체 전환 길이")
+                Divider()
+                Text("경계 앞·뒤 미세 조정").font(.system(size:13,weight:.semibold))
+                transitionSideSlider("앞 클립",value:before,limit:limits.before,isBefore:true)
+                transitionSideSlider("뒤 클립",value:after,limit:limits.after,isBefore:false)
+                if abs(before-draft.before)>0.001 || abs(after-draft.after)>0.001 {
+                    Text("인접 전환과 겹치지 않도록 실제 적용 길이를 자동으로 조절했어요.")
+                        .font(.system(size:11)).foregroundStyle(AppTheme.accent)
+                }
+                Text("영상 길이와 오디오 위치는 그대로 유지됩니다. 상대 클립은 잘라낸 영상이 노출되지 않도록 경계 프레임을 사용합니다.")
+                    .font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
+            } else {
+                VStack(spacing:8) {
+                    Image(systemName:"clock").font(.system(size:26)).foregroundStyle(AppTheme.secondaryText)
+                    Text("먼저 전환을 선택하세요.").font(.system(size:13,weight:.semibold))
+                    Button("전환 선택") { transitionTab = "전환" }.font(.system(size:12)).buttonStyle(.bordered).tint(AppTheme.accent)
+                }.frame(maxWidth:.infinity).padding(20)
+            }
+        }
+    }
+
+    private func transitionSideSlider(_ title: String, value: Double, limit: Double, isBefore: Bool) -> some View {
+        VStack(spacing:2) {
+            HStack {
+                Text(title).font(.system(size:12,weight:.medium)); Spacer()
+                Text(String(format:"%.2f초",value)).font(.system(size:12,design:.monospaced)).foregroundStyle(AppTheme.accent)
+            }
+            Slider(value:Binding(get:{ min(limit,max(0,isBefore ? (transitionDraft?.before ?? 0) : (transitionDraft?.after ?? 0))) },
+                set:{ if isBefore { setTransitionTime(before:$0) } else { setTransitionTime(after:$0) } }),
+                in:0...max(0.001,limit),onEditingChanged:{ if !$0 { scheduleTransitionPreview(immediate:true) } })
+                .tint(AppTheme.accent).disabled(limit<=0.001).accessibilityLabel(title+" 전환 길이")
+        }
+    }
+
+    private func transitionRangeDiagram(before: Double, after: Double) -> some View {
+        let total = max(0.001,before+after)
+        return VStack(spacing:5) {
+            HStack {
+                Text((transitionCut-before).timeLabel)
+                Spacer()
+                Text("경계 "+transitionCut.timeLabel)
+                Spacer()
+                Text((transitionCut+after).timeLabel)
+            }.font(.system(size:10,design:.monospaced)).foregroundStyle(AppTheme.secondaryText)
+            GeometryReader { geo in
+                let split = geo.size.width * CGFloat(before/total)
+                ZStack(alignment:.leading) {
+                    HStack(spacing:0) {
+                        Rectangle().fill(AppTheme.video.opacity(0.65)).frame(width:split)
+                        Rectangle().fill(AppTheme.accent.opacity(0.65))
+                    }
+                    Rectangle().fill(.white).frame(width:2).position(x:split,y:geo.size.height/2)
+                }.clipShape(RoundedRectangle(cornerRadius:7))
+                    .overlay {
+                        HStack { Text("앞 클립"); Spacer(); Text("뒤 클립") }
+                            .font(.system(size:10,weight:.semibold)).foregroundStyle(.white).padding(.horizontal,8)
+                    }
+            }.frame(height:32)
+        }
+    }
+
+    private var transitionFooter: some View {
+        HStack(spacing:8) {
+            Button {
+                resetTransitionSearch(); transitionTab = "길이"
+            } label: {
+                Label(transitionSelectedTiming.map { String(format:"%.2f초",$0.duration) } ?? "전환 없음",
+                      systemImage:"clock").font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent)
+            }.buttonStyle(.plain)
+            Spacer(minLength:0)
+            Button { toggleTransitionScope() } label: {
+                Label(transitionDraft?.allBoundaries == true ? "모든 경계" : "현재 경계",
+                      systemImage:transitionDraft?.allBoundaries == true ? "checkmark.circle.fill" : "square.stack")
+                    .font(.system(size:11,weight:.semibold))
+                    .foregroundStyle(transitionDraft?.allBoundaries == true ? AppTheme.accent : AppTheme.secondaryText)
+                    .padding(.horizontal,8).frame(height:34)
+                    .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+            }.buttonStyle(.plain).accessibilityLabel("모든 클립 경계에 적용")
+                .accessibilityAddTraits(transitionDraft?.allBoundaries == true ? .isSelected : [])
+        }.padding(.horizontal,10).frame(minHeight:44).background(AppTheme.surface)
     }
 
     // MARK: - 영상 효과 스튜디오
@@ -4048,7 +4523,7 @@ struct EditorView: View {
                     Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
                         .frame(width: 40, height: 34).foregroundStyle(AppTheme.accentForeground)
                         .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                }.disabled(previewLoading || previewError != nil || player.currentItem == nil)
+                }.disabled(previewLoading || previewError != nil || player.currentItem == nil || (canvasMode && canvasSettleTask != nil))
                     .accessibilityLabel(wantsPlayback ? "일시정지" : "재생")
                 Button { seek(by: 1.0 / 30.0) } label: {
                     Image(systemName: "forward.frame.fill").frame(width: 34, height: 34)
@@ -5560,12 +6035,61 @@ struct EditorView: View {
         }
     }
 
-    private func scheduleCanvasPreview() {
-        canvasRefreshTask?.cancel()
+    private func cancelCanvasPreviewTasks() {
+        canvasTaskToken = UUID()
+        canvasRefreshTask?.cancel(); canvasRefreshTask = nil
+        canvasSettleTask?.cancel(); canvasSettleTask = nil
+    }
+
+    // 드래그 중에는 디코드된 프레임을 재사용하고, 입력이 멈췄을 때 플레이어 합성을 갱신합니다.
+    private func scheduleCanvasPreview(immediate: Bool = false) {
+        guard let draft = canvasDraft else { return }
+        canvasRevision = UUID()
+        pausePlayback()
+        if immediate || canvasPreviewRatio != draft.ratio {
+            cancelCanvasPreviewTasks()
+            refreshPreview()
+            return
+        }
+        canvasSettleTask?.cancel()
+        canvasSettleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(260))
+            guard !Task.isCancelled, canvasDraft != nil else { return }
+            canvasSettleTask = nil
+            refreshPreview()
+        }
+        requestCanvasFastFrame()
+    }
+
+    private func requestCanvasFastFrame() {
+        guard canvasRefreshTask == nil, canvasDraft != nil else { return }
+        let token = UUID(); canvasTaskToken = token
         canvasRefreshTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(160))
-            guard !Task.isCancelled else { return }
-            persist(); refreshPreview()
+            try? await Task.sleep(for: .milliseconds(45))
+            guard !Task.isCancelled, canvasTaskToken == token else { return }
+            let revision = canvasRevision
+            defer {
+                if canvasTaskToken == token {
+                    canvasRefreshTask = nil
+                    if canvasRevision != revision { requestCanvasFastFrame() }
+                }
+            }
+            guard let draft = canvasDraft, draft.ratio == canvasPreviewRatio, !previewLoading,
+                  let item = player.currentItem, let composition = item.videoComposition,
+                  composition.customVideoCompositorClass != nil else { return }
+            let time = playhead, decodeTime = previewDecodeTime(playhead, item: item)
+            let clips = draft.applying(to: project.clips).filter { draft.affects($0) }
+            let overrides = Dictionary(uniqueKeysWithValues: clips.map { ($0.id, $0) })
+            cancelPreviewStill(clear: false)
+            do {
+                let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
+                    videoComposition: composition, time: decodeTime, canvasOverrides: overrides)
+                guard !Task.isCancelled, canvasTaskToken == token, canvasDraft != nil,
+                      player.currentItem === item, !wantsPlayback, abs(playhead - time) < 0.025 else { return }
+                previewStillImage = UIImage(cgImage: frame); previewStillTime = time; previewStillError = nil
+            } catch {
+                // 정지 프레임을 유지하고 입력 종료 후 정상 합성으로 복구합니다.
+            }
         }
     }
 
@@ -6458,120 +6982,751 @@ struct EditorView: View {
         }
     }
 
-    private var canvasPreview: some View {
-        preview.simultaneousGesture(MagnificationGesture().onChanged { value in
-            guard let id = selectedClipID, let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
-            if canvasPinchBase == nil { canvasPinchBase = project.clips[index].canvasScale ?? 1 }
-            project.clips[index].canvasScale = min(3, max(0.3, (canvasPinchBase ?? 1) * value))
-            scheduleCanvasPreview()
-        }.onEnded { _ in canvasPinchBase = nil; scheduleCanvasPreview() })
+    // MARK: - 캔버스 스튜디오
+
+    private var canvasDisplayRatio: String? {
+        if let draft = canvasDraft { return draft.ratio }
+        return project.canvas
+    }
+
+    private var canvasScopeLabel: String {
+        guard let draft = canvasDraft else { return "현재 클립" }
+        if draft.allClips { return "모든 클립 (\(project.clips.count))" }
+        return draft.additionalClipIDs.isEmpty ? "현재 클립" : "선택 클립 (\(draft.additionalClipIDs.count + 1))"
     }
 
     private func beginCanvasMode() {
-        guard !project.clips.isEmpty else { return }
+        guard !overlayDraftMode, !audioMode, !audioBusy, !importing, !canvasMode, effectDraft == nil,
+              colorDraft == nil, !project.clips.isEmpty else { return }
+        let atPlayhead = project.clips.first { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }
+        guard let clip = (selectedTrack == nil ? selectedClip : atPlayhead) ?? atPlayhead ?? project.clips.last,
+              clip.duration > 0 else { return }
         pausePlayback()
-        selectedClipID = project.clips.first(where: { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration })?.id ?? project.clips.last?.id
-        canvasOriginal = snapshot(); canvasHistory = history; canvasRedo = redoHistory
-        canvasTab = "비율"; customRatioVisible = false; canvasBackgroundPrepared = false; canvasMode = true
+        canvasReturnPosition = (playhead, timelineViewportOffset)
+        selectMainTimelineClip(clip); activeTool = "캔버스"
+        canvasDraft = CanvasEditDraft(clip: clip, ratio: project.canvas)
+        canvasSessionID = UUID(); canvasDraftFiles = []; canvasImporting = false
+        canvasSourceSize = .zero; canvasPreviewRatio = nil
+        canvasOriginalAspect = 1
+        canvasTab = "비율"; customRatioVisible = false
+        canvasDragOrigin = nil; canvasPinchBase = nil; canvasSnap = .init()
+        syncCanvasBackgroundControls()
+        let start = clipStart(clip)
+        if playhead < start || playhead >= start + clip.duration { playhead = start + min(0.1, clip.duration / 2) }
+        canvasMode = true
+        refreshPreview()
+        let session = canvasSessionID
+        let projectID = project.id
+        let first = project.clips.first
+        Task { @MainActor in
+            let size = await canvasMediaSize(clip, projectID: projectID)
+            guard canvasSessionID == session, canvasDraft?.original.id == clip.id else { return }
+            canvasSourceSize = size
+            if let first {
+                let original: CGSize
+                if first.id == clip.id { original = size }
+                else { original = await canvasMediaSize(first, projectID: projectID) }
+                guard canvasSessionID == session else { return }
+                if original.width > 0, original.height > 0 {
+                    canvasOriginalAspect = Double(original.width / original.height)
+                }
+            }
+        }
+    }
+
+    private func canvasMediaSize(_ clip: EditClip, projectID: UUID) async -> CGSize {
+        let asset = AVURLAsset(url: library.mediaURL(for: clip, projectID: projectID))
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let size = try? await track.load(.naturalSize),
+              let preferred = try? await track.load(.preferredTransform) else { return .zero }
+        let oriented = CGRect(origin: .zero, size: size).applying(preferred).standardized.size
+        return CompositionBuilder.rotatedBounds(size: oriented, degrees: clip.rotationDegrees ?? 0).size
+    }
+
+    private func discardCanvasDraft(keeping files: Set<String> = []) {
+        cancelCanvasPreviewTasks()
+        canvasSessionID = UUID()
+        for name in canvasDraftFiles where !files.contains(name) {
+            try? FileManager.default.removeItem(at: library.projectFile(name, projectID: project.id))
+        }
+        canvasDraftFiles = []; canvasDraft = nil; canvasMode = false
+        canvasDragOrigin = nil; canvasPinchBase = nil; canvasSnap = .init()
+        canvasImporting = false; backgroundItem = nil; canvasPreviewRatio = nil
+        if let position = canvasReturnPosition {
+            playhead = min(project.duration, max(0, position.time)); timelineViewportOffset = position.offset
+        }
+        canvasReturnPosition = nil
     }
 
     private func finishCanvasMode(save: Bool) {
-        if let original = canvasOriginal {
-            if save {
-                let finalClips = project.clips, finalCanvas = project.canvas
-                project.clips = original.clips; project.canvas = original.canvas
-                history = canvasHistory; redoHistory = canvasRedo
-                if finalClips != original.clips || finalCanvas != original.canvas { pushUndo() }
-                project.clips = finalClips; project.canvas = finalCanvas
-            } else {
-                project.clips = original.clips; project.canvas = original.canvas
-                history = canvasHistory; redoHistory = canvasRedo
+        guard let draft = canvasDraft else { return }
+        pausePlayback()
+        if save {
+            guard !canvasImporting, project.clips.contains(where: { $0 == draft.original }) else { return }
+            let clips = draft.applying(to: project.clips)
+            if clips != project.clips || draft.ratio != project.canvas {
+                pushUndo()
+                project.clips = clips; project.canvas = draft.ratio
             }
         }
-        canvasRefreshTask?.cancel(); canvasOriginal = nil; canvasMode = false; persist(); refreshPreview()
+        discardCanvasDraft(keeping: Set(project.clips.compactMap(\.backgroundFile)))
+        if save { persist() }
+        refreshPreview()
     }
 
-    private func updateCanvasClip(_ change: (inout EditClip) -> Void) {
-        guard let id = selectedClipID, let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
-        change(&project.clips[index]); persist(); refreshPreview()
+    private func ensureCanvasPreviewTarget() {
+        guard let draft = canvasDraft else { return }
+        let current = project.clips.first { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }
+        if current.map({ draft.affects($0) }) != true {
+            playhead = clipStart(draft.original) + min(0.1, draft.original.duration / 2)
+        }
+    }
+
+    private func updateCanvasClip(immediate: Bool = true, _ change: (inout EditClip) -> Void) {
+        guard var draft = canvasDraft else { return }
+        change(&draft.clip)
+        guard draft != canvasDraft else { return }
+        canvasDraft = draft
+        ensureCanvasPreviewTarget()
+        scheduleCanvasPreview(immediate: immediate)
+    }
+
+    private func setCanvasRatio(_ value: String?) {
+        guard var draft = canvasDraft, draft.ratio != value else { return }
+        draft.ratio = value; canvasDraft = draft
+        scheduleCanvasPreview(immediate: true)
+    }
+
+    private func setCanvasScope(all: Bool, ids: Set<UUID> = []) {
+        guard var draft = canvasDraft else { return }
+        draft.allClips = all; draft.additionalClipIDs = ids.subtracting([draft.original.id])
+        if canvasTab == "크기 및 위치" { draft.copyPlacement = true }
+        if canvasTab == "배경" { draft.copyBackground = true }
+        canvasDraft = draft
+        ensureCanvasPreviewTarget()
+        scheduleCanvasPreview(immediate: true)
+    }
+
+    private func syncCanvasBackgroundControls() {
+        switch CanvasBackdrop.parse(canvasDraft?.clip.backdrop) {
+        case .solid(let hex): canvasBackgroundTab = "단색"; canvasSolidHex = hex
+        case .gradient(let a, let b, let angle):
+            canvasBackgroundTab = "그라데이션"; canvasGradientA = a; canvasGradientB = b; canvasGradientAngle = angle
+        case .blur: canvasBackgroundTab = "흐림"
+        case .pattern: canvasBackgroundTab = "패턴"
+        case .image: canvasBackgroundTab = "사진"
+        }
+    }
+
+    private func chooseCanvasBackground(_ style: CanvasBackdrop, immediate: Bool = true) {
+        updateCanvasClip(immediate: immediate) {
+            $0.backdrop = style.storage
+            if style != .image { $0.backgroundFile = nil }
+        }
+    }
+
+    private func importCanvasBackground(_ item: PhotosPickerItem) {
+        let session = canvasSessionID, projectID = project.id
+        canvasImporting = true
+        Task { @MainActor in
+            defer {
+                if canvasSessionID == session { canvasImporting = false; backgroundItem = nil }
+            }
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self),
+                      let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let frame = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 4096
+                      ] as CFDictionary),
+                      let encoded = UIImage(cgImage: frame).jpegData(compressionQuality: 0.92) else {
+                    throw ProjectError.cannotReadSelectedMedia
+                }
+                guard canvasSessionID == session, canvasDraft != nil, project.id == projectID else { return }
+                let name = "background_\(UUID().uuidString).jpg"
+                try encoded.write(to: library.projectFile(name, projectID: projectID), options: .atomic)
+                canvasDraftFiles.insert(name)
+                updateCanvasClip { $0.backgroundFile = name; $0.backdrop = "image" }
+                canvasBackgroundTab = "사진"
+            } catch {
+                if canvasSessionID == session { importError = error.localizedDescription }
+            }
+        }
+    }
+
+    private func canvasPanelFraction(landscape: Bool, available: CGFloat, translation: CGFloat = 0) -> CGFloat {
+        let stored = landscape ? canvasLandscapePanelFraction : canvasPortraitPanelFraction
+        return StickerPanelLayout.fraction(stored.isFinite ? stored : 0.65, available: available,
+                                           landscape: landscape, translation: translation)
+    }
+
+    private func saveCanvasPanelFraction(_ value: CGFloat, landscape: Bool) {
+        if landscape { canvasLandscapePanelFraction = Double(value) }
+        else { canvasPortraitPanelFraction = Double(value) }
+    }
+
+    private func canvasResizeHandle(landscape: Bool, available: CGFloat) -> some View {
+        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
+            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
+            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
+            .background(AppTheme.surface).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($canvasResizeTranslation) { value, state, transaction in
+                    transaction.animation = nil
+                    state = landscape ? value.translation.width : value.translation.height
+                }.onEnded { value in
+                    let movement = landscape ? value.translation.width : value.translation.height
+                    saveCanvasPanelFraction(canvasPanelFraction(landscape: landscape, available: available,
+                                                                translation: movement), landscape: landscape)
+                })
+            .onTapGesture(count: 2) { saveCanvasPanelFraction(0.65, landscape: landscape) }
+            .accessibilityLabel("캔버스 편집 패널 크기")
+            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
+            .accessibilityAdjustableAction { direction in
+                let movement: CGFloat
+                switch direction {
+                case .increment: movement = -available * 0.05
+                case .decrement: movement = available * 0.05
+                @unknown default: return
+                }
+                saveCanvasPanelFraction(canvasPanelFraction(landscape: landscape, available: available,
+                                                            translation: movement), landscape: landscape)
+            }
+    }
+
+    @ViewBuilder
+    private func canvasEditorLayout(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        let available = max(1, (landscape ? size.width : size.height) - 24)
+        let panel = available * canvasPanelFraction(landscape: landscape, available: available, translation: canvasResizeTranslation)
+        if landscape {
+            HStack(spacing: 0) {
+                canvasVideoPreview.frame(width: available - panel).frame(maxHeight: .infinity)
+                canvasResizeHandle(landscape: true, available: available).frame(width: 24)
+                canvasPanel.frame(width: panel).frame(maxHeight: .infinity)
+            }
+        } else {
+            VStack(spacing: 0) {
+                canvasVideoPreview.frame(height: available - panel).frame(maxWidth: .infinity)
+                canvasResizeHandle(landscape: false, available: available).frame(height: 24)
+                canvasPanel.frame(height: panel).frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var canvasVideoPreview: some View {
+        VStack(spacing: 0) {
+            canvasPreview.frame(maxWidth: .infinity, maxHeight: .infinity)
+            effectPreviewTransport
+        }
+    }
+
+    private func canvasVisibleSize(in size: CGSize) -> CGSize {
+        guard previewCanvas.width > 0, previewCanvas.height > 0 else { return .zero }
+        let scale = min(size.width / previewCanvas.width, size.height / previewCanvas.height)
+        return CGSize(width: previewCanvas.width * scale, height: previewCanvas.height * scale)
+    }
+
+    private var canvasPosition: CGPoint {
+        guard let clip = canvasDraft?.clip, canvasSourceSize.width > 0, previewCanvas.width > 0,
+              previewCanvas.height > 0 else { return CGPoint(x: 0.5, y: 0.5) }
+        let rect = CanvasPlacement.rect(source: canvasSourceSize, canvas: previewCanvas, clip: clip)
+        return CGPoint(x: rect.midX / previewCanvas.width, y: rect.midY / previewCanvas.height)
+    }
+
+    private var canvasPreview: some View {
+        GeometryReader { geo in
+            let visible = canvasVisibleSize(in: geo.size)
+            let bounds = CGRect(x: (geo.size.width - visible.width) / 2, y: (geo.size.height - visible.height) / 2,
+                                width: visible.width, height: visible.height)
+            ZStack {
+                preview
+                if canvasSnap.x || canvasSnap.y {
+                    ZStack {
+                        if canvasSnap.x { Rectangle().fill(.red).frame(width: 1.5, height: visible.height) }
+                        if canvasSnap.y { Rectangle().fill(.red).frame(width: visible.width, height: 1.5) }
+                    }.position(x: geo.size.width / 2, y: geo.size.height / 2).allowsHitTesting(false)
+                }
+            }
+            .contentShape(Rectangle())
+            .simultaneousGesture(canvasPanGesture(bounds: bounds, visible: visible))
+            .simultaneousGesture(canvasMagnifyGesture())
+            .onChange(of: canvasPanActive) { _, active in
+                if !active && canvasDragOrigin != nil {
+                    canvasDragOrigin = nil; canvasSnap = .init()
+                    scheduleCanvasPreview(immediate: true)
+                }
+            }
+            .onChange(of: canvasPinchActive) { _, active in
+                if !active && canvasPinchBase != nil {
+                    canvasPinchBase = nil
+                    scheduleCanvasPreview(immediate: true)
+                }
+            }
+        }
+    }
+
+    private func canvasPanGesture(bounds: CGRect, visible: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 5)
+            .updating($canvasPanActive) { _, active, _ in active = true }
+            .onChanged { value in
+                guard canvasTab == "크기 및 위치", canvasDraft != nil, canvasSourceSize.width > 0,
+                      bounds.contains(value.startLocation), visible.width > 0, visible.height > 0,
+                      canvasPinchBase == nil, !previewLoading || canvasDragOrigin != nil else { return }
+                if canvasDragOrigin == nil {
+                    ensureCanvasPreviewTarget()
+                    canvasDragOrigin = canvasPosition; pausePlayback()
+                }
+                guard let base = canvasDragOrigin else { return }
+                let raw = CGPoint(x: base.x + value.translation.width / visible.width,
+                                  y: base.y + value.translation.height / visible.height)
+                let result = CanvasCenterSnap.resolve(raw: raw, canvas: visible, previous: canvasSnap)
+                if result.axes != canvasSnap && ((result.axes.x && !canvasSnap.x) || (result.axes.y && !canvasSnap.y)) {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
+                canvasSnap = result.axes
+                updateCanvasClip(immediate: false) { clip in
+                    clip.canvasCenterX = Double(result.point.x); clip.canvasCenterY = Double(result.point.y)
+                }
+            }.onEnded { _ in
+                guard canvasDragOrigin != nil else { return }
+                canvasDragOrigin = nil; canvasSnap = .init()
+                scheduleCanvasPreview(immediate: true)
+            }
+    }
+
+    private func canvasMagnifyGesture() -> some Gesture {
+        MagnificationGesture().updating($canvasPinchActive) { _, active, _ in active = true }
+            .onChanged { value in
+            guard canvasTab == "크기 및 위치", let draft = canvasDraft else { return }
+            if canvasPinchBase == nil {
+                canvasPinchBase = draft.clip.canvasScale ?? 1
+                canvasDragOrigin = nil; canvasSnap = .init()
+            }
+            let zoom = min(3, max(0.3, (canvasPinchBase ?? 1) * Double(value)))
+            updateCanvasClip(immediate: false) { $0.canvasScale = zoom }
+        }.onEnded { _ in
+            guard canvasPinchBase != nil else { return }
+            canvasPinchBase = nil; scheduleCanvasPreview(immediate: true)
+        }
     }
 
     private var canvasPanel: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 0) {
+            canvasModeHeader
+            HStack(spacing: 5) {
+                fxTabButton("비율", icon: "rectangle", active: canvasTab == "비율") { canvasTab = "비율" }
+                fxTabButton("크기 및 위치", icon: "arrow.up.left.and.arrow.down.right", active: canvasTab == "크기 및 위치") { canvasTab = "크기 및 위치" }
+                fxTabButton("배경", icon: "square.on.square", active: canvasTab == "배경") { canvasTab = "배경" }
+            }.padding(.horizontal, 8).padding(.vertical, 3)
+            ScrollView {
+                Group {
+                    if canvasTab == "비율" { canvasRatioContent }
+                    else if canvasTab == "크기 및 위치" { canvasPlacementContent }
+                    else { canvasBackgroundContent }
+                }.padding(.horizontal, 10).padding(.vertical, 7)
+            }.scrollDismissesKeyboard(.interactively).frame(maxHeight: .infinity)
+            Divider()
+            canvasScopeFooter
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(AppTheme.background)
+            .sheet(isPresented: $canvasScopeSheet) { canvasScopePicker }
+    }
+
+    private var canvasModeHeader: some View {
+        HStack(spacing: 6) {
+            Button { finishCanvasMode(save: false) } label: {
+                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("캔버스 편집 취소")
+            Text("캔버스").font(.system(size: 15, weight: .bold))
+            Spacer(minLength: 0)
+            if canvasImporting { ProgressView().controlSize(.small) }
+            Button { finishCanvasMode(save: true) } label: {
+                Label("완료", systemImage: "checkmark").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(AppTheme.accentForeground).padding(.horizontal, 12).frame(height: 32)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9)).frame(minHeight: 44)
+            }.disabled(canvasImporting).opacity(canvasImporting ? 0.5 : 1).accessibilityLabel("캔버스 적용 완료")
+        }.buttonStyle(.plain).padding(.horizontal, 8).background(AppTheme.surface)
+    }
+
+    private var canvasRatios: [(String, String)] {
+        [("원본", "원본 크기"), ("9:16", "쇼츠 · 릴스"), ("16:9", "가로 영상"), ("1:1", "정사각형"),
+         ("4:5", "피드"), ("4:3", "클래식"), ("3:4", "세로 영상"), ("2:3", "세로 사진"),
+         ("3:2", "가로 사진"), ("21:9", "시네마"), ("2:1", "와이드"), ("5:4", "사진")]
+    }
+
+    private func canvasRatioCard(_ ratio: String, subtitle: String) -> some View {
+        let selected = (canvasDisplayRatio ?? "원본") == ratio
+        let aspect = CanvasAspectRatio.value(ratio) ?? canvasOriginalAspect
+        let width = CGFloat(aspect >= 1 ? 46 : max(10, 42 * aspect))
+        let height = CGFloat(aspect >= 1 ? max(10, 46 / aspect) : 42)
+        return Button { customRatioVisible = false; setCanvasRatio(ratio == "원본" ? nil : ratio) } label: {
+            VStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 3).strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText, lineWidth: 1.6)
+                    .frame(width: width, height: height).frame(height: 44)
+                Text(ratio).font(.system(size: 12, weight: .bold))
+                Text(subtitle).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
+            }.frame(maxWidth: .infinity).padding(.vertical, 7)
+                .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : AppTheme.line, lineWidth: selected ? 2 : 1) }
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var canvasRatioContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button("취소") { finishCanvasMode(save: false) }
+                Text("화면 비율").font(.system(size: 13, weight: .bold))
                 Spacer()
-                ForEach(["비율", "확대", "배경"], id: \.self) { tab in
-                    Button(tab) {
-                        canvasTab = tab
-                        if tab == "배경", !canvasBackgroundPrepared {
-                            canvasBackgroundPrepared = true
-                            if let clip = selectedClip, (clip.canvasScale ?? 1) >= 1 {
-                                updateCanvasClip { $0.canvasScale = 0.85 }
-                            }
+                Button { showCanvasSafeArea.toggle() } label: {
+                    Label("안전 영역", systemImage: showCanvasSafeArea ? "checkmark.square" : "square.dashed")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(showCanvasSafeArea ? AppTheme.accent : AppTheme.secondaryText)
+                }.buttonStyle(.plain)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 6)], spacing: 6) {
+                ForEach(canvasRatios, id: \.0) { ratio, title in canvasRatioCard(ratio, subtitle: title) }
+                if let custom = canvasDisplayRatio, !canvasRatios.contains(where: { $0.0 == custom }) {
+                    canvasRatioCard(custom, subtitle: "사용자 지정")
+                }
+                Button {
+                    if let ratio = canvasDisplayRatio?.split(separator: ":"), ratio.count == 2 {
+                        customRatioWidth = String(ratio[0]); customRatioHeight = String(ratio[1])
+                    }
+                    customRatioVisible.toggle()
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "plus").font(.system(size: 21)).frame(height: 44)
+                        Text("직접 설정").font(.system(size: 12, weight: .bold))
+                        Text("사용자 지정").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                    }.frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+            }
+            if customRatioVisible {
+                let value = "\(customRatioWidth):\(customRatioHeight)"
+                HStack(spacing: 6) {
+                    TextField("너비", text: $customRatioWidth).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                    Text(":")
+                    TextField("높이", text: $customRatioHeight).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                    Button("적용") { setCanvasRatio(value); customRatioVisible = false }
+                        .buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(CanvasAspectRatio.value(value) == nil)
+                }
+                if CanvasAspectRatio.value(value) == nil {
+                    Text("각 값 1~1000, 비율 1:10~10:1").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                }
+            }
+            Text("비율은 프로젝트 전체에 적용됩니다.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+        }
+    }
+
+    private func canvasPlacementAction(_ title: String, icon: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 18))
+                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+            }.frame(maxWidth: .infinity, minHeight: 54)
+                .foregroundStyle(active ? AppTheme.accent : AppTheme.primaryText)
+                .background(active ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func resetCanvasPlacement(fill: Bool? = nil) {
+        updateCanvasClip {
+            $0.canvasFill = fill; $0.canvasScale = nil; $0.canvasCenterX = nil; $0.canvasCenterY = nil
+            $0.canvasX = nil; $0.canvasY = nil; $0.alignment = nil
+        }
+    }
+
+    private var canvasPlacementContent: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("미리보기에서 영상 이동 또는 두 손가락으로 확대 · 축소")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            HStack(spacing: 6) {
+                canvasPlacementAction("맞추기", icon: "arrow.down.right.and.arrow.up.left", active: canvasDraft?.clip.canvasFill != true) {
+                    resetCanvasPlacement(fill: false)
+                }
+                canvasPlacementAction("채우기", icon: "arrow.up.left.and.arrow.down.right", active: canvasDraft?.clip.canvasFill == true) {
+                    resetCanvasPlacement(fill: true)
+                }
+                canvasPlacementAction("초기화", icon: "arrow.counterclockwise") { resetCanvasPlacement() }
+            }
+            let zoom = canvasDraft?.clip.canvasScale ?? 1
+            HStack {
+                Text("크기").font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(String(format: "%.0f%%", zoom * 100)).font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundStyle(AppTheme.accent)
+            }
+            Slider(value: Binding(get: { min(3, max(0.3, canvasDraft?.clip.canvasScale ?? 1)) },
+                                  set: { value in updateCanvasClip(immediate: false) { $0.canvasScale = value } }),
+                   in: 0.3...3, onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
+                .tint(AppTheme.accent).accessibilityLabel("영상 크기")
+            HStack {
+                Text("위치 맞춤").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Button("가운데로") { updateCanvasClip { $0.canvasCenterX = 0.5; $0.canvasCenterY = 0.5 } }
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.accent)
+            }
+            HStack(spacing: 6) {
+                canvasPlacementAction("왼쪽", icon: "align.horizontal.left") { alignCanvas(x: 0) }
+                canvasPlacementAction("오른쪽", icon: "align.horizontal.right") { alignCanvas(x: 1) }
+                canvasPlacementAction("위", icon: "align.vertical.top") { alignCanvas(y: 0) }
+                canvasPlacementAction("아래", icon: "align.vertical.bottom") { alignCanvas(y: 1) }
+            }
+            Text("중앙에 접근하면 자석처럼 붙고 빨간 정렬선이 표시됩니다.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+        }
+    }
+
+    private func alignCanvas(x: Double? = nil, y: Double? = nil) {
+        updateCanvasClip {
+            if let x { $0.canvasCenterX = nil; $0.canvasX = x }
+            if let y { $0.canvasCenterY = nil; $0.canvasY = y }
+        }
+    }
+
+    private func canvasColor(_ hex: String) -> Color { Color(uiColor: OverlayArtwork.color(hex: hex) ?? .black) }
+
+    private func canvasBackgroundCard<Content: View>(_ label: String, selected: Bool,
+                                                      action: @escaping () -> Void, @ViewBuilder thumbnail: () -> Content) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                thumbnail().frame(height: 44).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 7))
+                Text(label).font(.system(size: 10, weight: selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
+            }.padding(5).frame(maxWidth: .infinity)
+                .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : AppTheme.line, lineWidth: selected ? 2 : 1) }
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var canvasBackgroundContent: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(["단색", "그라데이션", "흐림", "패턴", "사진"], id: \.self) { title in
+                        Button { canvasBackgroundTab = title } label: {
+                            Text(title).font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 10).frame(height: 32)
+                                .foregroundStyle(canvasBackgroundTab == title ? AppTheme.accentForeground : AppTheme.secondaryText)
+                                .background(canvasBackgroundTab == title ? AppTheme.accent : AppTheme.elevated, in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            switch canvasBackgroundTab {
+            case "그라데이션": canvasGradientContent
+            case "흐림": canvasBlurContent
+            case "패턴": canvasPatternContent
+            case "사진": canvasPhotoContent
+            default: canvasSolidContent
+            }
+            Text("영상이 화면을 가득 채우면 배경이 가려질 수 있어요.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            Button("크기 및 위치 조절", systemImage: "arrow.up.left.and.arrow.down.right") { canvasTab = "크기 및 위치" }
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
+        }
+    }
+
+    private var canvasSolidContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 50), spacing: 5)], spacing: 5) {
+                ForEach(CanvasBackdrop.solids, id: \.1) { title, hex in
+                    canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .solid(hex)) {
+                        canvasSolidHex = hex; chooseCanvasBackground(.solid(hex))
+                    } thumbnail: { canvasColor(hex) }
+                }
+            }
+            HStack(spacing: 8) {
+                ColorPicker("사용자 지정", selection: Binding(
+                    get: { canvasColor(CanvasBackdrop.hex(canvasSolidHex) ?? "000000") },
+                    set: { value in
+                        if let hex = OverlayArtwork.hexString(for: UIColor(value)) {
+                            canvasSolidHex = hex; chooseCanvasBackground(.solid(hex), immediate: false)
                         }
-                    }.font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 8)
-                        .background(canvasTab == tab ? AppTheme.accent : AppTheme.elevated, in: Capsule())
-                        .foregroundStyle(canvasTab == tab ? AppTheme.accentForeground : AppTheme.primaryText)
+                    }), supportsOpacity: false)
+                    .font(.system(size: 12)).frame(minWidth: 100)
+                TextField("HEX", text: $canvasSolidHex).textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled().textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                Button("적용") {
+                    if let hex = CanvasBackdrop.hex(canvasSolidHex) { canvasSolidHex = hex; chooseCanvasBackground(.solid(hex)) }
+                }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).disabled(CanvasBackdrop.hex(canvasSolidHex) == nil)
+            }
+        }
+    }
+
+    private func canvasGradient(_ a: String, _ b: String, angle: Double) -> LinearGradient {
+        let radians = angle * .pi / 180
+        let dx = cos(radians) * 0.5, dy = sin(radians) * 0.5
+        return LinearGradient(colors: [canvasColor(a), canvasColor(b)],
+                              startPoint: UnitPoint(x: 0.5 - dx, y: 0.5 - dy),
+                              endPoint: UnitPoint(x: 0.5 + dx, y: 0.5 + dy))
+    }
+
+    private func applyCanvasGradient() {
+        chooseCanvasBackground(.gradient(canvasGradientA, canvasGradientB, canvasGradientAngle), immediate: false)
+    }
+
+    private var canvasGradientContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 70), spacing: 6)], spacing: 6) {
+                ForEach(CanvasBackdrop.gradients, id: \.0) { title, a, b in
+                    canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .gradient(a,b,45)) {
+                        canvasGradientA = a; canvasGradientB = b; canvasGradientAngle = 45
+                        chooseCanvasBackground(.gradient(a,b,45))
+                    } thumbnail: { canvasGradient(a,b,angle: 45) }
                 }
+            }
+            RoundedRectangle(cornerRadius: 8).fill(canvasGradient(canvasGradientA, canvasGradientB, angle: canvasGradientAngle)).frame(height: 40)
+            HStack {
+                ColorPicker("시작 색상", selection: Binding(get: { canvasColor(canvasGradientA) }, set: { color in
+                    if let hex = OverlayArtwork.hexString(for: UIColor(color)) { canvasGradientA = hex; applyCanvasGradient() }
+                }), supportsOpacity: false)
+                ColorPicker("끝 색상", selection: Binding(get: { canvasColor(canvasGradientB) }, set: { color in
+                    if let hex = OverlayArtwork.hexString(for: UIColor(color)) { canvasGradientB = hex; applyCanvasGradient() }
+                }), supportsOpacity: false)
+            }.font(.system(size: 12))
+            HStack {
+                Text("방향").font(.system(size: 12, weight: .medium))
+                Slider(value: Binding(get: { canvasGradientAngle }, set: { value in
+                    canvasGradientAngle = value; applyCanvasGradient()
+                }), in: 0...360, step: 1, onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
+                    .tint(AppTheme.accent).accessibilityLabel("그라데이션 방향")
+                Text("\(Int(canvasGradientAngle))°").font(.system(size: 12, design: .monospaced))
+            }
+            Button("그라데이션 적용") { chooseCanvasBackground(.gradient(canvasGradientA, canvasGradientB, canvasGradientAngle)) }
+                .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
+        }
+    }
+
+    private var canvasBlurContent: some View {
+        let style = CanvasBackdrop.parse(canvasDraft?.clip.backdrop)
+        let strength: Double = { if case .blur(let value) = style { return value }; return 0.5 }()
+        return VStack(alignment: .leading, spacing: 10) {
+            Button { chooseCanvasBackground(.blur(strength)) } label: {
+                Label("영상으로 흐림 배경 만들기", systemImage: "drop.halffull").font(.system(size: 13, weight: .semibold))
+                    .frame(maxWidth: .infinity).padding(10)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain).foregroundStyle(style == .blur(strength) ? AppTheme.accent : AppTheme.primaryText)
+            HStack {
+                Text("흐림 강도").font(.system(size: 12, weight: .medium))
                 Spacer()
-                Button("완료") { finishCanvasMode(save: true) }
+                Text("\(Int((strength * 100).rounded()))%").font(.system(size: 12, design: .monospaced)).foregroundStyle(AppTheme.accent)
             }
+            Slider(value: Binding(get: {
+                if case .blur(let value) = CanvasBackdrop.parse(canvasDraft?.clip.backdrop) { return value }; return 0.5
+            }, set: { chooseCanvasBackground(.blur($0), immediate: false) }), in: 0...1,
+                   onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
+                .tint(AppTheme.accent).accessibilityLabel("배경 흐림 강도")
+        }
+    }
+
+    private func canvasPatternSample(_ id: String, a: String, b: String) -> some View {
+        Canvas { context, size in
+            let step = max(5, min(size.width, size.height) / 8)
+            let columns = Int(ceil(size.width / step)) + 1, rows = Int(ceil(size.height / step)) + 1
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(canvasColor(a)))
+            for row in 0..<rows {
+                for col in 0..<columns {
+                    let x = CGFloat(col) * step, y = CGFloat(row) * step
+                    var path = Path()
+                    if id == "dots" {
+                        path.addEllipse(in: CGRect(x: x + step * 0.35, y: y + step * 0.35, width: step * 0.3, height: step * 0.3))
+                    } else if id == "checker" {
+                        if (row + col) % 2 == 0 { path.addRect(CGRect(x: x, y: y, width: step, height: step)) }
+                    } else if id == "stripes" {
+                        path.move(to: CGPoint(x: x, y: y + step)); path.addLine(to: CGPoint(x: x + step, y: y))
+                        context.stroke(path, with: .color(canvasColor(b)), lineWidth: step * 0.4)
+                        continue
+                    } else if id == "paper" {
+                        path.addRect(CGRect(x: x + step * 0.3, y: y + step * 0.6, width: step * 0.25, height: 0.7))
+                    } else {
+                        path.addRect(CGRect(x: x, y: y, width: step, height: 0.7))
+                        path.addRect(CGRect(x: x, y: y, width: 0.7, height: step))
+                    }
+                    context.fill(path, with: .color(canvasColor(b)))
+                }
+            }
+        }
+    }
+
+    private var canvasPatternContent: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 6)], spacing: 6) {
+            ForEach(CanvasBackdrop.patterns, id: \.0) { id, title, a, b in
+                canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .pattern(id)) {
+                    chooseCanvasBackground(.pattern(id))
+                } thumbnail: { canvasPatternSample(id, a: a, b: b) }
+            }
+        }
+    }
+
+    private var canvasPhotoContent: some View {
+        VStack(spacing: 8) {
+            if let clip = canvasDraft?.clip, clip.backdrop == "image", let file = clip.backgroundFile,
+               let image = UIImage(contentsOfFile: library.projectFile(file, projectID: project.id).path) {
+                Image(uiImage: image).resizable().scaledToFill().frame(height: 84).frame(maxWidth: .infinity)
+                    .clipped().clipShape(RoundedRectangle(cornerRadius: 9))
+            }
+            Button { showBackgroundPicker = true } label: {
+                Label(canvasImporting ? "사진 불러오는 중" : "사진 가져오기", systemImage: "photo.badge.plus")
+                    .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(12)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain).foregroundStyle(AppTheme.accent).disabled(canvasImporting)
+            if canvasDraft?.clip.backdrop == "image" {
+                Button("사진 배경 제거", role: .destructive) { chooseCanvasBackground(.solid("000000")); syncCanvasBackgroundControls() }
+                    .font(.system(size: 12))
+            }
+        }
+    }
+
+    private var canvasScopeFooter: some View {
+        HStack(spacing: 8) {
+            Text(canvasTab == "비율" ? "프로젝트 전체 비율" : "적용 범위").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            Spacer(minLength: 0)
             if canvasTab == "비율" {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack { ForEach(["원본", "1:1", "4:5", "9:16", "16:9", "4:3", "3:4", "2:3", "3:2", "21:9"], id: \.self) { ratio in
-                        Button(ratio) { project.canvas = ratio == "원본" ? nil : ratio; persist(); refreshPreview() }
-                            .buttonStyle(.bordered).tint((project.canvas ?? "원본") == ratio ? AppTheme.accent : AppTheme.secondaryText)
-                    }
-                        Button("직접 입력") {
-                            if let ratio = project.canvas?.split(separator: ":"), ratio.count == 2 {
-                                customRatioWidth = String(ratio[0]); customRatioHeight = String(ratio[1])
-                            }
-                            customRatioVisible.toggle()
-                        }.buttonStyle(.bordered).tint(customRatioVisible ? AppTheme.accent : AppTheme.secondaryText)
-                        Button(showCanvasSafeArea ? "안전 영역 켜짐" : "안전 영역") { showCanvasSafeArea.toggle() }
-                            .buttonStyle(.bordered).tint(showCanvasSafeArea ? AppTheme.accent : AppTheme.secondaryText)
-                    }
-                }
-                if customRatioVisible {
-                    let value = "\(customRatioWidth):\(customRatioHeight)"
-                    HStack {
-                        TextField("너비", text: $customRatioWidth).keyboardType(.numberPad).textFieldStyle(.roundedBorder).frame(width: 70)
-                        Text(":")
-                        TextField("높이", text: $customRatioHeight).keyboardType(.numberPad).textFieldStyle(.roundedBorder).frame(width: 70)
-                        Button("적용") { project.canvas = value; persist(); refreshPreview(); customRatioVisible = false }
-                            .buttonStyle(.borderedProminent).disabled(CanvasAspectRatio.value(value) == nil)
-                    }
-                    if CanvasAspectRatio.value(value) == nil {
-                        Text("각 값은 1~1000이며 비율은 1:10~10:1로 입력하세요.").font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    }
-                }
-            } else if canvasTab == "확대", let clip = selectedClip {
-                HStack { Text("확대"); Slider(value: Binding(get: { selectedClip?.canvasScale ?? 1 }, set: { value in
-                    if let index = project.clips.firstIndex(where: { $0.id == clip.id }) { project.clips[index].canvasScale = value; scheduleCanvasPreview() }
-                }), in: 0.3...3, onEditingChanged: { editing in if !editing { persist(); refreshPreview() } }); Text(String(format: "%.1f×", clip.canvasScale ?? 1)) }
-                ScrollView(.horizontal, showsIndicators: false) { HStack {
-                    Button("위로") { updateCanvasClip { $0.canvasY = 0 } }
-                    Button("가운데") { updateCanvasClip { $0.canvasX = 0.5; $0.canvasY = 0.5 } }
-                    Button("아래로") { updateCanvasClip { $0.canvasY = 1 } }
-                    Button("맞추기") { updateCanvasClip { $0.canvasFill = false; $0.canvasScale = 1; $0.canvasX = 0.5; $0.canvasY = 0.5 } }
-                        .tint(clip.canvasFill != true ? AppTheme.accent : AppTheme.secondaryText)
-                    Button("채우기") { updateCanvasClip { $0.canvasFill = true; $0.canvasScale = 1; $0.canvasX = 0.5; $0.canvasY = 0.5 } }
-                        .tint(clip.canvasFill == true ? AppTheme.accent : AppTheme.secondaryText)
-                }.buttonStyle(.bordered) }
-            } else if canvasTab == "배경" {
-                ScrollView(.horizontal, showsIndicators: false) { HStack {
-                    Button("사진", systemImage: "photo") { showBackgroundPicker = true }
-                    ForEach(["검정", "흐림", "흰색", "크림", "파랑", "분홍"], id: \.self) { label in
-                        Button(label) { updateCanvasClip { $0.backdrop = ["검정":"black", "흐림":"blur", "흰색":"white", "크림":"cream", "파랑":"blue", "분홍":"pink"][label] } }
-                    }
-                    ForEach(["노을", "바다", "민트", "라벤더"], id: \.self) { label in
-                        Button(label) { updateCanvasClip { $0.backdrop = ["노을":"gradient_sunset", "바다":"gradient_ocean", "민트":"gradient_mint", "라벤더":"gradient_lavender"][label] } }
-                    }
-                }.buttonStyle(.bordered) }
+                Label("전체", systemImage: "rectangle.on.rectangle").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AppTheme.accent)
+            } else {
+                Menu {
+                    Button("현재 클립만") { setCanvasScope(all: false) }
+                    Button("모든 클립") { setCanvasScope(all: true) }
+                    Button("클립 직접 선택") { canvasScopeSheet = true }
+                } label: {
+                    Label(canvasScopeLabel, systemImage: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(AppTheme.accent).padding(.horizontal, 8).frame(minHeight: 36)
+                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                }.accessibilityLabel("적용 범위: " + canvasScopeLabel)
             }
-        }.padding(12).background(AppTheme.surface)
+        }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+    }
+
+    private var canvasScopePicker: some View {
+        NavigationStack {
+            List {
+                Section("현재 클립은 항상 포함됩니다") {
+                    ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
+                        Button {
+                            guard let draft = canvasDraft, clip.id != draft.original.id else { return }
+                            var ids = draft.allClips ? Set(project.clips.map(\.id).filter { $0 != draft.original.id }) : draft.additionalClipIDs
+                            if ids.contains(clip.id) { ids.remove(clip.id) } else { ids.insert(clip.id) }
+                            setCanvasScope(all: false, ids: ids)
+                        } label: {
+                            HStack {
+                                Image(systemName: canvasDraft?.affects(clip) == true ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(AppTheme.accent)
+                                Text("클립 \(index + 1)").foregroundStyle(AppTheme.primaryText)
+                                Spacer()
+                                Text(clip.duration.timeLabel).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            }
+                        }.disabled(clip.id == canvasDraft?.original.id)
+                    }
+                }
+                Section { Text("선택한 클립에 현재 탭의 설정과 다른 탭에서 변경한 값을 적용합니다. 비율은 프로젝트 전체에 적용됩니다.")
+                    .font(.footnote).foregroundStyle(AppTheme.secondaryText) }
+            }.navigationTitle("적용할 클립 선택").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { canvasScopeSheet = false } } }
+        }
     }
 
     private func chooseTool(_ title: String) {
@@ -8627,6 +9782,7 @@ struct EditorView: View {
         pushUndo(); let clip = project.clips.remove(at: index); project.clips.insert(clip, at: destination); persist(); refreshPreview()
     }
     private func pausePlayback() {
+        transitionPlaybackRange = nil
         wantsPlayback = false
         player.pause()
     }
@@ -8690,6 +9846,7 @@ struct EditorView: View {
     }
 
     private func togglePlayback() {
+        if transitionDraft != nil { playTransitionPreview(); return }
         if wantsPlayback || player.timeControlStatus != .paused {
             pausePlayback()
             let stoppedAt = player.currentTime().seconds
@@ -8776,6 +9933,7 @@ struct EditorView: View {
 
     private func refreshPreview() {
         if colorDraft != nil { cancelColorFastPreview() }
+        if canvasDraft != nil { cancelCanvasPreviewTasks() }
         previewTask?.cancel()
         cancelPreviewStill(clear: false)
         pausePlayback()
@@ -8805,14 +9963,20 @@ struct EditorView: View {
         if let draft = colorDraft {
             snapshot.clips = draft.applying(to: snapshot.clips)
         }
-        let colorEditing = colorDraft != nil
-        if !colorEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
+        if let draft = canvasDraft {
+            snapshot.clips = draft.applying(to: snapshot.clips)
+            snapshot.canvas = draft.ratio
+        }
+        if let draft = transitionDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
+        let directEditing = colorDraft != nil || canvasDraft != nil || transitionDraft != nil
+        if !directEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
         previewTask = Task { @MainActor in
             do {
-                let result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: colorEditing)
+                let result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: directEditing)
                 try Task.checkCancellation()
                 let item = AVPlayerItem(asset: result.composition)
                 previewCanvas = result.videoComposition.renderSize
+                if canvasDraft != nil { canvasPreviewRatio = snapshot.canvas }
                 item.audioMix = result.audioMix
                 item.videoComposition = result.videoComposition
                 player.replaceCurrentItem(with: item)
@@ -8831,7 +9995,12 @@ struct EditorView: View {
                         MainActor.assumeIsolated {
                             guard !previewLoading, !isSeeking, time.seconds.isFinite else { return }
                             if wantsPlayback && player.timeControlStatus == .playing {
-                                playhead = min(project.duration, max(0, time.seconds))
+                                if let range = transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
+                                    playhead = range.lowerBound
+                                    seekPreview(playAfter: true)
+                                } else {
+                                    playhead = min(project.duration, max(0, time.seconds))
+                                }
                             }
                         }
                     }

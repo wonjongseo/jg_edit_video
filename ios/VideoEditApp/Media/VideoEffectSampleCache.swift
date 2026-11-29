@@ -139,3 +139,78 @@ actor VideoEffectSampleCache {
         return preview
     }
 }
+
+// 두 개의 자체 제작 영상으로 모든 전환을 같은 렌더러에서 미리 봅니다.
+actor TransitionSampleCache {
+    static let shared = TransitionSampleCache()
+    static let secondSampleURL = Bundle.main.url(forResource: "TransitionSampleB", withExtension: "mp4")
+    private let context = CIContext(options: [.cacheIntermediates: false])
+    private final class Box {
+        let preview: VideoEffectSampleCache.Preview
+        init(_ preview: VideoEffectSampleCache.Preview) { self.preview = preview }
+    }
+    private let cache = NSCache<NSString, Box>()
+    private var framesTask: Task<([CGImage],[CGImage]),Error>?
+    private enum SampleError: Error { case missingVideo, missingFrame }
+
+    init() {
+        cache.totalCostLimit = 28 * 1024 * 1024
+        cache.countLimit = 35
+    }
+
+    private func originals() async throws -> ([CGImage],[CGImage]) {
+        if let framesTask { return try await framesTask.value }
+        let task = Task.detached(priority: .utility) { () async throws -> ([CGImage],[CGImage]) in
+            guard let a = VideoEffectSampleCache.sampleURL, let b = Self.secondSampleURL else { throw SampleError.missingVideo }
+            func decode(_ url: URL) async throws -> [CGImage] {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 192, height: 108)
+                generator.requestedTimeToleranceBefore = CMTime(value: 1,timescale: 24)
+                generator.requestedTimeToleranceAfter = CMTime(value: 1,timescale: 24)
+                var frames: [CGImage] = []
+                for i in 0..<24 {
+                    try Task.checkCancellation()
+                    let (image,_) = try await generator.image(at: CMTime(value: Int64(i*2),timescale:24))
+                    frames.append(image)
+                }
+                return frames
+            }
+            return (try await decode(a), try await decode(b))
+        }
+        framesTask = task
+        do { return try await task.value }
+        catch { framesTask = nil; throw error }
+    }
+
+    func preview(kind: String, animated: Bool) async throws -> VideoEffectSampleCache.Preview {
+        let key = "\(kind)|\(animated)" as NSString
+        if let hit = cache.object(forKey: key) { return hit.preview }
+        let (first,second) = try await originals()
+        try Task.checkCancellation()
+        if let hit = cache.object(forKey: key) { return hit.preview }
+        let bounds = CGRect(x: 0,y: 0,width: 192,height: 108)
+        func normalized(_ frame: CGImage) -> CIImage {
+            let source = CIImage(cgImage: frame)
+            return source.transformed(by: CGAffineTransform(scaleX: bounds.width/source.extent.width,
+                                                           y: bounds.height/source.extent.height)).cropped(to: bounds)
+        }
+        var images: [CGImage] = []
+        for i in animated ? Array(0..<24) : [11] {
+            try Task.checkCancellation()
+            let progress = min(1,max(0,(Double(i)-4)/15))
+            let result = try autoreleasepool {
+                let a = normalized(first[i]), b = normalized(second[i])
+                let rendered = TransitionRenderer.render(kind, from: a, to: b, bounds: bounds, progress: progress)
+                guard let frame = context.createCGImage(rendered, from: bounds) else { throw SampleError.missingFrame }
+                return frame
+            }
+            images.append(result)
+            await Task.yield()
+        }
+        try Task.checkCancellation()
+        let result = VideoEffectSampleCache.Preview(frames: images, interval: 1/12)
+        cache.setObject(Box(result), forKey: key, cost: images.reduce(0) { $0+$1.bytesPerRow*$1.height })
+        return result
+    }
+}

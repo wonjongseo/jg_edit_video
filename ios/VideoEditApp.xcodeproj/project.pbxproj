@@ -11,6 +11,7 @@
 		A00000000000000000000025 /* ColorFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000025 /* ColorFilters.swift */; };
 		A00000000000000000000023 /* VideoEffectSampleCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000023 /* VideoEffectSampleCache.swift */; };
 		A00000000000000000000024 /* EffectSample.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000024 /* EffectSample.mp4 */; };
+		A00000000000000000000029 /* TransitionSampleB.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000029 /* TransitionSampleB.mp4 */; };
 		A00000000000000000000020 /* StickerPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000020 /* StickerPack.swift */; };
 		A00000000000000000000021 /* StickerPackArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000021 /* StickerPackArtwork.swift */; };
 		A00000000000000000000022 /* StickerPack.json in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000022 /* StickerPack.json */; };
@@ -45,6 +46,7 @@
 		B00000000000000000000025 /* ColorFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorFilters.swift; sourceTree = "<group>"; };
 		B00000000000000000000023 /* VideoEffectSampleCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEffectSampleCache.swift; sourceTree = "<group>"; };
 		B00000000000000000000024 /* EffectSample.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file.mp4; path = EffectSample.mp4; sourceTree = "<group>"; };
+		B00000000000000000000029 /* TransitionSampleB.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file.mp4; path = TransitionSampleB.mp4; sourceTree = "<group>"; };
 		B00000000000000000000020 /* StickerPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerPack.swift; sourceTree = "<group>"; };
 		B00000000000000000000021 /* StickerPackArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerPackArtwork.swift; sourceTree = "<group>"; };
 		B00000000000000000000022 /* StickerPack.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = StickerPack.json; sourceTree = "<group>"; };
@@ -88,6 +90,7 @@
 				ABCDEF000000000000000002,
 				B00000000000000000000022 /* StickerPack.json */,
 				B00000000000000000000024 /* EffectSample.mp4 */,
+				B00000000000000000000029 /* TransitionSampleB.mp4 */,
 			);
 			path = VideoEditApp;
 			sourceTree = "<group>";
@@ -231,6 +234,7 @@
 				ABCDEF000000000000000001,
 				A00000000000000000000022 /* StickerPack.json in Resources */,
 				A00000000000000000000024 /* EffectSample.mp4 in Resources */,
+				A00000000000000000000029 /* TransitionSampleB.mp4 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
