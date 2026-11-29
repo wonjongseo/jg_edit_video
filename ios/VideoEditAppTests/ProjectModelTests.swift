@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import ImageIO
 import AVFoundation
 @testable import VideoEditApp
 
@@ -169,6 +170,133 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(clip.effectRange(in: 0..<5), 3...5)
         XCTAssertEqual(clip.effectRange(in: 5..<10), 0...3)
         XCTAssertNil(clip.effectRange(in: 0..<2))
+    }
+
+    func testStickerPanelFractionClampsAndRespondsToDrag() {
+        XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false), 0.65, accuracy: 0.0001)
+        XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false, translation: -70), 0.75, accuracy: 0.0001)
+        XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false, translation: 700), 0.4, accuracy: 0.0001)
+        XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false, translation: -700), 0.8, accuracy: 0.0001)
+        XCTAssertEqual(StickerPanelLayout.fraction(0.55, available: 800, landscape: true, translation: -80), 0.65, accuracy: 0.0001)
+        XCTAssertEqual(StickerPanelLayout.fraction(.nan, available: 700, landscape: false), 0.65, accuracy: 0.0001)
+        let compact = StickerPanelLayout.fraction(0.8, available: 400, landscape: false)
+        XCTAssertGreaterThanOrEqual(400 * compact, 220)
+        XCTAssertGreaterThanOrEqual(400 * (1 - compact), 125)
+    }
+
+    func testStickerCatalogSearchFavoritesAndReplacement() throws {
+        let entries = StickerCatalog.entries
+        XCTAssertEqual(entries.count, Set(entries.map(\.id)).count)
+        XCTAssertGreaterThanOrEqual(entries.count, 80)
+        XCTAssertTrue(StickerCatalog.popular.allSatisfy { id in entries.contains { $0.id == id } })
+        let searched = StickerCatalog.filtered(category: "전체", search: "비행기", recent: [], favorites: [])
+        XCTAssertEqual(searched.map(\.id), ["emoji:✈️"])
+        XCTAssertEqual(StickerCatalog.filtered(category: "도형", search: "star", recent: [], favorites: []).map(\.id), ["shape:star"])
+        let favorites = StickerCatalog.filtered(category: "즐겨찾기", search: "", recent: [], favorites: ["shape:heart", "emoji:🔥"])
+        XCTAssertEqual(favorites.map(\.id), ["shape:heart", "emoji:🔥"])
+        XCTAssertEqual(StickerCatalog.remembering("shape:heart", in: ["emoji:🔥", "shape:heart"]), ["shape:heart", "emoji:🔥"])
+
+        var item = CanvasOverlay(text: nil, x: 0.3, y: 0.4, visibleFrom: 1, visibleUntil: 4, gifFile: "sample.gif")
+        let id = item.id
+        item.animationIn = "pop"
+        let shape = try XCTUnwrap(entries.first { $0.id == "shape:star" })
+        shape.apply(to: &item)
+        XCTAssertEqual(item.id, id)
+        XCTAssertEqual(item.x, 0.3)
+        XCTAssertEqual(item.visibleFrom, 1)
+        XCTAssertEqual(item.animationIn, "pop")
+        XCTAssertEqual(item.stickerCatalogID, "shape:star")
+        XCTAssertNil(item.gifFile)
+        let emoji = try XCTUnwrap(entries.first { $0.id == "emoji:❤️" })
+        emoji.apply(to: &item)
+        XCTAssertNil(item.shape)
+        XCTAssertEqual(item.stickerCatalogID, "emoji:❤️")
+    }
+
+    @MainActor
+    func testStickerStyleSerializationAndRasterUpdates() throws {
+        var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, shape: "arrow")
+        let legacy = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item))
+        XCTAssertNil(legacy.stickerStrokeColor)
+        XCTAssertNil(legacy.stickerShadow)
+        XCTAssertNil(legacy.stickerFlipX)
+        XCTAssertEqual(legacy.safeStickerStrokeWidth, 0)
+        let size = CGSize(width: 160, height: 160)
+        let baseline = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+        item.textColor = "FF334F"
+        item.stickerStrokeColor = "58A6FF"
+        item.stickerStrokeWidth = 0.05
+        let colored = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+        XCTAssertNotEqual(colored, baseline)
+        item.stickerFlipX = true
+        let flipped = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+        XCTAssertNotEqual(flipped, colored)
+        item.stickerShadow = true
+        item.stickerFlipY = true
+        let shaded = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+        XCTAssertNotEqual(shaded, flipped)
+        XCTAssertEqual(shaded, try XCTUnwrap(OverlayArtwork.image(for: item, size: size).pngData()))
+        let restored = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(restored, item)
+        XCTAssertEqual(restored.safeStickerStrokeWidth, 0.05, accuracy: 0.0001)
+        item.textColor = "transparent"
+        XCTAssertEqual(OverlayArtwork.stickerFillColor(for: item).cgColor.alpha, 0, accuracy: 0.0001)
+        item.stickerStrokeWidth = 9
+        XCTAssertEqual(item.safeStickerStrokeWidth, 0.12)
+    }
+
+    @MainActor
+    func testImportedStickerPNGAndGIFUseSharedRenderer() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = root.appendingPathComponent("project", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 40), format: format)
+        let red = renderer.image { ctx in
+            UIColor.red.setFill(); ctx.fill(CGRect(x: 4, y: 4, width: 25, height: 32))
+        }
+        let blue = renderer.image { ctx in
+            UIColor.blue.setFill(); ctx.fill(CGRect(x: 50, y: 4, width: 25, height: 32))
+        }
+        let pngURL = root.appendingPathComponent("source.png")
+        let png = try XCTUnwrap(red.pngData())
+        try png.write(to: pngURL)
+        let file = try StickerMedia.importFile(pngURL, into: directory)
+        let saved = directory.appendingPathComponent(file)
+        XCTAssertEqual(try Data(contentsOf: saved), png)
+        XCTAssertEqual(try Data(contentsOf: pngURL), png)
+        let frames = GIFFrames.load(saved)
+        XCTAssertEqual(frames.count, 1)
+        let frame = try XCTUnwrap(GIFFrames.frame(frames, at: 2))
+        var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, gifFile: file)
+        let size = CGSize(width: 120, height: 120)
+        let plain = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil, importedFrame: frame, frameIndex: 0).pngData())
+        item.stickerFlipX = true
+        item.stickerShadow = true
+        let transformed = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil, importedFrame: frame, frameIndex: 0).pngData())
+        XCTAssertNotEqual(plain, transformed)
+        XCTAssertEqual(transformed, try XCTUnwrap(OverlayArtwork.image(for: item, size: size, importedFrame: frame).pngData()))
+
+        let gifURL = root.appendingPathComponent("motion.gif")
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(gifURL as CFURL, "com.compuserve.gif" as CFString, 2, nil))
+        let properties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.2]] as CFDictionary
+        CGImageDestinationAddImage(destination, try XCTUnwrap(red.cgImage), properties)
+        CGImageDestinationAddImage(destination, try XCTUnwrap(blue.cgImage), properties)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let gif = try StickerMedia.importFile(gifURL, into: directory)
+        let animation = GIFFrames.load(directory.appendingPathComponent(gif))
+        XCTAssertEqual(animation.count, 2)
+        XCTAssertEqual(GIFFrames.frameIndex(animation, at: 0), 0)
+        XCTAssertEqual(GIFFrames.frameIndex(animation, at: 0.25), 1)
+        XCTAssertEqual(GIFFrames.frameIndex(animation, at: 0.45), 0)
+        let invalid = root.appendingPathComponent("invalid.png")
+        try Data("not an image".utf8).write(to: invalid)
+        XCTAssertThrowsError(try StickerMedia.importFile(invalid, into: directory))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 2)
+        XCTAssertLessThanOrEqual(GIFFrames.maximumPixelSize(frameCount: 300), 200)
     }
 
     func testShapeOverlayRoundTrips() throws {

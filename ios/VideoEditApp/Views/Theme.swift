@@ -2,6 +2,7 @@ import SwiftUI
 import ImageIO
 import UIKit
 import CoreText
+import UniformTypeIdentifiers
 
 // 파일 이름을 함께 보존하여 프로젝트를 다시 열거나 내보낼 때도 가져온 글꼴을 복원합니다.
 struct TextFontChoice: Identifiable, Equatable {
@@ -231,10 +232,13 @@ enum OverlayArtwork {
     }
 
     @MainActor
-    static func previewImage(for item: CanvasOverlay, size: CGSize, fontSize: CGFloat?) -> UIImage {
+    static func previewImage(for item: CanvasOverlay, size: CGSize, fontSize: CGFloat?, importedFrame: CGImage? = nil, frameIndex: Int? = nil) -> UIImage {
         // 배열의 디버그 표현은 개별 값의 경계를 보존합니다.
         let fields: [String?] = [
             item.text, item.style, item.sticker, item.shape, item.gifFile,
+            item.stickerStrokeColor, item.stickerStrokeWidth.map { String($0) },
+            String(item.stickerShadow ?? false), String(item.stickerFlipX ?? false), String(item.stickerFlipY ?? false),
+            frameIndex.map { String($0) },
             item.textColor, item.fontName, item.fontFile, item.textAlignment,
             item.textBackground, item.textBackgroundOpacity.map { String($0) }, String(item.isItalic ?? false),
             String(item.isUnderlined ?? false), String(item.outline ?? false),
@@ -244,7 +248,7 @@ enum OverlayArtwork {
         ]
         let key = String(reflecting: fields) as NSString
         if let cached = previewCache.object(forKey: key) { return cached }
-        let rendered = image(for: item, size: size, fontSize: fontSize)
+        let rendered = image(for: item, size: size, fontSize: fontSize, importedFrame: importedFrame)
         let cost = rendered.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
         previewCache.setObject(rendered, forKey: key, cost: cost)
         return rendered
@@ -341,7 +345,7 @@ enum OverlayArtwork {
     }
 
     @MainActor
-    static func image(for item: CanvasOverlay, size: CGSize, fontSize suppliedFontSize: CGFloat? = nil) -> UIImage {
+    static func image(for item: CanvasOverlay, size: CGSize, fontSize suppliedFontSize: CGFloat? = nil, importedFrame: CGImage? = nil) -> UIImage {
         let size = CGSize(width: max(1, size.width), height: max(1, size.height))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -383,63 +387,199 @@ enum OverlayArtwork {
                 let height = min(inset.height, ceil(measured.height))
                 string.draw(with: CGRect(x: inset.minX, y: rect.midY - height / 2, width: inset.width, height: height),
                             options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-            } else if let shape = item.shape {
-                let inset = rect.insetBy(dx: size.width * 0.12, dy: size.height * 0.12)
-                let path: UIBezierPath
-                switch shape {
-                case "circle": path = UIBezierPath(ovalIn: inset)
-                case "square": path = UIBezierPath(roundedRect: inset, cornerRadius: size.width * 0.08)
-                case "bubble":
-                    path = UIBezierPath(roundedRect: CGRect(x: inset.minX, y: inset.minY, width: inset.width, height: inset.height * 0.78), cornerRadius: size.width * 0.12)
-                    path.move(to: CGPoint(x: size.width * 0.3, y: size.height * 0.69))
-                    path.addLine(to: CGPoint(x: size.width * 0.25, y: size.height * 0.88))
-                    path.addLine(to: CGPoint(x: size.width * 0.5, y: size.height * 0.69))
-                    path.close()
-                default:
-                    path = UIBezierPath()
-                    path.move(to: CGPoint(x: size.width * 0.12, y: size.height * 0.38))
-                    path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.38))
-                    path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.2))
-                    path.addLine(to: CGPoint(x: size.width * 0.88, y: size.height * 0.5))
-                    path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.8))
-                    path.addLine(to: CGPoint(x: size.width * 0.55, y: size.height * 0.62))
-                    path.addLine(to: CGPoint(x: size.width * 0.12, y: size.height * 0.62))
-                    path.close()
-                }
-                let rgb = item.textColor.flatMap { UInt($0, radix: 16) } ?? 0xFFFFFF
-                UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1).setFill()
-                path.fill()
-            } else if let sticker = item.sticker {
-                let font = UIFont.systemFont(ofSize: min(size.width, size.height) * 0.72)
-                let attributes: [NSAttributedString.Key: Any] = [.font: font]
-                let measured = (sticker as NSString).size(withAttributes: attributes)
-                (sticker as NSString).draw(at: CGPoint(x: rect.midX - measured.width / 2, y: rect.midY - measured.height / 2), withAttributes: attributes)
-            } else if let image = UIImage(named: "FrameSparkle") {
-                let factor = min(size.width / image.size.width, size.height / image.size.height)
-                let w = image.size.width * factor, h = image.size.height * factor
-                image.draw(in: CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h))
+            } else {
+                drawSticker(item, in: rect, context: context.cgContext, importedFrame: importedFrame)
             }
         }
+    }
+
+    static func stickerFillColor(for item: CanvasOverlay) -> UIColor {
+        if item.textColor == "transparent" { return .clear }
+        return item.textColor.flatMap { color(hex: $0) } ?? .white
+    }
+
+    static func stickerBorderColor(for item: CanvasOverlay) -> UIColor {
+        if item.stickerStrokeColor == "transparent" { return .clear }
+        return item.stickerStrokeColor.flatMap { color(hex: $0) } ?? .black
+    }
+
+    // 미리보기와 출력에서 도형 및 가져온 이미지에 같은 색상/뒤집기/그림자를 사용합니다.
+    @MainActor
+    private static func drawSticker(_ item: CanvasOverlay, in rect: CGRect, context: CGContext, importedFrame: CGImage?) {
+        let size = rect.size
+        let edge = min(size.width, size.height)
+        context.saveGState()
+        let shadow = item.stickerShadow == true
+        if shadow {
+            context.setShadow(offset: CGSize(width: edge * 0.035, height: edge * 0.045),
+                              blur: edge * 0.055, color: UIColor.black.withAlphaComponent(0.65).cgColor)
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        context.translateBy(x: rect.midX, y: rect.midY)
+        context.scaleBy(x: item.stickerFlipX == true ? -1 : 1, y: item.stickerFlipY == true ? -1 : 1)
+        context.translateBy(x: -rect.midX, y: -rect.midY)
+
+        if let importedFrame {
+            let image = UIImage(cgImage: importedFrame)
+            let area = shadow ? rect.insetBy(dx: edge * 0.1, dy: edge * 0.1) : rect
+            drawFitted(image, in: area)
+        } else if item.gifFile != nil {
+            // 파일이 아직 로드되지 않았거나 사라진 경우 다른 스티커로 대체하지 않습니다.
+        } else if let shape = item.shape {
+            let path = stickerPath(shape, in: rect)
+            stickerFillColor(for: item).setFill()
+            path.fill()
+            if item.safeStickerStrokeWidth > 0 {
+                path.lineWidth = edge * item.safeStickerStrokeWidth
+                path.lineJoinStyle = .round
+                path.lineCapStyle = .round
+                stickerBorderColor(for: item).setStroke()
+                path.stroke()
+            }
+        } else if let sticker = item.sticker {
+            let font = UIFont.systemFont(ofSize: edge * (shadow ? 0.64 : 0.72))
+            let attributes: [NSAttributedString.Key: Any] = [.font: font]
+            let measured = (sticker as NSString).size(withAttributes: attributes)
+            (sticker as NSString).draw(at: CGPoint(x: rect.midX - measured.width / 2, y: rect.midY - measured.height / 2), withAttributes: attributes)
+        } else if let image = UIImage(named: "FrameSparkle") {
+            drawFitted(image, in: shadow ? rect.insetBy(dx: edge * 0.1, dy: edge * 0.1) : rect)
+        }
+        if shadow { context.endTransparencyLayer() }
+        context.restoreGState()
+    }
+
+    @MainActor
+    private static func drawFitted(_ image: UIImage, in rect: CGRect) {
+        guard image.size.width > 0, image.size.height > 0 else { return }
+        let factor = min(rect.width / image.size.width, rect.height / image.size.height)
+        let width = image.size.width * factor, height = image.size.height * factor
+        image.draw(in: CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height))
+    }
+
+    @MainActor
+    private static func stickerPath(_ shape: String, in rect: CGRect) -> UIBezierPath {
+        let inset = rect.insetBy(dx: rect.width * 0.12, dy: rect.height * 0.12)
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y) }
+        func polygon(_ points: [CGPoint]) -> UIBezierPath {
+            let path = UIBezierPath()
+            guard let first = points.first else { return path }
+            path.move(to: first)
+            for p in points.dropFirst() { path.addLine(to: p) }
+            path.close()
+            return path
+        }
+        switch shape {
+        case "circle": return UIBezierPath(ovalIn: inset)
+        case "square": return UIBezierPath(roundedRect: inset, cornerRadius: rect.width * 0.08)
+        case "bubble":
+            let path = UIBezierPath(roundedRect: CGRect(x: inset.minX, y: inset.minY, width: inset.width, height: inset.height * 0.78), cornerRadius: rect.width * 0.12)
+            path.move(to: point(0.3, 0.69))
+            path.addLine(to: point(0.25, 0.88))
+            path.addLine(to: point(0.5, 0.69))
+            path.close()
+            return path
+        case "triangle": return polygon([point(0.5, 0.12), point(0.88, 0.88), point(0.12, 0.88)])
+        case "diamond": return polygon([point(0.5, 0.12), point(0.88, 0.5), point(0.5, 0.88), point(0.12, 0.5)])
+        case "star":
+            let points = (0..<10).map { index -> CGPoint in
+                let angle = CGFloat(index) * .pi / 5 - .pi / 2
+                let radius: CGFloat = index % 2 == 0 ? 0.39 : 0.18
+                return point(0.5 + cos(angle) * radius, 0.5 + sin(angle) * radius)
+            }
+            return polygon(points)
+        case "heart":
+            let path = UIBezierPath()
+            path.move(to: point(0.5, 0.88))
+            path.addCurve(to: point(0.12, 0.32), controlPoint1: point(0.04, 0.57), controlPoint2: point(0.05, 0.46))
+            path.addCurve(to: point(0.5, 0.28), controlPoint1: point(0.21, 0.06), controlPoint2: point(0.43, 0.13))
+            path.addCurve(to: point(0.88, 0.32), controlPoint1: point(0.57, 0.13), controlPoint2: point(0.79, 0.06))
+            path.addCurve(to: point(0.5, 0.88), controlPoint1: point(0.95, 0.46), controlPoint2: point(0.96, 0.57))
+            path.close()
+            return path
+        default:
+            return polygon([point(0.12, 0.38), point(0.55, 0.38), point(0.55, 0.2),
+                            point(0.88, 0.5), point(0.55, 0.8), point(0.55, 0.62), point(0.12, 0.62)])
+        }
+    }
+}
+
+enum StickerMediaError: LocalizedError {
+    case invalidImage, tooLarge, tooManyFrames
+    var errorDescription: String? {
+        switch self {
+        case .invalidImage: return "읽을 수 있는 이미지 또는 GIF 파일을 선택해 주세요."
+        case .tooLarge: return "50MB 이하의 이미지 또는 GIF를 선택해 주세요."
+        case .tooManyFrames: return "GIF는 최대 300프레임까지 가져올 수 있습니다."
+        }
+    }
+}
+
+enum StickerMedia {
+    static func importFile(_ source: URL, into directory: URL) throws -> String {
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard values.isRegularFile == true else { throw StickerMediaError.invalidImage }
+        guard (values.fileSize ?? 0) <= 50 * 1024 * 1024 else { throw StickerMediaError.tooLarge }
+        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
+              let type = CGImageSourceGetType(imageSource),
+              let contentType = UTType(type as String), contentType.conforms(to: .image),
+              CGImageSourceGetCount(imageSource) > 0 else { throw StickerMediaError.invalidImage }
+        guard CGImageSourceGetCount(imageSource) <= 300 else { throw StickerMediaError.tooManyFrames }
+        guard GIFFrames.thumbnail(imageSource, index: 0, maximumPixelSize: 256) != nil else { throw StickerMediaError.invalidImage }
+        let ext = contentType.preferredFilenameExtension ?? "image"
+        let name = "sticker_\(UUID().uuidString).\(ext)"
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let destination = directory.appendingPathComponent(name)
+        do { try FileManager.default.copyItem(at: source, to: destination) }
+        catch { try? FileManager.default.removeItem(at: destination); throw error }
+        return name
     }
 }
 
 // GIF 프레임과 표시 시간을 프로젝트 시간에 맞춰 반복합니다.
 enum GIFFrames {
+    // 긴 GIF에서 프레임 전체를 원본 해상도로 디코딩하여 메모리가 폭증하는 것을 방지합니다.
+    static func maximumPixelSize(frameCount: Int) -> Int {
+        min(2048, max(64, Int(sqrt(12_000_000.0 / Double(max(1, frameCount))))))
+    }
+
+    static func thumbnail(_ source: CGImageSource, index: Int, maximumPixelSize: Int) -> CGImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
+    }
+
     static func load(_ url: URL) -> [(CGImage, Double)] {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return [] }
-        return (0..<CGImageSourceGetCount(source)).compactMap { index in
-            guard let image = CGImageSourceCreateImageAtIndex(source, index, nil) else { return nil }
+        let count = CGImageSourceGetCount(source)
+        let maxPixelSize = maximumPixelSize(frameCount: count)
+        return (0..<count).compactMap { index in
+            guard let image = thumbnail(source, index: index, maximumPixelSize: maxPixelSize) else { return nil }
             let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
             let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
             let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
-            return (image, max(0.02, delay))
+            return (image, delay.isFinite ? max(0.02, delay) : 0.1)
         }
     }
-    static func frame(_ frames: [(CGImage, Double)], at time: Double) -> CGImage? {
+
+    static func frameIndex(_ frames: [(CGImage, Double)], at time: Double) -> Int? {
+        if frames.count == 1 { return 0 }
         let duration = frames.reduce(0) { $0 + $1.1 }
         guard duration > 0 else { return nil }
-        var elapsed = max(0, time).truncatingRemainder(dividingBy: duration)
-        for (image, delay) in frames { if elapsed < delay { return image }; elapsed -= delay }
-        return frames.last?.0
+        var elapsed = (time.isFinite ? max(0, time) : 0).truncatingRemainder(dividingBy: duration)
+        for (index, frame) in frames.enumerated() {
+            if elapsed < frame.1 { return index }
+            elapsed -= frame.1
+        }
+        return frames.indices.last
+    }
+
+    static func frame(_ frames: [(CGImage, Double)], at time: Double) -> CGImage? {
+        frameIndex(frames, at: time).map { frames[$0].0 }
     }
 }

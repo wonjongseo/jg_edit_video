@@ -294,8 +294,17 @@ enum CompositionBuilder {
             let layout = OverlayArtwork.layout(for: item, in: renderSize)
             let image = OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize)
             guard let cgImage = image.cgImage else { throw ExportError.exportFailed }
-            let frames = item.gifFile.map { GIFFrames.load(library.projectFile($0, projectID: project.id)) } ?? []
-            if let name = item.gifFile, frames.isEmpty { throw CompositionError.missingMedia(name) }
+            let sourceFrames = item.gifFile.map { GIFFrames.load(library.projectFile($0, projectID: project.id)) } ?? []
+            if let name = item.gifFile, sourceFrames.isEmpty { throw CompositionError.missingMedia(name) }
+            // 가져온 이미지/GIF도 동일한 스티커 렌더러로 스타일을 적용합니다.
+            let limit = CGFloat(GIFFrames.maximumPixelSize(frameCount: sourceFrames.count))
+            let edge = min(limit, max(1, min(layout.size.width, layout.size.height)))
+            let frames: [(CGImage, Double)] = sourceFrames.compactMap { frame, delay in
+                let styled = OverlayArtwork.image(for: item, size: CGSize(width: edge, height: edge), importedFrame: frame)
+                guard let image = styled.cgImage else { return nil }
+                return (image, delay)
+            }
+            if let name = item.gifFile, frames.count != sourceFrames.count { throw CompositionError.missingMedia(name) }
             return FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames)
         } : []
         let needsEffects = !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.transitionOut != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil }

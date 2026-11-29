@@ -436,6 +436,7 @@ private struct ArtworkPreview: View {
     let gifURL: URL?
     let time: Double
     @State private var frames: [(CGImage, Double)] = []
+    @State private var loadedGIFURL: URL?
     // 드래그 중 같은 래스터를 재사용하고, 서식 변경 시 이전 이미지가 남지 않도록 합니다.
     private var renderSize: CGSize {
         let width = max(64, (size.width * 2 / 64).rounded(.up) * 64)
@@ -445,8 +446,16 @@ private struct ArtworkPreview: View {
 
     var body: some View {
         Color.clear.overlay {
-            if let frame = GIFFrames.frame(frames, at: time), gifURL != nil {
-                Image(uiImage: UIImage(cgImage: frame)).resizable().scaledToFit()
+            if let gifURL {
+                if loadedGIFURL == gifURL, let index = GIFFrames.frameIndex(frames, at: time) {
+                    Image(uiImage: OverlayArtwork.previewImage(for: item, size: renderSize, fontSize: nil,
+                                                                importedFrame: frames[index].0, frameIndex: index))
+                        .resizable().scaledToFit()
+                } else if loadedGIFURL == gifURL {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.white)
+                } else {
+                    ProgressView().tint(.white)
+                }
             } else {
                 // 비동기 @State 이미지 대신 현재 값에 대응하는 래스터를 즉시 표시합니다.
                 Image(uiImage: OverlayArtwork.previewImage(
@@ -457,7 +466,12 @@ private struct ArtworkPreview: View {
         }
         .frame(width: size.width, height: size.height)
         .task(id: gifURL) {
-            frames = gifURL.map { GIFFrames.load($0) } ?? []
+            guard let gifURL else { frames = []; loadedGIFURL = nil; return }
+            // 파일 프레임 디코딩은 UI 스레드 밖에서 수행합니다.
+            let decoded = await Task.detached(priority: .userInitiated) { GIFFrames.load(gifURL) }.value
+            guard !Task.isCancelled else { return }
+            frames = decoded
+            loadedGIFURL = gifURL
         }
     }
 }
@@ -503,16 +517,17 @@ private struct FontImportRequest: Identifiable {
 }
 
 // 다른 SwiftUI 파일 가져오기 모디파이어와 충돌하지 않도록 전용 UIKit 선택기를 사용합니다.
-private struct FontDocumentPicker: UIViewControllerRepresentable {
+private struct EditorDocumentPicker: UIViewControllerRepresentable {
+    var contentTypes: [UTType] = [.font, .data]
     let onSelect: (URL) -> Void
     let onCancel: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        // 일부 파일 제공자는 TTF/OTF를 일반 데이터로 보고합니다.
-        // 실제 형식 검증은 파일을 선택한 뒤 CoreText에서 수행합니다.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.font, .data], asCopy: true)
+        // 일부 파일 제공자는 파일 형식을 일반 데이터로 보고합니다.
+        // 선택 후 글꼴/이미지의 실제 형식을 각각 검증합니다.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: true)
         picker.allowsMultipleSelection = false
         picker.delegate = context.coordinator
         return picker
@@ -521,10 +536,10 @@ private struct FontDocumentPicker: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        private let parent: FontDocumentPicker
+        private let parent: EditorDocumentPicker
         private var completed = false
 
-        init(parent: FontDocumentPicker) { self.parent = parent }
+        init(parent: EditorDocumentPicker) { self.parent = parent }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
             guard !completed else { return }
@@ -586,6 +601,23 @@ private struct TextFontBrowser: View {
     }
 }
 
+// 스티커 편집 패널의 크기는 화면 크기에 비례하고, 작은 화면에서는 양쪽의 최소 공간을 우선합니다.
+enum StickerPanelLayout {
+    static func fraction(_ stored: Double, available: CGFloat, landscape: Bool, translation: CGFloat = 0) -> CGFloat {
+        let fallback = landscape ? 0.55 : 0.65
+        let defaultValue = CGFloat(fallback)
+        let safe = stored.isFinite ? CGFloat(stored) : defaultValue
+        guard available.isFinite, available > 0 else { return defaultValue }
+        let minimumPanel: CGFloat = landscape ? 280 : 220
+        let minimumPreview: CGFloat = landscape ? 160 : 125
+        let minimum = min(defaultValue, max(0.4, minimumPanel / available))
+        let maximum = max(minimum, min(landscape ? 0.75 : 0.8, 1 - minimumPreview / available))
+        let base = min(maximum, max(minimum, safe))
+        let movement = translation.isFinite ? translation / available : 0
+        return min(maximum, max(minimum, base - movement))
+    }
+}
+
 struct EditorView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @Environment(\.dismiss) private var dismiss
@@ -618,7 +650,6 @@ struct EditorView: View {
     @State private var audioSourceEnds: [String: Double] = [:]
     @State private var audioSourceStarts: [String: Double] = [:]
     @State private var inspectorOpen = true
-    @State private var showGIFPicker = false
     @State private var hslBand = 0
     @State private var curveChannel = "red"
     @State private var trackingOverlay = false
@@ -640,7 +671,6 @@ struct EditorView: View {
     @State private var showSubtitleTranslation = false
     @State private var showColorEditor = false
     @State private var subtitleDocument = SubtitleDocument(text: "")
-    @State private var showStickerPalette = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var playhead: Double = 0
     @State private var transitionBoundary: TransitionBoundary?
@@ -678,6 +708,27 @@ struct EditorView: View {
     @State private var canvasRedo: [EditorSnapshot] = []
     @State private var showBackgroundPicker = false
     @State private var backgroundItem: PhotosPickerItem?
+    @State private var stickerMode = false
+    @State private var stickerModeOriginal: [CanvasOverlay] = []
+    @State private var stickerModeHistory: [EditorSnapshot] = []
+    @State private var stickerModeRedo: [EditorSnapshot] = []
+    @State private var stickerPreviousSelection: (tool: String, overlay: UUID?, track: TrackKind?, pip: UUID?)?
+    @State private var stickerDraftFiles: Set<String> = []
+    @State private var stickerTab = "컬렉션"
+    @State private var stickerCategory = "인기"
+    @State private var stickerSearch = ""
+    @FocusState private var stickerSearchFocused: Bool
+    @State private var stickerColorTarget = "채우기"
+    @State private var stickerHexDraft = ""
+    @State private var showStickerHexEditor = false
+    @State private var showStickerImporter = false
+    @State private var pendingStickerImportError: String?
+    @State private var stickerImportError: String?
+    @AppStorage("stickerRecentIDs") private var stickerRecent = ""
+    @AppStorage("stickerFavoriteIDs") private var stickerFavorites = ""
+    @AppStorage("stickerPortraitPanelFraction") private var stickerPortraitPanelFraction = 0.65
+    @AppStorage("stickerLandscapePanelFraction") private var stickerLandscapePanelFraction = 0.55
+    @GestureState private var stickerResizeTranslation: CGFloat = 0
     @State private var textMode = false
     @State private var textModeOriginal: [CanvasOverlay] = []
     @State private var textModeHistory: [EditorSnapshot] = []
@@ -779,23 +830,23 @@ struct EditorView: View {
             if let playerTimeObserver { player.removeTimeObserver(playerTimeObserver); self.playerTimeObserver = nil }
             persist()
         }
-        .fileImporter(isPresented: $showGIFPicker, allowedContentTypes: [.image]) { result in
-            do {
-                let source = try result.get()
-                let access = source.startAccessingSecurityScopedResource()
-                defer { if access { source.stopAccessingSecurityScopedResource() } }
-                guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil), CGImageSourceGetCount(imageSource) > 0 else { throw ProjectError.cannotReadSelectedMedia }
-                let ext = source.pathExtension.isEmpty ? "png" : source.pathExtension
-                let name = "sticker_\(UUID().uuidString).\(ext)"
-                try FileManager.default.copyItem(at: source, to: library.projectFile(name, projectID: project.id))
-                pushUndo()
-                let start = min(playhead, max(0, project.duration - 0.1))
-                var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: start, visibleUntil: min(project.duration, start + 3))
-                item.gifFile = name
-                project.overlays = project.canvasOverlays + [item]
-                overlaySelection = item.id; selectedTrack = .overlay(item.id); activeTool = "스티커"
-                persist()
-            } catch { importError = error.localizedDescription }
+        .background {
+            Color.clear.frame(width: 1, height: 1)
+                .sheet(isPresented: $showStickerImporter, onDismiss: {
+                    stickerImportError = pendingStickerImportError
+                    pendingStickerImportError = nil
+                }) {
+                    EditorDocumentPicker(contentTypes: [.image, .data], onSelect: { source in
+                        importSticker(source)
+                        showStickerImporter = false
+                    }, onCancel: { showStickerImporter = false })
+                }
+                .alert("스티커 가져오기 실패", isPresented: Binding(
+                    get: { stickerImportError != nil },
+                    set: { if !$0 { stickerImportError = nil } }
+                )) {
+                    Button("확인", role: .cancel) { stickerImportError = nil }
+                } message: { Text(stickerImportError ?? "") }
         }
         .background {
             // 독립적인 프레젠테이션 호스트에서 글꼴 선택기와 오류창을 표시합니다.
@@ -805,7 +856,7 @@ struct EditorView: View {
                     fontImportError = pendingFontImportError
                     pendingFontImportError = nil
                 }) { request in
-                    FontDocumentPicker(onSelect: { source in
+                    EditorDocumentPicker(onSelect: { source in
                         importTextFont(source, request: request)
                         fontImportRequest = nil
                     }, onCancel: {
@@ -937,7 +988,6 @@ struct EditorView: View {
         .sheet(isPresented: $showColorEditor) {
             if let clip = selectedClip { colorEditor(clip) }
         }
-        .sheet(isPresented: $showStickerPalette) { stickerPalette }
         .sheet(isPresented: $showExport) { ExportSheet(project: project, library: library) }
         .fullScreenCover(isPresented: $showFullPreview) {
             ZStack(alignment: .topTrailing) {
@@ -963,6 +1013,8 @@ struct EditorView: View {
                     } else {
                         VStack(spacing: 0) { AnyView(canvasPreview).frame(maxWidth: .infinity).frame(height: editingPreviewSize.height > 0 ? min(editingPreviewSize.height, geometry.size.height * 0.65) : geometry.size.height * 0.4); playbackBar; Spacer(minLength: 0); AnyView(canvasPanel) }
                     }
+                } else if stickerMode {
+                    stickerEditorLayout(size: geometry.size)
                 } else if textMode {
                     if geometry.size.width > geometry.size.height {
                         HStack(spacing: 0) { AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity); AnyView(textModePanel(scrollOptions: true)).frame(width: geometry.size.width * 0.43) }
@@ -1013,8 +1065,8 @@ struct EditorView: View {
                     }
                 }
             }
-            .task(id: "\(textMode)-\(textTab)-\(animationTab)") {
-                guard textMode, textTab == "애니메이션" else { return }
+            .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(stickerDraft?.gifFile ?? "")") {
+                guard animationDraftPreview || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }
                 // 프레임 간 실제 경과 시간을 사용해 미리보기 속도가 출력과 달라지지 않게 합니다.
                 var lastTick = ProcessInfo.processInfo.systemUptime
                 while !Task.isCancelled {
@@ -1134,9 +1186,9 @@ struct EditorView: View {
                 let height = previewCanvas.height * scale
                 ZStack(alignment: .topLeading) {
                     Color.clear
-                    if !textMode && !showFullPreview && trimDragClipID == nil { pipHandles(canvas: CGSize(width: width, height: height)) }
+                    if !overlayDraftMode && !showFullPreview && trimDragClipID == nil { pipHandles(canvas: CGSize(width: width, height: height)) }
                     ForEach(project.canvasOverlays.filter {
-                        $0.hidden != true && ($0.interval(duration: project.duration).contains(trimOverlayTime ?? playhead) || (textMode && editingOverlay == $0.id))
+                        $0.hidden != true && ($0.interval(duration: project.duration).contains(trimOverlayTime ?? playhead) || (overlayDraftMode && editingOverlay == $0.id))
                     }) { item in
                         let storedPosition = MotionPoint.position(item.motion, at: trimOverlayTime ?? playhead, fallback: CGPoint(x: item.x, y: item.y))
                         let position = overlayDragPosition?.id == item.id ? (overlayDragPosition?.point ?? storedPosition) : storedPosition
@@ -1144,18 +1196,18 @@ struct EditorView: View {
                         let layout = OverlayArtwork.layout(for: layoutItem, in: CGSize(width: width, height: height))
                         let size = layout.size
                         let animationTime = trimOverlayTime ?? playhead
-                        let isAnimationPreview = textMode && editingOverlay == item.id && textTab == "애니메이션"
+                        let isAnimationPreview = animationDraftPreview && editingOverlay == item.id
                         let showsSelection = !showFullPreview && !wantsPlayback && overlaySelection == item.id
                         let showsResizeHandle = showsSelection && !isAnimationPreview && item.text != nil && item.locked != true
                         let animation: OverlayAnimationState = {
-                            if textMode && editingOverlay == item.id {
-                                guard textTab == "애니메이션" else { return OverlayAnimationState() }
+                            if overlayDraftMode && editingOverlay == item.id {
+                                guard isAnimationPreview else { return OverlayAnimationState() }
                                 let part: OverlayAnimationState.PreviewPart = animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
                                 return OverlayAnimationState.preview(for: item, elapsed: textAnimationPreviewTime, duration: project.duration, part: part)
                             }
                             return OverlayAnimationState.value(for: item, time: animationTime, duration: project.duration)
                         }()
-                        ArtworkPreview(item: layoutItem, size: size, fontSize: layout.fontSize, gifURL: item.gifFile.map { library.projectFile($0, projectID: project.id) }, time: (trimOverlayTime ?? playhead) - (item.visibleFrom ?? 0))
+                        ArtworkPreview(item: layoutItem, size: size, fontSize: layout.fontSize, gifURL: item.gifFile.map { library.projectFile($0, projectID: project.id) }, time: stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : (trimOverlayTime ?? playhead) - (item.visibleFrom ?? 0))
                         // 기존 수동 불투명도는 텍스트에만 적용하고 선택 영역은 편집 가능하게 유지합니다.
                         .opacity(item.opacity(at: animationTime))
                         .overlay {
@@ -1170,15 +1222,19 @@ struct EditorView: View {
                                 if editingOverlay == item.id { textTab = "입력"; textFocused = true }
                                 return
                             }
+                            if stickerMode { return }
                             inspectorOpen = true
                             overlaySelection = item.id
                             selectedTrack = .overlay(item.id)
                             pipSelection = nil
                             activeTool = item.text == nil ? "스티커" : "텍스트"
-                            if item.text != nil && item.locked != true && !textMode { beginTextMode(item) }
+                            if item.locked != true && !overlayDraftMode {
+                                if item.text != nil { beginTextMode(item) }
+                                else { beginStickerMode(item) }
+                            }
                         }
                         .gesture(DragGesture(coordinateSpace: .global).onChanged { value in
-                            guard !isAnimationPreview, item.locked != true, !textMode || editingOverlay == item.id else { return }
+                            guard !isAnimationPreview, item.locked != true, !overlayDraftMode || editingOverlay == item.id else { return }
                             if overlayDragStart == nil {
                                 pausePlayback()
                                 overlayDragStart = position
@@ -1198,13 +1254,13 @@ struct EditorView: View {
                             guard let draft = overlayDragPosition, draft.id == item.id,
                                   let index = project.overlays?.firstIndex(where: { $0.id == item.id }),
                                   let start = overlayDragStart, hypot(draft.point.x - start.x, draft.point.y - start.y) > 0.0001 else { return }
-                            if !textMode { pushUndo() }
+                            if !overlayDraftMode { pushUndo() }
                             project.overlays?[index].x = draft.point.x
                             project.overlays?[index].y = draft.point.y
                             if item.motion != nil {
                                 project.overlays?[index].motion = MotionPoint.setting(item.motion, time: playhead, position: draft.point)
                             }
-                            if !textMode { persist() }
+                            if !overlayDraftMode { persist() }
                         })
                         .overlay(alignment: .bottomTrailing) {
                             if showsResizeHandle {
@@ -1231,39 +1287,41 @@ struct EditorView: View {
                                         guard let drag = overlayBoxDrag, drag.id == item.id,
                                               drag.changedWidth || drag.changedHeight,
                                               let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
-                                        if !textMode { pushUndo() }
+                                        if !overlayDraftMode { pushUndo() }
                                         if drag.changedWidth { project.overlays?[index].textBoxWidth = drag.width }
                                         if drag.changedHeight { project.overlays?[index].textBoxHeight = drag.height }
-                                        if !textMode { persist() }
+                                        if !overlayDraftMode { persist() }
                                     })
                                     .accessibilityLabel("텍스트 상자 크기 조절")
                             }
                         }
                         .simultaneousGesture(MagnificationGesture().onChanged { value in
-                            guard !isAnimationPreview, item.locked != true, overlaySelection == item.id, trimDragClipID == nil,
+                            guard !isAnimationPreview, item.locked != true, overlaySelection == item.id,
+                                  !overlayDraftMode || editingOverlay == item.id, trimDragClipID == nil,
                                   let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
                             if overlayPinch == nil {
-                                if !textMode && overlayRotate == nil { pushUndo() }
+                                if !overlayDraftMode && overlayRotate == nil { pushUndo() }
                                 pausePlayback(); overlayPinch = (item.id, project.overlays?[index].scale(at: playhead) ?? 1)
                             }
                             guard let state = overlayPinch, state.id == item.id else { return }
                             project.overlays?[index].setScale(min(2, max(0.35, state.scale * value)), at: playhead)
                         }.onEnded { _ in
                             guard overlayPinch?.id == item.id else { return }
-                            overlayPinch = nil; if !textMode { persist() }
+                            overlayPinch = nil; if !overlayDraftMode { persist() }
                         })
                         .simultaneousGesture(RotationGesture().onChanged { value in
-                            guard !isAnimationPreview, item.locked != true, overlaySelection == item.id, trimDragClipID == nil,
+                            guard !isAnimationPreview, item.locked != true, overlaySelection == item.id,
+                                  !overlayDraftMode || editingOverlay == item.id, trimDragClipID == nil,
                                   let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
                             if overlayRotate == nil {
-                                if !textMode && overlayPinch == nil { pushUndo() }
+                                if !overlayDraftMode && overlayPinch == nil { pushUndo() }
                                 pausePlayback(); overlayRotate = (item.id, project.overlays?[index].rotation(at: playhead) ?? 0)
                             }
                             guard let state = overlayRotate, state.id == item.id else { return }
                             project.overlays?[index].setRotation(state.degrees + value.degrees, at: playhead)
                         }.onEnded { _ in
                             guard overlayRotate?.id == item.id else { return }
-                            overlayRotate = nil; if !textMode { persist() }
+                            overlayRotate = nil; if !overlayDraftMode { persist() }
                         })
                         // 텍스트, 배경, 선택 테두리와 핸들을 하나의 좌표계에서 변환합니다.
                         // 크기/회전/페이드는 장식을 추가한 뒤 적용해야 서로 어긋나지 않습니다.
@@ -2257,7 +2315,7 @@ struct EditorView: View {
                 Button(activeTool == "텍스트" ? "텍스트 추가" : "스티커 선택", systemImage: "plus") {
                     pausePlayback()
                     if activeTool == "텍스트" { beginTextMode(nil) }
-                    else { showStickerPalette = true }
+                    else { beginStickerMode(nil) }
                 }.buttonStyle(.borderedProminent)
                 if activeTool == "텍스트" {
                     Menu(generatingCaptions ? "자동 자막 생성 중…" : "자동 자막") {
@@ -2282,6 +2340,10 @@ struct EditorView: View {
                     }.disabled(!project.canvasOverlays.contains { $0.text != nil })
                 }
                 if let item = project.canvasOverlays.first(where: { $0.id == overlaySelection && ($0.text != nil) == (activeTool == "텍스트") }) {
+                    if item.text == nil {
+                        Button("스티커 편집", systemImage: "slider.horizontal.3") { beginStickerMode(item) }
+                            .buttonStyle(.borderedProminent).disabled(item.locked == true || item.hidden == true)
+                    }
                     overlayInspector(item)
                 }
 
@@ -2475,7 +2537,7 @@ struct EditorView: View {
     }
 
     private func beginTextMode(_ existing: CanvasOverlay?) {
-        guard project.duration > 0, !textMode, existing?.locked != true, existing?.hidden != true else { return }
+        guard project.duration > 0, !overlayDraftMode, existing?.locked != true, existing?.hidden != true else { return }
         pausePlayback()
         textModeOriginal = project.canvasOverlays
         textModeHistory = history
@@ -2501,7 +2563,12 @@ struct EditorView: View {
     }
 
     private func updateTextDraft(_ change: (inout CanvasOverlay) -> Void) {
-        guard textMode, let id = editingOverlay else { return }
+        guard textMode else { return }
+        updateOverlayDraft(change)
+    }
+
+    private func updateOverlayDraft(_ change: (inout CanvasOverlay) -> Void) {
+        guard overlayDraftMode, let id = editingOverlay else { return }
         var overlays = project.canvasOverlays
         guard let index = overlays.firstIndex(where: { $0.id == id }) else { return }
         let previous = overlays[index]
@@ -2972,7 +3039,7 @@ struct EditorView: View {
         ForEach(animationTab == "루프" ? loopChoices : transitionChoices, id: \.1) { label, value, icon in
             textOption(label, selected: (current ?? "none") == value, action: {
                 let selected = value == "none" ? nil : value
-                updateTextDraft { overlay in
+                updateOverlayDraft { overlay in
                     if animationTab == "인" { overlay.animationIn = selected }
                     else if animationTab == "아웃" { overlay.animationOut = selected }
                     else { overlay.animationLoop = selected }
@@ -2994,7 +3061,7 @@ struct EditorView: View {
             Slider(value: Binding(
                 get: { loop ? OverlayAnimationState.loopSpeed(for: item) : min(2, max(0.1, requested ?? 0.5)) },
                 set: { value in
-                    updateTextDraft {
+                    updateOverlayDraft {
                         if loop { $0.animationLoopSpeed = value }
                         else if entering { $0.animationInDuration = value }
                         else { $0.animationOutDuration = value }
@@ -3004,6 +3071,521 @@ struct EditorView: View {
         }.padding(.horizontal, 12)
             .disabled(current == nil || current == "none")
             .opacity(current == nil || current == "none" ? 0.45 : 1)
+    }
+
+    // 선택/가져오기/서식 수정은 완료를 누르기 전까지 하나의 편집 세션으로 처리합니다.
+    private var stickerDraft: CanvasOverlay? {
+        guard stickerMode, let id = editingOverlay else { return nil }
+        return project.canvasOverlays.first { $0.id == id }
+    }
+
+    private var overlayDraftMode: Bool { textMode || stickerMode }
+    private var animationDraftPreview: Bool {
+        (textMode && textTab == "애니메이션") || (stickerMode && stickerTab == "애니메이션")
+    }
+
+    private func beginStickerMode(_ existing: CanvasOverlay?) {
+        guard project.duration > 0, !overlayDraftMode, !trackingOverlay, !importing, !generatingCaptions, !generatingSpeech,
+              existing?.text == nil, existing?.locked != true, existing?.hidden != true else { return }
+        pausePlayback()
+        stickerPreviousSelection = (activeTool, overlaySelection, selectedTrack, pipSelection)
+        stickerModeOriginal = project.canvasOverlays
+        stickerModeHistory = history
+        stickerModeRedo = redoHistory
+        stickerDraftFiles = []
+        stickerMode = true
+        activeTool = "스티커"
+        stickerTab = existing == nil ? "컬렉션" : "조절"
+        stickerCategory = "인기"
+        stickerSearch = ""
+        stickerColorTarget = "채우기"
+        animationTab = "인"
+        textAnimationPreviewTime = 0
+        editingOverlay = existing?.id
+        overlaySelection = existing?.id
+        selectedTrack = existing.map { TrackKind.overlay($0.id) }
+        pipSelection = nil
+        if let existing {
+            let interval = existing.interval(duration: project.duration)
+            if playhead < interval.lowerBound || playhead >= interval.upperBound { seek(to: interval.lowerBound) }
+        }
+    }
+
+    private func selectStickerAsset(_ change: (inout CanvasOverlay) -> Void) {
+        guard stickerMode else { return }
+        if stickerDraft != nil {
+            updateOverlayDraft(change)
+        } else {
+            let start = min(playhead, max(0, project.duration - 0.1))
+            var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: start, visibleUntil: min(project.duration, start + 3))
+            change(&item)
+            project.overlays = project.canvasOverlays + [item]
+            editingOverlay = item.id
+            overlaySelection = item.id
+            selectedTrack = .overlay(item.id)
+            if playhead >= project.duration { seek(to: start) }
+        }
+        textAnimationPreviewTime = 0
+    }
+
+    private func finishStickerMode(save: Bool) {
+        guard stickerMode else { return }
+        let final = project.canvasOverlays
+        let keep = save && stickerDraft != nil
+        let selected = stickerDraft
+        let committed = keep ? final : stickerModeOriginal
+        let usedFiles = Set(committed.compactMap(\.gifFile))
+        // 이 세션에서 새로 복사한 사용하지 않는 파일만 제거합니다. 기존 프로젝트/실행 취소 파일은 보존합니다.
+        for file in stickerDraftFiles where !usedFiles.contains(file) {
+            try? FileManager.default.removeItem(at: library.projectFile(file, projectID: project.id))
+        }
+        project.overlays = stickerModeOriginal
+        history = stickerModeHistory
+        redoHistory = stickerModeRedo
+        if keep && final != stickerModeOriginal { pushUndo(); project.overlays = final }
+        if keep, let selected {
+            overlaySelection = selected.id
+            selectedTrack = .overlay(selected.id)
+            activeTool = "스티커"
+            if let id = selected.stickerCatalogID {
+                stickerRecent = StickerCatalog.remembering(id, in: stickerIDs(stickerRecent)).joined(separator: "|")
+            }
+        } else if let previous = stickerPreviousSelection {
+            activeTool = previous.tool
+            overlaySelection = previous.overlay
+            selectedTrack = previous.track
+            pipSelection = previous.pip
+        }
+        stickerSearchFocused = false
+        stickerMode = false
+        stickerPreviousSelection = nil
+        stickerDraftFiles = []
+        stickerModeOriginal = []
+        stickerModeHistory = []
+        stickerModeRedo = []
+        editingOverlay = nil
+        overlayDragStart = nil
+        overlayDragPosition = nil
+        overlayPinch = nil
+        overlayRotate = nil
+        inspectorOpen = true
+        persist()
+    }
+
+    private func importSticker(_ source: URL) {
+        guard stickerMode else { return }
+        do {
+            let directory = library.projectFile("stickers", projectID: project.id).deletingLastPathComponent()
+            let file = try StickerMedia.importFile(source, into: directory)
+            stickerDraftFiles.insert(file)
+            selectStickerAsset { item in
+                item.sticker = nil; item.shape = nil; item.gifFile = file
+            }
+            stickerTab = "조절"
+        } catch {
+            pendingStickerImportError = error.localizedDescription
+        }
+    }
+
+    private func stickerIDs(_ value: String) -> [String] {
+        value.split(separator: "|").map(String.init)
+    }
+
+    private func toggleStickerFavorite(_ id: String) {
+        var items = stickerIDs(stickerFavorites)
+        if items.contains(id) { items.removeAll { $0 == id } }
+        else { items.insert(id, at: 0) }
+        stickerFavorites = items.joined(separator: "|")
+    }
+
+    // 핸들의 폭/높이를 제외한 공간을 기준으로 비율을 유지합니다.
+    private func stickerEditorLayout(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        let available = max(0, (landscape ? size.width : size.height) - 24)
+        let fraction = stickerPanelFraction(landscape: landscape, available: available, translation: stickerResizeTranslation)
+        let panel = available * fraction
+        let previewSize = available - panel
+        return Group {
+            if landscape {
+                HStack(spacing: 0) {
+                    AnyView(preview).frame(width: previewSize).frame(maxHeight: .infinity)
+                    stickerResizeHandle(landscape: true, available: available)
+                    AnyView(stickerModePanel()).frame(width: panel).frame(maxHeight: .infinity)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    AnyView(preview).frame(height: previewSize).frame(maxWidth: .infinity)
+                    stickerResizeHandle(landscape: false, available: available)
+                    AnyView(stickerModePanel()).frame(height: panel).frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    private func stickerPanelFraction(landscape: Bool, available: CGFloat, translation: CGFloat = 0) -> CGFloat {
+        let defaultFraction: Double = landscape ? 0.55 : 0.65
+        let stored = landscape ? stickerLandscapePanelFraction : stickerPortraitPanelFraction
+        return StickerPanelLayout.fraction(stored.isFinite ? stored : defaultFraction, available: available,
+                                           landscape: landscape, translation: translation)
+    }
+
+    private func setStickerPanelFraction(_ fraction: CGFloat, landscape: Bool) {
+        if landscape { stickerLandscapePanelFraction = Double(fraction) }
+        else { stickerPortraitPanelFraction = Double(fraction) }
+    }
+
+    private func stickerResizeHandle(landscape: Bool, available: CGFloat) -> some View {
+        let fraction = stickerPanelFraction(landscape: landscape, available: available, translation: stickerResizeTranslation)
+        return Capsule().fill(AppTheme.secondaryText.opacity(0.8))
+            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
+            .frame(width: landscape ? 24 : nil, height: landscape ? nil : 24)
+            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
+            .background(AppTheme.surface)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                    .updating($stickerResizeTranslation) { value, state, transaction in
+                        transaction.animation = nil
+                        state = landscape ? value.translation.width : value.translation.height
+                    }
+                    .onEnded { value in
+                        let translation = landscape ? value.translation.width : value.translation.height
+                        setStickerPanelFraction(stickerPanelFraction(landscape: landscape, available: available,
+                                                                    translation: translation), landscape: landscape)
+                    }
+            )
+            .onTapGesture(count: 2) {
+                setStickerPanelFraction(landscape ? 0.55 : 0.65, landscape: landscape)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("스티커 편집 패널 크기")
+            .accessibilityValue("\(Int((fraction * 100).rounded()))퍼센트")
+            .accessibilityHint(landscape ? "좌우로 드래그하여 조절, 두 번 탭하여 기본 크기" : "상하로 드래그하여 조절, 두 번 탭하여 기본 크기")
+            .accessibilityAdjustableAction { direction in
+                let change: CGFloat
+                switch direction {
+                case .increment: change = -available * 0.05
+                case .decrement: change = available * 0.05
+                @unknown default: return
+                }
+                setStickerPanelFraction(stickerPanelFraction(landscape: landscape, available: available,
+                                                            translation: change), landscape: landscape)
+            }
+            .accessibilityAction(named: Text("기본 크기로 복원")) {
+                setStickerPanelFraction(landscape ? 0.55 : 0.65, landscape: landscape)
+            }
+    }
+
+    private func stickerModePanel() -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { finishStickerMode(save: false) } label: {
+                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44)
+                }.accessibilityLabel("스티커 편집 취소")
+                Spacer(minLength: 0)
+                VStack(spacing: 2) {
+                    Text("스티커 편집").font(.system(size: 15, weight: .semibold))
+                    Text("실시간 미리보기").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                }
+                Spacer(minLength: 0)
+                Button { finishStickerMode(save: true) } label: {
+                    Label("완료", systemImage: "checkmark").font(.system(size: 13, weight: .bold))
+                        .padding(.horizontal, 12).frame(minHeight: 40).foregroundStyle(AppTheme.accentForeground)
+                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 12))
+                }.disabled(stickerDraft == nil).opacity(stickerDraft == nil ? 0.4 : 1)
+                    .accessibilityLabel("스티커 편집 완료")
+            }.padding(.horizontal, 10).padding(.vertical, 4)
+            Divider()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 3) {
+                    ForEach([("컬렉션", "square.grid.2x2"), ("가져오기", "square.and.arrow.down"),
+                             ("색상", "paintpalette"), ("조절", "slider.horizontal.3"),
+                             ("애니메이션", "sparkles")], id: \.0) { tab, icon in
+                        Button {
+                            stickerSearchFocused = false
+                            stickerTab = tab
+                            textAnimationPreviewTime = 0
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: icon).font(.system(size: 19, weight: .medium))
+                                Text(tab).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                            }.frame(minWidth: 58, minHeight: 48)
+                                .foregroundStyle(stickerTab == tab ? AppTheme.accent : AppTheme.secondaryText)
+                                .background(stickerTab == tab ? AppTheme.accent.opacity(0.13) : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: 10))
+                        }.accessibilityLabel(tab).accessibilityAddTraits(stickerTab == tab ? .isSelected : [])
+                    }
+                }.padding(.horizontal, 10).padding(.vertical, 7)
+            }
+            Divider()
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(spacing: 8) {
+                    if stickerTab == "컬렉션" {
+                        stickerCollection
+                    } else if stickerTab == "가져오기" {
+                        stickerImportPanel
+                    } else if let item = stickerDraft {
+                        switch stickerTab {
+                        case "색상": stickerColorPanel(item)
+                        case "조절": stickerAdjustmentPanel(item)
+                        case "애니메이션": stickerAnimationPanel(item)
+                        default: EmptyView()
+                        }
+                    } else {
+                        VStack(spacing: 12) {
+                            Image(systemName: "star.square").font(.system(size: 26)).foregroundStyle(AppTheme.secondaryText)
+                            Text("먼저 스티커를 선택해 주세요.").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
+                            Button("컬렉션 열기") { stickerTab = "컬렉션" }.foregroundStyle(AppTheme.accent)
+                        }.padding(20)
+                    }
+                }.padding(.vertical, 8).frame(maxWidth: .infinity)
+            }.scrollDismissesKeyboard(.interactively)
+        }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).background(AppTheme.surface)
+        .alert("스티커 색상", isPresented: $showStickerHexEditor) {
+            TextField("RRGGBB", text: $stickerHexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("취소", role: .cancel) {}
+            Button("적용") {
+                if let hex = OverlayArtwork.normalizedHex(stickerHexDraft) { applyStickerColor(hex) }
+            }.disabled(OverlayArtwork.normalizedHex(stickerHexDraft) == nil)
+        } message: { Text("6자리 HEX 색상 코드 (예: #FF6347)") }
+    }
+
+    private var stickerCollection: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
+                TextField("스티커 검색", text: $stickerSearch).font(.system(size: 13))
+                    .autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
+                    .onSubmit { stickerSearchFocused = false }
+                if !stickerSearch.isEmpty {
+                    Button { stickerSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .accessibilityLabel("검색 지우기")
+                }
+            }.padding(9).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, 12)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(StickerCatalog.categories, id: \.self) { category in
+                        Button { stickerCategory = category } label: {
+                            Text(category).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10)
+                                .frame(minHeight: 34)
+                                .foregroundStyle(stickerCategory == category ? AppTheme.accent : AppTheme.secondaryText)
+                                .background(stickerCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,
+                                            in: Capsule())
+                        }.accessibilityAddTraits(stickerCategory == category ? .isSelected : [])
+                    }
+                }.padding(.horizontal, 12)
+            }
+            let entries = StickerCatalog.filtered(category: stickerCategory, search: stickerSearch,
+                                                  recent: stickerIDs(stickerRecent), favorites: stickerIDs(stickerFavorites))
+            if entries.isEmpty {
+                Text(stickerCategory == "즐겨찾기" && stickerSearch.isEmpty ? "별 아이콘을 눌러 즐겨찾기를 추가하세요." : "표시할 스티커가 없습니다.")
+                    .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).padding(18)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 60, maximum: 90), spacing: 7)], spacing: 7) {
+                    ForEach(entries) { entry in stickerCollectionTile(entry) }
+                }.padding(.horizontal, 12)
+            }
+        }
+    }
+
+    private func stickerCollectionTile(_ entry: StickerCatalogEntry) -> some View {
+        let selected = stickerDraft?.stickerCatalogID == entry.id
+        let favorite = stickerIDs(stickerFavorites).contains(entry.id)
+        return ZStack(alignment: .topTrailing) {
+            Button {
+                stickerSearchFocused = false
+                selectStickerAsset { item in entry.apply(to: &item) }
+            } label: {
+                VStack(spacing: 2) {
+                    stickerThumbnail(entry).frame(width: 44, height: 42)
+                    Text(entry.title).font(.system(size: 10, weight: selected ? .semibold : .regular))
+                        .lineLimit(1)
+                }.frame(maxWidth: .infinity, minHeight: 68)
+                    .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                    .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
+            }.accessibilityLabel(entry.title).accessibilityAddTraits(selected ? .isSelected : [])
+            Button { toggleStickerFavorite(entry.id) } label: {
+                Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText)
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
+            }.accessibilityLabel(favorite ? "\(entry.title) 즐겨찾기 해제" : "\(entry.title) 즐겨찾기 추가")
+        }
+    }
+
+    @ViewBuilder
+    private func stickerThumbnail(_ entry: StickerCatalogEntry) -> some View {
+        switch entry.kind {
+        case .emoji(let value): Text(value).font(.system(size: 30))
+        default:
+            let sample: CanvasOverlay = {
+                var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5)
+                entry.apply(to: &item)
+                return item
+            }()
+            Image(uiImage: OverlayArtwork.previewImage(for: sample, size: CGSize(width: 96, height: 96), fontSize: nil))
+                .resizable().scaledToFit()
+        }
+    }
+
+    private var stickerImportPanel: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "photo.on.rectangle.angled").font(.system(size: 27)).foregroundStyle(AppTheme.accent)
+            Text("나만의 스티커").font(.system(size: 15, weight: .semibold))
+            Text("PNG · JPG · GIF 등\n투명 배경과 GIF 애니메이션을 지원합니다.")
+                .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
+            Button {
+                pendingStickerImportError = nil
+                stickerImportError = nil
+                showStickerImporter = true
+            } label: {
+                Label("파일에서 가져오기", systemImage: "folder")
+                    .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 12))
+            }
+            Text("최대 50MB · GIF 300프레임").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+        }.padding(.horizontal, 14)
+    }
+
+    private func applyStickerColor(_ value: String?) {
+        updateOverlayDraft { item in
+            guard item.shape != nil else { return }
+            if stickerColorTarget == "테두리" {
+                item.stickerStrokeColor = value
+                if value == "transparent" { item.stickerStrokeWidth = 0 }
+                else if item.safeStickerStrokeWidth == 0 { item.stickerStrokeWidth = 0.035 }
+            } else { item.textColor = value }
+        }
+    }
+
+    private func stickerColorPanel(_ item: CanvasOverlay) -> some View {
+        VStack(spacing: 8) {
+            if item.shape != nil {
+                let border = stickerColorTarget == "테두리"
+                let color = border ? OverlayArtwork.stickerBorderColor(for: item) : OverlayArtwork.stickerFillColor(for: item)
+                let selected = OverlayArtwork.hexString(for: color) ?? "FFFFFF"
+                let transparent = color.cgColor.alpha == 0 || (border && item.safeStickerStrokeWidth == 0)
+                HStack(spacing: 6) {
+                    textSegment("채우기", selected: !border) { stickerColorTarget = "채우기" }
+                    textSegment("테두리", selected: border) { stickerColorTarget = "테두리" }
+                }.padding(.horizontal, 12)
+                stickerColorControls(border: border, color: color, selected: selected, transparent: transparent)
+                stickerColorSwatches(selected: selected, transparent: transparent)
+                if border {
+                    stickerSlider("두께", value: item.safeStickerStrokeWidth * 100, bounds: 0...12, step: 0.5,
+                                  display: String(format: "%.1f%%", item.safeStickerStrokeWidth * 100)) { value in
+                        updateOverlayDraft {
+                            $0.stickerStrokeWidth = value / 100
+                            if value > 0 && $0.stickerStrokeColor == "transparent" { $0.stickerStrokeColor = nil }
+                        }
+                    }
+                }
+            } else {
+                Label("이모지와 가져온 이미지는 원본 색상을 유지합니다. 도형을 선택하면 색상을 변경할 수 있어요.", systemImage: "info.circle")
+                    .font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).padding(16)
+            }
+        }
+    }
+
+    private func stickerColorControls(border: Bool, color: UIColor, selected: String, transparent: Bool) -> some View {
+        HStack(spacing: 8) {
+            ColorPicker("사용자 지정", selection: Binding(
+                get: { Color(uiColor: transparent ? .white : color) },
+                set: { if let hex = OverlayArtwork.hexString(for: UIColor($0)) { applyStickerColor(hex) } }
+            ), supportsOpacity: false).font(.system(size: 12))
+            Button {
+                stickerHexDraft = selected; showStickerHexEditor = true
+            } label: { Text("#\(selected)").font(.system(size: 11, design: .monospaced)).padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8)) }
+            Button("기본값") {
+                updateOverlayDraft {
+                    if border { $0.stickerStrokeColor = nil; $0.stickerStrokeWidth = nil }
+                    else { $0.textColor = nil }
+                }
+            }.font(.system(size: 12)).foregroundStyle(AppTheme.accent)
+        }.padding(.horizontal, 12)
+    }
+
+    private func stickerColorSwatches(selected: String, transparent: Bool) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHGrid(rows: [GridItem(.fixed(36)), GridItem(.fixed(36))], spacing: 7) {
+                Button { applyStickerColor("transparent") } label: {
+                    Image(systemName: "nosign").font(.system(size: 23)).frame(width: 34, height: 34)
+                        .background(AppTheme.elevated, in: Circle())
+                        .overlay(Circle().strokeBorder(transparent ? AppTheme.accent : AppTheme.line, lineWidth: 2))
+                }.accessibilityLabel("투명")
+                ForEach(textPalette, id: \.self) { hex in
+                    Button { applyStickerColor(hex) } label: {
+                        Circle().fill(Color(uiColor: OverlayArtwork.color(hex: hex) ?? .white)).frame(width: 30, height: 30)
+                            .padding(2).overlay(Circle().strokeBorder(!transparent && selected == hex ? AppTheme.accent : AppTheme.line, lineWidth: 2))
+                    }.accessibilityLabel("색상 #\(hex)").accessibilityAddTraits(!transparent && selected == hex ? .isSelected : [])
+                }
+            }.padding(.horizontal, 12)
+        }.frame(height: 82)
+    }
+
+    private func stickerSlider(_ title: String, value: Double, bounds: ClosedRange<Double>, step: Double,
+                               display: String, change: @escaping (Double) -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 12, weight: .medium)).frame(width: 52, alignment: .leading)
+            Slider(value: Binding(get: { min(bounds.upperBound, max(bounds.lowerBound, value)) }, set: change), in: bounds, step: step)
+                .tint(AppTheme.accent).accessibilityLabel(title)
+            Text(display).font(.system(size: 11, design: .monospaced)).frame(width: 52, alignment: .trailing)
+        }.padding(.horizontal, 12)
+    }
+
+    private func stickerAdjustmentPanel(_ item: CanvasOverlay) -> some View {
+        let size = item.scale(at: playhead)
+        let rawRotation = item.rotation(at: playhead)
+        let wrapped = rawRotation.truncatingRemainder(dividingBy: 360)
+        let angle = wrapped > 180 ? wrapped - 360 : wrapped < -180 ? wrapped + 360 : wrapped
+        let opacity = item.opacity(at: playhead)
+        return VStack(spacing: 9) {
+            stickerSlider("크기", value: size * 100, bounds: 35...200, step: 1, display: "\(Int(size * 100))%") { value in
+                updateOverlayDraft { $0.setScale(value / 100, at: playhead) }
+            }
+            stickerSlider("회전", value: angle, bounds: -180...180, step: 1, display: "\(Int(angle))°") { value in
+                updateOverlayDraft { $0.setRotation(value, at: playhead) }
+            }
+            stickerSlider("투명도", value: opacity * 100, bounds: 0...100, step: 1, display: "\(Int(opacity * 100))%") { value in
+                updateOverlayDraft { $0.setOpacity(value / 100, at: playhead) }
+            }
+            HStack(spacing: 6) {
+                textFormatToggle("좌우 반전", icon: "arrow.left.and.right", selected: item.stickerFlipX == true) {
+                    updateOverlayDraft { $0.stickerFlipX = $0.stickerFlipX != true }
+                }
+                textFormatToggle("상하 반전", icon: "arrow.up.and.down", selected: item.stickerFlipY == true) {
+                    updateOverlayDraft { $0.stickerFlipY = $0.stickerFlipY != true }
+                }
+                textFormatToggle("그림자", icon: "square.on.square", selected: item.stickerShadow == true) {
+                    updateOverlayDraft { $0.stickerShadow = $0.stickerShadow != true }
+                }
+            }.padding(.horizontal, 12)
+            Button("변형·키프레임 초기화", systemImage: "arrow.counterclockwise") {
+                updateOverlayDraft {
+                    $0.scale = nil; $0.rotation = nil; $0.opacity = nil
+                    $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil
+                    $0.stickerFlipX = nil; $0.stickerFlipY = nil; $0.stickerShadow = nil
+                }
+            }.font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.accent).padding(4)
+            Text("캔버스에서 드래그, 두 손가락 확대·회전으로도 조절할 수 있어요.")
+                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
+        }
+    }
+
+    private func stickerAnimationPanel(_ item: CanvasOverlay) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach([("인", "등장"), ("아웃", "퇴장"), ("루프", "반복")], id: \.0) { value, label in
+                    textSegment(label, selected: animationTab == value) {
+                        animationTab = value; textAnimationPreviewTime = 0
+                    }
+                }
+            }.padding(.horizontal, 12)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { textAnimationOptions(item) }.padding(.horizontal, 12)
+            }.id(animationTab)
+            textAnimationTiming(item)
+        }
     }
 
     private func scheduleCanvasPreview() {
@@ -3334,6 +3916,7 @@ struct EditorView: View {
     private func chooseTool(_ title: String) {
         if title == "경계선" { showCanvasBoundary.toggle(); return }
         if title == "텍스트" { beginTextMode(nil); return }
+        if title == "스티커" { beginStickerMode(nil); return }
         if title == "캔버스" { beginCanvasMode(); return }
         activeTool = title
         inspectorOpen = true
@@ -3346,60 +3929,6 @@ struct EditorView: View {
             if let item = project.canvasOverlays.last(where: { ($0.text != nil) == (title == "텍스트") && $0.interval(duration: project.duration).contains(playhead) }) {
                 overlaySelection = item.id; selectedTrack = .overlay(item.id); pipSelection = nil
             } else { overlaySelection = nil }
-        }
-    }
-
-    private var stickerPalette: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("스티커 컬렉션").font(.title2.bold())
-                    Text("캔버스에 추가한 뒤 자유롭게 배치하세요.").font(.subheadline).foregroundStyle(AppTheme.secondaryText)
-                    Button { showStickerPalette = false; showGIFPicker = true } label: { Label("이미지·GIF 가져오기", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity).padding().background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14)) }
-                    Text("도형").font(.headline)
-                    HStack {
-                        ForEach([("원", "circle.fill", "circle"), ("사각형", "square.fill", "square"), ("화살표", "arrow.right", "arrow"), ("말풍선", "bubble.left.fill", "bubble")], id: \.2) { title, icon, shape in
-                            Button {
-                                insertShape(shape); showStickerPalette = false
-                            } label: {
-                                VStack { Image(systemName: icon).font(.title2); Text(title).font(.caption) }
-                                    .frame(maxWidth: .infinity, minHeight: 62).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    ForEach(["감정", "여행", "포인트", "음식", "동물"], id: \.self) { category in
-                        Text(category).font(.headline)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-                            ForEach(stickers(for: category), id: \.self) { sticker in
-                                Button {
-                                    insertSticker(sticker); showStickerPalette = false
-                                } label: {
-                                    Text(sticker).font(.system(size: 35)).frame(maxWidth: .infinity, minHeight: 62)
-                                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
-                                }.buttonStyle(.plain).accessibilityLabel("스티커 \(sticker)")
-                            }
-                        }
-                    }
-                    Button {
-                        insertSticker(nil); showStickerPalette = false
-                    } label: {
-                        HStack { Image("FrameSparkle").resizable().scaledToFit().frame(width: 44, height: 44); Text("FRAME 반짝이"); Spacer(); Image(systemName: "plus") }
-                            .padding().background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                    }.buttonStyle(.plain)
-                }.padding(20)
-            }.background(AppTheme.background)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { showStickerPalette = false } } }
-                .navigationBarTitleDisplayMode(.inline)
-        }.presentationDetents([.medium, .large])
-    }
-
-    private func stickers(for category: String) -> [String] {
-        switch category {
-        case "감정": return ["❤️","😊","😂","🥹","😍","😎","🤩","🙌","🥰","💜"]
-        case "여행": return ["✈️","🌴","🌊","🗼","🌅","📸","⛩️","🍜","🏕️","🚗"]
-        case "음식": return ["🍕","🍔","🍰","🍦","🍣","🍓","☕️","🍺","🍩","🍿"]
-        case "동물": return ["🐶","🐱","🐻","🐰","🦊","🐼","🐸","🐯","🐧","🦋"]
-        default: return ["✨","⭐️","🔥","🎉","🎬","💫","⚡️","💯","🎵","🌸"]
         }
     }
 
@@ -3525,31 +4054,6 @@ struct EditorView: View {
         }
     }
 
-    private func insertSticker(_ sticker: String?) {
-        pausePlayback()
-        guard project.duration > 0 else { return }
-        pushUndo()
-        let start = min(playhead, max(0, project.duration - 0.1))
-        let item = CanvasOverlay(text: nil, x: 0.72, y: 0.25, visibleFrom: start, visibleUntil: min(project.duration, start + 3), sticker: sticker)
-        project.overlays = project.canvasOverlays + [item]
-        selectedTrack = .overlay(item.id); overlaySelection = item.id; pipSelection = nil
-        activeTool = "스티커"; inspectorOpen = true
-        if playhead >= project.duration { seek(to: start) }
-        persist()
-    }
-
-    private func insertShape(_ shape: String) {
-        guard project.duration > 0 else { return }
-        pausePlayback(); pushUndo()
-        let start = min(playhead, max(0, project.duration - 0.1))
-        var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: start, visibleUntil: min(project.duration, start + 3))
-        item.shape = shape
-        project.overlays = project.canvasOverlays + [item]
-        selectedTrack = .overlay(item.id); overlaySelection = item.id; pipSelection = nil
-        activeTool = "스티커"; inspectorOpen = true
-        persist()
-    }
-
     private func overlayInspector(_ item: CanvasOverlay) -> some View {
         HStack(spacing: 8) {
             Button(item.locked == true ? "잠금 해제" : "잠금", systemImage: item.locked == true ? "lock.open" : "lock") {
@@ -3611,23 +4115,18 @@ struct EditorView: View {
                     }
                 }
             }
-            if item.shape != nil {
-                Menu("색상") {
-                    ForEach(["흰색", "검정", "빨강", "노랑", "파랑"], id: \.self) { label in
-                        Button(label) { editOverlay(item) { $0.textColor = ["흰색":"FFFFFF", "검정":"000000", "빨강":"FF334F", "노랑":"FFD84D", "파랑":"58A6FF"][label] } }
-                    }
+            if item.text != nil {
+                Menu("변형") {
+                    Button("크게 +") { editOverlay(item) { $0.setScale(min(2, $0.scale(at: playhead) + 0.15), at: playhead) } }
+                    Button("작게 −") { editOverlay(item) { $0.setScale(max(0.35, $0.scale(at: playhead) - 0.15), at: playhead) } }
+                    Button("왼쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
+                    Button("오른쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
+                    Button("초기화") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
                 }
-            }
-            Menu("변형") {
-                Button("크게 +") { editOverlay(item) { $0.setScale(min(2, $0.scale(at: playhead) + 0.15), at: playhead) } }
-                Button("작게 −") { editOverlay(item) { $0.setScale(max(0.35, $0.scale(at: playhead) - 0.15), at: playhead) } }
-                Button("왼쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
-                Button("오른쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
-                Button("초기화") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
-            }
-            Menu("투명도") {
-                ForEach([25, 50, 75, 100], id: \.self) { value in
-                    Button("\(value)%") { editOverlay(item) { $0.setOpacity(Double(value) / 100, at: playhead) } }
+                Menu("투명도") {
+                    ForEach([25, 50, 75, 100], id: \.self) { value in
+                        Button("\(value)%") { editOverlay(item) { $0.setOpacity(Double(value) / 100, at: playhead) } }
+                    }
                 }
             }
             Menu(trackingOverlay ? "피사체 추적 중…" : "피사체 추적") {
@@ -4450,6 +4949,12 @@ struct EditorView: View {
     }
 
     private func persist() {
-        library.save(project, history: EditorHistory(undo: history, redo: redoHistory))
+        if stickerMode {
+            var original = project
+            original.overlays = stickerModeOriginal
+            library.save(original, history: EditorHistory(undo: stickerModeHistory, redo: stickerModeRedo))
+        } else {
+            library.save(project, history: EditorHistory(undo: history, redo: redoHistory))
+        }
     }
 }

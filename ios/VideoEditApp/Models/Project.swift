@@ -105,6 +105,12 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var hidden: Bool? = nil
     var locked: Bool? = nil
     var gifFile: String? = nil
+    // 스티커 전용 선택형 속성입니다. 기존 도형의 textColor는 채우기 색상으로 유지합니다.
+    var stickerStrokeColor: String? = nil
+    var stickerStrokeWidth: Double? = nil
+    var stickerShadow: Bool? = nil
+    var stickerFlipX: Bool? = nil
+    var stickerFlipY: Bool? = nil
     var textColor: String? = nil
     // 캔버스 너비에 대한 텍스트 상자의 너비입니다. nil은 기존 기본 너비입니다.
     var textBoxWidth: Double? = nil
@@ -140,7 +146,17 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var safeScale: Double { min(2, max(0.35, scale ?? 1)) }
     var safeOpacity: Double { min(1, max(0, opacity ?? 1)) }
     var safeRotation: Double { rotation ?? 0 }
-    var label: String { text ?? sticker ?? (shape == nil ? "반짝이" : "도형") }
+    var label: String { text ?? sticker ?? (gifFile != nil ? "이미지·GIF" : shape == nil ? "반짝이" : "도형") }
+    var stickerCatalogID: String? {
+        guard text == nil, gifFile == nil else { return nil }
+        if let shape { return "shape:" + shape }
+        if let sticker { return "emoji:" + sticker }
+        return "sparkle"
+    }
+    var safeStickerStrokeWidth: Double {
+        guard let width = stickerStrokeWidth, width.isFinite else { return 0 }
+        return min(0.12, max(0, width))
+    }
     func scale(at time: Double) -> Double { min(2, max(0.35, MotionPoint.position(scaleMotion, at: time, fallback: CGPoint(x: safeScale, y: 0)).x)) }
     func rotation(at time: Double) -> Double { MotionPoint.position(rotationMotion, at: time, fallback: CGPoint(x: safeRotation, y: 0)).x }
     func opacity(at time: Double) -> Double { min(1, max(0, MotionPoint.position(opacityMotion, at: time, fallback: CGPoint(x: safeOpacity, y: 0)).x)) }
@@ -164,6 +180,112 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         let w = text == nil ? edge * 0.27 : min(canvas.width * 0.86, edge * 0.84)
         let h = text == nil ? edge * 0.27 : edge * 0.16
         return CGSize(width: min(canvas.width, w * safeScale), height: min(canvas.height, h * safeScale))
+    }
+}
+
+// 기기 기본 이모지 및 직접 그리는 도형만 사용합니다. 별도 다운로드나 서버가 필요하지 않습니다.
+struct StickerCatalogEntry: Identifiable, Equatable {
+    enum Kind: Equatable { case emoji(String), shape(String), sparkle }
+    let title: String
+    let category: String
+    let keywords: String
+    let kind: Kind
+
+    var id: String {
+        switch kind {
+        case .emoji(let value): return "emoji:" + value
+        case .shape(let value): return "shape:" + value
+        case .sparkle: return "sparkle"
+        }
+    }
+
+    func matches(search: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty || [id, title, category, keywords].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    func apply(to item: inout CanvasOverlay) {
+        item.sticker = nil
+        item.shape = nil
+        item.gifFile = nil
+        switch kind {
+        case .emoji(let value): item.sticker = value
+        case .shape(let value): item.shape = value
+        case .sparkle: break
+        }
+    }
+}
+
+enum StickerCatalog {
+    static let categories = ["인기", "전체", "최근", "즐겨찾기", "도형", "감정", "여행", "포인트", "음식", "동물", "일상"]
+    static let popular = ["emoji:❤️", "emoji:✨", "emoji:🔥", "emoji:😂", "emoji:🎉", "emoji:👍", "emoji:🌈", "shape:arrow", "shape:bubble", "sparkle"]
+
+    private static func emojis(_ category: String, _ values: [(String, String, String)]) -> [StickerCatalogEntry] {
+        values.map { StickerCatalogEntry(title: $0.1, category: category, keywords: $0.2, kind: .emoji($0.0)) }
+    }
+    static let entries: [StickerCatalogEntry] = {
+        var result: [StickerCatalogEntry] = [
+            .init(title: "원", category: "도형", keywords: "circle 동그라미", kind: .shape("circle")),
+            .init(title: "사각형", category: "도형", keywords: "square 네모", kind: .shape("square")),
+            .init(title: "화살표", category: "도형", keywords: "arrow 방향", kind: .shape("arrow")),
+            .init(title: "말풍선", category: "도형", keywords: "bubble 대화", kind: .shape("bubble")),
+            .init(title: "삼각형", category: "도형", keywords: "triangle 세모", kind: .shape("triangle")),
+            .init(title: "별", category: "도형", keywords: "star", kind: .shape("star")),
+            .init(title: "하트", category: "도형", keywords: "heart 사랑", kind: .shape("heart")),
+            .init(title: "마름모", category: "도형", keywords: "diamond", kind: .shape("diamond")),
+            .init(title: "FRAME 반짝이", category: "포인트", keywords: "sparkle 빛 별", kind: .sparkle)
+        ]
+        result += emojis("감정", [
+            ("❤️","하트","love heart"), ("😊","미소","smile happy"), ("😂","웃음","laugh"), ("🥹","감동","tear"),
+            ("😍","사랑","love"), ("😎","멋짐","cool"), ("🤩","감탄","wow"), ("🙌","만세","celebrate"), ("🥰","행복","love"), ("💜","보라 하트","heart"),
+            ("👍","좋아요","like"), ("😭","울음","cry"), ("😴","졸림","sleep"), ("😮","놀람","surprise")
+        ])
+        result += emojis("여행", [
+            ("✈️","비행기","airplane flight"), ("🌴","야자수","palm beach"), ("🌊","파도","ocean sea"), ("🗼","도쿄타워","tokyo japan"),
+            ("🌅","일출","sunrise sunset"), ("📸","카메라","camera photo"), ("⛩️","신사","japan shrine"), ("🍜","라멘","ramen"),
+            ("🏕️","캠핑","camp"), ("🚗","자동차","car"), ("🗺️","지도","map"), ("🚆","기차","train"), ("⛰️","산","mountain"), ("🧳","캐리어","luggage")
+        ])
+        result += emojis("포인트", [
+            ("✨","반짝이","sparkle"), ("⭐️","별","star"), ("🔥","불꽃","fire hot"), ("🎉","축하","party"),
+            ("🎬","영화","movie"), ("💫","별빛","star"), ("⚡️","번개","lightning"), ("💯","백점","100"),
+            ("🎵","음표","music"), ("🌸","벚꽃","flower"), ("🌈","무지개","rainbow"), ("💬","대화","speech"), ("✅","체크","check"), ("❗️","강조","attention")
+        ])
+        result += emojis("음식", [
+            ("🍕","피자","pizza"), ("🍔","햄버거","burger"), ("🍰","케이크","cake"), ("🍦","아이스크림","ice cream"),
+            ("🍣","초밥","sushi"), ("🍓","딸기","strawberry"), ("☕️","커피","coffee"), ("🍺","맥주","beer"),
+            ("🍩","도넛","donut"), ("🍿","팝콘","popcorn"), ("🍱","도시락","bento"), ("🥐","크루아상","croissant")
+        ])
+        result += emojis("동물", [
+            ("🐶","강아지","dog"), ("🐱","고양이","cat"), ("🐻","곰","bear"), ("🐰","토끼","rabbit"),
+            ("🦊","여우","fox"), ("🐼","판다","panda"), ("🐸","개구리","frog"), ("🐯","호랑이","tiger"),
+            ("🐧","펭귄","penguin"), ("🦋","나비","butterfly"), ("🐥","병아리","chick"), ("🐬","돌고래","dolphin")
+        ])
+        result += emojis("일상", [
+            ("🎁","선물","gift"), ("🎂","생일","birthday"), ("🎈","풍선","balloon"), ("💐","꽃다발","flowers"),
+            ("🏠","집","home"), ("📚","책","book"), ("💪","운동","fitness"), ("⏰","시계","clock"),
+            ("☀️","태양","sun"), ("🌙","달","moon"), ("☁️","구름","cloud"), ("🎧","헤드폰","headphones")
+        ])
+        return result
+    }()
+
+    static func filtered(category: String, search: String, recent: [String], favorites: [String]) -> [StickerCatalogEntry] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source: [StickerCatalogEntry]
+        func ordered(_ ids: [String]) -> [StickerCatalogEntry] {
+            ids.compactMap { id in entries.first { $0.id == id } }
+        }
+        switch category {
+        case "인기": source = query.isEmpty ? ordered(popular) : entries
+        case "전체": source = entries
+        case "최근": source = ordered(recent)
+        case "즐겨찾기": source = ordered(favorites)
+        default: source = entries.filter { $0.category == category }
+        }
+        return source.filter { $0.matches(search: query) }
+    }
+
+    static func remembering(_ id: String, in previous: [String], limit: Int = 32) -> [String] {
+        Array(([id] + previous.filter { $0 != id }).prefix(limit))
     }
 }
 
