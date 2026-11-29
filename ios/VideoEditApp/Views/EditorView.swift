@@ -1086,6 +1086,119 @@ private struct AudioSpeedSettings: View {
     }
 }
 
+// 화면에서 실제로 보이는 셀만 샘플 렌더링 및 반복 재생을 요청합니다.
+private struct EffectSampleThumbnail: View {
+    static let viewport = "videoEffectSampleViewport"
+    let entry: VideoEffectCatalog.Entry
+    let viewportHeight: CGFloat
+    let autoplay: Bool
+    let renderAllowed: Bool
+    let tint: Color
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isVisible = false
+    @State private var poster: CGImage?
+    @State private var loop: VideoEffectSampleCache.Preview?
+    @State private var failed = false
+
+    private var requestMode: Int {
+        guard isVisible, renderAllowed else { return 0 }
+        return entry.animated && autoplay && !reduceMotion ? 2 : 1
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 9).fill(AppTheme.surface)
+            if requestMode == 2, let loop {
+                TimelineView(.animation(minimumInterval: loop.interval, paused: !isVisible)) { tick in
+                    if let frame = loop.frame(at: tick.date) {
+                        sampleImage(frame)
+                    } else if let poster {
+                        sampleImage(poster)
+                    }
+                }
+            } else if let poster {
+                sampleImage(poster)
+            } else {
+                VStack(spacing: 4) {
+                    Image(systemName: failed ? "film" : "film.stack")
+                        .font(.system(size: 19, weight: .medium)).foregroundStyle(tint)
+                    Text(failed ? "미리보기 없음" : "샘플 준비 중").font(.system(size: 9))
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
+            }
+        }
+        .frame(width: 124, height: 70)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .overlay(alignment: .bottomTrailing) {
+            if entry.animated {
+                Image(systemName: requestMode == 2 && loop != nil ? "repeat" : "play.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(5)
+                    .background(.black.opacity(0.64), in: RoundedRectangle(cornerRadius: 5))
+                    .padding(4)
+            }
+        }
+        .background {
+            GeometryReader { proxy in
+                let frame = proxy.frame(in: .named(Self.viewport))
+                Color.clear
+                    .onAppear { updateVisibility(frame) }
+                    .onChange(of: frame) { _, rect in updateVisibility(rect) }
+                    .onChange(of: viewportHeight) { _, _ in updateVisibility(frame) }
+            }
+        }
+        .task(id: requestMode) {
+            let mode = requestMode
+            guard mode > 0 else { return }
+            failed = false
+            do {
+                let still = try await VideoEffectSampleCache.shared.preview(kind: entry.id, animated: false)
+                try Task.checkCancellation()
+                poster = still.frames.first
+                if mode == 2 {
+                    let animated = try await VideoEffectSampleCache.shared.preview(kind: entry.id, animated: true)
+                    try Task.checkCancellation()
+                    loop = animated
+                }
+            } catch is CancellationError {
+                // 카테고리 전환, 스크롤, 메인 영상 재생에 따라 자동 취소됩니다.
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true
+            }
+        }
+        .onChange(of: requestMode) { _, mode in
+            if mode != 2 { loop = nil }
+        }
+        .onDisappear {
+            isVisible = false
+            // LazyVStack이 이전 셀을 유지하더라도 프레임은 공유 캐시에서만 소유하도록 합니다.
+            poster = nil
+            loop = nil
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func updateVisibility(_ frame: CGRect) {
+        let overlap = min(frame.maxY, viewportHeight) - max(frame.minY, 0)
+        let visible = viewportHeight > 0 && overlap > 8
+        if isVisible != visible {
+            isVisible = visible
+            if !visible { loop = nil; poster = nil }
+        }
+    }
+
+    private func sampleImage(_ image: CGImage) -> some View {
+        Image(decorative: image, scale: 1, orientation: .up)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 124, height: 70)
+            .clipped()
+    }
+}
+
 struct EditorView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @Environment(\.dismiss) private var dismiss
@@ -1185,10 +1298,14 @@ struct EditorView: View {
     @State private var effectSelectedID: UUID?
     @State private var effectBrowseID: UUID?
     @State private var effectCategory = "인기"
+    @State private var effectSearchActive = false
+    @State private var effectSearch = ""
+    @FocusState private var effectSearchFocused: Bool
     @State private var effectAppliedTab = false
     @State private var effectEditError: String?
     @State private var effectReturnPosition: (time: Double, offset: Double)?
     @State private var effectRefreshTask: Task<Void, Never>?
+    @AppStorage("fxSampleAutoplay") private var fxSampleAutoplay = true
     @AppStorage("fxPortraitPanelFraction") private var fxPortraitPanelFraction = 0.65
     @AppStorage("fxLandscapePanelFraction") private var fxLandscapePanelFraction = 0.65
     @GestureState private var fxResizeTranslation: CGFloat = 0
@@ -3612,57 +3729,38 @@ struct EditorView: View {
 
     // MARK: - 영상 효과 스튜디오
 
-    private var fxCategories: [String] { ["인기", "움직임", "필름", "빛과 색상", "왜곡", "블러"] }
+    private var fxCategories: [String] { VideoEffectCatalog.categories }
 
-    private func fxKinds(in category: String) -> [String] {
-        switch category {
-        case "인기": return ["glitch", "shake", "pulse_zoom", "vhs", "bloom", "rgb_split", "dream", "motion_blur", "noise"]
-        case "빛과 색상": return videoEffects("색상과 빛")
-        case "왜곡": return ["glitch", "rgb_split", "swirl", "mosaic", "crystal", "comic", "edges", "mirror"]
-        case "블러": return ["blur", "motion_blur"]
-        default: return videoEffects(category)
-        }
+    private var visibleEffectKinds: [String] {
+        VideoEffectCatalog.entries(in: effectSearchActive ? "전체" : effectCategory,
+                                   search: effectSearchActive ? effectSearch : "").map(\.id)
     }
 
     private func fxIcon(_ kind: String) -> String {
-        switch kind {
-        case "zoom_in": return "plus.magnifyingglass"
-        case "zoom_out": return "minus.magnifyingglass"
-        case "pulse_zoom": return "waveform.path"
-        case "shake": return "camera.viewfinder"
-        case "flash", "flicker": return "bolt.fill"
-        case "beat": return "waveform"
-        case "noise": return "circle.grid.3x3.fill"
-        case "retro": return "tv"
-        case "vhs": return "film"
-        case "vignette": return "circle.dashed"
-        case "sepia", "mono", "noir", "fade": return "circle.lefthalf.filled"
-        case "warm": return "sun.max.fill"
-        case "cool": return "snowflake"
-        case "vivid": return "paintpalette.fill"
-        case "dream": return "cloud.moon.fill"
-        case "bloom": return "sparkles"
-        case "invert": return "circle.righthalf.filled"
-        case "poster": return "rectangle.on.rectangle"
-        case "glitch": return "waveform.path.ecg"
-        case "rgb_split": return "square.on.square"
-        case "swirl": return "hurricane"
-        case "mosaic": return "square.grid.3x3.fill"
-        case "blur": return "aqi.medium"
-        case "motion_blur": return "wind"
-        case "crystal": return "diamond.fill"
-        case "comic": return "bubble.left.fill"
-        case "edges": return "rectangle.dashed"
-        case "mirror": return "arrow.left.and.right"
-        default: return "sparkles"
-        }
+        guard let icon = VideoEffectCatalog.byID[kind]?.icon, UIImage(systemName: icon) != nil else { return "sparkles" }
+        return icon
     }
 
     private func fxTint(_ kind: String) -> Color {
-        if videoEffects("움직임").contains(kind) { return Color(red: 0.37, green: 0.64, blue: 1) }
-        if videoEffects("필름").contains(kind) { return Color(red: 0.96, green: 0.63, blue: 0.40) }
-        if videoEffects("색상과 빛").contains(kind) { return Color(red: 0.94, green: 0.54, blue: 0.72) }
-        return Color(red: 0.48, green: 0.81, blue: 0.86)
+        switch VideoEffectCatalog.byID[kind]?.category {
+        case .motion: return Color(red: 0.37, green: 0.64, blue: 1)
+        case .film: return Color(red: 0.96, green: 0.63, blue: 0.40)
+        case .light: return Color(red: 0.98, green: 0.77, blue: 0.39)
+        case .color: return Color(red: 0.94, green: 0.54, blue: 0.72)
+        case .distortion: return Color(red: 0.69, green: 0.53, blue: 0.98)
+        case .blur: return Color(red: 0.48, green: 0.81, blue: 0.86)
+        case .digital: return Color(red: 0.38, green: 0.89, blue: 0.68)
+        case .art: return Color(red: 0.98, green: 0.54, blue: 0.45)
+        case .mirror: return Color(red: 0.51, green: 0.69, blue: 0.99)
+        case .frame: return Color(red: 0.76, green: 0.83, blue: 0.52)
+        case nil: return AppTheme.accent
+        }
+    }
+
+    private func resetEffectSearch() {
+        effectSearchFocused = false
+        effectSearchActive = false
+        effectSearch = ""
     }
 
     private func beginEffectMode() {
@@ -3679,6 +3777,7 @@ struct EditorView: View {
         effectSelectedID = draft.effects.first?.id
         effectBrowseID = nil
         effectCategory = "인기"
+        resetEffectSearch()
         effectAppliedTab = !draft.effects.isEmpty
         let start = clipStart(clip)
         if playhead < start || playhead >= start + clip.duration {
@@ -3703,6 +3802,7 @@ struct EditorView: View {
             project.clips[index] = draft.renderedClip()
             persist()
         }
+        resetEffectSearch()
         effectDraft = nil
         effectSelectedID = nil
         effectBrowseID = nil
@@ -3743,6 +3843,7 @@ struct EditorView: View {
 
     private func chooseEffect(_ kind: String) {
         guard var draft = effectDraft else { return }
+        effectSearchFocused = false
         if let browsing = effectBrowseID, draft.effect(browsing)?.kind == kind {
             moveEffectPreviewIntoRange()
             seek(to: playhead)
@@ -3758,6 +3859,7 @@ struct EditorView: View {
     }
 
     private func showAppliedEffects() {
+        resetEffectSearch()
         effectBrowseID = nil
         effectAppliedTab = true
     }
@@ -3945,12 +4047,27 @@ struct EditorView: View {
                 }
             } else {
                 effectCategoryBar
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
-                        ForEach(fxKinds(in: effectCategory), id: \.self) { kind in
-                            effectCard(kind)
-                        }
-                    }.padding(12)
+                effectSampleHeader
+                GeometryReader { viewport in
+                    ScrollView {
+                        LazyVStack(spacing: 7) {
+                            ForEach(visibleEffectKinds, id: \.self) { kind in
+                                if let entry = VideoEffectCatalog.byID[kind] {
+                                    effectRow(entry, viewportHeight: viewport.size.height)
+                                }
+                            }
+                            if visibleEffectKinds.isEmpty {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "magnifyingglass").font(.system(size: 25))
+                                    Text("검색 결과가 없어요").font(.system(size: 13, weight: .semibold))
+                                    Text("다른 효과 이름을 검색해 보세요.").font(.system(size: 11))
+                                }.foregroundStyle(AppTheme.secondaryText)
+                                    .frame(maxWidth: .infinity).padding(.vertical, 24)
+                            }
+                        }.padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                    .coordinateSpace(name: EffectSampleThumbnail.viewport)
+                    .scrollDismissesKeyboard(.interactively)
                 }
                 effectBrowseFooter
             }
@@ -3973,43 +4090,118 @@ struct EditorView: View {
     }
 
     private var effectCategoryBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(fxCategories, id: \.self) { category in
-                    Button { effectCategory = category } label: {
-                        Text(category).font(.system(size: 12, weight: effectCategory == category ? .semibold : .medium))
-                            .padding(.horizontal, 13).frame(minHeight: 34)
-                            .foregroundStyle(effectCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
-                            .background(effectCategory == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
-                    }.buttonStyle(.plain).accessibilityAddTraits(effectCategory == category ? .isSelected : [])
+        HStack(spacing: 6) {
+            if effectSearchActive {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 13))
+                    TextField("\(VideoEffectCatalog.entries.count)개 효과 검색", text: $effectSearch)
+                        .font(.system(size: 13))
+                        .focused($effectSearchFocused)
+                        .submitLabel(.search)
+                        .onSubmit { effectSearchFocused = false }
+                    if !effectSearch.isEmpty {
+                        Text("\(visibleEffectKinds.count)개").font(.system(size: 10, design: .monospaced))
+                        Button { effectSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("검색어 지우기")
+                    }
+                }.padding(.horizontal, 10).frame(height: 34)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+                Button("닫기") { resetEffectSearch() }
+                    .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(fxCategories, id: \.self) { category in
+                            Button { effectCategory = category } label: {
+                                Text(category == "전체" ? "전체 \(VideoEffectCatalog.entries.count)" : category)
+                                    .font(.system(size: 12, weight: effectCategory == category ? .semibold : .medium))
+                                    .padding(.horizontal, 13).frame(minHeight: 34)
+                                    .foregroundStyle(effectCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
+                                    .background(effectCategory == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
+                            }.buttonStyle(.plain).accessibilityAddTraits(effectCategory == category ? .isSelected : [])
+                        }
+                    }
                 }
-            }.padding(.horizontal, 12).padding(.bottom, 3)
-        }
+                Button {
+                    effectSearchActive = true
+                    effectSearchFocused = true
+                } label: {
+                    Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
+                        .frame(width: 36, height: 34)
+                        .foregroundStyle(AppTheme.primaryText)
+                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+                }.buttonStyle(.plain).accessibilityLabel("영상 효과 검색")
+            }
+        }.padding(.horizontal, 12).padding(.bottom, 3)
     }
 
-    private func effectCard(_ kind: String) -> some View {
-        let selected = effectBrowseID.flatMap { effectDraft?.effect($0)?.kind } == kind
-        let tint = fxTint(kind)
-        return Button { chooseEffect(kind) } label: {
-            VStack(spacing: 6) {
-                ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(LinearGradient(colors: [tint.opacity(0.42), AppTheme.background], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Image(systemName: fxIcon(kind)).font(.system(size: 25, weight: .medium))
-                        .foregroundStyle(tint).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if selected {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(AppTheme.accent).padding(5)
-                    }
-                }.frame(height: 58)
-                Text(effectTitle(kind)).font(.system(size: 11, weight: selected ? .bold : .medium))
-                    .lineLimit(1).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-            }.padding(6)
-                .frame(maxWidth: .infinity)
-                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText.opacity(0.16), lineWidth: selected ? 2 : 1) }
-        }.buttonStyle(.plain)
-            .accessibilityLabel(effectTitle(kind)).accessibilityAddTraits(selected ? .isSelected : [])
+    private var effectSampleHeader: some View {
+        HStack(spacing: 8) {
+            Label("공통 샘플 · 강도 100%", systemImage: "film")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(AppTheme.secondaryText)
+            Spacer(minLength: 2)
+            Button {
+                fxSampleAutoplay.toggle()
+            } label: {
+                Label(fxSampleAutoplay ? "자동 재생" : "정지 미리보기",
+                      systemImage: fxSampleAutoplay ? "pause.circle" : "play.circle")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(fxSampleAutoplay ? AppTheme.accent : AppTheme.secondaryText)
+                    .padding(.vertical, 5)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(fxSampleAutoplay ? "샘플 자동 재생 끄기" : "샘플 자동 재생 켜기")
+        }
+        .padding(.horizontal, 14)
+    }
+
+    private func effectRow(_ entry: VideoEffectCatalog.Entry, viewportHeight: CGFloat) -> some View {
+        let selected = effectBrowseID.flatMap { effectDraft?.effect($0)?.kind } == entry.id
+        let tint = fxTint(entry.id)
+        return Button { chooseEffect(entry.id) } label: {
+            HStack(spacing: 10) {
+                EffectSampleThumbnail(entry: entry, viewportHeight: viewportHeight,
+                                      autoplay: fxSampleAutoplay,
+                                      renderAllowed: !wantsPlayback && !previewLoading && previewStillTask == nil
+                                          && scenePhase == .active && !showFullPreview,
+                                      tint: tint)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                        .lineLimit(2)
+                    Text(entry.detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label(entry.animated ? "움직이는 효과" : "정적 효과",
+                          systemImage: entry.animated ? "play.circle" : "photo")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: selected ? "checkmark.circle.fill" : "chevron.right")
+                    .font(.system(size: selected ? 17 : 11, weight: .semibold))
+                    .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                    .frame(width: 18)
+            }
+            .padding(7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(
+                    selected ? AppTheme.accent : AppTheme.line, lineWidth: selected ? 1.5 : 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(entry.title)
+        .accessibilityHint(entry.detail + " 탭하면 편집 영상에 적용됩니다.")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var effectBrowseFooter: some View {
@@ -4030,10 +4222,10 @@ struct EditorView: View {
                             .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
                     }.buttonStyle(.plain).accessibilityLabel("다른 효과 추가")
                 }
-                Text("다른 카드를 탭하면 선택 중인 효과만 바뀝니다.")
+                Text("다른 효과를 탭하면 선택 중인 효과만 바뀝니다.")
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
             } else {
-                Text("카드를 탭해 미리 적용하고, 움직이는 효과는 재생해서 확인하세요.")
+                Text("샘플을 탭하면 편집 중인 영상에 바로 적용됩니다.")
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(AppTheme.surface)
@@ -4111,7 +4303,8 @@ struct EditorView: View {
                 Button("종류 변경", systemImage: "arrow.triangle.2.circlepath") {
                     effectBrowseID = effect.id
                     effectSelectedID = effect.id
-                    effectCategory = fxCategories.first(where: { fxKinds(in: $0).contains(effect.kind) }) ?? "인기"
+                    resetEffectSearch()
+                    effectCategory = VideoEffectCatalog.byID[effect.kind]?.category.rawValue ?? "인기"
                     effectAppliedTab = false
                 }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             }
@@ -4189,17 +4382,8 @@ struct EditorView: View {
         }.tint(AppTheme.accent).padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private func videoEffects(_ category: String) -> [String] {
-        switch category {
-        case "움직임": return ["zoom_in", "zoom_out", "pulse_zoom", "shake", "flash", "flicker", "beat"]
-        case "필름": return ["noise", "retro", "vhs", "vignette", "sepia", "mono", "noir", "fade"]
-        case "색상과 빛": return ["warm", "cool", "vivid", "dream", "bloom", "invert", "poster"]
-        default: return ["glitch", "rgb_split", "swirl", "mosaic", "blur", "motion_blur", "crystal", "comic", "edges", "mirror"]
-        }
-    }
-
     private func effectTitle(_ id: String) -> String {
-        ["vhs":"VHS", "rgb_split":"RGB 분리", "swirl":"회오리 왜곡", "zoom_in":"슬로 줌 인", "zoom_out":"슬로 줌 아웃", "pulse_zoom":"비트 줌", "shake":"흔들림", "flash":"플래시", "flicker":"필름 깜빡임", "beat":"비트 밝기", "noise":"필름 그레인", "retro":"레트로 DV", "vignette":"비네트", "sepia":"세피아", "mono":"흑백", "noir":"느와르", "fade":"바랜 필름", "warm":"따뜻한 빛", "cool":"차가운 빛", "vivid":"선명한 색감", "dream":"드리미", "bloom":"빛 번짐", "invert":"네거티브", "poster":"포스터", "glitch":"글리치", "mosaic":"모자이크", "blur":"소프트 블러", "motion_blur":"모션 블러", "crystal":"크리스털", "comic":"코믹", "edges":"윤곽선", "mirror":"좌우 반전"][id] ?? id
+        VideoEffectCatalog.byID[id]?.title ?? id
     }
 
     private func beginTextMode(_ existing: CanvasOverlay?) {

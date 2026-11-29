@@ -2,6 +2,7 @@ import XCTest
 import UIKit
 import ImageIO
 import AVFoundation
+import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
@@ -1188,6 +1189,152 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertGreaterThan(frame.height, 0)
     }
 
+    func testVideoEffectSampleDescriptionsAreComplete() {
+        let entries = VideoEffectCatalog.entries
+        XCTAssertEqual(entries.count, 120)
+        XCTAssertEqual(Set(entries.map(\.detail)).count, entries.count)
+        XCTAssertTrue(entries.allSatisfy { !$0.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+    }
+
+    @MainActor
+    func testBundledSampleUsesRealVideoAndSharedEffectRenderer() async throws {
+        let url = try XCTUnwrap(VideoEffectSampleCache.sampleURL)
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        XCTAssertEqual(duration, VideoEffectSampleCache.duration, accuracy: 0.05)
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(videoTracks.count, 1)
+        XCTAssertTrue(audioTracks.isEmpty)
+        let cache = VideoEffectSampleCache()
+        let original = try await cache.preview(kind: "none", animated: false)
+        let inverted = try await cache.preview(kind: "invert", animated: false)
+        let newEffect = try await cache.preview(kind: "white_border", animated: false)
+        XCTAssertEqual(original.frames.count, 1)
+        XCTAssertEqual(inverted.frames.count, 1)
+        XCTAssertEqual(newEffect.frames.count, 1)
+        func pixels(_ image: CGImage) throws -> Data {
+            try XCTUnwrap(image.dataProvider?.data) as Data
+        }
+        let input = try XCTUnwrap(original.frames.first)
+        XCTAssertEqual(input.width, 240)
+        XCTAssertEqual(input.height, 135)
+        XCTAssertNotEqual(try pixels(input), try pixels(XCTUnwrap(inverted.frames.first)))
+        XCTAssertNotEqual(try pixels(input), try pixels(XCTUnwrap(newEffect.frames.first)))
+
+        let loop = try await cache.preview(kind: "sway", animated: true)
+        XCTAssertEqual(loop.frames.count, VideoEffectSampleCache.frameCount)
+        XCTAssertEqual(loop.interval, 1 / VideoEffectSampleCache.fps, accuracy: 0.0001)
+        XCTAssertTrue(loop.frames.allSatisfy { $0.width == 240 && $0.height == 135 })
+        XCTAssertNotEqual(try pixels(XCTUnwrap(loop.frames.first)), try pixels(XCTUnwrap(loop.frames.last)))
+        XCTAssertNotNil(loop.frame(at: Date()))
+        let cached = try await cache.preview(kind: "sway", animated: true)
+        XCTAssertEqual(try pixels(XCTUnwrap(cached.frames.first)), try pixels(XCTUnwrap(loop.frames.first)))
+    }
+
+    func testExpandedVideoEffectCatalogKeepsOldIDsAndSearchesAcrossCategories() {
+        let entries = VideoEffectCatalog.entries
+        let legacy: Set<String> = [
+            "zoom_in", "zoom_out", "pulse_zoom", "shake", "flash", "flicker", "beat",
+            "noise", "retro", "vhs", "vignette", "sepia", "mono", "noir", "fade",
+            "warm", "cool", "vivid", "dream", "bloom", "invert", "poster", "glitch",
+            "rgb_split", "swirl", "mosaic", "blur", "motion_blur", "crystal", "comic", "edges", "mirror"
+        ]
+        XCTAssertEqual(entries.count, 120)
+        XCTAssertEqual(Set(entries.map(\.id)).count, 120)
+        XCTAssertTrue(legacy.isSubset(of: Set(entries.map(\.id))))
+        XCTAssertEqual(VideoEffectCatalog.Category.allCases.count, 10)
+        XCTAssertEqual(VideoEffectCatalog.entries(in: "전체").count, 120)
+        XCTAssertEqual(VideoEffectCatalog.entries(in: "인기").map(\.id), VideoEffectCatalog.popularIDs)
+        for category in VideoEffectCatalog.Category.allCases {
+            XCTAssertFalse(VideoEffectCatalog.entries(in: category.rawValue).isEmpty)
+        }
+        XCTAssertEqual(VideoEffectCatalog.entries(in: "필름", search: "컨페티").map(\.id), ["confetti"])
+        XCTAssertEqual(VideoEffectCatalog.entries(in: "인기", search: "TEAL_ORANGE").map(\.id), ["teal_orange"])
+        XCTAssertEqual(VideoEffectCatalog.entries(in: "인기", search: "  "), VideoEffectCatalog.entries(in: "인기"))
+        XCTAssertTrue(VideoEffectCatalog.entries(in: "전체", search: "no_such_effect").isEmpty)
+        XCTAssertTrue(entries.allSatisfy { !$0.title.isEmpty && !$0.icon.isEmpty })
+    }
+
+    @MainActor
+    func testNewVideoEffectsRenderDifferentNonemptyFramesAndKeepFrameSize() throws {
+        let legacy: Set<String> = [
+            "zoom_in", "zoom_out", "pulse_zoom", "shake", "flash", "flicker", "beat",
+            "noise", "retro", "vhs", "vignette", "sepia", "mono", "noir", "fade",
+            "warm", "cool", "vivid", "dream", "bloom", "invert", "poster", "glitch",
+            "rgb_split", "swirl", "mosaic", "blur", "motion_blur", "crystal", "comic", "edges", "mirror"
+        ]
+        let added = VideoEffectCatalog.entries.filter { !legacy.contains($0.id) }
+        XCTAssertEqual(added.count, 88)
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let space = CGColorSpaceCreateDeviceRGB()
+        let width = 240, height = 160
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let input = UIGraphicsImageRenderer(size: bounds.size, format: UIGraphicsImageRendererFormat.default()).image { draw in
+            UIColor(red: 0.27, green: 0.39, blue: 0.55, alpha: 1).setFill()
+            draw.fill(bounds)
+            for (index, color) in [UIColor.red, .green, .blue, .orange, .purple, .yellow].enumerated() {
+                color.setFill()
+                draw.fill(CGRect(x: CGFloat(index * 33 + 5), y: CGFloat(9 + (index % 3) * 43), width: 28, height: 61))
+            }
+            UIColor.white.setFill()
+            draw.fill(CGRect(x: 32, y: 128, width: 110, height: 10))
+        }
+        let cg = try XCTUnwrap(input.cgImage)
+        let source = CIImage(cgImage: cg)
+            .transformed(by: CGAffineTransform(scaleX: CGFloat(width) / CGFloat(cg.width),
+                                                y: CGFloat(height) / CGFloat(cg.height)))
+            .cropped(to: bounds)
+
+        func pixels(_ frame: CIImage) -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            bytes.withUnsafeMutableBytes { buffer in
+                if let ptr = buffer.baseAddress {
+                    context.render(frame, toBitmap: ptr, rowBytes: width * 4, bounds: bounds, format: .RGBA8, colorSpace: space)
+                }
+            }
+            return bytes
+        }
+        func changed(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+            zip(a, b).contains { abs(Int($0.0) - Int($0.1)) > 4 }
+        }
+        let baseline = pixels(source)
+        for entry in added {
+            try autoreleasepool {
+                let first = try XCTUnwrap(VideoEffectRenderer.render(entry.id, image: source, time: 0.37, duration: 3),
+                                          "렌더러 누락: \(entry.id)")
+                XCTAssertEqual(first.extent, bounds, entry.id)
+                let result = pixels(first)
+                XCTAssertTrue(changed(result, baseline), "실제 프레임이 변경되어야 합니다: \(entry.id)")
+                XCTAssertTrue(stride(from: 0, to: result.count, by: 4).contains {
+                    result[$0] > 60 || result[$0 + 1] > 60 || result[$0 + 2] > 60
+                }, "프레임 전체가 검으면 안 됩니다: \(entry.id)")
+                XCTAssertTrue(stride(from: 3, to: result.count, by: 4).allSatisfy { result[$0] >= 250 },
+                              "불투명 원본의 알파를 보존해야 합니다: \(entry.id)")
+                if entry.animated {
+                    let later = try XCTUnwrap(VideoEffectRenderer.render(entry.id, image: source, time: 1.13, duration: 3))
+                    XCTAssertTrue(changed(result, pixels(later)), "동적 효과는 시간에 따라 변해야 합니다: \(entry.id)")
+                }
+            }
+        }
+    }
+
+    func testExpandedEffectsRemainCompatibleWithSavedProjectsAndDrafts() throws {
+        let clip = EditClip(fileName: "test.mov", sourceDuration: 4, end: 4)
+        var draft = VideoEffectDraft(clip: clip)
+        let first = draft.choose("light_leak")
+        draft.set(.intensity, value: 0.35, id: first)
+        draft.set(.start, value: 0.6, id: first)
+        _ = draft.choose("confetti")
+        let saved = draft.renderedClip()
+        let decoded = try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(saved, decoded)
+        XCTAssertEqual(decoded.allEffects.map(\.kind), ["light_leak", "confetti"])
+        XCTAssertEqual(decoded.allEffects.first?.intensity, 0.35)
+        XCTAssertEqual(decoded.allEffects.first?.start, 0.6)
+        XCTAssertTrue(clip.allEffects.isEmpty)
+    }
+
     func testPreviewDecodeTimeDoesNotSeekPastLastAvailableFrame() {
         XCTAssertEqual(PreviewFrameTime.decodable(3, duration: 3, frameDuration: 1.0 / 30),
                        3 - 1.0 / 30, accuracy: 0.000001)
@@ -1216,6 +1363,9 @@ final class ProjectModelTests: XCTestCase {
         let id = draft.choose("invert")
         draft.set(.start, value: 1, id: id)
         draft.set(.end, value: 2, id: id)
+        let border = draft.choose("white_border")
+        draft.set(.start, value: 1, id: border)
+        draft.set(.end, value: 2, id: border)
         project.clips = [draft.renderedClip()]
         let result = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
         XCTAssertNotNil(result.videoComposition.customVideoCompositorClass)
@@ -1224,9 +1374,9 @@ final class ProjectModelTests: XCTestCase {
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
 
-        func centerRGB(_ frame: CGImage) throws -> [UInt8] {
-            let center = try XCTUnwrap(frame.cropping(to: CGRect(x: CGFloat(frame.width / 2),
-                                                                 y: CGFloat(frame.height / 2), width: 1, height: 1)))
+        func pixelRGB(_ frame: CGImage, x: Int? = nil, y: Int? = nil) throws -> [UInt8] {
+            let center = try XCTUnwrap(frame.cropping(to: CGRect(x: CGFloat(x ?? frame.width / 2),
+                                                                 y: CGFloat(y ?? frame.height / 2), width: 1, height: 1)))
             var rgba = [UInt8](repeating: 0, count: 4)
             let succeeded = rgba.withUnsafeMutableBytes { buffer -> Bool in
                 guard let ctx = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
@@ -1240,16 +1390,20 @@ final class ProjectModelTests: XCTestCase {
         }
 
         let (before, _) = try await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600))
-        let beforeRGB = try centerRGB(before)
+        let beforeRGB = try pixelRGB(before)
         XCTAssertGreaterThan(beforeRGB[0], 135, "원본 프레임이 검게 렌더링되면 안 됩니다")
         XCTAssertLessThan(beforeRGB[1], 110)
         let (inside, _) = try await generator.image(at: CMTime(seconds: 1.5, preferredTimescale: 600))
-        let insideRGB = try centerRGB(inside)
+        let insideRGB = try pixelRGB(inside)
         XCTAssertGreaterThan(insideRGB[1], 130, "반전 효과 적용 시 녹색/파랑 채널이 보여야 합니다")
         XCTAssertGreaterThan(insideRGB[2], 130)
         XCTAssertLessThan(insideRGB[0], 110)
+        let borderRGB = try pixelRGB(inside, x: inside.width / 2, y: 5)
+        XCTAssertGreaterThan(borderRGB[0], 180, "신규 테두리 효과가 합성 경로에도 적용되어야 합니다")
+        XCTAssertGreaterThan(borderRGB[1], 180)
+        XCTAssertGreaterThan(borderRGB[2], 180)
         let (after, _) = try await generator.image(at: CMTime(seconds: 2.5, preferredTimescale: 600))
-        let afterRGB = try centerRGB(after)
+        let afterRGB = try pixelRGB(after)
         XCTAssertGreaterThan(afterRGB[0], 135)
         XCTAssertLessThan(afterRGB[1], 110)
     }

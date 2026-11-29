@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""JG Edit Video iOS: 실제 샘플 영상 기반 효과 라이브러리.
+"""JG Edit Video iOS: 최신 main 기준 120종 효과 + 공통 샘플 리스트 통합 패치.
 
-기준: patch_video_effect_pack_120.py 적용 후.
-- 기존 120개 효과 유지, 그리드를 썸네일·설명 행으로 변경.
-- 자체 제작 무음 3초 EffectSample.mp4 포함, Xcode 리소스 자동 등록.
-- 기존 32종과 신규 88종 모두 실제 영상과 동일한 효과 렌더러 사용.
-- 정적 효과 1프레임, 동적 효과 12fps 미리보기 반복.
-- 보이는 셀만 렌더·재생, 자동재생 토글, Reduce Motion, 메인 영상 재생 시 중지.
-- 제한된 공통 프레임/썸네일 캐시, 프로젝트 파일 및 내보내기 구조 유지.
-- 샘플 영상 및 렌더러 검증 XCTest 추가.
+기준 GitHub main: 744f4642d98e3438ee7eaf52197a95d8d4787b38 (backup)
+이 커밋의 관련 소스는 검은 화면 수정 후 기존 32종 효과 상태입니다.
+별도의 120종 확장 패치 없이 이 파일만 적용하세요.
 
-저장소 루트에서 실행:
-    python3 patch_video_effect_sample_rows.py --check
-    python3 patch_video_effect_sample_rows.py
-    python3 patch_video_effect_sample_rows.py --reverse
+- 기존 32종 ID 유지 및 88종 실제 렌더링 구현 추가 (120종).
+- 신규 카테고리 및 검색, 썸네일/설명 행 UI.
+- 공통 3초 MP4 포함 및 Xcode 리소스 등록.
+- 편집 영상과 샘플이 동일한 효과 렌더러를 공유합니다.
+- 정적 이미지 및 보이는 셀의 동적 반복 재생, 자동 재생 제어.
+- 기존 프로젝트 편집 및 검은 화면 수정 유지.
+- 적용 전 전체 검사, 중복 실행 감지, --reverse로 통합 변경 복원.
+
+저장소 루트에서:
+    python3 patch_video_effect_combined.py --check
+    python3 patch_video_effect_combined.py
+    python3 patch_video_effect_combined.py --reverse
 """
 from __future__ import annotations
 import argparse
@@ -22,7 +25,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-BASE_COMMIT = "patch_video_effect_pack_120.py applied"
+BASE_COMMIT = "744f4642d98e3438ee7eaf52197a95d8d4787b38"
 PATCH = r'''diff --git a/ios/VideoEditApp.xcodeproj/project.pbxproj b/ios/VideoEditApp.xcodeproj/project.pbxproj
 index c5de8eff640a1d067f8e2b737fce537bf535ab57..7d2151be13ef0bf84b3ac5fe447d29a182b5a959 100644
 --- a/ios/VideoEditApp.xcodeproj/project.pbxproj
@@ -1114,13 +1117,15 @@ literal 0
 HcmV?d00001
 
 diff --git a/ios/VideoEditApp/Media/CompositionBuilder.swift b/ios/VideoEditApp/Media/CompositionBuilder.swift
-index 92b6178966436207fbc11d282d100df434e3b1d1..158714369ae3af4e0be0557ec427b21de713881c 100644
+index 1b54b75057a8f162c7a62a50047c200d40da87ad..158714369ae3af4e0be0557ec427b21de713881c 100644
 --- a/ios/VideoEditApp/Media/CompositionBuilder.swift
 +++ b/ios/VideoEditApp/Media/CompositionBuilder.swift
-@@ -555,6 +555,93 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
+@@ -553,6 +553,547 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
+     }
+ }
  
- // 신규 효과는 순수 프레임 함수로 구현합니다. 재생/정지 미리보기/내보내기가 같은 계산을 사용합니다.
- enum VideoEffectRenderer {
++// 신규 효과는 순수 프레임 함수로 구현합니다. 재생/정지 미리보기/내보내기가 같은 계산을 사용합니다.
++enum VideoEffectRenderer {
 +    // 편집 영상과 라이브러리 샘플이 정확히 같은 효과/강도 계산을 공유합니다.
 +    static func apply(_ kind: String, image: CIImage, bounds: CGRect, time: Double,
 +                      duration: Double, intensity: Double = 1, timelineTime: Double? = nil) -> CIImage {
@@ -1208,10 +1213,462 @@ index 92b6178966436207fbc11d282d100df434e3b1d1..158714369ae3af4e0be0557ec427b21d
 +        return image.cropped(to: sourceBounds)
 +    }
 +
-     static func render(_ kind: String, image: CIImage, time: Double, duration: Double) -> CIImage? {
-         let bounds = image.extent
-         guard !bounds.isEmpty, !bounds.isInfinite, !bounds.isNull, time.isFinite, duration.isFinite else { return nil }
-@@ -1098,86 +1185,12 @@ enum VideoEffectRenderer {
++    static func render(_ kind: String, image: CIImage, time: Double, duration: Double) -> CIImage? {
++        let bounds = image.extent
++        guard !bounds.isEmpty, !bounds.isInfinite, !bounds.isNull, time.isFinite, duration.isFinite else { return nil }
++        let frame = EffectFrame(image: image, time: CGFloat(max(0, time)))
++        guard let output = frame.render(kind, duration: CGFloat(max(0.05, duration))) else { return nil }
++        // 아트/타일/워프 필터가 일부 투명 픽셀을 만들더라도 원본 프레임으로 메웁니다.
++        return output.cropped(to: bounds).composited(over: image).cropped(to: bounds)
++    }
++
++    private struct EffectFrame {
++        let image: CIImage
++        let time: CGFloat
++        var b: CGRect { image.extent }
++        var w: CGFloat { b.width }
++        var h: CGFloat { b.height }
++        var s: CGFloat { min(w, h) }
++        var center: CIVector { CIVector(x: b.midX, y: b.midY) }
++
++        // 지원되지 않는 필터/키는 강제 언래핑하거나 KVC로 전달하지 않습니다.
++        private func filter(_ name: String, _ params: [String: Any] = [:],
++                            input: CIImage? = nil, clamp: Bool = false) -> CIImage {
++            let source = input ?? image
++            guard let effect = CIFilter(name: name), effect.inputKeys.contains(kCIInputImageKey),
++                  params.keys.allSatisfy({ effect.inputKeys.contains($0) }) else { return source }
++            effect.setValue(clamp ? source.clampedToExtent() : source, forKey: kCIInputImageKey)
++            for (key, value) in params { effect.setValue(value, forKey: key) }
++            return effect.outputImage?.cropped(to: b) ?? source
++        }
++
++        private func generated(_ name: String, _ params: [String: Any]) -> CIImage? {
++            guard let effect = CIFilter(name: name),
++                  params.keys.allSatisfy({ effect.inputKeys.contains($0) }) else { return nil }
++            for (key, value) in params { effect.setValue(value, forKey: key) }
++            return effect.outputImage
++        }
++
++        private func rect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
++            CGRect(x: b.minX + x * w, y: b.minY + y * h, width: w * width, height: h * height)
++        }
++
++        private func overlay(_ color: CIColor, in region: CGRect, over base: CIImage) -> CIImage {
++            let area = region.intersection(b)
++            guard !area.isEmpty, !area.isNull else { return base }
++            return CIImage(color: color).cropped(to: area).composited(over: base).cropped(to: b)
++        }
++
++        private func rgba(_ r: CGFloat, _ g: CGFloat, _ blue: CGFloat, _ a: CGFloat = 1) -> CIColor {
++            CIColor(red: r, green: g, blue: blue, alpha: a)
++        }
++
++        private func wave(_ hz: CGFloat, phase: CGFloat = 0) -> CGFloat {
++            sin(time.truncatingRemainder(dividingBy: 1000) * hz * 2 * .pi + phase)
++        }
++        private func unit(_ value: CGFloat) -> CGFloat { value - floor(value) }
++        private func random(_ index: Int, salt: CGFloat) -> CGFloat {
++            unit(sin(CGFloat(index + 1) * 12.9898 + salt * 78.233) * 43758.5453)
++        }
++
++        // 이동/회전 후의 사각형이 항상 원본 크기를 덮도록 확대합니다.
++        private func camera(zoom: CGFloat = 1, dx: CGFloat = 0, dy: CGFloat = 0, angle: CGFloat = 0,
++                            stretchX: CGFloat = 1, stretchY: CGFloat = 1) -> CIImage {
++            let c = abs(cos(angle)), sn = abs(sin(angle))
++            let requiredX = (c * (w + 2 * abs(dx)) + sn * (h + 2 * abs(dy))) / w
++            let requiredY = (sn * (w + 2 * abs(dx)) + c * (h + 2 * abs(dy))) / h
++            let scale = max(zoom, requiredX / stretchX, requiredY / stretchY)
++            let transform = CGAffineTransform(translationX: -b.midX, y: -b.midY)
++                .concatenating(CGAffineTransform(scaleX: scale * stretchX, y: scale * stretchY))
++                .concatenating(CGAffineTransform(rotationAngle: angle))
++                .concatenating(CGAffineTransform(translationX: b.midX + dx, y: b.midY + dy))
++            return image.clampedToExtent().transformed(by: transform).cropped(to: b)
++        }
++
++        private func controls(_ saturation: CGFloat, contrast: CGFloat = 1, brightness: CGFloat = 0, input: CIImage? = nil) -> CIImage {
++            filter("CIColorControls", ["inputSaturation": saturation, "inputContrast": contrast,
++                                       "inputBrightness": brightness], input: input)
++        }
++
++        private func tone(_ r: CGFloat, _ g: CGFloat, _ blue: CGFloat,
++                          bias: (CGFloat, CGFloat, CGFloat) = (0, 0, 0),
++                          saturation: CGFloat = 1, contrast: CGFloat = 1) -> CIImage {
++            let base = controls(saturation, contrast: contrast)
++            return filter("CIColorMatrix", [
++                "inputRVector": CIVector(x: r, y: 0, z: 0, w: 0),
++                "inputGVector": CIVector(x: 0, y: g, z: 0, w: 0),
++                "inputBVector": CIVector(x: 0, y: 0, z: blue, w: 0),
++                "inputBiasVector": CIVector(x: bias.0, y: bias.1, z: bias.2, w: 0)
++            ], input: base)
++        }
++
++        private func glow(_ color: CIColor, x: CGFloat, y: CGFloat, radius: CGFloat, over base: CIImage) -> CIImage {
++            let point = CGPoint(x: b.minX + x * w, y: b.minY + y * h)
++            let area = CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius).intersection(b)
++            guard !area.isEmpty, !area.isNull, radius > 0,
++                  let gradient = generated("CIRadialGradient", [
++                    "inputCenter": CIVector(cgPoint: point), "inputRadius0": 0,
++                    "inputRadius1": radius, "inputColor0": color,
++                    "inputColor1": rgba(color.red, color.green, color.blue, 0)
++                  ]) else { return base }
++            return gradient.cropped(to: area).composited(over: base).cropped(to: b)
++        }
++
++        private func stripes(width: CGFloat, angle: CGFloat = 0, alpha: CGFloat = 0.2,
++                             color: CIColor? = nil, over base: CIImage) -> CIImage {
++            guard let stripe = generated("CIStripesGenerator", [
++                "inputCenter": CIVector(x: 0, y: 0),
++                "inputColor0": color ?? rgba(0, 0, 0, alpha),
++                "inputColor1": rgba(0, 0, 0, 0),
++                "inputWidth": max(1, width), "inputSharpness": 0.9
++            ]) else { return base }
++            // CIStripesGenerator의 세로 띠를 회전해 스캔라인으로 사용합니다.
++            return stripe.transformed(by: CGAffineTransform(rotationAngle: angle)).cropped(to: b)
++                .composited(over: base).cropped(to: b)
++        }
++
++        private func blur(_ radius: CGFloat, input: CIImage? = nil) -> CIImage {
++            filter("CIGaussianBlur", ["inputRadius": max(0.5, radius)], input: input, clamp: true)
++        }
++
++        private func focus(radial: Bool) -> CIImage {
++            let blurred = blur(s * 0.045)
++            let mask: CIImage?
++            if radial {
++                mask = generated("CIRadialGradient", ["inputCenter": center,
++                    "inputRadius0": s * 0.21, "inputRadius1": s * 0.60,
++                    "inputColor0": rgba(1, 1, 1), "inputColor1": rgba(0, 0, 0)])
++            } else {
++                mask = generated("CILinearGradient", [
++                    "inputPoint0": CIVector(x: b.midX, y: b.midY + h * 0.10),
++                    "inputPoint1": CIVector(x: b.midX, y: b.maxY),
++                    "inputColor0": rgba(1, 1, 1), "inputColor1": rgba(0, 0, 0)])
++            }
++            guard var mask else { return blurred }
++            if !radial {
++                let lower = mask.transformed(by: CGAffineTransform(translationX: 0, y: b.minY + b.maxY).scaledBy(x: 1, y: -1))
++                mask = filter("CIMinimumCompositing", ["inputBackgroundImage": lower.cropped(to: b)], input: mask.cropped(to: b))
++            }
++            return filter("CIBlendWithMask", ["inputBackgroundImage": blurred, "inputMaskImage": mask.cropped(to: b)])
++        }
++
++        private func filmDust(scratches: Bool, input: CIImage? = nil) -> CIImage {
++            var result = input ?? image
++            let frame = floor(time * 9)
++            for index in 0..<12 {
++                let x = random(index, salt: frame + 1)
++                let y = random(index, salt: frame + 2)
++                let size = 0.002 + 0.005 * random(index, salt: frame + 3)
++                let color = index.isMultiple(of: 3) ? rgba(0, 0, 0, 0.42) : rgba(1, 0.96, 0.88, 0.58)
++                result = overlay(color, in: rect(x, y, size, size * w / h), over: result)
++            }
++            if scratches {
++                for index in 0..<4 {
++                    let x = random(index, salt: floor(time * 3) + 48)
++                    result = overlay(rgba(0.98, 0.88, 0.64, 0.34), in: rect(x, 0, 0.0018, 1), over: result)
++                }
++            }
++            return result
++        }
++
++        private func channelSplit(_ shift: CGFloat) -> CIImage {
++            let red = filter("CIColorMatrix", [
++                "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0)
++            ], input: image.clampedToExtent().transformed(by: CGAffineTransform(translationX: shift, y: 0)).cropped(to: b))
++            let cyan = filter("CIColorMatrix", ["inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0)],
++                              input: image.clampedToExtent().transformed(by: CGAffineTransform(translationX: -shift * 0.5, y: 0)).cropped(to: b))
++            return filter("CIAdditionCompositing", ["inputBackgroundImage": cyan], input: red)
++        }
++
++        private func shiftedPieces(blocks: Bool, thin: Bool) -> CIImage {
++            var result = image
++            let phase = floor(time * 7)
++            for index in 0..<(thin ? 12 : 6) {
++                let y = random(index, salt: phase + 10)
++                let x = blocks ? random(index, salt: phase + 23) * 0.65 : 0
++                let height: CGFloat = thin ? 0.025 : 0.09
++                let area = rect(x, y, blocks ? 0.28 : 1, height).intersection(b)
++                let dx = (random(index, salt: phase + 3) - 0.5) * w * (blocks ? 0.38 : 0.17)
++                let moved = image.clampedToExtent().transformed(by: CGAffineTransform(translationX: dx, y: 0)).cropped(to: area)
++                result = moved.composited(over: result).cropped(to: b)
++            }
++            return result
++        }
++
++        private func mirrored(horizontal: Bool) -> CIImage {
++            let transform = horizontal
++                ? CGAffineTransform(translationX: b.minX + b.maxX, y: 0).scaledBy(x: -1, y: 1)
++                : CGAffineTransform(translationX: 0, y: b.minY + b.maxY).scaledBy(x: 1, y: -1)
++            return image.transformed(by: transform).cropped(to: b)
++        }
++
++        private func tiled(columns: Int, rows: Int) -> CIImage {
++            var result = image
++            for row in 0..<rows {
++                for col in 0..<columns {
++                    let region = rect(CGFloat(col) / CGFloat(columns), CGFloat(row) / CGFloat(rows),
++                                      1 / CGFloat(columns), 1 / CGFloat(rows))
++                    let scale = max(region.width / w, region.height / h)
++                    let transform = CGAffineTransform(translationX: -b.midX, y: -b.midY)
++                        .concatenating(CGAffineTransform(scaleX: scale, y: scale))
++                        .concatenating(CGAffineTransform(translationX: region.midX, y: region.midY))
++                    result = image.transformed(by: transform).cropped(to: region).composited(over: result)
++                }
++            }
++            return result.cropped(to: b)
++        }
++
++        private func border(_ color: CIColor, size: CGFloat) -> CIImage {
++            let x = size / w, y = size / h
++            var result = overlay(color, in: rect(0, 0, 1, y), over: image)
++            result = overlay(color, in: rect(0, 1 - y, 1, y), over: result)
++            result = overlay(color, in: rect(0, 0, x, 1), over: result)
++            return overlay(color, in: rect(1 - x, 0, x, 1), over: result)
++        }
++
++        private func particles(_ kind: String) -> CIImage {
++            var result = image
++            let colors = [rgba(1, 0.45, 0.43, 0.85), rgba(0.32, 0.85, 1, 0.85),
++                          rgba(1, 0.83, 0.30, 0.85), rgba(0.70, 0.51, 1, 0.85)]
++            let count = kind == "rain_overlay" ? 24 : 14
++            for index in 0..<count {
++                let speed = 0.10 + 0.15 * random(index, salt: 6)
++                let initial = random(index, salt: 1)
++                let x = unit(initial + 0.03 * wave(0.45, phase: CGFloat(index)))
++                let y = unit(random(index, salt: 2) - time * (kind == "rain_overlay" ? 1.5 : speed))
++                let size = s * (0.007 + 0.012 * random(index, salt: 3))
++                let point = CGPoint(x: b.minX + w * x, y: b.minY + h * y)
++                if kind == "confetti" {
++                    let region = CGRect(x: point.x, y: point.y, width: size, height: size * 1.8)
++                    let angle = time * 2 + CGFloat(index)
++                    let piece = CIImage(color: colors[index % colors.count]).cropped(to: region)
++                        .transformed(by: CGAffineTransform(translationX: -region.midX, y: -region.midY)
++                            .concatenating(CGAffineTransform(rotationAngle: angle))
++                            .concatenating(CGAffineTransform(translationX: region.midX, y: region.midY)))
++                    result = piece.composited(over: result).cropped(to: b)
++                } else if kind == "rain_overlay" {
++                    let drop = CIImage(color: rgba(0.68, 0.88, 1, 0.35))
++                        .cropped(to: CGRect(x: -max(1, s * 0.0015), y: -s * 0.055, width: max(2, s * 0.003), height: s * 0.11))
++                        .transformed(by: CGAffineTransform(rotationAngle: -0.22)
++                            .concatenating(CGAffineTransform(translationX: point.x, y: point.y)))
++                    result = drop.composited(over: result).cropped(to: b)
++                } else if kind == "floating_bokeh" {
++                    result = glow(rgba(1, 0.79, 0.49, 0.29), x: x, y: y, radius: size * 5, over: result)
++                } else if kind == "sparkle_overlay" {
++                    let alpha = 0.2 + 0.55 * pow(abs(wave(0.6, phase: CGFloat(index))), 3)
++                    result = glow(rgba(1, 0.97, 0.75, alpha), x: x, y: y, radius: size * 2, over: result)
++                    result = overlay(rgba(1, 1, 0.92, alpha), in: CGRect(x: point.x - size * 0.12, y: point.y - size,
++                                                                          width: size * 0.24, height: size * 2), over: result)
++                    result = overlay(rgba(1, 1, 0.92, alpha), in: CGRect(x: point.x - size, y: point.y - size * 0.12,
++                                                                          width: size * 2, height: size * 0.24), over: result)
++                } else {
++                    result = glow(rgba(1, 1, 1, 0.90), x: x, y: y, radius: size, over: result)
++                }
++            }
++            return result
++        }
++
++        func render(_ kind: String, duration: CGFloat) -> CIImage? {
++            switch kind {
++            // 움직임: 모서리가 비지 않도록 확대량을 자동 보정합니다.
++            case "sway":
++                return camera(zoom: 1.04, angle: 0.045 * wave(0.35, phase: 0.7))
++            case "handheld":
++                return camera(zoom: 1.08, dx: w * (0.017 * wave(1.3) + 0.008 * wave(3.7)),
++                              dy: h * 0.018 * wave(1.7, phase: 0.8), angle: 0.014 * wave(2.2))
++            case "impact_zoom":
++                let phase = unit(time * 0.9)
++                return camera(zoom: 1 + 0.29 * exp(-phase * 7))
++            case "breathing_zoom":
++                return camera(zoom: 1.075 + 0.06 * wave(0.25, phase: 0.6))
++            case "pendulum":
++                return camera(zoom: 1.16, dx: w * 0.065 * wave(0.45, phase: 0.8))
++            case "vertical_drift":
++                return camera(zoom: 1.15, dy: h * 0.06 * sin(min(1, time / duration) * 2 * .pi + 0.8))
++            case "orbit":
++                return camera(zoom: 1.16, dx: w * 0.05 * wave(0.35),
++                              dy: h * 0.05 * wave(0.35, phase: .pi / 2), angle: 0.035 * wave(0.35))
++            case "elastic_zoom":
++                let phase = unit(time * 0.7)
++                return camera(zoom: 1.12 + 0.12 * exp(-phase * 3) * cos(phase * 5 * .pi),
++                              stretchX: 1 + 0.055 * wave(1.4), stretchY: 1 - 0.04 * wave(1.4))
++
++            // 필름
++            case "film_dust": return filmDust(scratches: false)
++            case "film_scratches": return filmDust(scratches: true)
++            case "super8":
++                let vintage = tone(1.08, 0.94, 0.78, bias: (0.035, 0.015, 0), saturation: 0.78, contrast: 1.16)
++                let v = filter("CIVignette", ["inputIntensity": 1.1, "inputRadius": s * 0.65], input: vintage)
++                return filmDust(scratches: true, input: v)
++            case "washed_90s": return tone(0.96, 0.97, 0.90, bias: (0.10, 0.07, 0.12), saturation: 0.68, contrast: 0.86)
++            case "matte_film": return controls(0.65, contrast: 0.78, brightness: 0.06, input: filter("CIPhotoEffectTonal"))
++            case "film_burn":
++                let x = 0.12 + 0.13 * wave(0.45)
++                return glow(rgba(1, 0.36, 0.08, 0.78), x: x, y: 0.75, radius: s * 0.8, over: image)
++
++            // 조명: 전부 프레임 상대 좌표로 계산해 세로/가로 영상과 내보내기 해상도에 대응합니다.
++            case "light_leak": return glow(rgba(1, 0.25, 0.22, 0.56), x: -0.09, y: 0.4 + 0.28 * wave(0.4), radius: w * 0.70, over: image)
++            case "golden_flare":
++                let x = 0.85 + 0.15 * wave(0.20)
++                let lit = glow(rgba(1, 0.89, 0.55, 0.65), x: x, y: 0.89, radius: s * 0.9, over: image)
++                return glow(rgba(1, 0.64, 0.28, 0.22), x: 0.35, y: 0.35, radius: s * 0.22, over: lit)
++            case "blue_flare": return glow(rgba(0.36, 0.71, 1, 0.65), x: 0.72 + 0.18 * wave(0.3), y: 0.8, radius: s * 0.7, over: image)
++            case "soft_spotlight":
++                let dark = controls(0.92, contrast: 1.1, brightness: -0.14)
++                return glow(rgba(1, 0.95, 0.83, 0.48), x: 0.5 + 0.25 * wave(0.27), y: 0.65, radius: s * 0.62, over: dark)
++            case "rainbow_leak":
++                var result = image
++                let colors = [rgba(1, 0.16, 0.33, 0.4), rgba(1, 0.82, 0.2, 0.4), rgba(0.2, 0.85, 0.64, 0.4), rgba(0.27, 0.47, 1, 0.4)]
++                for index in colors.indices {
++                    result = glow(colors[index], x: CGFloat(index) / 3 + 0.10 * wave(0.25), y: 0.9, radius: s * 0.52, over: result)
++                }
++                return result
++            case "neon_glow":
++                let neon = filter("CIHueAdjust", ["inputAngle": 0.45 * wave(0.30)], input: controls(1.8, contrast: 1.25))
++                return filter("CIBloom", ["inputRadius": s * 0.025, "inputIntensity": 0.9], input: neon, clamp: true)
++            case "soft_halo": return glow(rgba(1, 0.96, 0.86, 0.38), x: 0.5, y: 0.5, radius: s * 0.77, over: image)
++            case "duotone_light":
++                let left = glow(rgba(0.96, 0.22, 0.60, 0.5), x: 0.06, y: 0.6, radius: w * 0.82, over: image)
++                return glow(rgba(0.14, 0.73, 1, 0.45), x: 0.97, y: 0.4 + 0.2 * wave(0.25), radius: w * 0.68, over: left)
++            case "light_sweep":
++                return glow(rgba(1, 1, 0.9, 0.48), x: unit(time * 0.36 + 0.2), y: 0.55, radius: s * 0.56, over: image)
++            case "prism_light":
++                let base = channelSplit(s * (0.003 + 0.006 * abs(wave(0.6))))
++                return glow(rgba(0.8, 0.55, 1, 0.36), x: 0.8, y: 0.7, radius: s * 0.6, over: base)
++
++            // 색감
++            case "teal_orange":
++                let toned = filter("CIColorMatrix", [
++                    "inputRVector": CIVector(x: 1.14, y: 0.04, z: -0.10, w: 0),
++                    "inputGVector": CIVector(x: -0.04, y: 1.04, z: 0.05, w: 0),
++                    "inputBVector": CIVector(x: -0.13, y: 0.21, z: 0.93, w: 0),
++                    "inputBiasVector": CIVector(x: 0.01, y: 0.025, z: 0.02, w: 0)
++                ])
++                return controls(1.15, contrast: 1.12, input: toned)
++            case "pastel": return tone(0.9, 0.93, 1, bias: (0.12, 0.12, 0.10), saturation: 0.60, contrast: 0.85)
++            case "sakura": return tone(1.07, 0.86, 1.03, bias: (0.09, 0.025, 0.08), saturation: 0.86, contrast: 0.92)
++            case "ocean": return tone(0.81, 1.01, 1.16, bias: (0, 0.04, 0.055), saturation: 1.06)
++            case "earth": return tone(1.04, 0.98, 0.72, bias: (0.035, 0.025, 0), saturation: 0.76, contrast: 1.08)
++            case "moonlight": return tone(0.68, 0.81, 1.13, bias: (0, 0, 0.05), saturation: 0.54, contrast: 1.24)
++            case "golden_hour": return tone(1.13, 1.02, 0.70, bias: (0.085, 0.025, 0), saturation: 1.08, contrast: 0.97)
++            case "lavender": return tone(1.01, 0.82, 1.14, bias: (0.05, 0.045, 0.09), saturation: 0.72, contrast: 0.94)
++            case "high_contrast": return controls(1.13, contrast: 1.55)
++            case "hue_cycle": return filter("CIHueAdjust", ["inputAngle": unit(time * 0.22 + 0.16) * 2 * CGFloat.pi])
++
++            // 왜곡
++            case "fisheye": return filter("CIBumpDistortion", ["inputCenter": center, "inputRadius": s * 0.72, "inputScale": 0.65], clamp: true)
++            case "pinch": return filter("CIPinchDistortion", ["inputCenter": center, "inputRadius": s * 0.70, "inputScale": 0.62], clamp: true)
++            case "ripple":
++                return filter("CIBumpDistortionLinear", ["inputCenter": CIVector(x: b.midX, y: b.midY + h * 0.27 * wave(0.55)),
++                    "inputRadius": s * 0.22, "inputAngle": 0.3, "inputScale": 0.42 * wave(0.8, phase: 0.9)], clamp: true)
++            case "vortex": return filter("CIVortexDistortion", ["inputCenter": center, "inputRadius": s * 0.68, "inputAngle": 2.1 + 1.2 * wave(0.45)], clamp: true)
++            case "torus": return filter("CITorusLensDistortion", ["inputCenter": center, "inputRadius": s * 0.33, "inputWidth": s * 0.15, "inputRefraction": 1.35], clamp: true)
++            case "stretch_h": return camera(stretchX: 1.28)
++            case "stretch_v": return camera(stretchY: 1.28)
++            case "circular_wrap": return filter("CICircularWrap", ["inputCenter": center, "inputRadius": s * 0.38, "inputAngle": 0.8])
++            case "glass_blocks":
++                let glass = filter("CIPixellate", ["inputCenter": center, "inputScale": max(5, s / 18)])
++                return stripes(width: max(1, s / 36), alpha: 0.10, over: controls(0.92, contrast: 1.22, input: glass))
++            case "hex_glass": return filter("CIHexagonalPixellate", ["inputCenter": center, "inputScale": max(5, s / 20)])
++            case "wobble":
++                return filter("CIBumpDistortion", ["inputCenter": CIVector(x: b.midX + w * 0.13 * wave(0.65), y: b.midY + h * 0.10 * wave(0.8)),
++                    "inputRadius": s * 0.65, "inputScale": 0.35 * wave(0.9, phase: 0.9)], clamp: true)
++
++            // 블러
++            case "zoom_blur": return filter("CIZoomBlur", ["inputCenter": center, "inputAmount": 22], clamp: true)
++            case "vertical_blur": return filter("CIMotionBlur", ["inputRadius": s * 0.04, "inputAngle": CGFloat.pi / 2], clamp: true)
++            case "diagonal_blur": return filter("CIMotionBlur", ["inputRadius": s * 0.045, "inputAngle": CGFloat.pi / 4], clamp: true)
++            case "disc_blur": return filter("CIDiscBlur", ["inputRadius": max(2, s * 0.026)], clamp: true)
++            case "soft_focus": return filter("CIGloom", ["inputRadius": s * 0.045, "inputIntensity": 0.75], clamp: true)
++            case "tilt_shift": return focus(radial: false)
++            case "radial_focus": return focus(radial: true)
++            case "blur_pulse": return blur(s * (0.009 + 0.035 * (0.5 + 0.5 * wave(0.8))))
++
++            // 디지털: 실제 소스의 채널/영역을 변형하며 이전 프레임 저장을 요구하지 않습니다.
++            case "scanlines": return stripes(width: max(1, s * 0.006), angle: .pi / 2, alpha: 0.16 + 0.06 * wave(0.8), over: image)
++            case "crt_green":
++                let green = tone(0.28, 1.1, 0.32, bias: (0, 0.05, 0), saturation: 0, contrast: 1.28)
++                return stripes(width: max(1, s * 0.006), angle: .pi / 2, alpha: 0.24 + 0.04 * wave(0.5), over: green)
++            case "pixel_wave": return filter("CIPixellate", ["inputCenter": center, "inputScale": max(2, s * (0.022 + 0.018 * wave(0.8)))])
++            case "rgb_wave": return channelSplit(s * (0.009 + 0.018 * abs(wave(1.2))))
++            case "signal_shift": return shiftedPieces(blocks: false, thin: false)
++            case "datamosh_style": return shiftedPieces(blocks: true, thin: false)
++            case "pixel_sort_style": return shiftedPieces(blocks: false, thin: true)
++            case "digital_grid":
++                let line = stripes(width: max(1, s / 48), alpha: 0.14, over: image)
++                return stripes(width: max(1, s / 48), angle: .pi / 2, alpha: 0.14, over: line)
++            case "blueprint_screen":
++                let blue = tone(0.38, 0.77, 1.24, bias: (0.015, 0.08, 0.18), saturation: 0.1, contrast: 1.15)
++                return stripes(width: max(1, s / 32), angle: .pi / 2, alpha: 0.16, color: rgba(0.52, 0.90, 1, 0.14), over: blue)
++
++            // 아트
++            case "ink":
++                let lines = filter("CILineOverlay", ["inputNRNoiseLevel": 0.05, "inputEdgeIntensity": 0.75, "inputThreshold": 0.12, "inputContrast": 45])
++                return lines.composited(over: CIImage(color: .white).cropped(to: b))
++            case "pencil":
++                let gray = controls(0)
++                let inverse = filter("CIColorInvert", input: gray)
++                let soft = blur(s * 0.012, input: inverse)
++                return filter("CIColorDodgeBlendMode", ["inputBackgroundImage": gray], input: soft)
++            case "halftone": return filter("CICMYKHalftone", ["inputCenter": center, "inputWidth": max(4, s / 90), "inputAngle": 0.2, "inputSharpness": 0.75])
++            case "pointillism": return filter("CIPointillize", ["inputCenter": center, "inputRadius": max(3, s / 110)])
++            case "woodcut": return filter("CIHatchedScreen", ["inputCenter": center, "inputWidth": max(4, s / 85), "inputAngle": 0.65, "inputSharpness": 0.9], input: controls(0, contrast: 1.35))
++            case "pop_art": return controls(1.8, contrast: 1.28, input: filter("CIColorPosterize", ["inputLevels": 4]))
++
++            // 분할과 반사
++            case "mirror_vertical": return mirrored(horizontal: false)
++            case "mirror_left": return mirrored(horizontal: true).cropped(to: rect(0.5, 0, 0.5, 1)).composited(over: image)
++            case "mirror_right": return mirrored(horizontal: true).cropped(to: rect(0, 0, 0.5, 1)).composited(over: image)
++            case "mirror_top": return mirrored(horizontal: false).cropped(to: rect(0, 0, 1, 0.5)).composited(over: image)
++            case "mirror_bottom": return mirrored(horizontal: false).cropped(to: rect(0, 0.5, 1, 0.5)).composited(over: image)
++            case "split_two": return tiled(columns: 2, rows: 1)
++            case "split_four": return tiled(columns: 2, rows: 2)
++            case "kaleidoscope": return filter("CIKaleidoscope", ["inputCenter": center, "inputCount": 6, "inputAngle": time * 0.32], clamp: true)
++            case "triangle_tile": return filter("CITriangleTile", ["inputCenter": center, "inputWidth": s * 0.35, "inputAngle": time * 0.25], clamp: true)
++
++            // 프레임과 오버레이
++            case "cinema_bars":
++                return overlay(.black, in: rect(0, 0.88, 1, 0.12), over: overlay(.black, in: rect(0, 0, 1, 0.12), over: image))
++            case "white_border": return border(.white, size: s * 0.035)
++            case "black_border": return border(.black, size: s * 0.045)
++            case "film_frame":
++                var result = overlay(.black, in: rect(0, 0, 0.075, 1), over: image)
++                result = overlay(.black, in: rect(0.925, 0, 0.075, 1), over: result)
++                for index in 0..<8 {
++                    let y = (CGFloat(index) + 0.3) / 8
++                    result = overlay(rgba(0.86, 0.80, 0.68), in: rect(0.018, y, 0.039, 0.065), over: result)
++                    result = overlay(rgba(0.86, 0.80, 0.68), in: rect(0.943, y, 0.039, 0.065), over: result)
++                }
++                return result
++            case "viewfinder":
++                var result = image
++                let color = rgba(1, 1, 1, 0.82)
++                for x in [CGFloat(0.06), 0.83] {
++                    for y in [CGFloat(0.08), 0.89] {
++                        result = overlay(color, in: rect(x, y, 0.11, 0.006), over: result)
++                    }
++                }
++                for x in [CGFloat(0.06), 0.934] {
++                    for y in [CGFloat(0.08), 0.81] {
++                        result = overlay(color, in: rect(x, y, 0.006, 0.086), over: result)
++                    }
++                }
++                result = overlay(color, in: rect(0.48, 0.497, 0.04, 0.006), over: result)
++                return overlay(color, in: rect(0.497, 0.48, 0.006, 0.04), over: result)
++            case "letterbox_pulse":
++                let bar = 0.06 + 0.045 * (0.5 + 0.5 * wave(0.4))
++                return overlay(.black, in: rect(0, 1 - bar, 1, bar), over: overlay(.black, in: rect(0, 0, 1, bar), over: image))
++            case "confetti", "snow_overlay", "rain_overlay", "floating_bokeh", "sparkle_overlay": return particles(kind)
++            default: return nil
++            }
++        }
++    }
++}
++
+ @objc(FrameVideoCompositor) private final class FrameCompositor: NSObject, AVVideoCompositing {
+     private let context = CIContext(options: [.cacheIntermediates: false])
+     // Core Image는 BGRA뿐 아니라 카메라의 네이티브 YUV 프레임도 직접 입력받을 수 있습니다.
+@@ -644,81 +1185,12 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                  }
                  let localTime = max(0, time - plane.start)
                  for activeEffect in plane.clip.allEffects {
@@ -1221,9 +1678,8 @@ index 92b6178966436207fbc11d282d100df434e3b1d1..158714369ae3af4e0be0557ec427b21d
 -                let intensity = min(1, max(0, activeEffect.intensity))
 -                let effectTime = max(0, localTime - effectStart)
 -                if localTime >= effectStart && localTime < effectEnd && intensity > 0 {
--                if ["noise", "retro", "vhs"].contains(activeEffect.kind),
--                   let grain = CIFilter(name: "CIRandomGenerator")?.outputImage {
--                    let noise = grain
+-                if activeEffect.kind == "noise" || activeEffect.kind == "retro" || activeEffect.kind == "vhs" {
+-                    let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!
 -                        .transformed(by: CGAffineTransform(translationX: floor(time * 30), y: 0))
 -                        .cropped(to: sourceBounds).applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0,y: 0,z: 0,w: 0.12)])
 -                    image = noise.composited(over: image)
@@ -1277,11 +1733,7 @@ index 92b6178966436207fbc11d282d100df434e3b1d1..158714369ae3af4e0be0557ec427b21d
 -                    let dx = effect == "shake" ? sourceBounds.width * 0.012 * sin(effectTime * 37) : 0
 -                    let dy = effect == "shake" ? sourceBounds.height * 0.012 * cos(effectTime * 29) : 0
 -                    image = image.transformed(by: CGAffineTransform(translationX: -sourceBounds.midX, y: -sourceBounds.midY).scaledBy(x: zoom, y: zoom).translatedBy(x: sourceBounds.midX + dx, y: sourceBounds.midY + dy))
--                default:
--                    if let rendered = VideoEffectRenderer.render(effect, image: image, time: effectTime,
--                                                                  duration: effectEnd - effectStart) {
--                        image = rendered
--                    }
+-                default: break
 -                }
 -                // 블러/이동 효과는 무한 또는 확대된 extent를 만들 수 있어 다음 효과 전에 원래 프레임으로 제한합니다.
 -                let effected = image.cropped(to: sourceBounds)
@@ -1452,140 +1904,38 @@ index 0000000000000000000000000000000000000000..eb307a3a0489585008b7bd406bf12eca
 +    }
 +}
 diff --git a/ios/VideoEditApp/Models/Project.swift b/ios/VideoEditApp/Models/Project.swift
-index 6f3c6786dbc7284cf7d2257099febb2741cf3899..89670a70b1f0b11eba09403df524567d70f3726a 100644
+index c48bb451095aaaf7b75ee73480b6c550a21f4673..89670a70b1f0b11eba09403df524567d70f3726a 100644
 --- a/ios/VideoEditApp/Models/Project.swift
 +++ b/ios/VideoEditApp/Models/Project.swift
-@@ -718,132 +718,133 @@ enum VideoEffectCatalog {
-     struct Entry: Identifiable, Equatable {
-         let id: String
-         let title: String
-+        let detail: String
-         let icon: String
-         let animated: Bool
-         let category: Category
+@@ -700,6 +700,173 @@ struct CubeLUT {
      }
+ }
  
-     static let entries: [Entry] = [
--        Entry(id: "zoom_in", title: "슬로 줌 인", icon: "plus.magnifyingglass", animated: true, category: .motion),
--        Entry(id: "zoom_out", title: "슬로 줌 아웃", icon: "minus.magnifyingglass", animated: true, category: .motion),
--        Entry(id: "pulse_zoom", title: "비트 줌", icon: "waveform.path", animated: true, category: .motion),
--        Entry(id: "shake", title: "흔들림", icon: "camera.viewfinder", animated: true, category: .motion),
--        Entry(id: "flash", title: "플래시", icon: "bolt.fill", animated: true, category: .motion),
--        Entry(id: "flicker", title: "필름 깜빡임", icon: "bolt", animated: true, category: .motion),
--        Entry(id: "beat", title: "비트 밝기", icon: "waveform", animated: true, category: .motion),
--        Entry(id: "sway", title: "부드러운 흔들림", icon: "wind", animated: true, category: .motion),
--        Entry(id: "handheld", title: "핸드헬드", icon: "hand.raised", animated: true, category: .motion),
--        Entry(id: "impact_zoom", title: "임팩트 줌", icon: "scope", animated: true, category: .motion),
--        Entry(id: "breathing_zoom", title: "호흡 줌", icon: "lungs", animated: true, category: .motion),
--        Entry(id: "pendulum", title: "좌우 진자", icon: "arrow.left.and.right", animated: true, category: .motion),
--        Entry(id: "vertical_drift", title: "상하 드리프트", icon: "arrow.up.and.down", animated: true, category: .motion),
--        Entry(id: "orbit", title: "오비트", icon: "arrow.triangle.2.circlepath", animated: true, category: .motion),
--        Entry(id: "elastic_zoom", title: "탄성 줌", icon: "arrow.up.left.and.down.right.magnifyingglass", animated: true, category: .motion),
--        Entry(id: "noise", title: "필름 그레인", icon: "circle.grid.3x3.fill", animated: true, category: .film),
--        Entry(id: "retro", title: "레트로 DV", icon: "tv", animated: true, category: .film),
--        Entry(id: "vhs", title: "VHS", icon: "film", animated: true, category: .film),
--        Entry(id: "vignette", title: "비네트", icon: "circle.dashed", animated: false, category: .film),
--        Entry(id: "sepia", title: "세피아", icon: "circle.lefthalf.filled", animated: false, category: .film),
--        Entry(id: "mono", title: "흑백", icon: "circle.lefthalf.filled", animated: false, category: .film),
--        Entry(id: "noir", title: "느와르", icon: "circle.lefthalf.filled", animated: false, category: .film),
--        Entry(id: "fade", title: "바랜 필름", icon: "circle.lefthalf.filled", animated: false, category: .film),
--        Entry(id: "film_dust", title: "필름 먼지", icon: "sparkles", animated: true, category: .film),
--        Entry(id: "film_scratches", title: "필름 스크래치", icon: "line.3.horizontal", animated: true, category: .film),
--        Entry(id: "super8", title: "슈퍼 8mm", icon: "film", animated: true, category: .film),
--        Entry(id: "washed_90s", title: "90년대 필름", icon: "camera", animated: false, category: .film),
--        Entry(id: "matte_film", title: "매트 필름", icon: "camera.aperture", animated: false, category: .film),
--        Entry(id: "film_burn", title: "필름 번", icon: "flame.fill", animated: true, category: .film),
--        Entry(id: "dream", title: "드리미", icon: "cloud.moon.fill", animated: false, category: .light),
--        Entry(id: "bloom", title: "빛 번짐", icon: "sparkles", animated: false, category: .light),
--        Entry(id: "light_leak", title: "라이트 리크", icon: "sun.horizon.fill", animated: true, category: .light),
--        Entry(id: "golden_flare", title: "골든 플레어", icon: "sun.max.fill", animated: true, category: .light),
--        Entry(id: "blue_flare", title: "블루 플레어", icon: "sun.max", animated: true, category: .light),
--        Entry(id: "soft_spotlight", title: "스포트라이트", icon: "flashlight.on.fill", animated: true, category: .light),
--        Entry(id: "rainbow_leak", title: "무지개 빛", icon: "rainbow", animated: true, category: .light),
--        Entry(id: "neon_glow", title: "네온 글로우", icon: "sparkle", animated: true, category: .light),
--        Entry(id: "soft_halo", title: "소프트 헤일로", icon: "circle.circle", animated: false, category: .light),
--        Entry(id: "duotone_light", title: "투톤 조명", icon: "lightbulb.fill", animated: true, category: .light),
--        Entry(id: "light_sweep", title: "빛 스윕", icon: "arrow.right", animated: true, category: .light),
--        Entry(id: "prism_light", title: "프리즘 빛", icon: "triangle", animated: true, category: .light),
--        Entry(id: "warm", title: "따뜻한 빛", icon: "sun.max.fill", animated: false, category: .color),
--        Entry(id: "cool", title: "차가운 빛", icon: "snowflake", animated: false, category: .color),
--        Entry(id: "vivid", title: "선명한 색감", icon: "paintpalette.fill", animated: false, category: .color),
--        Entry(id: "teal_orange", title: "시네마틱 청록·주황", icon: "film", animated: false, category: .color),
--        Entry(id: "pastel", title: "파스텔", icon: "paintbrush", animated: false, category: .color),
--        Entry(id: "sakura", title: "벚꽃 핑크", icon: "heart", animated: false, category: .color),
--        Entry(id: "ocean", title: "오션 블루", icon: "drop.fill", animated: false, category: .color),
--        Entry(id: "earth", title: "어스 톤", icon: "leaf.fill", animated: false, category: .color),
--        Entry(id: "moonlight", title: "달빛", icon: "moon.stars.fill", animated: false, category: .color),
--        Entry(id: "golden_hour", title: "골든 아워", icon: "sunset.fill", animated: false, category: .color),
--        Entry(id: "lavender", title: "라벤더", icon: "moon", animated: false, category: .color),
--        Entry(id: "high_contrast", title: "하이 콘트라스트", icon: "circle.lefthalf.filled", animated: false, category: .color),
--        Entry(id: "hue_cycle", title: "컬러 사이클", icon: "paintpalette", animated: true, category: .color),
--        Entry(id: "swirl", title: "회오리 왜곡", icon: "hurricane", animated: true, category: .distortion),
--        Entry(id: "crystal", title: "크리스털", icon: "diamond.fill", animated: false, category: .distortion),
--        Entry(id: "fisheye", title: "어안 렌즈", icon: "eye", animated: false, category: .distortion),
--        Entry(id: "pinch", title: "핀치 왜곡", icon: "arrow.down.right.and.arrow.up.left", animated: false, category: .distortion),
--        Entry(id: "ripple", title: "물결 왜곡", icon: "water.waves", animated: true, category: .distortion),
--        Entry(id: "vortex", title: "소용돌이", icon: "tornado", animated: true, category: .distortion),
--        Entry(id: "torus", title: "링 렌즈", icon: "circle.circle", animated: false, category: .distortion),
--        Entry(id: "stretch_h", title: "가로 늘림", icon: "arrow.left.and.right", animated: false, category: .distortion),
--        Entry(id: "stretch_v", title: "세로 늘림", icon: "arrow.up.and.down", animated: false, category: .distortion),
--        Entry(id: "circular_wrap", title: "원형 왜곡", icon: "circle", animated: false, category: .distortion),
--        Entry(id: "glass_blocks", title: "유리 블록", icon: "square.grid.3x3", animated: false, category: .distortion),
--        Entry(id: "hex_glass", title: "육각 유리", icon: "hexagon", animated: false, category: .distortion),
--        Entry(id: "wobble", title: "젤리 렌즈", icon: "waveform.path", animated: true, category: .distortion),
--        Entry(id: "blur", title: "소프트 블러", icon: "aqi.medium", animated: false, category: .blur),
--        Entry(id: "motion_blur", title: "모션 블러", icon: "wind", animated: false, category: .blur),
--        Entry(id: "zoom_blur", title: "줌 블러", icon: "scope", animated: false, category: .blur),
--        Entry(id: "vertical_blur", title: "세로 블러", icon: "arrow.up.and.down", animated: false, category: .blur),
--        Entry(id: "diagonal_blur", title: "사선 블러", icon: "arrow.up.right", animated: false, category: .blur),
--        Entry(id: "disc_blur", title: "렌즈 블러", icon: "circle.dotted", animated: false, category: .blur),
--        Entry(id: "soft_focus", title: "소프트 포커스", icon: "camera.aperture", animated: false, category: .blur),
--        Entry(id: "tilt_shift", title: "미니어처", icon: "camera.viewfinder", animated: false, category: .blur),
--        Entry(id: "radial_focus", title: "중앙 포커스", icon: "scope", animated: false, category: .blur),
--        Entry(id: "blur_pulse", title: "블러 펄스", icon: "waveform.path", animated: true, category: .blur),
--        Entry(id: "glitch", title: "글리치", icon: "waveform.path.ecg", animated: true, category: .digital),
--        Entry(id: "rgb_split", title: "RGB 분리", icon: "square.on.square", animated: false, category: .digital),
--        Entry(id: "mosaic", title: "모자이크", icon: "square.grid.3x3.fill", animated: false, category: .digital),
--        Entry(id: "scanlines", title: "스캔라인", icon: "line.3.horizontal", animated: true, category: .digital),
--        Entry(id: "crt_green", title: "그린 CRT", icon: "tv", animated: true, category: .digital),
--        Entry(id: "pixel_wave", title: "픽셀 웨이브", icon: "square.grid.3x3", animated: true, category: .digital),
--        Entry(id: "rgb_wave", title: "RGB 웨이브", icon: "waveform", animated: true, category: .digital),
--        Entry(id: "signal_shift", title: "시그널 밀림", icon: "rectangle.split.3x1", animated: true, category: .digital),
--        Entry(id: "datamosh_style", title: "데이터 블록", icon: "square.stack", animated: true, category: .digital),
--        Entry(id: "pixel_sort_style", title: "스트립 글리치", icon: "rectangle.split.3x1", animated: true, category: .digital),
--        Entry(id: "digital_grid", title: "디지털 그리드", icon: "grid", animated: false, category: .digital),
--        Entry(id: "blueprint_screen", title: "블루프린트 스크린", icon: "square.grid.3x3", animated: false, category: .digital),
--        Entry(id: "invert", title: "네거티브", icon: "circle.righthalf.filled", animated: false, category: .art),
--        Entry(id: "poster", title: "포스터", icon: "rectangle.on.rectangle", animated: false, category: .art),
--        Entry(id: "comic", title: "코믹", icon: "bubble.left.fill", animated: false, category: .art),
--        Entry(id: "edges", title: "윤곽선", icon: "rectangle.dashed", animated: false, category: .art),
--        Entry(id: "ink", title: "잉크 드로잉", icon: "pencil.tip", animated: false, category: .art),
--        Entry(id: "pencil", title: "연필 스케치", icon: "pencil", animated: false, category: .art),
--        Entry(id: "halftone", title: "하프톤", icon: "circle.grid.3x3.fill", animated: false, category: .art),
--        Entry(id: "pointillism", title: "점묘화", icon: "circle.dotted", animated: false, category: .art),
--        Entry(id: "woodcut", title: "판화", icon: "line.3.horizontal", animated: false, category: .art),
--        Entry(id: "pop_art", title: "팝 아트", icon: "paintpalette.fill", animated: false, category: .art),
--        Entry(id: "mirror", title: "좌우 반전", icon: "arrow.left.and.right", animated: false, category: .mirror),
--        Entry(id: "mirror_vertical", title: "상하 반전", icon: "arrow.up.and.down", animated: false, category: .mirror),
--        Entry(id: "mirror_left", title: "왼쪽 대칭", icon: "rectangle.split.2x1", animated: false, category: .mirror),
--        Entry(id: "mirror_right", title: "오른쪽 대칭", icon: "rectangle.split.2x1", animated: false, category: .mirror),
--        Entry(id: "mirror_top", title: "위쪽 대칭", icon: "rectangle.split.1x2", animated: false, category: .mirror),
--        Entry(id: "mirror_bottom", title: "아래쪽 대칭", icon: "rectangle.split.1x2", animated: false, category: .mirror),
--        Entry(id: "split_two", title: "2분할", icon: "rectangle.split.2x1", animated: false, category: .mirror),
--        Entry(id: "split_four", title: "4분할", icon: "square.split.2x2", animated: false, category: .mirror),
--        Entry(id: "kaleidoscope", title: "만화경", icon: "hexagon", animated: true, category: .mirror),
--        Entry(id: "triangle_tile", title: "삼각 타일", icon: "triangle", animated: true, category: .mirror),
--        Entry(id: "cinema_bars", title: "시네마 와이드", icon: "rectangle", animated: false, category: .frame),
--        Entry(id: "white_border", title: "화이트 프레임", icon: "rectangle", animated: false, category: .frame),
--        Entry(id: "black_border", title: "블랙 프레임", icon: "rectangle", animated: false, category: .frame),
--        Entry(id: "film_frame", title: "필름 테두리", icon: "film", animated: false, category: .frame),
--        Entry(id: "viewfinder", title: "뷰파인더", icon: "camera.viewfinder", animated: false, category: .frame),
--        Entry(id: "letterbox_pulse", title: "움직이는 레터박스", icon: "rectangle.split.1x2", animated: true, category: .frame),
--        Entry(id: "confetti", title: "컬러 컨페티", icon: "party.popper", animated: true, category: .frame),
--        Entry(id: "snow_overlay", title: "눈 내리는 날", icon: "snowflake", animated: true, category: .frame),
--        Entry(id: "rain_overlay", title: "빗줄기", icon: "cloud.rain", animated: true, category: .frame),
--        Entry(id: "floating_bokeh", title: "보케 파티클", icon: "circle.hexagongrid.fill", animated: true, category: .frame),
--        Entry(id: "sparkle_overlay", title: "반짝이는 별", icon: "sparkles", animated: true, category: .frame),
++// 효과 ID는 프로젝트 파일에 저장되므로 이름/카테고리가 바뀌어도 동일하게 유지합니다.
++enum VideoEffectCatalog {
++    enum Category: String, CaseIterable {
++        case motion = "움직임"
++        case film = "필름"
++        case light = "빛과 조명"
++        case color = "색감"
++        case distortion = "왜곡"
++        case blur = "블러"
++        case digital = "디지털"
++        case art = "아트"
++        case mirror = "분할과 반사"
++        case frame = "프레임과 오버레이"
++    }
++
++    struct Entry: Identifiable, Equatable {
++        let id: String
++        let title: String
++        let detail: String
++        let icon: String
++        let animated: Bool
++        let category: Category
++    }
++
++    static let entries: [Entry] = [
 +        Entry(id: "zoom_in", title: "슬로 줌 인", detail: "화면이 천천히 가까워져요", icon: "plus.magnifyingglass", animated: true, category: .motion),
 +        Entry(id: "zoom_out", title: "슬로 줌 아웃", detail: "화면이 천천히 멀어져요", icon: "minus.magnifyingglass", animated: true, category: .motion),
 +        Entry(id: "pulse_zoom", title: "비트 줌", detail: "리듬에 맞춰 화면이 튕겨요", icon: "waveform.path", animated: true, category: .motion),
@@ -1706,11 +2056,33 @@ index 6f3c6786dbc7284cf7d2257099febb2741cf3899..89670a70b1f0b11eba09403df524567d
 +        Entry(id: "rain_overlay", title: "빗줄기", detail: "화면에 빗줄기가 내려요", icon: "cloud.rain", animated: true, category: .frame),
 +        Entry(id: "floating_bokeh", title: "보케 파티클", detail: "빛나는 원형 입자가 떠다녀요", icon: "circle.hexagongrid.fill", animated: true, category: .frame),
 +        Entry(id: "sparkle_overlay", title: "반짝이는 별", detail: "작은 별빛이 화면에서 반짝여요", icon: "sparkles", animated: true, category: .frame),
-     ]
- 
-     static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
++    ]
++
++    static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
++    static let popularIDs = ["glitch", "shake", "pulse_zoom", "vhs", "bloom", "rgb_split", "dream", "motion_blur",
++                             "noise", "light_leak", "teal_orange", "impact_zoom", "kaleidoscope", "floating_bokeh", "cinema_bars"]
++    static let categories = ["인기", "전체"] + Category.allCases.map(\.rawValue)
++
++    static func entries(in category: String, search: String = "") -> [Entry] {
++        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
++        if !query.isEmpty {
++            // 검색은 카테고리와 무관하게 이름, 영문 ID, 카테고리를 모두 대상으로 합니다.
++            return entries.filter {
++                $0.title.localizedStandardContains(query) || $0.id.replacingOccurrences(of: "_", with: " ").localizedStandardContains(query)
++                || $0.id.localizedStandardContains(query) || $0.category.rawValue.localizedStandardContains(query)
++            }
++        }
++        if category == "인기" { return popularIDs.compactMap { byID[$0] } }
++        if category == "전체" { return entries }
++        return entries.filter { $0.category.rawValue == category }
++    }
++}
++
+ struct ClipEffect: Identifiable, Codable, Equatable {
+     var id = UUID()
+     var kind: String
 diff --git a/ios/VideoEditApp/Views/EditorView.swift b/ios/VideoEditApp/Views/EditorView.swift
-index 4d592b73697f74afe2a069f02248c880299cc052..ce89bf4a83e19bd07eb56f1470389318c176b619 100644
+index d1e8ef8614b4d5ce16be635bdc4dd79492264c9e..ce89bf4a83e19bd07eb56f1470389318c176b619 100644
 --- a/ios/VideoEditApp/Views/EditorView.swift
 +++ b/ios/VideoEditApp/Views/EditorView.swift
 @@ -1086,6 +1086,119 @@ private struct AudioSpeedSettings: View {
@@ -1833,7 +2205,14 @@ index 4d592b73697f74afe2a069f02248c880299cc052..ce89bf4a83e19bd07eb56f1470389318
  struct EditorView: View {
      @EnvironmentObject private var library: ProjectLibrary
      @Environment(\.dismiss) private var dismiss
-@@ -1192,6 +1305,7 @@ struct EditorView: View {
+@@ -1185,10 +1298,14 @@ struct EditorView: View {
+     @State private var effectSelectedID: UUID?
+     @State private var effectBrowseID: UUID?
+     @State private var effectCategory = "인기"
++    @State private var effectSearchActive = false
++    @State private var effectSearch = ""
++    @FocusState private var effectSearchFocused: Bool
+     @State private var effectAppliedTab = false
      @State private var effectEditError: String?
      @State private var effectReturnPosition: (time: Double, offset: Double)?
      @State private var effectRefreshTask: Task<Void, Never>?
@@ -1841,23 +2220,131 @@ index 4d592b73697f74afe2a069f02248c880299cc052..ce89bf4a83e19bd07eb56f1470389318
      @AppStorage("fxPortraitPanelFraction") private var fxPortraitPanelFraction = 0.65
      @AppStorage("fxLandscapePanelFraction") private var fxLandscapePanelFraction = 0.65
      @GestureState private var fxResizeTranslation: CGFloat = 0
-@@ -3933,22 +4047,28 @@ struct EditorView: View {
+@@ -3612,57 +3729,38 @@ struct EditorView: View {
+ 
+     // MARK: - 영상 효과 스튜디오
+ 
+-    private var fxCategories: [String] { ["인기", "움직임", "필름", "빛과 색상", "왜곡", "블러"] }
++    private var fxCategories: [String] { VideoEffectCatalog.categories }
+ 
+-    private func fxKinds(in category: String) -> [String] {
+-        switch category {
+-        case "인기": return ["glitch", "shake", "pulse_zoom", "vhs", "bloom", "rgb_split", "dream", "motion_blur", "noise"]
+-        case "빛과 색상": return videoEffects("색상과 빛")
+-        case "왜곡": return ["glitch", "rgb_split", "swirl", "mosaic", "crystal", "comic", "edges", "mirror"]
+-        case "블러": return ["blur", "motion_blur"]
+-        default: return videoEffects(category)
+-        }
++    private var visibleEffectKinds: [String] {
++        VideoEffectCatalog.entries(in: effectSearchActive ? "전체" : effectCategory,
++                                   search: effectSearchActive ? effectSearch : "").map(\.id)
+     }
+ 
+     private func fxIcon(_ kind: String) -> String {
+-        switch kind {
+-        case "zoom_in": return "plus.magnifyingglass"
+-        case "zoom_out": return "minus.magnifyingglass"
+-        case "pulse_zoom": return "waveform.path"
+-        case "shake": return "camera.viewfinder"
+-        case "flash", "flicker": return "bolt.fill"
+-        case "beat": return "waveform"
+-        case "noise": return "circle.grid.3x3.fill"
+-        case "retro": return "tv"
+-        case "vhs": return "film"
+-        case "vignette": return "circle.dashed"
+-        case "sepia", "mono", "noir", "fade": return "circle.lefthalf.filled"
+-        case "warm": return "sun.max.fill"
+-        case "cool": return "snowflake"
+-        case "vivid": return "paintpalette.fill"
+-        case "dream": return "cloud.moon.fill"
+-        case "bloom": return "sparkles"
+-        case "invert": return "circle.righthalf.filled"
+-        case "poster": return "rectangle.on.rectangle"
+-        case "glitch": return "waveform.path.ecg"
+-        case "rgb_split": return "square.on.square"
+-        case "swirl": return "hurricane"
+-        case "mosaic": return "square.grid.3x3.fill"
+-        case "blur": return "aqi.medium"
+-        case "motion_blur": return "wind"
+-        case "crystal": return "diamond.fill"
+-        case "comic": return "bubble.left.fill"
+-        case "edges": return "rectangle.dashed"
+-        case "mirror": return "arrow.left.and.right"
+-        default: return "sparkles"
+-        }
++        guard let icon = VideoEffectCatalog.byID[kind]?.icon, UIImage(systemName: icon) != nil else { return "sparkles" }
++        return icon
+     }
+ 
+     private func fxTint(_ kind: String) -> Color {
+-        if videoEffects("움직임").contains(kind) { return Color(red: 0.37, green: 0.64, blue: 1) }
+-        if videoEffects("필름").contains(kind) { return Color(red: 0.96, green: 0.63, blue: 0.40) }
+-        if videoEffects("색상과 빛").contains(kind) { return Color(red: 0.94, green: 0.54, blue: 0.72) }
+-        return Color(red: 0.48, green: 0.81, blue: 0.86)
++        switch VideoEffectCatalog.byID[kind]?.category {
++        case .motion: return Color(red: 0.37, green: 0.64, blue: 1)
++        case .film: return Color(red: 0.96, green: 0.63, blue: 0.40)
++        case .light: return Color(red: 0.98, green: 0.77, blue: 0.39)
++        case .color: return Color(red: 0.94, green: 0.54, blue: 0.72)
++        case .distortion: return Color(red: 0.69, green: 0.53, blue: 0.98)
++        case .blur: return Color(red: 0.48, green: 0.81, blue: 0.86)
++        case .digital: return Color(red: 0.38, green: 0.89, blue: 0.68)
++        case .art: return Color(red: 0.98, green: 0.54, blue: 0.45)
++        case .mirror: return Color(red: 0.51, green: 0.69, blue: 0.99)
++        case .frame: return Color(red: 0.76, green: 0.83, blue: 0.52)
++        case nil: return AppTheme.accent
++        }
++    }
++
++    private func resetEffectSearch() {
++        effectSearchFocused = false
++        effectSearchActive = false
++        effectSearch = ""
+     }
+ 
+     private func beginEffectMode() {
+@@ -3679,6 +3777,7 @@ struct EditorView: View {
+         effectSelectedID = draft.effects.first?.id
+         effectBrowseID = nil
+         effectCategory = "인기"
++        resetEffectSearch()
+         effectAppliedTab = !draft.effects.isEmpty
+         let start = clipStart(clip)
+         if playhead < start || playhead >= start + clip.duration {
+@@ -3703,6 +3802,7 @@ struct EditorView: View {
+             project.clips[index] = draft.renderedClip()
+             persist()
+         }
++        resetEffectSearch()
+         effectDraft = nil
+         effectSelectedID = nil
+         effectBrowseID = nil
+@@ -3743,6 +3843,7 @@ struct EditorView: View {
+ 
+     private func chooseEffect(_ kind: String) {
+         guard var draft = effectDraft else { return }
++        effectSearchFocused = false
+         if let browsing = effectBrowseID, draft.effect(browsing)?.kind == kind {
+             moveEffectPreviewIntoRange()
+             seek(to: playhead)
+@@ -3758,6 +3859,7 @@ struct EditorView: View {
+     }
+ 
+     private func showAppliedEffects() {
++        resetEffectSearch()
+         effectBrowseID = nil
+         effectAppliedTab = true
+     }
+@@ -3945,12 +4047,27 @@ struct EditorView: View {
                  }
              } else {
                  effectCategoryBar
 -                ScrollView {
 -                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
--                        ForEach(visibleEffectKinds, id: \.self) { kind in
+-                        ForEach(fxKinds(in: effectCategory), id: \.self) { kind in
 -                            effectCard(kind)
 -                        }
 -                    }.padding(12)
--                    if visibleEffectKinds.isEmpty {
--                        VStack(spacing: 8) {
--                            Image(systemName: "magnifyingglass").font(.system(size: 25))
--                            Text("검색 결과가 없어요").font(.system(size: 13, weight: .semibold))
--                            Text("다른 효과 이름을 검색해 보세요.").font(.system(size: 11))
--                        }.foregroundStyle(AppTheme.secondaryText)
--                            .frame(maxWidth: .infinity).padding(.vertical, 24)
 +                effectSampleHeader
 +                GeometryReader { viewport in
 +                    ScrollView {
@@ -1876,18 +2363,30 @@ index 4d592b73697f74afe2a069f02248c880299cc052..ce89bf4a83e19bd07eb56f1470389318
 +                                    .frame(maxWidth: .infinity).padding(.vertical, 24)
 +                            }
 +                        }.padding(.horizontal, 12).padding(.vertical, 7)
-                     }
++                    }
 +                    .coordinateSpace(name: EffectSampleThumbnail.viewport)
 +                    .scrollDismissesKeyboard(.interactively)
                  }
--                .scrollDismissesKeyboard(.interactively)
                  effectBrowseFooter
              }
-         }
-@@ -4016,39 +4136,72 @@ struct EditorView: View {
-         }.padding(.horizontal, 12).padding(.bottom, 3)
+@@ -3973,43 +4090,118 @@ struct EditorView: View {
      }
  
+     private var effectCategoryBar: some View {
+-        ScrollView(.horizontal, showsIndicators: false) {
+-            HStack(spacing: 6) {
+-                ForEach(fxCategories, id: \.self) { category in
+-                    Button { effectCategory = category } label: {
+-                        Text(category).font(.system(size: 12, weight: effectCategory == category ? .semibold : .medium))
+-                            .padding(.horizontal, 13).frame(minHeight: 34)
+-                            .foregroundStyle(effectCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
+-                            .background(effectCategory == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
+-                    }.buttonStyle(.plain).accessibilityAddTraits(effectCategory == category ? .isSelected : [])
+-                }
+-            }.padding(.horizontal, 12).padding(.bottom, 3)
+-        }
+-    }
+-
 -    private func effectCard(_ kind: String) -> some View {
 -        let selected = effectBrowseID.flatMap { effectDraft?.effect($0)?.kind } == kind
 -        let tint = fxTint(kind)
@@ -1901,26 +2400,61 @@ index 4d592b73697f74afe2a069f02248c880299cc052..ce89bf4a83e19bd07eb56f1470389318
 -                    if selected {
 -                        Image(systemName: "checkmark.circle.fill").font(.system(size: 15, weight: .semibold))
 -                            .foregroundStyle(AppTheme.accent).padding(5)
--                    }
++        HStack(spacing: 6) {
++            if effectSearchActive {
++                HStack(spacing: 8) {
++                    Image(systemName: "magnifyingglass").font(.system(size: 13))
++                    TextField("\(VideoEffectCatalog.entries.count)개 효과 검색", text: $effectSearch)
++                        .font(.system(size: 13))
++                        .focused($effectSearchFocused)
++                        .submitLabel(.search)
++                        .onSubmit { effectSearchFocused = false }
++                    if !effectSearch.isEmpty {
++                        Text("\(visibleEffectKinds.count)개").font(.system(size: 10, design: .monospaced))
++                        Button { effectSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
++                            .buttonStyle(.plain).accessibilityLabel("검색어 지우기")
+                     }
 -                }.frame(height: 58)
--                    .overlay(alignment: .bottomTrailing) {
--                        if VideoEffectCatalog.byID[kind]?.animated == true {
--                            Image(systemName: "play.circle.fill")
--                                .font(.system(size: 12)).foregroundStyle(tint).padding(5)
--                                .accessibilityHidden(true)
--                        }
--                    }
 -                Text(effectTitle(kind)).font(.system(size: 11, weight: selected ? .bold : .medium))
--                    .lineLimit(1).minimumScaleFactor(0.72)
--                    .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+-                    .lineLimit(1).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
 -            }.padding(6)
 -                .frame(maxWidth: .infinity)
 -                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
 -                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText.opacity(0.16), lineWidth: selected ? 2 : 1) }
 -        }.buttonStyle(.plain)
--            .accessibilityLabel(effectTitle(kind))
--            .accessibilityHint(VideoEffectCatalog.byID[kind]?.animated == true ? "시간에 따라 변화하는 효과입니다" : "정적인 영상 효과입니다")
--            .accessibilityAddTraits(selected ? .isSelected : [])
+-            .accessibilityLabel(effectTitle(kind)).accessibilityAddTraits(selected ? .isSelected : [])
++                }.padding(.horizontal, 10).frame(height: 34)
++                    .foregroundStyle(AppTheme.secondaryText)
++                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
++                Button("닫기") { resetEffectSearch() }
++                    .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
++            } else {
++                ScrollView(.horizontal, showsIndicators: false) {
++                    HStack(spacing: 6) {
++                        ForEach(fxCategories, id: \.self) { category in
++                            Button { effectCategory = category } label: {
++                                Text(category == "전체" ? "전체 \(VideoEffectCatalog.entries.count)" : category)
++                                    .font(.system(size: 12, weight: effectCategory == category ? .semibold : .medium))
++                                    .padding(.horizontal, 13).frame(minHeight: 34)
++                                    .foregroundStyle(effectCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
++                                    .background(effectCategory == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
++                            }.buttonStyle(.plain).accessibilityAddTraits(effectCategory == category ? .isSelected : [])
++                        }
++                    }
++                }
++                Button {
++                    effectSearchActive = true
++                    effectSearchFocused = true
++                } label: {
++                    Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
++                        .frame(width: 36, height: 34)
++                        .foregroundStyle(AppTheme.primaryText)
++                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
++                }.buttonStyle(.plain).accessibilityLabel("영상 효과 검색")
++            }
++        }.padding(.horizontal, 12).padding(.bottom, 3)
++    }
++
 +    private var effectSampleHeader: some View {
 +        HStack(spacing: 8) {
 +            Label("공통 샘플 · 강도 100%", systemImage: "film")
@@ -1990,7 +2524,7 @@ index 4d592b73697f74afe2a069f02248c880299cc052..ce89bf4a83e19bd07eb56f1470389318
      }
  
      private var effectBrowseFooter: some View {
-@@ -4069,10 +4222,10 @@ struct EditorView: View {
+@@ -4030,10 +4222,10 @@ struct EditorView: View {
                              .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
                      }.buttonStyle(.plain).accessibilityLabel("다른 효과 추가")
                  }
@@ -2003,11 +2537,48 @@ index 4d592b73697f74afe2a069f02248c880299cc052..ce89bf4a83e19bd07eb56f1470389318
                      .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
              }
          }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(AppTheme.surface)
+@@ -4111,7 +4303,8 @@ struct EditorView: View {
+                 Button("종류 변경", systemImage: "arrow.triangle.2.circlepath") {
+                     effectBrowseID = effect.id
+                     effectSelectedID = effect.id
+-                    effectCategory = fxCategories.first(where: { fxKinds(in: $0).contains(effect.kind) }) ?? "인기"
++                    resetEffectSearch()
++                    effectCategory = VideoEffectCatalog.byID[effect.kind]?.category.rawValue ?? "인기"
+                     effectAppliedTab = false
+                 }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+             }
+@@ -4189,17 +4382,8 @@ struct EditorView: View {
+         }.tint(AppTheme.accent).padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+     }
+ 
+-    private func videoEffects(_ category: String) -> [String] {
+-        switch category {
+-        case "움직임": return ["zoom_in", "zoom_out", "pulse_zoom", "shake", "flash", "flicker", "beat"]
+-        case "필름": return ["noise", "retro", "vhs", "vignette", "sepia", "mono", "noir", "fade"]
+-        case "색상과 빛": return ["warm", "cool", "vivid", "dream", "bloom", "invert", "poster"]
+-        default: return ["glitch", "rgb_split", "swirl", "mosaic", "blur", "motion_blur", "crystal", "comic", "edges", "mirror"]
+-        }
+-    }
+-
+     private func effectTitle(_ id: String) -> String {
+-        ["vhs":"VHS", "rgb_split":"RGB 분리", "swirl":"회오리 왜곡", "zoom_in":"슬로 줌 인", "zoom_out":"슬로 줌 아웃", "pulse_zoom":"비트 줌", "shake":"흔들림", "flash":"플래시", "flicker":"필름 깜빡임", "beat":"비트 밝기", "noise":"필름 그레인", "retro":"레트로 DV", "vignette":"비네트", "sepia":"세피아", "mono":"흑백", "noir":"느와르", "fade":"바랜 필름", "warm":"따뜻한 빛", "cool":"차가운 빛", "vivid":"선명한 색감", "dream":"드리미", "bloom":"빛 번짐", "invert":"네거티브", "poster":"포스터", "glitch":"글리치", "mosaic":"모자이크", "blur":"소프트 블러", "motion_blur":"모션 블러", "crystal":"크리스털", "comic":"코믹", "edges":"윤곽선", "mirror":"좌우 반전"][id] ?? id
++        VideoEffectCatalog.byID[id]?.title ?? id
+     }
+ 
+     private func beginTextMode(_ existing: CanvasOverlay?) {
 diff --git a/ios/VideoEditAppTests/ProjectModelTests.swift b/ios/VideoEditAppTests/ProjectModelTests.swift
-index b239d2e51712b2ce0f3431b85f463f7a08a1bf85..fd71ded0949788b5365dfbc2b8ef7cce8aac6781 100644
+index 7ecba98f4a0a0e28a38ca44d3393f082d6fb0db7..fd71ded0949788b5365dfbc2b8ef7cce8aac6781 100644
 --- a/ios/VideoEditAppTests/ProjectModelTests.swift
 +++ b/ios/VideoEditAppTests/ProjectModelTests.swift
-@@ -1189,6 +1189,49 @@ final class ProjectModelTests: XCTestCase {
+@@ -2,6 +2,7 @@ import XCTest
+ import UIKit
+ import ImageIO
+ import AVFoundation
++import CoreImage
+ @testable import VideoEditApp
+ 
+ final class ProjectModelTests: XCTestCase {
+@@ -1188,6 +1189,152 @@ final class ProjectModelTests: XCTestCase {
          XCTAssertGreaterThan(frame.height, 0)
      }
  
@@ -2054,9 +2625,159 @@ index b239d2e51712b2ce0f3431b85f463f7a08a1bf85..fd71ded0949788b5365dfbc2b8ef7cce
 +        XCTAssertEqual(try pixels(XCTUnwrap(cached.frames.first)), try pixels(XCTUnwrap(loop.frames.first)))
 +    }
 +
-     func testExpandedVideoEffectCatalogKeepsOldIDsAndSearchesAcrossCategories() {
-         let entries = VideoEffectCatalog.entries
-         let legacy: Set<String> = [
++    func testExpandedVideoEffectCatalogKeepsOldIDsAndSearchesAcrossCategories() {
++        let entries = VideoEffectCatalog.entries
++        let legacy: Set<String> = [
++            "zoom_in", "zoom_out", "pulse_zoom", "shake", "flash", "flicker", "beat",
++            "noise", "retro", "vhs", "vignette", "sepia", "mono", "noir", "fade",
++            "warm", "cool", "vivid", "dream", "bloom", "invert", "poster", "glitch",
++            "rgb_split", "swirl", "mosaic", "blur", "motion_blur", "crystal", "comic", "edges", "mirror"
++        ]
++        XCTAssertEqual(entries.count, 120)
++        XCTAssertEqual(Set(entries.map(\.id)).count, 120)
++        XCTAssertTrue(legacy.isSubset(of: Set(entries.map(\.id))))
++        XCTAssertEqual(VideoEffectCatalog.Category.allCases.count, 10)
++        XCTAssertEqual(VideoEffectCatalog.entries(in: "전체").count, 120)
++        XCTAssertEqual(VideoEffectCatalog.entries(in: "인기").map(\.id), VideoEffectCatalog.popularIDs)
++        for category in VideoEffectCatalog.Category.allCases {
++            XCTAssertFalse(VideoEffectCatalog.entries(in: category.rawValue).isEmpty)
++        }
++        XCTAssertEqual(VideoEffectCatalog.entries(in: "필름", search: "컨페티").map(\.id), ["confetti"])
++        XCTAssertEqual(VideoEffectCatalog.entries(in: "인기", search: "TEAL_ORANGE").map(\.id), ["teal_orange"])
++        XCTAssertEqual(VideoEffectCatalog.entries(in: "인기", search: "  "), VideoEffectCatalog.entries(in: "인기"))
++        XCTAssertTrue(VideoEffectCatalog.entries(in: "전체", search: "no_such_effect").isEmpty)
++        XCTAssertTrue(entries.allSatisfy { !$0.title.isEmpty && !$0.icon.isEmpty })
++    }
++
++    @MainActor
++    func testNewVideoEffectsRenderDifferentNonemptyFramesAndKeepFrameSize() throws {
++        let legacy: Set<String> = [
++            "zoom_in", "zoom_out", "pulse_zoom", "shake", "flash", "flicker", "beat",
++            "noise", "retro", "vhs", "vignette", "sepia", "mono", "noir", "fade",
++            "warm", "cool", "vivid", "dream", "bloom", "invert", "poster", "glitch",
++            "rgb_split", "swirl", "mosaic", "blur", "motion_blur", "crystal", "comic", "edges", "mirror"
++        ]
++        let added = VideoEffectCatalog.entries.filter { !legacy.contains($0.id) }
++        XCTAssertEqual(added.count, 88)
++        let context = CIContext(options: [.cacheIntermediates: false])
++        let space = CGColorSpaceCreateDeviceRGB()
++        let width = 240, height = 160
++        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
++        let input = UIGraphicsImageRenderer(size: bounds.size, format: UIGraphicsImageRendererFormat.default()).image { draw in
++            UIColor(red: 0.27, green: 0.39, blue: 0.55, alpha: 1).setFill()
++            draw.fill(bounds)
++            for (index, color) in [UIColor.red, .green, .blue, .orange, .purple, .yellow].enumerated() {
++                color.setFill()
++                draw.fill(CGRect(x: CGFloat(index * 33 + 5), y: CGFloat(9 + (index % 3) * 43), width: 28, height: 61))
++            }
++            UIColor.white.setFill()
++            draw.fill(CGRect(x: 32, y: 128, width: 110, height: 10))
++        }
++        let cg = try XCTUnwrap(input.cgImage)
++        let source = CIImage(cgImage: cg)
++            .transformed(by: CGAffineTransform(scaleX: CGFloat(width) / CGFloat(cg.width),
++                                                y: CGFloat(height) / CGFloat(cg.height)))
++            .cropped(to: bounds)
++
++        func pixels(_ frame: CIImage) -> [UInt8] {
++            var bytes = [UInt8](repeating: 0, count: width * height * 4)
++            bytes.withUnsafeMutableBytes { buffer in
++                if let ptr = buffer.baseAddress {
++                    context.render(frame, toBitmap: ptr, rowBytes: width * 4, bounds: bounds, format: .RGBA8, colorSpace: space)
++                }
++            }
++            return bytes
++        }
++        func changed(_ a: [UInt8], _ b: [UInt8]) -> Bool {
++            zip(a, b).contains { abs(Int($0.0) - Int($0.1)) > 4 }
++        }
++        let baseline = pixels(source)
++        for entry in added {
++            try autoreleasepool {
++                let first = try XCTUnwrap(VideoEffectRenderer.render(entry.id, image: source, time: 0.37, duration: 3),
++                                          "렌더러 누락: \(entry.id)")
++                XCTAssertEqual(first.extent, bounds, entry.id)
++                let result = pixels(first)
++                XCTAssertTrue(changed(result, baseline), "실제 프레임이 변경되어야 합니다: \(entry.id)")
++                XCTAssertTrue(stride(from: 0, to: result.count, by: 4).contains {
++                    result[$0] > 60 || result[$0 + 1] > 60 || result[$0 + 2] > 60
++                }, "프레임 전체가 검으면 안 됩니다: \(entry.id)")
++                XCTAssertTrue(stride(from: 3, to: result.count, by: 4).allSatisfy { result[$0] >= 250 },
++                              "불투명 원본의 알파를 보존해야 합니다: \(entry.id)")
++                if entry.animated {
++                    let later = try XCTUnwrap(VideoEffectRenderer.render(entry.id, image: source, time: 1.13, duration: 3))
++                    XCTAssertTrue(changed(result, pixels(later)), "동적 효과는 시간에 따라 변해야 합니다: \(entry.id)")
++                }
++            }
++        }
++    }
++
++    func testExpandedEffectsRemainCompatibleWithSavedProjectsAndDrafts() throws {
++        let clip = EditClip(fileName: "test.mov", sourceDuration: 4, end: 4)
++        var draft = VideoEffectDraft(clip: clip)
++        let first = draft.choose("light_leak")
++        draft.set(.intensity, value: 0.35, id: first)
++        draft.set(.start, value: 0.6, id: first)
++        _ = draft.choose("confetti")
++        let saved = draft.renderedClip()
++        let decoded = try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(saved))
++        XCTAssertEqual(saved, decoded)
++        XCTAssertEqual(decoded.allEffects.map(\.kind), ["light_leak", "confetti"])
++        XCTAssertEqual(decoded.allEffects.first?.intensity, 0.35)
++        XCTAssertEqual(decoded.allEffects.first?.start, 0.6)
++        XCTAssertTrue(clip.allEffects.isEmpty)
++    }
++
+     func testPreviewDecodeTimeDoesNotSeekPastLastAvailableFrame() {
+         XCTAssertEqual(PreviewFrameTime.decodable(3, duration: 3, frameDuration: 1.0 / 30),
+                        3 - 1.0 / 30, accuracy: 0.000001)
+@@ -1216,6 +1363,9 @@ final class ProjectModelTests: XCTestCase {
+         let id = draft.choose("invert")
+         draft.set(.start, value: 1, id: id)
+         draft.set(.end, value: 2, id: id)
++        let border = draft.choose("white_border")
++        draft.set(.start, value: 1, id: border)
++        draft.set(.end, value: 2, id: border)
+         project.clips = [draft.renderedClip()]
+         let result = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+         XCTAssertNotNil(result.videoComposition.customVideoCompositorClass)
+@@ -1224,9 +1374,9 @@ final class ProjectModelTests: XCTestCase {
+         generator.requestedTimeToleranceBefore = .zero
+         generator.requestedTimeToleranceAfter = .zero
+ 
+-        func centerRGB(_ frame: CGImage) throws -> [UInt8] {
+-            let center = try XCTUnwrap(frame.cropping(to: CGRect(x: CGFloat(frame.width / 2),
+-                                                                 y: CGFloat(frame.height / 2), width: 1, height: 1)))
++        func pixelRGB(_ frame: CGImage, x: Int? = nil, y: Int? = nil) throws -> [UInt8] {
++            let center = try XCTUnwrap(frame.cropping(to: CGRect(x: CGFloat(x ?? frame.width / 2),
++                                                                 y: CGFloat(y ?? frame.height / 2), width: 1, height: 1)))
+             var rgba = [UInt8](repeating: 0, count: 4)
+             let succeeded = rgba.withUnsafeMutableBytes { buffer -> Bool in
+                 guard let ctx = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+@@ -1240,16 +1390,20 @@ final class ProjectModelTests: XCTestCase {
+         }
+ 
+         let (before, _) = try await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600))
+-        let beforeRGB = try centerRGB(before)
++        let beforeRGB = try pixelRGB(before)
+         XCTAssertGreaterThan(beforeRGB[0], 135, "원본 프레임이 검게 렌더링되면 안 됩니다")
+         XCTAssertLessThan(beforeRGB[1], 110)
+         let (inside, _) = try await generator.image(at: CMTime(seconds: 1.5, preferredTimescale: 600))
+-        let insideRGB = try centerRGB(inside)
++        let insideRGB = try pixelRGB(inside)
+         XCTAssertGreaterThan(insideRGB[1], 130, "반전 효과 적용 시 녹색/파랑 채널이 보여야 합니다")
+         XCTAssertGreaterThan(insideRGB[2], 130)
+         XCTAssertLessThan(insideRGB[0], 110)
++        let borderRGB = try pixelRGB(inside, x: inside.width / 2, y: 5)
++        XCTAssertGreaterThan(borderRGB[0], 180, "신규 테두리 효과가 합성 경로에도 적용되어야 합니다")
++        XCTAssertGreaterThan(borderRGB[1], 180)
++        XCTAssertGreaterThan(borderRGB[2], 180)
+         let (after, _) = try await generator.image(at: CMTime(seconds: 2.5, preferredTimescale: 600))
+-        let afterRGB = try centerRGB(after)
++        let afterRGB = try pixelRGB(after)
+         XCTAssertGreaterThan(afterRGB[0], 135)
+         XCTAssertLessThan(afterRGB[1], 110)
+     }
 '''
 
 def git(root: Path, *args: str, data: bytes | None = None):
@@ -2065,7 +2786,7 @@ def git(root: Path, *args: str, data: bytes | None = None):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="iOS 영상 효과 샘플 미리보기 패치")
+    parser = argparse.ArgumentParser(description="iOS 영상 효과 120종 + 샘플 리스트 통합 패치")
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="jg_edit_video 저장소 경로")
     parser.add_argument("--check", action="store_true", help="파일 수정 없이 적용 가능 여부 확인")
     parser.add_argument("--reverse", action="store_true", help="이 패치를 적용하기 전으로 되돌리기")
@@ -2097,7 +2818,7 @@ def main() -> int:
             opposite = [] if args.reverse else ["--reverse"]
             already = git(root, "apply", "--check", "--whitespace=nowarn", *opposite, "-", data=data)
             if already.returncode == 0:
-                print("이미 원래 상태입니다." if args.reverse else "영상 효과 샘플 미리보기 패치가 이미 적용되어 있습니다.")
+                print("이미 원래 상태입니다." if args.reverse else "영상 효과 120종 + 샘플 리스트 통합 패치가 이미 적용되어 있습니다.")
                 return 0
             print("패치를 적용할 수 없습니다. 기존 파일은 수정하지 않았습니다.", file=sys.stderr)
             print("기준 커밋:", BASE_COMMIT, file=sys.stderr)
@@ -2111,8 +2832,8 @@ def main() -> int:
         if applied.returncode != 0:
             print(applied.stderr.decode("utf-8", errors="replace"), file=sys.stderr)
             return 1
-        print("영상 효과 샘플 미리보기 패치 복원 완료." if args.reverse else
-              "영상 효과 샘플 미리보기 패치 완료.")
+        print("영상 효과 120종 + 샘플 리스트 통합 패치 복원 완료." if args.reverse else
+              "영상 효과 120종 + 샘플 리스트 통합 패치 완료.")
         print("git status --short 로 변경 파일을 확인하세요.")
         return 0
     except OSError as error:
