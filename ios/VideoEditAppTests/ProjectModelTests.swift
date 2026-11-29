@@ -6,6 +6,233 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testContextualDiamondTogglesOnlySelectedFrameAndNeverClampsOutside() {
+        var draft = VisualMotionDraft(target:.main(UUID()),label:"영상",timelineStart:5,duration:4,
+            origin:2,rate:2,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        XCTAssertFalse(draft.contains(4))
+        XCTAssertNil(draft.key(at:4))
+        XCTAssertNil(draft.toggleKey(at:4))
+        XCTAssertFalse(draft.hasChanges)
+        XCTAssertEqual(draft.toggleKey(at:6),4)
+        XCTAssertEqual(draft.times,[4])
+        XCTAssertEqual(draft.key(at:6.01),4)
+        XCTAssertNil(draft.key(at:6.1))
+        XCTAssertEqual(draft.toggleKey(at:8),8)
+        XCTAssertEqual(draft.times,[4,8])
+        XCTAssertNil(draft.toggleKey(at:6.01))
+        XCTAssertEqual(draft.times,[8])
+        XCTAssertNil(draft.toggleKey(at:10))
+        XCTAssertEqual(draft.times,[8])
+    }
+
+    func testOrdinaryTransformsPreserveKeyTimesAndEasingWithoutAddingKeys() {
+        var overlay = CanvasOverlay(text:"키프레임",x:0.5,y:0.5)
+        overlay.motion = [MotionPoint(time:0,x:0.2,y:0.3,easing:"easeInOut"),
+                          MotionPoint(time:4,x:0.6,y:0.7,easing:"hold")]
+        overlay.scaleMotion = [MotionPoint(time:0,x:0.8,y:0,easing:"easeInOut"),
+                               MotionPoint(time:4,x:1.2,y:0,easing:"hold")]
+        overlay.setStaticPosition(CGPoint(x:0.5,y:0.6),at:2)
+        overlay.setScale(1.2,at:2)
+        XCTAssertEqual(overlay.motion?.map(\.time),[0,4])
+        XCTAssertEqual(overlay.scaleMotion?.map(\.time),[0,4])
+        XCTAssertEqual(overlay.motion?.first?.easing,"easeInOut")
+        XCTAssertEqual(overlay.scaleMotion?.last?.easing,"hold")
+        let position = MotionPoint.position(overlay.motion,at:2,fallback:.zero)
+        XCTAssertEqual(position.x,0.5,accuracy:0.000001)
+        XCTAssertEqual(position.y,0.6,accuracy:0.000001)
+        XCTAssertEqual(overlay.scale(at:2),1.2,accuracy:0.000001)
+        var pip = VideoLayer(clip:EditClip(fileName:"pip",sourceDuration:4,end:4),start:3)
+        pip.rotationMotion = [MotionPoint(time:0,x:0,y:0),MotionPoint(time:4,x:40,y:0)]
+        pip.setRotation(30,at:5)
+        XCTAssertEqual(pip.rotationMotion?.map(\.time),[0,4])
+        XCTAssertEqual(pip.rotation(at:5),30,accuracy:0.000001)
+        pip.setOpacity(0.5,at:5)
+        XCTAssertNil(pip.opacityMotion)
+        XCTAssertEqual(pip.opacity(at:5),0.5,accuracy:0.000001)
+    }
+
+    func testInlineKeyAddAndTransformUseCurrentPlayhead() {
+        let target = VisualMotionTarget.main(UUID())
+        var draft = VisualMotionDraft(target:target,label:"영상",timelineStart:5,duration:4,
+            origin:2,rate:2,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        // 중간에서 수동으로 추가하면 현재 프레임에만 키가 기록됩니다.
+        let start = draft.storageTime(6)
+        let pose = draft.value(at:6)
+        draft.tracks.add(at:start,value:pose,anchor:start,fallback:pose)
+        XCTAssertEqual(draft.times,[4])
+        let end = draft.storageTime(8)
+        draft.tracks.set(.scale,time:end,point:CGPoint(x:2,y:0),anchor:draft.storageRange.lowerBound,initial:CGPoint(x:1,y:0))
+        draft.tracks.set(.position,time:end,point:CGPoint(x:0.25,y:0.5),anchor:draft.storageRange.lowerBound,initial:pose.position)
+        XCTAssertEqual(draft.times,[4,8])
+        XCTAssertEqual(draft.times.map { draft.globalTime($0) },[6,8])
+        XCTAssertEqual(draft.value(at:7).scale,1.5,accuracy:0.0001)
+        XCTAssertEqual(draft.value(at:7).position.x,0.375,accuracy:0.0001)
+        XCTAssertEqual(draft.value(at:8).scale,2,accuracy:0.0001)
+        XCTAssertTrue(draft.hasChanges)
+    }
+
+    func testInlineMotionPresetPreservesOtherChannelsAndTrimmedKeys() {
+        let target = VisualMotionTarget.main(UUID())
+        var tracks = VisualMotionTracks()
+        tracks.position = [MotionPoint(time:0,x:0.2,y:0.3),MotionPoint(time:4,x:0.8,y:0.9)]
+        tracks.scale = [MotionPoint(time:0,x:1,y:0),MotionPoint(time:8,x:2,y:0)]
+        tracks.rotation = [MotionPoint(time:4,x:30,y:0)]
+        tracks.opacity = [MotionPoint(time:4,x:0.5,y:0)]
+        var draft = VisualMotionDraft(target:target,label:"영상",timelineStart:4,duration:2,
+            origin:2,rate:2,fallback:VisualMotionValue(),tracks:tracks,panRange:VisualPanRange(start:2,end:5))
+        XCTAssertTrue(draft.hasPositionScaleKeys)
+        for preset in VisualMotionPreset.allCases {
+            XCTAssertTrue(draft.applyPreset(preset))
+            XCTAssertEqual(draft.tracks.rotation,tracks.rotation)
+            XCTAssertEqual(draft.tracks.opacity,tracks.opacity)
+            XCTAssertEqual(draft.tracks.position?.first,tracks.position?.first)
+            XCTAssertEqual(draft.tracks.scale?.last,tracks.scale?.last)
+            XCTAssertEqual(draft.times,[2,4,6])
+            XCTAssertNil(draft.panRange)
+            let (first,last) = preset.endpoints
+            XCTAssertEqual(draft.value(at:4).scale,first.scale,accuracy:0.0001)
+            XCTAssertEqual(draft.value(at:6).scale,last.scale,accuracy:0.0001)
+            XCTAssertEqual(draft.value(at:4).position,first.position)
+            XCTAssertEqual(draft.value(at:6).position,last.position)
+        }
+        var overlay = VisualMotionDraft(target:.overlay(UUID()),label:"스티커",timelineStart:0,duration:2,
+            origin:0,rate:1,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        XCTAssertFalse(overlay.applyPreset(.zoomIn))
+        XCTAssertFalse(overlay.hasChanges)
+    }
+
+    func testVisualMotionUsesSourceTimeThroughClipTrimSpeedAndSplit() throws {
+        let fallback = VisualMotionValue()
+        var tracks = VisualMotionTracks()
+        tracks.set(.scale,time:1,point:CGPoint(x:1,y:0),anchor:1,initial:CGPoint(x:1,y:0))
+        tracks.set(.scale,time:5,point:CGPoint(x:3,y:0),anchor:1,initial:CGPoint(x:1,y:0))
+        var clip = EditClip(fileName:"motion.mp4",sourceDuration:8,start:1,end:7)
+        clip.mainMotion = tracks
+        XCTAssertEqual(clip.visualMotion(at:2).scale,2,accuracy:0.000001)
+        var trimmed = clip; trimmed.start = 3
+        XCTAssertEqual(trimmed.visualMotion(at:0).scale,2,accuracy:0.000001)
+        trimmed.speed = 2
+        XCTAssertEqual(trimmed.visualMotion(at:0.5).scale,2.5,accuracy:0.000001)
+        var left = clip; left.end = 3
+        var right = clip; right.id = UUID(); right.start = 3
+        XCTAssertEqual(left.visualMotion(at:left.duration),right.visualMotion(at:0))
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([left,right]).count,2)
+        XCTAssertEqual(try JSONDecoder().decode(EditClip.self,from:JSONEncoder().encode(clip)),clip)
+        var legacy = clip; legacy.mainMotion = nil
+        XCTAssertEqual(legacy.visualMotion(at:2),fallback)
+    }
+
+    func testVisualMotionChannelsHoldMoveCopyAndPanRange() throws {
+        var tracks = VisualMotionTracks()
+        tracks.set(.rotation,time:0,point:CGPoint(x:0,y:0),anchor:0,initial:.zero)
+        tracks.set(.rotation,time:2,point:CGPoint(x:90,y:0),anchor:0,initial:.zero)
+        tracks.setEasing("hold",at:0)
+        XCTAssertEqual(tracks.value(at:1,fallback:VisualMotionValue()).rotation,0)
+        XCTAssertEqual(tracks.value(at:2,fallback:VisualMotionValue()).rotation,90)
+        let oldRotation = tracks.rotation
+        tracks.replacePan(start:1,end:3,first:VisualMotionValue(),
+            last:VisualMotionValue(position:CGPoint(x:0.25,y:0.6),scale:2),in:0...4)
+        XCTAssertEqual(tracks.rotation,oldRotation)
+        XCTAssertEqual(tracks.value(at:0.5,fallback:VisualMotionValue()).scale,1)
+        XCTAssertEqual(tracks.value(at:2,fallback:VisualMotionValue()).scale,1.5,accuracy:0.001)
+        XCTAssertEqual(tracks.value(at:3.5,fallback:VisualMotionValue()).scale,2)
+        let before = tracks
+        XCTAssertFalse(tracks.move(from:1,to:2,in:0...4))
+        XCTAssertEqual(tracks,before)
+        XCTAssertTrue(tracks.move(from:1,to:0.5,in:0...4))
+        XCTAssertTrue(tracks.times(in:0...4).contains(0.5))
+        XCTAssertFalse(tracks.times(in:0...4).contains(1))
+        tracks.remove(at:0.5)
+        XCTAssertFalse(tracks.times(in:0...4).contains(0.5))
+        XCTAssertEqual(MainVisualMotion.panPosition(CGPoint(x:-4,y:4),scale:2),CGPoint(x:0,y:1))
+    }
+
+    func testMotionDraftCommitsOnlySelectedTargetAndRoundTrips() throws {
+        let clip = EditClip(fileName:"main",sourceDuration:7,start:1,end:6,speed:2)
+        let overlay = CanvasOverlay(text:"안녕",x:0.2,y:0.3)
+        let pip = VideoLayer(clip:EditClip(fileName:"pip",sourceDuration:3,end:3),start:0.5)
+        var project = EditProject(name:"motion",clips:[clip])
+        project.overlays = [overlay]; project.videoLayers = [pip]
+        var draft = VisualMotionDraft(target:.main(clip.id),label:"영상",timelineStart:0,duration:clip.duration,
+            origin:clip.start,rate:2,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        XCTAssertFalse(draft.hasChanges)
+        XCTAssertEqual(draft.storageTime(1),3)
+        XCTAssertEqual(draft.globalTime(3),1)
+        draft.tracks.replacePan(start:2,end:4,first:VisualMotionValue(),last:VisualMotionValue(scale:2),in:draft.storageRange)
+        draft.panRange = VisualPanRange(start:2,end:4)
+        let updated = draft.applying(to:project)
+        XCTAssertNil(project.clips[0].mainMotion)
+        XCTAssertEqual(updated.clips[0].mainPanRange,draft.panRange)
+        XCTAssertEqual(updated.canvasOverlays,[overlay])
+        XCTAssertEqual(updated.videoLayers,[pip])
+        XCTAssertEqual(updated.duration,project.duration)
+        let roundTrip = try JSONDecoder().decode(EditProject.self,from:JSONEncoder().encode(updated))
+        XCTAssertEqual(roundTrip.clips,updated.clips)
+
+        var overlayDraft = VisualMotionDraft(target:.overlay(overlay.id),label:"텍스트",timelineStart:0,duration:2,origin:0,
+            rate:1,fallback:VisualMotionValue(position:CGPoint(x:overlay.x,y:overlay.y)),tracks:overlay.visualTracks)
+        overlayDraft.tracks.set(.position,time:1,point:CGPoint(x:0.8,y:0.9),anchor:0,initial:CGPoint(x:0.2,y:0.3))
+        let afterOverlay = overlayDraft.applying(to:updated)
+        XCTAssertEqual(afterOverlay.clips,updated.clips)
+        XCTAssertEqual(afterOverlay.canvasOverlays[0].motion,overlayDraft.tracks.position)
+        XCTAssertEqual(afterOverlay.videoLayers,updated.videoLayers)
+        var pipDraft = VisualMotionDraft(target:.pip(pip.id),label:"PIP",timelineStart:0.5,duration:2,origin:0,
+            rate:1,fallback:VisualMotionValue(),tracks:pip.visualTracks)
+        pipDraft.tracks.set(.opacity,time:1,point:CGPoint(x:0.3,y:0),anchor:0,initial:CGPoint(x:1,y:0))
+        let afterPIP = pipDraft.applying(to:afterOverlay)
+        let newPIP = try XCTUnwrap(afterPIP.videoLayers?.first)
+        XCTAssertEqual(newPIP.opacity(at:1.5),0.3,accuracy:0.001)
+        XCTAssertEqual(afterPIP.canvasOverlays,afterOverlay.canvasOverlays)
+    }
+
+    @MainActor
+    func testMainMotionPreviewOverridesMatchCommittedRendering() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let library = ProjectLibrary(documentsDirectory:directory)
+        var project = EditProject(name:"팬 앤 줌",clips:[],canvas:"16:9")
+        let file = library.projectFile("source.mp4",projectID:project.id)
+        try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+        let image = UIGraphicsImageRenderer(size:CGSize(width:128,height:72)).image { ctx in
+            UIColor.red.setFill(); ctx.fill(CGRect(x:0,y:0,width:64,height:72))
+            UIColor.blue.setFill(); ctx.fill(CGRect(x:64,y:0,width:64,height:72))
+        }
+        _ = try await StillImageMovieWriter.write(imageData:try XCTUnwrap(image.pngData()),to:file)
+        let original = EditClip(fileName:file.lastPathComponent,sourceDuration:3,end:3)
+        project.clips = [original]
+        let prepared = try await CompositionBuilder.make(project:project,library:library,quality:.p480,forceCustomVideoComposition:true)
+        var clip = original; var tracks = VisualMotionTracks()
+        tracks.replacePan(start:0,end:2,first:VisualMotionValue(),last:VisualMotionValue(position:CGPoint(x:0,y:0.5),scale:2),in:0...3)
+        clip.mainMotion = tracks; project.clips = [clip]
+        let committed = try await CompositionBuilder.make(project:project,library:library,quality:.p480)
+        XCTAssertNotNil(committed.videoComposition.customVideoCompositorClass)
+        let duration = try await committed.composition.load(.duration)
+        XCTAssertEqual(duration.seconds,3,accuracy:0.05)
+        let fast = try await EditorPausedFrameRenderer.shared.frame(asset:prepared.composition,videoComposition:prepared.videoComposition,time:2,canvasOverrides:[clip.id:clip])
+        let rendered = try await EditorPausedFrameRenderer.shared.frame(asset:committed.composition,videoComposition:committed.videoComposition,time:2)
+        func center(_ frame: CGImage) throws -> [UInt8] {
+            let sample = try XCTUnwrap(frame.cropping(to:CGRect(x:CGFloat(frame.width/2),y:CGFloat(frame.height/2),width:1,height:1)))
+            var rgba = [UInt8](repeating:0,count:4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let ctx = CGContext(data:bytes.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,space:CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                ctx.draw(sample,in:CGRect(x:0,y:0,width:1,height:1)); return true
+            }
+            XCTAssertTrue(ok); return rgba
+        }
+        let a = try center(fast), b = try center(rendered)
+        XCTAssertGreaterThan(a[2],150)
+        XCTAssertLessThan(a[0],70)
+        XCTAssertEqual(a,b)
+        // 내보내기/AVPlayer와 동일한 AVVideoComposition 경로도 확인합니다.
+        let generator = AVAssetImageGenerator(asset:committed.composition)
+        generator.videoComposition = committed.videoComposition
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let (frame,_) = try await generator.image(at:CMTime(seconds:2,preferredTimescale:600))
+        XCTAssertGreaterThan(try center(frame)[2],150)
+    }
+
     func testTransitionCatalogAndDraftPreserveTimeline() throws {
         XCTAssertEqual(TransitionCatalog.entries.count, 48)
         XCTAssertEqual(Set(TransitionCatalog.entries.map(\.id)).count, 48)
