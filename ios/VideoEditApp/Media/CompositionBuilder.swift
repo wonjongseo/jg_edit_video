@@ -71,6 +71,7 @@ enum CompositionBuilder {
 
         let audioParameters = AVMutableAudioMixInputParameters(track: audioTrack)
         var planes: [CMPersistentTrackID: [FramePlane]] = [:]
+        var linkedOriginalAudio: [AudioCue] = []
         var cursor = CMTime.zero
         var instructions: [AVMutableVideoCompositionInstruction] = []
 
@@ -178,19 +179,27 @@ enum CompositionBuilder {
             instruction.layerInstructions = [layerInstruction]
             instructions.append(instruction)
 
-            if let sourceAudio = tracks.first(where: { $0.mediaType == .audio }) {
-                let audioTimeRange = try await sourceAudio.load(.timeRange)
-                let audioStart = CMTimeMaximum(sourceStart, audioTimeRange.start)
-                let audioEnd = CMTimeMinimum(sourceEnd, CMTimeRangeGetEnd(audioTimeRange))
-                if CMTimeCompare(audioEnd, audioStart) > 0 {
-                    let audioRange = CMTimeRange(start: audioStart, end: audioEnd)
-                    let sourceOffset = CMTimeSubtract(audioStart, sourceStart)
-                    let destinationStart = CMTimeAdd(cursor, CMTimeMultiplyByFloat64(sourceOffset, multiplier: 1 / speed))
-                    audioParameters.setVolume(clip.volume ?? 1, at: destinationStart)
-                    try audioTrack.insertTimeRange(audioRange, of: sourceAudio, at: destinationStart)
-                    if abs(speed - 1) > 0.001 {
-                        let insertedDuration = CMTimeMultiplyByFloat64(audioRange.duration, multiplier: 1 / speed)
-                        audioTrack.scaleTimeRange(CMTimeRange(start: destinationStart, duration: audioRange.duration), toDuration: insertedDuration)
+            if clip.originalAudioDetached != true, let sourceAudio = tracks.first(where: { $0.mediaType == .audio }) {
+                if clip.originalAudioSettings != nil {
+                    // 편집된 원본 소리는 일반 오디오와 같은 페이드/키프레임 경로로 합성합니다.
+                    if let cue = clip.linkedOriginalCue(at: cursor.seconds, laneID: project.id,
+                                                        sourceStart: sourceStart.seconds, sourceEnd: sourceEnd.seconds) {
+                        linkedOriginalAudio.append(cue)
+                    }
+                } else {
+                    let audioTimeRange = try await sourceAudio.load(.timeRange)
+                    let audioStart = CMTimeMaximum(sourceStart, audioTimeRange.start)
+                    let audioEnd = CMTimeMinimum(sourceEnd, CMTimeRangeGetEnd(audioTimeRange))
+                    if CMTimeCompare(audioEnd, audioStart) > 0 {
+                        let audioRange = CMTimeRange(start: audioStart, end: audioEnd)
+                        let sourceOffset = CMTimeSubtract(audioStart, sourceStart)
+                        let destinationStart = CMTimeAdd(cursor, CMTimeMultiplyByFloat64(sourceOffset, multiplier: 1 / speed))
+                        audioParameters.setVolume(clip.volume ?? 1, at: destinationStart)
+                        try audioTrack.insertTimeRange(audioRange, of: sourceAudio, at: destinationStart)
+                        if abs(speed - 1) > 0.001 {
+                            let insertedDuration = CMTimeMultiplyByFloat64(audioRange.duration, multiplier: 1 / speed)
+                            audioTrack.scaleTimeRange(CMTimeRange(start: destinationStart, duration: audioRange.duration), toDuration: insertedDuration)
+                        }
                     }
                 }
             }
@@ -352,7 +361,7 @@ enum CompositionBuilder {
                 if start.isFinite, end.isFinite, end > start { voiceRanges.append(start..<end) }
             }
         }
-        for cue in project.cues ?? [] {
+        for cue in linkedOriginalAudio + (project.cues ?? []) {
             try Task.checkCancellation()
             if cue.muted == true { continue }
             guard cue.start.isFinite, cue.sourceStart.isFinite, cue.speed.isFinite, cue.speed > 0,

@@ -182,6 +182,24 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         return lower...max(lower, min(duration, visibleUntil ?? duration))
     }
 
+    // 전체 클립만 이동합니다. 프로젝트 시간 기준의 키프레임도 같은 만큼 옮깁니다.
+    mutating func move(to range: ClosedRange<Double>, from previousStart: Double) {
+        let delta = range.lowerBound - previousStart
+        visibleFrom = range.lowerBound
+        visibleUntil = range.upperBound
+        func shifted(_ points: [MotionPoint]?) -> [MotionPoint]? {
+            points?.map { point in
+                var value = point
+                value.time += delta
+                return value
+            }
+        }
+        motion = shifted(motion)
+        scaleMotion = shifted(scaleMotion)
+        rotationMotion = shifted(rotationMotion)
+        opacityMotion = shifted(opacityMotion)
+    }
+
     func size(in canvas: CGSize) -> CGSize {
         let edge = min(canvas.width, canvas.height)
         let w = text == nil ? edge * 0.27 : min(canvas.width * 0.86, edge * 0.84)
@@ -499,6 +517,16 @@ struct VideoLayer: Codable, Identifiable, Equatable {
     var safeScale: Double { min(3, max(0.4, scale ?? 1)) }
     var safeOpacity: Double { min(1, max(0, opacity ?? 1)) }
 
+    mutating func move(to range: ClosedRange<Double>) {
+        let visibleLength = range.upperBound - range.lowerBound
+        // 기존 프로젝트에서 영상 끝에 가려져 있던 소스 길이가 이동하면서 늘어나지 않게 합니다.
+        if clip.duration > visibleLength + 0.000001 {
+            clip.end = min(clip.end, clip.start + visibleLength * min(2, max(0.25, clip.speed)))
+        }
+        start = range.lowerBound
+        // PIP의 키프레임은 클립 상대 시간이라 별도의 시간 이동이 필요하지 않습니다.
+    }
+
     func chromaCube() -> Data {
         let strength = min(1, max(0, chromaStrength ?? 0.5))
         let threshold = Float(0.18 - strength * 0.26)
@@ -737,6 +765,21 @@ struct EditClip: Identifiable, Codable, Equatable {
     var duration: Double { max(0, end - start) / min(2, max(speed, 0.25)) }
     var sourceDuration: Double
     var sourceStart: Double? = nil
+    // 연결된 원본 소리의 편집값만 저장합니다. 기존 프로젝트에서는 모두 nil입니다.
+    var originalAudioSettings: LinkedOriginalAudioSettings? = nil
+    var originalAudioDetached: Bool? = nil
+
+    func linkedOriginalCue(at timelineStart: Double, laneID: UUID, label: String = "원본 소리",
+                           sourceStart: Double? = nil, sourceEnd: Double? = nil) -> AudioCue? {
+        let from = sourceStart ?? start
+        let to = sourceEnd ?? end
+        guard originalAudioDetached != true, to > from else { return nil }
+        var cue = AudioCue(id: id, file: fileName, label: label, start: timelineStart,
+                           sourceStart: from, length: to - from, speed: min(2, max(0.25, speed)),
+                           volume: volume ?? 1, kind: "original", trackID: laneID)
+        originalAudioSettings?.apply(to: &cue)
+        return cue
+    }
 
     init(id: UUID = UUID(), fileName: String, sourceDuration: Double, start: Double = 0, end: Double, speed: Double = 1) {
         self.id = id; self.fileName = fileName; self.sourceDuration = sourceDuration
@@ -783,6 +826,10 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var muted: Bool? = nil
     var locked: Bool? = nil
 
+    // 기존 프로젝트에서는 클립 ID 자체가 트랙 ID입니다.
+    var trackID: UUID? = nil
+    var laneID: UUID { trackID ?? id }
+
     func volumeMultiplier(at sourceTime: Double) -> Double {
         let points = (volumePoints ?? []).filter { $0.sourceTime.isFinite && $0.value.isFinite }.sorted { $0.sourceTime < $1.sourceTime }
         guard let first = points.first, let last = points.last else { return 1 }
@@ -807,6 +854,26 @@ struct AudioCue: Identifiable, Codable, Equatable {
         let outgoing = fadeOutDuration ?? 0
         return (incoming.isFinite ? min(half, max(0, incoming)) : 0,
                 outgoing.isFinite ? min(half, max(0, outgoing)) : 0)
+    }
+
+    // 이동은 실제 재생 구간을 그대로 보존합니다. 일반적인 음원은 시작 시간만 변경합니다.
+    func moved(to target: Double, visible range: AudioEditorRange, sourceEnd: Double?,
+               sourceBeginning: Double, projectDuration: Double) -> AudioCue {
+        var result = self
+        result.start += target - range.start
+        if let next = AudioEditorRange.make(cue: result, sourceEnd: sourceEnd,
+                                            sourceBeginning: sourceBeginning, projectDuration: projectDuration),
+           abs(next.start - target) < 0.000001,
+           abs(next.sourceStart - range.sourceStart) < 0.000001,
+           abs(next.sourceLength - range.sourceLength) < 0.000001 {
+            return result
+        }
+        // 영상 끝에서 잘려 있었거나 오디오 원본의 시작에 지연이 있으면
+        // 화면에 표시되던 실제 음원 구간만 명시해 이동 후 숨은 부분이 갑자기 재생되지 않게 합니다.
+        result.start = target
+        result.sourceStart = range.sourceStart
+        result.length = range.sourceLength
+        return result
     }
 
     // 원본을 보존하면서 타임라인 손잡이의 위치를 오디오 원본 구간으로 변환합니다.
@@ -834,15 +901,47 @@ struct AudioCue: Identifiable, Codable, Equatable {
         let offset = (time - start) * rate
         guard offset > 0.05 * rate, originalLength - offset > 0.05 * rate else { return nil }
         var left = self
+        left.trackID = laneID
         left.length = offset
         left.fadeOutDuration = nil
         var right = self
+        right.trackID = laneID
         right.id = UUID()
         right.start = time
         right.sourceStart += offset
         right.length = originalLength - offset
         right.fadeInDuration = nil
         return (left, right)
+    }
+}
+
+// 오디오의 시간 구간은 영상에서 파생하고 음량 조절 정보만 따로 저장합니다.
+struct LinkedOriginalAudioSettings: Codable, Equatable {
+    var fadeInDuration: Double?
+    var fadeOutDuration: Double?
+    var volumePoints: [AudioVolumePoint]?
+    var muted: Bool?
+    var locked: Bool?
+
+    init(cue: AudioCue) {
+        fadeInDuration = cue.fadeInDuration
+        fadeOutDuration = cue.fadeOutDuration
+        volumePoints = cue.volumePoints
+        muted = cue.muted == true ? true : nil
+        locked = cue.locked == true ? true : nil
+    }
+
+    var isEmpty: Bool {
+        fadeInDuration == nil && fadeOutDuration == nil && volumePoints?.isEmpty != false &&
+        muted != true && locked != true
+    }
+
+    func apply(to cue: inout AudioCue) {
+        cue.fadeInDuration = fadeInDuration
+        cue.fadeOutDuration = fadeOutDuration
+        cue.volumePoints = volumePoints
+        cue.muted = muted
+        cue.locked = locked
     }
 }
 
@@ -871,6 +970,49 @@ struct EditProject: Identifiable, Codable, Hashable {
     // 타임라인 표시 순서만 저장합니다. 실제 합성 레이어의 앞뒤 순서는 유지합니다.
     var timelineTrackOrder: [String]? = nil
 
+    // 메인 클립의 ID를 사용하므로 이동, 분할, 속도 변경에도 같은 오디오 행으로 유지됩니다.
+    var linkedOriginalAudioCues: [AudioCue] {
+        var cursor = 0.0
+        var result: [AudioCue] = []
+        for (index, clip) in clips.enumerated() {
+            if let cue = clip.linkedOriginalCue(at: cursor, laneID: id, label: "영상 \(index + 1) · 원본 소리") {
+                result.append(cue)
+            }
+            cursor += clip.duration
+        }
+        return result
+    }
+
+    func isLinkedOriginalAudio(_ id: UUID) -> Bool {
+        clips.contains { $0.id == id && $0.originalAudioDetached != true }
+    }
+
+    func audioCue(id: UUID) -> AudioCue? {
+        cues?.first { $0.id == id } ?? linkedOriginalAudioCues.first { $0.id == id }
+    }
+
+    mutating func storeAudioCueSettings(_ cue: AudioCue) {
+        if let index = cues?.firstIndex(where: { $0.id == cue.id }) {
+            cues?[index] = cue
+        } else if let index = clips.firstIndex(where: { $0.id == cue.id && $0.originalAudioDetached != true }) {
+            clips[index].volume = cue.volume
+            let settings = LinkedOriginalAudioSettings(cue: cue)
+            clips[index].originalAudioSettings = settings.isEmpty ? nil : settings
+        }
+    }
+
+    // 연결을 해제하거나 원본 소리만 삭제할 때 합성의 원본 경로를 끕니다.
+    @discardableResult
+    mutating func disconnectOriginalAudio(id: UUID, replacement: AudioCue? = nil) -> Bool {
+        guard let index = clips.firstIndex(where: { $0.id == id && $0.originalAudioDetached != true }),
+              clips[index].originalAudioSettings?.locked != true,
+              replacement == nil || (replacement?.id == id && replacement?.kind == "originalDetached"),
+              cues?.contains(where: { $0.id == id }) != true else { return false }
+        clips[index].originalAudioDetached = true
+        if let replacement { cues = (cues ?? []) + [replacement] }
+        return true
+    }
+
     var canvasOverlays: [CanvasOverlay] {
         if let overlays { return overlays }
         var legacy: [CanvasOverlay] = []
@@ -896,7 +1038,7 @@ struct EditProject: Identifiable, Codable, Hashable {
         }
         if let cues {
             self.cues = cues.flatMap { cue -> [AudioCue] in
-                guard cue.locked != true else { return [cue] }
+                guard cue.locked != true, cue.kind != "originalDetached" else { return [cue] }
                 guard cue.speed.isFinite, cue.speed > 0 else { return [cue] }
                 let sourceEnd = audioSourceEnds[cue.file] ?? cue.length.map { cue.sourceStart + $0 }
                 guard let sourceEnd, sourceEnd.isFinite else { return [cue] }
@@ -908,12 +1050,14 @@ struct EditProject: Identifiable, Codable, Hashable {
                 var parts: [AudioCue] = []
                 if leftEnd > cue.start + 0.001 {
                     var left = cue
+                    left.trackID = cue.laneID
                     left.length = (leftEnd - cue.start) * cue.speed
                     left.fadeOutDuration = nil
                     parts.append(left)
                 }
                 if rightStart < end - 0.001 {
                     var right = cue
+                    right.trackID = cue.laneID
                     if !parts.isEmpty { right.id = UUID() }
                     right.start = rightStart - length
                     right.sourceStart += (rightStart - cue.start) * cue.speed
@@ -1024,7 +1168,7 @@ struct EditProject: Identifiable, Codable, Hashable {
         guard boundary.isFinite, delta.isFinite, abs(delta) > 0.000001 else { return }
         if let start = musicStart, start >= boundary { musicStart = max(0, start + delta) }
         if var cues {
-            for index in cues.indices where cues[index].locked != true && cues[index].start >= boundary {
+            for index in cues.indices where cues[index].locked != true && cues[index].kind != "originalDetached" && cues[index].start >= boundary {
                 cues[index].start = max(0, cues[index].start + delta)
             }
             self.cues = cues
@@ -1182,6 +1326,8 @@ enum PreviewClipOptimizer {
                previous.rotationDegrees == clip.rotationDegrees, previous.mirrored == clip.mirrored,
                previous.canvasScale == clip.canvasScale, previous.canvasFill == clip.canvasFill, previous.canvasX == clip.canvasX,
                previous.canvasY == clip.canvasY, previous.backgroundFile == clip.backgroundFile,
+               previous.originalAudioSettings == nil, clip.originalAudioSettings == nil,
+               (previous.originalAudioDetached == true) == (clip.originalAudioDetached == true),
                previous.volume == clip.volume, previous.tintFilter == clip.tintFilter, previous.filterIntensity == clip.filterIntensity,
                previous.lutFile == clip.lutFile, previous.lutIntensity == clip.lutIntensity, previous.rgbCurves == clip.rgbCurves, previous.hslAdjustments == clip.hslAdjustments,
                previous.brightness == clip.brightness, previous.contrast == clip.contrast, previous.saturation == clip.saturation,
@@ -1198,6 +1344,18 @@ enum PreviewClipOptimizer {
 }
 
 enum TimelineMath {
+    // 클립의 양쪽 경계를 같은 시간만큼 이동하고, 같은 행의 인접 클립 또는 프로젝트 끝을 넘지 않습니다.
+    static func movedRange(start: Double, end: Double, delta: Double, within bounds: ClosedRange<Double>) -> ClosedRange<Double> {
+        guard start.isFinite, end.isFinite, end >= start else { return bounds }
+        guard delta.isFinite, bounds.lowerBound.isFinite, bounds.upperBound.isFinite else { return start...end }
+        let length = end - start
+        let room = bounds.upperBound - bounds.lowerBound
+        guard length <= room + 0.000001 else { return start...end }
+        let lastStart = max(bounds.lowerBound, bounds.upperBound - length)
+        let moved = max(bounds.lowerBound, min(lastStart, start + delta))
+        return moved...(moved + length)
+    }
+
     static func moved(start: Double, length: Double, delta: Double, duration: Double) -> Double {
         min(max(0, duration - max(0, length)), max(0, start + delta))
     }
@@ -1245,6 +1403,23 @@ enum TimelineTrackOrder {
         return ((stored ?? []) + available).filter { valid.contains($0) && seen.insert($0).inserted }
     }
 
+    // 연결 해제로 행 ID가 변경되어도 기존 표시 순서를 기준으로 같은 위치를 유지합니다.
+    // 다른 연결 클립이 남아 있으면 새 독립 행만 바로 아래에 삽입합니다.
+    static func detaching(_ detachedID: String, from originalID: String,
+                          keepingOriginal: Bool, in order: [String]) -> [String] {
+        guard detachedID != originalID else { return order }
+        var result = order.filter { $0 != detachedID }
+        guard let index = result.firstIndex(of: originalID) else {
+            return result + [detachedID]
+        }
+        if keepingOriginal {
+            result.insert(detachedID, at: index + 1)
+        } else {
+            result[index] = detachedID
+        }
+        return result
+    }
+
     static func moving(_ id: String, to destination: Int, in order: [String]) -> [String] {
         guard let source = order.firstIndex(of: id) else { return order }
         let target = min(order.count - 1, max(0, destination))
@@ -1255,11 +1430,295 @@ enum TimelineTrackOrder {
         return result
     }
 
+    // 높이가 다른 행 사이에서도 화면상의 실제 행 중심을 기준으로 순서를 이동합니다.
+    static func targetIndex(start: Int, translation: CGFloat, rowPitches: [CGFloat]) -> Int {
+        guard !rowPitches.isEmpty else { return 0 }
+        let safeStart = min(rowPitches.count - 1, max(0, start))
+        guard translation.isFinite, rowPitches.allSatisfy({ $0.isFinite && $0 > 0 }) else { return safeStart }
+        var cursor: CGFloat = 0
+        let centers = rowPitches.map { pitch -> CGFloat in
+            let center = cursor + pitch / 2
+            cursor += pitch
+            return center
+        }
+        let target = centers[safeStart] + translation
+        return centers.indices.min(by: { abs(centers[$0] - target) < abs(centers[$1] - target) }) ?? safeStart
+    }
+
     static func targetIndex(start: Int, translation: CGFloat, rowPitch: CGFloat, count: Int) -> Int {
         guard count > 0 else { return 0 }
         let safeStart = min(count - 1, max(0, start))
         guard translation.isFinite, rowPitch.isFinite, rowPitch > 0 else { return safeStart }
         let proposed = CGFloat(safeStart) + (translation / rowPitch).rounded()
         return Int(min(CGFloat(count - 1), max(0, proposed)))
+    }
+}
+
+
+// 음원 이름과 생성 번호를 한 곳에서 관리하여 기존 파일명 및 즐겨찾기 ID를 유지합니다.
+struct AudioCatalogEntry: Identifiable, Equatable, Sendable {
+    enum Kind: String, Sendable { case music, effect }
+    let kind: Kind
+    let index: Int
+    let title: String
+    let category: String
+
+    var id: String { kind == .music ? "music-\(index)" : "sfx-\(title)" }
+    var fileName: String { kind == .music ? "frame_bgm_v2_\(index).caf" : "frame_sfx_\(index).caf" }
+    var bpm: Double? {
+        guard kind == .music else { return nil }
+        return [90.0, 104, 120, 76, 110, 128, 96, 84, 116, 100, 140, 72][index % 12] + Double(index / 12) * 2
+    }
+    var duration: Double {
+        if let bpm { return 32 * 60 / bpm }
+        return index < 8 ? [0.16,0.8,0.05,0.55,0.45,0.32,0.65,0.42][index] : 0.12 + Double(index % 6) * 0.08
+    }
+    func matches(_ search: String) -> Bool {
+        let fields = [title, category, kind == .music ? "음악 music BGM" : "효과음 sound sfx"]
+        return search.split(whereSeparator: { $0.isWhitespace }).allSatisfy { term in
+            fields.contains { $0.localizedCaseInsensitiveContains(String(term)) }
+        }
+    }
+}
+
+enum AudioCatalog {
+    static let musicCategories: [(String, [String])] =
+        [("밝은", ["햇살 산책", "가벼운 발걸음", "반짝이는 하루", "맑은 아침", "행복한 순간"]),
+         ("편안한", ["작은 카페", "느린 구름", "고요한 밤", "따뜻한 오후", "포근한 휴식"]),
+         ("활기찬", ["오늘의 순간", "도시의 오후", "신나는 여행", "달려가는 길", "에너지 업"]),
+         ("감성적인", ["우리의 기록", "별빛 아래", "그날의 기억", "저녁 노을", "마음의 편지"]),
+         ("여행", ["새로운 길", "바다로", "기차 창밖", "낯선 거리", "여행의 시작"]),
+         ("브이로그", ["일상의 한 장면", "주말 기록", "나의 하루", "소소한 이야기", "오늘의 장면"]),
+         ("로맨틱", ["두 사람", "설레는 오후", "첫 만남", "너와 함께", "사랑의 순간"]),
+         ("집중", ["차분한 생각", "작은 작업실", "깊은 몰입", "새벽 공부", "고요한 책상"]),
+         ("신나는", ["댄스 타임", "반짝이는 밤", "즐거운 축제", "리듬을 따라", "기분 좋은 출발"]),
+         ("몽환적인", ["꿈의 조각", "달빛 여행", "푸른 새벽", "별들의 춤", "구름 너머"])]
+
+    static let soundCategories: [(String, [String])] =
+        [("기본", ["팝","차임","클릭","스윕","띵","통통","알림","카운트"]),
+         ("클릭", ["버튼 톡", "메뉴 선택", "토글 켜기", "토글 끄기", "확인 클릭"]),
+         ("종소리", ["맑은 종", "작은 종", "유리 종", "반짝 차임", "두 번 울림"]),
+         ("전환", ["빠른 이동", "부드러운 이동", "상승 바람", "하강 바람", "짧은 스침"]),
+         ("팝", ["통통 공", "가벼운 팝", "거품 팝", "높은 팝", "낮은 팝"]),
+         ("알림", ["새 알림", "메시지", "주의 알림", "도착 알림", "완료 알림"]),
+         ("게임", ["게임 시작", "점수 획득", "성공", "실패", "레벨 상승"]),
+         ("긴장", ["심장 박동", "긴장 신호", "낮은 울림", "미스터리", "서스펜스"]),
+         ("축하", ["밝은 축하", "축포", "기쁨", "반짝임", "환호 신호"]),
+         ("카운트", ["카운트 하나", "카운트 둘", "카운트 셋", "준비", "출발"]),
+         ("전자음", ["로봇 신호", "디지털 펄스", "전자음", "레이저", "우주 신호"])]
+
+
+    private static func entries(_ categories: [(String, [String])], kind: AudioCatalogEntry.Kind) -> [AudioCatalogEntry] {
+        categories.flatMap { category, titles in titles.map { ($0, category) } }.enumerated().map { index, value in
+            AudioCatalogEntry(kind: kind, index: index, title: value.0, category: value.1)
+        }
+    }
+    static let music = entries(musicCategories, kind: .music)
+    static let effects = entries(soundCategories, kind: .effect)
+    static let all = music + effects
+    static func filtered(kind: AudioCatalogEntry.Kind?, category: String, search: String, ids: [String]? = nil) -> [AudioCatalogEntry] {
+        let source = ids.map { ordered -> [AudioCatalogEntry] in
+            var seen = Set<String>()
+            return ordered.filter { seen.insert($0).inserted }.compactMap { id in all.first { $0.id == id } }
+        } ?? all
+        return source.filter { (kind == nil || $0.kind == kind) && (category == "전체" || $0.category == category) && $0.matches(search) }
+    }
+}
+
+// 미리보기와 파형 표시에서 사용할 원본 오디오 및 프로젝트 구간의 대응입니다.
+struct AudioEditorRange: Equatable {
+    let start: Double
+    let duration: Double
+    let sourceStart: Double
+    let sourceLength: Double
+    var end: Double { start + duration }
+
+    static func make(cue: AudioCue, sourceEnd: Double?, sourceBeginning: Double = 0, projectDuration: Double) -> AudioEditorRange? {
+        guard cue.start.isFinite, cue.start >= 0, cue.sourceStart.isFinite, cue.sourceStart >= 0,
+              cue.speed.isFinite, cue.speed > 0, sourceBeginning.isFinite, sourceEnd?.isFinite != false,
+              cue.length?.isFinite != false, projectDuration.isFinite, projectDuration > 0 else { return nil }
+        let rate = cue.speed
+        let from = max(sourceBeginning, cue.sourceStart)
+        let delay = max(0, from - cue.sourceStart) / rate
+        let start = max(0, cue.start + delay)
+        let available = sourceEnd.map { max(0, $0 - from) } ?? cue.length.map { max(0, $0 - (from - cue.sourceStart)) } ?? 0
+        let requested = cue.length.map { max(0, $0 - (from - cue.sourceStart)) } ?? available
+        let length = min(min(available, requested), max(0, projectDuration - start) * rate)
+        guard start.isFinite, length.isFinite, length > 0 else { return nil }
+        return AudioEditorRange(start: start, duration: length / rate, sourceStart: from, sourceLength: length)
+    }
+
+    func fraction(at time: Double) -> Double {
+        guard duration > 0, time.isFinite else { return 0 }
+        return min(1, max(0, (time - start) / duration))
+    }
+
+    func time(at fraction: Double) -> Double {
+        start + duration * min(1, max(0, fraction.isFinite ? fraction : 0))
+    }
+}
+
+
+// 같은 오디오 트랙 내 클립의 실제 재생 범위입니다. 다른 트랙과의 혼합은 허용합니다.
+struct AudioLaneSpan: Equatable {
+    let id: UUID
+    let laneID: UUID
+    let start: Double
+    let end: Double
+}
+
+enum AudioLaneLayout {
+    static let tolerance = 0.000001
+
+    // 이동/트림은 현재 클립 양쪽의 인접한 클립 사이에서만 허용합니다.
+    static func bounds(for clip: AudioLaneSpan, in spans: [AudioLaneSpan], duration: Double) -> ClosedRange<Double>? {
+        var lower = 0.0
+        var upper = duration
+        for other in spans where other.laneID == clip.laneID && other.id != clip.id {
+            if other.end <= clip.start + tolerance {
+                lower = max(lower, other.end)
+            } else if other.start >= clip.end - tolerance {
+                upper = min(upper, other.start)
+            } else {
+                // 기존 프로젝트의 겹침을 자동으로 수정하거나 삭제하지 않습니다.
+                return nil
+            }
+        }
+        guard lower <= upper, lower <= clip.start + tolerance, upper >= clip.end - tolerance else { return nil }
+        return lower...upper
+    }
+
+    // 선택한 클립 뒤에서 전체 길이가 들어가는 첫 빈 구간을 찾습니다.
+    static func firstFreeStart(after time: Double, length: Double, laneID: UUID,
+                               in spans: [AudioLaneSpan], duration: Double) -> Double? {
+        guard length.isFinite, length > 0, time.isFinite, duration.isFinite else { return nil }
+        var candidate = max(0, time)
+        for other in spans.filter({ $0.laneID == laneID }).sorted(by: { $0.start < $1.start }) {
+            if other.end <= candidate { continue }
+            if candidate + length <= other.start + tolerance { break }
+            candidate = max(candidate, other.end)
+        }
+        return candidate + length <= duration + tolerance ? candidate : nil
+    }
+}
+
+
+// 속도 설정을 열었을 때의 소스 구간과 재생 길이를 완료할 때까지 유지합니다.
+struct AudioSpeedDraft: Equatable {
+    let cueID: UUID
+    let originalRate: Double
+    let originalRange: AudioEditorRange
+    private(set) var rate: Double
+
+    init(cue: AudioCue, range: AudioEditorRange) {
+        cueID = cue.id
+        originalRate = cue.speed
+        originalRange = range
+        rate = min(2, max(0.25, cue.speed))
+    }
+
+    var originalDuration: Double { originalRange.duration }
+    var proposedDuration: Double { originalRange.sourceLength / rate }
+    var hasChanges: Bool { abs(rate - originalRate) > 0.000001 }
+
+    mutating func selectRate(_ value: Double) {
+        guard value.isFinite else { return }
+        rate = min(2, max(0.25, value))
+    }
+
+    func fits(maximumDuration: Double) -> Bool {
+        !hasChanges || proposedDuration <= maximumDuration + AudioLaneLayout.tolerance
+    }
+
+    func matches(cue: AudioCue, range: AudioEditorRange) -> Bool {
+        cue.id == cueID && abs(cue.speed - originalRate) <= AudioLaneLayout.tolerance &&
+        abs(range.start - originalRange.start) <= AudioLaneLayout.tolerance &&
+        abs(range.sourceStart - originalRange.sourceStart) <= AudioLaneLayout.tolerance &&
+        abs(range.sourceLength - originalRange.sourceLength) <= AudioLaneLayout.tolerance
+    }
+}
+
+
+// 오디오 타임라인은 화면에 보이는 부분만 그립니다. 원본 구간 매핑은 전체 클립 기준입니다.
+struct TimelineAudioSlice: Equatable {
+    let x: CGFloat
+    let width: CGFloat
+    let startFraction: Double
+    let endFraction: Double
+    let showsStart: Bool
+    let showsEnd: Bool
+
+    static func make(start: Double, end: Double, center: Double, pixelsPerSecond: CGFloat, viewportWidth: CGFloat) -> TimelineAudioSlice? {
+        guard start.isFinite, end.isFinite, center.isFinite, end > start,
+              pixelsPerSecond.isFinite, pixelsPerSecond > 0, viewportWidth.isFinite, viewportWidth > 0 else { return nil }
+        let origin = viewportWidth / 2 + CGFloat(start - center) * pixelsPerSecond
+        let fullWidth = CGFloat(end - start) * pixelsPerSecond
+        guard fullWidth.isFinite, fullWidth > 0, origin.isFinite else { return nil }
+        let right = origin + fullWidth
+        let leftVisible = max(0, origin)
+        let rightVisible = min(viewportWidth, right)
+        guard rightVisible > leftVisible else { return nil }
+        return TimelineAudioSlice(x: leftVisible, width: rightVisible - leftVisible,
+                                  startFraction: min(1, max(0, Double((leftVisible - origin) / fullWidth))),
+                                  endFraction: min(1, max(0, Double((rightVisible - origin) / fullWidth))),
+                                  showsStart: origin >= 0, showsEnd: right <= viewportWidth)
+    }
+
+    func fraction(at localX: CGFloat) -> Double {
+        startFraction + (endFraction - startFraction) * Double(min(1, max(0, localX / width)))
+    }
+
+    // 렌더링과 터치 판정에 동일한 좌표를 사용합니다. 보이는 구간만 기준으로 계산합니다.
+    func markerCenter(_ marker: TimelineAudioMarker, in size: CGSize) -> CGPoint {
+        let span = max(Double.leastNonzeroMagnitude, endFraction - startFraction)
+        let x = size.width * CGFloat((marker.fraction - startFraction) / span)
+        let top: CGFloat = 4
+        let bottom = max(top, size.height - 4)
+        return CGPoint(x: min(max(0, size.width - 4), max(4, x)),
+                       y: bottom - CGFloat(marker.value) * (bottom - top))
+    }
+}
+
+struct TimelineAudioMarker: Equatable {
+    let fraction: Double
+    let value: Double
+}
+
+struct TimelineAudioAnnotations {
+    let fadeInFraction: Double
+    let fadeOutFraction: Double
+    let keyframes: [TimelineAudioMarker]
+
+    init(cue: AudioCue?, range: AudioEditorRange) {
+        let fades = cue?.fadeDurations(for: range.duration) ?? (0, 0)
+        fadeInFraction = range.duration > 0 ? fades.0 / range.duration : 0
+        fadeOutFraction = range.duration > 0 ? fades.1 / range.duration : 0
+        keyframes = (cue?.volumePoints ?? []).compactMap { point -> TimelineAudioMarker? in
+            guard range.sourceLength > 0, point.sourceTime.isFinite, point.value.isFinite else { return nil }
+            let fraction = (point.sourceTime - range.sourceStart) / range.sourceLength
+            guard fraction >= -AudioLaneLayout.tolerance, fraction <= 1 + AudioLaneLayout.tolerance else { return nil }
+            return TimelineAudioMarker(fraction: min(1, max(0, fraction)), value: min(1, max(0, point.value)))
+        }.sorted { $0.fraction < $1.fraction }
+    }
+
+    // 표식 근처(9pt)만 명시적인 키프레임 선택으로 인정합니다.
+    func keyframe(at location: CGPoint, in slice: TimelineAudioSlice, size: CGSize) -> TimelineAudioMarker? {
+        guard slice.endFraction > slice.startFraction, size.width > 0, size.height > 0 else { return nil }
+        func distanceSquared(_ marker: TimelineAudioMarker) -> CGFloat {
+            let center = slice.markerCenter(marker, in: size)
+            let dx = center.x - location.x, dy = center.y - location.y
+            return dx * dx + dy * dy
+        }
+        return keyframes
+            .filter { $0.fraction >= slice.startFraction && $0.fraction <= slice.endFraction }
+            .filter { distanceSquared($0) <= 81 }
+            .min { distanceSquared($0) < distanceSquared($1) }
+    }
+
+    func fadeLevel(at fraction: Double) -> Double {
+        let position = min(1, max(0, fraction))
+        let incoming = fadeInFraction > 0 ? min(1, position / fadeInFraction) : 1
+        let outgoing = fadeOutFraction > 0 ? min(1, (1 - position) / fadeOutFraction) : 1
+        return max(0, min(incoming, outgoing))
     }
 }

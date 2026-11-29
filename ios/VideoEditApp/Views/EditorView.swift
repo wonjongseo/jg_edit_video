@@ -325,44 +325,74 @@ private enum TimelineWaveformCache {
     static let values: NSCache<NSString, WaveformBox> = {
         let cache = NSCache<NSString, WaveformBox>()
         cache.countLimit = 80
+        cache.totalCostLimit = 16 * 1024 * 1024
         return cache
     }()
+    private static var pending: [URL: Task<AudioWaveform?, Never>] = [:]
+
+    // 분할된 여러 클립이 같은 원본을 표시할 때 디코딩 작업을 공유합니다.
+    static func waveform(for url: URL) async -> AudioWaveform? {
+        let key = url.path as NSString
+        if let cached = values.object(forKey: key) { return cached.value }
+        if let task = pending[url] { return await task.value }
+        let task = Task.detached(priority: .utility) { try? await AudioWaveform.read(url: url) }
+        pending[url] = task
+        let result = await task.value
+        pending[url] = nil
+        if let result {
+            values.setObject(WaveformBox(result), forKey: key, cost: result.peaks.count * MemoryLayout<Float>.size)
+        }
+        return result
+    }
 }
 
 private struct AudioWaveformView: View {
     let url: URL
     let sourceStart: Double
     let sourceLength: Double
+    var progress: Double? = nil
+    var showsStatus = false
+    var tint: Color? = nil
+    var barSpacing: CGFloat = 3
     @State private var waveform: AudioWaveform?
+    @State private var failed = false
 
     var body: some View {
         Canvas { context, size in
-            guard let waveform, waveform.duration > 0, sourceLength > 0, size.width > 1 else { return }
-            let count = max(1, min(256, Int(size.width / 3)))
+            guard let waveform, !waveform.peaks.isEmpty, waveform.duration > 0, sourceLength > 0, size.width > 1 else { return }
+            let count = max(1, min(640, Int(size.width / max(1, barSpacing))))
             var path = Path()
+            var played = Path()
             for index in 0..<count {
-                let time = sourceStart + sourceLength * (Double(index) + 0.5) / Double(count)
-                let position = (time - waveform.start) / waveform.duration
-                guard position >= 0, position < 1 else { continue }
-                let bin = min(waveform.peaks.count - 1, Int(position * Double(waveform.peaks.count)))
-                let height = max(1, CGFloat(sqrt(waveform.peaks[bin])) * (size.height - 8))
+                let lower = sourceStart + sourceLength * Double(index) / Double(count)
+                let upper = sourceStart + sourceLength * Double(index + 1) / Double(count)
+                let peak = waveform.peak(from: lower, to: upper)
+                let height = max(1, CGFloat(sqrt(max(0, peak))) * max(1, size.height - 6))
                 let x = (CGFloat(index) + 0.5) * size.width / CGFloat(count)
                 path.move(to: CGPoint(x: x, y: (size.height - height) / 2))
                 path.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
+                if let progress, Double(x / size.width) <= progress {
+                    played.move(to: CGPoint(x: x, y: (size.height - height) / 2))
+                    played.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
+                }
             }
-            context.stroke(path, with: .color(.white.opacity(0.28)), lineWidth: 1.5)
+            let color = tint ?? (showsStatus ? AppTheme.secondaryText.opacity(0.55) : .white.opacity(0.28))
+            context.stroke(path, with: .color(color), lineWidth: min(1.5, barSpacing * 0.7))
+            context.stroke(played, with: .color(AppTheme.audio), lineWidth: 1.5)
+        }
+        .overlay {
+            if showsStatus && waveform == nil {
+                Text(failed ? "표시할 음성이 없습니다" : "파형 불러오는 중…").font(.system(size: 11))
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
         }
         .allowsHitTesting(false)
         .task(id: url) {
-            let key = url.path as NSString
-            if let cached = TimelineWaveformCache.values.object(forKey: key) { waveform = cached.value; return }
             waveform = nil
-            let worker = Task.detached(priority: .utility) { try await AudioWaveform.read(url: url) }
-            let value = await withTaskCancellationHandler {
-                try? await worker.value
-            } onCancel: { worker.cancel() }
-            guard !Task.isCancelled, let value else { return }
-            TimelineWaveformCache.values.setObject(WaveformBox(value), forKey: key)
+            failed = false
+            let value = await TimelineWaveformCache.waveform(for: url)
+            guard !Task.isCancelled else { return }
+            guard let value else { failed = true; return }
             waveform = value
         }
     }
@@ -504,7 +534,46 @@ private struct StudioTrack: Identifiable {
     var start: Double
     var end: Double
     var editableEdges: Bool
+    var laneID: TrackKind? = nil
+    var rowID: TrackKind { laneID ?? id }
 }
+
+// 타임라인 행과 실제 편집 대상 클립을 구분합니다.
+private struct StudioLane: Identifiable {
+    let id: TrackKind
+    let clips: [StudioTrack]
+    var title: String { clips.first?.title ?? "" }
+    var icon: String { clips.first?.icon ?? "waveform" }
+    var color: Color { clips.first?.color ?? AppTheme.audio }
+}
+private enum TimelineAudioLaneHeight: Int, CaseIterable {
+    case compact, standard, expanded
+
+    var points: CGFloat {
+        switch self {
+        case .compact: return 50
+        case .standard: return 68
+        case .expanded: return 104
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .compact: return "작게"
+        case .standard: return "기본"
+        case .expanded: return "크게"
+        }
+    }
+
+    var next: Self { Self(rawValue: (rawValue + 1) % Self.allCases.count) ?? .standard }
+}
+
+private struct TimelineAudioMedia {
+    let file: String
+    let range: AudioEditorRange
+    let cue: AudioCue?
+}
+
 private struct TransitionBoundary: Identifiable {
     let id: UUID
     let nextID: UUID
@@ -514,6 +583,7 @@ private struct TransitionBoundary: Identifiable {
 private struct TrackRowDrag {
     let id: TrackKind
     let order: [String]
+    let rowPitches: [CGFloat]
     let startIndex: Int
     var targetIndex: Int
 }
@@ -635,6 +705,376 @@ enum StickerPanelLayout {
     }
 }
 
+// 오디오 추가 경로와 타임라인에서 선택한 트랙의 편집 도구를 분리합니다.
+private enum AudioEditorTab: String, CaseIterable {
+    case home = "오디오 추가", music = "음악", effects = "효과음", record = "녹음"
+    case importFile = "가져오기", extract = "오디오 추출", favorites = "즐겨찾기"
+
+    static let sources: [Self] = [.music, .effects, .record, .importFile, .extract, .favorites]
+
+    var icon: String {
+        switch self {
+        case .home: "plus"
+        case .music: "music.note"
+        case .effects: "waveform"
+        case .record: "mic.fill"
+        case .importFile: "folder"
+        case .extract: "film"
+        case .favorites: "star"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .home: ""
+        case .music: "배경 음악 추가"
+        case .effects: "상황에 맞는 소리"
+        case .record: "내 목소리 녹음"
+        case .importFile: "기기의 음원 사용"
+        case .extract: "영상에서 소리 추출"
+        case .favorites: "저장한 음원"
+        }
+    }
+}
+
+private enum AudioEditTool: String {
+    case volume = "음량", fade = "페이드", speed = "속도"
+    case voice = "음성 변조 · 소음 완화", keyframe = "구간별 음량"
+    case more = "오디오 더보기"
+}
+
+// 파형 자체는 실제 진폭을 표시하고, 페이드와 키프레임을 별도의 선/표식으로 그립니다.
+private struct TimelineAudioAnnotationsView: View {
+    let annotations: TimelineAudioAnnotations
+    let slice: TimelineAudioSlice
+    var activeFraction: Double? = nil
+
+    var body: some View {
+        Canvas { context, size in
+            let start = slice.startFraction
+            let end = slice.endFraction
+            let fractionSpan = end - start
+            guard fractionSpan > 0, size.width > 0, size.height > 0 else { return }
+            let top: CGFloat = 4
+            let bottom = max(top, size.height - 4)
+            func x(_ fraction: Double) -> CGFloat {
+                size.width * CGFloat((fraction - start) / fractionSpan)
+            }
+            func y(_ level: Double) -> CGFloat {
+                bottom - CGFloat(level) * (bottom - top)
+            }
+            if annotations.fadeInFraction > 0 || annotations.fadeOutFraction > 0 {
+                let corners = [annotations.fadeInFraction, 1 - annotations.fadeOutFraction]
+                    .filter { $0 > start && $0 < end }.sorted()
+                let positions = [start] + corners + [end]
+                let line = Path { path in
+                    path.move(to: CGPoint(x: 0, y: y(annotations.fadeLevel(at: start))))
+                    for fraction in positions.dropFirst() {
+                        path.addLine(to: CGPoint(x: x(fraction), y: y(annotations.fadeLevel(at: fraction))))
+                    }
+                }
+                let shade = Path { path in
+                    path.move(to: CGPoint(x: 0, y: top))
+                    for fraction in positions {
+                        path.addLine(to: CGPoint(x: x(fraction), y: y(annotations.fadeLevel(at: fraction))))
+                    }
+                    path.addLine(to: CGPoint(x: size.width, y: top))
+                    path.closeSubpath()
+                }
+                context.fill(shade, with: .color(AppTheme.background.opacity(0.40)))
+                context.stroke(line, with: .color(AppTheme.accent), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            }
+            for marker in annotations.keyframes where marker.fraction >= start && marker.fraction <= end {
+                let center = slice.markerCenter(marker, in: size)
+                let centerX = center.x
+                let centerY = center.y
+                let radius: CGFloat = 4
+                let diamond = Path { path in
+                    path.move(to: CGPoint(x: centerX, y: centerY - radius))
+                    path.addLine(to: CGPoint(x: centerX + radius, y: centerY))
+                    path.addLine(to: CGPoint(x: centerX, y: centerY + radius))
+                    path.addLine(to: CGPoint(x: centerX - radius, y: centerY))
+                    path.closeSubpath()
+                }
+                let active = activeFraction.map { CGFloat(abs($0 - marker.fraction)) * size.width / CGFloat(fractionSpan) <= 3 } == true
+                context.fill(diamond, with: .color(active ? AppTheme.accent : Color.orange))
+                context.stroke(diamond, with: .color(AppTheme.background), lineWidth: 1)
+            }
+        }.allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// 재생 위치에 따라 실제 파형의 색상과 커서를 갱신합니다.
+private struct AudioWaveformScrubber: View {
+    let url: URL
+    let sourceStart: Double
+    let sourceLength: Double
+    let progress: Double
+    var height: CGFloat = 54
+    var onScrubbingChanged: (Bool) -> Void = { _ in }
+    let seek: (Double) -> Void
+    @State private var lastSeek: TimeInterval = 0
+    @State private var dragProgress: Double?
+    @GestureState private var dragging = false
+
+    private var displayedProgress: Double {
+        let value = dragProgress ?? progress
+        return min(1, max(0, value.isFinite ? value : 0))
+    }
+
+    private func drag(to fraction: Double) {
+        if dragProgress == nil { onScrubbingChanged(true) }
+        dragProgress = fraction
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastSeek >= 0.075 else { return }
+        lastSeek = now
+        seek(fraction)
+    }
+
+    private func finish(at fraction: Double) {
+        if dragProgress == nil { onScrubbingChanged(true) }
+        seek(fraction)
+        dragProgress = nil
+        lastSeek = 0
+        onScrubbingChanged(false)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let p = displayedProgress
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 9).fill(AppTheme.background)
+                AudioWaveformView(url: url, sourceStart: sourceStart, sourceLength: sourceLength,
+                                  progress: p, showsStatus: true)
+                Rectangle().fill(AppTheme.accent).frame(width: 2)
+                    .offset(x: max(0, min(geometry.size.width - 2, geometry.size.width * p)))
+                    .allowsHitTesting(false)
+            }.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .updating($dragging) { _, active, transaction in
+                        active = true; transaction.disablesAnimations = true
+                    }
+                    .onChanged { value in
+                        guard geometry.size.width > 0 else { return }
+                        drag(to: Double(min(1, max(0, value.location.x / geometry.size.width))))
+                    }
+                    .onEnded { value in
+                        guard geometry.size.width > 0 else { return }
+                        finish(at: Double(min(1, max(0, value.location.x / geometry.size.width))))
+                    })
+        }.frame(height: height)
+            .onChange(of: dragging) { _, active in
+                guard !active else { return }
+                // 시스템이 제스처를 취소하더라도 마지막 위치를 반영하고 재생 상태를 복구합니다.
+                DispatchQueue.main.async {
+                    if !dragging, let fraction = dragProgress { finish(at: fraction) }
+                }
+            }
+            .onDisappear {
+                if dragProgress != nil {
+                    dragProgress = nil
+                    lastSeek = 0
+                    onScrubbingChanged(false)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("오디오 파형 재생 위치")
+            .accessibilityValue("\(Int(displayedProgress * 100))퍼센트")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: finish(at: min(1, displayedProgress + 0.05))
+                case .decrement: finish(at: max(0, displayedProgress - 0.05))
+                @unknown default: break
+                }
+            }
+    }
+}
+
+// 슬라이더를 움직이는 동안 수치만 갱신하고 손을 뗄 때 한 번만 프로젝트를 수정합니다.
+private struct AudioValueSlider: View {
+    let title: String
+    let value: Double
+    let bounds: ClosedRange<Double>
+    let step: Double
+    let format: (Double) -> String
+    let commit: (Double) -> Void
+    @State private var draft: Double?
+    @State private var editing = false
+
+    private var displayed: Double {
+        let candidate = draft ?? value
+        return min(bounds.upperBound, max(bounds.lowerBound, candidate.isFinite ? candidate : bounds.lowerBound))
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(format(displayed)).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(AppTheme.accent)
+            }
+            Slider(value: Binding(get: { displayed }, set: { next in
+                if editing { draft = next }
+                else { commit(next) }
+            }), in: bounds, step: step, onEditingChanged: { active in
+                if active { draft = displayed; editing = true }
+                else {
+                    let next = displayed
+                    editing = false; draft = nil
+                    if abs(next - value) > 0.0001 { commit(next) }
+                }
+            }).tint(AppTheme.accent).accessibilityLabel(title)
+        }
+    }
+}
+
+// 실제 파형 위에 음량의 시작/끝 변화 구간을 표시합니다.
+private struct AudioFadeSettings: View {
+    let range: AudioEditorRange
+    let fadeIn: Double
+    let fadeOut: Double
+    let preview: (Double, Double) -> Void
+    let commit: (Double, Double) -> Void
+    @State private var draftIn: Double?
+    @State private var draftOut: Double?
+    @State private var editingIn = false
+    @State private var editingOut = false
+
+    private var limit: Double { max(0.001, min(10, range.duration / 2)) }
+    private var incoming: Double { min(limit, max(0, draftIn ?? fadeIn)) }
+    private var outgoing: Double { min(limit, max(0, draftOut ?? fadeOut)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("시작 / 끝 음량 변화").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button {
+                    draftIn = nil; draftOut = nil
+                    commit(0, 0)
+                } label: {
+                    Label("초기화", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(minHeight: 36)
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+            }
+            fadeSlider(leading: true)
+            fadeSlider(leading: false)
+            Text("타임라인에서 변화를 바로 확인하세요. 손을 떼면 소리에 적용됩니다. 각 길이는 클립의 절반, 최대 10초까지 가능합니다.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+        }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func fadeSlider(leading: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(leading ? "페이드 인 · 서서히 커지기" : "페이드 아웃 · 서서히 작아지기")
+                    .font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 4)
+                Text(String(format: "%.2f초", leading ? incoming : outgoing))
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(AppTheme.accent)
+            }
+            Slider(value: Binding(
+                get: { leading ? incoming : outgoing },
+                set: { value in
+                    if leading {
+                        if editingIn { draftIn = value; preview(value, outgoing) } else { commit(value, outgoing) }
+                    } else {
+                        if editingOut { draftOut = value; preview(incoming, value) } else { commit(incoming, value) }
+                    }
+                }), in: 0...limit, onEditingChanged: { active in
+                    if leading {
+                        if active { draftIn = incoming; editingIn = true }
+                        else {
+                            let value = incoming
+                            editingIn = false; draftIn = nil
+                            commit(value, outgoing)
+                        }
+                    } else {
+                        if active { draftOut = outgoing; editingOut = true }
+                        else {
+                            let value = outgoing
+                            editingOut = false; draftOut = nil
+                            commit(incoming, value)
+                        }
+                    }
+                }).tint(AppTheme.accent)
+                .accessibilityLabel(leading ? "페이드 인" : "페이드 아웃")
+        }
+    }
+}
+
+// 속도는 패널에 진입한 시점의 클립을 기준으로 계산하고 완료 버튼에서만 저장합니다.
+private struct AudioSpeedSettings: View {
+    let draft: AudioSpeedDraft
+    let maximumDuration: Double
+    let setRate: (Double) -> Void
+
+    private var fits: Bool { draft.fits(maximumDuration: maximumDuration) }
+    private var rates: [Double] { [0.25, 0.5, 1, 1.5, 2] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("재생 속도").font(.system(size: 14, weight: .semibold))
+                    Text(String(format: "현재 적용값 %.2f×", draft.originalRate))
+                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                }
+                Spacer()
+                Text(String(format: "%.2f×", draft.rate))
+                    .font(.system(size: 28, weight: .bold, design: .monospaced))
+                    .foregroundStyle(fits ? AppTheme.accent : Color.orange)
+            }
+            HStack(spacing: 5) {
+                ForEach(rates, id: \.self) { value in
+                    Button { setRate(value) } label: {
+                        Text(String(format: "%.2g×", value))
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .foregroundStyle(abs(draft.rate - value) < 0.001 ? AppTheme.accentForeground : AppTheme.primaryText)
+                            .background(abs(draft.rate - value) < 0.001 ? AppTheme.accent : AppTheme.background,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain)
+                }
+            }
+            Slider(value: Binding(get: { draft.rate }, set: setRate), in: 0.25...2, step: 0.05)
+                .tint(AppTheme.accent).accessibilityLabel("재생 속도")
+            HStack {
+                Text("느리게")
+                Spacer()
+                Text("빠르게")
+            }.font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            HStack(spacing: 12) {
+                durationCell("변경 전 길이", seconds: draft.originalDuration)
+                Image(systemName: "arrow.right").foregroundStyle(AppTheme.secondaryText)
+                durationCell("변경 후 예상 길이", seconds: draft.proposedDuration)
+            }
+            if !fits {
+                Label("다음 클립 또는 영상 끝과 겹쳐 적용할 수 없어요. 속도를 높이거나 먼저 공간을 확보해 주세요.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12)).foregroundStyle(Color.orange)
+            } else {
+                Text("완료를 누르면 적용됩니다. 그 전에는 원래 속도로 재생되고 뒤로 가면 변경이 취소됩니다.")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            }
+            Button("변경 취소 · 초기값으로") { setRate(draft.originalRate) }
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.accent)
+        }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func durationCell(_ title: String, seconds: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
+            Text(String(format: "%.2f초", seconds))
+                .font(.system(size: 17, weight: .semibold, design: .monospaced))
+        }.padding(9).frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppTheme.background, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
 struct EditorView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @Environment(\.dismiss) private var dismiss
@@ -655,14 +1095,18 @@ struct EditorView: View {
     @State private var wantsPlayback = false
     @State private var isSeeking = false
     @State private var seekGeneration = UUID()
+    @State private var pendingPreviewSeek: Double?
+    @State private var playAfterPreviewSeek = false
     @State private var selectedTrack: TrackKind?
     @State private var overlayPinch: (id: UUID, scale: Double)?
     @State private var overlayRotate: (id: UUID, degrees: Double)?
     @State private var trackDrag: TrackDrag?
+    @GestureState private var trackClipGestureActive = false
     @State private var trackRowDrag: TrackRowDrag?
     @GestureState private var trackRowGestureActive = false
     private let trackLaneHeight: CGFloat = 38
     private let trackLaneSpacing: CGFloat = 4
+    @State private var audioLaneHeights: [TrackKind: TimelineAudioLaneHeight] = [:]
     @State private var pipSelection: UUID?
     @State private var pipDragStart: CGPoint?
     @State private var pipDragPosition: CGPoint?
@@ -670,6 +1114,7 @@ struct EditorView: View {
     @State private var audioDurations: [String: Double] = [:]
     @State private var audioSourceEnds: [String: Double] = [:]
     @State private var audioSourceStarts: [String: Double] = [:]
+    @State private var audioFilesWithoutSound: Set<String> = []
     @State private var inspectorOpen = true
     @State private var hslBand = 0
     @State private var curveChannel = "red"
@@ -763,13 +1208,37 @@ struct EditorView: View {
     @State private var recorder: AVAudioRecorder?
     @State private var recordingStart = 0.0
     @State private var preparingRecording = false
-    @State private var showAudioLibrary = false
-    @State private var audioLibraryTab = "음악"
+    @State private var audioMode = false
+    @State private var audioTab: AudioEditorTab = .home
+    @State private var audioTimelineTool: AudioEditTool?
+    @State private var audioSpeedDraft: AudioSpeedDraft?
+    @State private var audioOpenedFromMore = false
+    @State private var audioEditMessage: String?
+    @State private var audioRevealTrackID: UUID?
+    @State private var audioFadeDraft: (id: UUID, incoming: Double, outgoing: Double)?
     @State private var audioSearch = ""
     @State private var audioCategory = "전체"
+    @FocusState private var audioSearchFocused: Bool
+    @AppStorage("audioFavoriteIDs") private var audioFavorites = ""
+    @AppStorage("audioRecentIDs") private var audioRecent = ""
+    @State private var audioFavoriteScope = "즐겨찾기"
     @State private var audioPreview: AVAudioPlayer?
-    @State private var playingAudio: String?
+    @State private var auditionEntry: AudioCatalogEntry?
+    @State private var auditionURL: URL?
+    @State private var audioPreviewTime: Double = 0
+    @State private var auditionScrubbing = false
+    @State private var auditionResumeOnScrubEnd = false
+    @State private var audioPreviewDuration: Double = 0
+    @State private var audioPreviewPlaying = false
+    @State private var audioAssetLoading: String?
+    @State private var recordingElapsed: Double = 0
+    @State private var recordingLevel: Double = 0
+    @State private var audioImportKind = "music"
     @State private var showMusicPicker = false
+    @State private var audioExtracting = false
+    @AppStorage("audioPortraitPanelFraction") private var audioPortraitPanelFraction = 0.65
+    @AppStorage("audioLandscapePanelFraction") private var audioLandscapePanelFraction = 0.55
+    @GestureState private var audioResizeTranslation: CGFloat = 0
     @State private var showAddPicker = false
     @State private var addItems: [PhotosPickerItem] = []
     @State private var importing = false
@@ -800,6 +1269,7 @@ struct EditorView: View {
     @State private var userTimelineHeight: CGFloat?
     @GestureState private var timelineResizeTranslation: CGFloat = 0
     @State private var scrubStart: Double?
+    @GestureState private var timelineScrubActive = false
 
     private let tools = [("scissors", "자르기"), ("rotate.right", "회전"), ("arrow.left.arrow.right", "순서"), ("speedometer", "속도"), ("rectangle", "캔버스"), ("viewfinder", "경계선"), ("speaker.wave.2", "오디오"), ("sparkles", "효과"), ("textformat", "텍스트"), ("star", "스티커"), ("camera.filters", "필터"), ("rectangle.on.rectangle", "영상 레이어")]
 
@@ -809,14 +1279,17 @@ struct EditorView: View {
         return tools.filter { basic.contains($0.1) || $0.1 == activeTool }
     }
 
-    var body: some View {
+    // SwiftUI 타입 추론 부담을 줄이기 위해 화면과 프레젠테이션을 나눕니다.
+    private var editorLifecycleContent: some View {
         editorScreen
         .onPreferenceChange(EditingPreviewSizeKey.self) { size in
             if !canvasMode && size.width > 0 && size.height > 0 { editingPreviewSize = size }
         }
         .toolbar(.hidden, for: .navigationBar)
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
-            guard let item = notification.object as? AVPlayerItem, item === player.currentItem else { return }
+            guard let item = notification.object as? AVPlayerItem, item === player.currentItem,
+                  wantsPlayback, !isSeeking, !previewLoading,
+                  player.currentTime().seconds >= project.duration - 0.08 else { return }
             pausePlayback()
             playhead = project.duration
         }
@@ -825,6 +1298,8 @@ struct EditorView: View {
             if phase == .background {
                 resetOverlayMove()
                 trackRowDrag = nil
+                trackDrag = nil
+                stopAudioAudition()
                 pausePlayback(); finishRecording()
             }
         }
@@ -851,14 +1326,20 @@ struct EditorView: View {
         .onDisappear {
             resetOverlayMove()
             trackRowDrag = nil
+            trackDrag = nil
             // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
             guard !showFullPreview else { return }
             finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
-            audioPreview?.stop()
+            stopAudioAudition()
+            audioMode = false
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             if let playerTimeObserver { player.removeTimeObserver(playerTimeObserver); self.playerTimeObserver = nil }
             persist()
         }
+    }
+
+    private var editorAssetPickerContent: some View {
+        editorLifecycleContent
         .background {
             Color.clear.frame(width: 1, height: 1)
                 .sheet(isPresented: $showStickerImporter, onDismiss: {
@@ -901,6 +1382,10 @@ struct EditorView: View {
                     Text(fontImportError ?? "")
                 }
         }
+    }
+
+    private var editorDocumentContent: some View {
+        editorAssetPickerContent
         .fileImporter(isPresented: $showLUTImporter, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .plainText, .plainText]) { result in
             do {
                 let source = try result.get()
@@ -951,6 +1436,10 @@ struct EditorView: View {
                 backgroundItem = nil
             }
         }
+    }
+
+    private var editorMediaContent: some View {
+        editorDocumentContent
         .sheet(isPresented: $showAddPicker) {
             MediaSelectionView { assets in
                 guard !assets.isEmpty, !importing else { return }
@@ -988,24 +1477,55 @@ struct EditorView: View {
                 persist()
             }
         }
-        .fileImporter(isPresented: $showMusicPicker, allowedContentTypes: [.audio, .movie]) { result in
-            guard !importing else { return }
-            importing = true
-            Task {
-                defer { importing = false }
-                do {
-                    let source = try result.get()
-                    let name = try await library.importMusic(source, projectID: project.id)
-                    addCue(AudioCue(file: name, label: source.deletingPathExtension().lastPathComponent,
-                                    start: min(playhead, max(0, project.duration - 0.1)), volume: 0.25, kind: "music"))
-                } catch {
+    }
+
+    private var audioImportContentTypes: [UTType] {
+        if audioImportKind == "extracted" {
+            return [UTType.movie]
+        }
+        return [UTType.audio]
+    }
+
+    private func handleAudioImport(_ result: Result<URL, Error>) {
+        guard !importing else { return }
+        let source: URL
+        switch result {
+        case .success(let url):
+            source = url
+        case .failure(let error):
+            let failure = error as NSError
+            if failure.domain != NSCocoaErrorDomain || failure.code != CocoaError.Code.userCancelled.rawValue {
+                importError = error.localizedDescription
+            }
+            return
+        }
+        let kind: String = audioImportKind
+        let start: Double = audioAddStart
+        let projectID: UUID = project.id
+        let volume: Float = kind == "music" ? 0.25 : 1.0
+        let label: String = source.deletingPathExtension().lastPathComponent
+        importing = true
+        Task {
+            defer { importing = false }
+            do {
+                let name: String = try await library.importMusic(source, projectID: projectID)
+                let cue = AudioCue(file: name, label: label, start: start, volume: volume, kind: kind)
+                addCue(cue)
+                if playhead >= project.duration { seek(to: start) }
+            } catch {
+                let failure = error as NSError
+                if failure.domain != NSCocoaErrorDomain || failure.code != CocoaError.Code.userCancelled.rawValue {
                     importError = error.localizedDescription
                 }
             }
         }
-        .sheet(isPresented: $showAudioLibrary, onDismiss: { audioPreview?.stop(); audioPreview = nil; playingAudio = nil }) {
-            audioLibraryView()
-        }
+    }
+
+    var body: some View {
+        editorMediaContent
+        .fileImporter(isPresented: $showMusicPicker,
+                      allowedContentTypes: audioImportContentTypes,
+                      onCompletion: handleAudioImport)
         .sheet(item: $transitionBoundary) { boundary in transitionPicker(boundary) }
         .sheet(isPresented: $showSubtitleTranslation) {
             if #available(iOS 18.0, *) {
@@ -1018,6 +1538,9 @@ struct EditorView: View {
             if let clip = selectedClip { colorEditor(clip) }
         }
         .sheet(isPresented: $showExport) { ExportSheet(project: project, library: library) }
+        .onChange(of: showFullPreview) { _, showing in
+            if showing { stopAudioAudition() }
+        }
         .fullScreenCover(isPresented: $showFullPreview) {
             ZStack(alignment: .topTrailing) {
                 Color.black.ignoresSafeArea()
@@ -1044,6 +1567,10 @@ struct EditorView: View {
                     }
                 } else if stickerMode {
                     stickerEditorLayout(size: geometry.size)
+                } else if audioMode {
+                    audioEditorLayout(size: geometry.size)
+                } else if activeTool == "오디오", let cue = selectedAudioCue, let tool = audioTimelineTool {
+                    AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
                 } else if textMode {
                     if geometry.size.width > geometry.size.height {
                         HStack(spacing: 0) { AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity); AnyView(textModePanel(scrollOptions: true)).frame(width: geometry.size.width * 0.43) }
@@ -1204,7 +1731,7 @@ struct EditorView: View {
                 Text(project.canvas ?? "원본 비율").font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .padding(7).foregroundStyle(.white).background(.black.opacity(0.6), in: Capsule())
                 Spacer()
-            }; Spacer(); HStack { Spacer(); Button { showFullPreview = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: Circle()) }.accessibilityLabel("전체 화면 미리보기") } }.padding(12)
+            }; Spacer(); HStack { Spacer(); Button { showFullPreview = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: Circle()) }.disabled(audioMode && (recorder != nil || audioBusy)).accessibilityLabel("전체 화면 미리보기") } }.padding(12)
         }.clipped().accessibilityIdentifier("editor.preview")
     }
 
@@ -1346,7 +1873,8 @@ struct EditorView: View {
                 }.frame(width: width, height: height)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
-        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil)
+        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil && !audioMode &&
+                           !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of: overlayMoveGestureActive) { _, active in
             guard !active else { return }
             DispatchQueue.main.async {
@@ -1453,10 +1981,39 @@ struct EditorView: View {
     }
 
     // 재생 버튼의 탭은 유지하고 세로 드래그만 타임라인 높이에 반영합니다.
+    private func isAudioLane(_ id: TrackKind) -> Bool {
+        switch id {
+        case .cue, .music: return true
+        default: return false
+        }
+    }
+
+    private func laneHeight(_ lane: StudioLane) -> CGFloat {
+        isAudioLane(lane.id) ? (audioLaneHeights[lane.id] ?? .standard).points : trackLaneHeight
+    }
+
+    private func setAudioLaneHeight(_ value: TimelineAudioLaneHeight, lane: StudioLane) {
+        guard isAudioLane(lane.id), trackRowDrag == nil, trackDrag == nil, scrubStart == nil else { return }
+        audioLaneHeights[lane.id] = value
+        UISelectionFeedbackGenerator().selectionChanged()
+        if let selectedAudioCue, lane.id == .cue(selectedAudioCue.laneID) {
+            // 변경한 행이 스크롤 영역 아래로 밀리면 다시 보이도록 합니다.
+            audioRevealTrackID = selectedAudioCue.id
+        }
+    }
+
     private func timelineHeight(availableHeight: CGFloat, translation: CGFloat = 0) -> CGFloat {
-        let minimum = min(availableHeight * 0.22, 158 + CGFloat(min(studioTracks.count, 1)) * 38)
+        let minimum = min(availableHeight * 0.22, 158 + CGFloat(min(studioLanes.count, 1)) * 38)
         let maximum = max(minimum, availableHeight * 0.52)
-        return min(maximum, max(minimum, (userTimelineHeight ?? minimum) - translation))
+        let selectedAudio = activeTool == "오디오" && (selectedAudioCue != nil || selectedTrack == .music)
+        // 처음 오디오 트랙을 추가했을 때 기본 타임라인에서 영상과 음원을 함께 볼 공간을 확보합니다.
+        // 사용자가 직접 조정한 타임라인 높이는 그대로 존중합니다.
+        let selectedLaneHeight = studioLanes.first(where: { lane in lane.clips.contains(where: { $0.id == selectedTrack }) })
+            .map { laneHeight($0) } ?? TimelineAudioLaneHeight.standard.points
+        let preferredAudioHeight = min(300, max(220, 158 + selectedLaneHeight))
+        let hasOriginalLane = studioLanes.contains { $0.id == .cue(project.id) }
+        let defaultHeight = (selectedAudio || hasOriginalLane) ? min(maximum, max(minimum, min(preferredAudioHeight, availableHeight * 0.40))) : minimum
+        return min(maximum, max(minimum, (userTimelineHeight ?? defaultHeight) - translation))
     }
 
     private func timelineResizeGesture(availableHeight: CGFloat) -> some Gesture {
@@ -1493,7 +2050,7 @@ struct EditorView: View {
 
     private var mediaMetadataKey: String {
         let video = (project.videoLayers ?? []).map { $0.id.uuidString + $0.clip.fileName }
-        let audio = (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 }
+        let audio = project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 }
         return (video + audio).joined(separator: "|")
     }
 
@@ -1506,16 +2063,44 @@ struct EditorView: View {
                 pipSizes[layer.id] = CGRect(origin: .zero, size: size).applying(transform).standardized.size
             }
         }
-        let files = Set((project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 })
-        for file in files where audioDurations[file] == nil {
+        let files = Set(project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 })
+        for file in files where audioDurations[file] == nil && !audioFilesWithoutSound.contains(file) {
             let asset = AVURLAsset(url: library.projectFile(file, projectID: project.id))
-            if let track = try? await asset.loadTracks(withMediaType: .audio).first,
-               let range = try? await track.load(.timeRange), !Task.isCancelled, range.duration.seconds.isFinite {
-                audioDurations[file] = max(0, range.duration.seconds)
-                if range.end.seconds.isFinite { audioSourceEnds[file] = max(0, range.end.seconds) }
-                if range.start.seconds.isFinite { audioSourceStarts[file] = max(0, range.start.seconds) }
+            do {
+                let tracks = try await asset.loadTracks(withMediaType: .audio)
+                guard !Task.isCancelled else { return }
+                guard let track = tracks.first else {
+                    audioFilesWithoutSound.insert(file)
+                    continue
+                }
+                let range = try await track.load(.timeRange)
+                guard !Task.isCancelled else { return }
+                guard range.start.seconds.isFinite, range.end.seconds.isFinite, range.duration.seconds.isFinite,
+                      range.duration.seconds > 0 else { continue }
+                audioSourceStarts[file] = max(0, range.start.seconds)
+                audioSourceEnds[file] = max(0, range.end.seconds)
+                audioDurations[file] = range.duration.seconds
+            } catch {
+                // 취소 또는 일시적 읽기 오류는 무음 영상으로 확정하지 않습니다.
+                if Task.isCancelled { return }
             }
         }
+    }
+
+    private var editorAudioCues: [AudioCue] {
+        let linked = project.linkedOriginalAudioCues.filter {
+            audioSourceEnds[$0.file] != nil && audioRange($0) != nil
+        }
+        return linked + (project.cues ?? [])
+    }
+
+    private func audioCue(id: UUID) -> AudioCue? {
+        editorAudioCues.first { $0.id == id }
+    }
+
+    private func isLinkedOriginalTrack(_ id: TrackKind) -> Bool {
+        guard case .cue(let cueID) = id else { return false }
+        return project.isLinkedOriginalAudio(cueID)
     }
 
     private var studioTracks: [StudioTrack] {
@@ -1535,23 +2120,45 @@ struct EditorView: View {
             rows.append(StudioTrack(id: .music, title: "배경 음악", icon: "music.note", color: AppTheme.audio,
                                     start: start, end: min(project.duration, start + (audioDurations[file] ?? 0)), editableEdges: false))
         }
-        for cue in project.cues ?? [] {
-            let available = max(0, (audioSourceEnds[cue.file] ?? (cue.sourceStart + (cue.length ?? 0))) - cue.sourceStart)
-            let duration = min(cue.length ?? available, available) / max(0.25, cue.speed)
-            rows.append(StudioTrack(id: .cue(cue.id), title: cue.label, icon: cue.kind == "music" ? "music.note" : "waveform", color: AppTheme.audio,
-                                    start: cue.start, end: min(project.duration, cue.start + duration), editableEdges: audioSourceEnds[cue.file] != nil))
+        for cue in editorAudioCues {
+            let range = audioRange(cue)
+            let start = range?.start ?? min(project.duration, max(0, cue.start))
+            rows.append(StudioTrack(id: .cue(cue.id), title: cue.label, icon: cue.kind == "original" ? "link" : cue.kind == "music" ? "music.note" : "waveform", color: AppTheme.audio,
+                                    start: start, end: range?.end ?? start,
+                                    editableEdges: cue.kind != "original" && audioSourceEnds[cue.file] != nil && range != nil, laneID: .cue(cue.laneID)))
         }
-        let order = TimelineTrackOrder.resolved(stored: project.timelineTrackOrder, available: rows.map { $0.id.storageID })
-        let byID = Dictionary(rows.map { ($0.id.storageID, $0) }, uniquingKeysWith: { first, _ in first })
-        return order.compactMap { byID[$0] }
+        return rows
+    }
+
+    private var studioLanes: [StudioLane] {
+        let tracks = studioTracks
+        let groups = Dictionary(grouping: tracks, by: { $0.rowID })
+        // 사용자 지정 순서가 없다면 원본 소리 행은 메인 영상 바로 아래에 둡니다.
+        let originalKey = TrackKind.cue(project.id).storageID
+        let stored = project.timelineTrackOrder ?? []
+        let preferred = stored.contains(originalKey) ? stored : [originalKey] + stored
+        let order = TimelineTrackOrder.resolved(stored: preferred, available: tracks.map { $0.rowID.storageID })
+        let ids = Dictionary(tracks.map { ($0.rowID.storageID, $0.rowID) }, uniquingKeysWith: { first, _ in first })
+        return order.compactMap { key in
+            guard let id = ids[key], let clips = groups[id] else { return nil }
+            return StudioLane(id: id, clips: clips.sorted { $0.start < $1.start })
+        }
     }
 
     private var timeline: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("타임라인").font(.system(size: 12, weight: .bold))
-                Text("\(studioTracks.count + 1)개 트랙").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-                if studioTracks.count > 1 {
+                if let drag = trackDrag, drag.leading == nil,
+                   let row = studioTracks.first(where: { $0.id == drag.id }) {
+                    Text(String(format: "%.2f초", displayRange(row).lowerBound))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(AppTheme.accent)
+                        .accessibilityLabel("클립 시작 위치")
+                } else {
+                    Text("\(studioLanes.count + 1)개 트랙").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                }
+                if studioLanes.count > 1 {
                     Image(systemName: "line.3.horizontal").font(.system(size: 10, weight: .medium))
                         .foregroundStyle(AppTheme.secondaryText).accessibilityLabel("트랙 왼쪽 손잡이로 위아래 순서 이동")
                 }
@@ -1576,54 +2183,7 @@ struct EditorView: View {
                         studioRuler(width: width, pps: pps)
                     }.frame(height: 26)
                     ZStack(alignment: .topLeading) {
-                        ScrollView(.vertical) {
-                            VStack(spacing: trackLaneSpacing) {
-                                HStack(spacing: 0) {
-                                    laneLabel("V1", icon: "film.fill", color: AppTheme.video, width: labelWidth)
-                                    ZStack(alignment: .leading) {
-                                        AppTheme.elevated.opacity(0.6)
-                                        HStack(spacing: 0) {
-                                            ForEach(project.clips) { clip in
-                                                clipTile(clip, timelineWidth: width).frame(width: max(1, pps * clip.duration))
-                                                    .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
-                                            }
-                                        }.fixedSize(horizontal: true, vertical: false)
-                                            .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
-                                        ForEach(Array(project.clips.dropLast().enumerated()), id: \.element.id) { index, clip in
-                                            let boundary = project.clips.prefix(index + 1).reduce(0.0) { $0 + $1.duration }
-                                            let target = project.clips[index + 1]
-                                            Button {
-                                                pausePlayback(); transitionBoundary = TransitionBoundary(id: clip.id, nextID: target.id)
-                                            } label: {
-                                                Image(systemName: "arrow.left.arrow.right")
-                                                    .font(.system(size: 11, weight: .bold))
-                                                    .foregroundStyle(clip.transitionTarget == target.id && clip.transitionOut != nil ? AppTheme.accentForeground : AppTheme.primaryText).frame(width: 32, height: 32)
-                                                    .background(clip.transitionTarget == target.id && clip.transitionOut != nil ? AppTheme.accent : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
-                                            }.buttonStyle(.plain).accessibilityLabel("클립 사이 화면 전환")
-                                                .position(x: width / 2 + CGFloat(boundary - timelineCenterTime) * pps, y: 28)
-                                                .zIndex(2)
-                                        }
-                                    }.frame(width: width, height: 56, alignment: .leading).clipped()
-                                        .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
-                                }
-                                let rows = studioTracks
-                                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                    HStack(spacing: 0) {
-                                        trackOrderHandle(row, index: index, count: rows.count, width: labelWidth)
-                                        timelineRow(row, width: width, pps: pps)
-                                    }
-                                    .background(trackRowDrag?.id == row.id ? AppTheme.accent.opacity(0.12) : .clear)
-                                    .overlay {
-                                        if let drag = trackRowDrag, drag.targetIndex == index, drag.startIndex != index {
-                                            Rectangle().fill(AppTheme.accent).frame(height: 2)
-                                                .frame(maxHeight: .infinity, alignment: index < drag.startIndex ? .top : .bottom)
-                                                .allowsHitTesting(false)
-                                        }
-                                    }
-                                }
-                            }.padding(.bottom, 4)
-                        }.scrollIndicators(.visible)
-                        .scrollDisabled(trackRowDrag != nil)
+                        AnyView(timelineLanes(width: width, labelWidth: labelWidth, pps: pps))
                         Rectangle().fill(AppTheme.accent).frame(width: 2)
                             .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - 1 - CGFloat(timelineViewportOffset) * pps).allowsHitTesting(false)
                     }
@@ -1639,6 +2199,18 @@ struct EditorView: View {
                 Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
             }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }.padding(.top, 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+        .onChange(of: trackClipGestureActive) { _, active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !trackClipGestureActive { trackDrag = nil }
+            }
+        }
+        .onChange(of: timelineScrubActive) { _, active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !timelineScrubActive { scrubStart = nil }
+            }
+        }
         .onChange(of: trackRowGestureActive) { _, active in
             // 시스템이 드래그를 취소하면 저장된 순서는 그대로 두고 표시만 정리합니다.
             guard !active else { return }
@@ -1648,15 +2220,124 @@ struct EditorView: View {
         }
     }
 
-    private func trackOrderHandle(_ row: StudioTrack, index: Int, count: Int, width: CGFloat) -> some View {
-        Button { selectTrack(row) } label: {
+    private func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
+        ScrollViewReader { scrollProxy in
+            ScrollView(.vertical) {
+                VStack(spacing: trackLaneSpacing) {
+                    HStack(spacing: 0) {
+                        laneLabel("V1", icon: "film.fill", color: AppTheme.video, width: labelWidth)
+                        ZStack(alignment: .leading) {
+                            AppTheme.elevated.opacity(0.6)
+                                .contentShape(Rectangle())
+                                .onTapGesture { clearTimelineSelection() }
+                            HStack(spacing: 0) {
+                                ForEach(project.clips) { clip in
+                                    clipTile(clip, timelineWidth: width).frame(width: max(1, pps * clip.duration))
+                                        .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
+                                }
+                            }.fixedSize(horizontal: true, vertical: false)
+                                .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
+                            ForEach(Array(project.clips.dropLast().enumerated()), id: \.element.id) { index, clip in
+                                let boundary = project.clips.prefix(index + 1).reduce(0.0) { $0 + $1.duration }
+                                let target = project.clips[index + 1]
+                                Button {
+                                    pausePlayback(); transitionBoundary = TransitionBoundary(id: clip.id, nextID: target.id)
+                                } label: {
+                                    Image(systemName: "arrow.left.arrow.right")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(clip.transitionTarget == target.id && clip.transitionOut != nil ? AppTheme.accentForeground : AppTheme.primaryText).frame(width: 32, height: 32)
+                                        .background(clip.transitionTarget == target.id && clip.transitionOut != nil ? AppTheme.accent : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+                                }.buttonStyle(.plain).accessibilityLabel("클립 사이 화면 전환")
+                                    .position(x: width / 2 + CGFloat(boundary - timelineCenterTime) * pps, y: 28)
+                                    .zIndex(2)
+                            }
+                        }.frame(width: width, height: 56, alignment: .leading).clipped()
+                            .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
+                    }
+                    let rows = studioLanes
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        HStack(spacing: 0) {
+                            trackOrderHandle(row, index: index, count: rows.count, width: labelWidth)
+                            timelineRow(row, width: width, pps: pps)
+                        }
+                        .id(row.id)
+                        .background(trackRowDrag?.id == row.id ? AppTheme.accent.opacity(0.12) : .clear)
+                        .overlay {
+                            if let drag = trackRowDrag, drag.targetIndex == index, drag.startIndex != index {
+                                Rectangle().fill(AppTheme.accent).frame(height: 2)
+                                    .frame(maxHeight: .infinity, alignment: index < drag.startIndex ? .top : .bottom)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                    }
+                }.padding(.bottom, 4)
+            }.scrollIndicators(.visible)
+            .scrollDisabled(trackRowDrag != nil)
+            .task(id: audioRevealTrackID) {
+                guard let id = audioRevealTrackID else { return }
+                await Task.yield()
+                guard !Task.isCancelled, audioRevealTrackID == id, selectedTrack == .cue(id) else { return }
+                if trackDrag == nil, let cue = audioCue(id: id) {
+                    scrollProxy.scrollTo(TrackKind.cue(cue.laneID), anchor: .bottom)
+                }
+                audioRevealTrackID = nil
+            }
+        }
+    }
+
+    private func selectLane(_ lane: StudioLane) {
+        if let clip = lane.clips.first(where: { $0.id == selectedTrack }) ??
+                      lane.clips.first(where: { playhead >= $0.start && playhead < $0.end }) ?? lane.clips.first {
+            selectTrack(clip)
+        }
+    }
+
+    private func trackOrderHandle(_ row: StudioLane, index: Int, count: Int, width: CGFloat) -> some View {
+        let height = laneHeight(row)
+        return VStack(spacing: 0) {
+            trackOrderButton(row, index: index, count: count, width: width,
+                             height: isAudioLane(row.id) ? height - 25 : height)
+            if isAudioLane(row.id) {
+                let value = audioLaneHeights[row.id] ?? .standard
+                Button {
+                    setAudioLaneHeight(value.next, lane: row)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.up.and.down").font(.system(size: 10, weight: .semibold))
+                        Text(value.title).font(.system(size: 9, weight: .medium))
+                    }.foregroundStyle(AppTheme.accent)
+                        .frame(width: width, height: 25).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .disabled(trackRowDrag != nil || trackDrag != nil || scrubStart != nil)
+                    .accessibilityLabel("오디오 트랙 높이: \(value.title)")
+                    .accessibilityHint("탭할 때마다 작게, 기본, 크게 순환")
+                    .contextMenu {
+                        ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { option in
+                            Button {
+                                setAudioLaneHeight(option, lane: row)
+                            } label: {
+                                Label(option.title, systemImage: option == value ? "checkmark" : "arrow.up.and.down")
+                            }
+                        }
+                    }
+            }
+        }.frame(width: width, height: height)
+            .background(AppTheme.background.opacity(0.55))
+    }
+
+    private func trackOrderButton(_ row: StudioLane, index: Int, count: Int, width: CGFloat, height: CGFloat) -> some View {
+        Button { selectLane(row) } label: {
             HStack(spacing: 5) {
-                Image(systemName: row.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(row.color)
+                if row.id == .cue(project.id) {
+                    Text("A1").font(.system(size: 11, weight: .bold)).foregroundStyle(row.color)
+                } else {
+                    Image(systemName: row.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(row.color)
+                }
                 if count > 1 {
                     Image(systemName: "line.3.horizontal").font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(trackRowDrag?.id == row.id ? AppTheme.accent : AppTheme.secondaryText)
                 }
-            }.frame(width: width, height: trackLaneHeight)
+            }.frame(width: width, height: height)
                 .background(AppTheme.background.opacity(0.55)).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1673,7 +2354,7 @@ struct EditorView: View {
         .accessibilityAction(named: Text("아래로 이동")) { moveTrackRow(row.id, to: index + 1) }
     }
 
-    private func trackRowOrderGesture(_ row: StudioTrack) -> some Gesture {
+    private func trackRowOrderGesture(_ row: StudioLane) -> some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .global)
             .updating($trackRowGestureActive) { _, state, transaction in
                 state = true; transaction.disablesAnimations = true
@@ -1682,14 +2363,16 @@ struct EditorView: View {
                 guard trackDrag == nil, trimDragClipID == nil, clipDragID == nil, scrubStart == nil else { return }
                 if trackRowDrag == nil {
                     guard abs(event.translation.height) > abs(event.translation.width) else { return }
-                    let order = studioTracks.map { $0.id.storageID }
+                    let lanes = studioLanes
+                    let order = lanes.map { $0.id.storageID }
                     guard order.count > 1, let index = order.firstIndex(of: row.id.storageID) else { return }
-                    pausePlayback(); selectTrack(row, seekIfOutside: false)
-                    trackRowDrag = TrackRowDrag(id: row.id, order: order, startIndex: index, targetIndex: index)
+                    let rowPitches = lanes.map { laneHeight($0) + trackLaneSpacing }
+                    pausePlayback(); selectLane(row)
+                    trackRowDrag = TrackRowDrag(id: row.id, order: order, rowPitches: rowPitches, startIndex: index, targetIndex: index)
                 }
                 guard let drag = trackRowDrag, drag.id == row.id else { return }
                 let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
-                                                            rowPitch: trackLaneHeight + trackLaneSpacing, count: drag.order.count)
+                                                            rowPitches: drag.rowPitches)
                 if target != drag.targetIndex {
                     trackRowDrag?.targetIndex = target
                     UISelectionFeedbackGenerator().selectionChanged()
@@ -1698,15 +2381,15 @@ struct EditorView: View {
             .onEnded { event in
                 guard let drag = trackRowDrag, drag.id == row.id else { return }
                 trackRowDrag = nil
-                guard studioTracks.map({ $0.id.storageID }) == drag.order else { return }
+                guard studioLanes.map({ $0.id.storageID }) == drag.order else { return }
                 let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
-                                                            rowPitch: trackLaneHeight + trackLaneSpacing, count: drag.order.count)
+                                                            rowPitches: drag.rowPitches)
                 moveTrackRow(row.id, to: target)
             }
     }
 
     private func moveTrackRow(_ id: TrackKind, to index: Int) {
-        let order = studioTracks.map { $0.id.storageID }
+        let order = studioLanes.map { $0.id.storageID }
         let changed = TimelineTrackOrder.moving(id.storageID, to: index, in: order)
         guard changed != order else { return }
         pausePlayback()
@@ -1803,15 +2486,46 @@ struct EditorView: View {
     }
 
     private func scrubGesture(pps: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global).onChanged { value in
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($timelineScrubActive) { _, active, transaction in
+                active = true; transaction.disablesAnimations = true
+            }.onChanged { value in
             guard trimDragClipID == nil, clipDragID == nil, trackDrag == nil, trackRowDrag == nil else { return }
             guard scrubStart != nil || abs(value.translation.width) > abs(value.translation.height) else { return }
             if scrubStart == nil { pausePlayback(); scrubStart = timelineCenterTime }
             seek(to: (scrubStart ?? playhead) - Double(value.translation.width / pps))
-        }.onEnded { _ in scrubStart = nil }
+        }.onEnded { value in
+            if let start = scrubStart {
+                seek(to: start - Double(value.translation.width / pps))
+            }
+            scrubStart = nil
+        }
     }
 
-    private func selectTrack(_ row: StudioTrack, seekIfOutside: Bool = true) {
+    private func clearTimelineSelection() {
+        guard canSelectTimelineClipByTap, !audioBusy else { return }
+        selectedClipID = nil; selectedTrack = nil
+        overlaySelection = nil; pipSelection = nil
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        audioFadeDraft = nil; audioRevealTrackID = nil
+        activeTool = "자르기"; inspectorOpen = false
+    }
+
+    private func selectMainTimelineClip(_ clip: EditClip) {
+        selectedClipID = clip.id; selectedTrack = nil
+        pipSelection = nil; overlaySelection = nil
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        audioFadeDraft = nil; audioRevealTrackID = nil
+        activeTool = "자르기"; inspectorOpen = true
+    }
+
+    private func selectTrack(_ row: StudioTrack) {
+        if selectedTrack != row.id {
+            audioTimelineTool = nil
+            audioSpeedDraft = nil
+            audioOpenedFromMore = false
+            audioFadeDraft = nil
+        }
         selectedTrack = row.id
         overlaySelection = nil; pipSelection = nil
         switch row.id {
@@ -1822,92 +2536,330 @@ struct EditorView: View {
         case .cue, .music: activeTool = "오디오"
         }
         inspectorOpen = true
-        if seekIfOutside && (playhead < row.start || playhead >= row.end) { seek(to: row.start) }
     }
 
     private func displayRange(_ row: StudioTrack) -> ClosedRange<Double> {
         let start = min(project.duration, max(0, row.start)), end = max(start, min(project.duration, row.end))
         guard let drag = trackDrag, drag.id == row.id else { return start...end }
-        if let leading = drag.leading {
-            let range = TimelineMath.trimmed(start: drag.start, end: drag.end, delta: drag.delta, leading: leading, duration: project.duration)
-            if case .cue(let id) = row.id, let cue = project.cues?.first(where: { $0.id == id }),
-               let sourceEnd = audioSourceEnds[cue.file] {
-                let speed = max(0.25, cue.speed)
-                let earliest = max(0, row.start - cue.sourceStart / speed)
-                let latest = min(project.duration, row.start + max(0, sourceEnd - cue.sourceStart) / speed)
-                if leading { return min(range.upperBound, max(earliest, range.lowerBound))...range.upperBound }
-                return range.lowerBound...max(range.lowerBound, min(latest, range.upperBound))
+        if case .cue(let id) = row.id, let cue = audioCue(id: id) {
+            guard let actual = audioRange(cue), let gap = audioLaneBounds(cue, range: actual) else { return start...end }
+            let length = actual.duration
+            if let leading = drag.leading {
+                guard let sourceEnd = audioSourceEnds[cue.file] else { return start...end }
+                let rate = max(0.25, cue.speed)
+                let minimum = min(0.05, length)
+                if leading {
+                    let earliest = max(gap.lowerBound, actual.start - (actual.sourceStart - (audioSourceStarts[cue.file] ?? 0)) / rate)
+                    let next = min(end - minimum, max(earliest, drag.start + drag.delta))
+                    return min(end, next)...end
+                } else {
+                    let latest = min(gap.upperBound, actual.start + max(0, sourceEnd - actual.sourceStart) / rate)
+                    return start...max(start, min(latest, max(start + minimum, drag.end + drag.delta)))
+                }
             }
-            return range
+            return TimelineMath.movedRange(start: drag.start, end: drag.end, delta: drag.delta, within: gap)
         }
-        let length = max(0, drag.end - drag.start)
-        let moved = TimelineMath.moved(start: drag.start, length: length, delta: drag.delta, duration: project.duration)
-        return moved...min(project.duration, moved + length)
+        if let leading = drag.leading {
+            return TimelineMath.trimmed(start: drag.start, end: drag.end, delta: drag.delta, leading: leading, duration: project.duration)
+        }
+        return TimelineMath.movedRange(start: drag.start, end: drag.end, delta: drag.delta, within: 0...project.duration)
     }
 
-    private func timelineRow(_ row: StudioTrack, width: CGFloat, pps: CGFloat) -> some View {
-        let range = displayRange(row)
-        let selected = selectedTrack == row.id
-        let locked = isTrackLocked(row.id)
-        let hidden = isTrackHidden(row.id)
-        let tileWidth = max(12, CGFloat(range.upperBound - range.lowerBound) * pps)
+    private func timelineRow(_ lane: StudioLane, width: CGFloat, pps: CGFloat) -> some View {
+        let height = laneHeight(lane)
         return ZStack(alignment: .leading) {
             AppTheme.elevated.opacity(0.48)
                 .contentShape(Rectangle()).gesture(scrubGesture(pps: pps))
-            HStack(spacing: 0) {
-                if selected && !locked && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps) }
+                .simultaneousGesture(TapGesture().onEnded { _ in clearTimelineSelection() })
+            ForEach(lane.clips) { clip in
+                timelineClip(clip, width: width, pps: pps, laneHeight: height)
+                    .zIndex(trackDrag?.id == clip.id ? 2 : selectedTrack == clip.id ? 1 : 0)
+            }
+        }.frame(width: width, height: height, alignment: .leading).clipped()
+    }
+
+    // 트림 드래그 중에도 표시된 구간과 원본 시간의 대응 관계를 유지합니다.
+    private func timelineAudioMedia(_ row: StudioTrack, display: ClosedRange<Double>) -> TimelineAudioMedia? {
+        let duration = display.upperBound - display.lowerBound
+        guard duration.isFinite, duration > 0 else { return nil }
+        switch row.id {
+        case .cue(let id):
+            guard let cue = audioCue(id: id), let original = audioRange(cue) else { return nil }
+            let speed = max(0.25, cue.speed)
+            let shift = trackDrag?.id == row.id && trackDrag?.leading == true ? (display.lowerBound - original.start) * speed : 0
+            let sourceStart = max(audioSourceStarts[cue.file] ?? 0, original.sourceStart + shift)
+            let range = AudioEditorRange(start: display.lowerBound, duration: duration,
+                                         sourceStart: sourceStart, sourceLength: duration * speed)
+            return TimelineAudioMedia(file: cue.file, range: range, cue: cue)
+        case .music:
+            guard let file = project.musicFile else { return nil }
+            let range = AudioEditorRange(start: display.lowerBound, duration: duration,
+                                         sourceStart: audioSourceStarts[file] ?? 0, sourceLength: duration)
+            return TimelineAudioMedia(file: file, range: range, cue: nil)
+        default:
+            return nil
+        }
+    }
+
+    private func timelineAudioSlice(_ row: StudioTrack, range: ClosedRange<Double>, width: CGFloat, pps: CGFloat) -> TimelineAudioSlice? {
+        if let visible = TimelineAudioSlice.make(start: range.lowerBound, end: range.upperBound,
+                                                  center: timelineCenterTime, pixelsPerSecond: pps, viewportWidth: width) {
+            return visible
+        }
+        // 활성 드래그 도중 클립이 화면 밖으로 나가도 같은 View/제스처를 유지합니다.
+        guard trackDrag?.id == row.id else { return nil }
+        let right = range.lowerBound >= timelineCenterTime
+        return TimelineAudioSlice(x: right ? max(0, width - 1) : 0, width: 1,
+                                  startFraction: right ? 0 : 0.999, endFraction: right ? 0.001 : 1,
+                                  showsStart: false, showsEnd: false)
+    }
+
+    @ViewBuilder
+    private func timelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat, laneHeight: CGFloat) -> some View {
+        let display = displayRange(row)
+        if let media = timelineAudioMedia(row, display: display) {
+            if let slice = timelineAudioSlice(row, range: display, width: width, pps: pps) {
+                audioTimelineClip(row, media: media, slice: slice, pps: pps, laneHeight: laneHeight)
+            }
+        } else {
+            standardTimelineClip(row, width: width, pps: pps)
+        }
+    }
+
+    private func audioTimelineClip(_ row: StudioTrack, media: TimelineAudioMedia, slice: TimelineAudioSlice,
+                                   pps: CGFloat, laneHeight: CGFloat) -> some View {
+        let moving = trackDrag?.id == row.id && trackDrag?.leading == nil
+        let selected = selectedTrack == row.id || moving
+        let locked = isTrackLocked(row.id)
+        let muted = isTrackHidden(row.id) || media.cue?.volume == 0
+        let linked = isLinkedOriginalTrack(row.id)
+        let canAdjust = !linked && !locked && !(audioTimelineTool == .speed && selected)
+        let height = laneHeight - 4
+        let headerHeight = min(23, max(18, height * 0.4))
+        var displayCue = media.cue
+        if activeTool == "오디오", audioTimelineTool == .fade, selected,
+           let draft = audioFadeDraft, displayCue?.id == draft.id {
+            displayCue?.fadeInDuration = draft.incoming
+            displayCue?.fadeOutDuration = draft.outgoing
+        }
+        let annotations = TimelineAudioAnnotations(cue: displayCue, range: media.range)
+        let draggingEdge = trackDrag?.id == row.id ? trackDrag?.leading : nil
+        let leadingHandle = !moving && selected && canAdjust && row.editableEdges &&
+            ((slice.showsStart && slice.width >= 48) || draggingEdge == true)
+        let trailingHandle = !moving && selected && canAdjust && row.editableEdges &&
+            ((slice.showsEnd && slice.width >= 48) || draggingEdge == false)
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: moving ? "arrow.left.and.right" : locked ? "lock.fill" : muted ? "speaker.slash.fill" : row.icon)
+                    .font(.system(size: 10, weight: .medium))
+                Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                if slice.width > 95 {
+                    Text(String(format: "%.2f초", media.range.duration)).font(.system(size: 9, design: .monospaced))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.leading, leadingHandle ? 19 : 5)
+            .padding(.trailing, trailingHandle ? 19 : 5)
+            .frame(maxWidth: .infinity, alignment: .leading).frame(height: headerHeight)
+            .foregroundStyle(row.color)
+            .background(row.color.opacity(0.16))
+            .contentShape(Rectangle())
+            .gesture(clipMoveOrScrubGesture(row, pps: pps))
+            .simultaneousGesture(TapGesture().onEnded { _ in
+                guard canSelectTimelineClipByTap else { return }
+                selectTrack(row)
+            })
+            .accessibilityLabel(linked ? row.title : "\(row.title), 클립 이동")
+            .accessibilityHint(linked ? "탭하여 선택. 연결 해제 후 따로 이동할 수 있습니다" : "탭하여 선택, 길게 누른 후 좌우로 드래그하여 이동")
+            audioTimelineWaveform(row, media: media, slice: slice, annotations: annotations,
+                                  pps: pps, height: height - headerHeight)
+                .opacity(muted ? 0.48 : 1)
+        }
+        .frame(width: max(1, slice.width), height: height)
+        .background(row.color.opacity(moving ? 0.32 : selected ? 0.20 : 0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .leading) {
+            if leadingHandle {
+                laneHandle(row, leading: true, pps: pps, height: height)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if trailingHandle {
+                laneHandle(row, leading: false, pps: pps, height: height)
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? AppTheme.accent : row.color.opacity(0.5), lineWidth: moving ? 2.5 : selected ? 2 : 1)
+                .allowsHitTesting(false)
+        }
+        .offset(x: slice.x)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityHint(linked ? "영상과 함께 이동합니다. 파형 탭으로 선택" : "길게 누르고 좌우로 드래그하여 클립 이동, 파형 탭으로 선택")
+    }
+
+    private func audioTimelineWaveform(_ row: StudioTrack, media: TimelineAudioMedia, slice: TimelineAudioSlice,
+                                       annotations: TimelineAudioAnnotations, pps: CGFloat, height: CGFloat) -> some View {
+        let range = media.range
+        let fractionSpan = slice.endFraction - slice.startFraction
+        return ZStack {
+            AudioWaveformView(url: library.projectFile(media.file, projectID: project.id),
+                              sourceStart: range.sourceStart + range.sourceLength * slice.startFraction,
+                              sourceLength: range.sourceLength * fractionSpan,
+                              showsStatus: slice.width >= 110, tint: row.color.opacity(0.90), barSpacing: 2)
+            TimelineAudioAnnotationsView(annotations: annotations, slice: slice,
+                                         activeFraction: audioTimelineTool == .keyframe && selectedTrack == row.id &&
+                                            playhead >= range.start && playhead <= range.end ? range.fraction(at: playhead) : nil)
+        }.frame(maxWidth: .infinity).frame(height: max(1, height))
+            .contentShape(Rectangle())
+            .gesture(clipMoveOrScrubGesture(row, pps: pps))
+            .simultaneousGesture(SpatialTapGesture().onEnded { event in
+                guard canSelectTimelineClipByTap else { return }
+                // 이미 선택한 클립의 키프레임 표식만 탐색 예외로 처리합니다.
+                if activeTool == "오디오", audioTimelineTool == .keyframe, selectedTrack == row.id,
+                   let marker = annotations.keyframe(at: event.location, in: slice,
+                                                    size: CGSize(width: max(1, slice.width), height: max(1, height))) {
+                    seek(to: range.time(at: marker.fraction))
+                } else {
+                    selectTrack(row)
+                }
+            })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(row.title) 파형, \(range.start.timeLabel)부터 \(range.end.timeLabel)까지")
+            .accessibilityHint(isLinkedOriginalTrack(row.id) ? "탭하여 선택, 가로 드래그로 탐색. 연결 해제 후 독립 이동 가능" : "탭하여 선택, 가로 드래그로 탐색, 길게 누른 후 좌우로 이동")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                selectTrack(row)
+            }
+    }
+
+    private func standardTimelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat) -> some View {
+        let range = displayRange(row)
+        let moving = trackDrag?.id == row.id && trackDrag?.leading == nil
+        let selected = selectedTrack == row.id || moving
+        let locked = isTrackLocked(row.id)
+        let canAdjust = !locked && !(audioTimelineTool == .speed && selectedTrack == row.id)
+        let hidden = isTrackHidden(row.id)
+        let actualWidth = CGFloat(range.upperBound - range.lowerBound) * pps
+        let tileWidth = row.laneID != nil && actualWidth > 0 ? max(1, actualWidth - 1) : max(12, actualWidth)
+        return HStack(spacing: 0) {
+                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps) }
                 HStack(spacing: 4) {
-                    Image(systemName: locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon).font(.system(size: 10, weight: .medium))
+                    Image(systemName: moving ? "arrow.left.and.right" : locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon).font(.system(size: 10, weight: .medium))
                     Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                }.padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.horizontal, 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .onTapGesture { selectTrack(row) }
-                .gesture(trackGesture(row, leading: nil, pps: pps))
-                if selected && !locked && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps) }
+                .gesture(clipMoveOrScrubGesture(row, pps: pps))
+                .simultaneousGesture(TapGesture().onEnded { _ in
+                    guard canSelectTimelineClipByTap else { return }
+                    selectTrack(row)
+                })
+                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps) }
             }
             .frame(width: tileWidth, height: 34)
             .foregroundStyle(row.color)
             .background(row.color.opacity(selected ? 0.33 : 0.19), in: RoundedRectangle(cornerRadius: 5))
-            .background {
-                if case .cue(let id) = row.id, let cue = project.cues?.first(where: { $0.id == id }) {
-                    let speed = max(0.25, cue.speed)
-                    let shift = trackDrag?.id == row.id && trackDrag?.leading == true ? (range.lowerBound - row.start) * speed : 0
-                    AudioWaveformView(url: library.projectFile(cue.file, projectID: project.id),
-                                      sourceStart: max(0, cue.sourceStart + shift), sourceLength: max(0, range.upperBound - range.lowerBound) * speed)
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
-                } else if case .music = row.id, let file = project.musicFile {
-                    AudioWaveformView(url: library.projectFile(file, projectID: project.id),
-                                      sourceStart: audioSourceStarts[file] ?? 0,
-                                      sourceLength: max(0, range.upperBound - range.lowerBound))
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
-                }
+            .overlay {
+                RoundedRectangle(cornerRadius: 5).strokeBorder(selected ? AppTheme.accent : row.color.opacity(0.4), lineWidth: moving ? 2.5 : selected ? 2 : 1)
+                    .allowsHitTesting(false)
             }
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(selected ? AppTheme.accent : row.color.opacity(0.4), lineWidth: selected ? 2 : 1))
             .offset(x: width / 2 + CGFloat(range.lowerBound - timelineCenterTime) * pps)
             .accessibilityLabel("\(row.title), \(range.lowerBound.timeLabel)부터 \(range.upperBound.timeLabel)까지\(locked ? ", 잠김" : "")\(hidden ? ", 숨김 또는 음소거" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
-        }.frame(width: width, height: trackLaneHeight, alignment: .leading).clipped()
+            .accessibilityHint("탭하여 선택, 길게 누른 후 좌우로 드래그하여 이동")
     }
 
-    private func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 2).fill(AppTheme.accent).frame(width: 4, height: 22)
-            .frame(width: 18, height: 34).contentShape(Rectangle())
+    private func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat, height: CGFloat = 34) -> some View {
+        RoundedRectangle(cornerRadius: 2).fill(AppTheme.accent).frame(width: 4, height: max(22, height - 12))
+            .frame(width: 18, height: height).contentShape(Rectangle())
             .highPriorityGesture(trackGesture(row, leading: leading, pps: pps))
             .accessibilityLabel(leading ? "시작점 조절" : "종료점 조절")
     }
 
+    // 탭은 이동/탐색의 배타적 제스처와 독립적으로 인식합니다.
+    // 이미 드래그가 진행 중이면 탭 선택으로 편집 패널을 변경하지 않습니다.
+    private var canSelectTimelineClipByTap: Bool {
+        trackDrag == nil && !trackClipGestureActive &&
+        scrubStart == nil && !timelineScrubActive &&
+        trackRowDrag == nil && trimDragClipID == nil && clipDragID == nil
+    }
+
+    // 먼저 0.35초 동안 누르면 클립 전체 이동, 먼저 움직이면 기존 재생 위치 탐색으로 구분합니다.
+    private func clipMoveOrScrubGesture(_ row: StudioTrack, pps: CGFloat) -> some Gesture {
+        clipMoveGesture(row, pps: pps).exclusively(before: scrubGesture(pps: pps))
+    }
+
+    private func canMoveTrackClip(_ row: StudioTrack) -> Bool {
+        guard !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), !audioBusy,
+              row.start.isFinite, row.end.isFinite, row.end > row.start,
+              !(audioTimelineTool == .speed && selectedTrack == row.id) else { return false }
+        if case .cue(let id) = row.id {
+            guard let cue = audioCue(id: id), let range = audioRange(cue),
+                  let gap = audioLaneBounds(cue, range: range) else { return false }
+            return gap.upperBound - gap.lowerBound > range.duration + 0.000001
+        }
+        return row.end - row.start < project.duration - 0.000001
+    }
+
+    private func clipMoveGesture(_ row: StudioTrack, pps: CGFloat) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+            .updating($trackClipGestureActive) { value, active, transaction in
+                if case .second(true, _) = value {
+                    active = true
+                    transaction.disablesAnimations = true
+                }
+            }
+            .onChanged { value in
+                guard case .second(true, let event) = value,
+                      pps.isFinite, pps > 0, trackRowDrag == nil, scrubStart == nil,
+                      clipDragID == nil, trimDragClipID == nil else { return }
+                if trackDrag == nil {
+                    guard canMoveTrackClip(row) else { return }
+                    // 선택 패널은 이동 중 변경하지 않아 타임라인의 크기와 제스처가 유지됩니다.
+                    pausePlayback()
+                    trackDrag = TrackDrag(id: row.id, start: row.start, end: row.end, leading: nil)
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                guard trackDrag?.id == row.id, trackDrag?.leading == nil else { return }
+                trackDrag?.delta = Double((event?.translation.width ?? 0) / pps)
+            }
+            .onEnded { value in
+                guard let drag = trackDrag, drag.id == row.id, drag.leading == nil else { return }
+                guard case .second(true, let event?) = value, pps.isFinite, pps > 0,
+                      canMoveTrackClip(row) else { trackDrag = nil; return }
+                // 클립이 이동 중 외부 작업으로 바뀌었으면 저장하지 않습니다.
+                guard let current = studioTracks.first(where: { $0.id == row.id }),
+                      abs(current.start - drag.start) < 0.000001, abs(current.end - drag.end) < 0.000001 else {
+                    trackDrag = nil
+                    return
+                }
+                trackDrag?.delta = Double(event.translation.width / pps)
+                let range = displayRange(current)
+                trackDrag = nil
+                selectTrack(current)
+                guard abs(range.lowerBound - drag.start) > 0.001 else { return }
+                applyTrackRange(current, range: range, edge: nil)
+            }
+    }
+
     private func trackGesture(_ row: StudioTrack, leading: Bool?, pps: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 5, coordinateSpace: .global).onChanged { event in
-            guard !isTrackLocked(row.id), trackRowDrag == nil else { return }
+        DragGesture(minimumDistance: 5, coordinateSpace: .global)
+            .updating($trackClipGestureActive) { _, active, transaction in
+                active = true; transaction.disablesAnimations = true
+            }.onChanged { event in
+            guard !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
+                  !(audioTimelineTool == .speed && selectedTrack == row.id) else { return }
             if trackDrag == nil {
                 guard abs(event.translation.width) > abs(event.translation.height) else { return }
-                pausePlayback(); selectTrack(row, seekIfOutside: false)
+                pausePlayback(); selectTrack(row)
                 trackDrag = TrackDrag(id: row.id, start: min(project.duration, max(0, row.start)), end: min(project.duration, max(row.start, row.end)), leading: leading)
             }
-            guard trackDrag?.id == row.id else { return }
+            guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
             trackDrag?.delta = Double(event.translation.width / pps)
-        }.onEnded { _ in
-            guard trackDrag?.id == row.id else { return }
+        }.onEnded { event in
+            guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
+            trackDrag?.delta = Double(event.translation.width / pps)
             let range = displayRange(row)
             let edge = trackDrag?.leading
             trackDrag = nil
@@ -1920,7 +2872,7 @@ struct EditorView: View {
         switch track {
         case .overlay(let id): return project.canvasOverlays.first(where: { $0.id == id })?.hidden == true
         case .pip(let id): return project.videoLayers?.first(where: { $0.id == id })?.hidden == true
-        case .cue(let id): return project.cues?.first(where: { $0.id == id })?.muted == true
+        case .cue(let id): return audioCue(id: id)?.muted == true
         case .music: return false
         }
     }
@@ -1929,7 +2881,7 @@ struct EditorView: View {
         switch track {
         case .overlay(let id): return project.canvasOverlays.first(where: { $0.id == id })?.locked == true
         case .pip(let id): return project.videoLayers?.first(where: { $0.id == id })?.locked == true
-        case .cue(let id): return project.cues?.first(where: { $0.id == id })?.locked == true
+        case .cue(let id): return audioCue(id: id)?.locked == true
         case .music: return false
         }
     }
@@ -1939,20 +2891,11 @@ struct EditorView: View {
         switch row.id {
         case .overlay(let id):
             if let index = project.overlays?.firstIndex(where: { $0.id == id }) {
-                project.overlays?[index].visibleFrom = range.lowerBound
-                project.overlays?[index].visibleUntil = range.upperBound
                 if edge == nil {
-                    let delta = range.lowerBound - row.start
-                    func shifted(_ points: [MotionPoint]?) -> [MotionPoint]? {
-                        points?.map { MotionPoint(time: $0.time + delta, x: $0.x, y: $0.y, easing: $0.easing) }
-                    }
-                    if var item = project.overlays?[index] {
-                        item.motion = shifted(item.motion)
-                        item.scaleMotion = shifted(item.scaleMotion)
-                        item.rotationMotion = shifted(item.rotationMotion)
-                        item.opacityMotion = shifted(item.opacityMotion)
-                        project.overlays?[index] = item
-                    }
+                    project.overlays?[index].move(to: range, from: row.start)
+                } else {
+                    project.overlays?[index].visibleFrom = range.lowerBound
+                    project.overlays?[index].visibleUntil = range.upperBound
                 }
             }
             persist()
@@ -1975,18 +2918,38 @@ struct EditorView: View {
                     } else {
                         layer.clip.end = min(layer.clip.sourceDuration, max(layer.clip.start + 0.05, layer.clip.start + (range.upperBound - row.start) * layer.clip.speed))
                     }
-                } else { layer.start = range.lowerBound }
+                } else { layer.move(to: range) }
                 project.videoLayers?[index] = layer
             }
             persist(); refreshPreview()
         case .music:
-            project.musicStart = range.lowerBound; persist(); refreshPreview()
+            // 이전 버전 배경음악이 영상 끝에서 잘려 있었다면 길이가 늘어나지 않게 일반 음원으로 전환합니다.
+            if edge == nil, let file = project.musicFile, let duration = audioDurations[file],
+               row.end - row.start < duration - 0.000001 {
+                let order = studioLanes.map { $0.id.storageID }
+                let cue = AudioCue(file: file, label: row.title, start: range.lowerBound,
+                                   sourceStart: audioSourceStarts[file] ?? 0, length: range.upperBound - range.lowerBound,
+                                   volume: 0.25, kind: "music")
+                project.musicFile = nil; project.musicStart = nil
+                project.cues = (project.cues ?? []) + [cue]
+                project.timelineTrackOrder = order.map { $0 == TrackKind.music.storageID ? TrackKind.cue(cue.laneID).storageID : $0 }
+                if let height = audioLaneHeights[.music] { audioLaneHeights[.cue(cue.laneID)] = height }
+                selectedTrack = .cue(cue.id)
+            } else {
+                project.musicStart = range.lowerBound
+            }
+            persist(); refreshPreview()
         case .cue(let id):
-            if let index = project.cues?.firstIndex(where: { $0.id == id }), let cue = project.cues?[index] {
+            if let index = project.cues?.firstIndex(where: { $0.id == id }), let cue = project.cues?[index],
+               let current = audioRange(cue) {
+                let normalized = normalizedAudioCue(cue, range: current)
                 if let edge, let sourceEnd = audioSourceEnds[cue.file] {
-                    project.cues?[index] = cue.trimmed(to: range, leading: edge, sourceEnd: sourceEnd)
-                } else {
-                    project.cues?[index].start = range.lowerBound
+                    project.cues?[index] = normalized.trimmed(to: range, leading: edge, sourceEnd: sourceEnd)
+                } else if edge == nil {
+                    project.cues?[index] = cue.moved(to: range.lowerBound, visible: current,
+                                                       sourceEnd: audioSourceEnds[cue.file],
+                                                       sourceBeginning: audioSourceStarts[cue.file] ?? 0,
+                                                       projectDuration: project.duration)
                 }
             }
             persist(); refreshPreview()
@@ -2012,7 +2975,7 @@ struct EditorView: View {
                         guard layer.locked != true else { return }
                         if pipDragStart == nil {
                             pausePlayback()
-                            if let row = studioTracks.first(where: { $0.id == .pip(layer.id) }) { selectTrack(row, seekIfOutside: false) }
+                            if let row = studioTracks.first(where: { $0.id == .pip(layer.id) }) { selectTrack(row) }
                             pipDragStart = position
                         }
                         guard pipSelection == layer.id, let anchor = pipDragStart else { return }
@@ -2049,9 +3012,8 @@ struct EditorView: View {
                 Text(clip.duration.timeLabel).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
             }.overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? AppTheme.accent : .clear, lineWidth: 2))
                 .simultaneousGesture(TapGesture().onEnded {
-                    selectedClipID = clip.id
-                    selectedTrack = nil; pipSelection = nil; overlaySelection = nil
-                    activeTool = "자르기"; inspectorOpen = true
+                    guard canSelectTimelineClipByTap else { return }
+                    selectMainTimelineClip(clip)
                 })
                 .gesture(
                     LongPressGesture(minimumDuration: 0.28)
@@ -2075,8 +3037,7 @@ struct EditorView: View {
                 .accessibilityHint("탭하여 선택하고 길게 눌러 순서를 변경합니다.")
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction {
-                    selectedClipID = clip.id; selectedTrack = nil; pipSelection = nil; overlaySelection = nil
-                    activeTool = "자르기"; inspectorOpen = true
+                    selectMainTimelineClip(clip)
                 }
         }
         .overlay(alignment: .leading) {
@@ -2221,15 +3182,11 @@ struct EditorView: View {
                         }
                     }
                     project.shiftLayers(startingAt: clipStart(edited) + originalDuration, by: edited.duration - originalDuration)
-                    let target = clipStart(edited) + (leading ? 0 : max(0, edited.duration - 1.0 / 30.0))
-                    timelineViewportOffset += playhead - target
-                    playhead = target
                 }
                 trimUndoSnapshot = nil
-                if playhead > project.duration {
-                    timelineViewportOffset += playhead - project.duration
-                    playhead = project.duration
-                }
+                // 트림 미리보기의 임시 이동을 끝내고 기존 재생 위치를 복원합니다.
+                timelineViewportOffset = trimInitialViewportOffset
+                playhead = min(playhead, project.duration)
                 persist()
                 refreshPreview()
             })
@@ -2245,7 +3202,18 @@ struct EditorView: View {
         return "클립 \(index + 1) · \(clip.duration.timeLabel)"
     }
 
+    @ViewBuilder
     private var toolPanel: some View {
+        if activeTool == "오디오", let cue = selectedAudioCue {
+            audioTimelinePanel(cue).id(cue.id)
+        } else if activeTool == "오디오", selectedTrack == .music, let file = project.musicFile {
+            audioLegacyTimelinePanel(file)
+        } else {
+            generalToolPanel
+        }
+    }
+
+    private var generalToolPanel: some View {
         VStack(spacing: 0) {
             HStack {
                 Image(systemName: tools.first(where: { $0.1 == activeTool })?.0 ?? "slider.horizontal.3")
@@ -2281,7 +3249,6 @@ struct EditorView: View {
                         .disabled(!canCut(clip, margin: 0.12)).opacity(canCut(clip, margin: 0.12) ? 1 : 0.45)
                     Button(role: .destructive) { removeClip(clip) } label: { Label("삭제", systemImage: "trash") }
                         .disabled(project.clips.count <= 1).opacity(project.clips.count <= 1 ? 0.45 : 1)
-                    Button(clip.volume == 0 ? "소리 켜기" : "음소거", systemImage: clip.volume == 0 ? "speaker.wave.2" : "speaker.slash") { editClip(clip) { $0.volume = ($0.volume == 0) ? 1 : 0 } }
                     Button { duplicateClip(clip) } label: { Label("복제", systemImage: "plus.square.on.square") }
                 }.font(.system(size: 12, weight: .medium)).buttonStyle(.bordered).tint(AppTheme.accent)
                 Text("분할하려면 재생 위치를 클립 안쪽으로 이동하세요")
@@ -2355,91 +3322,10 @@ struct EditorView: View {
 
                 })
             }
-            if activeTool == "오디오", let clip = selectedClip {
-                AnyView(HStack(spacing: 12) {
-                Menu {
-                    ForEach([0, 25, 50, 75, 100], id: \.self) { percent in
-                        Button(percent == 0 ? "음소거" : "\(percent)%") {
-                            guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                            let volume = Float(percent) / 100
-                            guard volume != (clip.volume ?? 1) else { return }
-                            pushUndo()
-                            project.clips[index].volume = volume
-                            persist()
-                            refreshPreview()
-                        }
-                    }
-                } label: {
-                    Label("원본 음량 \(Int((clip.volume ?? 1) * 100))%", systemImage: "speaker.wave.2")
-                }.frame(minHeight: 44)
-
-                })
-            }
             if activeTool == "오디오" {
-                AnyView(HStack(spacing: 12) {
-                audioInspector()
-                HStack {
-                    Menu("사운드") {
-                        if let clip = selectedClip {
-                            Button("선택 영상의 소리 분리") {
-                                Task {
-                                    do {
-                                        let asset = AVURLAsset(url: library.mediaURL(for: clip, projectID: project.id))
-                                        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else { throw ProjectError.cannotReadSelectedMedia }
-                                        guard let index = project.clips.firstIndex(of: clip) else { return }
-                                        pushUndo()
-                                        let cue = AudioCue(file: clip.fileName, label: "분리한 소리", start: clipStart(clip),
-                                                           sourceStart: clip.start, length: clip.end - clip.start, speed: clip.speed, volume: clip.volume ?? 1)
-                                        project.cues = (project.cues ?? []) + [cue]
-                                        project.clips[index].volume = 0
-                                        persist(); refreshPreview()
-                                    } catch { importError = error.localizedDescription }
-                                }
-                            }.disabled(clip.volume == 0)
-                        }
-                        Menu("효과음") {
-                            ForEach(["팝","차임","클릭","스윕","띵","통통","알림","카운트"], id: \.self) { sound in
-                                Button(sound) {
-                                    do {
-                                        let file = try library.soundEffect(sound, projectID: project.id)
-                                        addCue(AudioCue(file: file, label: sound, start: playhead))
-                                    } catch { importError = error.localizedDescription }
-                                }
-                            }
-                        }.disabled(playhead >= project.duration)
-                        ForEach(project.cues ?? []) { cue in
-                            Menu("\(cue.label) · \(cue.start.timeLabel)") {
-                                Button("현재 위치로 이동") {
-                                    guard let index = project.cues?.firstIndex(where: { $0.id == cue.id }) else { return }
-                                    pushUndo(); project.cues?[index].start = playhead; persist(); refreshPreview()
-                                }.disabled(playhead >= project.duration)
-                                Button("소리 삭제", role: .destructive) {
-                                    pushUndo(); project.cues?.removeAll { $0.id == cue.id }; persist(); refreshPreview()
-                                }
-                            }.disabled(cue.locked == true)
-                        }
-                    }
-                    Button(recorder == nil ? "녹음" : "녹음 완료") {
-                        if recorder != nil { finishRecording() } else { Task { await beginRecording() } }
-                    }.disabled(preparingRecording || (recorder == nil && playhead >= project.duration))
-
-                    Button { pausePlayback(); audioLibraryTab = "음악"; showAudioLibrary = true } label: {
-                        Label("음악·효과음", systemImage: "music.note.list")
-                    }.disabled(importing)
-                    if project.musicFile != nil {
-                        Button("여기서 시작") {
-                            pushUndo(); project.musicStart = playhead; persist(); refreshPreview()
-                        }.disabled(playhead >= project.duration)
-                        Button("음악 제거", role: .destructive) {
-                            pushUndo()
-                            project.musicFile = nil
-                            project.musicStart = nil
-                            persist()
-                            refreshPreview()
-                        }
-                    }
-                }.buttonStyle(.bordered)
-
+                AnyView(HStack(spacing: 8) {
+                    Button("오디오 추가", systemImage: "plus") { beginAudioMode() }
+                        .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 })
             }
             if activeTool == "효과", let clip = selectedClip {
@@ -4135,6 +5021,9 @@ struct EditorView: View {
         if title == "텍스트" { beginTextMode(nil); return }
         if title == "스티커" { beginStickerMode(nil); return }
         if title == "캔버스" { beginCanvasMode(); return }
+        if title == "오디오" { beginAudioMode(); return }
+        audioFadeDraft = nil
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
         activeTool = title
         inspectorOpen = true
         if ["자르기", "회전", "순서", "속도", "캔버스", "효과", "필터"].contains(title) {
@@ -4541,222 +5430,1340 @@ struct EditorView: View {
         }.buttonStyle(.bordered)
     }
 
-    private var musicCategories: [(String, [String])] {
-        [("밝은", ["햇살 산책", "가벼운 발걸음", "반짝이는 하루", "맑은 아침", "행복한 순간"]),
-         ("편안한", ["작은 카페", "느린 구름", "고요한 밤", "따뜻한 오후", "포근한 휴식"]),
-         ("활기찬", ["오늘의 순간", "도시의 오후", "신나는 여행", "달려가는 길", "에너지 업"]),
-         ("감성적인", ["우리의 기록", "별빛 아래", "그날의 기억", "저녁 노을", "마음의 편지"]),
-         ("여행", ["새로운 길", "바다로", "기차 창밖", "낯선 거리", "여행의 시작"]),
-         ("브이로그", ["일상의 한 장면", "주말 기록", "나의 하루", "소소한 이야기", "오늘의 장면"]),
-         ("로맨틱", ["두 사람", "설레는 오후", "첫 만남", "너와 함께", "사랑의 순간"]),
-         ("집중", ["차분한 생각", "작은 작업실", "깊은 몰입", "새벽 공부", "고요한 책상"]),
-         ("신나는", ["댄스 타임", "반짝이는 밤", "즐거운 축제", "리듬을 따라", "기분 좋은 출발"]),
-         ("몽환적인", ["꿈의 조각", "달빛 여행", "푸른 새벽", "별들의 춤", "구름 너머"])]
+    // MARK: - 오디오 전용 편집 화면
+
+    private var selectedAudioCue: AudioCue? {
+        guard case .some(.cue(let id)) = selectedTrack else { return nil }
+        return audioCue(id: id)
     }
 
-    private var soundCategories: [(String, [String])] {
-        [("클릭", ["버튼 톡", "메뉴 선택", "토글 켜기", "토글 끄기", "확인 클릭"]),
-         ("종소리", ["맑은 종", "작은 종", "유리 종", "반짝 차임", "두 번 울림"]),
-         ("전환", ["빠른 이동", "부드러운 이동", "상승 바람", "하강 바람", "짧은 스침"]),
-         ("팝", ["통통 공", "가벼운 팝", "거품 팝", "높은 팝", "낮은 팝"]),
-         ("알림", ["새 알림", "메시지", "주의 알림", "도착 알림", "완료 알림"]),
-         ("게임", ["게임 시작", "점수 획득", "성공", "실패", "레벨 상승"]),
-         ("긴장", ["심장 박동", "긴장 신호", "낮은 울림", "미스터리", "서스펜스"]),
-         ("축하", ["밝은 축하", "축포", "기쁨", "반짝임", "환호 신호"]),
-         ("카운트", ["카운트 하나", "카운트 둘", "카운트 셋", "준비", "출발"]),
-         ("전자음", ["로봇 신호", "디지털 펄스", "전자음", "레이저", "우주 신호"])]
+    private var audioBusy: Bool { audioAssetLoading != nil || processingPitch || audioExtracting || preparingRecording || importing }
+    private var audioAddStart: Double { min(playhead, max(0, project.duration - 0.05)) }
+
+    private func beginAudioMode(tab: AudioEditorTab = .home) {
+        guard project.duration > 0, !overlayDraftMode, !canvasMode, !importing, !audioBusy else { return }
+        pausePlayback()
+        stopAudioAudition()
+        switch selectedTrack {
+        case .some(.cue(_)), .some(.music): break
+        default:
+            selectedTrack = nil; overlaySelection = nil; pipSelection = nil
+            if let clip = project.clips.first(where: { playhead < clipStart($0) + $0.duration }) ?? project.clips.last {
+                selectedClipID = clip.id
+            }
+        }
+        audioSearch = ""; audioCategory = "전체"; audioSearchFocused = false
+        audioTab = tab
+        audioTimelineTool = nil
+        audioSpeedDraft = nil
+        audioOpenedFromMore = false
+        audioFadeDraft = nil
+        activeTool = "오디오"; inspectorOpen = true; audioMode = true
     }
 
-    private var builtInTracks: [(title: String, category: String)] {
-        musicCategories.flatMap { category, titles in titles.map { ($0, category) } }
+    private func closeAudioMode() {
+        guard !audioBusy, recorder == nil else { return }
+        audioSearchFocused = false
+        stopAudioAudition()
+        pausePlayback()
+        audioMode = false
+        audioTab = .home
+        persist()
     }
 
-    private func audioLibraryView() -> some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                Picker("오디오 종류", selection: $audioLibraryTab) {
-                    Text("음악").tag("음악")
-                    Text("효과음").tag("효과음")
-                }.pickerStyle(.segmented).padding(.horizontal)
-                TextField("음악 또는 효과음 검색", text: $audioSearch)
-                    .textFieldStyle(.roundedBorder).padding(.horizontal)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(["전체"] + (audioLibraryTab == "음악" ? musicCategories : soundCategories).map { $0.0 }, id: \.self) { category in
-                            Button(category) { audioCategory = category }
-                                .buttonStyle(.bordered)
-                                .tint(audioCategory == category ? AppTheme.accent : .gray)
-                        }
-                    }.padding(.horizontal)
+    private func chooseAudioTab(_ tab: AudioEditorTab) {
+        guard !audioBusy, recorder == nil else { return }
+        guard tab != audioTab else { return }
+        stopAudioAudition()
+        audioSearch = ""; audioCategory = "전체"; audioSearchFocused = false
+        if tab == .favorites { audioFavoriteScope = "즐겨찾기" }
+        audioTab = tab
+    }
+
+    private func audioBack() {
+        if audioTab == .home { closeAudioMode() }
+        else { chooseAudioTab(.home) }
+    }
+
+    // 음원 종류에 관계없이 추가 완료 시 새 트랙을 선택하여 타임라인으로 돌아갑니다.
+    private func selectAddedAudio(_ cue: AudioCue) {
+        audioSearchFocused = false
+        stopAudioAudition()
+        audioMode = false
+        audioTab = .home
+        audioTimelineTool = nil
+        audioSpeedDraft = nil
+        audioOpenedFromMore = false
+        audioFadeDraft = nil
+        selectedTrack = .cue(cue.id)
+        audioRevealTrackID = cue.id
+        overlaySelection = nil; pipSelection = nil
+        activeTool = "오디오"; inspectorOpen = true
+        timelineViewportOffset = 0
+        // 추출/복제한 트랙의 시작 위치도 바로 확인할 수 있게 합니다.
+        if playhead < cue.start || playhead >= project.duration {
+            seek(to: cue.start)
+        } else {
+            // 복제 후 또는 추출 후 기존 재생 위치가 새 트랙 밖이면 시작 위치로 이동합니다.
+            if let range = audioRange(cue), playhead >= range.end { seek(to: range.start) }
+        }
+    }
+
+    private func leaveAudioTrackSelection() {
+        guard !audioBusy else { return }
+        selectedTrack = nil
+        overlaySelection = nil; pipSelection = nil
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        audioFadeDraft = nil; audioRevealTrackID = nil
+        activeTool = "자르기"; inspectorOpen = true
+    }
+
+    private func audioPanelFraction(landscape: Bool, available: CGFloat, translation: CGFloat = 0) -> CGFloat {
+        StickerPanelLayout.fraction(landscape ? audioLandscapePanelFraction : audioPortraitPanelFraction,
+                                    available: available, landscape: landscape, translation: translation)
+    }
+
+    private func setAudioPanelFraction(_ fraction: CGFloat, landscape: Bool) {
+        if landscape { audioLandscapePanelFraction = Double(fraction) }
+        else { audioPortraitPanelFraction = Double(fraction) }
+    }
+
+    private func audioResizeHandle(landscape: Bool, available: CGFloat) -> some View {
+        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
+            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
+            .frame(width: landscape ? 24 : nil, height: landscape ? nil : 24)
+            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
+            .background(AppTheme.surface).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($audioResizeTranslation) { value, state, transaction in
+                    transaction.animation = nil
+                    state = landscape ? value.translation.width : value.translation.height
                 }
-                List {
-                    if audioLibraryTab == "음악" {
-                        Button { showAudioLibrary = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showMusicPicker = true } } label: {
-                            Label("기기에서 음악 또는 영상 가져오기", systemImage: "folder")
-                        }
-                        Section("앱 제공 음악 · 직접 생성한 짧은 연주") {
-                            ForEach(Array(builtInTracks.enumerated()), id: \.offset) { index, track in
-                                if (audioCategory == "전체" || audioCategory == track.category) && (audioSearch.isEmpty || track.title.localizedCaseInsensitiveContains(audioSearch) || track.category.localizedCaseInsensitiveContains(audioSearch)) {
-                                    audioLibraryRow(title: track.title, subtitle: track.category, key: "music-\(index)", makeFile: {
-                                        try library.builtInMusic(index, projectID: project.id)
-                                    }, add: { file in
-                                        addCue(AudioCue(file: file, label: track.title,
-                                                        start: min(playhead, max(0, project.duration - 0.1)), volume: 0.25, kind: "music"))
-                                    })
-                                }
-                            }
-                        }
+                .onEnded { value in
+                    let translation = landscape ? value.translation.width : value.translation.height
+                    setAudioPanelFraction(audioPanelFraction(landscape: landscape, available: available,
+                                                              translation: translation), landscape: landscape)
+                })
+            .onTapGesture(count: 2) { setAudioPanelFraction(landscape ? 0.55 : 0.65, landscape: landscape) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("오디오 편집 패널 크기")
+            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
+            .accessibilityAdjustableAction { direction in
+                let delta: CGFloat
+                switch direction {
+                case .increment: delta = -available * 0.05
+                case .decrement: delta = available * 0.05
+                @unknown default: return
+                }
+                setAudioPanelFraction(audioPanelFraction(landscape: landscape, available: available, translation: delta), landscape: landscape)
+            }
+    }
+
+    private var audioVideoPreview: some View {
+        VStack(spacing: 0) {
+            AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
+            playbackBar
+                .disabled(recorder != nil || audioBusy)
+        }
+    }
+
+    @ViewBuilder
+    private func audioEditorLayout(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        let available = max(1, (landscape ? size.width : size.height) - 24)
+        let fraction = audioPanelFraction(landscape: landscape, available: available, translation: audioResizeTranslation)
+        let panel = available * fraction
+        if landscape {
+            HStack(spacing: 0) {
+                AnyView(audioVideoPreview).frame(width: available - panel).frame(maxHeight: .infinity)
+                audioResizeHandle(landscape: true, available: available)
+                AnyView(audioModePanel).frame(width: panel).frame(maxHeight: .infinity)
+            }
+        } else {
+            VStack(spacing: 0) {
+                AnyView(audioVideoPreview).frame(height: available - panel).frame(maxWidth: .infinity)
+                audioResizeHandle(landscape: false, available: available)
+                AnyView(audioModePanel).frame(height: panel).frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var isAudioCatalogPage: Bool {
+        audioTab == .music || audioTab == .effects || audioTab == .favorites
+    }
+
+    private var audioModePanel: some View {
+        VStack(spacing: 0) {
+            audioAddHeader
+            Rectangle().fill(AppTheme.line).frame(height: 1)
+            ScrollView(.vertical) {
+                audioAddContent
+                    .padding(12)
+            }
+            .frame(maxHeight: .infinity)
+            .scrollDismissesKeyboard(.interactively)
+            // 곡을 바꾸거나 로딩해도 목록의 높이는 달라지지 않습니다.
+            if isAudioCatalogPage {
+                audioAuditionDock
+            }
+        }.background(AppTheme.surface)
+            .foregroundStyle(AppTheme.primaryText)
+            .task(id: audioPreviewPlaying) {
+                guard audioPreviewPlaying else { return }
+                while !Task.isCancelled, audioPreviewPlaying, !auditionScrubbing, let audition = audioPreview {
+                    if audition.isPlaying {
+                        audioPreviewTime = audition.currentTime
                     } else {
-                        ForEach(soundCategories.indices, id: \.self) { categoryIndex in
-                            let (category, names) = soundCategories[categoryIndex]
-                            if audioCategory == "전체" || audioCategory == category {
-                                Section(category) {
-                                    ForEach(names, id: \.self) { name in
-                                        if audioSearch.isEmpty || name.localizedCaseInsensitiveContains(audioSearch) || category.localizedCaseInsensitiveContains(audioSearch) {
-                                            audioLibraryRow(title: name, subtitle: category, key: "sfx-\(name)", makeFile: {
-                                                try library.soundEffect(name, projectID: project.id)
-                                            }, add: { file in
-                                                addCue(AudioCue(file: file, label: name, start: playhead))
-                                            })
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        audioPreviewTime = audioPreviewDuration
+                        audioPreviewPlaying = false
+                        break
                     }
-                }.listStyle(.plain)
+                    do { try await Task.sleep(for: .milliseconds(80)) } catch { break }
+                }
             }
-            .onChange(of: audioLibraryTab) { _, _ in audioCategory = "전체" }
-            .navigationTitle("오디오 라이브러리")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("완료") { showAudioLibrary = false } } }
-        }
+            .task(id: recorder != nil) {
+                while !Task.isCancelled, let recording = recorder {
+                    if !recording.isRecording { finishRecording(); break }
+                    recordingElapsed = recording.currentTime
+                    recording.updateMeters()
+                    recordingLevel = min(1, max(0, pow(10, Double(recording.averagePower(forChannel: 0)) / 20)))
+                    do { try await Task.sleep(for: .milliseconds(80)) } catch { break }
+                }
+            }
     }
 
-    private func audioLibraryRow(title: String, subtitle: String, key: String, makeFile: @escaping () throws -> String, add: @escaping (String) -> Void) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                if playingAudio == key && audioPreview?.isPlaying == true { audioPreview?.stop(); playingAudio = nil; return }
-                do {
-                    let file = try makeFile()
-                    audioPreview?.stop()
-                    try configurePlaybackAudio()
-                    let preview = try AVAudioPlayer(contentsOf: library.projectFile(file, projectID: project.id))
-                    preview.prepareToPlay(); preview.play(); audioPreview = preview; playingAudio = key
-                } catch { importError = error.localizedDescription }
-            } label: { Image(systemName: playingAudio == key && audioPreview?.isPlaying == true ? "pause.circle.fill" : "play.circle.fill").font(.title2) }
-            .buttonStyle(.plain).accessibilityLabel("\(title) 미리듣기")
-            VStack(alignment: .leading) { Text(title); Text(subtitle).font(.caption).foregroundStyle(.secondary) }
-            Spacer()
-            Button("사용") {
-                do {
-                    let file = try makeFile(); audioPreview?.stop(); playingAudio = nil
-                    add(file); showAudioLibrary = false
-                } catch { importError = error.localizedDescription }
-            }.buttonStyle(.bordered).disabled(project.duration <= 0 || playhead >= project.duration)
-        }
-    }
-
-    private func audioInspector() -> some View {
+    private var audioAddHeader: some View {
         HStack(spacing: 8) {
-            if case .some(.cue(let id)) = selectedTrack,
-               let cue = project.cues?.first(where: { $0.id == id }) {
-                Text(cue.label).lineLimit(1)
-                Button(cue.locked == true ? "잠금 해제" : "잠금", systemImage: cue.locked == true ? "lock.open" : "lock") {
-                    guard let i = project.cues?.firstIndex(where: { $0.id == id }) else { return }
-                    pushUndo(); project.cues?[i].locked = cue.locked != true; persist()
-                }
-                HStack(spacing: 8) {
-                Button(cue.muted == true ? "음소거 해제" : "음소거", systemImage: cue.muted == true ? "speaker.wave.2" : "speaker.slash") {
-                    guard let i = project.cues?.firstIndex(where: { $0.id == id }) else { return }
-                    pushUndo(); project.cues?[i].muted = cue.muted != true; persist(); refreshPreview()
-                }
-                if cue.kind == "music" {
-                    Button(cue.duckUnderVoice == true ? "내레이션 음량 자동 조절 끄기" : "내레이션 음량 자동 조절") {
-                        guard let i = project.cues?.firstIndex(where: { $0.id == id }) else { return }
-                        pushUndo(); project.cues?[i].duckUnderVoice = cue.duckUnderVoice != true; persist(); refreshPreview()
-                    }
-                }
-                Menu("음량") {
-                    ForEach([0, 25, 50, 75, 100], id: \.self) { value in
-                        Button("\(value)%") {
-                            guard let i = project.cues?.firstIndex(where: { $0.id == id }) else { return }
-                            pushUndo(); project.cues?[i].volume = Float(value) / 100; persist(); refreshPreview()
-                        }
-                    }
-                }
-                Menu("페이드") {
-                    Menu("페이드 인") {
-                        ForEach([0.0, 0.25, 0.5, 1.0, 2.0], id: \.self) { seconds in
-                            Button(seconds == 0 ? "없음" : String(format: "%.2g초", seconds)) {
-                                guard let i = project.cues?.firstIndex(where: { $0.id == id }) else { return }
-                                pushUndo(); project.cues?[i].fadeInDuration = seconds == 0 ? nil : seconds; persist(); refreshPreview()
-                            }
-                        }
-                    }
-                    Menu("페이드 아웃") {
-                        ForEach([0.0, 0.25, 0.5, 1.0, 2.0], id: \.self) { seconds in
-                            Button(seconds == 0 ? "없음" : String(format: "%.2g초", seconds)) {
-                                guard let i = project.cues?.firstIndex(where: { $0.id == id }) else { return }
-                                pushUndo(); project.cues?[i].fadeOutDuration = seconds == 0 ? nil : seconds; persist(); refreshPreview()
-                            }
-                        }
-                    }
-                }
-                Menu(processingPitch ? "오디오 처리 중…" : "소음 완화") {
-                    Button("끄기") { applyNoiseReduction(to: cue, amount: 0) }
-                    Button("약하게") { applyNoiseReduction(to: cue, amount: 0.35) }
-                    Button("보통") { applyNoiseReduction(to: cue, amount: 0.65) }
-                    Button("강하게") { applyNoiseReduction(to: cue, amount: 1) }
-                }.disabled(processingPitch)
-                Menu(processingPitch ? "음성 변조 중…" : "음성 변조") {
-                    Button("원본 음성") { applyPitch(to: cue, semitones: 0) }
-                    Button("낮게 −8") { applyPitch(to: cue, semitones: -8) }
-                    Button("낮게 −4") { applyPitch(to: cue, semitones: -4) }
-                    Button("높게 +4") { applyPitch(to: cue, semitones: 4) }
-                    Button("높게 +8") { applyPitch(to: cue, semitones: 8) }
-                }.disabled(processingPitch)
-                Menu("음량 키프레임") {
-                    ForEach([0, 25, 50, 75, 100], id: \.self) { value in
-                        Button("현재 위치 \(value)%") {
-                            guard let i = project.cues?.firstIndex(where: { $0.id == id }) else { return }
-                            let sourceTime = cue.sourceStart + max(0, playhead - cue.start) * cue.speed
-                            pushUndo(); project.cues?[i].setVolumePoint(at: sourceTime, value: Double(value) / 100)
-                            persist(); refreshPreview()
-                        }
-                    }
-                    Button("키프레임 전체 삭제", role: .destructive) {
-                        guard let i = project.cues?.firstIndex(where: { $0.id == id }) else { return }
-                        pushUndo(); project.cues?[i].volumePoints = nil; persist(); refreshPreview()
-                    }.disabled(cue.volumePoints?.isEmpty != false)
-                }.disabled(playhead < cue.start || playhead >= (studioTracks.first(where: { $0.id == .cue(id) })?.end ?? cue.start))
-                Button("분할") {
-                    guard let i = project.cues?.firstIndex(where: { $0.id == id }),
-                          let end = audioSourceEnds[cue.file], let (left, right) = cue.split(at: playhead, sourceEnd: end) else { return }
-                    pushUndo()
-                    project.cues?.replaceSubrange(i...i, with: [left, right])
-                    selectedTrack = .cue(right.id)
-                    persist(); refreshPreview()
-                }.disabled(audioSourceEnds[cue.file].flatMap { cue.split(at: playhead, sourceEnd: $0) } == nil)
-                Button("복제") {
-                    guard let end = audioSourceEnds[cue.file] else { return }
-                    let sourceLength = min(cue.length ?? max(0, end - cue.sourceStart), max(0, end - cue.sourceStart))
-                    let nextStart = cue.start + sourceLength / max(0.25, cue.speed)
-                    guard nextStart < project.duration - 0.01 else { return }
-                    var copy = cue
-                    copy.id = UUID()
-                    copy.start = nextStart
-                    addCue(copy)
-                }.disabled(audioSourceEnds[cue.file].map { end in
-                    let sourceLength = min(cue.length ?? max(0, end - cue.sourceStart), max(0, end - cue.sourceStart))
-                    return cue.start + sourceLength / max(0.25, cue.speed) >= project.duration - 0.01
-                } ?? true)
-                Button("삭제", role: .destructive) {
-                    pushUndo(); project.cues?.removeAll { $0.id == id }; selectedTrack = nil; persist(); refreshPreview()
-                }
-                }.disabled(cue.locked == true)
+            if audioTab != .home {
+                Button(action: audioBack) {
+                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                        .frame(width: 40, height: 44)
+                }.accessibilityLabel("오디오 추가 메뉴로 돌아가기")
+                    .disabled(audioBusy || recorder != nil)
             }
-        }.buttonStyle(.bordered)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(audioTab.rawValue).font(.system(size: 17, weight: .bold))
+                Text(audioTab == .extract ? "영상의 소리를 분리해요" : "추가 위치 " + audioAddStart.timeLabel)
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            }
+            Spacer(minLength: 0)
+            Button(action: closeAudioMode) {
+                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 44, height: 44)
+            }.accessibilityLabel("타임라인으로 돌아가기").disabled(audioBusy || recorder != nil)
+        }.padding(.horizontal, 10).buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var audioAddPage: some View {
+        switch audioTab {
+        case .home: audioAddHome
+        case .music, .effects, .favorites: audioCollection
+        case .record: audioRecordPanel
+        case .importFile: audioImportPanel
+        case .extract: audioExtractPanel
+        }
+    }
+
+    private var audioAddContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            audioAddPage
+            if audioBusy && !isAudioCatalogPage {
+                HStack(spacing: 8) {
+                    ProgressView().tint(AppTheme.accent)
+                    Text("오디오 준비 중…").font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+                }.frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var audioAddHome: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("어떤 소리를 추가할까요?")
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(AudioEditorTab.sources, id: \.rawValue) { tab in
+                    audioSourceCard(tab)
+                }
+            }
+            Text("음원을 추가하면 타임라인에서 바로 길이와 음량을 조절할 수 있어요.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+        }
+    }
+
+    private func audioSourceCard(_ tab: AudioEditorTab) -> some View {
+        Button { chooseAudioTab(tab) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                Image(systemName: tab.icon).font(.system(size: 23, weight: .semibold))
+                    .foregroundStyle(AppTheme.accent).frame(height: 27)
+                Text(tab.rawValue).font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(AppTheme.primaryText)
+                Text(tab.subtitle).font(.system(size: 10))
+                    .foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(audioBusy)
+        .accessibilityLabel(tab.rawValue + ", " + tab.subtitle)
+    }
+
+    private func audioIDs(_ value: String) -> [String] { value.split(separator: "|").map(String.init) }
+
+    private func toggleAudioFavorite(_ id: String) {
+        var ids = audioIDs(audioFavorites)
+        if ids.contains(id) { ids.removeAll { $0 == id } }
+        else { ids.insert(id, at: 0) }
+        audioFavorites = ids.joined(separator: "|")
+    }
+
+    private func recordAudioRecent(_ id: String) {
+        audioRecent = ([id] + audioIDs(audioRecent).filter { $0 != id }).prefix(30).joined(separator: "|")
+    }
+
+    private var audioCollection: some View {
+        let kind: AudioCatalogEntry.Kind? = audioTab == .music ? .music : audioTab == .effects ? .effect : nil
+        let categories = ["전체"] + (audioTab == .music ? AudioCatalog.musicCategories.map { $0.0 } :
+                                     audioTab == .effects ? AudioCatalog.soundCategories.map { $0.0 } : [])
+        let ids: [String]? = audioTab == .favorites ? audioIDs(audioFavoriteScope == "즐겨찾기" ? audioFavorites : audioRecent) : nil
+        let entries = AudioCatalog.filtered(kind: kind, category: audioCategory, search: audioSearch, ids: ids)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
+                TextField("제목 · 분위기 검색", text: $audioSearch).font(.system(size: 13))
+                    .focused($audioSearchFocused).submitLabel(.search)
+                if !audioSearch.isEmpty {
+                    Button { audioSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .accessibilityLabel("오디오 검색 지우기")
+                }
+            }.padding(10).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            if audioTab == .favorites {
+                HStack(spacing: 6) {
+                    textSegment("즐겨찾기", selected: audioFavoriteScope == "즐겨찾기") { audioFavoriteScope = "즐겨찾기" }
+                    textSegment("최근 사용", selected: audioFavoriteScope == "최근 사용") { audioFavoriteScope = "최근 사용" }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(categories, id: \.self) { category in
+                            Button { audioCategory = category } label: {
+                                Text(category).font(.system(size: 12, weight: .medium))
+                                    .padding(.horizontal, 10).frame(height: 34)
+                                    .foregroundStyle(audioCategory == category ? AppTheme.accent : AppTheme.secondaryText)
+                                    .background(audioCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated, in: Capsule())
+                            }.buttonStyle(.plain)
+                                .accessibilityAddTraits(audioCategory == category ? .isSelected : [])
+                        }
+                    }
+                }
+            }
+            HStack {
+                Text("\(entries.count)개").font(.system(size: 11, weight: .medium))
+                Spacer()
+                Text("앱 내장 · 직접 합성한 음원").font(.system(size: 10))
+            }.foregroundStyle(AppTheme.secondaryText)
+            if entries.isEmpty {
+                VStack(spacing: 7) {
+                    Image(systemName: audioTab == .favorites ? "star" : "magnifyingglass").font(.system(size: 25))
+                    Text(audioTab == .favorites && audioSearch.isEmpty ? "아직 저장한 음원이 없어요" : "검색 결과가 없어요").font(.system(size: 12))
+                }.frame(maxWidth: .infinity).padding(22).foregroundStyle(AppTheme.secondaryText)
+            }
+            LazyVStack(spacing: 7) {
+                ForEach(entries) { entry in audioCatalogTile(entry) }
+            }
+        }
+    }
+
+    private func audioCatalogTile(_ entry: AudioCatalogEntry) -> some View {
+        let active = auditionEntry?.id == entry.id
+        let favorite = audioIDs(audioFavorites).contains(entry.id)
+        let tempo = entry.bpm.map { "\(Int($0)) BPM · " } ?? ""
+        let duration = entry.kind == .music ? entry.duration.timeLabel : String(format: "%.2f초", entry.duration)
+        let subtitle = entry.category + " · " + tempo + duration
+        return HStack(spacing: 9) {
+            Button { playAudioAudition(entry) } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(AppTheme.accent.opacity(active ? 0.23 : 0.12))
+                    if audioAssetLoading == entry.id {
+                        ProgressView().tint(AppTheme.accent)
+                    } else {
+                        Image(systemName: active && audioPreviewPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 17, weight: .semibold)).foregroundStyle(AppTheme.accent)
+                    }
+                }.frame(width: 44, height: 44)
+            }.buttonStyle(.plain).disabled(audioBusy || recorder != nil)
+                .accessibilityLabel("\(entry.title) \(active && audioPreviewPlaying ? "일시정지" : "미리 듣기")")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button { toggleAudioFavorite(entry.id) } label: {
+                Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 15))
+                    .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText).frame(width: 40, height: 44)
+            }.buttonStyle(.plain).accessibilityLabel(favorite ? "즐겨찾기 해제" : "즐겨찾기 추가")
+            Button { audioSearchFocused = false; insertAudioAsset(entry) } label: {
+                Text("추가").font(.system(size: 12, weight: .bold))
+                    .frame(width: 48, height: 34).foregroundStyle(AppTheme.accentForeground)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                    .frame(width: 52, height: 44)
+            }.buttonStyle(.plain).disabled(audioBusy || recorder != nil || project.duration <= 0)
+                .accessibilityLabel("\(entry.title) 타임라인에 추가")
+        }.frame(height: 44).padding(8)
+            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(active ? AppTheme.accent : Color.clear, lineWidth: 1))
+    }
+
+    // 재생 전, 로딩, 재생, 일시정지, 정지 모두 정확히 같은 높이를 사용합니다.
+    private var audioAuditionDock: some View {
+        VStack(spacing: 4) {
+            audioAuditionDockHeader
+            audioAuditionDockWaveform
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(height: 92)
+        .background(AppTheme.surface)
+        .overlay(alignment: .top) {
+            Rectangle().fill(AppTheme.line).frame(height: 1)
+        }
+        .accessibilityIdentifier("editor.audio.previewDock")
+    }
+
+    private var audioAuditionDockHeader: some View {
+        let loading = audioAssetLoading != nil
+        let pending = audioAssetLoading.flatMap { id in AudioCatalog.all.first { $0.id == id } }
+        let title = pending?.title ?? auditionEntry?.title ?? "미리 듣기"
+        let status: String
+        if loading { status = "음원 준비 중…" }
+        else if auditionEntry == nil { status = "목록에서 재생 버튼을 눌러주세요" }
+        else if audioPreviewPlaying { status = "미리 듣는 중" }
+        else if audioPreviewDuration > 0 && audioPreviewTime >= audioPreviewDuration - 0.01 { status = "재생 완료" }
+        else { status = "일시정지" }
+        return HStack(spacing: 8) {
+            Button {
+                if let entry = auditionEntry { playAudioAudition(entry) }
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10).fill(AppTheme.accent.opacity(0.14))
+                    if loading {
+                        ProgressView().tint(AppTheme.accent)
+                    } else {
+                        Image(systemName: audioPreviewPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(AppTheme.accent)
+                    }
+                }.frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
+            }.buttonStyle(.plain)
+                .disabled(auditionEntry == nil || audioBusy)
+                .accessibilityLabel(audioPreviewPlaying ? "미리 듣기 일시정지" : "미리 듣기 재생")
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(status).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                if let entry = auditionEntry {
+                    audioSearchFocused = false
+                    insertAudioAsset(entry)
+                }
+            } label: {
+                Text("추가").font(.system(size: 12, weight: .bold))
+                    .frame(width: 48, height: 34)
+                    .foregroundStyle(AppTheme.accentForeground)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
+                    .frame(width: 52, height: 44)
+            }.buttonStyle(.plain).disabled(auditionEntry == nil || audioBusy || project.duration <= 0)
+                .accessibilityLabel("미리 듣는 음원을 타임라인에 추가")
+            Button(action: stopAudioAudition) {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 19))
+                    .foregroundStyle(AppTheme.secondaryText).frame(width: 44, height: 44)
+            }.buttonStyle(.plain).disabled(auditionEntry == nil || audioBusy)
+                .accessibilityLabel("미리 듣기 정지")
+        }.frame(height: 44)
+    }
+
+    private var audioAuditionDockWaveform: some View {
+        HStack(spacing: 5) {
+            Text(audioAuditionTimeLabel(audioPreviewTime))
+                .frame(width: 44, alignment: .leading)
+            if let url = auditionURL, audioPreviewDuration > 0 {
+                AudioWaveformScrubber(url: url, sourceStart: 0, sourceLength: audioPreviewDuration,
+                                      progress: audioPreviewTime / audioPreviewDuration, height: 28,
+                                      onScrubbingChanged: { active in
+                    handleAuditionScrubbing(active, url: url)
+                }, seek: { fraction in
+                    guard let audition = audioPreview, auditionURL == url else { return }
+                    let target = min(audition.duration, max(0, fraction * audition.duration))
+                    audition.currentTime = target
+                    audioPreviewTime = target
+                }).id(url)
+            } else {
+                // 로딩 중에도 실제 파형과 동일한 높이의 빈 영역을 유지합니다.
+                RoundedRectangle(cornerRadius: 7).fill(AppTheme.background)
+                    .overlay {
+                        Text(audioAssetLoading == nil ? "파형 미리 보기" : "준비 중…")
+                            .font(.system(size: 10)).lineLimit(1)
+                    }.frame(height: 28)
+            }
+            Text(audioAuditionTimeLabel(audioPreviewDuration))
+                .frame(width: 44, alignment: .trailing)
+        }
+        .font(.system(size: 10, design: .monospaced))
+        .foregroundStyle(AppTheme.secondaryText)
+        .frame(height: 28)
+    }
+
+    private func audioAuditionTimeLabel(_ time: Double) -> String {
+        // 매우 짧은 효과음도 재생 시간을 구분할 수 있게 합니다.
+        if audioPreviewDuration > 0, audioPreviewDuration < 1 {
+            return String(format: "%.2f초", max(0, time))
+        }
+        return time.timeLabel
+    }
+
+    private func handleAuditionScrubbing(_ active: Bool, url: URL) {
+        guard auditionURL == url, let audition = audioPreview else { return }
+        if active {
+            guard !auditionScrubbing else { return }
+            auditionScrubbing = true
+            auditionResumeOnScrubEnd = audioPreviewPlaying
+            audition.pause()
+            audioPreviewPlaying = false
+        } else {
+            guard auditionScrubbing else { return }
+            auditionScrubbing = false
+            let resume = auditionResumeOnScrubEnd
+            auditionResumeOnScrubEnd = false
+            if resume && audioPreviewTime < audition.duration - 0.001 {
+                audioPreviewPlaying = audition.play()
+            }
+        }
+    }
+
+    private func stopAudioAudition() {
+        auditionScrubbing = false
+        auditionResumeOnScrubEnd = false
+        audioPreview?.stop(); audioPreview = nil
+        auditionEntry = nil; auditionURL = nil; audioPreviewPlaying = false; audioPreviewTime = 0; audioPreviewDuration = 0
+    }
+
+    private func playAudioAudition(_ entry: AudioCatalogEntry) {
+        guard audioMode, !audioBusy, recorder == nil else { return }
+        pausePlayback()
+        if auditionEntry?.id == entry.id, let preview = audioPreview {
+            if auditionScrubbing { return }
+            if audioPreviewPlaying {
+                preview.pause(); audioPreviewTime = preview.currentTime; audioPreviewPlaying = false
+            } else {
+                do { try configurePlaybackAudio() } catch { importError = error.localizedDescription; return }
+                if audioPreviewTime >= preview.duration - 0.01 { preview.currentTime = 0 }
+                audioPreviewTime = preview.currentTime
+                audioPreviewPlaying = preview.play()
+            }
+            return
+        }
+        stopAudioAudition()
+        audioAssetLoading = entry.id
+        let projectID = project.id
+        Task {
+            defer { audioAssetLoading = nil }
+            do {
+                let url = try await library.prepareAudioAudition(entry, projectID: projectID)
+                guard audioMode, project.id == projectID, scenePhase == .active, !showFullPreview else { return }
+                pausePlayback()
+                try configurePlaybackAudio()
+                let preview = try AVAudioPlayer(contentsOf: url)
+                preview.prepareToPlay()
+                guard preview.play() else { throw ProjectError.cannotReadSelectedMedia }
+                audioPreview = preview; auditionEntry = entry; auditionURL = url
+                audioPreviewDuration = preview.duration; audioPreviewTime = 0; audioPreviewPlaying = true
+            } catch { importError = error.localizedDescription }
+        }
+    }
+
+    private func insertAudioAsset(_ entry: AudioCatalogEntry) {
+        guard audioMode, !audioBusy, recorder == nil, project.duration > 0 else { return }
+        pausePlayback(); stopAudioAudition()
+        let start = audioAddStart, projectID = project.id
+        audioAssetLoading = entry.id
+        Task {
+            defer { audioAssetLoading = nil }
+            do {
+                let file = try await library.prepareBuiltInAudio(entry, projectID: projectID)
+                guard audioMode, project.id == projectID, scenePhase == .active else { return }
+                // 원본 길이는 기존 음원과 동일합니다. 실제 소스 범위는 로드한 메타데이터를 따릅니다.
+                recordAudioRecent(entry.id)
+                addCue(AudioCue(file: file, label: entry.title, start: start,
+                                volume: entry.kind == .music ? 0.25 : 1,
+                                kind: entry.kind == .music ? "music" : "effect"))
+                if playhead >= project.duration { seek(to: start) }
+            } catch { importError = error.localizedDescription }
+        }
+    }
+
+    private func audioRange(_ cue: AudioCue) -> AudioEditorRange? {
+        AudioEditorRange.make(cue: cue, sourceEnd: audioSourceEnds[cue.file], sourceBeginning: audioSourceStarts[cue.file] ?? 0,
+                              projectDuration: project.duration)
+    }
+
+    private var audioLaneSpans: [AudioLaneSpan] {
+        editorAudioCues.compactMap { cue in
+            guard let range = audioRange(cue) else { return nil }
+            return AudioLaneSpan(id: cue.id, laneID: cue.laneID, start: range.start, end: range.end)
+        }
+    }
+
+    private func audioLaneBounds(_ cue: AudioCue, range: AudioEditorRange) -> ClosedRange<Double>? {
+        guard !editorAudioCues.contains(where: {
+            $0.laneID == cue.laneID && $0.id != cue.id && $0.start < project.duration &&
+            audioSourceEnds[$0.file] == nil && $0.length == nil
+        }) else { return nil }
+        return AudioLaneLayout.bounds(for: AudioLaneSpan(id: cue.id, laneID: cue.laneID, start: range.start, end: range.end),
+                               in: audioLaneSpans, duration: project.duration)
+    }
+
+    private func normalizedAudioCue(_ cue: AudioCue, range: AudioEditorRange) -> AudioCue {
+        var result = cue
+        result.start = range.start
+        result.sourceStart = range.sourceStart
+        result.length = range.sourceLength
+        return result
+    }
+
+    // 공통 툴바 위에 작은 컨트롤을 쌓지 않고 전용 설정 화면으로 교체합니다.
+    private func audioDetailEditorLayout(size: CGSize, cue: AudioCue, tool: AudioEditTool) -> some View {
+        audioSettingsLayout(size: size, panel: AnyView(audioDetailPanel(cue, tool: tool)))
+            .onAppear { audioRevealTrackID = cue.id }
+    }
+
+    private func audioSettingsLayout(size: CGSize, panel: AnyView) -> some View {
+        let landscape = size.width > size.height
+        let panelHeight = size.height * 0.46
+        let workspaceHeight = landscape ? size.height : size.height - panelHeight
+        let expandedAudio = studioLanes.contains { lane in
+            isAudioLane(lane.id) && laneHeight(lane) >= TimelineAudioLaneHeight.expanded.points &&
+                lane.clips.contains(where: { $0.id == selectedTrack })
+        }
+        // 정밀 파형 편집 시에는 타임라인에 추가 공간을 확보하되 영상 미리보기를 남깁니다.
+        let timelineSpace = min(expandedAudio ? 270 : 230, workspaceHeight * (expandedAudio ? 0.60 : 0.52))
+        return Group {
+            if landscape {
+                HStack(spacing: 0) {
+                    audioDetailWorkspace(timelineSpace: timelineSpace)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    panel.frame(width: size.width * 0.49)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    audioDetailWorkspace(timelineSpace: timelineSpace)
+                        .frame(maxHeight: .infinity)
+                    panel.frame(height: panelHeight)
+                }
+            }
+        }
+    }
+
+    private func audioDetailWorkspace(timelineSpace: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
+            playbackBar
+            AnyView(timeline).frame(height: timelineSpace)
+        }
+    }
+
+    private func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { closeAudioDetail(cue, returningToMore: audioOpenedFromMore) } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel(tool == .speed ? "속도 변경 취소" : "이전 오디오 편집 화면")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tool.rawValue).font(.system(size: 17, weight: .bold))
+                    Text(cue.label).font(.system(size: 11)).lineLimit(1).foregroundStyle(AppTheme.secondaryText)
+                }
+                Spacer(minLength: 0)
+                Button { confirmAudioDetail(cue, tool: tool) } label: {
+                    Text("완료").font(.system(size: 14, weight: .bold))
+                        .padding(.horizontal, 17).frame(height: 36)
+                        .foregroundStyle(AppTheme.accentForeground)
+                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                        .frame(minHeight: 44)
+                }.buttonStyle(.plain)
+                    .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
+                    .opacity(tool == .speed && !canConfirmAudioSpeed(cue) ? 0.45 : 1)
+            }.padding(.horizontal, 10)
+            Divider()
+            ScrollView(.vertical, showsIndicators: true) {
+                audioCueControls(cue, tool: tool)
+                    .disabled(audioBusy || (cue.locked == true && tool != .more))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .id(tool)
+            }.frame(maxHeight: .infinity)
+        }.background(AppTheme.surface)
+            .alert("오디오 편집", isPresented: Binding(
+                get: { audioEditMessage != nil },
+                set: { if !$0 { audioEditMessage = nil } }
+            )) {
+                Button("확인", role: .cancel) { audioEditMessage = nil }
+            } message: {
+                Text(audioEditMessage ?? "")
+            }
+    }
+
+    private func closeAudioDetail(_ cue: AudioCue, returningToMore: Bool = false) {
+        audioFadeDraft = nil
+        audioSpeedDraft = nil
+        audioOpenedFromMore = false
+        audioTimelineTool = returningToMore ? .more : nil
+        audioRevealTrackID = cue.id
+    }
+
+    private func audioSpeedMaximumDuration(_ cue: AudioCue) -> Double {
+        guard let range = audioRange(cue), let gap = audioLaneBounds(cue, range: range) else { return 0 }
+        return max(0, gap.upperBound - range.start)
+    }
+
+    private func canConfirmAudioSpeed(_ cue: AudioCue) -> Bool {
+        guard !audioBusy, cue.locked != true, let draft = audioSpeedDraft, let range = audioRange(cue),
+              draft.matches(cue: cue, range: range) else { return false }
+        return draft.fits(maximumDuration: audioSpeedMaximumDuration(cue))
+    }
+
+    private func confirmAudioDetail(_ cue: AudioCue, tool: AudioEditTool) {
+        if tool == .speed {
+            guard canConfirmAudioSpeed(cue), let draft = audioSpeedDraft else { return }
+            if draft.hasChanges && !changeAudioSpeed(cue, to: draft.rate) {
+                audioEditMessage = "클립의 위치나 길이가 바뀌었어요. 다시 확인해 주세요."
+                return
+            }
+        }
+        closeAudioDetail(cue)
+    }
+
+    private func audioTimelinePanel(_ cue: AudioCue) -> some View {
+        VStack(spacing: 4) {
+            audioTrackHeader(cue.label, subtitle: cue.locked == true ? "잠김" : cue.muted == true ? "음소거" : cue.kind == "original" ? "영상과 연결됨" : "오디오 클립")
+            if cue.kind == "original" {
+                HStack(spacing: 8) {
+                    Label("영상과 함께 이동·분할됩니다", systemImage: "link")
+                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    Spacer(minLength: 0)
+                    Button(audioExtracting ? "분리 중…" : "연결 해제") { detachOriginalAudio(cue) }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.accent)
+                        .disabled(cue.locked == true || audioBusy)
+                }.padding(.horizontal, 12)
+            }
+            Text(cue.locked == true ? "더보기에서 잠금을 해제할 수 있어요."
+                 : cue.kind == "original" ? "위치·길이·속도는 연결 해제 후 따로 편집할 수 있어요."
+                 : "클립 꾹 누르고 좌우: 위치 이동 · 양끝 손잡이: 길이 조절")
+                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+            audioQuickActions(cue)
+        }.padding(.vertical, 4).background(AppTheme.background)
+            .alert("오디오 편집", isPresented: Binding(
+                get: { audioEditMessage != nil },
+                set: { if !$0 { audioEditMessage = nil } }
+            )) {
+                Button("확인", role: .cancel) { audioEditMessage = nil }
+            } message: {
+                Text(audioEditMessage ?? "")
+            }
+    }
+
+    private func audioTrackHeader(_ title: String, subtitle: String) -> some View {
+        HStack(spacing: 6) {
+            Button(action: leaveAudioTrackSelection) {
+                Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                    .frame(width: 40, height: 42)
+            }.accessibilityLabel("기본 편집 메뉴로 돌아가기").disabled(audioBusy)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(subtitle).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button { beginAudioMode() } label: {
+                Label("추가", systemImage: "plus").font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10).frame(height: 34)
+                    .foregroundStyle(AppTheme.accentForeground)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
+                    .frame(minHeight: 44)
+            }.accessibilityLabel("새 오디오 추가").disabled(audioBusy)
+        }.padding(.horizontal, 8).buttonStyle(.plain)
+    }
+
+    private func toggleAudioTimelineTool(_ tool: AudioEditTool) {
+        pausePlayback()
+        audioOpenedFromMore = audioTimelineTool == .more && tool != .more
+        audioSpeedDraft = nil
+        audioFadeDraft = nil
+        if tool == .speed, let cue = selectedAudioCue {
+            guard !project.isLinkedOriginalAudio(cue.id) else { return }
+            guard let range = audioRange(cue) else {
+                audioEditMessage = "오디오 길이를 불러온 후 속도를 변경할 수 있어요."
+                return
+            }
+            audioSpeedDraft = AudioSpeedDraft(cue: cue, range: range)
+        }
+        audioTimelineTool = tool
+        audioRevealTrackID = selectedAudioCue?.id
+    }
+
+    private func audioQuickActions(_ cue: AudioCue) -> some View {
+        let locked = cue.locked == true
+        let linked = project.isLinkedOriginalAudio(cue.id)
+        return HStack(spacing: 0) {
+            audioQuickButton("음량", icon: "speaker.wave.2", selected: audioTimelineTool == .volume) {
+                toggleAudioTimelineTool(.volume)
+            }.disabled(locked || audioBusy)
+            audioQuickButton("분할", icon: "scissors") { splitAudioCue(cue) }
+                .disabled(linked || locked || audioBusy || !canSplitAudio(cue))
+                .accessibilityHint("재생 위치가 오디오 트랙 안에 있을 때 분할할 수 있습니다.")
+            audioQuickButton("페이드", icon: "waveform.path", selected: audioTimelineTool == .fade) {
+                toggleAudioTimelineTool(.fade)
+            }.disabled(locked || audioBusy)
+            audioQuickButton("속도", icon: "speedometer", selected: audioTimelineTool == .speed) {
+                toggleAudioTimelineTool(.speed)
+            }.disabled(linked || locked || audioBusy)
+            audioQuickButton("복제", icon: "plus.square.on.square") { duplicateAudioCue(cue) }
+                .disabled(linked || locked || audioBusy)
+                .accessibilityHint("같은 트랙의 비어 있는 뒤쪽 구간에 복제합니다.")
+            audioQuickButton("삭제", icon: "trash", destructive: true) { deleteAudioCue(cue) }
+                .disabled(locked || audioBusy)
+            audioQuickButton("더보기", icon: "ellipsis") { toggleAudioTimelineTool(.more) }
+                .disabled(audioBusy)
+        }.padding(.horizontal, 4).padding(.vertical, 3)
+    }
+
+    private func audioQuickLabel(_ title: String, icon: String, selected: Bool = false, destructive: Bool = false) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            Text(title).font(.system(size: 10, weight: selected ? .bold : .medium)).lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }.frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(selected ? AppTheme.accent : destructive ? Color.red : AppTheme.primaryText)
+            .background(selected ? AppTheme.accent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+    }
+
+    private func audioQuickButton(_ title: String, icon: String, selected: Bool = false, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            audioQuickLabel(title, icon: icon, selected: selected, destructive: destructive)
+        }.buttonStyle(.plain).frame(maxWidth: .infinity)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // 메뉴의 동작 대상과 현재 상태를 설명하는 독립 설정 목록입니다.
+    private func audioMoreSettings(_ cue: AudioCue) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            audioMoreSectionTitle("선택한 오디오")
+            VStack(spacing: 0) {
+                if cue.kind == "original" {
+                    audioMoreRow(audioExtracting ? "분리 중…" : "연결 해제", subtitle: "원본 소리를 별도 오디오로 만들어 이동·속도·음성 변조 편집",
+                                 icon: "link") { detachOriginalAudio(cue) }
+                        .disabled(cue.locked == true || audioBusy)
+                } else {
+                    audioMoreRow("음성 변조 · 소음 완화", subtitle: "목소리를 높이거나 낮추고 배경 잡음 줄이기",
+                                 icon: "mic", disclosure: true) { toggleAudioTimelineTool(.voice) }
+                        .disabled(cue.locked == true || audioBusy)
+                }
+                Divider()
+                audioMoreRow("구간별 음량 (키프레임)", subtitle: "재생 위치마다 음량을 지정해 중간 소리도 조절",
+                             icon: "diamond", disclosure: true) { toggleAudioTimelineTool(.keyframe) }
+                    .disabled(cue.locked == true)
+                if cue.kind == "music" {
+                    Divider()
+                    audioMoreRow("목소리가 나올 때 음악 줄이기", subtitle: "내레이션이 있는 동안 선택한 배경음악을 자동으로 낮춤",
+                                 icon: "speaker.wave.1", status: cue.duckUnderVoice == true ? "켜짐" : "꺼짐") {
+                        updateAudioCue(cue.id) { $0.duckUnderVoice = $0.duckUnderVoice != true }
+                    }.disabled(cue.locked == true)
+                }
+            }.background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+            audioMoreSectionTitle("클립 배치 · 보호")
+            VStack(spacing: 0) {
+                if cue.kind != "original" {
+                    audioMoreRow("재생 위치로 이동", subtitle: "클립의 시작점을 현재 재생 위치에 맞춤",
+                                 icon: "arrow.left.arrow.right") { moveAudioCueToPlayhead(cue) }
+                        .disabled(cue.locked == true)
+                    Divider()
+                }
+                audioMoreRow("음소거", subtitle: "클립을 삭제하지 않고 소리만 끄기",
+                             icon: cue.muted == true ? "speaker.slash" : "speaker.wave.2",
+                             status: cue.muted == true ? "켜짐" : "꺼짐") {
+                    updateAudioCue(cue.id) { $0.muted = $0.muted != true }
+                }.disabled(cue.locked == true)
+                Divider()
+                audioMoreRow("클립 잠금", subtitle: "실수로 이동, 분할, 삭제하거나 수정하지 못하도록 보호",
+                             icon: cue.locked == true ? "lock.fill" : "lock.open",
+                             status: cue.locked == true ? "잠김" : "해제") {
+                    updateAudioCue(cue.id, allowLocked: true, refresh: false) { $0.locked = $0.locked != true }
+                }
+            }.background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    private func audioMoreSectionTitle(_ title: String) -> some View {
+        Text(title).font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 3)
+    }
+
+    private func audioMoreRow(_ title: String, subtitle: String, icon: String,
+                              status: String? = nil, disclosure: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(AppTheme.accent).frame(width: 32, height: 42)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.primaryText)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 6)
+                if let status {
+                    Text(status).font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.accent)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(AppTheme.accent.opacity(0.12), in: Capsule())
+                } else if disclosure {
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
+            }.padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(minHeight: 58).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private func audioLegacyTimelinePanel(_ file: String) -> some View {
+        VStack(spacing: 4) {
+            audioTrackHeader("배경 음악", subtitle: "이전 버전 오디오")
+            ScrollView(.vertical) { audioLegacyMusicPanel(file).padding(6) }.frame(maxHeight: 166)
+        }.padding(.horizontal, 8).padding(.vertical, 4).background(AppTheme.background)
+    }
+
+    private func audioProjectWaveform(file: String, title: String, range: AudioEditorRange) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(title, systemImage: "waveform").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Text(range.duration.timeLabel).font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+            }
+            AudioWaveformScrubber(url: library.projectFile(file, projectID: project.id),
+                                  sourceStart: range.sourceStart, sourceLength: range.sourceLength,
+                                  progress: range.fraction(at: playhead), seek: { fraction in
+                stopAudioAudition(); seek(to: range.time(at: fraction))
+            }).disabled(audioBusy || recorder != nil)
+            HStack {
+                Text(range.start.timeLabel)
+                Spacer()
+                Button {
+                    stopAudioAudition()
+                    if !wantsPlayback && (playhead < range.start || playhead >= range.end) { seek(to: range.start) }
+                    togglePlayback()
+                } label: {
+                    Image(systemName: wantsPlayback ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 28)).foregroundStyle(AppTheme.accent)
+                }.disabled(previewLoading || audioBusy || recorder != nil)
+                    .accessibilityLabel(wantsPlayback ? "프로젝트 일시정지" : "프로젝트에서 듣기")
+                Spacer()
+                Text(range.end.timeLabel)
+            }.font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+        }.padding(10).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    @ViewBuilder
+    private func audioCueControls(_ cue: AudioCue, tool: AudioEditTool) -> some View {
+        switch tool {
+        case .volume:
+            VStack(alignment: .leading, spacing: 12) {
+                AudioValueSlider(title: "클립 음량", value: Double(cue.volume), bounds: 0...1, step: 0.01,
+                                 format: { "\(Int(($0 * 100).rounded()))%" }) { value in
+                    updateAudioCue(cue.id) { $0.volume = Float(value) }
+                }
+                HStack(spacing: 6) {
+                    ForEach([0, 25, 50, 75, 100], id: \.self) { percent in
+                        textSegment("\(percent)%", selected: abs(Double(cue.volume) - Double(percent) / 100) < 0.005) {
+                            updateAudioCue(cue.id) { $0.volume = Float(percent) / 100 }
+                        }
+                    }
+                }
+                Text("이 클립의 소리만 바뀝니다. 조절 후 상단의 재생 버튼으로 확인하세요.")
+                    .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+            }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+        case .fade:
+            if let range = audioRange(cue) {
+                let fades = cue.fadeDurations(for: range.duration)
+                AudioFadeSettings(range: range, fadeIn: fades.0, fadeOut: fades.1,
+                                  preview: { incoming, outgoing in
+                    audioFadeDraft = (cue.id, incoming, outgoing)
+                }) { incoming, outgoing in
+                    audioFadeDraft = nil
+                    updateAudioCue(cue.id) {
+                        $0.fadeInDuration = incoming > 0 ? incoming : nil
+                        $0.fadeOutDuration = outgoing > 0 ? outgoing : nil
+                    }
+                }.onDisappear { if audioFadeDraft?.id == cue.id { audioFadeDraft = nil } }
+            } else {
+                Text("오디오 길이를 불러온 후 조절할 수 있어요.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            }
+        case .speed:
+            if let draft = audioSpeedDraft, let range = audioRange(cue) {
+                if draft.matches(cue: cue, range: range) {
+                    AudioSpeedSettings(draft: draft, maximumDuration: audioSpeedMaximumDuration(cue)) { value in
+                        audioSpeedDraft?.selectRate(value)
+                    }
+                } else {
+                    Text("오디오 구간이 변경되었어요. 속도 설정을 다시 열어 주세요.")
+                        .font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                }
+            } else {
+                Text("오디오 길이를 불러온 후 조절할 수 있어요.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            }
+        case .more:
+            audioMoreSettings(cue)
+        case .voice:
+            VStack(alignment: .leading, spacing: 10) {
+                Text("음성 변조").font(.system(size: 12, weight: .semibold))
+                audioChoiceRow([("낮게 −8", -8), ("낮게 −4", -4), ("원본", 0), ("높게 +4", 4), ("높게 +8", 8)],
+                               current: cue.pitchSemitones ?? 0) { applyPitch(to: cue, semitones: $0) }
+                Text("소음 완화").font(.system(size: 12, weight: .semibold))
+                audioChoiceRow([("끄기", 0), ("약하게", 0.35), ("보통", 0.65), ("강하게", 1)],
+                               current: cue.noiseReduction ?? 0) { applyNoiseReduction(to: cue, amount: $0) }
+                Text("원본을 보존하는 기존 오프라인 오디오 처리 기능이에요.").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+            }
+        case .keyframe: audioKeyframeControls(cue)
+        }
+    }
+
+    private func audioChoiceRow(_ options: [(String, Double)], current: Double, action: @escaping (Double) -> Void) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                ForEach(options, id: \.0) { label, value in
+                    Button { action(value) } label: {
+                        Text(label).font(.system(size: 11, weight: .medium)).padding(.horizontal, 10).frame(height: 38)
+                            .foregroundStyle(abs(current - value) < 0.001 ? AppTheme.accent : AppTheme.secondaryText)
+                            .background(abs(current - value) < 0.001 ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
+                                        in: RoundedRectangle(cornerRadius: 9))
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func updateAudioCue(_ id: UUID, allowLocked: Bool = false, refresh: Bool = true, _ change: (inout AudioCue) -> Void) {
+        guard !audioBusy, var cue = audioCue(id: id), allowLocked || cue.locked != true else { return }
+        let previous = cue
+        change(&cue)
+        guard cue != previous else { return }
+        pushUndo(); project.storeAudioCueSettings(cue); persist()
+        if refresh { refreshPreview() }
+    }
+
+    private func canSplitAudio(_ cue: AudioCue) -> Bool {
+        guard !project.isLinkedOriginalAudio(cue.id), let range = audioRange(cue), let sourceEnd = audioSourceEnds[cue.file] else { return false }
+        let normalized = normalizedAudioCue(cue, range: range)
+        return playhead > range.start + 0.05 && playhead < range.end - 0.05 &&
+            normalized.split(at: playhead, sourceEnd: sourceEnd) != nil
+    }
+
+    private func splitAudioCue(_ cue: AudioCue) {
+        guard !audioBusy, cue.locked != true, canSplitAudio(cue), let range = audioRange(cue),
+              let end = audioSourceEnds[cue.file],
+              let (left, right) = normalizedAudioCue(cue, range: range).split(at: playhead, sourceEnd: end),
+              let index = project.cues?.firstIndex(where: { $0.id == cue.id }) else { return }
+        pausePlayback(); pushUndo()
+        project.cues?.replaceSubrange(index...index, with: [left, right])
+        // 두 클립은 동일한 트랙 키를 사용하므로 행 순서와 스크롤 위치를 유지합니다.
+        selectedTrack = .cue(right.id)
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        persist(); refreshPreview()
+    }
+
+    private func duplicateAudioCue(_ cue: AudioCue) {
+        guard !audioBusy, !project.isLinkedOriginalAudio(cue.id), cue.locked != true else { return }
+        guard let range = audioRange(cue) else {
+            audioEditMessage = "오디오 길이를 불러온 후 복제할 수 있어요."
+            return
+        }
+        guard audioLaneBounds(cue, range: range) != nil else {
+            audioEditMessage = "같은 트랙의 클립 범위를 확인할 수 없거나 서로 겹쳐 있어요."
+            return
+        }
+        guard let start = AudioLaneLayout.firstFreeStart(after: range.end, length: range.duration,
+                                                        laneID: cue.laneID, in: audioLaneSpans, duration: project.duration) else {
+            audioEditMessage = "같은 트랙 뒤쪽에 클립 전체를 복제할 공간이 없어요. 다른 클립을 이동하거나 영상 길이를 늘려 주세요."
+            return
+        }
+        var copy = normalizedAudioCue(cue, range: range)
+        copy.id = UUID()
+        copy.trackID = cue.laneID
+        copy.start = start
+        addCue(copy)
+    }
+
+    private func deleteAudioCue(_ cue: AudioCue) {
+        guard !audioBusy, cue.locked != true, audioCue(id: cue.id) == cue else { return }
+        pausePlayback(); pushUndo()
+        if project.isLinkedOriginalAudio(cue.id) {
+            project.disconnectOriginalAudio(id: cue.id)
+        } else {
+            project.cues?.removeAll { $0.id == cue.id }
+        }
+        let sibling = editorAudioCues.filter { $0.laneID == cue.laneID }
+            .min(by: { abs($0.start - cue.start) < abs($1.start - cue.start) })
+        if sibling == nil {
+            project.timelineTrackOrder?.removeAll { $0 == TrackKind.cue(cue.laneID).storageID }
+        }
+        selectedTrack = sibling.map { .cue($0.id) }
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        persist(); refreshPreview()
+    }
+
+    private func moveAudioCueToPlayhead(_ cue: AudioCue) {
+        guard !audioBusy, !project.isLinkedOriginalAudio(cue.id), cue.locked != true, let range = audioRange(cue) else { return }
+        let target = audioAddStart
+        guard let gap = audioLaneBounds(cue, range: range),
+              target >= gap.lowerBound - AudioLaneLayout.tolerance,
+              target + range.duration <= gap.upperBound + AudioLaneLayout.tolerance else {
+            audioEditMessage = "이 위치에는 클립 전체가 들어갈 공간이 없어요. 재생 위치를 같은 트랙의 빈 구간으로 옮겨 주세요."
+            return
+        }
+        updateAudioCue(cue.id) {
+            $0 = normalizedAudioCue($0, range: range)
+            $0.start = target
+        }
+    }
+
+    private func changeAudioSpeed(_ cue: AudioCue, to rate: Double) -> Bool {
+        guard !audioBusy, !project.isLinkedOriginalAudio(cue.id), cue.locked != true, rate.isFinite, (0.25...2).contains(rate),
+              let range = audioRange(cue), let gap = audioLaneBounds(cue, range: range),
+              range.start + range.sourceLength / rate <= gap.upperBound + AudioLaneLayout.tolerance else { return false }
+        updateAudioCue(cue.id) {
+            $0 = normalizedAudioCue($0, range: range)
+            $0.speed = rate
+        }
+        return true
+    }
+
+    private func audioActionTile(_ title: String, icon: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).font(.system(size: 11, weight: .medium)).lineLimit(2)
+                .foregroundStyle(destructive ? Color.red : AppTheme.primaryText)
+                .frame(maxWidth: .infinity, minHeight: 43)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain)
+    }
+
+    private func audioKeyframeControls(_ cue: AudioCue) -> some View {
+        let range = audioRange(cue)
+        let inside = range.map { playhead >= $0.start - AudioLaneLayout.tolerance && playhead <= $0.end + AudioLaneLayout.tolerance } == true
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("음량 키프레임").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Text("\(range.map { TimelineAudioAnnotations(cue: cue, range: $0).keyframes.count } ?? 0)개")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            }
+            Text(inside ? "현재 위치의 음량을 지정하세요. 주황색 다이아몬드를 탭하면 기존 지점으로 이동합니다."
+                        : "시간 눈금을 탭하거나 타임라인을 좌우로 드래그해 오디오 구간으로 이동하세요.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            if let range, inside {
+                let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
+                let value = cue.volumeMultiplier(at: sourceTime)
+                HStack {
+                    Text(String(format: "클립 내 %.2f초", range.duration * range.fraction(at: playhead)))
+                    Spacer()
+                    Text("현재 \(Int((value * 100).rounded()))%")
+                }.font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AppTheme.accent)
+            }
+            HStack(spacing: 4) {
+                ForEach([0, 25, 50, 75, 100], id: \.self) { value in
+                    textSegment("\(value)%", selected: false) {
+                        guard let range else { return }
+                        let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
+                        updateAudioCue(cue.id) { $0.setVolumePoint(at: sourceTime, value: Double(value) / 100) }
+                    }
+                }
+            }.disabled(!inside)
+            Button(role: .destructive) { updateAudioCue(cue.id) { $0.volumePoints = nil } } label: {
+                Label("키프레임 전체 삭제", systemImage: "trash").font(.system(size: 11))
+            }.buttonStyle(.bordered).disabled(cue.volumePoints?.isEmpty != false)
+        }
+    }
+
+    private func audioLegacyMusicPanel(_ file: String) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("이전 버전의 배경 음악을 일반 오디오 트랙으로 변환하면 모든 편집 기능을 사용할 수 있어요.")
+                .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+            Button("오디오 트랙으로 변환") { convertLegacyMusic(file) }
+                .buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(audioBusy || audioDurations[file] == nil)
+            HStack {
+                Button("현재 위치로 이동") {
+                    pushUndo(); project.musicStart = audioAddStart; persist(); refreshPreview()
+                }.buttonStyle(.bordered)
+                Button("제거", role: .destructive) {
+                    pushUndo(); project.musicFile = nil; project.musicStart = nil; selectedTrack = nil; persist(); refreshPreview()
+                }.buttonStyle(.bordered)
+            }.disabled(audioBusy)
+            if let duration = audioDurations[file], duration > 0 {
+                let start = project.musicStart ?? 0
+                let length = max(0, min(duration, project.duration - start))
+                if length > 0 {
+                    audioProjectWaveform(file: file, title: "배경 음악", range: AudioEditorRange(start: start, duration: length,
+                                         sourceStart: audioSourceStarts[file] ?? 0, sourceLength: length))
+                }
+            }
+        }
+    }
+
+    private func convertLegacyMusic(_ file: String) {
+        guard !audioBusy, project.musicFile == file, let duration = audioDurations[file], duration > 0 else { return }
+        let cue = AudioCue(file: file, label: "배경 음악", start: project.musicStart ?? 0,
+                           sourceStart: audioSourceStarts[file] ?? 0, length: duration, volume: 0.25, kind: "music")
+        pushUndo()
+        project.musicFile = nil; project.musicStart = nil
+        project.cues = (project.cues ?? []) + [cue]
+        if let order = project.timelineTrackOrder { project.timelineTrackOrder = order.map { $0 == "music" ? TrackKind.cue(cue.id).storageID : $0 } }
+        selectAddedAudio(cue)
+        persist(); refreshPreview()
+    }
+
+    private var audioRecordPanel: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Image(systemName: "mic.fill").font(.system(size: 27)).foregroundStyle(recorder == nil ? AppTheme.accent : .red)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(recorder == nil ? "내레이션 녹음" : "녹음 중").font(.system(size: 15, weight: .semibold))
+                    Text("시작 위치 " + (recorder == nil ? playhead : recordingStart).timeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                }
+                Spacer()
+                Text(recordingElapsed.timeLabel).font(.system(size: 18, weight: .bold, design: .monospaced))
+            }
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(AppTheme.elevated)
+                    Capsule().fill(recorder == nil ? AppTheme.secondaryText : .red)
+                        .frame(width: geometry.size.width * recordingLevel)
+                }
+            }.frame(height: 10).accessibilityLabel("마이크 입력 레벨")
+            Button {
+                if recorder != nil { finishRecording() }
+                else { Task { await beginRecording() } }
+            } label: {
+                Label(recorder == nil ? "녹음 시작" : "녹음 완료", systemImage: recorder == nil ? "record.circle" : "stop.circle.fill")
+                    .font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(.white).background(Color.red, in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).disabled(preparingRecording || (recorder == nil && (audioBusy || playhead >= project.duration - 0.05)))
+            Text("현재 재생 위치부터 녹음합니다. 영상 재생은 녹음 중 일시 정지되며, 영상 끝을 넘지 않도록 자동 종료합니다.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+        }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private var audioImportPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("나만의 오디오", systemImage: "folder").font(.system(size: 14, weight: .semibold))
+            Text("파일 앱에서 음악이나 효과음을 선택하세요. 원본 파일은 수정하지 않습니다.")
+                .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+            audioActionTile("음악 파일 가져오기", icon: "music.note") {
+                pausePlayback(); stopAudioAudition(); audioImportKind = "music"; showMusicPicker = true
+            }
+            audioActionTile("효과음 파일 가져오기", icon: "waveform") {
+                pausePlayback(); stopAudioAudition(); audioImportKind = "effect"; showMusicPicker = true
+            }
+            Text("가져온 파일의 사용 권한은 사용자가 확인해야 합니다.").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+        }.disabled(audioBusy || recorder != nil)
+    }
+
+    private var audioExtractPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("다른 영상에서 소리 가져오기").font(.system(size: 14, weight: .semibold))
+            Text("현재 프로젝트의 원본 소리는 이미 타임라인에 있어요. 그 클립을 선택하고 연결 해제하면 별도로 편집할 수 있습니다.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            audioActionTile("기기의 다른 영상에서 추출", icon: "film") {
+                pausePlayback(); stopAudioAudition(); audioImportKind = "extracted"; showMusicPicker = true
+            }.disabled(audioBusy)
+        }
+    }
+
+    private func detachOriginalAudio(_ cue: AudioCue) {
+        guard !audioBusy, cue.locked != true, project.isLinkedOriginalAudio(cue.id),
+              let visibleRange = audioRange(cue) else { return }
+        pausePlayback(); stopAudioAudition()
+        audioExtracting = true
+        let projectID = project.id
+        let sourceURL = library.projectFile(cue.file, projectID: projectID)
+        let name = "original_audio_\(UUID().uuidString).m4a"
+        let destination = library.projectFile(name, projectID: projectID)
+        Task {
+            defer { audioExtracting = false }
+            do {
+                let asset = AVURLAsset(url: sourceURL)
+                guard let source = try await asset.loadTracks(withMediaType: .audio).first else {
+                    throw ProjectError.cannotReadSelectedMedia
+                }
+                let available = try await source.load(.timeRange)
+                guard available.start.seconds.isFinite, available.duration.seconds.isFinite, available.duration.seconds > 0 else {
+                    throw ProjectError.cannotReadSelectedMedia
+                }
+                let composition = AVMutableComposition()
+                guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                    throw ExportError.cannotCreateTrack
+                }
+                // 전체 오디오를 보존하여 연결 해제 뒤에도 트림 손잡이로 원본 구간을 늘릴 수 있습니다.
+                try track.insertTimeRange(available, of: source, at: .zero)
+                guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
+                    throw ExportError.exportFailed
+                }
+                exporter.outputURL = destination
+                exporter.outputFileType = .m4a
+                await withCheckedContinuation { continuation in exporter.exportAsynchronously { continuation.resume() } }
+                guard exporter.status == .completed else { throw exporter.error ?? ExportError.exportFailed }
+                let exported = AVURLAsset(url: destination)
+                guard let exportedTrack = try await exported.loadTracks(withMediaType: .audio).first else {
+                    throw ProjectError.cannotReadSelectedMedia
+                }
+                let exportedRange = try await exportedTrack.load(.timeRange)
+                guard exportedRange.start.seconds.isFinite, exportedRange.end.seconds.isFinite, exportedRange.duration.seconds > 0,
+                      project.id == projectID, project.isLinkedOriginalAudio(cue.id),
+                      audioCue(id: cue.id) == cue, audioRange(cue) == visibleRange else { throw AudioPitchError.changed }
+                var detached = normalizedAudioCue(cue, range: visibleRange)
+                let offset = exportedRange.start.seconds - available.start.seconds
+                detached.file = name
+                detached.label = cue.label + " · 분리됨"
+                detached.kind = "originalDetached"
+                detached.trackID = cue.id
+                detached.sourceStart = max(0, visibleRange.sourceStart + offset)
+                detached.length = min(visibleRange.sourceLength, max(0, exportedRange.end.seconds - detached.sourceStart))
+                guard (detached.length ?? 0) > 0 else { throw ProjectError.cannotReadSelectedMedia }
+                detached.volumePoints = detached.volumePoints?.map {
+                    AudioVolumePoint(sourceTime: $0.sourceTime + offset, value: $0.value)
+                }
+                // 추출 중 사용자가 행을 이동했을 수도 있으므로 완료 직전 표시 순서를 사용합니다.
+                let previousOrder = studioLanes.map { $0.id.storageID }
+                let originalLane = TrackKind.cue(cue.laneID)
+                let detachedLane = TrackKind.cue(detached.laneID)
+                pushUndo()
+                guard project.disconnectOriginalAudio(id: cue.id, replacement: detached) else { throw AudioPitchError.changed }
+                let hasLinkedClips = editorAudioCues.contains { $0.laneID == cue.laneID }
+                project.timelineTrackOrder = TimelineTrackOrder.detaching(
+                    detachedLane.storageID, from: originalLane.storageID,
+                    keepingOriginal: hasLinkedClips, in: previousOrder
+                )
+                // 행의 높이도 유지하고 기존 선택 및 실행 취소 동작은 그대로 둡니다.
+                if let height = audioLaneHeights[originalLane] {
+                    audioLaneHeights[detachedLane] = height
+                }
+                audioSourceStarts[name] = max(0, exportedRange.start.seconds)
+                audioSourceEnds[name] = max(0, exportedRange.end.seconds)
+                audioDurations[name] = exportedRange.duration.seconds
+                if selectedTrack == .cue(cue.id) { selectAddedAudio(detached) }
+                persist(); refreshPreview()
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                importError = error.localizedDescription
+            }
+        }
     }
 
     private func applyPitch(to cue: AudioCue, semitones: Double) {
@@ -4768,7 +6775,9 @@ struct EditorView: View {
     }
 
     private func applyAudioProcessing(to cue: AudioCue, semitones: Double, noiseReduction: Double) {
-        guard !processingPitch, cue.locked != true else { return }
+        guard !processingPitch, cue.locked != true,
+              abs((cue.pitchSemitones ?? 0) - semitones) > 0.0001 ||
+              abs((cue.noiseReduction ?? 0) - noiseReduction) > 0.0001 else { return }
         let original = cue.pitchOriginalFile ?? cue.file
         guard let index = project.cues?.firstIndex(where: { $0.id == cue.id }) else { return }
         if semitones == 0 && noiseReduction == 0 {
@@ -4803,9 +6812,7 @@ struct EditorView: View {
     private func addCue(_ cue: AudioCue) {
         pushUndo()
         project.cues = (project.cues ?? []) + [cue]
-        selectedTrack = .cue(cue.id)
-        overlaySelection = nil; pipSelection = nil
-        activeTool = "오디오"; inspectorOpen = true
+        selectAddedAudio(cue)
         persist()
         refreshPreview()
     }
@@ -4818,14 +6825,15 @@ struct EditorView: View {
     }
 
     private func beginRecording() async {
-        guard !preparingRecording, recorder == nil else { return }
+        guard !preparingRecording, recorder == nil, playhead < project.duration - 0.05 else { return }
+        stopAudioAudition()
         preparingRecording = true
         defer { preparingRecording = false }
         guard await AVAudioApplication.requestRecordPermission() else {
             importError = "설정에서 마이크 접근을 허용해 주세요."
             return
         }
-        guard scenePhase == .active else { return }
+        guard scenePhase == .active, audioMode else { return }
         pausePlayback()
         let session = AVAudioSession.sharedInstance()
         do {
@@ -4835,8 +6843,10 @@ struct EditorView: View {
             let recording = try AVAudioRecorder(url: file, settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1
             ])
-            guard recording.record() else { throw ProjectError.cannotReadSelectedMedia }
+            recording.isMeteringEnabled = true
+            guard recording.record(forDuration: max(0.05, project.duration - playhead)) else { throw ProjectError.cannotReadSelectedMedia }
             recordingStart = playhead
+            recordingElapsed = 0; recordingLevel = 0
             recorder = recording
         } catch {
             try? session.setCategory(.playback)
@@ -4848,7 +6858,18 @@ struct EditorView: View {
         guard let recording = recorder else { return }
         recording.stop()
         recorder = nil
+        recordingLevel = 0; recordingElapsed = 0
         try? AVAudioSession.sharedInstance().setCategory(.playback)
+        guard let file = try? AVAudioFile(forReading: recording.url), file.processingFormat.sampleRate > 0 else {
+            try? FileManager.default.removeItem(at: recording.url)
+            importError = "녹음 파일을 읽을 수 없어요. 다시 녹음해 주세요."
+            return
+        }
+        let duration = Double(file.length) / file.processingFormat.sampleRate
+        guard duration.isFinite, duration > 0.04 else {
+            try? FileManager.default.removeItem(at: recording.url)
+            return
+        }
         addCue(AudioCue(file: recording.url.lastPathComponent, label: "내레이션", start: recordingStart, kind: "voice"))
     }
 
@@ -4880,14 +6901,16 @@ struct EditorView: View {
 
     private func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, name: project.name) }
     private func pushUndo(_ state: EditorSnapshot? = nil) { history.append(state ?? snapshot()); if history.count > 50 { history.removeFirst() }; redoHistory.removeAll() }
-    private func undo() { guard let state = history.popLast() else { return }; redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
-    private func redo() { guard let state = redoHistory.popLast() else { return }; history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func undo() { guard let state = history.popLast() else { return }; redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func redo() { guard let state = redoHistory.popLast() else { return }; history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
 
     private func splitSelected() {
         guard let clip = selectedClip else { return }
         guard let local = localTime(global: playhead, clipID: clip.id), canCut(clip, margin: 0.12),
               let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
         pushUndo(); var left = clip; left.end = local; left.transitionOut = nil; left.transitionTarget = nil; left.transitionDuration = nil; left.transitionBefore = nil; left.transitionAfter = nil; var right = clip; right.id = UUID(); right.start = local; right.fadeIn = nil
+        left.originalAudioSettings?.fadeOutDuration = nil
+        right.originalAudioSettings?.fadeInDuration = nil
         if clip.visualEffect != nil {
             let boundary = left.duration
             if let range = clip.effectRange(in: 0..<boundary) { left.effectStart = range.lowerBound; left.effectEnd = range.upperBound }
@@ -4905,7 +6928,7 @@ struct EditorView: View {
         persist()
         // 단순 분할은 재생 구간을 바꾸지 않으므로 준비된 미리보기를 계속 씁니다.
         let incomingTransition = index > 0 && project.clips[index - 1].transitionOut != nil && project.clips[index - 1].transitionTarget == left.id
-        if previewLoading || player.currentItem == nil || clip.fadeIn == true || clip.visualEffect != nil || clip.additionalEffects?.isEmpty == false || clip.transitionOut != nil || incomingTransition { refreshPreview() }
+        if previewLoading || player.currentItem == nil || clip.originalAudioSettings != nil || clip.fadeIn == true || clip.visualEffect != nil || clip.additionalEffects?.isEmpty == false || clip.transitionOut != nil || incomingTransition { refreshPreview() }
     }
 
     private func setSelectedSpeed(_ speed: Double) {
@@ -5050,6 +7073,7 @@ struct EditorView: View {
 
     private func seek(by delta: Double) { seek(to: playhead + delta) }
     private func seek(to value: Double) {
+        if audioMode && auditionEntry != nil { stopAudioAudition() }
         timelineViewportOffset = 0
         pausePlayback()
         playhead = min(project.duration, max(0, value))
@@ -5058,19 +7082,37 @@ struct EditorView: View {
     }
 
     private func seekPreview(playAfter: Bool = false) {
+        guard player.currentItem != nil else {
+            pendingPreviewSeek = nil; isSeeking = false; playAfterPreviewSeek = false
+            return
+        }
+        pendingPreviewSeek = playhead
+        playAfterPreviewSeek = playAfter
+        if !isSeeking { performPendingPreviewSeek() }
+    }
+
+    // 빠른 드래그 중에는 마지막 요청만 보관하고, 실제 seek는 한 번에 하나씩 처리합니다.
+    private func performPendingPreviewSeek() {
+        guard let target = pendingPreviewSeek, let item = player.currentItem else {
+            pendingPreviewSeek = nil; isSeeking = false; return
+        }
+        pendingPreviewSeek = nil
         let token = UUID()
         seekGeneration = token
-        guard let item = player.currentItem else { isSeeking = false; return }
         isSeeking = true
-        item.cancelPendingSeeks()
-        player.seek(to: CMTime(seconds: playhead, preferredTimescale: 600),
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { finished in
             Task { @MainActor in
-                guard seekGeneration == token else { return }
+                guard seekGeneration == token, item === player.currentItem else { return }
+                if pendingPreviewSeek != nil {
+                    performPendingPreviewSeek()
+                    return
+                }
                 isSeeking = false
-                if playAfter && wantsPlayback {
+                if playAfterPreviewSeek && wantsPlayback {
                     if finished { player.play() } else { pausePlayback() }
                 }
+                playAfterPreviewSeek = false
             }
         }
     }
@@ -5081,14 +7123,15 @@ struct EditorView: View {
             let stoppedAt = player.currentTime().seconds
             if stoppedAt.isFinite && !isSeeking { playhead = min(project.duration, max(0, stoppedAt)) }
         } else {
-            guard player.currentItem != nil, !previewLoading else { return }
+            guard player.currentItem != nil, !previewLoading, recorder == nil, !preparingRecording,
+                  !audioMode || !audioBusy else { return }
+            stopAudioAudition()
             do { try configurePlaybackAudio() }
             catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"; return }
             timelineViewportOffset = 0
             wantsPlayback = true
-            if playhead >= project.duration - 0.02 { playhead = 0; seekPreview(playAfter: true) }
-            else if isSeeking { seekPreview(playAfter: true) }
-            else { player.play() }
+            if playhead >= project.duration - 0.02 { playhead = 0 }
+            seekPreview(playAfter: true)
         }
     }
 
@@ -5096,6 +7139,8 @@ struct EditorView: View {
         previewTask?.cancel()
         pausePlayback()
         seekGeneration = UUID()
+        pendingPreviewSeek = nil
+        playAfterPreviewSeek = false
         isSeeking = false
         player.currentItem?.cancelPendingSeeks()
         playhead = min(playhead, project.duration)

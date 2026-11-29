@@ -27,24 +27,68 @@ final class ProjectLibrary: ObservableObject {
     }
 
     func soundEffect(_ name: String, projectID: UUID) throws -> String {
-        let options = ["팝","차임","클릭","스윕","띵","통통","알림","카운트"] + [
-            "버튼 톡", "메뉴 선택", "토글 켜기", "토글 끄기", "확인 클릭",
-            "맑은 종", "작은 종", "유리 종", "반짝 차임", "두 번 울림",
-            "빠른 이동", "부드러운 이동", "상승 바람", "하강 바람", "짧은 스침",
-            "통통 공", "가벼운 팝", "거품 팝", "높은 팝", "낮은 팝",
-            "새 알림", "메시지", "주의 알림", "도착 알림", "완료 알림",
-            "게임 시작", "점수 획득", "성공", "실패", "레벨 상승",
-            "심장 박동", "긴장 신호", "낮은 울림", "미스터리", "서스펜스",
-            "밝은 축하", "축포", "기쁨", "반짝임", "환호 신호",
-            "카운트 하나", "카운트 둘", "카운트 셋", "준비", "출발",
-            "로봇 신호", "디지털 펄스", "전자음", "레이저", "우주 신호"
-        ]
-        let index = options.firstIndex(of: name) ?? 0
-        let filename = "frame_sfx_\(index).caf"
-        let url = projectFile(filename, projectID: projectID)
-        if FileManager.default.fileExists(atPath: url.path) { return filename }
+        let entry = AudioCatalog.effects.first { $0.title == name } ?? AudioCatalog.effects[0]
+        try Self.writeBuiltInAudio(entry, to: projectFile(entry.fileName, projectID: projectID))
+        return entry.fileName
+    }
+
+    func builtInMusic(_ index: Int, projectID: UUID) throws -> String {
+        let entry = AudioCatalog.music[min(AudioCatalog.music.count - 1, max(0, index))]
+        try Self.writeBuiltInAudio(entry, to: projectFile(entry.fileName, projectID: projectID))
+        return entry.fileName
+    }
+
+    // 미리 듣기는 앱 캐시에만 생성하고, 실제 추가할 때 프로젝트 폴더에 저장합니다.
+    func prepareAudioAudition(_ entry: AudioCatalogEntry, projectID: UUID) async throws -> URL {
+        let projectURL = projectFile(entry.fileName, projectID: projectID)
+        if FileManager.default.fileExists(atPath: projectURL.path) { return projectURL }
+        let cache = Self.audioAuditionCacheURL(entry)
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Self.writeBuiltInAudio(entry, to: cache)
+        }.value
+        return cache
+    }
+
+    // 요청한 음원만 백그라운드에서 준비합니다. 이전 프로젝트와 같은 파일명을 유지합니다.
+    func prepareBuiltInAudio(_ entry: AudioCatalogEntry, projectID: UUID) async throws -> String {
+        let url = projectFile(entry.fileName, projectID: projectID)
+        let cached = Self.audioAuditionCacheURL(entry)
+        try await Task.detached(priority: .userInitiated) {
+            if FileManager.default.fileExists(atPath: url.path) { return }
+            if FileManager.default.fileExists(atPath: cached.path) {
+                let temp = url.deletingLastPathComponent().appendingPathComponent("audio_tmp_\(UUID().uuidString).caf")
+                defer { try? FileManager.default.removeItem(at: temp) }
+                do {
+                    try FileManager.default.copyItem(at: cached, to: temp)
+                    try FileManager.default.moveItem(at: temp, to: url)
+                    return
+                } catch {
+                    if FileManager.default.fileExists(atPath: url.path) { return }
+                    // 캐시 삭제 등 실패 시 원본 합성 함수로 복구합니다.
+                }
+            }
+            try Self.writeBuiltInAudio(entry, to: url)
+        }.value
+        return entry.fileName
+    }
+
+    nonisolated private static func audioAuditionCacheURL(_ entry: AudioCatalogEntry) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FrameAudioAuditions", isDirectory: true)
+            .appendingPathComponent(entry.fileName)
+    }
+
+    nonisolated private static func writeBuiltInAudio(_ entry: AudioCatalogEntry, to url: URL) throws {
+        if FileManager.default.fileExists(atPath: url.path) { return }
+        if entry.kind == .music { try renderMusic(entry, to: url) }
+        else { try renderSound(entry, to: url) }
+    }
+
+    nonisolated private static func renderSound(_ entry: AudioCatalogEntry, to url: URL) throws {
+        let index = entry.index
         let rate = 44100.0
-        let duration = index < 8 ? [0.16,0.8,0.05,0.55,0.45,0.32,0.65,0.42][index] : 0.12 + Double(index % 6) * 0.08
+        let duration = entry.duration
         let count = AVAudioFrameCount(rate * duration)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count),
@@ -58,24 +102,14 @@ final class ProjectLibrary: ObservableObject {
             let tone = sin(2 * .pi * (frequency*t + sweep)) + 0.3*sin(2 * .pi * frequency*1.5*t)
             samples[frame] = Float(0.55 * envelope * tone)
         }
-        do {
-            let file = try AVAudioFile(forWriting: url, settings: format.settings)
-            try file.write(from: buffer)
-            return filename
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            throw error
-        }
+        try writeAudioBuffer(buffer, format: format, to: url)
     }
 
-    // 외부 샘플 없이 합성한 짧은 배경 음악입니다.
-    func builtInMusic(_ index: Int, projectID: UUID) throws -> String {
-        let index = max(0, min(index, 49))
-        let filename = "frame_bgm_v2_\(index).caf"
-        let url = projectFile(filename, projectID: projectID)
-        if FileManager.default.fileExists(atPath: url.path) { return filename }
+    // 기존 합성된 배경 음악의 음색과 멜로디는 변경하지 않습니다.
+    nonisolated private static func renderMusic(_ entry: AudioCatalogEntry, to url: URL) throws {
+        let index = entry.index
         let rate = 22050.0
-        let bpm = [90.0, 104, 120, 76, 110, 128, 96, 84, 116, 100, 140, 72][index % 12] + Double(index / 12) * 2
+        let bpm = entry.bpm ?? 100
         let beat = 60.0 / bpm
         let count = AVAudioFrameCount(rate * beat * 32)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
@@ -101,13 +135,20 @@ final class ProjectLibrary: ObservableObject {
             let edge = min(1.0, min(t * 3, (Double(count) / rate - t) * 3))
             samples[frame] = Float((melody + bass + kick) * max(0, edge))
         }
+        try writeAudioBuffer(buffer, format: format, to: url)
+    }
+
+    // 쓰기 중 취소/실패 시 불완전한 파일을 재사용하지 않습니다.
+    nonisolated private static func writeAudioBuffer(_ buffer: AVAudioPCMBuffer, format: AVAudioFormat, to url: URL) throws {
+        let temporary = url.deletingLastPathComponent().appendingPathComponent("audio_tmp_\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: temporary) }
         do {
-            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            let file = try AVAudioFile(forWriting: temporary, settings: format.settings)
             try file.write(from: buffer)
-            return filename
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            throw error
+        }
+        do { try FileManager.default.moveItem(at: temporary, to: url) }
+        catch {
+            guard FileManager.default.fileExists(atPath: url.path) else { throw error }
         }
     }
 

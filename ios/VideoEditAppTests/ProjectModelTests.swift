@@ -5,6 +5,247 @@ import AVFoundation
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testHorizontalClipMovePreservesLengthAndStaysInAvailableGap() {
+        XCTAssertEqual(TimelineMath.movedRange(start: 2, end: 6, delta: 4, within: 0...10), 6...10)
+        XCTAssertEqual(TimelineMath.movedRange(start: 2, end: 6, delta: -20, within: 0...10), 0...4)
+        XCTAssertEqual(TimelineMath.movedRange(start: 3, end: 5, delta: 20, within: 2...8), 6...8)
+        XCTAssertEqual(TimelineMath.movedRange(start: 3, end: 5, delta: -20, within: 2...8), 2...4)
+        XCTAssertEqual(TimelineMath.movedRange(start: 0, end: 10, delta: 1, within: 0...10), 0...10)
+        XCTAssertEqual(TimelineMath.movedRange(start: 3, end: 5, delta: .nan, within: 2...8), 3...5)
+    }
+
+    func testHorizontalAudioMovePreservesSourceAndEditingSettings() throws {
+        var cue = AudioCue(file: "audio.m4a", label: "음원", start: 2, sourceStart: 1, length: 8, speed: 2, volume: 0.6,
+                            fadeInDuration: 0.3, fadeOutDuration: 0.5, kind: "music", trackID: UUID())
+        cue.setVolumePoint(at: 4, value: 0.4)
+        let range = try XCTUnwrap(AudioEditorRange.make(cue: cue, sourceEnd: 10, projectDuration: 12))
+        let moved = cue.moved(to: 6, visible: range, sourceEnd: 10, sourceBeginning: 0, projectDuration: 12)
+        var expected = cue
+        expected.start = 6
+        XCTAssertEqual(moved, expected)
+        let movedRange = try XCTUnwrap(AudioEditorRange.make(cue: moved, sourceEnd: 10, projectDuration: 12))
+        XCTAssertEqual(movedRange.start, 6)
+        XCTAssertEqual(movedRange.duration, 4)
+    }
+
+    func testHorizontalAudioMoveDoesNotRevealPreviouslyClippedSamples() throws {
+        var cue = AudioCue(file: "audio.m4a", label: "음원", start: 7, sourceStart: 1, length: 8, speed: 1)
+        cue.setVolumePoint(at: 2, value: 0.5)
+        let visible = try XCTUnwrap(AudioEditorRange.make(cue: cue, sourceEnd: 12, projectDuration: 10))
+        let moved = cue.moved(to: 2, visible: visible, sourceEnd: 12, sourceBeginning: 0, projectDuration: 10)
+        XCTAssertEqual(moved.sourceStart, visible.sourceStart)
+        XCTAssertEqual(moved.length, visible.sourceLength)
+        XCTAssertEqual(moved.volumePoints, cue.volumePoints)
+        let result = try XCTUnwrap(AudioEditorRange.make(cue: moved, sourceEnd: 12, projectDuration: 10))
+        XCTAssertEqual(result.start, 2)
+        XCTAssertEqual(result.duration, 3)
+    }
+
+    func testHorizontalOverlayAndVideoLayerMovePreserveAnimationTiming() {
+        let point = MotionPoint(time: 3, x: 0.4, y: 0.6)
+        var item = CanvasOverlay(text: "텍스트", x: 0.5, y: 0.5)
+        item.visibleFrom = 2; item.visibleUntil = 6
+        item.motion = [point]; item.scaleMotion = [point]; item.rotationMotion = [point]; item.opacityMotion = [point]
+        item.move(to: 6...10, from: 2)
+        XCTAssertEqual(item.interval(duration: 15), 6...10)
+        XCTAssertEqual(item.motion?.first?.time, 7)
+        XCTAssertEqual(item.scaleMotion?.first?.time, 7)
+        XCTAssertEqual(item.rotationMotion?.first?.time, 7)
+        XCTAssertEqual(item.opacityMotion?.first?.time, 7)
+        XCTAssertEqual(item.motion?.first?.x, point.x)
+
+        let clip = EditClip(fileName: "pip.mov", sourceDuration: 12, start: 1, end: 9, speed: 2)
+        var layer = VideoLayer(clip: clip, start: 2, motion: [point])
+        layer.move(to: 6...10)
+        XCTAssertEqual(layer.start, 6)
+        XCTAssertEqual(layer.clip, clip)
+        XCTAssertEqual(layer.motion, [point])
+        // 영상 끝에 잘렸던 레이어는 화면에 보이던 길이로 이동합니다.
+        layer.start = 8
+        layer.move(to: 2...4)
+        XCTAssertEqual(layer.clip.duration, 2, accuracy: 0.000001)
+        XCTAssertEqual(layer.clip.start, clip.start)
+        XCTAssertEqual(layer.motion, [point])
+    }
+
+    func testDetachedOriginalAudioKeepsLayerPosition() {
+        let original = "cue:original"
+        let music = "cue:music"
+        let detached = "cue:detached"
+        let current = [original, music]
+        let order = TimelineTrackOrder.detaching(detached, from: original, keepingOriginal: false, in: current)
+        XCTAssertEqual(order, [detached, music])
+        // 음원 배열 순서가 달라져도 저장된 표시 순서를 우선합니다.
+        XCTAssertEqual(TimelineTrackOrder.resolved(stored: order, available: [music, detached]), [detached, music])
+    }
+
+    func testDetachedOriginalAudioRespectsManualOrderAndRemainingOriginalClips() {
+        let original = "cue:original"
+        let firstDetached = "cue:first"
+        let lastDetached = "cue:last"
+        let overlay = "overlay:text"
+        let music = "cue:music"
+        let current = [music, original, overlay]
+        let firstOrder = TimelineTrackOrder.detaching(firstDetached, from: original, keepingOriginal: true, in: current)
+        XCTAssertEqual(firstOrder, [music, original, firstDetached, overlay])
+        let lastOrder = TimelineTrackOrder.detaching(lastDetached, from: original, keepingOriginal: false, in: firstOrder)
+        XCTAssertEqual(lastOrder, [music, lastDetached, firstDetached, overlay])
+        XCTAssertEqual(
+            TimelineTrackOrder.resolved(stored: lastOrder, available: [overlay, firstDetached, music, lastDetached]),
+            lastOrder
+        )
+        XCTAssertEqual(TimelineTrackOrder.resolved(stored: current, available: [overlay, original, music]), current)
+    }
+
+    func testLinkedOriginalAudioDerivesStableIdentityAndTimingFromVideo() throws {
+        let first = EditClip(fileName: "a.mov", sourceDuration: 10, start: 2, end: 8, speed: 2)
+        let second = EditClip(fileName: "b.mov", sourceDuration: 6, end: 6)
+        var project = EditProject(name: "원본 소리", clips: [first, second])
+        let cues = project.linkedOriginalAudioCues
+        XCTAssertEqual(cues.map(\.id), [first.id, second.id])
+        XCTAssertEqual(cues.map(\.laneID), [project.id, project.id])
+        XCTAssertEqual(cues.map(\.start), [0, 3])
+        XCTAssertEqual(cues[0].sourceStart, 2)
+        XCTAssertEqual(cues[0].length, 6)
+        XCTAssertEqual(cues[0].speed, 2)
+        XCTAssertNil(project.cues)
+
+        project.clips.swapAt(0, 1)
+        project.clips[0].end = 4
+        XCTAssertEqual(project.linkedOriginalAudioCues.map(\.id), [second.id, first.id])
+        XCTAssertEqual(project.linkedOriginalAudioCues.map(\.start), [0, 4])
+        project.clips[0].speed = 2
+        XCTAssertEqual(project.linkedOriginalAudioCues.map(\.start), [0, 2])
+    }
+
+    func testLinkedOriginalAudioSettingsRoundTripAndLegacyVolume() throws {
+        var clip = EditClip(fileName: "a.mov", sourceDuration: 8, end: 8)
+        clip.volume = 0
+        let legacy = try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(clip))
+        XCTAssertNil(legacy.originalAudioSettings)
+        XCTAssertNil(legacy.originalAudioDetached)
+        var project = EditProject(name: "원본 소리", clips: [legacy])
+        var cue = try XCTUnwrap(project.audioCue(id: clip.id))
+        XCTAssertEqual(cue.volume, 0)
+        cue.volume = 0.6
+        cue.fadeInDuration = 1
+        cue.fadeOutDuration = 2
+        cue.muted = true
+        cue.setVolumePoint(at: 3, value: 0.4)
+        project.storeAudioCueSettings(cue)
+        let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(decoded.audioCue(id: clip.id), cue)
+        XCTAssertNil(decoded.cues)
+        XCTAssertEqual(decoded.clips[0].volume, 0.6)
+
+        var restored = decoded
+        cue.muted = false
+        cue.fadeInDuration = nil
+        cue.fadeOutDuration = nil
+        cue.volumePoints = nil
+        restored.storeAudioCueSettings(cue)
+        XCTAssertNil(restored.clips[0].originalAudioSettings)
+        XCTAssertEqual(restored.audioCue(id: clip.id)?.volume, 0.6)
+    }
+
+    func testDetachAndDeleteOriginalAudioDoNotDuplicateOrRippleDetachedCue() throws {
+        let first = EditClip(fileName: "a.mov", sourceDuration: 4, end: 4)
+        let second = EditClip(fileName: "b.mov", sourceDuration: 8, end: 8)
+        var project = EditProject(name: "원본 소리", clips: [first, second])
+        var detached = try XCTUnwrap(project.audioCue(id: second.id))
+        detached.file = "audio.m4a"; detached.kind = "originalDetached"; detached.trackID = detached.id
+        XCTAssertTrue(project.disconnectOriginalAudio(id: second.id, replacement: detached))
+        XCTAssertTrue(project.clips[1].originalAudioDetached == true)
+        XCTAssertEqual(project.linkedOriginalAudioCues.map(\.id), [first.id])
+        XCTAssertEqual(project.cues, [detached])
+        XCTAssertEqual(project.audioCue(id: second.id), detached)
+        XCTAssertFalse(project.disconnectOriginalAudio(id: second.id, replacement: detached))
+        project.shiftLayers(startingAt: 2, by: 3)
+        project.shiftLayers(afterRemoving: 2..<5)
+        XCTAssertEqual(project.cues, [detached])
+        XCTAssertTrue(project.disconnectOriginalAudio(id: first.id))
+        XCTAssertTrue(project.linkedOriginalAudioCues.isEmpty)
+        XCTAssertEqual(project.clips.count, 2)
+        XCTAssertEqual(project.cues, [detached])
+    }
+
+    func testPreviewOptimizerKeepsLinkedAudioFadeAndDetachBoundaries() throws {
+        var first = EditClip(fileName: "source.mov", sourceDuration: 8, end: 4)
+        var second = EditClip(fileName: "source.mov", sourceDuration: 8, start: 4, end: 8)
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([first, second]).count, 1)
+        var cue = try XCTUnwrap(first.linkedOriginalCue(at: 0, laneID: UUID()))
+        cue.fadeOutDuration = 1
+        first.originalAudioSettings = LinkedOriginalAudioSettings(cue: cue)
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([first, second]).count, 2)
+        first.originalAudioSettings = nil
+        second.originalAudioDetached = true
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([first, second]).count, 2)
+    }
+
+    @MainActor
+    func testCompositionUsesOneOriginalAudioPathBeforeAndAfterDetach() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        var project = EditProject(name: "원본 소리 합성", clips: [])
+        let folder = directory.appendingPathComponent("Projects").appendingPathComponent(project.id.uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        let silent = folder.appendingPathComponent("silent.mp4")
+        _ = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(image.pngData()), to: silent)
+        let sound = try library.soundEffect("팝", projectID: project.id)
+        let soundAsset = AVURLAsset(url: library.projectFile(sound, projectID: project.id))
+        let videoAsset = AVURLAsset(url: silent)
+        let videoTracks = try await videoAsset.loadTracks(withMediaType: .video)
+        let soundTracks = try await soundAsset.loadTracks(withMediaType: .audio)
+        let videoSource = try XCTUnwrap(videoTracks.first)
+        let soundSource = try XCTUnwrap(soundTracks.first)
+        let videoRange = try await videoSource.load(.timeRange)
+        let soundRange = try await soundSource.load(.timeRange)
+        let mux = AVMutableComposition()
+        let muxVideo = try XCTUnwrap(mux.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        let muxAudio = try XCTUnwrap(mux.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try muxVideo.insertTimeRange(videoRange, of: videoSource, at: .zero)
+        let length = CMTimeMinimum(soundRange.duration, videoRange.duration)
+        try muxAudio.insertTimeRange(CMTimeRange(start: soundRange.start, duration: length), of: soundSource, at: .zero)
+        let source = folder.appendingPathComponent("with_audio.mov")
+        let exporter = try XCTUnwrap(AVAssetExportSession(asset: mux, presetName: AVAssetExportPresetPassthrough))
+        exporter.outputURL = source; exporter.outputFileType = .mov
+        await withCheckedContinuation { continuation in exporter.exportAsynchronously { continuation.resume() } }
+        guard exporter.status == .completed else { throw exporter.error ?? ExportError.exportFailed }
+
+        let clip = EditClip(fileName: source.lastPathComponent, sourceDuration: videoRange.duration.seconds, end: videoRange.duration.seconds)
+        project.clips = [clip]
+        func audibleTrackCount(_ result: CompositionResult) -> Int {
+            result.composition.tracks(withMediaType: .audio).filter { !$0.segments.allSatisfy { $0.isEmpty } }.count
+        }
+
+        let direct = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        XCTAssertEqual(audibleTrackCount(direct), 1)
+        var cue = try XCTUnwrap(project.audioCue(id: clip.id))
+        cue.fadeInDuration = 0.05
+        project.storeAudioCueSettings(cue)
+        let edited = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        XCTAssertEqual(audibleTrackCount(edited), 1)
+        cue.muted = true
+        project.storeAudioCueSettings(cue)
+        let muted = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        XCTAssertEqual(audibleTrackCount(muted), 0)
+
+        cue.muted = nil
+        cue.kind = "originalDetached"; cue.trackID = cue.id
+        cue.file = sound; cue.sourceStart = soundRange.start.seconds; cue.length = length.seconds
+        XCTAssertTrue(project.disconnectOriginalAudio(id: clip.id, replacement: cue))
+        let detached = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        XCTAssertEqual(audibleTrackCount(detached), 1)
+        project.cues = []
+        let deleted = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        XCTAssertEqual(audibleTrackCount(deleted), 0)
+    }
+
     func testCanvasCenterSnapIndependentAxesAndHysteresis() {
         let canvas = CGSize(width: 300, height: 600)
         let first = CanvasCenterSnap.resolve(raw: CGPoint(x: 0.52, y: 0.4), canvas: canvas)
@@ -179,6 +420,60 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(base.project.overlays?.first?.text, "Hello")
     }
 
+
+    func testAudioCatalogPreservesGeneratedFilesAndSearch() throws {
+        XCTAssertEqual(AudioCatalog.music.count, 50)
+        XCTAssertEqual(AudioCatalog.effects.count, 58)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, 108)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, 108)
+        XCTAssertEqual(AudioCatalog.music.first?.fileName, "frame_bgm_v2_0.caf")
+        XCTAssertEqual(AudioCatalog.effects.first?.title, "팝")
+        XCTAssertEqual(AudioCatalog.effects[8].title, "버튼 톡")
+        XCTAssertEqual(AudioCatalog.effects[8].fileName, "frame_sfx_8.caf")
+        XCTAssertEqual(AudioCatalog.effects.last?.fileName, "frame_sfx_57.caf")
+        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "여행", search: "").count, 5)
+        XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), ["버튼 톡"])
+        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
+                       ["sfx-팝", "music-0"])
+        XCTAssertEqual(AudioCatalog.music[0].duration, 32 * 60 / 90.0, accuracy: 0.0001)
+        XCTAssertEqual(AudioCatalog.effects[0].duration, 0.16, accuracy: 0.0001)
+    }
+
+    func testAudioEditorRangeMatchesCompositionWithSpeedAndClipping() throws {
+        let cue = AudioCue(file: "test.caf", label: "테스트", start: 2, sourceStart: 1, length: 8, speed: 2)
+        let range = try XCTUnwrap(AudioEditorRange.make(cue: cue, sourceEnd: 10, sourceBeginning: 3, projectDuration: 5))
+        XCTAssertEqual(range.start, 3)
+        XCTAssertEqual(range.sourceStart, 3)
+        XCTAssertEqual(range.sourceLength, 4)
+        XCTAssertEqual(range.duration, 2)
+        XCTAssertEqual(range.end, 5)
+        XCTAssertEqual(range.fraction(at: 4), 0.5)
+        XCTAssertEqual(range.time(at: 0.75), 4.5)
+        XCTAssertEqual(range.fraction(at: 99), 1)
+        XCTAssertNil(AudioEditorRange.make(cue: cue, sourceEnd: 1, projectDuration: 5))
+        XCTAssertNil(AudioEditorRange.make(cue: cue, sourceEnd: 10, projectDuration: 1))
+    }
+
+    @MainActor
+    func testPrepareBuiltInAudioKeepsStableFilenameAndReusesValidFile() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let id = UUID()
+        let folder = library.projectFile("placeholder", projectID: id).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let entry = AudioCatalog.effects[0]
+        let name = try await library.prepareBuiltInAudio(entry, projectID: id)
+        XCTAssertEqual(name, "frame_sfx_0.caf")
+        let file = library.projectFile(name, projectID: id)
+        let audio = try AVAudioFile(forReading: file)
+        XCTAssertGreaterThan(audio.length, 0)
+        XCTAssertEqual(Double(audio.length) / audio.processingFormat.sampleRate, entry.duration, accuracy: 0.01)
+        let original = try Data(contentsOf: file)
+        let second = try await library.prepareBuiltInAudio(entry, projectID: id)
+        XCTAssertEqual(name, second)
+        XCTAssertEqual(original, try Data(contentsOf: file))
+    }
 
     func testAudioKeyframesStayAtSourceTimesAfterSplitAndTrim() throws {
         var cue = AudioCue(file: "a.m4a", label: "소리", start: 2, sourceStart: 4, length: 8, speed: 2)
@@ -469,6 +764,8 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(cues[1].sourceStart, 8)
         XCTAssertEqual(cues[1].length, 5)
         XCTAssertEqual(cues[1].volume, 0.25)
+        XCTAssertNotEqual(cues[0].id, cues[1].id)
+        XCTAssertEqual(cues[0].laneID, cues[1].laneID)
     }
     func testRemovingRangeSplitsPIPAndKeepsOtherLayerPlacement() throws {
         let clip = EditClip(fileName: "pip.mov", sourceDuration: 20, end: 12, speed: 2)
@@ -601,6 +898,91 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertGreaterThan(waveform.peaks.max() ?? 0, 0)
     }
 
+    func testWaveformResolutionAndResamplingPreserveTransientPeak() {
+        let waveform = AudioWaveform(start: 2, duration: 4, peaks: [0.1, 0.9, 0.2, 0])
+        XCTAssertEqual(AudioWaveform.recommendedBinCount(duration: 0.2), 256)
+        XCTAssertEqual(AudioWaveform.recommendedBinCount(duration: 30), 4800)
+        XCTAssertEqual(AudioWaveform.recommendedBinCount(duration: 3600), 48000)
+        XCTAssertEqual(waveform.peak(from: 2, to: 4), 0.9, accuracy: 0.00001)
+        XCTAssertEqual(waveform.peak(from: 3.2, to: 3.3), 0.9, accuracy: 0.00001)
+        XCTAssertEqual(waveform.peak(from: 4, to: 5), 0.2, accuracy: 0.00001)
+        XCTAssertEqual(waveform.peak(from: 5, to: 6), 0)
+        XCTAssertEqual(waveform.peak(from: 6, to: 7), 0)
+    }
+
+    func testVisibleTimelineAudioSlicePreservesSourceCoordinates() throws {
+        let full = try XCTUnwrap(TimelineAudioSlice.make(start: 2, end: 6, center: 4,
+                                                        pixelsPerSecond: 20, viewportWidth: 100))
+        XCTAssertEqual(full.x, 10)
+        XCTAssertEqual(full.width, 80)
+        XCTAssertTrue(full.showsStart)
+        XCTAssertTrue(full.showsEnd)
+        XCTAssertEqual(full.fraction(at: 40), 0.5, accuracy: 0.000001)
+        let zoomed = try XCTUnwrap(TimelineAudioSlice.make(start: 2, end: 6, center: 4,
+                                                          pixelsPerSecond: 50, viewportWidth: 100))
+        XCTAssertEqual(zoomed.x, 0)
+        XCTAssertEqual(zoomed.width, 100)
+        XCTAssertFalse(zoomed.showsStart)
+        XCTAssertFalse(zoomed.showsEnd)
+        XCTAssertEqual(zoomed.startFraction, 0.25, accuracy: 0.000001)
+        XCTAssertEqual(zoomed.endFraction, 0.75, accuracy: 0.000001)
+        XCTAssertEqual(zoomed.fraction(at: 50), 0.5, accuracy: 0.000001)
+        XCTAssertNil(TimelineAudioSlice.make(start: 2, end: 6, center: 20,
+                                             pixelsPerSecond: 50, viewportWidth: 100))
+    }
+
+    func testTimelineFadeAndKeyframesFollowTrimmedSourceAtChangedSpeed() throws {
+        var cue = AudioCue(file: "a.m4a", label: "음악", start: 3, sourceStart: 4, length: 8,
+                           speed: 2, fadeInDuration: 1, fadeOutDuration: 0.5)
+        cue.setVolumePoint(at: 2, value: 0.2)
+        cue.setVolumePoint(at: 6, value: 0.4)
+        cue.setVolumePoint(at: 10, value: 0.8)
+        cue.setVolumePoint(at: 13, value: 1)
+        let range = try XCTUnwrap(AudioEditorRange.make(cue: cue, sourceEnd: 20, projectDuration: 20))
+        let annotations = TimelineAudioAnnotations(cue: cue, range: range)
+        XCTAssertEqual(annotations.fadeInFraction, 0.25, accuracy: 0.000001)
+        XCTAssertEqual(annotations.fadeOutFraction, 0.125, accuracy: 0.000001)
+        XCTAssertEqual(annotations.fadeLevel(at: 0.125), 0.5, accuracy: 0.000001)
+        XCTAssertEqual(annotations.fadeLevel(at: 0.5), 1, accuracy: 0.000001)
+        XCTAssertEqual(annotations.fadeLevel(at: 0.9375), 0.5, accuracy: 0.000001)
+        XCTAssertEqual(annotations.keyframes, [TimelineAudioMarker(fraction: 0.25, value: 0.4),
+                                               TimelineAudioMarker(fraction: 0.75, value: 0.8)])
+    }
+
+    func testTimelineKeyframeTapOnlyHitsVisibleDiamond() throws {
+        var cue = AudioCue(file: "a.m4a", label: "음악", start: 3, sourceStart: 4, length: 8, speed: 2)
+        cue.setVolumePoint(at: 4, value: 0.6)
+        cue.setVolumePoint(at: 6, value: 0.4)
+        cue.setVolumePoint(at: 10, value: 0.8)
+        let range = try XCTUnwrap(AudioEditorRange.make(cue: cue, sourceEnd: 20, projectDuration: 20))
+        let annotations = TimelineAudioAnnotations(cue: cue, range: range)
+        let slice = try XCTUnwrap(TimelineAudioSlice.make(start: 3, end: 7, center: 5,
+                                                         pixelsPerSecond: 50, viewportWidth: 100))
+        let size = CGSize(width: 100, height: 56)
+        let left = TimelineAudioMarker(fraction: 0.25, value: 0.4)
+        let right = TimelineAudioMarker(fraction: 0.75, value: 0.8)
+        let leftCenter = slice.markerCenter(left, in: size)
+        let rightCenter = slice.markerCenter(right, in: size)
+        XCTAssertEqual(leftCenter.x, 4, accuracy: 0.000001)
+        XCTAssertEqual(rightCenter.x, 96, accuracy: 0.000001)
+        XCTAssertEqual(annotations.keyframe(at: leftCenter, in: slice, size: size), left)
+        XCTAssertEqual(annotations.keyframe(at: rightCenter, in: slice, size: size), right)
+        // 같은 시간의 파형을 탭해도 다이아몬드에서 멀면 탐색하지 않습니다.
+        XCTAssertNil(annotations.keyframe(at: CGPoint(x: leftCenter.x, y: 5), in: slice, size: size))
+        XCTAssertNil(annotations.keyframe(at: CGPoint(x: 50, y: 28), in: slice, size: size))
+        XCTAssertNil(annotations.keyframe(at: slice.markerCenter(TimelineAudioMarker(fraction: 0, value: 0.6), in: size),
+                                         in: slice, size: size))
+    }
+
+    func testTimelineTrackOrderUsesVariableRowHeights() {
+        let pitches: [CGFloat] = [42, 108, 54, 42]
+        XCTAssertEqual(TimelineTrackOrder.targetIndex(start: 0, translation: 30, rowPitches: pitches), 0)
+        XCTAssertEqual(TimelineTrackOrder.targetIndex(start: 0, translation: 50, rowPitches: pitches), 1)
+        XCTAssertEqual(TimelineTrackOrder.targetIndex(start: 1, translation: 50, rowPitches: pitches), 2)
+        XCTAssertEqual(TimelineTrackOrder.targetIndex(start: 2, translation: -90, rowPitches: pitches), 1)
+        XCTAssertEqual(TimelineTrackOrder.targetIndex(start: 3, translation: -999, rowPitches: pitches), 0)
+    }
+
     func testAudioTrimMapsTimelineToSourceAtPlaybackSpeed() throws {
         let cue = AudioCue(file: "audio.m4a", label: "음성", start: 3, sourceStart: 4, length: 8, speed: 2)
         let left = cue.trimmed(to: 4...7, leading: true, sourceEnd: 20)
@@ -623,6 +1005,76 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(right.fadeOutDuration, 1)
         XCTAssertNotEqual(left.id, right.id)
         XCTAssertNil(cue.split(at: 2, sourceEnd: 20))
+    }
+
+    func testAudioSplitKeepsLaneIdentityAcrossRepeatedSplitsAndEncoding() throws {
+        let original = AudioCue(file: "audio.m4a", label: "음악", start: 1, length: 9)
+        // 이전 버전의 저장 데이터에는 trackID가 없습니다.
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(AudioCue.self, from: data)
+        XCTAssertNil(decoded.trackID)
+        XCTAssertEqual(decoded.laneID, decoded.id)
+
+        let (left, right) = try XCTUnwrap(decoded.split(at: 4, sourceEnd: 10))
+        let (middle, last) = try XCTUnwrap(right.split(at: 7, sourceEnd: 10))
+        XCTAssertEqual(Set([left.id, middle.id, last.id]).count, 3)
+        XCTAssertEqual(Set([left.laneID, middle.laneID, last.laneID]), [original.id])
+        let restored = try JSONDecoder().decode([AudioCue].self, from: JSONEncoder().encode([middle, last]))
+        // 첫 클립을 삭제해도 나머지 클립의 트랙과 순서는 변경되지 않습니다.
+        XCTAssertEqual(restored.map(\.laneID), [original.id, original.id])
+        let key = "cue:" + original.id.uuidString
+        XCTAssertEqual(TimelineTrackOrder.resolved(stored: [key], available: restored.map { "cue:" + $0.laneID.uuidString }), [key])
+    }
+
+    func testAudioLaneBoundsIgnoreOtherLanesAndPreventOverlap() throws {
+        let lane = UUID()
+        let selected = AudioLaneSpan(id: UUID(), laneID: lane, start: 3, end: 5)
+        let left = AudioLaneSpan(id: UUID(), laneID: lane, start: 0, end: 2)
+        let right = AudioLaneSpan(id: UUID(), laneID: lane, start: 8, end: 10)
+        let unrelated = AudioLaneSpan(id: UUID(), laneID: UUID(), start: 0, end: 12)
+        let spans = [selected, left, right, unrelated]
+        XCTAssertEqual(AudioLaneLayout.bounds(for: selected, in: spans, duration: 12), 2...8)
+        XCTAssertEqual(AudioLaneLayout.firstFreeStart(after: 5, length: 2, laneID: lane, in: spans, duration: 12), 5)
+        XCTAssertEqual(AudioLaneLayout.firstFreeStart(after: 5, length: 4, laneID: lane, in: spans, duration: 16), 10)
+        XCTAssertNil(AudioLaneLayout.firstFreeStart(after: 5, length: 4, laneID: lane, in: spans, duration: 12))
+        let overlapping = AudioLaneSpan(id: UUID(), laneID: lane, start: 4, end: 6)
+        XCTAssertNil(AudioLaneLayout.bounds(for: selected, in: spans + [overlapping], duration: 12))
+        let adjacent = AudioLaneSpan(id: UUID(), laneID: lane, start: 5, end: 7)
+        XCTAssertEqual(AudioLaneLayout.bounds(for: selected, in: spans + [adjacent], duration: 12), 2...5)
+    }
+
+    func testAudioSpeedDraftKeepsOriginalLengthUntilConfirmed() throws {
+        let cue = AudioCue(file: "music.m4a", label: "음악", start: 0, length: 14.76, speed: 1)
+        let range = try XCTUnwrap(AudioEditorRange.make(cue: cue, sourceEnd: 14.76, projectDuration: 20))
+        var draft = AudioSpeedDraft(cue: cue, range: range)
+        XCTAssertFalse(draft.hasChanges)
+        draft.selectRate(2)
+        XCTAssertEqual(draft.originalDuration, 14.76, accuracy: 0.000001)
+        XCTAssertEqual(draft.proposedDuration, 7.38, accuracy: 0.000001)
+        XCTAssertEqual(cue.speed, 1)
+        XCTAssertTrue(draft.hasChanges)
+        draft.selectRate(1)
+        XCTAssertEqual(draft.originalDuration, 14.76, accuracy: 0.000001)
+        XCTAssertEqual(draft.proposedDuration, 14.76, accuracy: 0.000001)
+        XCTAssertFalse(draft.hasChanges)
+        draft.selectRate(0.5)
+        XCTAssertFalse(draft.fits(maximumDuration: 20))
+        XCTAssertTrue(draft.fits(maximumDuration: 30))
+        XCTAssertTrue(draft.matches(cue: cue, range: range))
+    }
+
+    func testAudioSpeedDraftRejectsStaleClipAndSupportsPreviouslyAppliedRate() throws {
+        let cue = AudioCue(file: "music.m4a", label: "음악", start: 2, length: 14.76, speed: 2)
+        let range = try XCTUnwrap(AudioEditorRange.make(cue: cue, sourceEnd: 14.76, projectDuration: 25))
+        var draft = AudioSpeedDraft(cue: cue, range: range)
+        draft.selectRate(1)
+        XCTAssertEqual(draft.originalDuration, 7.38, accuracy: 0.000001)
+        XCTAssertEqual(draft.proposedDuration, 14.76, accuracy: 0.000001)
+        XCTAssertTrue(draft.fits(maximumDuration: 23))
+        var edited = cue
+        edited.start = 3
+        let moved = try XCTUnwrap(AudioEditorRange.make(cue: edited, sourceEnd: 14.76, projectDuration: 25))
+        XCTAssertFalse(draft.matches(cue: edited, range: moved))
     }
 
     func testAudioFadesFitWithinShortClip() {
