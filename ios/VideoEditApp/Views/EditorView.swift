@@ -486,6 +486,15 @@ private struct EditingPreviewSizeKey: PreferenceKey {
 
 private enum TrackKind: Hashable {
     case overlay(UUID), pip(UUID), cue(UUID), music
+
+    var storageID: String {
+        switch self {
+        case .overlay(let id): return "overlay:" + id.uuidString
+        case .pip(let id): return "pip:" + id.uuidString
+        case .cue(let id): return "cue:" + id.uuidString
+        case .music: return "music"
+        }
+    }
 }
 private struct StudioTrack: Identifiable {
     var id: TrackKind
@@ -499,6 +508,14 @@ private struct StudioTrack: Identifiable {
 private struct TransitionBoundary: Identifiable {
     let id: UUID
     let nextID: UUID
+}
+
+// 세로 정렬 드래그는 시간 이동 드래그와 별개의 상태입니다.
+private struct TrackRowDrag {
+    let id: TrackKind
+    let order: [String]
+    let startIndex: Int
+    var targetIndex: Int
 }
 
 private struct TrackDrag {
@@ -642,6 +659,10 @@ struct EditorView: View {
     @State private var overlayPinch: (id: UUID, scale: Double)?
     @State private var overlayRotate: (id: UUID, degrees: Double)?
     @State private var trackDrag: TrackDrag?
+    @State private var trackRowDrag: TrackRowDrag?
+    @GestureState private var trackRowGestureActive = false
+    private let trackLaneHeight: CGFloat = 38
+    private let trackLaneSpacing: CGFloat = 4
     @State private var pipSelection: UUID?
     @State private var pipDragStart: CGPoint?
     @State private var pipDragPosition: CGPoint?
@@ -689,6 +710,8 @@ struct EditorView: View {
     @State private var editingOverlay: UUID?
     @State private var overlayDragStart: CGPoint?
     @State private var overlayDragPosition: (id: UUID, point: CGPoint)?
+    @State private var overlayCenterSnap = CanvasCenterSnap.Axes()
+    @GestureState private var overlayMoveGestureActive = false
     @State private var overlayBoxDrag: (id: UUID, initialWidth: Double, width: Double, initialHeight: Double, height: Double, changedWidth: Bool, changedHeight: Bool)?
     @State private var addingVideoLayer = false
     @State private var titleDraft = ""
@@ -799,7 +822,11 @@ struct EditorView: View {
         }
         .task(id: mediaMetadataKey) { await loadTrackMetadata() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { pausePlayback(); finishRecording() }
+            if phase == .background {
+                resetOverlayMove()
+                trackRowDrag = nil
+                pausePlayback(); finishRecording()
+            }
         }
         .onAppear {
             guard playerTimeObserver == nil else { return }
@@ -822,6 +849,8 @@ struct EditorView: View {
             refreshPreview()
         }
         .onDisappear {
+            resetOverlayMove()
+            trackRowDrag = nil
             // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
             guard !showFullPreview else { return }
             finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
@@ -1213,6 +1242,9 @@ struct EditorView: View {
                             }
                             return OverlayAnimationState.value(for: item, time: animationTime, duration: project.duration)
                         }()
+                        // 드래그 중에는 텍스트의 일시적인 애니메이션 변위를 제거해
+                        // 표시되는 중심과 저장될 중심 및 가이드선이 일치하게 합니다.
+                        let displayedAnimation = item.text != nil && overlayDragPosition?.id == item.id ? OverlayAnimationState() : animation
                         ArtworkPreview(item: layoutItem, size: size, fontSize: layout.fontSize, gifURL: item.gifFile.map { library.projectFile($0, projectID: project.id) }, time: stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : (trimOverlayTime ?? playhead) - (item.visibleFrom ?? 0))
                         // 기존 수동 불투명도는 텍스트에만 적용하고 선택 영역은 편집 가능하게 유지합니다.
                         .opacity(item.opacity(at: animationTime))
@@ -1239,35 +1271,8 @@ struct EditorView: View {
                                 else { beginStickerMode(item) }
                             }
                         }
-                        .gesture(DragGesture(coordinateSpace: .global).onChanged { value in
-                            guard !isAnimationPreview, item.locked != true, !overlayDraftMode || editingOverlay == item.id else { return }
-                            if overlayDragStart == nil {
-                                pausePlayback()
-                                overlayDragStart = position
-                                overlaySelection = item.id
-                                selectedTrack = .overlay(item.id)
-                                pipSelection = nil
-                                activeTool = item.text == nil ? "스티커" : "텍스트"
-                            }
-                            guard let start = overlayDragStart else { return }
-                            let insetX = min(0.5, size.width / width / 2)
-                            let insetY = min(0.5, size.height / height / 2)
-                            let point = CGPoint(x: min(1 - insetX, max(insetX, start.x + value.translation.width / width)),
-                                                y: min(1 - insetY, max(insetY, start.y + value.translation.height / height)))
-                            overlayDragPosition = (item.id, point)
-                        }.onEnded { _ in
-                            defer { overlayDragStart = nil; overlayDragPosition = nil }
-                            guard let draft = overlayDragPosition, draft.id == item.id,
-                                  let index = project.overlays?.firstIndex(where: { $0.id == item.id }),
-                                  let start = overlayDragStart, hypot(draft.point.x - start.x, draft.point.y - start.y) > 0.0001 else { return }
-                            if !overlayDraftMode { pushUndo() }
-                            project.overlays?[index].x = draft.point.x
-                            project.overlays?[index].y = draft.point.y
-                            if item.motion != nil {
-                                project.overlays?[index].motion = MotionPoint.setting(item.motion, time: playhead, position: draft.point)
-                            }
-                            if !overlayDraftMode { persist() }
-                        })
+                        .gesture(overlayMoveGesture(item: item, position: position, size: size,
+                                                    canvas: CGSize(width: width, height: height), isAnimationPreview: isAnimationPreview))
                         .overlay(alignment: .bottomTrailing) {
                             if showsResizeHandle {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -1332,15 +1337,103 @@ struct EditorView: View {
                         // 텍스트, 배경, 선택 테두리와 핸들을 하나의 좌표계에서 변환합니다.
                         // 크기/회전/페이드는 장식을 추가한 뒤 적용해야 서로 어긋나지 않습니다.
                         .compositingGroup()
-                        .scaleEffect(animation.scale * item.scale(at: animationTime) / item.safeScale)
-                        .rotationEffect(.degrees(item.rotation(at: animationTime) + animation.rotation))
-                        .opacity(animation.opacity)
-                        .position(x: (position.x + animation.x) * width, y: (position.y + animation.y) * height)
+                        .scaleEffect(displayedAnimation.scale * item.scale(at: animationTime) / item.safeScale)
+                        .rotationEffect(.degrees(item.rotation(at: animationTime) + displayedAnimation.rotation))
+                        .opacity(displayedAnimation.opacity)
+                        .position(x: (position.x + displayedAnimation.x) * width, y: (position.y + displayedAnimation.y) * height)
                     }
+                    overlayCenterGuides(width: width, height: height)
                 }.frame(width: width, height: height)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
         }.allowsHitTesting(!showFullPreview && trimDragClipID == nil)
+        .onChange(of: overlayMoveGestureActive) { _, active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !overlayMoveGestureActive { resetOverlayMove() }
+            }
+        }
+    }
+
+    private func overlayMoveGesture(item: CanvasOverlay, position: CGPoint, size: CGSize,
+                                    canvas: CGSize, isAnimationPreview: Bool) -> some Gesture {
+        let width = max(1, canvas.width)
+        let height = max(1, canvas.height)
+        return DragGesture(coordinateSpace: .global)
+            .updating($overlayMoveGestureActive) { _, state, transaction in
+                state = true; transaction.disablesAnimations = true
+            }
+            .onChanged { value in
+                guard !isAnimationPreview, item.locked != true, !overlayDraftMode || editingOverlay == item.id else { return }
+                guard overlayDragPosition == nil || overlayDragPosition?.id == item.id else { return }
+                if overlayDragStart == nil {
+                    pausePlayback()
+                    overlayDragStart = position
+                    overlayCenterSnap = CanvasCenterSnap.Axes()
+                    overlaySelection = item.id
+                    selectedTrack = .overlay(item.id)
+                    pipSelection = nil
+                    activeTool = item.text == nil ? "스티커" : "텍스트"
+                }
+                guard let start = overlayDragStart else { return }
+                let insetX = min(0.5, size.width / width / 2)
+                let insetY = min(0.5, size.height / height / 2)
+                let raw = CGPoint(x: start.x + value.translation.width / width,
+                                  y: start.y + value.translation.height / height)
+                if item.text != nil {
+                    let snapped = CanvasCenterSnap.resolve(raw: raw, canvas: CGSize(width: width, height: height),
+                                                           inset: CGPoint(x: insetX, y: insetY), previous: overlayCenterSnap)
+                    if (snapped.axes.x && !overlayCenterSnap.x) || (snapped.axes.y && !overlayCenterSnap.y) {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }
+                    if overlayCenterSnap != snapped.axes { overlayCenterSnap = snapped.axes }
+                    if overlayDragPosition?.point != snapped.point { overlayDragPosition = (item.id, snapped.point) }
+                } else {
+                    overlayCenterSnap = CanvasCenterSnap.Axes()
+                    overlayDragPosition = (item.id, CGPoint(x: min(1 - insetX, max(insetX, raw.x)),
+                                                           y: min(1 - insetY, max(insetY, raw.y))))
+                }
+            }
+            .onEnded { _ in
+                guard overlayDragPosition?.id == item.id else { return }
+                defer { resetOverlayMove() }
+                guard let draft = overlayDragPosition, draft.id == item.id,
+                      let index = project.overlays?.firstIndex(where: { $0.id == item.id }),
+                      let start = overlayDragStart, hypot(draft.point.x - start.x, draft.point.y - start.y) > 0.0001 else { return }
+                if !overlayDraftMode { pushUndo() }
+                project.overlays?[index].x = draft.point.x
+                project.overlays?[index].y = draft.point.y
+                if item.motion != nil {
+                    project.overlays?[index].motion = MotionPoint.setting(item.motion, time: playhead, position: draft.point)
+                }
+                if !overlayDraftMode { persist() }
+            }
+    }
+
+    @ViewBuilder
+    private func overlayCenterGuides(width: CGFloat, height: CGFloat) -> some View {
+        if overlayMoveGestureActive && overlayDragPosition != nil && !showFullPreview {
+            // 실제 영상 사각형에만 표시되는 편집용 가이드입니다. 내보내기에는 포함되지 않습니다.
+            let guideColor = Color(red: 1, green: 0.18, blue: 0.25)
+            if overlayCenterSnap.x {
+                Rectangle().fill(guideColor).frame(width: 2, height: height)
+                    .shadow(color: .black.opacity(0.8), radius: 1)
+                    .position(x: width / 2, y: height / 2).allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            if overlayCenterSnap.y {
+                Rectangle().fill(guideColor).frame(width: width, height: 2)
+                    .shadow(color: .black.opacity(0.8), radius: 1)
+                    .position(x: width / 2, y: height / 2).allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func resetOverlayMove() {
+        overlayDragStart = nil
+        overlayDragPosition = nil
+        overlayCenterSnap = CanvasCenterSnap.Axes()
     }
 
     private func textPreviewItem(_ item: CanvasOverlay) -> CanvasOverlay {
@@ -1448,7 +1541,9 @@ struct EditorView: View {
             rows.append(StudioTrack(id: .cue(cue.id), title: cue.label, icon: cue.kind == "music" ? "music.note" : "waveform", color: AppTheme.audio,
                                     start: cue.start, end: min(project.duration, cue.start + duration), editableEdges: audioSourceEnds[cue.file] != nil))
         }
-        return rows
+        let order = TimelineTrackOrder.resolved(stored: project.timelineTrackOrder, available: rows.map { $0.id.storageID })
+        let byID = Dictionary(rows.map { ($0.id.storageID, $0) }, uniquingKeysWith: { first, _ in first })
+        return order.compactMap { byID[$0] }
     }
 
     private var timeline: some View {
@@ -1456,6 +1551,10 @@ struct EditorView: View {
             HStack(spacing: 8) {
                 Text("타임라인").font(.system(size: 12, weight: .bold))
                 Text("\(studioTracks.count + 1)개 트랙").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                if studioTracks.count > 1 {
+                    Image(systemName: "line.3.horizontal").font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(AppTheme.secondaryText).accessibilityLabel("트랙 왼쪽 손잡이로 위아래 순서 이동")
+                }
                 Spacer(minLength: 0)
                 Button { zoomTimeline(by: 1 / 1.5) } label: { Image(systemName: "minus.magnifyingglass").frame(width: 40, height: 44) }.accessibilityLabel("타임라인 축소")
                 Button { zoomTimeline(by: 1.5) } label: { Image(systemName: "plus.magnifyingglass").frame(width: 40, height: 44) }.accessibilityLabel("타임라인 확대")
@@ -1478,7 +1577,7 @@ struct EditorView: View {
                     }.frame(height: 26)
                     ZStack(alignment: .topLeading) {
                         ScrollView(.vertical) {
-                            VStack(spacing: 4) {
+                            VStack(spacing: trackLaneSpacing) {
                                 HStack(spacing: 0) {
                                     laneLabel("V1", icon: "film.fill", color: AppTheme.video, width: labelWidth)
                                     ZStack(alignment: .leading) {
@@ -1507,16 +1606,24 @@ struct EditorView: View {
                                     }.frame(width: width, height: 56, alignment: .leading).clipped()
                                         .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
                                 }
-                                ForEach(studioTracks) { row in
+                                let rows = studioTracks
+                                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                                     HStack(spacing: 0) {
-                                        Button { selectTrack(row) } label: {
-                                            laneLabel(row.icon == "rectangle.on.rectangle" ? "V+" : (row.icon == "textformat" ? "T" : ""), icon: row.icon, color: row.color, width: labelWidth)
-                                        }.buttonStyle(.plain).accessibilityLabel("트랙 선택: \(row.title)")
+                                        trackOrderHandle(row, index: index, count: rows.count, width: labelWidth)
                                         timelineRow(row, width: width, pps: pps)
+                                    }
+                                    .background(trackRowDrag?.id == row.id ? AppTheme.accent.opacity(0.12) : .clear)
+                                    .overlay {
+                                        if let drag = trackRowDrag, drag.targetIndex == index, drag.startIndex != index {
+                                            Rectangle().fill(AppTheme.accent).frame(height: 2)
+                                                .frame(maxHeight: .infinity, alignment: index < drag.startIndex ? .top : .bottom)
+                                                .allowsHitTesting(false)
+                                        }
                                     }
                                 }
                             }.padding(.bottom, 4)
                         }.scrollIndicators(.visible)
+                        .scrollDisabled(trackRowDrag != nil)
                         Rectangle().fill(AppTheme.accent).frame(width: 2)
                             .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - 1 - CGFloat(timelineViewportOffset) * pps).allowsHitTesting(false)
                     }
@@ -1532,6 +1639,82 @@ struct EditorView: View {
                 Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
             }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }.padding(.top, 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+        .onChange(of: trackRowGestureActive) { _, active in
+            // 시스템이 드래그를 취소하면 저장된 순서는 그대로 두고 표시만 정리합니다.
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !trackRowGestureActive { trackRowDrag = nil }
+            }
+        }
+    }
+
+    private func trackOrderHandle(_ row: StudioTrack, index: Int, count: Int, width: CGFloat) -> some View {
+        Button { selectTrack(row) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: row.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(row.color)
+                if count > 1 {
+                    Image(systemName: "line.3.horizontal").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(trackRowDrag?.id == row.id ? AppTheme.accent : AppTheme.secondaryText)
+                }
+            }.frame(width: width, height: trackLaneHeight)
+                .background(AppTheme.background.opacity(0.55)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("트랙 선택 및 순서 이동: \(row.title)")
+        .accessibilityHint("손잡이를 위아래로 드래그하세요. 영상 합성 순서나 재생 시간은 변경하지 않습니다.")
+        .highPriorityGesture(trackRowOrderGesture(row))
+        .contextMenu {
+            Button { moveTrackRow(row.id, to: index - 1) } label: { Label("위로 이동", systemImage: "arrow.up") }.disabled(index == 0)
+            Button { moveTrackRow(row.id, to: index + 1) } label: { Label("아래로 이동", systemImage: "arrow.down") }.disabled(index == count - 1)
+            Button { moveTrackRow(row.id, to: 0) } label: { Label("첫 번째로 이동", systemImage: "arrow.up.to.line") }.disabled(index == 0)
+            Button { moveTrackRow(row.id, to: count - 1) } label: { Label("마지막으로 이동", systemImage: "arrow.down.to.line") }.disabled(index == count - 1)
+        }
+        .accessibilityAction(named: Text("위로 이동")) { moveTrackRow(row.id, to: index - 1) }
+        .accessibilityAction(named: Text("아래로 이동")) { moveTrackRow(row.id, to: index + 1) }
+    }
+
+    private func trackRowOrderGesture(_ row: StudioTrack) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .global)
+            .updating($trackRowGestureActive) { _, state, transaction in
+                state = true; transaction.disablesAnimations = true
+            }
+            .onChanged { event in
+                guard trackDrag == nil, trimDragClipID == nil, clipDragID == nil, scrubStart == nil else { return }
+                if trackRowDrag == nil {
+                    guard abs(event.translation.height) > abs(event.translation.width) else { return }
+                    let order = studioTracks.map { $0.id.storageID }
+                    guard order.count > 1, let index = order.firstIndex(of: row.id.storageID) else { return }
+                    pausePlayback(); selectTrack(row, seekIfOutside: false)
+                    trackRowDrag = TrackRowDrag(id: row.id, order: order, startIndex: index, targetIndex: index)
+                }
+                guard let drag = trackRowDrag, drag.id == row.id else { return }
+                let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
+                                                            rowPitch: trackLaneHeight + trackLaneSpacing, count: drag.order.count)
+                if target != drag.targetIndex {
+                    trackRowDrag?.targetIndex = target
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
+            }
+            .onEnded { event in
+                guard let drag = trackRowDrag, drag.id == row.id else { return }
+                trackRowDrag = nil
+                guard studioTracks.map({ $0.id.storageID }) == drag.order else { return }
+                let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
+                                                            rowPitch: trackLaneHeight + trackLaneSpacing, count: drag.order.count)
+                moveTrackRow(row.id, to: target)
+            }
+    }
+
+    private func moveTrackRow(_ id: TrackKind, to index: Int) {
+        let order = studioTracks.map { $0.id.storageID }
+        let changed = TimelineTrackOrder.moving(id.storageID, to: index, in: order)
+        guard changed != order else { return }
+        pausePlayback()
+        pushUndo()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            project.timelineTrackOrder = changed
+        }
+        persist()
     }
 
     private var layerManagementMenu: some View {
@@ -1621,7 +1804,7 @@ struct EditorView: View {
 
     private func scrubGesture(pps: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global).onChanged { value in
-            guard trimDragClipID == nil, clipDragID == nil, trackDrag == nil else { return }
+            guard trimDragClipID == nil, clipDragID == nil, trackDrag == nil, trackRowDrag == nil else { return }
             guard scrubStart != nil || abs(value.translation.width) > abs(value.translation.height) else { return }
             if scrubStart == nil { pausePlayback(); scrubStart = timelineCenterTime }
             seek(to: (scrubStart ?? playhead) - Double(value.translation.width / pps))
@@ -1703,7 +1886,7 @@ struct EditorView: View {
             .offset(x: width / 2 + CGFloat(range.lowerBound - timelineCenterTime) * pps)
             .accessibilityLabel("\(row.title), \(range.lowerBound.timeLabel)부터 \(range.upperBound.timeLabel)까지\(locked ? ", 잠김" : "")\(hidden ? ", 숨김 또는 음소거" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
-        }.frame(width: width, height: 38, alignment: .leading).clipped()
+        }.frame(width: width, height: trackLaneHeight, alignment: .leading).clipped()
     }
 
     private func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat) -> some View {
@@ -1715,7 +1898,7 @@ struct EditorView: View {
 
     private func trackGesture(_ row: StudioTrack, leading: Bool?, pps: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .global).onChanged { event in
-            guard !isTrackLocked(row.id) else { return }
+            guard !isTrackLocked(row.id), trackRowDrag == nil else { return }
             if trackDrag == nil {
                 guard abs(event.translation.width) > abs(event.translation.height) else { return }
                 pausePlayback(); selectTrack(row, seekIfOutside: false)
@@ -2584,6 +2767,7 @@ struct EditorView: View {
     }
 
     private func finishTextMode(save: Bool) {
+        resetOverlayMove()
         textFocused = false
         let value = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         if !save || value.isEmpty {
@@ -3170,8 +3354,7 @@ struct EditorView: View {
         stickerModeHistory = []
         stickerModeRedo = []
         editingOverlay = nil
-        overlayDragStart = nil
-        overlayDragPosition = nil
+        resetOverlayMove()
         overlayPinch = nil
         overlayRotate = nil
         inspectorOpen = true
@@ -4695,10 +4878,10 @@ struct EditorView: View {
         mutation(&project.clips[index]); persist()
     }
 
-    private func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, name: project.name) }
+    private func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, name: project.name) }
     private func pushUndo(_ state: EditorSnapshot? = nil) { history.append(state ?? snapshot()); if history.count > 50 { history.removeFirst() }; redoHistory.removeAll() }
-    private func undo() { guard let state = history.popLast() else { return }; redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
-    private func redo() { guard let state = redoHistory.popLast() else { return }; history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func undo() { guard let state = history.popLast() else { return }; redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func redo() { guard let state = redoHistory.popLast() else { return }; history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
 
     private func splitSelected() {
         guard let clip = selectedClip else { return }

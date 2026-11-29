@@ -5,6 +5,48 @@ import AVFoundation
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testCanvasCenterSnapIndependentAxesAndHysteresis() {
+        let canvas = CGSize(width: 300, height: 600)
+        let first = CanvasCenterSnap.resolve(raw: CGPoint(x: 0.52, y: 0.4), canvas: canvas)
+        XCTAssertEqual(first.point.x, 0.5)
+        XCTAssertEqual(first.point.y, 0.4)
+        XCTAssertTrue(first.axes.x)
+        XCTAssertFalse(first.axes.y)
+        let kept = CanvasCenterSnap.resolve(raw: CGPoint(x: 0.54, y: 0.51), canvas: canvas, previous: first.axes)
+        XCTAssertEqual(kept.point, CGPoint(x: 0.5, y: 0.5))
+        XCTAssertTrue(kept.axes.x && kept.axes.y)
+        let escaped = CanvasCenterSnap.resolve(raw: CGPoint(x: 0.56, y: 0.53), canvas: canvas, previous: kept.axes)
+        XCTAssertEqual(escaped.point, CGPoint(x: 0.56, y: 0.53))
+        XCTAssertFalse(escaped.axes.x || escaped.axes.y)
+        let bounded = CanvasCenterSnap.resolve(raw: CGPoint(x: -0.5, y: 1.5), canvas: canvas,
+                                               inset: CGPoint(x: 0.15, y: 0.2))
+        XCTAssertEqual(bounded.point, CGPoint(x: 0.15, y: 0.8))
+        XCTAssertFalse(bounded.axes.x || bounded.axes.y)
+        XCTAssertFalse(CanvasCenterSnap.resolve(raw: CGPoint(x: 0.5, y: 0.5), canvas: .zero).axes.x)
+    }
+
+    func testTimelineTrackOrderMovesAndPreservesProjectData() throws {
+        let items = ["pip:1", "overlay:2", "music", "cue:3"]
+        XCTAssertEqual(TimelineTrackOrder.resolved(stored: ["music", "deleted", "music"], available: items),
+                       ["music", "pip:1", "overlay:2", "cue:3"])
+        XCTAssertEqual(TimelineTrackOrder.targetIndex(start: 1, translation: -22, rowPitch: 42, count: 4), 0)
+        XCTAssertEqual(TimelineTrackOrder.targetIndex(start: 1, translation: 90, rowPitch: 42, count: 4), 3)
+        XCTAssertEqual(TimelineTrackOrder.targetIndex(start: 3, translation: 999, rowPitch: 42, count: 4), 3)
+        let order = TimelineTrackOrder.moving("overlay:2", to: 3, in: items)
+        XCTAssertEqual(order, ["pip:1", "music", "cue:3", "overlay:2"])
+        XCTAssertEqual(TimelineTrackOrder.moving("missing", to: 0, in: items), items)
+        var project = EditProject(name: "테스트", clips: [])
+        project.overlays = [CanvasOverlay(text: "A", x: 0.3, y: 0.7), CanvasOverlay(text: "B", x: 0.5, y: 0.5)]
+        let original = project.canvasOverlays
+        XCTAssertNil(project.timelineTrackOrder)
+        project.timelineTrackOrder = order
+        let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(decoded.timelineTrackOrder, order)
+        XCTAssertEqual(decoded.canvasOverlays, original)
+        let snapshot = EditorSnapshot(clips: [], timelineTrackOrder: order, name: "테스트")
+        XCTAssertEqual(try JSONDecoder().decode(EditorSnapshot.self, from: JSONEncoder().encode(snapshot)).timelineTrackOrder, order)
+    }
+
     @MainActor
     func testFontImportValidTTFAndOTFReuseAndRejectInvalidFiles() throws {
         // 테스트용으로 자체 생성한 사각형 글리프 폰트입니다. 외부 글꼴을 포함하지 않습니다.
