@@ -509,6 +509,63 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertNil(clip.effectRange(in: 0..<2))
     }
 
+    func testVideoEffectDraftPreservesLegacyEffectAndDoesNotChangeOriginal() throws {
+        var clip = EditClip(fileName: "a.mov", sourceDuration: 12, start: 2, end: 10)
+        clip.visualEffect = "blur"
+        clip.effectStart = 1; clip.effectEnd = 4; clip.effectIntensity = 0.6
+        let extra = ClipEffect(kind: "vhs", start: 2, end: 3, intensity: 0.4)
+        clip.additionalEffects = [extra]
+        clip.tintFilter = "mono"
+        var draft = VideoEffectDraft(clip: clip)
+        let primary = try XCTUnwrap(draft.effects.first)
+        XCTAssertFalse(draft.hasChanges)
+        XCTAssertEqual(draft.renderedClip(), clip)
+        draft.set(.intensity, value: 0.8, id: primary.id)
+        let edited = draft.renderedClip()
+        XCTAssertTrue(draft.hasChanges)
+        XCTAssertEqual(edited.visualEffect, "blur")
+        XCTAssertEqual(edited.effectIntensity, 0.8)
+        XCTAssertEqual(edited.effectStart, 1)
+        XCTAssertEqual(edited.additionalEffects, [extra])
+        XCTAssertEqual(edited.tintFilter, "mono")
+        XCTAssertEqual(clip.effectIntensity, 0.6)
+        draft.remove(primary.id)
+        XCTAssertNil(draft.renderedClip().visualEffect)
+        XCTAssertEqual(draft.renderedClip().additionalEffects, [extra])
+    }
+
+    func testVideoEffectDraftCandidateReplacementAndStacking() throws {
+        let clip = EditClip(fileName: "a.mov", sourceDuration: 12, end: 12, speed: 2)
+        var draft = VideoEffectDraft(clip: clip)
+        let first = draft.choose("glitch")
+        XCTAssertEqual(draft.effect(first)?.end, 6)
+        draft.set(.start, value: 2, id: first)
+        draft.set(.intensity, value: 0.7, id: first)
+        XCTAssertEqual(draft.choose("shake", replacing: first), first)
+        XCTAssertEqual(draft.effects.count, 1)
+        XCTAssertEqual(draft.effect(first)?.kind, "shake")
+        XCTAssertEqual(draft.effect(first)?.start, 2)
+        let second = draft.choose("shake")
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(draft.effects.count, 2)
+        draft.set(.end, value: 0, id: first)
+        let effect = try XCTUnwrap(draft.effect(first))
+        XCTAssertGreaterThan(effect.end, effect.start)
+        XCTAssertEqual(effect.intensity, 0.7, accuracy: 0.000001)
+        draft.set(.intensity, value: 3, id: first)
+        XCTAssertEqual(draft.effect(first)?.intensity, 1)
+        draft.fullRange(first)
+        XCTAssertEqual(draft.effect(first)?.start, 0)
+        XCTAssertEqual(draft.effect(first)?.end, 6)
+        let rendered = draft.renderedClip()
+        XCTAssertEqual(rendered.allEffects.map(\.id), [first, second])
+        XCTAssertEqual(clip.allEffects.count, 0)
+        XCTAssertEqual(try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(rendered)), rendered)
+        draft.removeAll()
+        XCTAssertFalse(draft.hasChanges)
+        XCTAssertEqual(draft.renderedClip(), clip)
+    }
+
     func testStickerPanelFractionClampsAndRespondsToDrag() {
         XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false), 0.65, accuracy: 0.0001)
         XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false, translation: -70), 0.75, accuracy: 0.0001)
@@ -1129,6 +1186,72 @@ final class ProjectModelTests: XCTestCase {
         let (frame, _) = try await generator.image(at: CMTime(seconds: 1.2, preferredTimescale: 600))
         XCTAssertGreaterThan(frame.width, 0)
         XCTAssertGreaterThan(frame.height, 0)
+    }
+
+    func testPreviewDecodeTimeDoesNotSeekPastLastAvailableFrame() {
+        XCTAssertEqual(PreviewFrameTime.decodable(3, duration: 3, frameDuration: 1.0 / 30),
+                       3 - 1.0 / 30, accuracy: 0.000001)
+        XCTAssertEqual(PreviewFrameTime.decodable(0.5, duration: 3, frameDuration: 1.0 / 30), 0.5)
+        XCTAssertEqual(PreviewFrameTime.decodable(-1, duration: 3, frameDuration: 1.0 / 30), 0)
+        XCTAssertEqual(PreviewFrameTime.decodable(0.02, duration: 0.02, frameDuration: 1.0 / 30), 0)
+    }
+
+    @MainActor
+    func testCustomEffectPreviewRendersSourceAndSelectedEffectRatherThanBlack() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        var project = EditProject(name: "효과 미리보기 검증", clips: [])
+        let folder = directory.appendingPathComponent("Projects").appendingPathComponent(project.id.uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 36)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 36))
+        }
+        let file = folder.appendingPathComponent("source.mp4")
+        _ = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(image.pngData()), to: file)
+        let clip = EditClip(fileName: file.lastPathComponent, sourceDuration: 3, end: 3)
+        var draft = VideoEffectDraft(clip: clip)
+        let id = draft.choose("invert")
+        draft.set(.start, value: 1, id: id)
+        draft.set(.end, value: 2, id: id)
+        project.clips = [draft.renderedClip()]
+        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        XCTAssertNotNil(result.videoComposition.customVideoCompositorClass)
+        let generator = AVAssetImageGenerator(asset: result.composition)
+        generator.videoComposition = result.videoComposition
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+
+        func centerRGB(_ frame: CGImage) throws -> [UInt8] {
+            let center = try XCTUnwrap(frame.cropping(to: CGRect(x: CGFloat(frame.width / 2),
+                                                                 y: CGFloat(frame.height / 2), width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            let succeeded = rgba.withUnsafeMutableBytes { buffer -> Bool in
+                guard let ctx = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                          bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                ctx.draw(center, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            XCTAssertTrue(succeeded)
+            return rgba
+        }
+
+        let (before, _) = try await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600))
+        let beforeRGB = try centerRGB(before)
+        XCTAssertGreaterThan(beforeRGB[0], 135, "원본 프레임이 검게 렌더링되면 안 됩니다")
+        XCTAssertLessThan(beforeRGB[1], 110)
+        let (inside, _) = try await generator.image(at: CMTime(seconds: 1.5, preferredTimescale: 600))
+        let insideRGB = try centerRGB(inside)
+        XCTAssertGreaterThan(insideRGB[1], 130, "반전 효과 적용 시 녹색/파랑 채널이 보여야 합니다")
+        XCTAssertGreaterThan(insideRGB[2], 130)
+        XCTAssertLessThan(insideRGB[0], 110)
+        let (after, _) = try await generator.image(at: CMTime(seconds: 2.5, preferredTimescale: 600))
+        let afterRGB = try centerRGB(after)
+        XCTAssertGreaterThan(afterRGB[0], 135)
+        XCTAssertLessThan(afterRGB[1], 110)
     }
 
     func testCompositionRejectsInvalidClipInsteadOfDroppingIt() throws {

@@ -320,8 +320,16 @@ enum CompositionBuilder {
             || (project.videoLayers ?? []).contains { $0.circleMask == true || $0.greenScreen == true || $0.motion != nil }
         if needsEffects {
             videoComposition.customVideoCompositorClass = FrameCompositor.self
-            videoComposition.instructions = instructions.map { part in
-                FrameInstruction(range: part.timeRange, planes: part.layerInstructions.reversed().compactMap { layer in planes[layer.trackID]?.last(where: { $0.start <= part.timeRange.start.seconds }) }, artwork: artwork, duration: cursor.seconds)
+            videoComposition.instructions = try instructions.map { part in
+                let start = part.timeRange.start.seconds
+                let active = part.layerInstructions.reversed().compactMap { layer in
+                    planes[layer.trackID]?.last(where: { $0.start <= start + 0.0000001 })
+                }
+                // 커스텀 합성은 원본 영상 트랙이 반드시 있어야 합니다.
+                guard active.contains(where: { $0.pip == nil }) else {
+                    throw CompositionError.missingCompositionFrame(start)
+                }
+                return FrameInstruction(range: part.timeRange, planes: active, artwork: artwork, duration: cursor.seconds)
             }
         } else {
             videoComposition.instructions = instructions
@@ -456,6 +464,7 @@ enum CompositionError: LocalizedError {
     case invalidClipRange(String)
     case invalidDimensions(String)
     case invalidAudioRange(String)
+    case missingCompositionFrame(Double)
 
     var errorDescription: String? {
         switch self {
@@ -464,6 +473,7 @@ enum CompositionError: LocalizedError {
         case .invalidClipRange(let file): "클립의 시작/종료 구간이 원본 영상 범위를 벗어났습니다: \(file)"
         case .invalidDimensions(let file): "영상 크기 정보를 읽을 수 없습니다: \(file)"
         case .invalidAudioRange(let label): "오디오 구간을 읽을 수 없습니다: \(label)"
+        case .missingCompositionFrame(let time): "효과 합성에 필요한 원본 영상 프레임을 읽지 못했습니다 (\(String(format: "%.2f", time))초)."
         }
     }
 }
@@ -545,8 +555,20 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
 
 @objc(FrameVideoCompositor) private final class FrameCompositor: NSObject, AVVideoCompositing {
     private let context = CIContext(options: [.cacheIntermediates: false])
-    var sourcePixelBufferAttributes: [String: Any]? { [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA] }
-    var requiredPixelBufferAttributesForRenderContext: [String: Any] { sourcePixelBufferAttributes! }
+    // Core Image는 BGRA뿐 아니라 카메라의 네이티브 YUV 프레임도 직접 입력받을 수 있습니다.
+    var sourcePixelBufferAttributes: [String: Any]? {
+        [kCVPixelBufferPixelFormatTypeKey as String: [
+            NSNumber(value: kCVPixelFormatType_32BGRA),
+            NSNumber(value: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+            NSNumber(value: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        ], kCVPixelBufferMetalCompatibilityKey as String: true,
+           kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]
+    }
+    var requiredPixelBufferAttributesForRenderContext: [String: Any] {
+        [kCVPixelBufferPixelFormatTypeKey as String: NSNumber(value: kCVPixelFormatType_32BGRA),
+         kCVPixelBufferMetalCompatibilityKey as String: true,
+         kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]
+    }
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
@@ -558,9 +580,15 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
             }
             let bounds = CGRect(origin: .zero, size: request.renderContext.size)
             let time = request.compositionTime.seconds
+            // 프레임을 받지 못한 상태를 정상적인 검은 화면으로 반환하지 않습니다.
+            guard let main = scene.planes.first(where: { $0.pip == nil }),
+                  let mainFrame = request.sourceFrame(byTrackID: main.track) else {
+                request.finish(with: CompositionError.missingCompositionFrame(time))
+                return
+            }
             var output = CIImage(color: .black).cropped(to: bounds)
             for plane in scene.planes {
-                guard let source = request.sourceFrame(byTrackID: plane.track) else { continue }
+                guard let source = plane.track == main.track ? mainFrame : request.sourceFrame(byTrackID: plane.track) else { continue }
                 var image = CIImage(cvPixelBuffer: source)
                 let sourceBounds = image.extent
                 if let cube = plane.chromaData {
@@ -679,10 +707,16 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                     image = image.transformed(by: CGAffineTransform(translationX: -sourceBounds.midX, y: -sourceBounds.midY).scaledBy(x: zoom, y: zoom).translatedBy(x: sourceBounds.midX + dx, y: sourceBounds.midY + dy))
                 default: break
                 }
-                if intensity < 1 {
+                // 블러/이동 효과는 무한 또는 확대된 extent를 만들 수 있어 다음 효과 전에 원래 프레임으로 제한합니다.
+                let effected = image.cropped(to: sourceBounds)
+                if effected.extent.isEmpty || effected.extent.isNull {
+                    image = originalImage
+                } else if intensity < 1 {
                     image = originalImage.applyingFilter("CIDissolveTransition", parameters: [
-                        kCIInputTargetImageKey: image.cropped(to: sourceBounds), kCIInputTimeKey: intensity
-                    ])
+                        kCIInputTargetImageKey: effected, kCIInputTimeKey: intensity
+                    ]).cropped(to: sourceBounds)
+                } else {
+                    image = effected
                 }
                 }
                 }

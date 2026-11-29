@@ -806,6 +806,110 @@ struct EditClip: Identifiable, Codable, Equatable {
     }
 }
 
+// 논리적인 커서는 끝점에 놓일 수 있지만 디코더에는 유효한 마지막 프레임 시점을 전달합니다.
+enum PreviewFrameTime {
+    static func decodable(_ time: Double, duration: Double, frameDuration: Double) -> Double {
+        guard duration.isFinite, duration > 0 else { return 0 }
+        let frame = frameDuration.isFinite && frameDuration > 0 ? frameDuration : 1.0 / 30.0
+        let last = max(0, duration - min(frame, duration))
+        return min(last, max(0, time.isFinite ? time : 0))
+    }
+}
+
+// 효과 편집 중에는 저장된 EditClip을 변경하지 않습니다.
+// 레거시 기본 효과도 한 번만 ID를 부여하여 목록/미리보기/슬라이더가 동일한 항목을 참조합니다.
+struct VideoEffectDraft: Equatable {
+    enum Parameter: Equatable { case start, end, intensity }
+
+    let original: EditClip
+    private let initialEffects: [ClipEffect]
+    private let legacyPrimaryID: UUID?
+    private(set) var effects: [ClipEffect]
+    var fadeIn: Bool
+
+    init(clip: EditClip) {
+        original = clip
+        let entries = clip.allEffects
+        initialEffects = entries
+        effects = entries
+        legacyPrimaryID = clip.visualEffect == nil ? nil : entries.first?.id
+        fadeIn = clip.fadeIn == true
+    }
+
+    var duration: Double { original.duration }
+    var hasChanges: Bool { effects != initialEffects || fadeIn != (original.fadeIn == true) }
+
+    func effect(_ id: UUID) -> ClipEffect? {
+        guard var effect = effects.first(where: { $0.id == id }) else { return nil }
+        effect.start = min(duration, max(0, effect.start))
+        effect.end = min(duration, max(effect.start, effect.end))
+        effect.intensity = min(1, max(0, effect.intensity))
+        return effect
+    }
+
+    // 새 카드를 탐색할 때는 같은 후보의 종류만 바꿉니다.
+    @discardableResult
+    mutating func choose(_ kind: String, replacing id: UUID? = nil) -> UUID {
+        if let id, let index = effects.firstIndex(where: { $0.id == id }) {
+            effects[index].kind = kind
+            return id
+        }
+        let effect = ClipEffect(kind: kind, end: duration)
+        effects.append(effect)
+        return effect.id
+    }
+
+    mutating func set(_ parameter: Parameter, value: Double, id: UUID) {
+        guard value.isFinite, let index = effects.firstIndex(where: { $0.id == id }),
+              var entry = effect(id) else { return }
+        let gap = min(0.05, duration)
+        switch parameter {
+        case .intensity:
+            // 강도만 수정할 때 원래 시간 범위는 보존합니다.
+            effects[index].intensity = min(1, max(0, value))
+            return
+        case .start:
+            entry.end = min(duration, max(gap, entry.end))
+            entry.start = min(max(0, value), max(0, entry.end - gap))
+        case .end:
+            entry.start = min(max(0, entry.start), max(0, duration - gap))
+            entry.end = min(duration, max(entry.start + gap, value))
+        }
+        effects[index] = entry
+    }
+
+    mutating func remove(_ id: UUID) { effects.removeAll { $0.id == id } }
+    mutating func removeAll() { effects.removeAll() }
+
+    mutating func fullRange(_ id: UUID) {
+        guard let index = effects.firstIndex(where: { $0.id == id }) else { return }
+        effects[index].start = 0
+        effects[index].end = duration
+    }
+
+    // 실제 렌더러와 내보내기가 읽는 기존 필드를 사용합니다. 변경 없이는 기존 파일 형식도 그대로 유지합니다.
+    func renderedClip() -> EditClip {
+        var clip = original
+        if effects != initialEffects {
+            clip.visualEffect = nil
+            clip.effectStart = nil
+            clip.effectEnd = nil
+            clip.effectIntensity = nil
+            var additional = effects
+            if let primary = additional.first, primary.id == legacyPrimaryID {
+                clip.visualEffect = primary.kind
+                clip.effectStart = primary.start
+                clip.effectEnd = primary.end
+                clip.effectIntensity = primary.intensity
+                additional.removeFirst()
+            }
+            clip.additionalEffects = additional.isEmpty ? nil : additional
+        }
+        if fadeIn != (original.fadeIn == true) { clip.fadeIn = fadeIn }
+        return clip
+    }
+}
+
 struct AudioCue: Identifiable, Codable, Equatable {
     var id = UUID()
     var file: String

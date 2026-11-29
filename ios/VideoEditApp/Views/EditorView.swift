@@ -10,6 +10,17 @@ import Translation
 import AudioToolbox
 import Vision
 
+private enum PreviewPreparationError: LocalizedError {
+    case itemFailed, timedOut
+
+    var errorDescription: String? {
+        switch self {
+        case .itemFailed: "미리보기 영상을 준비하지 못했습니다."
+        case .timedOut: "미리보기 영상 준비 시간이 초과되었습니다."
+        }
+    }
+}
+
 private enum CaptionRecognitionError: LocalizedError {
     case permission, unavailable, voiceUnavailable, audioExport, projectChanged
     var errorDescription: String? {
@@ -1144,6 +1155,12 @@ struct EditorView: View {
     @State private var previewTask: Task<Void, Never>?
     @State private var previewLoading = false
     @State private var previewError: String?
+    @State private var previewStillImage: UIImage?
+    @State private var previewStillTime: Double?
+    @State private var previewStillTask: Task<Void, Never>?
+    @State private var previewStillGenerator: AVAssetImageGenerator?
+    @State private var previewStillGeneration = UUID()
+    @State private var previewStillError: String?
     @State private var history: [EditorSnapshot] = []
     @State private var redoHistory: [EditorSnapshot] = []
     @State private var showExport = false
@@ -1164,7 +1181,17 @@ struct EditorView: View {
     @State private var canvasMode = false
     @State private var canvasTab = "비율"
     @State private var adjustingColor = false
-    @State private var adjustingEffect = false
+    @State private var effectDraft: VideoEffectDraft?
+    @State private var effectSelectedID: UUID?
+    @State private var effectBrowseID: UUID?
+    @State private var effectCategory = "인기"
+    @State private var effectAppliedTab = false
+    @State private var effectEditError: String?
+    @State private var effectReturnPosition: (time: Double, offset: Double)?
+    @State private var effectRefreshTask: Task<Void, Never>?
+    @AppStorage("fxPortraitPanelFraction") private var fxPortraitPanelFraction = 0.65
+    @AppStorage("fxLandscapePanelFraction") private var fxLandscapePanelFraction = 0.65
+    @GestureState private var fxResizeTranslation: CGFloat = 0
     @State private var customRatioVisible = false
     @State private var customRatioWidth = "9"
     @State private var customRatioHeight = "16"
@@ -1275,7 +1302,7 @@ struct EditorView: View {
 
     private var visibleTools: [(String, String)] {
         guard editorToolMode == "easy" else { return tools }
-        let basic: Set<String> = ["자르기", "회전", "속도", "캔버스", "오디오", "텍스트", "스티커", "필터"]
+        let basic: Set<String> = ["자르기", "회전", "속도", "캔버스", "오디오", "텍스트", "스티커", "효과", "필터"]
         return tools.filter { basic.contains($0.1) || $0.1 == activeTool }
     }
 
@@ -1283,7 +1310,7 @@ struct EditorView: View {
     private var editorLifecycleContent: some View {
         editorScreen
         .onPreferenceChange(EditingPreviewSizeKey.self) { size in
-            if !canvasMode && size.width > 0 && size.height > 0 { editingPreviewSize = size }
+            if !canvasMode && effectDraft == nil && size.width > 0 && size.height > 0 { editingPreviewSize = size }
         }
         .toolbar(.hidden, for: .navigationBar)
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
@@ -1292,6 +1319,13 @@ struct EditorView: View {
                   player.currentTime().seconds >= project.duration - 0.08 else { return }
             pausePlayback()
             playhead = project.duration
+            schedulePreviewStill(item: item, logicalTime: playhead)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
+            guard let item = notification.object as? AVPlayerItem, item === player.currentItem else { return }
+            pausePlayback()
+            previewError = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
+                ?? item.error?.localizedDescription ?? "영상 재생 중 합성 오류가 발생했습니다."
         }
         .task(id: mediaMetadataKey) { await loadTrackMetadata() }
         .onChange(of: scenePhase) { _, phase in
@@ -1329,6 +1363,8 @@ struct EditorView: View {
             trackDrag = nil
             // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
             guard !showFullPreview else { return }
+            effectRefreshTask?.cancel()
+            cancelPreviewStill(clear: true)
             finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
             stopAudioAudition()
             audioMode = false
@@ -1545,6 +1581,7 @@ struct EditorView: View {
             ZStack(alignment: .topTrailing) {
                 Color.black.ignoresSafeArea()
                 EditorPlayerView(player: player).ignoresSafeArea()
+                previewStillLayer.ignoresSafeArea()
                 overlayPreview.ignoresSafeArea()
                 VStack { Spacer(); playbackBar.padding(10).background(.black.opacity(0.7)) }.foregroundStyle(.white)
                 Button { showFullPreview = false } label: {
@@ -1567,6 +1604,8 @@ struct EditorView: View {
                     }
                 } else if stickerMode {
                     stickerEditorLayout(size: geometry.size)
+                } else if effectDraft != nil {
+                    AnyView(effectEditorLayout(size: geometry.size))
                 } else if audioMode {
                     audioEditorLayout(size: geometry.size)
                 } else if activeTool == "오디오", let cue = selectedAudioCue, let tool = audioTimelineTool {
@@ -1695,6 +1734,7 @@ struct EditorView: View {
                 }.allowsHitTesting(false)
             }
             EditorPlayerView(player: player)
+            previewStillLayer
             if trimDragClipID != nil, let image = trimPreviewImage {
                 Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
@@ -1716,7 +1756,7 @@ struct EditorView: View {
                         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                 }.allowsHitTesting(false)
             }
-            if previewLoading {
+            if previewLoading || (!wantsPlayback && previewStillTask != nil) {
                 ProgressView().tint(.white).accessibilityLabel("미리보기 준비 중")
             } else if let previewError {
                 VStack(spacing: 10) {
@@ -1726,6 +1766,17 @@ struct EditorView: View {
                         .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 }.foregroundStyle(.white).padding(16)
                     .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14)).padding()
+            } else if !wantsPlayback, let stillError = previewStillError {
+                VStack {
+                    Spacer()
+                    Button { refreshPreview() } label: {
+                        Label(stillError + " · 다시 불러오기", systemImage: "arrow.clockwise")
+                            .font(.system(size: 10, weight: .medium)).multilineTextAlignment(.center)
+                            .padding(8).foregroundStyle(.white)
+                            .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain)
+                    Spacer(minLength: 12).frame(height: 44)
+                }.padding(8)
             }
             VStack { HStack {
                 Text(project.canvas ?? "원본 비율").font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -1733,6 +1784,18 @@ struct EditorView: View {
                 Spacer()
             }; Spacer(); HStack { Spacer(); Button { showFullPreview = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: Circle()) }.disabled(audioMode && (recorder != nil || audioBusy)).accessibilityLabel("전체 화면 미리보기") } }.padding(12)
         }.clipped().accessibilityIdentifier("editor.preview")
+    }
+
+    // 일시정지 상태에서는 AVPlayerLayer의 표시 갱신에만 의존하지 않고,
+    // 동일한 AVVideoComposition으로 실제 합성된 프레임을 표시합니다.
+    @ViewBuilder
+    private var previewStillLayer: some View {
+        if !wantsPlayback, trimDragClipID == nil, let image = previewStillImage,
+           let time = previewStillTime, abs(time - playhead) < 0.025 {
+            Image(uiImage: image).resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 
     private var overlayPreview: some View {
@@ -1873,7 +1936,7 @@ struct EditorView: View {
                 }.frame(width: width, height: height)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
-        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil && !audioMode &&
+        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil && !audioMode && effectDraft == nil &&
                            !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of: overlayMoveGestureActive) { _, active in
             guard !active else { return }
@@ -3329,61 +3392,10 @@ struct EditorView: View {
                 })
             }
             if activeTool == "효과", let clip = selectedClip {
-                AnyView(HStack(spacing: 12) {
-                Menu {
-                    Button("모든 효과 제거") { editClip(clip) { $0.visualEffect = nil; $0.effectStart = nil; $0.effectEnd = nil; $0.effectIntensity = nil; $0.additionalEffects = nil } }
-                    ForEach(["움직임", "필름", "색상과 빛", "왜곡과 블러"], id: \.self) { category in
-                        Menu(category) {
-                            ForEach(videoEffects(category), id: \.self) { effect in
-                                Button { editClip(clip) { if $0.visualEffect != effect { $0.visualEffect = effect; $0.effectStart = nil; $0.effectEnd = nil; $0.effectIntensity = nil } } } label: {
-                                    if clip.visualEffect == effect { Label(effectTitle(effect), systemImage: "checkmark") } else { Text(effectTitle(effect)) }
-                                }
-                            }
-                        }
-                    }
-                } label: { Label("영상 효과", systemImage: "sparkles.tv") }
-                if clip.visualEffect != nil {
-                    effectAdjustment("시작", clip: clip, key: "start", value: clip.effectStart ?? 0, range: 0...max(0.001, clip.duration))
-                    effectAdjustment("끝", clip: clip, key: "end", value: clip.effectEnd ?? clip.duration, range: 0...max(0.001, clip.duration))
-                    effectAdjustment("강도", clip: clip, key: "intensity", value: clip.effectIntensity ?? 1, range: 0...1)
-                }
-
-                Menu("효과 추가") {
-                    ForEach(["움직임", "필름", "색상과 빛", "왜곡과 블러"], id: \.self) { category in
-                        Menu(category) {
-                            ForEach(videoEffects(category), id: \.self) { effect in
-                                Button(effectTitle(effect)) {
-                                    editClip(clip) { value in
-                                        var effects = value.additionalEffects ?? []
-                                        effects.append(ClipEffect(kind: effect, end: value.duration))
-                                        value.additionalEffects = effects
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                ForEach(clip.additionalEffects ?? []) { effect in
-                    Text(effectTitle(effect.kind))
-                    extraEffectAdjustment("시작", clip: clip, effect: effect, key: "start")
-                    extraEffectAdjustment("끝", clip: clip, effect: effect, key: "end")
-                    extraEffectAdjustment("강도", clip: clip, effect: effect, key: "intensity")
-                    Button("효과 삭제", role: .destructive) {
-                        editClip(clip) { $0.additionalEffects?.removeAll { $0.id == effect.id } }
-                    }
-                }
-                Button {
-                    guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                    pushUndo()
-                    project.clips[index].fadeIn = !(clip.fadeIn ?? false)
-                    persist()
-                    refreshPreview()
-                } label: {
-                    Label("페이드 인", systemImage: clip.fadeIn == true ? "checkmark.circle.fill" : "circle")
-                        .frame(minHeight: 44)
-                }
-
-                })
+                Button { beginEffectMode() } label: {
+                    Label("효과 편집 · \(clip.allEffects.count)개", systemImage: "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
             }
             if activeTool == "텍스트" || activeTool == "스티커" {
                 AnyView(HStack(spacing: 12) {
@@ -3596,6 +3608,585 @@ struct EditorView: View {
             }.padding(20)
             }.background(AppTheme.background).toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { transitionBoundary = nil } } }
         }.presentationDetents([.medium, .large])
+    }
+
+    // MARK: - 영상 효과 스튜디오
+
+    private var fxCategories: [String] { ["인기", "움직임", "필름", "빛과 색상", "왜곡", "블러"] }
+
+    private func fxKinds(in category: String) -> [String] {
+        switch category {
+        case "인기": return ["glitch", "shake", "pulse_zoom", "vhs", "bloom", "rgb_split", "dream", "motion_blur", "noise"]
+        case "빛과 색상": return videoEffects("색상과 빛")
+        case "왜곡": return ["glitch", "rgb_split", "swirl", "mosaic", "crystal", "comic", "edges", "mirror"]
+        case "블러": return ["blur", "motion_blur"]
+        default: return videoEffects(category)
+        }
+    }
+
+    private func fxIcon(_ kind: String) -> String {
+        switch kind {
+        case "zoom_in": return "plus.magnifyingglass"
+        case "zoom_out": return "minus.magnifyingglass"
+        case "pulse_zoom": return "waveform.path"
+        case "shake": return "camera.viewfinder"
+        case "flash", "flicker": return "bolt.fill"
+        case "beat": return "waveform"
+        case "noise": return "circle.grid.3x3.fill"
+        case "retro": return "tv"
+        case "vhs": return "film"
+        case "vignette": return "circle.dashed"
+        case "sepia", "mono", "noir", "fade": return "circle.lefthalf.filled"
+        case "warm": return "sun.max.fill"
+        case "cool": return "snowflake"
+        case "vivid": return "paintpalette.fill"
+        case "dream": return "cloud.moon.fill"
+        case "bloom": return "sparkles"
+        case "invert": return "circle.righthalf.filled"
+        case "poster": return "rectangle.on.rectangle"
+        case "glitch": return "waveform.path.ecg"
+        case "rgb_split": return "square.on.square"
+        case "swirl": return "hurricane"
+        case "mosaic": return "square.grid.3x3.fill"
+        case "blur": return "aqi.medium"
+        case "motion_blur": return "wind"
+        case "crystal": return "diamond.fill"
+        case "comic": return "bubble.left.fill"
+        case "edges": return "rectangle.dashed"
+        case "mirror": return "arrow.left.and.right"
+        default: return "sparkles"
+        }
+    }
+
+    private func fxTint(_ kind: String) -> Color {
+        if videoEffects("움직임").contains(kind) { return Color(red: 0.37, green: 0.64, blue: 1) }
+        if videoEffects("필름").contains(kind) { return Color(red: 0.96, green: 0.63, blue: 0.40) }
+        if videoEffects("색상과 빛").contains(kind) { return Color(red: 0.94, green: 0.54, blue: 0.72) }
+        return Color(red: 0.48, green: 0.81, blue: 0.86)
+    }
+
+    private func beginEffectMode() {
+        guard !overlayDraftMode, !canvasMode, !audioMode, !audioBusy, !importing, effectDraft == nil else { return }
+        let atPlayhead = project.clips.first { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }
+        guard let clip = (selectedTrack == nil ? selectedClip : atPlayhead) ?? atPlayhead ?? selectedClip ?? project.clips.last,
+              clip.duration > 0 else { return }
+        pausePlayback()
+        effectReturnPosition = (playhead, timelineViewportOffset)
+        selectMainTimelineClip(clip)
+        activeTool = "효과"
+        let draft = VideoEffectDraft(clip: clip)
+        effectDraft = draft
+        effectSelectedID = draft.effects.first?.id
+        effectBrowseID = nil
+        effectCategory = "인기"
+        effectAppliedTab = !draft.effects.isEmpty
+        let start = clipStart(clip)
+        if playhead < start || playhead >= start + clip.duration {
+            playhead = start + min(0.1, clip.duration / 2)
+        }
+        moveEffectPreviewIntoRange()
+        seek(to: playhead)
+    }
+
+    private func finishEffectMode(keep: Bool) {
+        guard let draft = effectDraft else { return }
+        effectRefreshTask?.cancel()
+        effectRefreshTask = nil
+        pausePlayback()
+        if keep, draft.hasChanges {
+            guard let index = project.clips.firstIndex(where: { $0.id == draft.original.id }),
+                  project.clips[index] == draft.original else {
+                effectEditError = "편집 중 원본 클립이 변경되었습니다. 취소 후 다시 열어주세요."
+                return
+            }
+            pushUndo()
+            project.clips[index] = draft.renderedClip()
+            persist()
+        }
+        effectDraft = nil
+        effectSelectedID = nil
+        effectBrowseID = nil
+        if let position = effectReturnPosition {
+            playhead = min(project.duration, max(0, position.time))
+            timelineViewportOffset = position.offset
+        }
+        effectReturnPosition = nil
+        refreshPreview()
+    }
+
+    // 슬라이더는 초안만 변경하고, 빠른 연속 입력을 한 번의 미리보기 재구성으로 묶습니다.
+    private func scheduleEffectPreview(immediate: Bool = false) {
+        effectRefreshTask?.cancel()
+        guard effectDraft != nil else { return }
+        pausePlayback()
+        if immediate {
+            refreshPreview()
+            return
+        }
+        effectRefreshTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, effectDraft != nil else { return }
+            refreshPreview()
+        }
+    }
+
+    private func moveEffectPreviewIntoRange() {
+        guard let draft = effectDraft, let id = effectSelectedID, let effect = draft.effect(id),
+              effect.end > effect.start else { return }
+        let clipOffset = clipStart(draft.original)
+        let local = playhead - clipOffset
+        if local < effect.start || local >= effect.end {
+            playhead = clipOffset + effect.start + min(0.12, (effect.end - effect.start) / 2)
+            timelineViewportOffset = 0
+        }
+    }
+
+    private func chooseEffect(_ kind: String) {
+        guard var draft = effectDraft else { return }
+        if let browsing = effectBrowseID, draft.effect(browsing)?.kind == kind {
+            moveEffectPreviewIntoRange()
+            seek(to: playhead)
+            return
+        }
+        let id = draft.choose(kind, replacing: effectBrowseID)
+        effectDraft = draft
+        effectBrowseID = id
+        effectSelectedID = id
+        UISelectionFeedbackGenerator().selectionChanged()
+        moveEffectPreviewIntoRange()
+        scheduleEffectPreview(immediate: true)
+    }
+
+    private func showAppliedEffects() {
+        effectBrowseID = nil
+        effectAppliedTab = true
+    }
+
+    private func beginAdditionalEffect() {
+        effectBrowseID = nil
+        effectSelectedID = nil
+        effectAppliedTab = false
+    }
+
+    private func selectAppliedEffect(_ id: UUID) {
+        guard effectDraft?.effect(id) != nil else { return }
+        effectSelectedID = id
+        effectBrowseID = nil
+        moveEffectPreviewIntoRange()
+        // 변경 없이 다른 효과를 선택할 때는 현재 초안 미리보기를 그대로 사용합니다.
+        seek(to: playhead)
+    }
+
+    private func removeEffect(_ id: UUID) {
+        guard var draft = effectDraft else { return }
+        draft.remove(id)
+        effectDraft = draft
+        if effectBrowseID == id { effectBrowseID = nil }
+        if effectSelectedID == id { effectSelectedID = draft.effects.last?.id }
+        scheduleEffectPreview(immediate: true)
+    }
+
+    private func clearEffects() {
+        guard var draft = effectDraft else { return }
+        draft.removeAll()
+        effectDraft = draft
+        effectSelectedID = nil; effectBrowseID = nil
+        scheduleEffectPreview(immediate: true)
+    }
+
+    private func effectPanelFraction(landscape: Bool, available: CGFloat, translation: CGFloat = 0) -> CGFloat {
+        let stored = landscape ? fxLandscapePanelFraction : fxPortraitPanelFraction
+        return StickerPanelLayout.fraction(stored.isFinite ? stored : 0.65, available: available,
+                                           landscape: landscape, translation: translation)
+    }
+
+    private func setEffectPanelFraction(_ fraction: CGFloat, landscape: Bool) {
+        if landscape { fxLandscapePanelFraction = Double(fraction) }
+        else { fxPortraitPanelFraction = Double(fraction) }
+    }
+
+    private func effectResizeHandle(landscape: Bool, available: CGFloat) -> some View {
+        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
+            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
+            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
+            .background(AppTheme.surface).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($fxResizeTranslation) { value, state, transaction in
+                    transaction.animation = nil
+                    state = landscape ? value.translation.width : value.translation.height
+                }.onEnded { value in
+                    let movement = landscape ? value.translation.width : value.translation.height
+                    setEffectPanelFraction(effectPanelFraction(landscape: landscape, available: available,
+                                                               translation: movement), landscape: landscape)
+                })
+            .onTapGesture(count: 2) { setEffectPanelFraction(0.65, landscape: landscape) }
+            .accessibilityLabel("효과 편집 패널 크기")
+            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
+            .accessibilityAdjustableAction { direction in
+                let movement: CGFloat
+                switch direction {
+                case .increment: movement = -available * 0.05
+                case .decrement: movement = available * 0.05
+                @unknown default: return
+                }
+                setEffectPanelFraction(effectPanelFraction(landscape: landscape, available: available,
+                                                           translation: movement), landscape: landscape)
+            }
+    }
+
+    private var effectVideoPreview: some View {
+        VStack(spacing: 0) {
+            AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
+            effectPreviewTransport
+        }
+    }
+
+    private var effectPreviewTransport: some View {
+        VStack(spacing: 1) {
+            HStack(spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playhead.timeLabel).font(.system(size: 12, weight: .bold, design: .monospaced))
+                    Text("/ " + project.duration.timeLabel)
+                        .font(.system(size: 9, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                }.lineLimit(1)
+                Spacer(minLength: 0)
+                Button { seek(by: -1.0 / 30.0) } label: {
+                    Image(systemName: "backward.frame.fill").frame(width: 34, height: 34)
+                }.accessibilityLabel("이전 프레임")
+                Button { togglePlayback() } label: {
+                    Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
+                        .frame(width: 40, height: 34).foregroundStyle(AppTheme.accentForeground)
+                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                }.disabled(previewLoading || player.currentItem == nil)
+                    .accessibilityLabel(wantsPlayback ? "일시정지" : "재생")
+                Button { seek(by: 1.0 / 30.0) } label: {
+                    Image(systemName: "forward.frame.fill").frame(width: 34, height: 34)
+                }.accessibilityLabel("다음 프레임")
+            }.buttonStyle(.plain).font(.system(size: 13, weight: .semibold))
+            Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },
+                                  set: { seek(to: $0) }),
+                   in: 0...max(0.001, project.duration))
+                .tint(AppTheme.accent).frame(height: 20).accessibilityLabel("효과 미리보기 재생 위치")
+        }.padding(.horizontal, 10).padding(.vertical, 4)
+            .foregroundStyle(AppTheme.primaryText).background(AppTheme.surface)
+    }
+
+    @ViewBuilder
+    private func effectEditorLayout(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        let available = max(1, (landscape ? size.width : size.height) - 24)
+        let fraction = effectPanelFraction(landscape: landscape, available: available, translation: fxResizeTranslation)
+        let panel = available * fraction
+        if landscape {
+            HStack(spacing: 0) {
+                AnyView(effectVideoPreview).frame(width: available - panel).frame(maxHeight: .infinity)
+                effectResizeHandle(landscape: true, available: available).frame(width: 24)
+                AnyView(effectPanel).frame(width: panel).frame(maxHeight: .infinity)
+            }
+        } else {
+            VStack(spacing: 0) {
+                AnyView(effectVideoPreview).frame(height: available - panel).frame(maxWidth: .infinity)
+                effectResizeHandle(landscape: false, available: available).frame(height: 24)
+                AnyView(effectPanel).frame(height: panel).frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var effectModeHeader: some View {
+        HStack(spacing: 6) {
+            Button { finishEffectMode(keep: false) } label: {
+                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("효과 편집 취소")
+            VStack(alignment: .leading, spacing: 3) {
+                Text("영상 효과").font(.system(size: 16, weight: .bold))
+                if let draft = effectDraft {
+                    Text("선택 영상 · \(draft.duration.timeLabel)").font(.system(size: 11))
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
+            }
+            Spacer(minLength: 4)
+            Button { finishEffectMode(keep: true) } label: {
+                Label("완료", systemImage: "checkmark").font(.system(size: 13, weight: .bold))
+                    .padding(.horizontal, 13).frame(height: 36)
+                    .foregroundStyle(AppTheme.accentForeground)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 11))
+                    .frame(minHeight: 44)
+            }.accessibilityLabel("영상 효과 적용 완료")
+        }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).padding(.horizontal, 8)
+    }
+
+    private var effectPanel: some View {
+        VStack(spacing: 0) {
+            effectModeHeader
+            Divider()
+            HStack(spacing: 6) {
+                fxTabButton("효과 찾기", icon: "sparkles", active: !effectAppliedTab) {
+                    if effectAppliedTab { beginAdditionalEffect() }
+                }
+                fxTabButton("적용된 효과 \(effectDraft?.effects.count ?? 0)", icon: "square.stack", active: effectAppliedTab) {
+                    showAppliedEffects()
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 8)
+
+            if effectAppliedTab {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            effectAppliedContent
+                        }.padding(.horizontal, 12).padding(.bottom, 16)
+                    }
+                    .task(id: effectSelectedID) {
+                        guard let id = effectSelectedID else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        proxy.scrollTo(id, anchor: .top)
+                    }
+                }
+            } else {
+                effectCategoryBar
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                        ForEach(fxKinds(in: effectCategory), id: \.self) { kind in
+                            effectCard(kind)
+                        }
+                    }.padding(12)
+                }
+                effectBrowseFooter
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppTheme.background)
+        .alert("영상 효과", isPresented: Binding(get: { effectEditError != nil }, set: { if !$0 { effectEditError = nil } })) {
+            Button("확인", role: .cancel) {}
+        } message: { Text(effectEditError ?? "") }
+    }
+
+    private func fxTabButton(_ title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).font(.system(size: 12, weight: active ? .bold : .medium))
+                .lineLimit(1).frame(maxWidth: .infinity, minHeight: 38)
+                .foregroundStyle(active ? AppTheme.accent : AppTheme.secondaryText)
+                .background(active ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
+                            in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var effectCategoryBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(fxCategories, id: \.self) { category in
+                    Button { effectCategory = category } label: {
+                        Text(category).font(.system(size: 12, weight: effectCategory == category ? .semibold : .medium))
+                            .padding(.horizontal, 13).frame(minHeight: 34)
+                            .foregroundStyle(effectCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
+                            .background(effectCategory == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(effectCategory == category ? .isSelected : [])
+                }
+            }.padding(.horizontal, 12).padding(.bottom, 3)
+        }
+    }
+
+    private func effectCard(_ kind: String) -> some View {
+        let selected = effectBrowseID.flatMap { effectDraft?.effect($0)?.kind } == kind
+        let tint = fxTint(kind)
+        return Button { chooseEffect(kind) } label: {
+            VStack(spacing: 6) {
+                ZStack(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(LinearGradient(colors: [tint.opacity(0.42), AppTheme.background], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: fxIcon(kind)).font(.system(size: 25, weight: .medium))
+                        .foregroundStyle(tint).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(AppTheme.accent).padding(5)
+                    }
+                }.frame(height: 58)
+                Text(effectTitle(kind)).font(.system(size: 11, weight: selected ? .bold : .medium))
+                    .lineLimit(1).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+            }.padding(6)
+                .frame(maxWidth: .infinity)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText.opacity(0.16), lineWidth: selected ? 2 : 1) }
+        }.buttonStyle(.plain)
+            .accessibilityLabel(effectTitle(kind)).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var effectBrowseFooter: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if let id = effectBrowseID, let entry = effectDraft?.effect(id) {
+                HStack(spacing: 8) {
+                    Image(systemName: fxIcon(entry.kind)).foregroundStyle(fxTint(entry.kind))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(effectTitle(entry.kind)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text("강도 \(Int((entry.intensity * 100).rounded()))% · \(entry.start.timeLabel)~\(entry.end.timeLabel)")
+                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                    }
+                    Spacer(minLength: 0)
+                    Button("조절", systemImage: "slider.horizontal.3") { showAppliedEffects() }
+                        .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
+                    Button { beginAdditionalEffect() } label: {
+                        Image(systemName: "plus").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 34)
+                            .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
+                    }.buttonStyle(.plain).accessibilityLabel("다른 효과 추가")
+                }
+                Text("다른 카드를 탭하면 선택 중인 효과만 바뀝니다.")
+                    .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+            } else {
+                Text("카드를 탭해 미리 적용하고, 움직이는 효과는 재생해서 확인하세요.")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            }
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(AppTheme.surface)
+    }
+
+    @ViewBuilder
+    private var effectAppliedContent: some View {
+        if let draft = effectDraft {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("적용된 효과").font(.system(size: 13, weight: .bold))
+                    Text("위에서부터 순서대로 합성됩니다.").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                }
+                Spacer()
+                Button { beginAdditionalEffect() } label: {
+                    Label("효과 추가", systemImage: "plus").font(.system(size: 12, weight: .semibold))
+                }.buttonStyle(.bordered).tint(AppTheme.accent)
+            }
+            if draft.effects.isEmpty {
+                VStack(spacing: 9) {
+                    Image(systemName: "sparkles").font(.system(size: 28)).foregroundStyle(AppTheme.accent)
+                    Text("아직 적용된 효과가 없어요").font(.system(size: 13, weight: .semibold))
+                    Text("효과를 찾아 영상을 꾸며보세요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                }.frame(maxWidth: .infinity).padding(.vertical, 24)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+            }
+            ForEach(draft.effects) { entry in
+                if let effect = draft.effect(entry.id) {
+                    VStack(spacing: 8) {
+                        effectAppliedRow(effect)
+                        if effectSelectedID == effect.id { effectSettings(effect, duration: draft.duration) }
+                    }.id(effect.id)
+                }
+            }
+            fxFadeInToggle
+            if !draft.effects.isEmpty {
+                Button(role: .destructive) { clearEffects() } label: {
+                    Label("모든 영상 효과 제거", systemImage: "trash").font(.system(size: 12, weight: .medium))
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                }.buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private func effectAppliedRow(_ effect: ClipEffect) -> some View {
+        let selected = effectSelectedID == effect.id
+        return HStack(spacing: 8) {
+            Button { selectAppliedEffect(effect.id) } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: fxIcon(effect.kind)).foregroundStyle(fxTint(effect.kind))
+                        .frame(width: 36, height: 36)
+                        .background(fxTint(effect.kind).opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(effectTitle(effect.kind)).font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.primaryText)
+                        Text("\(effect.start.timeLabel) ~ \(effect.end.timeLabel) · \(Int((effect.intensity * 100).rounded()))%")
+                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: selected ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+            Button(role: .destructive) { removeEffect(effect.id) } label: {
+                Image(systemName: "trash").font(.system(size: 13, weight: .medium))
+                    .frame(width: 40, height: 40)
+            }.buttonStyle(.plain).foregroundStyle(.red).accessibilityLabel("\(effectTitle(effect.kind)) 효과 제거")
+        }.padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5) }
+    }
+
+    private func effectSettings(_ effect: ClipEffect, duration: Double) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("효과 설정").font(.system(size: 12, weight: .bold))
+                Spacer()
+                Button("종류 변경", systemImage: "arrow.triangle.2.circlepath") {
+                    effectBrowseID = effect.id
+                    effectSelectedID = effect.id
+                    effectCategory = fxCategories.first(where: { fxKinds(in: $0).contains(effect.kind) }) ?? "인기"
+                    effectAppliedTab = false
+                }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+            }
+            fxSlider("강도", id: effect.id, parameter: .intensity, value: effect.intensity, range: 0...1)
+            Divider()
+            HStack {
+                Text("적용 구간").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Button("전체 영상") {
+                    guard var draft = effectDraft else { return }
+                    draft.fullRange(effect.id)
+                    effectDraft = draft
+                    moveEffectPreviewIntoRange()
+                    scheduleEffectPreview(immediate: true)
+                }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+            }
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let start = CGFloat(effect.start / max(0.001, duration))
+                let length = CGFloat(max(0, effect.end - effect.start) / max(0.001, duration))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(AppTheme.secondaryText.opacity(0.2))
+                    Capsule().fill(AppTheme.accent.opacity(0.8)).frame(width: width * length)
+                        .offset(x: width * start)
+                }
+            }.frame(height: 8).accessibilityHidden(true)
+            fxSlider("시작", id: effect.id, parameter: .start, value: effect.start, range: 0...max(0.001, duration))
+            fxSlider("종료", id: effect.id, parameter: .end, value: effect.end, range: 0...max(0.001, duration))
+            Text("시간은 선택한 영상 클립의 시작점 기준입니다.")
+                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+        }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 11))
+    }
+
+    private func fxSlider(_ label: String, id: UUID, parameter: VideoEffectDraft.Parameter,
+                          value: Double, range: ClosedRange<Double>) -> some View {
+        let isIntensity = parameter == .intensity
+        return VStack(spacing: 1) {
+            HStack {
+                Text(label).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(isIntensity ? "\(Int((value * 100).rounded()))%" : String(format: "%.2f초", value))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(AppTheme.accent)
+            }
+            Slider(value: Binding(get: {
+                guard let entry = effectDraft?.effect(id) else { return value }
+                switch parameter {
+                case .start: return entry.start
+                case .end: return entry.end
+                case .intensity: return entry.intensity
+                }
+            }, set: { newValue in
+                guard var draft = effectDraft else { return }
+                draft.set(parameter, value: newValue, id: id)
+                effectDraft = draft
+                moveEffectPreviewIntoRange()
+                scheduleEffectPreview()
+            }), in: range, onEditingChanged: { editing in
+                if !editing { scheduleEffectPreview(immediate: true) }
+            }).tint(AppTheme.accent).accessibilityLabel(label)
+        }
+    }
+
+    private var fxFadeInToggle: some View {
+        Toggle(isOn: Binding(get: { effectDraft?.fadeIn == true }, set: { enabled in
+            guard var draft = effectDraft else { return }
+            draft.fadeIn = enabled
+            effectDraft = draft
+            scheduleEffectPreview(immediate: true)
+        })) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("클립 페이드 인").font(.system(size: 12, weight: .semibold))
+                Text("영상과 연결된 원본 소리가 서서히 시작됩니다.").font(.system(size: 10))
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
+        }.tint(AppTheme.accent).padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func videoEffects(_ category: String) -> [String] {
@@ -4844,61 +5435,7 @@ struct EditorView: View {
         }.accessibilityElement(children: .contain)
     }
 
-    private func effectAdjustment(_ title: String, clip: EditClip, key: String, value: Double, range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 5) {
-            Text(title)
-            Slider(value: Binding(get: {
-                guard let current = project.clips.first(where: { $0.id == clip.id }) else { return value }
-                switch key {
-                case "start": return min(current.duration, max(0, current.effectStart ?? 0))
-                case "end": return min(current.duration, max(0, current.effectEnd ?? current.duration))
-                default: return current.effectIntensity ?? 1
-                }
-            }, set: { newValue in
-                guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                if !adjustingEffect { pausePlayback(); pushUndo(); adjustingEffect = true }
-                let current = project.clips[index]
-                switch key {
-                case "start": project.clips[index].effectStart = min(newValue, current.effectEnd ?? current.duration)
-                case "end": project.clips[index].effectEnd = max(newValue, current.effectStart ?? 0)
-                default: project.clips[index].effectIntensity = newValue
-                }
-                scheduleCanvasPreview()
-            }), in: range, onEditingChanged: { editing in
-                if !editing { canvasRefreshTask?.cancel(); adjustingEffect = false; persist(); refreshPreview() }
-            }).tint(AppTheme.accent).frame(width: 100)
-            Text(key == "intensity" ? "\(Int(value * 100))%" : String(format: "%.1f초", value))
-                .font(.caption2).monospacedDigit()
-        }
-    }
 
-    private func extraEffectAdjustment(_ title: String, clip: EditClip, effect: ClipEffect, key: String) -> some View {
-        let range: ClosedRange<Double> = key == "intensity" ? 0...1 : 0...max(0.001, clip.duration)
-        return HStack(spacing: 5) {
-            Text(title)
-            Slider(value: Binding(get: {
-                guard let current = project.clips.first(where: { $0.id == clip.id })?.additionalEffects?.first(where: { $0.id == effect.id }) else { return 0 }
-                switch key {
-                case "start": return min(range.upperBound, max(0, current.start))
-                case "end": return min(range.upperBound, max(0, current.end))
-                default: return min(1, max(0, current.intensity))
-                }
-            }, set: { value in
-                guard let clipIndex = project.clips.firstIndex(where: { $0.id == clip.id }),
-                      let effectIndex = project.clips[clipIndex].additionalEffects?.firstIndex(where: { $0.id == effect.id }) else { return }
-                if !adjustingEffect { pausePlayback(); pushUndo(); adjustingEffect = true }
-                let current = project.clips[clipIndex].additionalEffects![effectIndex]
-                switch key {
-                case "start": project.clips[clipIndex].additionalEffects?[effectIndex].start = min(value, current.end)
-                case "end": project.clips[clipIndex].additionalEffects?[effectIndex].end = max(value, current.start)
-                default: project.clips[clipIndex].additionalEffects?[effectIndex].intensity = value
-                }
-                scheduleCanvasPreview()
-            }), in: range, onEditingChanged: { editing in
-                if !editing { canvasRefreshTask?.cancel(); adjustingEffect = false; persist(); refreshPreview() }
-            }).tint(AppTheme.accent).frame(width: 100)
-        }
-    }
 
     private var canvasPreview: some View {
         preview.simultaneousGesture(MagnificationGesture().onChanged { value in
@@ -5022,6 +5559,7 @@ struct EditorView: View {
         if title == "스티커" { beginStickerMode(nil); return }
         if title == "캔버스" { beginCanvasMode(); return }
         if title == "오디오" { beginAudioMode(); return }
+        if title == "효과" { beginEffectMode(); return }
         audioFadeDraft = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
         activeTool = title
@@ -7086,6 +7624,7 @@ struct EditorView: View {
             pendingPreviewSeek = nil; isSeeking = false; playAfterPreviewSeek = false
             return
         }
+        cancelPreviewStill(clear: playAfter)
         pendingPreviewSeek = playhead
         playAfterPreviewSeek = playAfter
         if !isSeeking { performPendingPreviewSeek() }
@@ -7100,7 +7639,8 @@ struct EditorView: View {
         let token = UUID()
         seekGeneration = token
         isSeeking = true
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+        let decodeTime = previewDecodeTime(target, item: item)
+        player.seek(to: CMTime(seconds: decodeTime, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { finished in
             Task { @MainActor in
                 guard seekGeneration == token, item === player.currentItem else { return }
@@ -7111,6 +7651,12 @@ struct EditorView: View {
                 isSeeking = false
                 if playAfterPreviewSeek && wantsPlayback {
                     if finished { player.play() } else { pausePlayback() }
+                } else if !wantsPlayback {
+                    // 합성된 정지 프레임은 플레이어 seek 결과와 독립적으로 최신 시점에서 렌더링합니다.
+                    schedulePreviewStill(item: item, logicalTime: target)
+                }
+                if item.status == .failed {
+                    previewError = item.error?.localizedDescription ?? "영상 재생 준비에 실패했습니다."
                 }
                 playAfterPreviewSeek = false
             }
@@ -7122,6 +7668,7 @@ struct EditorView: View {
             pausePlayback()
             let stoppedAt = player.currentTime().seconds
             if stoppedAt.isFinite && !isSeeking { playhead = min(project.duration, max(0, stoppedAt)) }
+            if let item = player.currentItem { schedulePreviewStill(item: item, logicalTime: playhead) }
         } else {
             guard player.currentItem != nil, !previewLoading, recorder == nil, !preparingRecording,
                   !audioMode || !audioBusy else { return }
@@ -7135,8 +7682,78 @@ struct EditorView: View {
         }
     }
 
+    // 프로젝트 끝은 유효한 프레임의 뒤쪽 경계입니다. 커서 표시는 그대로 두고 실제 디코드만 마지막 프레임으로 맞춥니다.
+    private func previewDecodeTime(_ time: Double, item: AVPlayerItem) -> Double {
+        let mediaDuration = item.duration.seconds
+        let duration = mediaDuration.isFinite && mediaDuration > 0 ? min(mediaDuration, project.duration) : project.duration
+        let frame = item.videoComposition?.frameDuration.seconds ?? 1.0 / 30.0
+        return PreviewFrameTime.decodable(time, duration: duration, frameDuration: frame)
+    }
+
+    private func cancelPreviewStill(clear: Bool) {
+        previewStillGeneration = UUID()
+        previewStillTask?.cancel()
+        previewStillTask = nil
+        previewStillGenerator?.cancelAllCGImageGeneration()
+        previewStillGenerator = nil
+        previewStillError = nil
+        if clear { previewStillImage = nil; previewStillTime = nil }
+    }
+
+    private func schedulePreviewStill(item: AVPlayerItem, logicalTime: Double) {
+        cancelPreviewStill(clear: false)
+        guard !wantsPlayback, let videoComposition = item.videoComposition,
+              videoComposition.customVideoCompositorClass != nil else {
+            previewStillImage = nil; previewStillTime = nil
+            return
+        }
+        let token = previewStillGeneration
+        let target = previewDecodeTime(logicalTime, item: item)
+        previewStillTask = Task { @MainActor in
+            defer {
+                if previewStillGeneration == token { previewStillGenerator = nil; previewStillTask = nil }
+            }
+            // 탐색 중에는 마지막 입력만 처리해 중복 디코딩을 줄입니다.
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled, previewStillGeneration == token,
+                  player.currentItem === item, !wantsPlayback, !isSeeking else { return }
+            let generator = AVAssetImageGenerator(asset: item.asset)
+            generator.videoComposition = videoComposition
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            previewStillGenerator = generator
+            do {
+                let (frame, _) = try await generator.image(at: CMTime(seconds: target, preferredTimescale: 600))
+                guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item,
+                      !wantsPlayback, abs(playhead - logicalTime) < 0.025 else { return }
+                previewStillImage = UIImage(cgImage: frame)
+                previewStillTime = logicalTime
+                previewStillError = nil
+            } catch {
+                guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item else { return }
+                previewStillImage = nil; previewStillTime = nil
+                previewStillError = "효과 정지 프레임 생성 실패: " + error.localizedDescription
+            }
+        }
+    }
+
+    private func awaitPreviewItemReady(_ item: AVPlayerItem) async throws {
+        // replaceCurrentItem 직후 status가 unknown이면 정확한 seek가 취소되거나 프레임이 비어 있을 수 있습니다.
+        for _ in 0..<160 {
+            try Task.checkCancellation()
+            if item.status == .readyToPlay { return }
+            if item.status == .failed {
+                if let error = item.error { throw error }
+                throw PreviewPreparationError.itemFailed
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw PreviewPreparationError.timedOut
+    }
+
     private func refreshPreview() {
         previewTask?.cancel()
+        cancelPreviewStill(clear: false)
         pausePlayback()
         seekGeneration = UUID()
         pendingPreviewSeek = nil
@@ -7151,13 +7768,17 @@ struct EditorView: View {
         previewError = nil
         guard !project.clips.isEmpty else {
             player.replaceCurrentItem(with: nil)
+            cancelPreviewStill(clear: true)
             previewLoading = false
             return
         }
         previewLoading = true
         var snapshot = project
         // 편집 경계는 유지하되 연속된 원본 구간은 디코더에서 하나로 읽습니다.
-        snapshot.clips = PreviewClipOptimizer.coalesced(project.clips)
+        if let draft = effectDraft, let index = snapshot.clips.firstIndex(where: { $0.id == draft.original.id }) {
+            snapshot.clips[index] = draft.renderedClip()
+        }
+        snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips)
         previewTask = Task { @MainActor in
             do {
                 let result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720)
@@ -7168,8 +7789,14 @@ struct EditorView: View {
                 item.videoComposition = result.videoComposition
                 player.replaceCurrentItem(with: item)
                 player.actionAtItemEnd = .pause
-                seekPreview()
+                try await awaitPreviewItemReady(item)
+                try Task.checkCancellation()
+                guard player.currentItem === item else { return }
+                if item.videoComposition?.customVideoCompositorClass == nil {
+                    cancelPreviewStill(clear: true)
+                }
                 previewLoading = false
+                seekPreview()
                 if playerTimeObserver == nil {
                     playerTimeObserver = player.addPeriodicTimeObserver(
                         forInterval: CMTime(value: 1, timescale: 30), queue: .main
@@ -7184,6 +7811,7 @@ struct EditorView: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
+                cancelPreviewStill(clear: true)
                 player.replaceCurrentItem(with: nil)
                 previewError = error.localizedDescription
                 previewLoading = false
