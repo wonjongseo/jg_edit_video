@@ -235,7 +235,7 @@ enum OverlayArtwork {
     static func previewImage(for item: CanvasOverlay, size: CGSize, fontSize: CGFloat?, importedFrame: CGImage? = nil, frameIndex: Int? = nil) -> UIImage {
         // 배열의 디버그 표현은 개별 값의 경계를 보존합니다.
         let fields: [String?] = [
-            item.text, item.style, item.sticker, item.shape, item.gifFile,
+            item.text, item.style, item.sticker, item.shape, item.gifFile, item.stickerPackID,
             item.stickerStrokeColor, item.stickerStrokeWidth.map { String($0) },
             String(item.stickerShadow ?? false), String(item.stickerFlipX ?? false), String(item.stickerFlipY ?? false),
             frameIndex.map { String($0) },
@@ -393,14 +393,26 @@ enum OverlayArtwork {
         }
     }
 
+    @MainActor
     static func stickerFillColor(for item: CanvasOverlay) -> UIColor {
         if item.textColor == "transparent" { return .clear }
-        return item.textColor.flatMap { color(hex: $0) } ?? .white
+        if let hex = item.textColor, let selected = color(hex: hex) { return selected }
+        if let design = StickerPackLibrary.design(item.stickerPackID) { return StickerPackArtwork.primaryColor(design) }
+        return .white
     }
 
+    @MainActor
     static func stickerBorderColor(for item: CanvasOverlay) -> UIColor {
         if item.stickerStrokeColor == "transparent" { return .clear }
-        return item.stickerStrokeColor.flatMap { color(hex: $0) } ?? .black
+        if let hex = item.stickerStrokeColor, let selected = color(hex: hex) { return selected }
+        if let design = StickerPackLibrary.design(item.stickerPackID) { return StickerPackArtwork.outlineColor(design) }
+        return .black
+    }
+
+    static func stickerStrokeWidth(for item: CanvasOverlay) -> Double {
+        if item.stickerStrokeColor == "transparent" { return 0 }
+        if item.stickerStrokeWidth == nil, let design = StickerPackLibrary.design(item.stickerPackID) { return design.style.defaultStroke }
+        return item.safeStickerStrokeWidth
     }
 
     // 미리보기와 출력에서 도형 및 가져온 이미지에 같은 색상/뒤집기/그림자를 사용합니다.
@@ -425,6 +437,10 @@ enum OverlayArtwork {
             drawFitted(image, in: area)
         } else if item.gifFile != nil {
             // 파일이 아직 로드되지 않았거나 사라진 경우 다른 스티커로 대체하지 않습니다.
+        } else if let packID = item.stickerPackID {
+            if let design = StickerPackLibrary.design(packID) {
+                StickerPackArtwork.draw(design, item: item, in: rect, context: context)
+            }
         } else if let shape = item.shape {
             let path = stickerPath(shape, in: rect)
             stickerFillColor(for: item).setFill()

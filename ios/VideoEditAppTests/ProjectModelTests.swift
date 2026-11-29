@@ -190,7 +190,8 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(entries.count, 80)
         XCTAssertTrue(StickerCatalog.popular.allSatisfy { id in entries.contains { $0.id == id } })
         let searched = StickerCatalog.filtered(category: "전체", search: "비행기", recent: [], favorites: [])
-        XCTAssertEqual(searched.map(\.id), ["emoji:✈️"])
+        XCTAssertTrue(searched.map(\.id).contains("emoji:✈️"))
+        XCTAssertTrue(searched.map(\.id).contains("pack:travel-plane.pastel"))
         XCTAssertEqual(StickerCatalog.filtered(category: "도형", search: "star", recent: [], favorites: []).map(\.id), ["shape:star"])
         let favorites = StickerCatalog.filtered(category: "즐겨찾기", search: "", recent: [], favorites: ["shape:heart", "emoji:🔥"])
         XCTAssertEqual(favorites.map(\.id), ["shape:heart", "emoji:🔥"])
@@ -211,6 +212,83 @@ final class ProjectModelTests: XCTestCase {
         emoji.apply(to: &item)
         XCTAssertNil(item.shape)
         XCTAssertEqual(item.stickerCatalogID, "emoji:❤️")
+    }
+
+    func testStickerPackCountsSearchAndPersistence() throws {
+        XCTAssertEqual(StickerPackLibrary.motifs.count, 165)
+        XCTAssertEqual(StickerPackLibrary.categories.count, 20)
+        XCTAssertEqual(StickerPackLibrary.designs.filter { !$0.animated }.count, 680)
+        XCTAssertEqual(StickerPackLibrary.designs.filter(\.animated).count, 90)
+        XCTAssertEqual(StickerCatalog.entries.count, 857)
+        XCTAssertEqual(Set(StickerCatalog.entries.map(\.id)).count, 857)
+        let counts = Dictionary(grouping: StickerPackLibrary.designs, by: { $0.motif.category })
+        XCTAssertEqual(counts["감정"]?.count, 56)
+        XCTAssertEqual(counts["감성"]?.count, 66)
+        XCTAssertEqual(counts["가족·육아"]?.count, 27)
+        func search(_ text: String) -> [String] {
+            StickerCatalog.filtered(category: "전체", search: text, recent: [], favorites: []).map(\.id)
+        }
+        XCTAssertTrue(search("camera glossy").contains("pack:travel-camera.glossy"))
+        XCTAssertTrue(search("飛行機").contains("pack:travel-plane.pastel"))
+        XCTAssertTrue(search("고양이 파스텔").contains("pack:animal-cat.pastel"))
+        XCTAssertEqual(StickerCatalog.filtered(category: "움직이는", search: "", recent: [], favorites: []).count, 90)
+        let choice = try XCTUnwrap(StickerCatalog.entries.first { $0.id == "pack:animal-cat.motion" })
+        var item = CanvasOverlay(text: nil, x: 0.22, y: 0.64, visibleFrom: 2, visibleUntil: 7, gifFile: "old.gif")
+        item.animationIn = "fade"; item.animationOut = "pop"
+        let originalID = item.id
+        choice.apply(to: &item)
+        XCTAssertEqual(item.id, originalID)
+        XCTAssertEqual(item.x, 0.22)
+        XCTAssertEqual(item.visibleFrom, 2)
+        XCTAssertEqual(item.animationIn, "fade")
+        XCTAssertEqual(item.stickerPackID, "animal-cat.motion")
+        XCTAssertTrue(item.hasBuiltInStickerMotion)
+        XCTAssertTrue(item.supportsStickerColor)
+        XCTAssertNil(item.gifFile)
+        let copy = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(copy, item)
+        let originalMotion = StickerPackLibrary.motion(for: item, elapsed: 0.125)
+        XCTAssertNotEqual(originalMotion.rotation, 0)
+        let combined = OverlayAnimationState.value(for: item, time: 2.125, duration: 10)
+        XCTAssertEqual(combined.rotation, originalMotion.rotation, accuracy: 0.0001)
+        XCTAssertLessThan(combined.opacity, 1)
+        let emoji = try XCTUnwrap(StickerCatalog.entries.first { $0.id == "emoji:❤️" })
+        emoji.apply(to: &item)
+        XCTAssertNil(item.stickerPackID)
+        XCTAssertFalse(item.hasBuiltInStickerMotion)
+    }
+
+    @MainActor
+    func testStickerPackVectorArtworkAndCustomization() throws {
+        let size = CGSize(width: 144, height: 144)
+        let ids = ["reaction-smile.pastel", "reaction-smile.line", "reaction-smile.glossy", "reaction-smile.retro", "reaction-smile.paper"]
+        var images = Set<Data>()
+        for id in ids {
+            var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5)
+            item.stickerPackID = id
+            let preview = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+            XCTAssertTrue(images.insert(preview).inserted, id)
+            XCTAssertEqual(preview, try XCTUnwrap(OverlayArtwork.image(for: item, size: size).pngData()))
+            item.textColor = "00FF11"; item.stickerStrokeColor = "EE00CC"; item.stickerStrokeWidth = 0.05
+            let changed = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+            XCTAssertNotEqual(preview, changed)
+        }
+        // 각 원본 모티프를 렌더링하고 빈 투명 이미지인지 검사합니다.
+        for motif in StickerPackLibrary.motifs {
+            var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5)
+            item.stickerPackID = motif.id + ".pastel"
+            let artwork = OverlayArtwork.image(for: item, size: CGSize(width: 96, height: 96))
+            let cg = try XCTUnwrap(artwork.cgImage)
+            var bytes = [UInt8](repeating: 0, count: 96 * 96 * 4)
+            let visible = bytes.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: 96, height: 96, bitsPerComponent: 8,
+                                              bytesPerRow: 96 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                context.draw(cg, in: CGRect(x: 0, y: 0, width: 96, height: 96))
+                return stride(from: 3, to: buffer.count, by: 4).contains { buffer[$0] > 0 }
+            }
+            XCTAssertTrue(visible, motif.id)
+        }
     }
 
     @MainActor

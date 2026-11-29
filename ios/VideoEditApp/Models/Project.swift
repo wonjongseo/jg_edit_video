@@ -102,6 +102,8 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var style: String? = nil
     var sticker: String? = nil
     var shape: String? = nil
+    // 오리지널 디자인 ID만 저장하여 기존 프로젝트와 호환됩니다.
+    var stickerPackID: String? = nil
     var hidden: Bool? = nil
     var locked: Bool? = nil
     var gifFile: String? = nil
@@ -146,9 +148,14 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var safeScale: Double { min(2, max(0.35, scale ?? 1)) }
     var safeOpacity: Double { min(1, max(0, opacity ?? 1)) }
     var safeRotation: Double { rotation ?? 0 }
-    var label: String { text ?? sticker ?? (gifFile != nil ? "이미지·GIF" : shape == nil ? "반짝이" : "도형") }
+    var label: String {
+        text ?? StickerPackLibrary.design(stickerPackID)?.motif.title ?? sticker ?? (gifFile != nil ? "이미지·GIF" : shape == nil ? "반짝이" : "도형")
+    }
+    var hasBuiltInStickerMotion: Bool { text == nil && gifFile == nil && StickerPackLibrary.design(stickerPackID)?.animated == true }
+    var supportsStickerColor: Bool { text == nil && gifFile == nil && (shape != nil || StickerPackLibrary.design(stickerPackID) != nil) }
     var stickerCatalogID: String? {
         guard text == nil, gifFile == nil else { return nil }
+        if let stickerPackID { return "pack:" + stickerPackID }
         if let shape { return "shape:" + shape }
         if let sticker { return "emoji:" + sticker }
         return "sparkle"
@@ -183,9 +190,9 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     }
 }
 
-// 기기 기본 이모지 및 직접 그리는 도형만 사용합니다. 별도 다운로드나 서버가 필요하지 않습니다.
+// 기기 기본 이모지, 도형, 앱 내장 오리지널 벡터를 사용합니다. 별도 다운로드나 서버가 필요하지 않습니다.
 struct StickerCatalogEntry: Identifiable, Equatable {
-    enum Kind: Equatable { case emoji(String), shape(String), sparkle }
+    enum Kind: Equatable { case emoji(String), shape(String), illustration(String), sparkle }
     let title: String
     let category: String
     let keywords: String
@@ -195,30 +202,44 @@ struct StickerCatalogEntry: Identifiable, Equatable {
         switch kind {
         case .emoji(let value): return "emoji:" + value
         case .shape(let value): return "shape:" + value
+        case .illustration(let value): return "pack:" + value
         case .sparkle: return "sparkle"
         }
     }
 
+    var animated: Bool {
+        if case .illustration(let id) = kind { return StickerPackLibrary.design(id)?.animated == true }
+        return false
+    }
+
     func matches(search: String) -> Bool {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty || [id, title, category, keywords].contains { $0.localizedCaseInsensitiveContains(query) }
+        let terms = search.split(whereSeparator: { $0.isWhitespace })
+        let fields = [id, title, category, keywords]
+        return terms.allSatisfy { term in fields.contains { $0.localizedCaseInsensitiveContains(String(term)) } }
     }
 
     func apply(to item: inout CanvasOverlay) {
+        let previous = item.stickerCatalogID
+        // 원본 디자인을 바꿀 때 이전 디자인의 색상이 새 도안을 덮지 않게 합니다.
+        if previous != id && (item.stickerPackID != nil || id.hasPrefix("pack:")) {
+            item.textColor = nil; item.stickerStrokeColor = nil; item.stickerStrokeWidth = nil
+        }
         item.sticker = nil
         item.shape = nil
+        item.stickerPackID = nil
         item.gifFile = nil
         switch kind {
         case .emoji(let value): item.sticker = value
         case .shape(let value): item.shape = value
+        case .illustration(let value): item.stickerPackID = value
         case .sparkle: break
         }
     }
 }
 
 enum StickerCatalog {
-    static let categories = ["인기", "전체", "최근", "즐겨찾기", "도형", "감정", "여행", "포인트", "음식", "동물", "일상"]
-    static let popular = ["emoji:❤️", "emoji:✨", "emoji:🔥", "emoji:😂", "emoji:🎉", "emoji:👍", "emoji:🌈", "shape:arrow", "shape:bubble", "sparkle"]
+    static let categories = ["인기", "전체", "최근", "즐겨찾기", "움직이는", "도형"] + StickerPackLibrary.categories + ["일상"]
+    static let popular = StickerPackLibrary.featured + ["emoji:❤️", "emoji:✨", "emoji:🔥", "emoji:😂", "emoji:🎉", "emoji:👍", "emoji:🌈", "shape:arrow", "shape:bubble", "sparkle"]
 
     private static func emojis(_ category: String, _ values: [(String, String, String)]) -> [StickerCatalogEntry] {
         values.map { StickerCatalogEntry(title: $0.1, category: category, keywords: $0.2, kind: .emoji($0.0)) }
@@ -265,20 +286,23 @@ enum StickerCatalog {
             ("🏠","집","home"), ("📚","책","book"), ("💪","운동","fitness"), ("⏰","시계","clock"),
             ("☀️","태양","sun"), ("🌙","달","moon"), ("☁️","구름","cloud"), ("🎧","헤드폰","headphones")
         ])
-        return result
+        // 기존 등록 ID와 즐겨찾기는 그대로 유지하며 신규 도안을 앞에 표시합니다.
+        return StickerPackLibrary.entries + result
     }()
+    private static let entriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
 
     static func filtered(category: String, search: String, recent: [String], favorites: [String]) -> [StickerCatalogEntry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let source: [StickerCatalogEntry]
         func ordered(_ ids: [String]) -> [StickerCatalogEntry] {
-            ids.compactMap { id in entries.first { $0.id == id } }
+            ids.compactMap { entriesByID[$0] }
         }
         switch category {
         case "인기": source = query.isEmpty ? ordered(popular) : entries
         case "전체": source = entries
         case "최근": source = ordered(recent)
         case "즐겨찾기": source = ordered(favorites)
+        case "움직이는": source = entries.filter(\.animated)
         default: source = entries.filter { $0.category == category }
         }
         return source.filter { $0.matches(search: query) }
@@ -346,7 +370,7 @@ struct OverlayAnimationState {
         let interval = item.interval(duration: duration)
         let incoming = min(1, max(0, (time - interval.lowerBound) / span(for: item, duration: duration, entering: true)))
         let outgoing = min(1, max(0, (interval.upperBound - time) / span(for: item, duration: duration, entering: false)))
-        var result = OverlayAnimationState()
+        var result = StickerPackLibrary.motion(for: item, elapsed: time - interval.lowerBound)
         func apply(_ kind: String?, _ progress: Double) {
             let remaining = 1 - progress
             let smooth = progress * progress * (3 - 2 * progress)
