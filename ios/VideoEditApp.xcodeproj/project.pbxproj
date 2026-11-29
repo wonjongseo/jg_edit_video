@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A00000000000000000000026 /* ColorFilterRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000026 /* ColorFilterRenderer.swift */; };
+		A00000000000000000000025 /* ColorFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000025 /* ColorFilters.swift */; };
 		A00000000000000000000023 /* VideoEffectSampleCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000023 /* VideoEffectSampleCache.swift */; };
 		A00000000000000000000024 /* EffectSample.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000024 /* EffectSample.mp4 */; };
 		A00000000000000000000020 /* StickerPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000020 /* StickerPack.swift */; };
@@ -39,6 +41,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B00000000000000000000026 /* ColorFilterRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorFilterRenderer.swift; sourceTree = "<group>"; };
+		B00000000000000000000025 /* ColorFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorFilters.swift; sourceTree = "<group>"; };
 		B00000000000000000000023 /* VideoEffectSampleCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEffectSampleCache.swift; sourceTree = "<group>"; };
 		B00000000000000000000024 /* EffectSample.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file.mp4; path = EffectSample.mp4; sourceTree = "<group>"; };
 		B00000000000000000000020 /* StickerPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerPack.swift; sourceTree = "<group>"; };
@@ -102,6 +106,7 @@
 			children = (
 				B00000000000000000000016 /* AudioWaveform.swift */,
 				B00000000000000000000004 /* CompositionBuilder.swift */,
+				B00000000000000000000026 /* ColorFilterRenderer.swift */,
 				B00000000000000000000023 /* VideoEffectSampleCache.swift */,
 				B00000000000000000000005 /* VideoExporter.swift */,
 				B00000000000000000000012 /* StillImageMovieWriter.swift */,
@@ -113,6 +118,7 @@
 			isa = PBXGroup;
 			children = (
 				B00000000000000000000002 /* Project.swift */,
+				B00000000000000000000025 /* ColorFilters.swift */,
 				B00000000000000000000020 /* StickerPack.swift */,
 				B00000000000000000000003 /* ProjectLibrary.swift */,
 			);
@@ -257,6 +263,8 @@
 				A00000000000000000000020 /* StickerPack.swift in Sources */,
 				A00000000000000000000003 /* ProjectLibrary.swift in Sources */,
 				A00000000000000000000004 /* CompositionBuilder.swift in Sources */,
+				A00000000000000000000026 /* ColorFilterRenderer.swift in Sources */,
+				A00000000000000000000025 /* ColorFilters.swift in Sources */,
 				A00000000000000000000023 /* VideoEffectSampleCache.swift in Sources */,
 				A00000000000000000000005 /* VideoExporter.swift in Sources */,
 				A00000000000000000000006 /* Theme.swift in Sources */,

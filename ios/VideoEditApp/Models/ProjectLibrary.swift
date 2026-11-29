@@ -169,6 +169,94 @@ final class ProjectLibrary: ObservableObject {
         root.appendingPathComponent(projectID.uuidString, isDirectory: true).appendingPathComponent(name)
     }
 
+    // 내 필터는 프로젝트가 삭제되어도 다른 프로젝트에서 재사용할 수 있습니다.
+    // 복사된 LUT는 초안에서 취소되거나 다른 프로젝트로 전환되어도 유효합니다.
+    @Published private(set) var copiedColorGrade: ClipColorGrade?
+    private var copiedColorLUT: Data?
+
+    func copyColorGrade(_ grade: ClipColorGrade, projectID: UUID) throws {
+        let data = try grade.lutFile.map { try Data(contentsOf: projectFile($0, projectID: projectID)) }
+        if let data { _ = try CubeLUT.parse(data) }
+        var portable = grade; portable.lutFile = nil
+        copiedColorLUT = data; copiedColorGrade = portable
+    }
+
+    func pasteColorGrade(projectID: UUID) throws -> ClipColorGrade? {
+        guard var grade = copiedColorGrade else { return nil }
+        if let data = copiedColorLUT {
+            let name = "lut_\(UUID().uuidString).cube"
+            try data.write(to: projectFile(name, projectID: projectID), options: .atomic)
+            grade.lutFile = name
+        }
+        return grade
+    }
+
+    func renameColorPreset(_ preset: SavedColorPreset, name: String) throws -> SavedColorPreset {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw CocoaError(.fileWriteInvalidFileName) }
+        let changed = SavedColorPreset(id: preset.id, name: String(title.prefix(40)), createdAt: preset.createdAt,
+                                       grade: preset.grade, hasLUT: preset.hasLUT)
+        let url = colorPresetDirectory.appendingPathComponent(preset.id.uuidString + ".json")
+        try JSONEncoder().encode(changed).write(to: url, options: .atomic)
+        return changed
+    }
+
+    private var colorPresetDirectory: URL { indexURL.deletingLastPathComponent().appendingPathComponent("ColorPresets", isDirectory: true) }
+
+    func colorPresetLUTURL(_ preset: SavedColorPreset) -> URL? {
+        preset.hasLUT ? colorPresetDirectory.appendingPathComponent(preset.id.uuidString + ".cube") : nil
+    }
+
+    func loadColorPresets() -> [SavedColorPreset] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: colorPresetDirectory, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }.compactMap { url -> SavedColorPreset? in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(SavedColorPreset.self, from: data)
+        }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    func saveColorPreset(name: String, grade: ClipColorGrade, projectID: UUID) throws -> SavedColorPreset {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw CocoaError(.fileWriteInvalidFileName) }
+        let id = UUID()
+        try FileManager.default.createDirectory(at: colorPresetDirectory, withIntermediateDirectories: true)
+        var portable = grade
+        portable.lutFile = nil
+        let preset = SavedColorPreset(id: id, name: String(title.prefix(40)), createdAt: Date(),
+                                      grade: portable, hasLUT: grade.lutFile != nil)
+        let metadata = colorPresetDirectory.appendingPathComponent(id.uuidString + ".json")
+        let lutURL = colorPresetLUTURL(preset)
+        do {
+            if let name = grade.lutFile, let lutURL {
+                let data = try Data(contentsOf: projectFile(name, projectID: projectID))
+                _ = try CubeLUT.parse(data)
+                try data.write(to: lutURL, options: .atomic)
+            }
+            try JSONEncoder().encode(preset).write(to: metadata, options: .atomic)
+            return preset
+        } catch {
+            if let lutURL { try? FileManager.default.removeItem(at: lutURL) }
+            throw error
+        }
+    }
+
+    func materializeColorPreset(_ preset: SavedColorPreset, projectID: UUID) throws -> ClipColorGrade {
+        var grade = preset.grade
+        if let url = colorPresetLUTURL(preset) {
+            let data = try Data(contentsOf: url)
+            _ = try CubeLUT.parse(data)
+            let name = "lut_\(UUID().uuidString).cube"
+            try data.write(to: projectFile(name, projectID: projectID), options: .atomic)
+            grade.lutFile = name
+        }
+        return grade
+    }
+
+    func deleteColorPreset(_ preset: SavedColorPreset) throws {
+        try FileManager.default.removeItem(at: colorPresetDirectory.appendingPathComponent(preset.id.uuidString + ".json"))
+        if let url = colorPresetLUTURL(preset) { try? FileManager.default.removeItem(at: url) }
+    }
+
     func loadHistory(projectID: UUID) -> EditorHistory {
         let url = historyURL(for: projectID)
         guard let data = try? Data(contentsOf: url),

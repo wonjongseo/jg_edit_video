@@ -1199,6 +1199,120 @@ private struct EffectSampleThumbnail: View {
     }
 }
 
+private struct ColorFilterThumbnail: View {
+    let key: String
+    let grade: ClipColorGrade
+    let lutURL: URL?
+    var source: ColorThumbnailSource? = nil
+    @State private var image: CGImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            AppTheme.surface
+            if let image {
+                GeometryReader { geo in
+                    Image(decorative: image, scale: 1, orientation: .up).resizable().scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height).clipped()
+                }
+            } else {
+                Image(systemName: failed ? "photo" : "camera.filters")
+                    .font(.system(size: 20)).foregroundStyle(AppTheme.secondaryText)
+            }
+        }.clipped()
+            .task(id: key + "|" + (source?.key ?? "pending")) {
+                image = nil; failed = false
+                guard let source else { return }
+                do {
+                    let value = try await ColorFilterThumbnailCache.shared.thumbnail(key: key, grade: grade, lutURL: lutURL, source: source)
+                    try Task.checkCancellation()
+                    image = value
+                } catch { if !Task.isCancelled { failed = true } }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+// 그래프의 점을 직접 드래그합니다. X는 입력 톤, Y는 출력 톤입니다.
+private struct ColorCurveControl: View {
+    let values: [Double]
+    let color: Color
+    let write: (Int, Double) -> Void
+    let finish: () -> Void
+    @State private var activePoint: Int?
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width - 24), h = max(1, geo.size.height - 24)
+            ZStack {
+                Path { p in
+                    for i in 0...4 {
+                        let x = CGFloat(i) * w / 4, y = CGFloat(i) * h / 4
+                        p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: h))
+                        p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y))
+                    }
+                }.stroke(AppTheme.line, lineWidth: 0.7)
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: h)); p.addLine(to: CGPoint(x: w, y: 0))
+                }.stroke(AppTheme.secondaryText.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                Path { p in
+                    for i in 0..<5 {
+                        let point = CGPoint(x: CGFloat(i) * w / 4, y: h * (1 - CGFloat(values[i])))
+                        if i == 0 { p.move(to: point) } else { p.addLine(to: point) }
+                    }
+                }.stroke(color, lineWidth: 2)
+                ForEach(0..<5, id: \.self) { i in
+                    Circle().fill(color).frame(width: activePoint == i ? 15 : 10, height: activePoint == i ? 15 : 10)
+                        .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1) }
+                        .position(x: CGFloat(i) * w / 4, y: h * (1 - CGFloat(values[i])))
+                }
+            }.frame(width: w, height: h)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                    let index = activePoint ?? min(4, max(0, Int((value.startLocation.x / w * 4).rounded())))
+                    activePoint = index
+                    write(index, min(1, max(0, 1 - Double(value.location.y / h))))
+                }.onEnded { _ in activePoint = nil; finish() })
+                .padding(12)
+        }.frame(height: 154)
+            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+private struct ColorWheelControl: View {
+    let title: String
+    let value: ColorWheelValue
+    let write: (ColorWheelValue) -> Void
+    let finish: () -> Void
+    var body: some View {
+        VStack(spacing: 5) {
+            GeometryReader { geo in
+                let d = min(geo.size.width, geo.size.height), r = max(1, d / 2)
+                let x = min(1, max(-1, value.x)), y = min(1, max(-1, value.y))
+                ZStack {
+                    Circle().fill(AngularGradient(colors: [.red, .purple, .blue, .cyan, .green, .yellow, .red], center: .center))
+                    Circle().fill(RadialGradient(colors: [.white, .white.opacity(0)], center: .center, startRadius: 0, endRadius: r))
+                    Circle().strokeBorder(.white.opacity(0.4), lineWidth: 1)
+                    Circle().strokeBorder(.white, lineWidth: 2).frame(width: 13, height: 13)
+                        .shadow(color: .black.opacity(0.8), radius: 1)
+                        .position(x: r + CGFloat(x) * r * 0.9, y: r - CGFloat(y) * r * 0.9)
+                }.frame(width: d, height: d)
+                    .contentShape(Circle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                        let dx = Double((drag.location.x - r) / (r * 0.9))
+                        let dy = Double((r - drag.location.y) / (r * 0.9))
+                        let length = max(1, hypot(dx, dy))
+                        write(ColorWheelValue(x: dx / length, y: dy / length))
+                    }.onEnded { _ in finish() })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 110)
+            Text(title).font(.system(size: 11, weight: .medium))
+            Button("초기화") { write(ColorWheelValue()); finish() }
+                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+        }.frame(maxWidth: .infinity)
+    }
+}
+
 struct EditorView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @Environment(\.dismiss) private var dismiss
@@ -1255,11 +1369,9 @@ struct EditorView: View {
     @State private var showTextHexEditor = false
     @State private var textHexDraft = ""
     @State private var showLUTImporter = false
-    @State private var lutTargetClipID: UUID?
     @State private var showSubtitleImporter = false
     @State private var showSubtitleExporter = false
     @State private var showSubtitleTranslation = false
-    @State private var showColorEditor = false
     @State private var subtitleDocument = SubtitleDocument(text: "")
     @Environment(\.scenePhase) private var scenePhase
     @State private var playhead: Double = 0
@@ -1271,8 +1383,10 @@ struct EditorView: View {
     @State private var previewStillImage: UIImage?
     @State private var previewStillTime: Double?
     @State private var previewStillTask: Task<Void, Never>?
-    @State private var previewStillGenerator: AVAssetImageGenerator?
+    @State private var previewStillItem: AVPlayerItem?
+    @State private var previewStillRequestedTime: Double?
     @State private var previewStillGeneration = UUID()
+    @State private var previewStillSuccessfulGeneration: UUID?
     @State private var previewStillError: String?
     @State private var history: [EditorSnapshot] = []
     @State private var redoHistory: [EditorSnapshot] = []
@@ -1293,7 +1407,41 @@ struct EditorView: View {
     @State private var showTitleEditor = false
     @State private var canvasMode = false
     @State private var canvasTab = "비율"
-    @State private var adjustingColor = false
+    @State private var colorDraft: ColorEditDraft?
+    @State private var colorTab = "필터"
+    @State private var colorCategory = "인기"
+    @State private var colorSearch = ""
+    @State private var colorSearchVisible = false
+    @FocusState private var colorSearchFocused: Bool
+    @State private var colorCompare = false
+    @State private var colorComparePrevious = false
+    @State private var colorCompareFull = false
+    @State private var colorCompareFraction = 0.5
+    @State private var colorReferenceImage: UIImage?
+    @State private var colorReferenceTime: Double?
+    @State private var colorReferenceTask: Task<Void, Never>?
+    @State private var colorReferenceToken = UUID()
+    @State private var colorReferenceKey: String?
+    @State private var colorSource: ColorThumbnailSource?
+    @State private var colorSourceTask: Task<Void, Never>?
+    @State private var colorSourceLoading = false
+    @State private var colorSourceError = false
+    @AppStorage("colorRecentIDs") private var colorRecentIDs = ""
+    @State private var colorAdvancedTab = false
+    @State private var colorScopeSheet = false
+    @State private var colorRenamingPreset: SavedColorPreset?
+    @State private var colorRenamePrompt = false
+    @State private var colorCopyNotice: String?
+    @State private var colorRevision = UUID()
+    @State private var colorTaskToken = UUID()
+    @State private var colorReturnPosition: (time: Double, offset: Double)?
+    @State private var colorRefreshTask: Task<Void, Never>?
+    @State private var colorDraftLUTFiles: Set<String> = []
+    @State private var colorSavedPresets: [SavedColorPreset] = []
+    @State private var colorSavePrompt = false
+    @State private var colorPresetName = ""
+    @State private var colorError: String?
+    @AppStorage("colorFavoriteIDs") private var colorFavoriteIDs = ""
     @State private var effectDraft: VideoEffectDraft?
     @State private var effectSelectedID: UUID?
     @State private var effectBrowseID: UUID?
@@ -1427,7 +1575,7 @@ struct EditorView: View {
     private var editorLifecycleContent: some View {
         editorScreen
         .onPreferenceChange(EditingPreviewSizeKey.self) { size in
-            if !canvasMode && effectDraft == nil && size.width > 0 && size.height > 0 { editingPreviewSize = size }
+            if !canvasMode && effectDraft == nil && colorDraft == nil && size.width > 0 && size.height > 0 { editingPreviewSize = size }
         }
         .toolbar(.hidden, for: .navigationBar)
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
@@ -1481,6 +1629,7 @@ struct EditorView: View {
             // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
             guard !showFullPreview else { return }
             effectRefreshTask?.cancel()
+            cancelColorFastPreview(); colorSourceTask?.cancel(); colorReferenceTask?.cancel()
             cancelPreviewStill(clear: true)
             finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
             stopAudioAudition()
@@ -1540,19 +1689,12 @@ struct EditorView: View {
     private var editorDocumentContent: some View {
         editorAssetPickerContent
         .fileImporter(isPresented: $showLUTImporter, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .plainText, .plainText]) { result in
-            do {
-                let source = try result.get()
-                let access = source.startAccessingSecurityScopedResource()
-                defer { if access { source.stopAccessingSecurityScopedResource() } }
-                let data = try Data(contentsOf: source)
-                _ = try CubeLUT.parse(data)
-                guard let id = lutTargetClipID, let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
-                let name = "lut_\(UUID().uuidString).cube"
-                try data.write(to: library.projectFile(name, projectID: project.id), options: .atomic)
-                pausePlayback(); pushUndo(); project.clips[index].lutFile = name; project.clips[index].lutIntensity = nil
-                persist(); refreshPreview()
-            } catch { importError = error.localizedDescription }
-            lutTargetClipID = nil
+            do { try importColorLUT(result.get()) }
+            catch {
+                if (error as NSError).domain != NSCocoaErrorDomain || (error as NSError).code != CocoaError.Code.userCancelled.rawValue {
+                    colorError = error.localizedDescription
+                }
+            }
         }
         .fileImporter(isPresented: $showSubtitleImporter, allowedContentTypes: [UTType(filenameExtension: "srt") ?? .plainText, .plainText]) { result in
             do {
@@ -1687,9 +1829,6 @@ struct EditorView: View {
                 }
             }
         }
-        .sheet(isPresented: $showColorEditor) {
-            if let clip = selectedClip { colorEditor(clip) }
-        }
         .sheet(isPresented: $showExport) { ExportSheet(project: project, library: library) }
         .onChange(of: showFullPreview) { _, showing in
             if showing { stopAudioAudition() }
@@ -1699,12 +1838,16 @@ struct EditorView: View {
                 Color.black.ignoresSafeArea()
                 EditorPlayerView(player: player).ignoresSafeArea()
                 previewStillLayer.ignoresSafeArea()
+                colorComparisonOverlay.ignoresSafeArea()
                 overlayPreview.ignoresSafeArea()
                 VStack { Spacer(); playbackBar.padding(10).background(.black.opacity(0.7)) }.foregroundStyle(.white)
-                Button { showFullPreview = false } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 44, height: 44).background(.black.opacity(0.58), in: Circle())
-                }.accessibilityLabel("전체 화면 미리보기 닫기").padding(.top, 14).padding(.trailing, 16)
+                HStack(spacing: 6) {
+                    if colorDraft != nil { colorPreviewCompareControls }
+                    Button { showFullPreview = false } label: {
+                        Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 44, height: 44).background(.black.opacity(0.58), in: Circle())
+                    }.accessibilityLabel("전체 화면 미리보기 닫기")
+                }.padding(.top, 14).padding(.trailing, 16)
             }.preferredColorScheme(.dark)
         }
         .alert("내보내기 오류", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("확인", role: .cancel) {} } message: { Text(exportError ?? "") }
@@ -1721,7 +1864,7 @@ struct EditorView: View {
                     }
                 } else if stickerMode {
                     stickerEditorLayout(size: geometry.size)
-                } else if effectDraft != nil {
+                } else if effectDraft != nil || colorDraft != nil {
                     AnyView(effectEditorLayout(size: geometry.size))
                 } else if audioMode {
                     audioEditorLayout(size: geometry.size)
@@ -1852,6 +1995,7 @@ struct EditorView: View {
             }
             EditorPlayerView(player: player)
             previewStillLayer
+            colorComparisonOverlay
             if trimDragClipID != nil, let image = trimPreviewImage {
                 Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
@@ -1898,7 +2042,8 @@ struct EditorView: View {
             VStack { HStack {
                 Text(project.canvas ?? "원본 비율").font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .padding(7).foregroundStyle(.white).background(.black.opacity(0.6), in: Capsule())
-                Spacer()
+                Spacer(minLength: 4)
+                if colorDraft != nil { colorPreviewCompareControls }
             }; Spacer(); HStack { Spacer(); Button { showFullPreview = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: Circle()) }.disabled(audioMode && (recorder != nil || audioBusy)).accessibilityLabel("전체 화면 미리보기") } }.padding(12)
         }.clipped().accessibilityIdentifier("editor.preview")
     }
@@ -1907,8 +2052,10 @@ struct EditorView: View {
     // 동일한 AVVideoComposition으로 실제 합성된 프레임을 표시합니다.
     @ViewBuilder
     private var previewStillLayer: some View {
-        if !wantsPlayback, trimDragClipID == nil, let image = previewStillImage,
-           let time = previewStillTime, abs(time - playhead) < 0.025 {
+        if (!wantsPlayback || isSeeking), trimDragClipID == nil, let image = previewStillImage,
+           let time = previewStillTime,
+           abs(time - playhead) < 0.025 || previewLoading || isSeeking || previewStillTask != nil ||
+                previewStillError != nil || previewError != nil {
             Image(uiImage: image).resizable().scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -2053,7 +2200,7 @@ struct EditorView: View {
                 }.frame(width: width, height: height)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
-        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil && !audioMode && effectDraft == nil &&
+        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil && !audioMode && effectDraft == nil && colorDraft == nil &&
                            !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of: overlayMoveGestureActive) { _, active in
             guard !active else { return }
@@ -2220,7 +2367,7 @@ struct EditorView: View {
             Button { togglePlayback() } label: {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill").font(.system(size: 18, weight: .semibold))
                     .frame(width: 48, height: 44).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
-            }.disabled(previewLoading || player.currentItem == nil).accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
+            }.disabled(previewLoading || previewError != nil || player.currentItem == nil).accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
             Button { pausePlayback(); seek(to: 0) } label: { Image(systemName: "stop.fill").frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("정지 및 처음으로")
             Button { seek(by: 1.0 / 30.0) } label: { Image(systemName: "forward.frame.fill").frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("다음 프레임")
             Spacer(minLength: 2)
@@ -3567,66 +3714,8 @@ struct EditorView: View {
 
                 })
             }
-            if activeTool == "필터", let clip = selectedClip {
-                AnyView(HStack(spacing: 12) {
-                Button("상세 보정", systemImage: "slider.horizontal.3") { showColorEditor = true }
-                    .buttonStyle(.borderedProminent).tint(AppTheme.accent)
-                Menu("색감 선택") {
-                    ForEach(["원본", "따뜻하게", "차갑게","흑백","누아르","페이드","크롬","즉석사진","토널"], id: \.self) { label in
-                        let filter: String? = ["따뜻하게":"warm","차갑게":"cool","흑백":"mono","누아르":"noir","페이드":"fade","크롬":"chrome","즉석사진":"instant","토널":"tonal"][label]
-                        Button(label) {
-                            guard clip.tintFilter != filter,
-                                  let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                            pushUndo()
-                            project.clips[index].tintFilter = filter
-                            project.clips[index].filterIntensity = nil
-                            persist()
-                            refreshPreview()
-                        }.tint(clip.tintFilter == filter ? AppTheme.accent : AppTheme.secondaryText)
-                    }
-                }.buttonStyle(.bordered)
-                if clip.tintFilter != nil {
-                    colorAdjustment("필터 강도", clip: clip, key: "filterIntensity", value: clip.filterIntensity ?? 1, range: 0...1)
-                }
-                Menu("HSL · \(["빨강", "노랑", "초록", "청록", "파랑", "자홍"][hslBand])") {
-                    ForEach(0..<6, id: \.self) { index in
-                        Button(["빨강", "노랑", "초록", "청록", "파랑", "자홍"][index]) { hslBand = index }
-                    }
-                    Button("HSL 초기화") { editClip(clip) { $0.hslAdjustments = nil } }
-                }
-                hslAdjustment("색상", clip: clip, band: hslBand, key: "hue")
-                hslAdjustment("채도", clip: clip, band: hslBand, key: "saturation")
-                hslAdjustment("명도", clip: clip, band: hslBand, key: "lightness")
-                Menu("RGB 곡선 · \(curveChannel == "red" ? "빨강" : curveChannel == "green" ? "초록" : "파랑")") {
-                    Button("빨강") { curveChannel = "red" }
-                    Button("초록") { curveChannel = "green" }
-                    Button("파랑") { curveChannel = "blue" }
-                    Button("곡선 초기화") { editClip(clip) { $0.rgbCurves = nil } }
-                }
-                ForEach(0..<5, id: \.self) { point in
-                    rgbCurveAdjustment(clip: clip, channel: curveChannel, point: point)
-                }
-                Button("LUT 가져오기") { lutTargetClipID = clip.id; showLUTImporter = true }
-                if clip.lutFile != nil {
-                    colorAdjustment("LUT 강도", clip: clip, key: "lutIntensity", value: clip.lutIntensity ?? 1, range: 0...1)
-                    Button("LUT 제거") { editClip(clip) { $0.lutFile = nil; $0.lutIntensity = nil } }
-                }
-                colorAdjustment("밝기", clip: clip, key: "brightness", value: clip.brightness ?? 0, range: -0.5...0.5)
-                colorAdjustment("대비", clip: clip, key: "contrast", value: clip.contrast ?? 1, range: 0...2)
-                colorAdjustment("채도", clip: clip, key: "saturation", value: clip.saturation ?? 1, range: 0...2)
-                colorAdjustment("노출", clip: clip, key: "exposure", value: clip.exposure ?? 0, range: -2...2)
-                colorAdjustment("색온도", clip: clip, key: "warmth", value: clip.warmth ?? 0, range: -1...1)
-                colorAdjustment("색조", clip: clip, key: "hue", value: clip.hue ?? 0, range: -1...1)
-                colorAdjustment("하이라이트", clip: clip, key: "highlights", value: clip.highlights ?? 1, range: 0...1)
-                colorAdjustment("그림자", clip: clip, key: "shadows", value: clip.shadows ?? 0, range: 0...1)
-                colorAdjustment("선명도", clip: clip, key: "sharpness", value: clip.sharpness ?? 0, range: 0...2)
-                colorAdjustment("비네팅", clip: clip, key: "vignetteAmount", value: clip.vignetteAmount ?? 0, range: 0...2)
-                Button("보정 초기화") {
-                    guard clip.brightness != nil || clip.contrast != nil || clip.saturation != nil || clip.exposure != nil || clip.warmth != nil || clip.hue != nil || clip.sharpness != nil || clip.vignetteAmount != nil || clip.highlights != nil || clip.shadows != nil else { return }
-                    editClip(clip) { $0.brightness = nil; $0.contrast = nil; $0.saturation = nil; $0.exposure = nil; $0.warmth = nil; $0.hue = nil; $0.sharpness = nil; $0.vignetteAmount = nil; $0.highlights = nil; $0.shadows = nil }
-                }.buttonStyle(.bordered)
-
-                })
+            if activeTool == "필터", selectedClip != nil {
+                AnyView(Button("필터 및 보정", systemImage: "camera.filters") { beginColorMode() }.buttonStyle(.borderedProminent))
             }
         }
     }
@@ -3764,7 +3853,7 @@ struct EditorView: View {
     }
 
     private func beginEffectMode() {
-        guard !overlayDraftMode, !canvasMode, !audioMode, !audioBusy, !importing, effectDraft == nil else { return }
+        guard !overlayDraftMode, !canvasMode, !audioMode, !audioBusy, !importing, effectDraft == nil, colorDraft == nil else { return }
         let atPlayhead = project.clips.first { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }
         guard let clip = (selectedTrack == nil ? selectedClip : atPlayhead) ?? atPlayhead ?? selectedClip ?? project.clips.last,
               clip.duration > 0 else { return }
@@ -3922,7 +4011,7 @@ struct EditorView: View {
                                                                translation: movement), landscape: landscape)
                 })
             .onTapGesture(count: 2) { setEffectPanelFraction(0.65, landscape: landscape) }
-            .accessibilityLabel("효과 편집 패널 크기")
+            .accessibilityLabel(colorDraft != nil ? "필터 편집 패널 크기" : "효과 편집 패널 크기")
             .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
             .accessibilityAdjustableAction { direction in
                 let movement: CGFloat
@@ -3959,7 +4048,7 @@ struct EditorView: View {
                     Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
                         .frame(width: 40, height: 34).foregroundStyle(AppTheme.accentForeground)
                         .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                }.disabled(previewLoading || player.currentItem == nil)
+                }.disabled(previewLoading || previewError != nil || player.currentItem == nil)
                     .accessibilityLabel(wantsPlayback ? "일시정지" : "재생")
                 Button { seek(by: 1.0 / 30.0) } label: {
                     Image(systemName: "forward.frame.fill").frame(width: 34, height: 34)
@@ -3968,7 +4057,7 @@ struct EditorView: View {
             Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },
                                   set: { seek(to: $0) }),
                    in: 0...max(0.001, project.duration))
-                .tint(AppTheme.accent).frame(height: 20).accessibilityLabel("효과 미리보기 재생 위치")
+                .tint(AppTheme.accent).frame(height: 20).accessibilityLabel("미리보기 재생 위치")
         }.padding(.horizontal, 10).padding(.vertical, 4)
             .foregroundStyle(AppTheme.primaryText).background(AppTheme.surface)
     }
@@ -3983,15 +4072,20 @@ struct EditorView: View {
             HStack(spacing: 0) {
                 AnyView(effectVideoPreview).frame(width: available - panel).frame(maxHeight: .infinity)
                 effectResizeHandle(landscape: true, available: available).frame(width: 24)
-                AnyView(effectPanel).frame(width: panel).frame(maxHeight: .infinity)
+                AnyView(visualEditorPanel).frame(width: panel).frame(maxHeight: .infinity)
             }
         } else {
             VStack(spacing: 0) {
                 AnyView(effectVideoPreview).frame(height: available - panel).frame(maxWidth: .infinity)
                 effectResizeHandle(landscape: false, available: available).frame(height: 24)
-                AnyView(effectPanel).frame(height: panel).frame(maxWidth: .infinity)
+                AnyView(visualEditorPanel).frame(height: panel).frame(maxWidth: .infinity)
             }
         }
+    }
+
+    @ViewBuilder
+    private var visualEditorPanel: some View {
+        if colorDraft != nil { colorPanel } else { effectPanel }
     }
 
     private var effectModeHeader: some View {
@@ -5475,151 +5569,894 @@ struct EditorView: View {
         }
     }
 
-    private func colorEditor(_ clip: EditClip) -> some View {
-        NavigationStack {
+    // MARK: - 필터 & 색상 보정 스튜디오
+
+    private func beginColorMode() {
+        guard !overlayDraftMode, !canvasMode, !audioMode, !audioBusy, !importing, effectDraft == nil, colorDraft == nil else { return }
+        let atPlayhead = project.clips.first { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }
+        guard let clip = (selectedTrack == nil ? selectedClip : atPlayhead) ?? atPlayhead ?? selectedClip ?? project.clips.last,
+              clip.duration > 0 else { return }
+        pausePlayback()
+        colorReturnPosition = (playhead, timelineViewportOffset)
+        selectMainTimelineClip(clip)
+        activeTool = "필터"
+        colorDraft = ColorEditDraft(clip: clip)
+        colorCompare = false; colorTab = "필터"; colorCategory = "인기"; resetColorSearch()
+        colorDraftLUTFiles = []
+        colorSavedPresets = library.loadColorPresets()
+        hslBand = 0; curveChannel = "master"; colorAdvancedTab = false
+        colorComparePrevious = false; colorCompareFull = false; colorCompareFraction = 0.5
+        colorSource = nil; colorReferenceImage = nil; colorCopyNotice = nil
+        if let id = clip.tintFilter, let entry = ColorFilterCatalog.byID[id] { colorCategory = entry.category.rawValue }
+        let start = clipStart(clip)
+        if playhead < start || playhead >= start + clip.duration { playhead = start + min(0.1, clip.duration / 2) }
+        loadColorThumbnailFrame()
+        refreshPreview()
+    }
+
+    private func finishColorMode(keep: Bool) {
+        guard let draft = colorDraft else { return }
+        cancelColorFastPreview()
+        colorReferenceTask?.cancel(); colorSourceTask?.cancel()
+        colorReferenceToken = UUID()
+        pausePlayback()
+        if keep {
+            guard project.clips.contains(where: { $0 == draft.original }) else {
+                colorError = "편집 중 원본 클립이 변경되었습니다. 취소 후 다시 열어주세요."
+                return
+            }
+            let updated = draft.applying(to: project.clips)
+            if updated != project.clips { pushUndo(); project.clips = updated; persist() }
+            if let id = draft.grade.tintFilter {
+                colorRecentIDs = ColorFilterHistory.adding(id, to: recentColorFilters).joined(separator: ",")
+            }
+        }
+        let referenced = Set(project.clips.compactMap(\.lutFile))
+        for name in colorDraftLUTFiles where !referenced.contains(name) {
+            try? FileManager.default.removeItem(at: library.projectFile(name, projectID: project.id))
+        }
+        colorDraftLUTFiles = []
+        colorDraft = nil; closeColorComparison(); resetColorSearch()
+        colorReferenceImage = nil; colorReferenceTime = nil; colorReferenceKey = nil; colorSource = nil; colorCopyNotice = nil
+        if let position = colorReturnPosition {
+            playhead = min(project.duration, max(0, position.time)); timelineViewportOffset = position.offset
+        }
+        colorReturnPosition = nil
+        refreshPreview()
+    }
+
+    private func cancelColorFastPreview() {
+        colorTaskToken = UUID()
+        colorRefreshTask?.cancel(); colorRefreshTask = nil
+    }
+
+    // 드래그 중에는 AVPlayerItem을 재생성하지 않고 동일 원본 프레임에 색상 초안만 렌더링합니다.
+    private func scheduleColorPreview(immediate: Bool = false) {
+        guard colorDraft != nil else { return }
+        colorRevision = UUID()
+        pausePlayback()
+        if immediate {
+            cancelColorFastPreview()
+            refreshPreview()
+            return
+        }
+        guard colorRefreshTask == nil else { return }
+        let token = UUID(); colorTaskToken = token
+        colorRefreshTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(65))
+            guard !Task.isCancelled, colorTaskToken == token, let draft = colorDraft else { return }
+            let revision = colorRevision
+            defer {
+                if colorTaskToken == token {
+                    colorRefreshTask = nil
+                    if colorRevision != revision { scheduleColorPreview() }
+                }
+            }
+            guard !previewLoading, previewError == nil, let item = player.currentItem,
+                  let composition = item.videoComposition, composition.customVideoCompositorClass != nil else { return }
+            let time = playhead, decodeTime = previewDecodeTime(time, item: item)
+            let overrides = colorOverrides(draft: draft, previous: false, raw: false)
+            cancelPreviewStill(clear: false)
+            do {
+                let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
+                    videoComposition: composition, time: decodeTime, colorOverrides: overrides)
+                guard !Task.isCancelled, colorTaskToken == token, revision == colorRevision,
+                      player.currentItem === item, !wantsPlayback, abs(playhead - time) < 0.025 else { return }
+                previewStillImage = UIImage(cgImage: frame); previewStillTime = time; previewStillError = nil
+            } catch {
+                if !Task.isCancelled, colorTaskToken == token { previewStillError = error.localizedDescription }
+            }
+        }
+    }
+
+    private func updateColorDraft(immediate: Bool = false, _ change: (inout ClipColorGrade) -> Void) {
+        guard var draft = colorDraft else { return }
+        change(&draft.grade); colorDraft = draft
+        scheduleColorPreview(immediate: immediate)
+    }
+
+    private var recentColorFilters: [String] { colorRecentIDs.split(separator: ",").map(String.init) }
+
+    private func colorOverrides(draft: ColorEditDraft, previous: Bool, raw: Bool) -> [UUID: PreviewColorOverride] {
+        Dictionary(uniqueKeysWithValues: project.clips.filter { draft.affects($0) }.map { clip in
+            let grade = raw ? ClipColorGrade() : (previous ? ClipColorGrade(clip) : draft.grade)
+            return (clip.id, PreviewColorOverride(grade: grade,
+                lutURL: grade.lutFile.map { library.projectFile($0, projectID: project.id) }))
+        })
+    }
+
+    private func loadColorThumbnailFrame() {
+        colorSourceTask?.cancel()
+        guard let draft = colorDraft, !wantsPlayback else {
+            colorSourceLoading = false; return
+        }
+        let clip = project.clips.first(where: { draft.affects($0) && playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }) ?? draft.original
+        let local = min(max(0, clip.duration - 1.0 / 30), max(0, playhead - clipStart(clip)))
+        let seconds = min(max(clip.start, clip.end - 1.0 / 600), clip.start + local * min(2, max(0.25, clip.speed)))
+        let url = library.mediaURL(for: clip, projectID: project.id)
+        if let source = colorSource, !source.key.hasPrefix(url.path + "|") { colorSource = nil }
+        colorSourceLoading = true; colorSourceError = false
+        colorSourceTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, colorDraft != nil else { return }
+            do {
+                let result = try await ColorFilterThumbnailCache.shared.sourceFrame(url: url, seconds: seconds)
+                guard !Task.isCancelled, colorDraft != nil, !wantsPlayback else { return }
+                colorSource = result; colorSourceLoading = false
+            } catch {
+                if !Task.isCancelled { colorSource = nil; colorSourceError = true; colorSourceLoading = false }
+            }
+        }
+    }
+
+    private func loadColorReference() {
+        guard colorCompare, let draft = colorDraft, !wantsPlayback else { return }
+        let affected = project.clips.filter { draft.affects($0) }.map { $0.id.uuidString }.joined(separator: ",")
+        let key = "\(playhead)|\(colorComparePrevious)|" + affected
+        if colorReferenceKey == key, colorReferenceImage != nil { return }
+        colorReferenceTask?.cancel(); colorReferenceToken = UUID()
+        colorReferenceImage = nil; colorReferenceTime = nil; colorReferenceKey = nil
+        guard !previewLoading, previewError == nil,
+              let item = player.currentItem, let composition = item.videoComposition,
+              composition.customVideoCompositorClass != nil else { return }
+        let token = colorReferenceToken, time = playhead, decodeTime = previewDecodeTime(playhead, item: item)
+        let overrides = colorOverrides(draft: draft, previous: colorComparePrevious, raw: !colorComparePrevious)
+        colorReferenceTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(85))
+            guard !Task.isCancelled, colorReferenceToken == token else { return }
+            do {
+                let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
+                    videoComposition: composition, time: decodeTime, colorOverrides: overrides)
+                guard !Task.isCancelled, colorReferenceToken == token, colorCompare,
+                      abs(playhead - time) < 0.025, !wantsPlayback else { return }
+                colorReferenceImage = UIImage(cgImage: frame); colorReferenceTime = time; colorReferenceKey = key
+            } catch {
+                if !Task.isCancelled, colorReferenceToken == token { colorError = "비교 프레임을 읽지 못했습니다: " + error.localizedDescription; colorCompare = false }
+            }
+        }
+    }
+
+    private func closeColorComparison() {
+        colorCompare = false; colorCompareFull = false
+        colorReferenceTask?.cancel(); colorReferenceTask = nil
+        colorReferenceToken = UUID()
+        colorReferenceImage = nil; colorReferenceTime = nil; colorReferenceKey = nil
+    }
+
+    private func toggleColorComparison() {
+        if colorCompare {
+            closeColorComparison()
+        } else {
+            colorCompare = true; colorCompareFull = false
+            colorCompareFraction = 0.5
+            pausePlayback()
+            loadColorReference()
+        }
+    }
+
+    // 비교 방법은 영상 위에서 선택해 필터 목록의 높이를 확보합니다.
+    private var colorPreviewCompareControls: some View {
+        HStack(spacing: 4) {
+            Button { toggleColorComparison() } label: {
+                HStack(spacing: 4) {
+                    if colorCompare && colorReferenceImage == nil {
+                        ProgressView().tint(.white).controlSize(.small)
+                    } else {
+                        Image(systemName: "rectangle.split.2x1")
+                    }
+                    Text(colorCompare ? "비교 중" : "비교").lineLimit(1)
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(colorCompare ? AppTheme.accentForeground : .white)
+                .padding(.horizontal, 9).frame(height: 34)
+                .background(colorCompare ? AppTheme.accent : Color.black.opacity(0.65), in: Capsule())
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel("보정 전후 비교")
+                .accessibilityAddTraits(colorCompare ? .isSelected : [])
+            if colorCompare {
+                Menu {
+                    Button {
+                        colorComparePrevious = false; loadColorReference()
+                    } label: {
+                        Label("원본", systemImage: colorComparePrevious ? "circle" : "checkmark.circle.fill")
+                    }
+                    Button {
+                        colorComparePrevious = true; loadColorReference()
+                    } label: {
+                        Label("편집 전", systemImage: colorComparePrevious ? "checkmark.circle.fill" : "circle")
+                    }
+                    Divider()
+                    Button {
+                        colorCompareFull.toggle()
+                    } label: {
+                        Label(colorCompareFull ? "분할 비교" : "전체 비교", systemImage: "rectangle.split.2x1")
+                    }
+                    Button("비교 종료", role: .cancel) { closeColorComparison() }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white).frame(width: 34, height: 34)
+                        .background(.black.opacity(0.65), in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("비교 방식 선택")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var colorComparisonOverlay: some View {
+        if colorCompare, !wantsPlayback, let frame = colorReferenceImage,
+           let time = colorReferenceTime, abs(time - playhead) < 0.025,
+           previewCanvas.width > 0, previewCanvas.height > 0 {
+            GeometryReader { geo in
+                let scale = min(geo.size.width / previewCanvas.width, geo.size.height / previewCanvas.height)
+                let w = previewCanvas.width * scale, h = previewCanvas.height * scale
+                let split = w * CGFloat(colorCompareFull ? 1 : colorCompareFraction)
+                ZStack(alignment: .leading) {
+                    Image(uiImage: frame).resizable().scaledToFit().frame(width: w, height: h)
+                        .mask(alignment: .leading) { Rectangle().frame(width: split, height: h) }
+                        .allowsHitTesting(false)
+                    if !colorCompareFull {
+                        Rectangle().fill(.white).frame(width: 2, height: h).position(x: split, y: h / 2)
+                            .allowsHitTesting(false)
+                        Image(systemName: "arrow.left.and.right").font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.black).frame(width: 34, height: 34).background(.white, in: Circle())
+                            .position(x: split, y: h / 2)
+                    }
+                    // 전체 비교 면에서 선을 드래그할 수 있습니다.
+                    Color.clear.contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                            colorCompareFull = false
+                            colorCompareFraction = min(1, max(0, Double(value.location.x / max(1, w))))
+                        })
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Text(colorComparePrevious ? "편집 전" : "원본")
+                            if !colorCompareFull {
+                                Image(systemName: "arrow.left.and.right")
+                                Text("현재 보정")
+                            }
+                        }.font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                            .padding(5).background(.black.opacity(0.65), in: Capsule())
+                            .padding(.bottom, 5)
+                    }.frame(maxWidth: .infinity).allowsHitTesting(false)
+                }.frame(width: w, height: h).position(x: geo.size.width / 2, y: geo.size.height / 2)
+            }
+        }
+    }
+
+    private func chooseColorFilter(_ id: String?) {
+        colorSearchFocused = false
+        updateColorDraft(immediate: true) {
+            if id == nil { $0.resetFilter() } else { $0.tintFilter = id }
+        }
+        if let id { colorRecentIDs = ColorFilterHistory.adding(id, to: recentColorFilters).joined(separator: ",") }
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private var colorFavorites: Set<String> {
+        Set(colorFavoriteIDs.split(separator: ",").map(String.init))
+    }
+
+    private func toggleColorFavorite(_ id: String) {
+        var values = colorFavorites
+        if values.contains(id) { values.remove(id) } else { values.insert(id) }
+        colorFavoriteIDs = values.sorted().joined(separator: ",")
+    }
+
+    private func importColorLUT(_ source: URL) throws {
+        guard colorDraft != nil else { return }
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: source)
+        guard data.count <= 16 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+        _ = try CubeLUT.parse(data)
+        let name = "lut_\(UUID().uuidString).cube"
+        try data.write(to: library.projectFile(name, projectID: project.id), options: .atomic)
+        colorDraftLUTFiles.insert(name)
+        updateColorDraft(immediate: true) { $0.lutFile = name; $0.lutIntensity = nil }
+    }
+
+    private func saveCurrentColorPreset() {
+        guard let grade = colorDraft?.grade else { return }
+        do {
+            let saved = try library.saveColorPreset(name: colorPresetName, grade: grade, projectID: project.id)
+            colorSavedPresets.insert(saved, at: 0); colorTab = "내 필터"
+        } catch { colorError = error.localizedDescription }
+    }
+
+    private func applyColorPreset(_ preset: SavedColorPreset) {
+        do {
+            let grade = try library.materializeColorPreset(preset, projectID: project.id)
+            if let name = grade.lutFile { colorDraftLUTFiles.insert(name) }
+            updateColorDraft(immediate: true) { $0 = grade }
+        } catch { colorError = error.localizedDescription }
+    }
+
+    private var colorPanel: some View {
+        VStack(spacing: 0) {
+            colorModeHeader
+            HStack(spacing: 5) {
+                ForEach([("필터", "camera.filters"), ("조정", "slider.horizontal.3"), ("내 필터", "heart.text.square")], id: \.0) { title, icon in
+                    fxTabButton(title, icon: icon, active: colorTab == title) {
+                        if colorTab != title { resetColorSearch(); colorTab = title }
+                    }
+                }
+            }.padding(.horizontal, 8).padding(.vertical, 3)
+            if colorTab == "필터" {
+                colorFilterBrowser
+            } else if colorTab == "조정" {
+                ScrollView { colorAdjustmentContent.padding(8) }
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView { colorPersonalContent.padding(8) }
+                    .frame(maxHeight: .infinity)
+            }
+            Divider()
+            colorScopeFooter
+        }
+        .onChange(of: playhead) { _, _ in
+            guard !wantsPlayback else { return }
+            loadColorThumbnailFrame()
+            if colorCompare { loadColorReference() }
+        }
+        .onChange(of: wantsPlayback) { _, playing in
+            if playing {
+                closeColorComparison()
+                colorSourceTask?.cancel(); colorSourceLoading = false
+            } else { loadColorThumbnailFrame() }
+        }
+        .onChange(of: previewLoading) { _, loading in
+            if !loading && colorCompare { loadColorReference() }
+        }
+        .sheet(isPresented: $colorScopeSheet) { colorScopePicker }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppTheme.background)
+        .alert("내 필터 저장", isPresented: $colorSavePrompt) {
+            TextField("필터 이름", text: $colorPresetName)
+            Button("취소", role: .cancel) {}
+            Button("저장") { saveCurrentColorPreset() }
+        } message: { Text("현재 필터, 보정값, LUT를 내 필터에 저장합니다.") }
+        .alert("내 필터 이름 변경", isPresented: $colorRenamePrompt) {
+            TextField("필터 이름", text: $colorPresetName)
+            Button("취소", role: .cancel) { colorRenamingPreset = nil }
+            Button("저장") {
+                guard let preset = colorRenamingPreset else { return }
+                do {
+                    let renamed = try library.renameColorPreset(preset, name: colorPresetName)
+                    if let index = colorSavedPresets.firstIndex(where: { $0.id == preset.id }) { colorSavedPresets[index] = renamed }
+                } catch { colorError = error.localizedDescription }
+                colorRenamingPreset = nil
+            }
+        }
+        .alert("색상 보정", isPresented: Binding(get: { colorError != nil }, set: { if !$0 { colorError = nil } })) {
+            Button("확인", role: .cancel) {}
+        } message: { Text(colorError ?? "") }
+    }
+
+    private var colorModeHeader: some View {
+        HStack(spacing: 6) {
+            Button { finishColorMode(keep: false) } label: {
+                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("필터 편집 취소")
+            Text("필터 및 보정").font(.system(size: 15, weight: .bold))
+            Spacer(minLength: 0)
+            Button { finishColorMode(keep: true) } label: {
+                Label("완료", systemImage: "checkmark").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(AppTheme.accentForeground)
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityLabel("필터 편집 완료")
+        }.buttonStyle(.plain).padding(.horizontal, 8).background(AppTheme.surface)
+    }
+
+    private func resetColorSearch() {
+        colorSearchFocused = false; colorSearchVisible = false; colorSearch = ""
+    }
+
+    private var colorFilterCategoryBar: some View {
+        HStack(spacing: 5) {
+            if colorSearchVisible {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12))
+                    TextField("\(ColorFilterCatalog.entries.count)개 필터 검색", text: $colorSearch)
+                        .font(.system(size: 12)).focused($colorSearchFocused).submitLabel(.search)
+                        .onSubmit { colorSearchFocused = false }
+                    if !colorSearch.isEmpty {
+                        Button { colorSearch = "" } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 30, height: 34)
+                        }.buttonStyle(.plain).accessibilityLabel("검색어 지우기")
+                    }
+                }.padding(.horizontal, 8).frame(height: 34)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                Button("닫기") { resetColorSearch() }
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
+                    .buttonStyle(.plain).frame(minWidth: 38, minHeight: 36)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(ColorFilterCatalog.categories, id: \.self) { category in
+                            Button { colorCategory = category; colorSearch = "" } label: {
+                                Text(category).font(.system(size: 12, weight: .medium))
+                                    .padding(.horizontal, 10).frame(height: 30)
+                                    .foregroundStyle(colorCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
+                                    .background(colorCategory == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
+                                    .frame(minHeight: 36).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityAddTraits(colorCategory == category ? .isSelected : [])
+                        }
+                    }
+                }
+                if colorSourceLoading && colorSource == nil {
+                    ProgressView().controlSize(.small).accessibilityLabel("영상 프레임 준비 중")
+                } else if colorSourceError {
+                    Button { loadColorThumbnailFrame() } label: {
+                        Image(systemName: "arrow.clockwise.circle").font(.system(size: 17))
+                            .frame(width: 32, height: 36)
+                    }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
+                        .accessibilityLabel("영상 프레임 다시 불러오기")
+                }
+                Button {
+                    colorSearchVisible = true; colorSearchFocused = true
+                } label: {
+                    Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
+                        .frame(width: 36, height: 34)
+                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).accessibilityLabel("필터 검색")
+            }
+        }.padding(.horizontal, 8)
+    }
+
+    private var colorFilterBrowser: some View {
+        VStack(spacing: 2) {
+            colorFilterCategoryBar
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("변경 사항이 선택한 클립에 바로 적용됩니다.")
-                        .font(.footnote).foregroundStyle(AppTheme.secondaryText)
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("기본 보정").font(.headline)
-                        colorAdjustment("밝기", clip: clip, key: "brightness", value: clip.brightness ?? 0, range: -0.5...0.5, expanded: true)
-                        colorAdjustment("대비", clip: clip, key: "contrast", value: clip.contrast ?? 1, range: 0...2, expanded: true)
-                        colorAdjustment("채도", clip: clip, key: "saturation", value: clip.saturation ?? 1, range: 0...2, expanded: true)
-                        colorAdjustment("노출", clip: clip, key: "exposure", value: clip.exposure ?? 0, range: -2...2, expanded: true)
-                        colorAdjustment("색온도", clip: clip, key: "warmth", value: clip.warmth ?? 0, range: -1...1, expanded: true)
-                        colorAdjustment("색조", clip: clip, key: "hue", value: clip.hue ?? 0, range: -1...1, expanded: true)
-                        colorAdjustment("하이라이트", clip: clip, key: "highlights", value: clip.highlights ?? 1, range: 0...1, expanded: true)
-                        colorAdjustment("그림자", clip: clip, key: "shadows", value: clip.shadows ?? 0, range: 0...1, expanded: true)
-                        colorAdjustment("선명도", clip: clip, key: "sharpness", value: clip.sharpness ?? 0, range: 0...2, expanded: true)
-                        colorAdjustment("비네팅", clip: clip, key: "vignetteAmount", value: clip.vignetteAmount ?? 0, range: 0...2, expanded: true)
-                    }.padding(16).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("색상별 조절").font(.headline)
-                        Picker("색상", selection: $hslBand) {
-                            ForEach(0..<6, id: \.self) { index in Text(["빨강", "노랑", "초록", "청록", "파랑", "자홍"][index]).tag(index) }
-                        }.pickerStyle(.menu)
-                        hslAdjustment("색상", clip: clip, band: hslBand, key: "hue", expanded: true)
-                        hslAdjustment("채도", clip: clip, band: hslBand, key: "saturation", expanded: true)
-                        hslAdjustment("명도", clip: clip, band: hslBand, key: "lightness", expanded: true)
-                        Button("색상별 조절 초기화") { editClip(clip) { $0.hslAdjustments = nil } }.buttonStyle(.bordered)
-                    }.padding(16).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("RGB 곡선").font(.headline)
-                        Picker("채널", selection: $curveChannel) {
-                            Text("빨강").tag("red"); Text("초록").tag("green"); Text("파랑").tag("blue")
-                        }.pickerStyle(.segmented)
-                        ForEach(0..<5, id: \.self) { point in rgbCurveAdjustment(clip: clip, channel: curveChannel, point: point, expanded: true) }
-                        Button("곡선 초기화") { editClip(clip) { $0.rgbCurves = nil } }.buttonStyle(.bordered)
-                    }.padding(16).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                }.padding(16).frame(maxWidth: 640).frame(maxWidth: .infinity)
-            }.background(AppTheme.background).navigationTitle("색상 보정").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { showColorEditor = false } } }
-        }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 6)], spacing: 6) {
+                    colorFilterCard(nil)
+                    ForEach(ColorFilterCatalog.filtered(category: colorCategory, search: colorSearch, favorites: colorFavorites, recent: recentColorFilters)) { entry in
+                        colorFilterCard(entry)
+                    }
+                }.padding(.horizontal, 8).padding(.vertical, 5)
+            }.scrollDismissesKeyboard(.interactively)
+                .frame(maxHeight: .infinity)
+        }.frame(maxHeight: .infinity)
     }
 
-    private func hslAdjustment(_ title: String, clip: EditClip, band: Int, key: String, expanded: Bool = false) -> some View {
-        HStack(spacing: 5) {
-            Text(title)
-            Slider(value: Binding(get: {
-                let values = project.clips.first(where: { $0.id == clip.id })?.hslAdjustments?.bands ?? HSLAdjustments().bands
-                guard values.count == 6 else { return 0 }
-                switch key {
-                case "hue": return values[band].hue
-                case "saturation": return values[band].saturation
-                default: return values[band].lightness
+    private func colorFilterCard(_ entry: ColorFilterCatalog.Entry?) -> some View {
+        let id = entry?.id
+        let selected = colorDraft?.grade.tintFilter == id
+        var grade = ClipColorGrade(); grade.tintFilter = id
+        let thumbnailGrade = grade
+        return ZStack(alignment: .topTrailing) {
+            Button { chooseColorFilter(id) } label: {
+                VStack(spacing: 5) {
+                    ColorFilterThumbnail(key: "builtin:" + (id ?? "original"), grade: thumbnailGrade, lutURL: nil, source: colorSource)
+                        .frame(height: 62)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                    Text(entry?.title ?? "필터 없음").font(.system(size: 11, weight: selected ? .bold : .medium))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                }.padding(5).frame(maxWidth: .infinity)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : AppTheme.line, lineWidth: selected ? 2 : 1) }
+            }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+            if let id {
+                Button { toggleColorFavorite(id) } label: {
+                    Image(systemName: colorFavorites.contains(id) ? "heart.fill" : "heart")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(colorFavorites.contains(id) ? .pink : .white)
+                        .frame(width: 30, height: 30)
+                        .background(.black.opacity(0.62), in: Circle())
+                }.buttonStyle(.plain).padding(8).accessibilityLabel("즐겨찾기 변경")
+            }
+        }
+    }
+
+    private var colorScopeLabel: String {
+        guard let draft = colorDraft else { return "현재 클립" }
+        if draft.allClips { return "모든 클립 (\(project.clips.count))" }
+        return draft.additionalClipIDs.isEmpty ? "현재 클립" : "선택 클립 (\(draft.additionalClipIDs.count + 1))"
+    }
+
+    private func changeColorScope(all: Bool, ids: Set<UUID> = []) {
+        guard var draft = colorDraft else { return }
+        draft.allClips = all; draft.additionalClipIDs = ids.subtracting([draft.original.id]); colorDraft = draft
+        loadColorThumbnailFrame(); scheduleColorPreview(immediate: true)
+        if colorCompare { loadColorReference() }
+    }
+
+    private var colorStrengthControl: some View {
+        let value = colorDraft?.grade.filterIntensity ?? 1
+        return HStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("강도").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                Text("\(Int((min(1, max(0, value)) * 100).rounded()))%")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(AppTheme.accent)
+            }.frame(minWidth: 31, alignment: .leading)
+            Slider(value: Binding(get: { min(1, max(0, colorDraft?.grade.filterIntensity ?? 1)) },
+                                  set: { value in updateColorDraft { $0.filterIntensity = value } }),
+                   in: 0...1, onEditingChanged: { editing in
+                if !editing { scheduleColorPreview(immediate: true) }
+            }).tint(AppTheme.accent).accessibilityLabel("필터 강도")
+        }.frame(maxWidth: .infinity)
+    }
+
+    private var colorScopeFooter: some View {
+        HStack(spacing: 8) {
+            if colorTab == "필터", colorDraft?.grade.tintFilter != nil {
+                colorStrengthControl
+                Divider().frame(height: 24)
+            } else {
+                Text("적용 범위").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength: 0)
+            }
+            Menu {
+                Button("현재 클립만") { changeColorScope(all: false) }
+                Button("모든 클립") { changeColorScope(all: true) }
+                Button("클립 직접 선택") { colorScopeSheet = true }
+            } label: {
+                Label(colorScopeLabel, systemImage: "chevron.up.chevron.down")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.accent)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .padding(.horizontal, 7).frame(minHeight: 36)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+            }.accessibilityLabel("적용 범위: " + colorScopeLabel)
+                .layoutPriority(1)
+        }.padding(.horizontal, 8).frame(minHeight: 44).background(AppTheme.surface)
+    }
+
+    private var colorScopePicker: some View {
+        NavigationStack {
+            List {
+                Section("현재 클립은 항상 포함됩니다") {
+                    ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
+                        let selected = colorDraft?.affects(clip) == true
+                        Button {
+                            guard let draft = colorDraft, clip.id != draft.original.id else { return }
+                            var ids = draft.allClips ? Set(project.clips.map(\.id).filter { $0 != draft.original.id }) : draft.additionalClipIDs
+                            if ids.contains(clip.id) { ids.remove(clip.id) } else { ids.insert(clip.id) }
+                            changeColorScope(all: false, ids: ids)
+                        } label: {
+                            HStack {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                                Text("클립 \(index + 1)").foregroundStyle(AppTheme.primaryText)
+                                Spacer()
+                                Text("\(clip.duration.timeLabel)").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            }
+                        }.disabled(clip.id == colorDraft?.original.id)
+                    }
                 }
-            }, set: { value in
-                guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                if !adjustingColor { pausePlayback(); pushUndo(); adjustingColor = true }
-                var settings = project.clips[index].hslAdjustments ?? HSLAdjustments()
+                Section { Text("완료를 누르면 선택한 클립의 색상 보정값을 현재 설정으로 변경합니다. 원본 영상과 영상 효과는 그대로 유지됩니다.")
+                    .font(.footnote).foregroundStyle(AppTheme.secondaryText) }
+            }.navigationTitle("적용할 클립 선택").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { colorScopeSheet = false } } }
+        }
+    }
+
+    private func colorSlider(_ title: String, key: WritableKeyPath<ClipColorGrade, Double?>,
+                             normal: Double, range: ClosedRange<Double>, percent: Bool = false) -> some View {
+        let value = colorDraft?.grade[keyPath: key] ?? normal
+        return colorValueSlider(title, value: value, range: range, read: {
+            colorDraft?.grade[keyPath: key] ?? normal
+        }, write: { value in updateColorDraft { $0[keyPath: key] = value } }, percent: percent)
+    }
+
+    private func colorValueSlider(_ title: String, value: Double, range: ClosedRange<Double>,
+                                  read: @escaping () -> Double, write: @escaping (Double) -> Void,
+                                  percent: Bool = false) -> some View {
+        VStack(spacing: 2) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(percent ? "\(Int((value * 100).rounded()))%" : String(format: "%.2f", value))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(AppTheme.accent)
+            }
+            Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, read())) }, set: write),
+                   in: range, onEditingChanged: { editing in if !editing { scheduleColorPreview(immediate: true) } })
+                .tint(AppTheme.accent).accessibilityLabel(title)
+        }
+    }
+
+    private var colorAdjustmentContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                textSegment("기본", selected: !colorAdvancedTab) { colorAdvancedTab = false }
+                textSegment("고급", selected: colorAdvancedTab) { colorAdvancedTab = true }
+                Spacer(minLength: 0)
+                Button("보정 초기화") { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.accent)
+            }
+            if colorAdvancedTab {
+                colorAdvancedContent
+            } else {
+                colorBasicContent
+            }
+        }
+    }
+
+    private var colorBasicContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let histogram = colorSource?.histogram {
+                Button {
+                    updateColorDraft(immediate: true) {
+                        $0.exposure = histogram.automaticExposure; $0.contrast = histogram.automaticContrast
+                    }
+                } label: {
+                    Label("자동 밝기·대비 보정", systemImage: "wand.and.stars")
+                        .font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered).tint(AppTheme.accent)
+            }
+            colorSlider("밝기", key: \.brightness, normal: 0, range: -0.5...0.5)
+            colorSlider("노출", key: \.exposure, normal: 0, range: -2...2)
+            colorSlider("대비", key: \.contrast, normal: 1, range: 0...2)
+            colorSlider("하이라이트", key: \.highlights, normal: 1, range: 0...1)
+            colorSlider("그림자", key: \.shadows, normal: 0, range: 0...1)
+            Divider()
+            colorSlider("채도", key: \.saturation, normal: 1, range: 0...2)
+            colorAdvancedSlider("생동감", key: \.vibrance, range: -1...1)
+            colorSlider("색온도", key: \.warmth, normal: 0, range: -1...1)
+            colorSlider("색조", key: \.hue, normal: 0, range: -1...1)
+            colorSlider("선명도", key: \.sharpness, normal: 0, range: 0...2)
+            colorSlider("비네팅", key: \.vignetteAmount, normal: 0, range: 0...2)
+        }
+    }
+
+    private var colorAdvancedContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let histogram = colorSource?.histogram {
+                Text("원본 프레임 RGB 히스토그램").font(.system(size: 12, weight: .semibold))
+                colorHistogramGraph(histogram)
+            }
+            colorCurveContent
+            Divider()
+            colorHSLContent
+            Divider()
+            Text("색상 휠").font(.system(size: 13, weight: .bold))
+            HStack(alignment: .top, spacing: 10) {
+                colorWheel("그림자", key: \.shadows)
+                colorWheel("중간톤", key: \.midtones)
+                colorWheel("하이라이트", key: \.highlights)
+            }
+            Divider()
+            colorAdvancedSlider("안개 감소 · 대비", key: \.dehaze, range: 0...1)
+            colorAdvancedSlider("필름 그레인", key: \.grain, range: 0...1)
+        }
+    }
+
+    private func colorAdvancedSlider(_ title: String, key: WritableKeyPath<AdvancedColorGrade, Double>,
+                                     range: ClosedRange<Double>) -> some View {
+        let read: () -> Double = { (colorDraft?.grade.advancedColor ?? AdvancedColorGrade())[keyPath: key] }
+        return colorValueSlider(title, value: read(), range: range, read: read, write: { value in
+            updateColorDraft {
+                var settings = $0.advancedColor ?? AdvancedColorGrade()
+                settings[keyPath: key] = value
+                $0.advancedColor = settings.isNeutral ? nil : settings
+            }
+        })
+    }
+
+    private func colorWheel(_ title: String, key: WritableKeyPath<AdvancedColorGrade, ColorWheelValue>) -> some View {
+        ColorWheelControl(title: title, value: (colorDraft?.grade.advancedColor ?? AdvancedColorGrade())[keyPath: key],
+                          write: { value in
+            updateColorDraft {
+                var settings = $0.advancedColor ?? AdvancedColorGrade()
+                settings[keyPath: key] = value
+                $0.advancedColor = settings.isNeutral ? nil : settings
+            }
+        }, finish: { scheduleColorPreview(immediate: true) })
+    }
+
+    private func colorHistogramGraph(_ histogram: ColorFrameHistogram) -> some View {
+        let maximum = max(1, (histogram.red + histogram.green + histogram.blue).max() ?? 1)
+        return GeometryReader { geo in
+            ZStack {
+                ForEach(0..<3, id: \.self) { index in
+                    let data = [histogram.red, histogram.green, histogram.blue][index]
+                    let channel = [Color.red, .green, .blue][index]
+                    Path { path in
+                        for i in data.indices {
+                            let x = CGFloat(i) * geo.size.width / CGFloat(max(1, data.count - 1))
+                            let y = geo.size.height * (1 - CGFloat(data[i]) / CGFloat(maximum))
+                            if i == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                            else { path.addLine(to: CGPoint(x: x, y: y)) }
+                        }
+                    }.stroke(channel.opacity(0.85), lineWidth: 1.3)
+                }
+            }
+        }.frame(height: 70).padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var colorHSLContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("HSL · 색상별 보정").font(.system(size: 13, weight: .bold))
+                Spacer()
+                Button("초기화") { updateColorDraft(immediate: true) { $0.hslAdjustments = nil } }
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.accent)
+            }
+            HStack(spacing: 12) {
+                let colors: [Color] = [.red, .yellow, .green, .cyan, .blue, .pink]
+                ForEach(0..<6, id: \.self) { index in
+                    Button { hslBand = index } label: {
+                        Circle().fill(colors[index]).frame(width: 28, height: 28)
+                            .overlay { Circle().strokeBorder(hslBand == index ? .white : .clear, lineWidth: 3) }
+                    }.buttonStyle(.plain).accessibilityLabel(["빨강","노랑","초록","청록","파랑","자홍"][index])
+                }
+            }.frame(maxWidth: .infinity)
+            colorHSLSlider("색상", key: \.hue)
+            colorHSLSlider("채도", key: \.saturation)
+            colorHSLSlider("명도", key: \.lightness)
+        }
+    }
+
+    private func colorHSLSlider(_ title: String, key: WritableKeyPath<HSLBand, Double>) -> some View {
+        let band = hslBand
+        let read: () -> Double = {
+            let values = colorDraft?.grade.hslAdjustments?.bands ?? HSLAdjustments().bands
+            return values.count == 6 ? values[band][keyPath: key] : 0
+        }
+        return colorValueSlider(title, value: read(), range: -1...1, read: read, write: { value in
+            updateColorDraft {
+                var settings = $0.hslAdjustments ?? HSLAdjustments()
                 if settings.bands.count != 6 { settings = HSLAdjustments() }
-                switch key {
-                case "hue": settings.bands[band].hue = value
-                case "saturation": settings.bands[band].saturation = value
-                default: settings.bands[band].lightness = value
+                settings.bands[band][keyPath: key] = value; $0.hslAdjustments = settings
+            }
+        })
+    }
+
+    private var colorCurveContent: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("RGB 곡선").font(.system(size: 13, weight: .bold))
+                Spacer()
+                Button("곡선 초기화") { updateColorDraft(immediate: true) { $0.rgbCurves = nil } }
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.accent)
+            }
+            HStack {
+                ForEach([("master", "전체"), ("red", "빨강"), ("green", "초록"), ("blue", "파랑")], id: \.0) { value, title in
+                    textSegment(title, selected: curveChannel == value) { curveChannel = value }
                 }
-                project.clips[index].hslAdjustments = settings
-                scheduleCanvasPreview()
-            }), in: -1...1, onEditingChanged: { editing in
-                if !editing { canvasRefreshTask?.cancel(); adjustingColor = false; persist(); refreshPreview() }
-            }).tint(AppTheme.accent).frame(width: expanded ? nil : 100).frame(maxWidth: expanded ? .infinity : nil)
+            }
+            let color: Color = curveChannel == "red" ? .red : curveChannel == "green" ? .green : curveChannel == "blue" ? .blue : AppTheme.primaryText
+            ColorCurveControl(values: colorCurveValues(), color: color, write: { index, value in
+                updateColorDraft {
+                    var curves = $0.rgbCurves ?? RGBCurves()
+                    let normal = [0.0, 0.25, 0.5, 0.75, 1.0]
+                    if curves.red.count != 5 || curves.green.count != 5 || curves.blue.count != 5 { curves = RGBCurves() }
+                    switch curveChannel {
+                    case "master":
+                        var master = curves.master ?? normal
+                        if master.count != 5 { master = normal }
+                        master[index] = value; curves.master = master
+                    case "red": curves.red[index] = value
+                    case "green": curves.green[index] = value
+                    default: curves.blue[index] = value
+                    }
+                    $0.rgbCurves = curves
+                }
+            }, finish: { scheduleColorPreview(immediate: true) })
+            Text("곡선의 점을 위아래로 움직여 해당 밝기 구간을 보정하세요.")
+                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
         }
     }
 
-    private func rgbCurveAdjustment(clip: EditClip, channel: String, point: Int, expanded: Bool = false) -> some View {
-        HStack(spacing: 5) {
-            Text("\(point * 25)%")
-            Slider(value: Binding(get: {
-                let curves = project.clips.first(where: { $0.id == clip.id })?.rgbCurves ?? RGBCurves()
-                let values = channel == "red" ? curves.red : channel == "green" ? curves.green : curves.blue
-                return values.count == 5 ? min(1, max(0, values[point])) : Double(point) / 4
-            }, set: { value in
-                guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                if !adjustingColor { pausePlayback(); pushUndo(); adjustingColor = true }
-                var curves = project.clips[index].rgbCurves ?? RGBCurves()
-                if curves.red.count != 5 || curves.green.count != 5 || curves.blue.count != 5 { curves = RGBCurves() }
-                switch channel {
-                case "red": curves.red[point] = value
-                case "green": curves.green[point] = value
-                default: curves.blue[point] = value
-                }
-                project.clips[index].rgbCurves = curves
-                scheduleCanvasPreview()
-            }), in: 0...1, onEditingChanged: { editing in
-                if !editing { canvasRefreshTask?.cancel(); adjustingColor = false; persist(); refreshPreview() }
-            }).tint(AppTheme.accent).frame(width: expanded ? nil : 100).frame(maxWidth: expanded ? .infinity : nil)
+    private func colorCurveValues() -> [Double] {
+        let curves = colorDraft?.grade.rgbCurves ?? RGBCurves()
+        let normal = [0.0, 0.25, 0.5, 0.75, 1.0]
+        let values: [Double]
+        switch curveChannel {
+        case "master": values = curves.master ?? normal
+        case "red": values = curves.red
+        case "green": values = curves.green
+        default: values = curves.blue
+        }
+        return values.count == 5 && values.allSatisfy(\.isFinite) ? values.map { min(1, max(0, $0)) } : normal
+    }
+
+    private func copyCurrentColor() {
+        guard let grade = colorDraft?.grade else { return }
+        do { try library.copyColorGrade(grade, projectID: project.id); colorCopyNotice = "보정값을 복사했어요." }
+        catch { colorError = error.localizedDescription }
+    }
+
+    private func pasteCurrentColor() {
+        do {
+            guard let grade = try library.pasteColorGrade(projectID: project.id) else { return }
+            if let name = grade.lutFile { colorDraftLUTFiles.insert(name) }
+            updateColorDraft(immediate: true) { $0 = grade }
+            colorCopyNotice = "복사한 보정값을 적용했어요."
+        } catch { colorError = error.localizedDescription }
+    }
+
+    private var colorPersonalContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button("복사", systemImage: "doc.on.doc") { copyCurrentColor() }.buttonStyle(.bordered)
+                Button("붙여넣기", systemImage: "doc.on.clipboard") { pasteCurrentColor() }
+                    .buttonStyle(.bordered).disabled(library.copiedColorGrade == nil)
+                Spacer(minLength: 0)
+                Menu {
+                    Button("기본 필터만 초기화") { updateColorDraft(immediate: true) { $0.resetFilter() } }
+                    Button("보정만 초기화") { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
+                    Button("모두 초기화", role: .destructive) { updateColorDraft(immediate: true) { $0 = ClipColorGrade() } }
+                } label: { Image(systemName: "arrow.counterclockwise").frame(width: 34, height: 32) }
+            }.font(.system(size: 12, weight: .medium))
+            if let notice = colorCopyNotice { Text(notice).font(.system(size: 11)).foregroundStyle(AppTheme.accent) }
+            Divider()
+            HStack {
+                Text("LUT · .cube").font(.system(size: 13, weight: .bold))
+                Spacer()
+                Button("가져오기", systemImage: "square.and.arrow.down") { showLUTImporter = true }
+                    .font(.system(size: 12, weight: .medium)).buttonStyle(.bordered)
+            }
+            if colorDraft?.grade.lutFile != nil {
+                Label("LUT 적용 중", systemImage: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(AppTheme.accent)
+                colorSlider("LUT 강도", key: \.lutIntensity, normal: 1, range: 0...1, percent: true)
+                Button("LUT 제거", role: .destructive) { updateColorDraft(immediate: true) { $0.lutFile = nil; $0.lutIntensity = nil } }
+                    .font(.system(size: 12))
+            } else {
+                Text("외부 3D LUT 파일을 가져와 필터와 함께 적용할 수 있어요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            }
+            Divider()
+            HStack {
+                Text("내 필터").font(.system(size: 13, weight: .bold))
+                Spacer()
+                Button("현재 필터 저장", systemImage: "plus") { colorPresetName = ""; colorSavePrompt = true }
+                    .font(.system(size: 12, weight: .semibold)).buttonStyle(.borderedProminent).tint(AppTheme.accent)
+            }
+            if colorSavedPresets.isEmpty {
+                Text("마음에 드는 색감과 보정값을 저장해 다른 프로젝트에서 사용하세요.")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).padding(.vertical, 8)
+            }
+            ForEach(colorSavedPresets) { preset in
+                HStack(spacing: 10) {
+                    ColorFilterThumbnail(key: "custom:" + preset.id.uuidString, grade: preset.grade,
+                                         lutURL: library.colorPresetLUTURL(preset), source: colorSource)
+                        .frame(width: 98, height: 55).clipShape(RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(preset.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(preset.hasLUT ? "보정 + LUT" : "사용자 보정").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                    }
+                    Spacer(minLength: 0)
+                    Button("적용") { applyColorPreset(preset) }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered)
+                    Menu {
+                        Button("이름 변경", systemImage: "pencil") {
+                            colorRenamingPreset = preset; colorPresetName = preset.name; colorRenamePrompt = true
+                        }
+                        Button(role: .destructive) {
+                            do { try library.deleteColorPreset(preset); colorSavedPresets.removeAll { $0.id == preset.id } }
+                            catch { colorError = error.localizedDescription }
+                        } label: { Label("삭제", systemImage: "trash") }
+                    } label: { Image(systemName: "ellipsis").font(.system(size: 14)).frame(width: 32, height: 34) }
+                        .accessibilityLabel("내 필터 관리")
+                }.padding(7).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            }
         }
     }
-
-    private func colorAdjustment(_ title: String, clip: EditClip, key: String, value: Double, range: ClosedRange<Double>, expanded: Bool = false) -> some View {
-        HStack(spacing: 5) {
-            Text(title)
-            Slider(value: Binding(get: {
-                guard let current = project.clips.first(where: { $0.id == clip.id }) else { return value }
-                switch key {
-                case "brightness": return current.brightness ?? 0
-                case "contrast": return current.contrast ?? 1
-                case "saturation": return current.saturation ?? 1
-                case "exposure": return current.exposure ?? 0
-                case "warmth": return current.warmth ?? 0
-                case "hue": return current.hue ?? 0
-                case "highlights": return current.highlights ?? 1
-                case "shadows": return current.shadows ?? 0
-                case "sharpness": return current.sharpness ?? 0
-                case "filterIntensity": return current.filterIntensity ?? 1
-                case "lutIntensity": return current.lutIntensity ?? 1
-                default: return current.vignetteAmount ?? 0
-                }
-            }, set: { newValue in
-                guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-                if !adjustingColor { pausePlayback(); pushUndo(); adjustingColor = true }
-                switch key {
-                case "brightness": project.clips[index].brightness = newValue
-                case "contrast": project.clips[index].contrast = newValue
-                case "saturation": project.clips[index].saturation = newValue
-                case "exposure": project.clips[index].exposure = newValue
-                case "warmth": project.clips[index].warmth = newValue
-                case "hue": project.clips[index].hue = newValue
-                case "highlights": project.clips[index].highlights = newValue
-                case "shadows": project.clips[index].shadows = newValue
-                case "sharpness": project.clips[index].sharpness = newValue
-                case "filterIntensity": project.clips[index].filterIntensity = newValue
-                case "lutIntensity": project.clips[index].lutIntensity = newValue
-                default: project.clips[index].vignetteAmount = newValue
-                }
-                scheduleCanvasPreview()
-            }), in: range, onEditingChanged: { editing in
-                if !editing {
-                    canvasRefreshTask?.cancel(); adjustingColor = false
-                    persist(); refreshPreview()
-                }
-            }).tint(AppTheme.accent).frame(width: expanded ? nil : 110).frame(maxWidth: expanded ? .infinity : nil)
-            Text(String(format: "%.2f", value)).font(.caption2).monospacedDigit()
-        }.accessibilityElement(children: .contain)
-    }
-
-
 
     private var canvasPreview: some View {
         preview.simultaneousGesture(MagnificationGesture().onChanged { value in
@@ -5744,6 +6581,7 @@ struct EditorView: View {
         if title == "캔버스" { beginCanvasMode(); return }
         if title == "오디오" { beginAudioMode(); return }
         if title == "효과" { beginEffectMode(); return }
+        if title == "필터" { beginColorMode(); return }
         audioFadeDraft = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
         activeTool = title
@@ -7799,7 +8637,7 @@ struct EditorView: View {
         timelineViewportOffset = 0
         pausePlayback()
         playhead = min(project.duration, max(0, value))
-        guard !previewLoading else { return }
+        guard !previewLoading, previewError == nil else { return }
         seekPreview()
     }
 
@@ -7808,7 +8646,11 @@ struct EditorView: View {
             pendingPreviewSeek = nil; isSeeking = false; playAfterPreviewSeek = false
             return
         }
-        cancelPreviewStill(clear: playAfter)
+        if playAfter { cancelPreviewStill(clear: false) }
+        else if let item = player.currentItem {
+            // 합성 정지 프레임은 seek 완료 콜백보다 먼저 독립적으로 요청합니다.
+            schedulePreviewStill(item: item, logicalTime: playhead)
+        }
         pendingPreviewSeek = playhead
         playAfterPreviewSeek = playAfter
         if !isSeeking { performPendingPreviewSeek() }
@@ -7836,7 +8678,7 @@ struct EditorView: View {
                 if playAfterPreviewSeek && wantsPlayback {
                     if finished { player.play() } else { pausePlayback() }
                 } else if !wantsPlayback {
-                    // 합성된 정지 프레임은 플레이어 seek 결과와 독립적으로 최신 시점에서 렌더링합니다.
+                    // 이미 직접 렌더를 요청했습니다. 동일한 시점의 중복 디코딩은 피합니다.
                     schedulePreviewStill(item: item, logicalTime: target)
                 }
                 if item.status == .failed {
@@ -7854,7 +8696,7 @@ struct EditorView: View {
             if stoppedAt.isFinite && !isSeeking { playhead = min(project.duration, max(0, stoppedAt)) }
             if let item = player.currentItem { schedulePreviewStill(item: item, logicalTime: playhead) }
         } else {
-            guard player.currentItem != nil, !previewLoading, recorder == nil, !preparingRecording,
+            guard player.currentItem != nil, !previewLoading, previewError == nil, recorder == nil, !preparingRecording,
                   !audioMode || !audioBusy else { return }
             stopAudioAudition()
             do { try configurePlaybackAudio() }
@@ -7878,45 +8720,42 @@ struct EditorView: View {
         previewStillGeneration = UUID()
         previewStillTask?.cancel()
         previewStillTask = nil
-        previewStillGenerator?.cancelAllCGImageGeneration()
-        previewStillGenerator = nil
+        previewStillItem = nil
+        previewStillRequestedTime = nil
         previewStillError = nil
         if clear { previewStillImage = nil; previewStillTime = nil }
     }
 
-    private func schedulePreviewStill(item: AVPlayerItem, logicalTime: Double) {
-        cancelPreviewStill(clear: false)
-        guard !wantsPlayback, let videoComposition = item.videoComposition,
-              videoComposition.customVideoCompositorClass != nil else {
-            previewStillImage = nil; previewStillTime = nil
+    private func schedulePreviewStill(item: AVPlayerItem, logicalTime: Double, immediate: Bool = false) {
+        guard !wantsPlayback, let videoComposition = item.videoComposition else { return }
+        if previewStillItem === item, let requested = previewStillRequestedTime,
+           abs(requested - logicalTime) < 0.0001,
+           previewStillTask != nil || (previewStillSuccessfulGeneration == previewStillGeneration && previewStillTime == logicalTime && previewStillImage != nil) {
             return
         }
+        cancelPreviewStill(clear: false)
         let token = previewStillGeneration
         let target = previewDecodeTime(logicalTime, item: item)
+        previewStillItem = item
+        previewStillRequestedTime = logicalTime
         previewStillTask = Task { @MainActor in
-            defer {
-                if previewStillGeneration == token { previewStillGenerator = nil; previewStillTask = nil }
-            }
-            // 탐색 중에는 마지막 입력만 처리해 중복 디코딩을 줄입니다.
-            try? await Task.sleep(for: .milliseconds(100))
+            defer { if previewStillGeneration == token { previewStillTask = nil } }
+            if !immediate { try? await Task.sleep(for: .milliseconds(60)) }
             guard !Task.isCancelled, previewStillGeneration == token,
-                  player.currentItem === item, !wantsPlayback, !isSeeking else { return }
-            let generator = AVAssetImageGenerator(asset: item.asset)
-            generator.videoComposition = videoComposition
-            generator.requestedTimeToleranceBefore = .zero
-            generator.requestedTimeToleranceAfter = .zero
-            previewStillGenerator = generator
+                  player.currentItem === item, !wantsPlayback else { return }
             do {
-                let (frame, _) = try await generator.image(at: CMTime(seconds: target, preferredTimescale: 600))
+                let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
+                    videoComposition: videoComposition, time: target)
                 guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item,
                       !wantsPlayback, abs(playhead - logicalTime) < 0.025 else { return }
                 previewStillImage = UIImage(cgImage: frame)
                 previewStillTime = logicalTime
+                previewStillSuccessfulGeneration = token
                 previewStillError = nil
             } catch {
                 guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item else { return }
-                previewStillImage = nil; previewStillTime = nil
-                previewStillError = "효과 정지 프레임 생성 실패: " + error.localizedDescription
+                // 기존 정상 프레임은 지우지 않습니다. 실패를 검정 화면으로 숨기지 않고 재시도를 제공합니다.
+                previewStillError = "정지 미리보기 실패: " + error.localizedDescription
             }
         }
     }
@@ -7936,6 +8775,7 @@ struct EditorView: View {
     }
 
     private func refreshPreview() {
+        if colorDraft != nil { cancelColorFastPreview() }
         previewTask?.cancel()
         cancelPreviewStill(clear: false)
         pausePlayback()
@@ -7962,10 +8802,14 @@ struct EditorView: View {
         if let draft = effectDraft, let index = snapshot.clips.firstIndex(where: { $0.id == draft.original.id }) {
             snapshot.clips[index] = draft.renderedClip()
         }
-        snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips)
+        if let draft = colorDraft {
+            snapshot.clips = draft.applying(to: snapshot.clips)
+        }
+        let colorEditing = colorDraft != nil
+        if !colorEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
         previewTask = Task { @MainActor in
             do {
-                let result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720)
+                let result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: colorEditing)
                 try Task.checkCancellation()
                 let item = AVPlayerItem(asset: result.composition)
                 previewCanvas = result.videoComposition.renderSize
@@ -7973,12 +8817,11 @@ struct EditorView: View {
                 item.videoComposition = result.videoComposition
                 player.replaceCurrentItem(with: item)
                 player.actionAtItemEnd = .pause
+                // player status/seek가 지연되더라도 새 효과의 정지 프레임은 바로 준비합니다.
+                schedulePreviewStill(item: item, logicalTime: playhead, immediate: true)
                 try await awaitPreviewItemReady(item)
                 try Task.checkCancellation()
                 guard player.currentItem === item else { return }
-                if item.videoComposition?.customVideoCompositorClass == nil {
-                    cancelPreviewStill(clear: true)
-                }
                 previewLoading = false
                 seekPreview()
                 if playerTimeObserver == nil {
@@ -7995,8 +8838,7 @@ struct EditorView: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                cancelPreviewStill(clear: true)
-                player.replaceCurrentItem(with: nil)
+                // 플레이어 준비 실패 시에도 이미 렌더한 정지 화면 또는 이전 프레임을 유지합니다.
                 previewError = error.localizedDescription
                 previewLoading = false
             }

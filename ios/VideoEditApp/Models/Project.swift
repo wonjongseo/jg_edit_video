@@ -642,6 +642,7 @@ struct HSLAdjustments: Codable, Equatable {
 }
 
 struct RGBCurves: Codable, Equatable {
+    var master: [Double]? = nil // 이전 프로젝트는 마스터 곡선이 없으면 항등함수입니다.
     var red = [0.0, 0.25, 0.5, 0.75, 1.0]
     var green = [0.0, 0.25, 0.5, 0.75, 1.0]
     var blue = [0.0, 0.25, 0.5, 0.75, 1.0]
@@ -654,13 +655,18 @@ struct RGBCurves: Codable, Equatable {
         return Float(min(1, max(0, points[index] * (1 - fraction) + points[index + 1] * fraction)))
     }
 
+    private static func masterValue(_ x: Double, points: [Double]?) -> Double {
+        guard let points else { return x }
+        return Double(value(x, points: points))
+    }
+
     func cube(dimension: Int = 32) -> Data {
         var values: [Float] = []
         values.reserveCapacity(dimension * dimension * dimension * 4)
         for b in 0..<dimension { for g in 0..<dimension { for r in 0..<dimension {
-            values.append(Self.value(Double(r) / Double(dimension - 1), points: red))
-            values.append(Self.value(Double(g) / Double(dimension - 1), points: green))
-            values.append(Self.value(Double(b) / Double(dimension - 1), points: blue))
+            values.append(Self.value(Self.masterValue(Double(r) / Double(dimension - 1), points: master), points: red))
+            values.append(Self.value(Self.masterValue(Double(g) / Double(dimension - 1), points: master), points: green))
+            values.append(Self.value(Self.masterValue(Double(b) / Double(dimension - 1), points: master), points: blue))
             values.append(1)
         } } }
         return values.withUnsafeBytes { Data($0) }
@@ -918,6 +924,7 @@ struct EditClip: Identifiable, Codable, Equatable {
     var hue: Double? = nil
     var sharpness: Double? = nil
     var vignetteAmount: Double? = nil
+    var advancedColor: AdvancedColorGrade? = nil
     var highlights: Double? = nil
     var shadows: Double? = nil
     var rotationDegrees: Double? = nil
@@ -1604,7 +1611,7 @@ enum PreviewClipOptimizer {
                previous.brightness == clip.brightness, previous.contrast == clip.contrast, previous.saturation == clip.saturation,
                previous.exposure == clip.exposure, previous.warmth == clip.warmth, previous.hue == clip.hue,
                previous.sharpness == clip.sharpness, previous.vignetteAmount == clip.vignetteAmount,
-               previous.highlights == clip.highlights, previous.shadows == clip.shadows,
+               previous.highlights == clip.highlights, previous.shadows == clip.shadows, previous.advancedColor == clip.advancedColor,
                previous.fadeIn != true, clip.fadeIn != true {
                 result[result.count - 1].end = clip.end
             } else {
