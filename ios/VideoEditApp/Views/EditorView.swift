@@ -436,23 +436,28 @@ private struct ArtworkPreview: View {
     let gifURL: URL?
     let time: Double
     @State private var frames: [(CGImage, Double)] = []
-    @State private var image: UIImage?
-    // 크기 조절 중 매 프레임 텍스트와 스티커 이미지를 다시 그리지 않습니다.
+    // 드래그 중 같은 래스터를 재사용하고, 서식 변경 시 이전 이미지가 남지 않도록 합니다.
     private var renderSize: CGSize {
         let width = max(64, (size.width * 2 / 64).rounded(.up) * 64)
         let aspect = size.width > 0 ? size.height / size.width : 1
         return CGSize(width: width, height: max(1, (width * aspect).rounded()))
     }
+
     var body: some View {
         Color.clear.overlay {
-            if let frame = GIFFrames.frame(frames, at: time) { Image(uiImage: UIImage(cgImage: frame)).resizable().scaledToFit() }
-            else if let image { Image(uiImage: image).resizable().scaledToFit() }
+            if let frame = GIFFrames.frame(frames, at: time), gifURL != nil {
+                Image(uiImage: UIImage(cgImage: frame)).resizable().scaledToFit()
+            } else {
+                // 비동기 @State 이미지 대신 현재 값에 대응하는 래스터를 즉시 표시합니다.
+                Image(uiImage: OverlayArtwork.previewImage(
+                    for: item, size: renderSize,
+                    fontSize: fontSize.map { $0 * renderSize.width / max(1, size.width) }
+                )).resizable().scaledToFit()
+            }
         }
         .frame(width: size.width, height: size.height)
-        .task(id: "\(item.text ?? "")-\(item.style ?? "")-\(item.sticker ?? "")-\(item.shape ?? "")-\(item.gifFile ?? "")-\(item.textColor ?? "")-\(item.fontName ?? "")-\(item.textAlignment ?? "")-\(item.isItalic ?? false)-\(item.isUnderlined ?? false)-\(item.outline ?? false)-\(item.letterSpacing ?? 0)-\(item.lineSpacing ?? 0)-\(item.textShadow ?? false)-\(item.textBackground ?? "")-\(renderSize.width)-\(renderSize.height)-\(fontSize ?? 0)") {
-            // 미리보기용 2배 해상도 래스터는 위치 변경 중 재생성하지 않습니다.
+        .task(id: gifURL) {
             frames = gifURL.map { GIFFrames.load($0) } ?? []
-            image = OverlayArtwork.image(for: item, size: renderSize, fontSize: fontSize.map { $0 * renderSize.width / max(1, size.width) })
         }
     }
 }
@@ -490,10 +495,113 @@ private struct TrackDrag {
     var delta: Double = 0
 }
 
+// 글꼴 가져오기 전용 요청입니다. 파일 앱을 연 뒤 선택 대상이 바뀌어도 다른 객체에 적용하지 않습니다.
+private struct FontImportRequest: Identifiable {
+    let id = UUID()
+    let projectID: UUID
+    let overlayID: UUID
+}
+
+// 다른 SwiftUI 파일 가져오기 모디파이어와 충돌하지 않도록 전용 UIKit 선택기를 사용합니다.
+private struct FontDocumentPicker: UIViewControllerRepresentable {
+    let onSelect: (URL) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        // 일부 파일 제공자는 TTF/OTF를 일반 데이터로 보고합니다.
+        // 실제 형식 검증은 파일을 선택한 뒤 CoreText에서 수행합니다.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.font, .data], asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let parent: FontDocumentPicker
+        private var completed = false
+
+        init(parent: FontDocumentPicker) { self.parent = parent }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard !completed else { return }
+            completed = true
+            if let url = urls.first { parent.onSelect(url) }
+            else { parent.onCancel() }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            guard !completed else { return }
+            completed = true
+            parent.onCancel()
+        }
+    }
+}
+
+private struct TextFontBrowser: View {
+    let choices: [TextFontChoice]
+    let current: CanvasOverlay
+    let onSelect: (TextFontChoice) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    private var visibleChoices: [TextFontChoice] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return choices }
+        return choices.filter { $0.title.localizedCaseInsensitiveContains(query) || ($0.name ?? "").localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(visibleChoices) { choice in
+                Button {
+                    onSelect(choice)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(choice.title).font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(AppTheme.primaryText)
+                            Text(current.text?.isEmpty == false ? String((current.text ?? "").prefix(22)) : "Aa 한글 日本語")
+                                .font(choice.name.map { Font.custom($0, size: 23) } ?? Font.system(size: 23, weight: .semibold))
+                                .foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                        }
+                        Spacer()
+                        if choice.file != nil {
+                            Image(systemName: "doc").foregroundStyle(AppTheme.secondaryText).accessibilityLabel("가져온 글꼴")
+                        }
+                        if choice.matches(current) { Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
+                    }.contentShape(Rectangle()).padding(.vertical, 4)
+                }.buttonStyle(.plain)
+                    .accessibilityAddTraits(choice.matches(current) ? .isSelected : [])
+            }
+            .searchable(text: $search, prompt: "글꼴 검색")
+            .navigationTitle("모든 글꼴")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } } }
+        }
+    }
+}
+
 struct EditorView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @Environment(\.dismiss) private var dismiss
-    @State var project: EditProject
+    // EditProject는 ID만 비교하므로 직접 @State에 넣으면 내용 변경이 무시될 수 있습니다.
+    // 편집 상태마다 새로운 revision을 부여해 SwiftUI가 즉시 화면을 갱신하도록 합니다.
+    @State private var editorProject: EditorProjectState
+
+    private var project: EditProject {
+        get { editorProject.project }
+        nonmutating set { editorProject = EditorProjectState(project: newValue) }
+    }
+
+    init(project: EditProject) {
+        _editorProject = State(initialValue: EditorProjectState(project: project))
+    }
+
     @State private var player = AVPlayer()
     @State private var wantsPlayback = false
     @State private var isSeeking = false
@@ -517,8 +625,14 @@ struct EditorView: View {
     @State private var processingPitch = false
     @State private var generatingSpeech = false
     @State private var generatingCaptions = false
-    @State private var showFontImporter = false
-    @State private var fontTargetOverlayID: UUID?
+    @State private var fontImportRequest: FontImportRequest?
+    @State private var pendingFontImportError: String?
+    @State private var fontImportError: String?
+    @State private var importedTextFonts: [TextFontChoice] = []
+    @State private var showTextFontBrowser = false
+    @State private var textColorTarget = "글자색"
+    @State private var showTextHexEditor = false
+    @State private var textHexDraft = ""
     @State private var showLUTImporter = false
     @State private var lutTargetClipID: UUID?
     @State private var showSubtitleImporter = false
@@ -643,8 +757,16 @@ struct EditorView: View {
             history = savedHistory.undo
             redoHistory = savedHistory.redo
             if project.overlays == nil { project.overlays = project.canvasOverlays }
+            // 시스템 폰트 목록에는 이후 프로젝트에서 가져온 폰트를 섞지 않습니다.
+            _ = ProjectFont.systemChoices
+            importedTextFonts = ProjectFont.importedChoices(in: library.projectFile("fonts", projectID: project.id).deletingLastPathComponent())
+            let loadedFiles = Set(importedTextFonts.compactMap(\.file))
             for item in project.canvasOverlays {
-                if let file = item.fontFile { _ = try? ProjectFont.register(library.projectFile(file, projectID: project.id)) }
+                if let file = item.fontFile, !loadedFiles.contains(file),
+                   let name = try? ProjectFont.register(library.projectFile(file, projectID: project.id)),
+                   !importedTextFonts.contains(where: { $0.file == file }) {
+                    importedTextFonts.append(TextFontChoice(title: name, name: name, file: file))
+                }
             }
             refreshPreview()
         }
@@ -675,26 +797,29 @@ struct EditorView: View {
                 persist()
             } catch { importError = error.localizedDescription }
         }
-        .fileImporter(isPresented: $showFontImporter, allowedContentTypes: [.font]) { result in
-            do {
-                let source = try result.get()
-                let access = source.startAccessingSecurityScopedResource()
-                defer { if access { source.stopAccessingSecurityScopedResource() } }
-                guard let id = fontTargetOverlayID,
-                      let index = project.overlays?.firstIndex(where: { $0.id == id }),
-                      project.overlays?[index].locked != true else { return }
-                let ext = source.pathExtension.lowercased()
-                guard ["ttf", "otf"].contains(ext) else { throw ProjectError.cannotReadSelectedMedia }
-                let name = "font_\(UUID().uuidString).\(ext)"
-                let destination = library.projectFile(name, projectID: project.id)
-                try FileManager.default.copyItem(at: source, to: destination)
-                do {
-                    let fontName = try ProjectFont.register(destination)
-                    pausePlayback(); pushUndo(); project.overlays?[index].fontName = fontName; project.overlays?[index].fontFile = name
-                    persist(); refreshPreview()
-                } catch { try? FileManager.default.removeItem(at: destination); throw error }
-            } catch { importError = error.localizedDescription }
-            fontTargetOverlayID = nil
+        .background {
+            // 독립적인 프레젠테이션 호스트에서 글꼴 선택기와 오류창을 표시합니다.
+            Color.clear
+                .frame(width: 1, height: 1)
+                .sheet(item: $fontImportRequest, onDismiss: {
+                    fontImportError = pendingFontImportError
+                    pendingFontImportError = nil
+                }) { request in
+                    FontDocumentPicker(onSelect: { source in
+                        importTextFont(source, request: request)
+                        fontImportRequest = nil
+                    }, onCancel: {
+                        fontImportRequest = nil
+                    })
+                }
+                .alert("글꼴 가져오기 실패", isPresented: Binding(
+                    get: { fontImportError != nil },
+                    set: { if !$0 { fontImportError = nil } }
+                )) {
+                    Button("확인", role: .cancel) { fontImportError = nil }
+                } message: {
+                    Text(fontImportError ?? "")
+                }
         }
         .fileImporter(isPresented: $showLUTImporter, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .plainText, .plainText]) { result in
             do {
@@ -840,9 +965,9 @@ struct EditorView: View {
                     }
                 } else if textMode {
                     if geometry.size.width > geometry.size.height {
-                        HStack(spacing: 0) { AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity); AnyView(textModePanel).frame(width: geometry.size.width * 0.43) }
+                        HStack(spacing: 0) { AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity); AnyView(textModePanel(scrollOptions: true)).frame(width: geometry.size.width * 0.43) }
                     } else {
-                        VStack(spacing: 0) { AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity); AnyView(textModePanel) }
+                        VStack(spacing: 0) { AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity); AnyView(textModePanel()) }
                     }
                 } else if geometry.size.width > geometry.size.height {
                     HStack(spacing: 0) {
@@ -890,9 +1015,15 @@ struct EditorView: View {
             }
             .task(id: "\(textMode)-\(textTab)-\(animationTab)") {
                 guard textMode, textTab == "애니메이션" else { return }
+                // 프레임 간 실제 경과 시간을 사용해 미리보기 속도가 출력과 달라지지 않게 합니다.
+                var lastTick = ProcessInfo.processInfo.systemUptime
                 while !Task.isCancelled {
-                    textAnimationPreviewTime += 1.0 / 30.0
-                    try? await Task.sleep(for: .milliseconds(33))
+                    do { try await Task.sleep(for: .milliseconds(33)) }
+                    catch { break }
+                    guard !Task.isCancelled else { break }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    textAnimationPreviewTime += max(0, now - lastTick)
+                    lastTick = now
                 }
             }
             .interactiveDismissDisabled(importing)
@@ -1003,32 +1134,42 @@ struct EditorView: View {
                 let height = previewCanvas.height * scale
                 ZStack(alignment: .topLeading) {
                     Color.clear
-                    if !showFullPreview && trimDragClipID == nil { pipHandles(canvas: CGSize(width: width, height: height)) }
-                    ForEach(project.canvasOverlays.filter { $0.hidden != true && $0.interval(duration: project.duration).contains(trimOverlayTime ?? playhead) }) { item in
+                    if !textMode && !showFullPreview && trimDragClipID == nil { pipHandles(canvas: CGSize(width: width, height: height)) }
+                    ForEach(project.canvasOverlays.filter {
+                        $0.hidden != true && ($0.interval(duration: project.duration).contains(trimOverlayTime ?? playhead) || (textMode && editingOverlay == $0.id))
+                    }) { item in
                         let storedPosition = MotionPoint.position(item.motion, at: trimOverlayTime ?? playhead, fallback: CGPoint(x: item.x, y: item.y))
                         let position = overlayDragPosition?.id == item.id ? (overlayDragPosition?.point ?? storedPosition) : storedPosition
-                        let layoutItem = itemWithPreviewBox(item)
+                        let layoutItem = itemWithPreviewBox(textPreviewItem(item))
                         let layout = OverlayArtwork.layout(for: layoutItem, in: CGSize(width: width, height: height))
                         let size = layout.size
-                        let range = item.interval(duration: project.duration)
-                        let cycle = textAnimationPreviewTime.truncatingRemainder(dividingBy: 1.5)
-                        let animationTime = textMode && editingOverlay == item.id && textTab == "애니메이션"
-                            ? (animationTab == "아웃" ? max(range.lowerBound, range.upperBound - 0.6 + min(cycle, 0.6)) : min(range.upperBound, range.lowerBound + cycle))
-                            : (trimOverlayTime ?? playhead)
-                        let animation = textMode && editingOverlay == item.id && textTab != "애니메이션"
-                            ? OverlayAnimationState() : OverlayAnimationState.value(for: item, time: animationTime, duration: project.duration)
-                        ArtworkPreview(item: item, size: size, fontSize: layout.fontSize, gifURL: item.gifFile.map { library.projectFile($0, projectID: project.id) }, time: (trimOverlayTime ?? playhead) - (item.visibleFrom ?? 0))
-                        .scaleEffect(animation.scale * item.scale(at: animationTime) / item.safeScale)
-                        .opacity(item.opacity(at: animationTime) * animation.opacity)
-                        .offset(x: animation.x * width, y: animation.y * height)
+                        let animationTime = trimOverlayTime ?? playhead
+                        let isAnimationPreview = textMode && editingOverlay == item.id && textTab == "애니메이션"
+                        let showsSelection = !showFullPreview && !wantsPlayback && overlaySelection == item.id
+                        let showsResizeHandle = showsSelection && !isAnimationPreview && item.text != nil && item.locked != true
+                        let animation: OverlayAnimationState = {
+                            if textMode && editingOverlay == item.id {
+                                guard textTab == "애니메이션" else { return OverlayAnimationState() }
+                                let part: OverlayAnimationState.PreviewPart = animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
+                                return OverlayAnimationState.preview(for: item, elapsed: textAnimationPreviewTime, duration: project.duration, part: part)
+                            }
+                            return OverlayAnimationState.value(for: item, time: animationTime, duration: project.duration)
+                        }()
+                        ArtworkPreview(item: layoutItem, size: size, fontSize: layout.fontSize, gifURL: item.gifFile.map { library.projectFile($0, projectID: project.id) }, time: (trimOverlayTime ?? playhead) - (item.visibleFrom ?? 0))
+                        // 기존 수동 불투명도는 텍스트에만 적용하고 선택 영역은 편집 가능하게 유지합니다.
+                        .opacity(item.opacity(at: animationTime))
                         .overlay {
-                            if !showFullPreview && overlaySelection == item.id {
+                            if showsSelection {
                                 RoundedRectangle(cornerRadius: 5).strokeBorder(AppTheme.accent, lineWidth: 1.5)
+                                    .allowsHitTesting(false)
                             }
                         }
-                        .rotationEffect(.degrees(item.rotation(at: animationTime)))
                         .contentShape(Rectangle())
                         .onTapGesture {
+                            if textMode {
+                                if editingOverlay == item.id { textTab = "입력"; textFocused = true }
+                                return
+                            }
                             inspectorOpen = true
                             overlaySelection = item.id
                             selectedTrack = .overlay(item.id)
@@ -1037,7 +1178,7 @@ struct EditorView: View {
                             if item.text != nil && item.locked != true && !textMode { beginTextMode(item) }
                         }
                         .gesture(DragGesture(coordinateSpace: .global).onChanged { value in
-                            guard item.locked != true else { return }
+                            guard !isAnimationPreview, item.locked != true, !textMode || editingOverlay == item.id else { return }
                             if overlayDragStart == nil {
                                 pausePlayback()
                                 overlayDragStart = position
@@ -1063,10 +1204,10 @@ struct EditorView: View {
                             if item.motion != nil {
                                 project.overlays?[index].motion = MotionPoint.setting(item.motion, time: playhead, position: draft.point)
                             }
-                            persist()
+                            if !textMode { persist() }
                         })
                         .overlay(alignment: .bottomTrailing) {
-                            if item.text != nil && item.locked != true && overlaySelection == item.id && !showFullPreview {
+                            if showsResizeHandle {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                                     .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                                     .frame(width: 30, height: 30).background(AppTheme.accent, in: Circle())
@@ -1093,43 +1234,57 @@ struct EditorView: View {
                                         if !textMode { pushUndo() }
                                         if drag.changedWidth { project.overlays?[index].textBoxWidth = drag.width }
                                         if drag.changedHeight { project.overlays?[index].textBoxHeight = drag.height }
-                                        persist()
+                                        if !textMode { persist() }
                                     })
                                     .accessibilityLabel("텍스트 상자 크기 조절")
                             }
                         }
                         .simultaneousGesture(MagnificationGesture().onChanged { value in
-                            guard item.locked != true, overlaySelection == item.id, trimDragClipID == nil,
+                            guard !isAnimationPreview, item.locked != true, overlaySelection == item.id, trimDragClipID == nil,
                                   let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
                             if overlayPinch == nil {
-                                if overlayRotate == nil { pushUndo() }
+                                if !textMode && overlayRotate == nil { pushUndo() }
                                 pausePlayback(); overlayPinch = (item.id, project.overlays?[index].scale(at: playhead) ?? 1)
                             }
                             guard let state = overlayPinch, state.id == item.id else { return }
                             project.overlays?[index].setScale(min(2, max(0.35, state.scale * value)), at: playhead)
                         }.onEnded { _ in
                             guard overlayPinch?.id == item.id else { return }
-                            overlayPinch = nil; persist()
+                            overlayPinch = nil; if !textMode { persist() }
                         })
                         .simultaneousGesture(RotationGesture().onChanged { value in
-                            guard item.locked != true, overlaySelection == item.id, trimDragClipID == nil,
+                            guard !isAnimationPreview, item.locked != true, overlaySelection == item.id, trimDragClipID == nil,
                                   let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
                             if overlayRotate == nil {
-                                if overlayPinch == nil { pushUndo() }
+                                if !textMode && overlayPinch == nil { pushUndo() }
                                 pausePlayback(); overlayRotate = (item.id, project.overlays?[index].rotation(at: playhead) ?? 0)
                             }
                             guard let state = overlayRotate, state.id == item.id else { return }
                             project.overlays?[index].setRotation(state.degrees + value.degrees, at: playhead)
                         }.onEnded { _ in
                             guard overlayRotate?.id == item.id else { return }
-                            overlayRotate = nil; persist()
+                            overlayRotate = nil; if !textMode { persist() }
                         })
-                        .position(x: position.x * width, y: position.y * height)
+                        // 텍스트, 배경, 선택 테두리와 핸들을 하나의 좌표계에서 변환합니다.
+                        // 크기/회전/페이드는 장식을 추가한 뒤 적용해야 서로 어긋나지 않습니다.
+                        .compositingGroup()
+                        .scaleEffect(animation.scale * item.scale(at: animationTime) / item.safeScale)
+                        .rotationEffect(.degrees(item.rotation(at: animationTime) + animation.rotation))
+                        .opacity(animation.opacity)
+                        .position(x: (position.x + animation.x) * width, y: (position.y + animation.y) * height)
                     }
                 }.frame(width: width, height: height)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
         }.allowsHitTesting(!showFullPreview && trimDragClipID == nil)
+    }
+
+    private func textPreviewItem(_ item: CanvasOverlay) -> CanvasOverlay {
+        guard textMode, editingOverlay == item.id, item.text?.isEmpty == true else { return item }
+        var preview = item
+        // 빈 입력란에서도 스타일을 미리 확인할 수 있으며 실제 저장값은 변경하지 않습니다.
+        preview.text = "텍스트 입력"
+        return preview
     }
 
     private func itemWithPreviewBox(_ item: CanvasOverlay) -> CanvasOverlay {
@@ -2320,7 +2475,7 @@ struct EditorView: View {
     }
 
     private func beginTextMode(_ existing: CanvasOverlay?) {
-        guard project.duration > 0 else { return }
+        guard project.duration > 0, !textMode, existing?.locked != true, existing?.hidden != true else { return }
         pausePlayback()
         textModeOriginal = project.canvasOverlays
         textModeHistory = history
@@ -2335,15 +2490,23 @@ struct EditorView: View {
         project.overlays = project.canvasOverlays
         activeTool = "텍스트"
         textTab = "입력"
+        textColorTarget = "글자색"
+        animationTab = "인"
+        textAnimationPreviewTime = 0
+        pipSelection = nil
         textMode = true
-        if playhead >= project.duration { seek(to: start) }
+        let range = item.interval(duration: project.duration)
+        if !range.contains(playhead) || playhead >= project.duration { seek(to: range.lowerBound) }
         textFocused = true
     }
 
     private func updateTextDraft(_ change: (inout CanvasOverlay) -> Void) {
-        guard let id = editingOverlay, let index = project.overlays?.firstIndex(where: { $0.id == id }) else { return }
+        guard textMode, let id = editingOverlay else { return }
         var overlays = project.canvasOverlays
+        guard let index = overlays.firstIndex(where: { $0.id == id }) else { return }
+        let previous = overlays[index]
         change(&overlays[index])
+        guard overlays[index] != previous else { return }
         project.overlays = overlays
     }
 
@@ -2357,104 +2520,490 @@ struct EditorView: View {
             overlaySelection = nil; selectedTrack = nil
         } else {
             updateTextDraft { $0.text = value }
-            let final = project.overlays
+            let final = project.canvasOverlays
             project.overlays = textModeOriginal
             history = textModeHistory; redoHistory = textModeRedo
-            pushUndo()
+            if final != textModeOriginal { pushUndo() }
             project.overlays = final
         }
         textMode = false; editingOverlay = nil
         persist()
     }
 
-    private var textModePanel: some View {
+    private func textModePanel(scrollOptions: Bool = false) -> some View {
         VStack(spacing: 0) {
-            if textTab == "입력" {
-                TextField("여기에 입력", text: $titleDraft, axis: .vertical)
-                    .lineLimit(1...6).focused($textFocused)
-                    .padding(14).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12)).padding(12)
-                    .onChange(of: titleDraft) { _, value in updateTextDraft { $0.text = value } }
-            }
-            HStack {
-                Button { finishTextMode(save: false) } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("텍스트 편집 취소")
-                Spacer()
-                ForEach(["입력", "스타일", "색상", "글꼴", "정렬", "애니메이션"], id: \.self) { tab in
-                    Button { textTab = tab; textFocused = tab == "입력" } label: {
-                        Image(systemName: ["입력":"keyboard", "스타일":"textformat.alt", "색상":"paintpalette.fill", "글꼴":"textformat", "정렬":"text.alignleft", "애니메이션":"circle.lefthalf.filled"][tab] ?? "circle")
-                            .font(.system(size: 19, weight: .medium)).frame(minWidth: 36, minHeight: 44)
-                            .foregroundStyle(textTab == tab ? AppTheme.accent : AppTheme.primaryText)
-                            .background(textTab == tab ? AppTheme.elevated : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                    }.buttonStyle(.plain).accessibilityLabel(tab)
+            HStack(spacing: 8) {
+                Button { finishTextMode(save: false) } label: {
+                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }.accessibilityLabel("텍스트 편집 취소")
+                Spacer(minLength: 0)
+                VStack(spacing: 2) {
+                    Text("텍스트 편집").font(.system(size: 15, weight: .semibold))
+                    Text("실시간 미리보기").font(.system(size: 10))
+                        .foregroundStyle(AppTheme.secondaryText)
                 }
-                Spacer()
-                Button { finishTextMode(save: true) } label: { Image(systemName: "checkmark").frame(width: 44, height: 44) }.accessibilityLabel("텍스트 편집 완료")
-            }.padding(.horizontal, 6)
-            if textTab != "입력", let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        if textTab == "애니메이션" {
-                            ForEach(["인", "아웃", "루프"], id: \.self) { section in
-                                Button(section) { animationTab = section }
-                                    .buttonStyle(.bordered).tint(animationTab == section ? AppTheme.accent : AppTheme.secondaryText)
+                Spacer(minLength: 0)
+                Button { finishTextMode(save: true) } label: {
+                    Label("완료", systemImage: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .padding(.horizontal, 12).frame(minHeight: 40)
+                        .foregroundStyle(AppTheme.accentForeground)
+                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 12))
+                }.accessibilityLabel("텍스트 편집 완료")
+            }.padding(.horizontal, 10).padding(.vertical, 4)
+            Divider()
+            // 기능 이름을 표시하고 취소·완료를 스크롤 영역 밖에 배치합니다.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 3) {
+                    ForEach([("입력", "keyboard"), ("스타일", "textformat.alt"),
+                             ("색상", "paintpalette"), ("글꼴", "textformat"),
+                             ("정렬", "text.alignleft"), ("애니메이션", "circle.lefthalf.filled")], id: \.0) { tab, icon in
+                        Button {
+                            textTab = tab
+                            textFocused = tab == "입력"
+                            if tab == "애니메이션" { textAnimationPreviewTime = 0 }
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: icon).font(.system(size: 19, weight: .medium))
+                                Text(tab).font(.system(size: 10, weight: .medium)).lineLimit(1)
                             }
-                            let choices = animationTab == "루프" ? ["없음", "두근", "둥실", "깜빡"] : ["없음", "페이드", "확대", "왼쪽", "오른쪽", "위", "아래"]
-                            ForEach(choices, id: \.self) { label in
-                                let value = ["페이드":"fade", "확대":"zoom", "왼쪽":"left", "오른쪽":"right", "위":"up", "아래":"down", "두근":"pulse", "둥실":"float", "깜빡":"blink"][label]
-                                let current = animationTab == "인" ? item.animationIn : animationTab == "아웃" ? item.animationOut : item.animationLoop
-                                Button(label) {
-                                    updateTextDraft { overlay in
-                                        if animationTab == "인" { overlay.animationIn = value }
-                                        else if animationTab == "아웃" { overlay.animationOut = value }
-                                        else { overlay.animationLoop = value }
-                                    }
-                                }.buttonStyle(.bordered).tint(current == value ? AppTheme.accent : AppTheme.secondaryText)
-                            }
-                        } else if textTab == "색상" {
-                            ForEach(["FFFFFF", "000000", "FF334F", "FF8C42", "FFD84D", "73DC82", "58A6FF", "B48BFF"], id: \.self) { hex in
-                                let rgb = UInt(hex, radix: 16) ?? 0
-                                let selected = (item.textColor ?? (item.style == "paper" ? "1F1F1F" : "FFFFFF")) == hex
-                                Button { updateTextDraft { $0.textColor = hex } } label: {
-                                    Circle().fill(Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255))
-                                        .frame(width: 36, height: 36).overlay(Circle().strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText.opacity(0.5), lineWidth: selected ? 3 : 1))
-                                        .padding(4)
-                                }.accessibilityLabel("텍스트 색상 \(hex)")
-                            }
-                        } else if textTab == "글꼴" {
-                            ForEach(["시스템", "HelveticaNeue", "Georgia", "Menlo", "AvenirNext-Bold"], id: \.self) { font in
-                                let selected = (item.fontName ?? "시스템") == font
-                                Button { updateTextDraft { $0.fontName = font == "시스템" ? nil : font } } label: {
-                                    Text(font).font(font == "시스템" ? .system(size: 15) : .custom(font, size: 15))
-                                        .padding(.horizontal, 14).frame(height: 44)
-                                        .background(selected ? AppTheme.accent.opacity(0.25) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? AppTheme.accent : .clear, lineWidth: 2))
-                                }.buttonStyle(.plain)
-                            }
-                        } else if textTab == "정렬" {
-                            ForEach(["left", "center", "right"], id: \.self) { value in
-                                let label = value == "left" ? "왼쪽" : value == "right" ? "오른쪽" : "가운데"
-                                let icon = value == "left" ? "text.alignleft" : value == "right" ? "text.alignright" : "text.aligncenter"
-                                Button { updateTextDraft { $0.textAlignment = value } } label: {
-                                    Label(label, systemImage: icon).padding(10)
-                                        .background((item.textAlignment ?? "center") == value ? AppTheme.accent.opacity(0.25) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                                }.buttonStyle(.plain)
-                            }
-                            Button("밑줄") { updateTextDraft { $0.isUnderlined = !($0.isUnderlined ?? false) } }.tint(item.isUnderlined == true ? AppTheme.accent : AppTheme.secondaryText).buttonStyle(.bordered)
-                            Button("기울임") { updateTextDraft { $0.isItalic = !($0.isItalic ?? false) } }.tint(item.isItalic == true ? AppTheme.accent : AppTheme.secondaryText).buttonStyle(.bordered)
-                        } else {
-                            ForEach(["기본", "클린", "페이퍼", "바이올렛", "시네마"], id: \.self) { label in
-                                let style = ["기본":"default", "클린":"clean", "페이퍼":"paper", "바이올렛":"violet", "시네마":"cinema"][label] ?? "default"
-                                Button { updateTextDraft { $0.style = style == "default" ? nil : style; $0.textColor = nil } } label: {
-                                    Text(label).padding(.horizontal, 14).frame(height: 44)
-                                        .background((item.style ?? "default") == style ? AppTheme.accent.opacity(0.25) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke((item.style ?? "default") == style ? AppTheme.accent : .clear, lineWidth: 2))
-                                }.buttonStyle(.plain)
-                            }
-                            Button("외곽선") { updateTextDraft { $0.outline = !($0.outline ?? false) } }.tint(item.outline == true ? AppTheme.accent : AppTheme.secondaryText).buttonStyle(.bordered)
-                        }
-                    }.padding(12)
-                }.frame(minHeight: 70)
+                            .frame(minWidth: 47, minHeight: 48)
+                            .foregroundStyle(textTab == tab ? AppTheme.accent : AppTheme.secondaryText)
+                            .background(textTab == tab ? AppTheme.accent.opacity(0.13) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 10))
+                        }.accessibilityLabel(tab)
+                            .accessibilityAddTraits(textTab == tab ? .isSelected : [])
+                    }
+                }.padding(.horizontal, 10).padding(.vertical, 7)
             }
-        }.background(AppTheme.surface)
+            Divider()
+            if textTab == "입력" {
+                TextField("여기에 입력", text: Binding(
+                    get: { titleDraft },
+                    set: { value in
+                        titleDraft = value
+                        updateTextDraft { $0.text = value }
+                    }), axis: .vertical)
+                    .lineLimit(1...3).focused($textFocused)
+                    .padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(12)
+            } else if let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
+                if scrollOptions {
+                    ScrollView(.vertical, showsIndicators: true) { textFormatOptions(item) }
+                } else {
+                    textFormatOptions(item)
+                }
+            }
+        }.buttonStyle(.plain)
+            .foregroundStyle(AppTheme.primaryText)
+            .background(AppTheme.surface)
+        .sheet(isPresented: $showTextFontBrowser) {
+            if textMode, let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
+                TextFontBrowser(choices: [.system] + importedTextFonts + ProjectFont.systemChoices, current: item,
+                                onSelect: selectTextFont)
+            }
+        }
+        .alert("사용자 지정 색상", isPresented: $showTextHexEditor) {
+            TextField("RRGGBB", text: $textHexDraft)
+                .textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("취소", role: .cancel) {}
+            Button("적용") {
+                if let hex = OverlayArtwork.normalizedHex(textHexDraft) {
+                    applyTextColor(hex, background: textColorTarget == "배경색")
+                }
+            }.disabled(OverlayArtwork.normalizedHex(textHexDraft) == nil)
+        } message: {
+            Text("6자리 HEX 색상 코드를 입력하세요. 예: #FF6347")
+        }
+    }
+
+    private func textOption<Content: View>(_ label: String, selected: Bool,
+                                           action: @escaping () -> Void,
+                                           @ViewBuilder content: () -> Content) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                content()
+                Text(label).font(.system(size: 11, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10).frame(minWidth: 58, minHeight: 58)
+            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+            .background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.elevated,
+                        in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
+        }.buttonStyle(.plain).accessibilityLabel(label)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func textFormatOptions(_ item: CanvasOverlay) -> some View {
+        VStack(spacing: 7) {
+            if textTab == "스타일" {
+                textStylePanel(item)
+            } else if textTab == "색상" {
+                textColorOptions(item)
+            } else if textTab == "글꼴" {
+                textFontOptions(item)
+            } else {
+                if textTab == "애니메이션" {
+                    HStack(spacing: 6) {
+                        ForEach([("인", "등장"), ("아웃", "퇴장"), ("루프", "반복")], id: \.0) { value, label in
+                            textSegment(label, selected: animationTab == value) {
+                                animationTab = value
+                                textAnimationPreviewTime = 0
+                            }
+                        }
+                    }.padding(.horizontal, 12).padding(.top, 8)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        switch textTab {
+                        case "정렬": textAlignmentOptions(item)
+                        case "애니메이션": textAnimationOptions(item)
+                        default: EmptyView()
+                        }
+                    }.padding(.horizontal, 12).padding(.vertical, 5)
+                }.id(textTab == "애니메이션" ? animationTab : textTab)
+                if textTab == "애니메이션" { textAnimationTiming(item) }
+            }
+        }.padding(.bottom, 8)
+    }
+
+    private func textSegment(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                .background(selected ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,
+                            in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func textStyleOptions(_ item: CanvasOverlay) -> some View {
+        ForEach([("기본", "default"), ("클린", "clean"), ("페이퍼", "paper"),
+                 ("바이올렛", "violet"), ("시네마", "cinema")], id: \.1) { label, style in
+            textOption(label, selected: (item.style ?? "default") == style, action: {
+                updateTextDraft {
+                    $0.style = style == "default" ? nil : style
+                    $0.textColor = nil
+                    $0.textBackground = nil
+                    $0.textBackgroundOpacity = nil
+                }
+            }) {
+                let sample = CanvasOverlay(text: "Aa", x: 0.5, y: 0.5, style: style)
+                Image(uiImage: OverlayArtwork.previewImage(for: sample, size: CGSize(width: 100, height: 52), fontSize: 32))
+                    .resizable().scaledToFit().frame(width: 50, height: 26)
+            }
+        }
+    }
+
+    private func textStylePanel(_ item: CanvasOverlay) -> some View {
+        VStack(spacing: 7) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { textStyleOptions(item) }
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+            }
+            HStack(spacing: 6) {
+                textFormatToggle("외곽선", icon: "textformat.abc", selected: item.outline == true) {
+                    updateTextDraft { $0.outline = !($0.outline ?? false) }
+                }
+                textFormatToggle("밑줄", icon: "underline", selected: item.isUnderlined == true) {
+                    updateTextDraft { $0.isUnderlined = !($0.isUnderlined ?? false) }
+                }
+                textFormatToggle("기울임", icon: "italic", selected: item.isItalic == true) {
+                    updateTextDraft { $0.isItalic = !($0.isItalic ?? false) }
+                }
+                textFormatToggle("그림자", icon: "square.on.square", selected: item.textShadow == true) {
+                    updateTextDraft { $0.textShadow = !($0.textShadow ?? false) }
+                }
+            }.padding(.horizontal, 12)
+        }
+    }
+
+    private func textFormatToggle(_ label: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 16, weight: .medium))
+                Text(label).font(.system(size: 10, weight: .medium)).lineLimit(1)
+            }.frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                .background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private let textPalette = [
+        "FFFFFF", "FAFAFA", "E7E7E7", "B9B9B9", "808080", "414141", "1F1F1F", "000000",
+        "FF334F", "FF5E75", "C9184A", "8B1538", "FF8C42", "FFB36B",
+        "FFCD38", "FFE88A", "9ACD32", "D9F99D", "73DC82", "1D9A58",
+        "2DD4BF", "0D9488", "64D9FF", "0891B2", "58A6FF", "2563EB",
+        "1E3A8A", "7190FF", "B48BFF", "7C3AED", "5835BC", "5730BA", "A855C7", "05668D",
+        "FF8BD4", "DB2777", "F5D3BD", "D6A678", "885B42", "4B3126"
+    ]
+
+    private func applyTextColor(_ hex: String, background: Bool) {
+        guard let value = OverlayArtwork.normalizedHex(hex) else { return }
+        updateTextDraft { item in
+            if background {
+                item.textBackground = value
+                if item.textBackgroundOpacity == nil || item.textBackgroundOpacity == 0 { item.textBackgroundOpacity = 1 }
+            } else {
+                item.textColor = value
+            }
+        }
+    }
+
+    private func textColorOptions(_ item: CanvasOverlay) -> some View {
+        let background = textColorTarget == "배경색"
+        let current = background ? OverlayArtwork.textBackgroundBaseColor(for: item) : OverlayArtwork.textForegroundColor(for: item)
+        let selectedHex = OverlayArtwork.hexString(for: current) ?? "FFFFFF"
+        let transparent = background && current.cgColor.alpha == 0
+        let isDefault = background ? item.textBackground == nil && item.textBackgroundOpacity == nil : item.textColor == nil
+        return VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                textSegment("글자색", selected: !background) { textColorTarget = "글자색" }
+                textSegment("배경색", selected: background) { textColorTarget = "배경색" }
+            }.padding(.horizontal, 12).padding(.top, 8)
+
+            textColorControls(background: background, current: current, transparent: transparent, selectedHex: selectedHex, isDefault: isDefault)
+            textColorSwatches(background: background, transparent: transparent, selectedHex: selectedHex)
+
+            if background && !transparent {
+                HStack(spacing: 10) {
+                    Text("배경 불투명도").font(.system(size: 12, weight: .medium))
+                    Slider(value: Binding(
+                        get: { Double(OverlayArtwork.textBackgroundColor(for: item).cgColor.alpha) },
+                        set: { value in updateTextDraft { $0.textBackgroundOpacity = value } }),
+                           in: 0...1, step: 0.01).tint(AppTheme.accent)
+                    Text("\(Int((Double(OverlayArtwork.textBackgroundColor(for: item).cgColor.alpha) * 100).rounded()))%")
+                        .font(.system(size: 11, design: .monospaced)).frame(width: 43, alignment: .trailing)
+                }.padding(.horizontal, 12)
+            }
+        }
+    }
+
+    private func textColorControls(background: Bool, current: UIColor,
+                                   transparent: Bool, selectedHex: String, isDefault: Bool) -> some View {
+        HStack(spacing: 10) {
+            ColorPicker("사용자 지정", selection: Binding(
+                get: { Color(uiColor: transparent ? UIColor.white : current.withAlphaComponent(1)) },
+                set: { color in
+                    if let hex = OverlayArtwork.hexString(for: UIColor(color)) {
+                        applyTextColor(hex, background: background)
+                    }
+                }), supportsOpacity: false)
+                .font(.system(size: 12, weight: .medium))
+            Button {
+                textHexDraft = selectedHex
+                showTextHexEditor = true
+            } label: {
+                Text(transparent ? "HEX" : "#\(selectedHex)").font(.system(size: 11, design: .monospaced))
+                    .padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+            }.accessibilityLabel("HEX 색상 코드 입력")
+            Button {
+                updateTextDraft {
+                    if background { $0.textBackground = nil; $0.textBackgroundOpacity = nil }
+                    else { $0.textColor = nil }
+                }
+            } label: {
+                Text("기본값").font(.system(size: 12, weight: .semibold)).foregroundStyle(isDefault ? AppTheme.accent : AppTheme.secondaryText)
+                    .frame(minHeight: 36)
+            }
+        }.padding(.horizontal, 12)
+    }
+
+    private func textColorSwatches(background: Bool, transparent: Bool, selectedHex: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHGrid(rows: [GridItem(.fixed(38), spacing: 5), GridItem(.fixed(38), spacing: 5)], spacing: 7) {
+                if background {
+                    Button {
+                        updateTextDraft { $0.textBackground = "transparent"; $0.textBackgroundOpacity = nil }
+                    } label: {
+                        ZStack {
+                            Circle().fill(AppTheme.elevated)
+                            Image(systemName: "nosign").font(.system(size: 18, weight: .medium)).foregroundStyle(AppTheme.primaryText)
+                        }.frame(width: 34, height: 34)
+                            .overlay(Circle().strokeBorder(transparent ? AppTheme.accent : AppTheme.line, lineWidth: transparent ? 2 : 1))
+                    }.accessibilityLabel("배경 없음").accessibilityAddTraits(transparent ? .isSelected : [])
+                }
+                ForEach(textPalette, id: \.self) { hex in
+                    let selected = !transparent && selectedHex == hex
+                    Button { applyTextColor(hex, background: background) } label: {
+                        Circle().fill(Color(uiColor: OverlayArtwork.color(hex: hex) ?? .white))
+                            .frame(width: 31, height: 31)
+                            .overlay(Circle().strokeBorder(AppTheme.secondaryText.opacity(0.4), lineWidth: 1))
+                            .padding(3)
+                            .overlay(Circle().strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 2))
+                    }.accessibilityLabel("\(textColorTarget) #\(hex)").accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }.padding(.horizontal, 12)
+        }.frame(height: 83).id(textColorTarget)
+    }
+
+    private func beginFontImport(for item: CanvasOverlay) {
+        guard item.text != nil, item.locked != true, fontImportRequest == nil else { return }
+        pausePlayback()
+        textFocused = false
+        pendingFontImportError = nil
+        fontImportError = nil
+        fontImportRequest = FontImportRequest(projectID: project.id, overlayID: item.id)
+    }
+
+    private func importTextFont(_ source: URL, request: FontImportRequest) {
+        guard request.projectID == project.id,
+              let index = project.canvasOverlays.firstIndex(where: { $0.id == request.overlayID }),
+              project.canvasOverlays[index].text != nil,
+              project.canvasOverlays[index].locked != true,
+              !textMode || editingOverlay == request.overlayID else {
+            pendingFontImportError = FontImportError.targetChanged.localizedDescription
+            return
+        }
+        do {
+            let directory = library.projectFile("fonts", projectID: request.projectID).deletingLastPathComponent()
+            let choice = try ProjectFont.importFile(source, into: directory)
+
+            // 새로 가져온 글꼴이 가로 목록의 맨 앞에 표시되도록 합니다.
+            importedTextFonts.removeAll { $0.id == choice.id }
+            importedTextFonts.insert(choice, at: 0)
+            if textMode && editingOverlay == request.overlayID {
+                // 서식 선택은 완료 버튼으로 확정하고 취소 시 기존 서식으로 복원합니다.
+                selectTextFont(choice)
+            } else {
+                var overlays = project.canvasOverlays
+                guard let target = overlays.firstIndex(where: { $0.id == request.overlayID }) else {
+                    throw FontImportError.targetChanged
+                }
+                pushUndo()
+                overlays[target].fontName = choice.name
+                overlays[target].fontFile = choice.file
+                project.overlays = overlays
+                persist()
+            }
+        } catch {
+            pendingFontImportError = error.localizedDescription
+        }
+    }
+
+    private func selectTextFont(_ choice: TextFontChoice) {
+        updateTextDraft { $0.fontName = choice.name; $0.fontFile = choice.file }
+    }
+
+    private func quickTextFonts(_ item: CanvasOverlay) -> [TextFontChoice] {
+        var choices = [TextFontChoice.system] + importedTextFonts + Array(ProjectFont.recommendedChoices.dropFirst())
+        if !choices.contains(where: { $0.matches(item) }), let name = item.fontName {
+            choices.insert(TextFontChoice(title: name, name: name, file: item.fontFile), at: 1)
+        }
+        return choices
+    }
+
+    private func textFontOptions(_ item: CanvasOverlay) -> some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 10) {
+                Button { showTextFontBrowser = true } label: {
+                    Label("모든 글꼴", systemImage: "list.bullet").font(.system(size: 12, weight: .semibold))
+                        .frame(minHeight: 40)
+                }.foregroundStyle(AppTheme.primaryText)
+                Spacer()
+                Button { beginFontImport(for: item) } label: {
+                    Label("글꼴 가져오기", systemImage: "square.and.arrow.down")
+                        .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 10)
+                        .frame(minHeight: 40).foregroundStyle(AppTheme.accent)
+                        .background(AppTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                }.accessibilityHint("TTF 또는 OTF 파일 선택")
+            }.padding(.horizontal, 12).padding(.top, 4)
+            if let name = item.fontName, item.fontFile != nil {
+                let title = importedTextFonts.first(where: { $0.matches(item) })?.title ?? name
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                    Text("가져온 글꼴 · \(title)").lineLimit(1)
+                    Spacer(minLength: 0)
+                }.font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
+                if ProjectFont.hasMissingLetterGlyphs(in: item.text ?? "", fontName: name) {
+                    Label("이 글꼴에 없는 문자(예: 한글)는 시스템 글꼴로 표시될 수 있어요.", systemImage: "info.circle")
+                        .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(quickTextFonts(item)) { choice in
+                        textOption(choice.title, selected: choice.matches(item), action: { selectTextFont(choice) }) {
+                            Text("Aa가").font(choice.name.map { Font.custom($0, size: 21) } ?? Font.system(size: 21, weight: .bold))
+                                .lineLimit(1)
+                        }.frame(maxWidth: 140)
+                    }
+                }.padding(.horizontal, 12).padding(.vertical, 5)
+            }.id(importedTextFonts.first?.id ?? "noImportedFonts")
+        }
+    }
+
+    @ViewBuilder
+    private func textAlignmentOptions(_ item: CanvasOverlay) -> some View {
+        ForEach([("왼쪽", "left", "text.alignleft"), ("가운데", "center", "text.aligncenter"),
+                 ("오른쪽", "right", "text.alignright")], id: \.1) { label, value, icon in
+            textOption(label, selected: (item.textAlignment ?? "center") == value, action: {
+                updateTextDraft { $0.textAlignment = value }
+            }) { Image(systemName: icon).font(.system(size: 20)) }
+        }
+    }
+
+    @ViewBuilder
+    private func textAnimationOptions(_ item: CanvasOverlay) -> some View {
+        let transitionChoices: [(String, String, String)] = [
+            ("없음", "none", "nosign"), ("페이드", "fade", "circle.lefthalf.filled"),
+            ("확대", "zoom", "arrow.up.left.and.arrow.down.right"), ("축소", "shrink", "arrow.down.right.and.arrow.up.left"),
+            ("줌 페이드", "zoomFade", "sparkles"), ("팝", "pop", "burst"),
+            ("왼쪽", "left", "arrow.left"), ("오른쪽", "right", "arrow.right"),
+            ("위", "up", "arrow.up"), ("아래", "down", "arrow.down"),
+            ("좌상단", "diagonalUp", "arrow.up.left"), ("우하단", "diagonalDown", "arrow.down.right"),
+            ("회전", "spin", "arrow.clockwise"), ("기울이기", "tilt", "rotate.right"),
+            ("바운스", "bounceIn", "arrow.up.and.down")
+        ]
+        let loopChoices: [(String, String, String)] = [
+            ("없음", "none", "nosign"), ("두근", "pulse", "heart"), ("둥실", "float", "waveform.path"),
+            ("깜빡", "blink", "sparkles"), ("흔들기", "shake", "arrow.left.and.right"),
+            ("스윙", "swing", "rotate.left"), ("바운스", "bounce", "arrow.up.and.down"),
+            ("호흡", "breathe", "circle.dotted"), ("좌우 이동", "drift", "arrow.left.and.right.circle"),
+            ("회전", "rotate", "arrow.clockwise"), ("심장박동", "heartbeat", "waveform.path.ecg"),
+            ("떨림", "wiggle", "waveform")
+        ]
+        let current = animationTab == "인" ? item.animationIn : animationTab == "아웃" ? item.animationOut : item.animationLoop
+        ForEach(animationTab == "루프" ? loopChoices : transitionChoices, id: \.1) { label, value, icon in
+            textOption(label, selected: (current ?? "none") == value, action: {
+                let selected = value == "none" ? nil : value
+                updateTextDraft { overlay in
+                    if animationTab == "인" { overlay.animationIn = selected }
+                    else if animationTab == "아웃" { overlay.animationOut = selected }
+                    else { overlay.animationLoop = selected }
+                }
+                textAnimationPreviewTime = 0
+            }) { Image(systemName: icon).font(.system(size: 19)) }
+        }
+    }
+
+    private func textAnimationTiming(_ item: CanvasOverlay) -> some View {
+        let loop = animationTab == "루프"
+        let entering = animationTab == "인"
+        let requested = entering ? item.animationInDuration : item.animationOutDuration
+        let current = loop ? item.animationLoop : entering ? item.animationIn : item.animationOut
+        let display = loop ? String(format: "%.1f×", OverlayAnimationState.loopSpeed(for: item))
+            : String(format: "%.1f초", OverlayAnimationState.span(for: item, duration: project.duration, entering: entering))
+        return HStack(spacing: 10) {
+            Text(loop ? "반복 속도" : "효과 길이").font(.system(size: 12, weight: .medium))
+            Slider(value: Binding(
+                get: { loop ? OverlayAnimationState.loopSpeed(for: item) : min(2, max(0.1, requested ?? 0.5)) },
+                set: { value in
+                    updateTextDraft {
+                        if loop { $0.animationLoopSpeed = value }
+                        else if entering { $0.animationInDuration = value }
+                        else { $0.animationOutDuration = value }
+                    }
+                }), in: (loop ? 0.5...2.0 : 0.1...2.0), step: 0.1).tint(AppTheme.accent)
+            Text(display).font(.system(size: 11, design: .monospaced)).frame(width: 48, alignment: .trailing)
+        }.padding(.horizontal, 12)
+            .disabled(current == nil || current == "none")
+            .opacity(current == nil || current == "none" ? 0.45 : 1)
     }
 
     private func scheduleCanvasPreview() {
@@ -3018,7 +3567,7 @@ struct EditorView: View {
                     Button("日本語") { generateSpeech(for: item, language: "ja-JP") }
                 }.disabled(generatingSpeech || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Menu("글꼴") {
-                    Button("글꼴 가져오기") { fontTargetOverlayID = item.id; showFontImporter = true }
+                    Button("글꼴 가져오기") { beginFontImport(for: item) }
                     Button("시스템") { editOverlay(item) { $0.fontName = nil; $0.fontFile = nil } }
                     ForEach(["HelveticaNeue", "Georgia", "Menlo", "AvenirNext-Bold"], id: \.self) { font in
                         Button(font) { editOverlay(item) { $0.fontName = font; $0.fontFile = nil } }
@@ -3043,8 +3592,8 @@ struct EditorView: View {
                     Button(item.textShadow == true ? "그림자 끄기" : "그림자 켜기") { editOverlay(item) { $0.textShadow = $0.textShadow != true } }
                 }
                 Menu("배경") {
-                    Button("스타일 기본값") { editOverlay(item) { $0.textBackground = nil } }
-                    Button("투명") { editOverlay(item) { $0.textBackground = "transparent" } }
+                    Button("스타일 기본값") { editOverlay(item) { $0.textBackground = nil; $0.textBackgroundOpacity = nil } }
+                    Button("투명") { editOverlay(item) { $0.textBackground = "transparent"; $0.textBackgroundOpacity = nil } }
                     ForEach(["검정", "흰색", "빨강", "파랑"], id: \.self) { label in
                         Button(label) { editOverlay(item) { $0.textBackground = ["검정":"000000", "흰색":"FFFFFF", "빨강":"FF334F", "파랑":"58A6FF"][label] } }
                     }

@@ -3,19 +3,169 @@ import ImageIO
 import UIKit
 import CoreText
 
+// 파일 이름을 함께 보존하여 프로젝트를 다시 열거나 내보낼 때도 가져온 글꼴을 복원합니다.
+struct TextFontChoice: Identifiable, Equatable {
+    let title: String
+    let name: String?
+    let file: String?
+
+    var id: String { file.map { "file:" + $0 } ?? name.map { "font:" + $0 } ?? "system" }
+    static let system = TextFontChoice(title: "시스템", name: nil, file: nil)
+
+    func matches(_ item: CanvasOverlay) -> Bool {
+        name == item.fontName && file == item.fontFile
+    }
+}
+
+enum FontImportError: LocalizedError {
+    case unsupportedFormat
+    case invalidFont
+    case nameConflict(String)
+    case cannotActivate(String)
+    case targetChanged
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedFormat:
+            return "TTF 또는 OTF 글꼴 파일을 선택해 주세요. ZIP 파일은 먼저 압축을 풀어야 합니다."
+        case .invalidFont:
+            return "읽을 수 없는 글꼴 파일입니다. 파일이 손상되었거나 실제 TTF/OTF 형식이 아닐 수 있습니다."
+        case .nameConflict(let name):
+            return "이미 다른 글꼴이 같은 내부 이름(\(name))으로 등록되어 있습니다. 다른 버전 또는 다른 이름의 글꼴 파일을 선택해 주세요."
+        case .cannotActivate(let name):
+            return "글꼴(\(name))을 등록하지 못했습니다. 다른 TTF/OTF 파일을 선택해 주세요."
+        case .targetChanged:
+            return "글꼴을 적용할 텍스트가 변경되었습니다. 텍스트를 다시 선택해 주세요."
+        }
+    }
+}
+
 enum ProjectFont {
+    // 같은 파일을 다시 열면 CoreText에 반복 등록하지 않습니다.
+    @MainActor private static var activatedNames: [URL: String] = [:]
+    @MainActor private static var activatedSources: [String: URL] = [:]
+    private static let supportedExtensions: Set<String> = ["ttf", "otf"]
+    // 사용자 글꼴 등록 전에 시스템 목록을 한 번 읽습니다.
+    @MainActor static let systemChoices: [TextFontChoice] = {
+        var seen = Set<String>()
+        return UIFont.familyNames.sorted { $0.localizedCompare($1) == .orderedAscending }.flatMap { family in
+            UIFont.fontNames(forFamilyName: family).sorted().compactMap { name -> TextFontChoice? in
+                guard seen.insert(name).inserted else { return nil }
+                return TextFontChoice(title: name.replacingOccurrences(of: "-", with: " "), name: name, file: nil)
+            }
+        }
+    }()
+
+    @MainActor static let recommendedChoices: [TextFontChoice] = {
+        let preferred: [(String, String)] = [
+            ("한글 고딕", "AppleSDGothicNeo-Regular"), ("한글 굵게", "AppleSDGothicNeo-Bold"),
+            ("고딕", "HelveticaNeue"), ("명조", "Georgia"), ("고정폭", "Menlo"),
+            ("굵은체", "AvenirNext-Bold"), ("모던", "AvenirNext-DemiBold"),
+            ("둥근체", "ArialRoundedMTBold"), ("클래식", "TimesNewRomanPSMT"),
+            ("세리프", "Baskerville"), ("손글씨", "SnellRoundhand"),
+            ("포스터", "Impact"), ("디지털", "CourierNewPSMT"),
+            ("일본어 고딕", "HiraginoSans-W3"), ("일본어 명조", "HiraginoMinchoProN-W3")
+        ]
+        return [.system] + preferred.compactMap { title, name in
+            guard UIFont(name: name, size: 20) != nil else { return nil }
+            return TextFontChoice(title: title, name: name, file: nil)
+        }
+    }()
+
+    private static func fontFiles(in directory: URL) -> [URL] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])) ?? []
+        return urls.filter {
+            $0.lastPathComponent.hasPrefix("font_") &&
+                supportedExtensions.contains($0.pathExtension.lowercased()) &&
+                (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    @MainActor static func importedChoices(in directory: URL) -> [TextFontChoice] {
+        fontFiles(in: directory).compactMap { try? importedChoice(at: $0) }
+    }
+
+    @MainActor private static func importedChoice(at url: URL) throws -> TextFontChoice {
+        let name = try register(url)
+        let font = CTFontCreateWithName(name as CFString, 12, nil)
+        let title = CTFontCopyFullName(font) as String
+        return TextFontChoice(title: title.isEmpty ? name : title, name: name, file: url.lastPathComponent)
+    }
+
+    @MainActor static func importFile(_ source: URL, into directory: URL) throws -> TextFontChoice {
+        let ext = source.pathExtension.lowercased()
+        guard supportedExtensions.contains(ext) else { throw FontImportError.unsupportedFormat }
+
+        // 파일 앱의 복사 모드와 보안 범위 URL 모두 지원하며 원본은 변경하지 않습니다.
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        // 동일한 파일을 중복 복사하거나 같은 글꼴을 반복 등록하지 않습니다.
+        if let existing = fontFiles(in: directory).first(where: { sameFile($0, source) }) {
+            return try importedChoice(at: existing)
+        }
+
+        let destination = directory.appendingPathComponent("font_\(UUID().uuidString).\(ext)")
+        do {
+            try manager.copyItem(at: source, to: destination)
+            return try importedChoice(at: destination)
+        } catch {
+            try? manager.removeItem(at: destination)
+            throw error
+        }
+    }
+
+    private static func sameFile(_ lhs: URL, _ rhs: URL) -> Bool {
+        let left = lhs.standardizedFileURL.resolvingSymlinksInPath()
+        let right = rhs.standardizedFileURL.resolvingSymlinksInPath()
+        return left == right || FileManager.default.contentsEqual(atPath: left.path, andPath: right.path)
+    }
+
     @MainActor static func register(_ url: URL) throws -> String {
-        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+        let source = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard FileManager.default.fileExists(atPath: source.path) else { throw FontImportError.invalidFont }
+        if let cached = activatedNames[source], UIFont(name: cached, size: 12) != nil { return cached }
+
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(source as CFURL) as? [CTFontDescriptor],
               let descriptor = descriptors.first,
-              let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String else {
-            throw ProjectError.cannotReadSelectedMedia
+              let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String,
+              !name.isEmpty else {
+            throw FontImportError.invalidFont
         }
+
         var error: Unmanaged<CFError>?
-        if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error), UIFont(name: name, size: 12) == nil {
-            throw error?.takeRetainedValue() as Error? ?? ProjectError.cannotReadSelectedMedia
+        let registered = CTFontManagerRegisterFontsForURL(source as CFURL, .process, &error)
+        // 실패 시에도 CoreText가 반환한 에러 객체의 소유권을 정리합니다.
+        _ = error?.takeRetainedValue()
+        guard UIFont(name: name, size: 12) != nil else {
+            if registered { CTFontManagerUnregisterFontsForURL(source as CFURL, .process, nil) }
+            throw FontImportError.cannotActivate(name)
         }
+        if !registered {
+            // 같은 PostScript 이름의 시스템 글꼴을 잘못 사용하여 성공으로 표시하지 않습니다.
+            // 이전 등록 파일 또는 실제 글꼴 URL과 내용이 동일할 때만 재사용합니다.
+            let active = CTFontCreateWithName(name as CFString, 12, nil)
+            let activeURL = CTFontCopyAttribute(active, kCTFontURLAttribute) as? URL
+            let knownURL = activatedSources[name]
+            let sameAsRegistered = [knownURL, activeURL].compactMap { $0 }.contains { sameFile($0, source) }
+            guard sameAsRegistered else { throw FontImportError.nameConflict(name) }
+        }
+        activatedNames[source] = name
+        activatedSources[name] = source
         OverlayArtwork.clearLayoutCache()
         return name
+    }
+
+    @MainActor static func hasMissingLetterGlyphs(in text: String, fontName: String) -> Bool {
+        let font = CTFontCreateWithName(fontName as CFString, 12, nil)
+        let characters = CTFontCopyCharacterSet(font) as CharacterSet
+        // 공백, 이모지, 구두점에 대한 정상적인 대체 글꼴 사용은 경고하지 않습니다.
+        return text.unicodeScalars.contains {
+            CharacterSet.letters.contains($0) && !characters.contains($0)
+        }
     }
 }
 
@@ -67,7 +217,38 @@ enum OverlayArtwork {
         let canvasHeight: CGFloat
     }
     @MainActor private static var layoutCache: [LayoutKey: Layout] = [:]
-    @MainActor static func clearLayoutCache() { layoutCache.removeAll() }
+    // 현재 서식과 크기만 키에 포함합니다. 이동/재생 중에는 이미지가 재생성되지 않습니다.
+    @MainActor private static let previewCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 64
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+
+    @MainActor static func clearLayoutCache() {
+        layoutCache.removeAll()
+        previewCache.removeAllObjects()
+    }
+
+    @MainActor
+    static func previewImage(for item: CanvasOverlay, size: CGSize, fontSize: CGFloat?) -> UIImage {
+        // 배열의 디버그 표현은 개별 값의 경계를 보존합니다.
+        let fields: [String?] = [
+            item.text, item.style, item.sticker, item.shape, item.gifFile,
+            item.textColor, item.fontName, item.fontFile, item.textAlignment,
+            item.textBackground, item.textBackgroundOpacity.map { String($0) }, String(item.isItalic ?? false),
+            String(item.isUnderlined ?? false), String(item.outline ?? false),
+            String(item.textShadow ?? false), String(item.letterSpacing ?? 0),
+            String(item.lineSpacing ?? 0), String(Double(size.width)),
+            String(Double(size.height)), fontSize.map { String(Double($0)) }
+        ]
+        let key = String(reflecting: fields) as NSString
+        if let cached = previewCache.object(forKey: key) { return cached }
+        let rendered = image(for: item, size: size, fontSize: fontSize)
+        let cost = rendered.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        previewCache.setObject(rendered, forKey: key, cost: cost)
+        return rendered
+    }
 
     @MainActor
     static func layout(for item: CanvasOverlay, in canvas: CGSize) -> Layout {
@@ -115,6 +296,50 @@ enum OverlayArtwork {
         return layout
     }
 
+    // 저장 형식은 기존과 동일한 RRGGBB 문자열입니다. 투명도는 독립적으로 저장합니다.
+    static func normalizedHex(_ input: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let hex = value.hasPrefix("#") ? String(value.dropFirst()) : value
+        guard hex.utf8.count == 6, hex.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) }) else { return nil }
+        return hex
+    }
+
+    static func color(hex: String, alpha: CGFloat = 1) -> UIColor? {
+        guard let valid = normalizedHex(hex), let rgb = UInt(valid, radix: 16) else { return nil }
+        return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                       green: CGFloat((rgb >> 8) & 255) / 255,
+                       blue: CGFloat(rgb & 255) / 255, alpha: alpha)
+    }
+
+    static func hexString(for color: UIColor) -> String? {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
+        func component(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 255).rounded()) }
+        return String(format: "%02X%02X%02X", component(red), component(green), component(blue))
+    }
+
+    static func textForegroundColor(for item: CanvasOverlay) -> UIColor {
+        if let hex = item.textColor, let value = color(hex: hex) { return value }
+        return item.style == "paper" ? UIColor(white: 0.12, alpha: 1) : .white
+    }
+
+    static func textBackgroundBaseColor(for item: CanvasOverlay) -> UIColor {
+        if item.textBackground == "transparent" { return .clear }
+        if let hex = item.textBackground, let value = color(hex: hex, alpha: 0.85) { return value }
+        switch item.style {
+        case "clean", "cinema": return .clear
+        case "paper": return UIColor(white: 0.98, alpha: 0.95)
+        case "violet": return UIColor(red: 0.34, green: 0.19, blue: 0.73, alpha: 0.95)
+        default: return UIColor.black.withAlphaComponent(0.65)
+        }
+    }
+
+    static func textBackgroundColor(for item: CanvasOverlay) -> UIColor {
+        let base = textBackgroundBaseColor(for: item)
+        guard base.cgColor.alpha > 0, let opacity = item.textBackgroundOpacity, opacity.isFinite else { return base }
+        return base.withAlphaComponent(CGFloat(min(1, max(0, opacity))))
+    }
+
     @MainActor
     static func image(for item: CanvasOverlay, size: CGSize, fontSize suppliedFontSize: CGFloat? = nil) -> UIImage {
         let size = CGSize(width: max(1, size.width), height: max(1, size.height))
@@ -124,23 +349,9 @@ enum OverlayArtwork {
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             let rect = CGRect(origin: .zero, size: size)
             if let value = item.text {
-                var foreground = UIColor.white
-                var background = UIColor.clear
-                var weight = UIFont.Weight.bold
-                switch item.style {
-                case "clean": weight = .semibold
-                case "paper": foreground = UIColor(white: 0.12, alpha: 1); background = UIColor(white: 0.98, alpha: 0.95)
-                case "violet": background = UIColor(red: 0.34, green: 0.19, blue: 0.73, alpha: 0.95)
-                case "cinema": weight = .regular
-                default: background = UIColor.black.withAlphaComponent(0.65)
-                }
-                if let hex = item.textColor, let rgb = UInt(hex, radix: 16) {
-                    foreground = UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
-                }
-                if item.textBackground == "transparent" { background = .clear }
-                else if let hex = item.textBackground, let rgb = UInt(hex, radix: 16) {
-                    background = UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 0.85)
-                }
+                let foreground = textForegroundColor(for: item)
+                let background = textBackgroundColor(for: item)
+                let weight: UIFont.Weight = item.style == "clean" ? .semibold : item.style == "cinema" ? .regular : .bold
                 background.setFill()
                 UIBezierPath(roundedRect: rect, cornerRadius: size.height * 0.16).fill()
                 let para = NSMutableParagraphStyle()

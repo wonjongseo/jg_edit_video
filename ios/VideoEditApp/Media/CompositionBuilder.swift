@@ -792,7 +792,7 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
                 let imageBounds = sourceImage.extent
                 var image = sourceImage.transformed(by: CGAffineTransform(translationX: -imageBounds.midX, y: -imageBounds.midY)
                     .concatenating(CGAffineTransform(scaleX: animation.scale * item.scale(at: time) / item.safeScale, y: animation.scale * item.scale(at: time) / item.safeScale))
-                    .concatenating(CGAffineTransform(rotationAngle: -item.rotation(at: time) * .pi / 180))
+                    .concatenating(CGAffineTransform(rotationAngle: -(item.rotation(at: time) + animation.rotation) * .pi / 180))
                     .concatenating(CGAffineTransform(translationX: (pos.x + animation.x) * bounds.width, y: (1 - pos.y - animation.y) * bounds.height)))
                 let opacity = item.opacity(at: time) * animation.opacity
                 if opacity < 1 {

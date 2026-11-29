@@ -117,18 +117,23 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var lineSpacing: Double? = nil
     var textShadow: Bool? = nil
     var textBackground: String? = nil
+    // nil은 기존 스타일/배경의 기본 투명도를 유지합니다.
+    var textBackgroundOpacity: Double? = nil
     var isItalic: Bool? = nil
     var isUnderlined: Bool? = nil
     var outline: Bool? = nil
     var animationIn: String? = nil
     var animationOut: String? = nil
     var animationLoop: String? = nil
+    var animationInDuration: Double? = nil
+    var animationOutDuration: Double? = nil
+    var animationLoopSpeed: Double? = nil
 
     mutating func applyTextStyle(from source: CanvasOverlay) {
         scale = source.scale; opacity = source.opacity; style = source.style
         textColor = source.textColor; fontName = source.fontName; fontFile = source.fontFile; textAlignment = source.textAlignment
         letterSpacing = source.letterSpacing; lineSpacing = source.lineSpacing
-        textShadow = source.textShadow; textBackground = source.textBackground
+        textShadow = source.textShadow; textBackground = source.textBackground; textBackgroundOpacity = source.textBackgroundOpacity
         isItalic = source.isItalic; isUnderlined = source.isUnderlined; outline = source.outline
     }
 
@@ -164,39 +169,156 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
 
 // 미리보기와 출력에서 동일한 시간 기반 애니메이션을 사용합니다.
 struct OverlayAnimationState {
+    enum PreviewPart { case entrance, exit, loop }
+
     var opacity: Double = 1
     var scale: Double = 1
     var x: Double = 0
     var y: Double = 0
+    var rotation: Double = 0
+
+    // 이미 저장된 프로젝트의 기존 0.5초/1배속 애니메이션은 그대로 유지됩니다.
+    static func span(for item: CanvasOverlay, duration: Double, entering: Bool) -> Double {
+        let range = item.interval(duration: duration)
+        let requested = entering ? item.animationInDuration : item.animationOutDuration
+        let seconds = requested.flatMap { $0.isFinite ? $0 : nil } ?? 0.5
+        return min(min(2, max(0.1, seconds)), max(0.001, range.upperBound - range.lowerBound) / 2)
+    }
+
+    static func loopSpeed(for item: CanvasOverlay) -> Double {
+        let speed = item.animationLoopSpeed.flatMap { $0.isFinite ? $0 : nil } ?? 1
+        return min(2, max(0.5, speed))
+    }
+
+    // 화면 위쪽에서 내려와 바닥에 닿고, 점차 작은 높이로 튀도록 합니다.
+    // 각 구간의 접점은 연속이며 0...1 범위의 위치만 반환합니다.
+    private static func bounceEaseOut(_ progress: Double) -> Double {
+        let t = min(1, max(0, progress))
+        let n = 7.5625
+        let d = 2.75
+        let value: Double
+        if t < 1 / d {
+            value = n * t * t
+        } else if t < 2 / d {
+            let p = t - 1.5 / d
+            value = n * p * p + 0.75
+        } else if t < 2.5 / d {
+            let p = t - 2.25 / d
+            value = n * p * p + 0.9375
+        } else {
+            let p = t - 2.625 / d
+            value = n * p * p + 0.984375
+        }
+        return min(1, max(0, value))
+    }
+
+    // 빠른 두 번의 박동과 휴지기를 만듭니다. 각 박동의 시작·끝은 기본 크기입니다.
+    private static func heartbeatPulse(_ clock: Double, start: Double, length: Double) -> Double {
+        let progress = (clock - start) / length
+        guard progress > 0, progress < 1 else { return 0 }
+        let wave = sin(Double.pi * progress)
+        return wave * wave
+    }
 
     static func value(for item: CanvasOverlay, time: Double, duration: Double) -> OverlayAnimationState {
         let interval = item.interval(duration: duration)
-        let length = max(0.001, interval.upperBound - interval.lowerBound)
-        let span = min(0.5, length / 2)
-        let incoming = min(1, max(0, (time - interval.lowerBound) / span))
-        let outgoing = min(1, max(0, (interval.upperBound - time) / span))
+        let incoming = min(1, max(0, (time - interval.lowerBound) / span(for: item, duration: duration, entering: true)))
+        let outgoing = min(1, max(0, (interval.upperBound - time) / span(for: item, duration: duration, entering: false)))
         var result = OverlayAnimationState()
         func apply(_ kind: String?, _ progress: Double) {
+            let remaining = 1 - progress
+            let smooth = progress * progress * (3 - 2 * progress)
             switch kind {
             case "fade": result.opacity *= progress
             case "zoom": result.scale *= 0.3 + 0.7 * progress
-            case "left": result.x -= 0.18 * (1 - progress)
-            case "right": result.x += 0.18 * (1 - progress)
-            case "up": result.y -= 0.18 * (1 - progress)
-            case "down": result.y += 0.18 * (1 - progress)
+            case "left": result.x -= 0.18 * remaining
+            case "right": result.x += 0.18 * remaining
+            case "up": result.y -= 0.18 * remaining
+            case "down": result.y += 0.18 * remaining
+            case "zoomFade":
+                result.scale *= 0.45 + 0.55 * smooth
+                result.opacity *= smooth
+            case "shrink":
+                result.scale *= 1 + 0.55 * (1 - smooth)
+                result.opacity *= smooth
+            case "pop":
+                let t = progress - 1
+                let back = 1 + 2.70158 * t * t * t + 1.70158 * t * t
+                result.scale *= max(0.15, 0.2 + 0.8 * back)
+                result.opacity *= min(1, progress * 3)
+            case "spin":
+                result.rotation -= 180 * (1 - smooth)
+                result.scale *= 0.6 + 0.4 * smooth
+                result.opacity *= smooth
+            case "tilt":
+                result.rotation += 30 * remaining
+                result.opacity *= progress
+            case "bounceIn":
+                result.y -= 0.18 * (1 - bounceEaseOut(progress))
+                result.opacity *= min(1, progress * 4)
+            case "diagonalUp":
+                result.x -= 0.15 * (1 - smooth); result.y -= 0.15 * (1 - smooth)
+                result.opacity *= progress
+            case "diagonalDown":
+                result.x += 0.15 * (1 - smooth); result.y += 0.15 * (1 - smooth)
+                result.opacity *= progress
             default: break
             }
         }
         apply(item.animationIn, incoming)
         apply(item.animationOut, outgoing)
-        let phase = max(0, time - interval.lowerBound) * 2 * Double.pi
+        let elapsed = max(0, time - interval.lowerBound) * loopSpeed(for: item)
+        let phase = elapsed * 2 * Double.pi
         switch item.animationLoop {
-        case "pulse": result.scale *= 1 + 0.1 * sin(phase)
+        // 기본 상태에서 시작하여 크기/밝기가 자연스럽게 복귀합니다.
+        case "pulse": result.scale *= 1 + 0.12 * (1 - cos(phase)) / 2
         case "float": result.y += 0.025 * sin(phase)
-        case "blink": result.opacity *= 0.65 + 0.35 * sin(phase)
+        case "blink": result.opacity *= 1 - 0.85 * (1 - cos(phase)) / 2
+        case "shake": result.x += 0.016 * sin(phase * 4)
+        case "swing": result.rotation += 12 * sin(phase)
+        case "bounce":
+            // 한 주기에 한 번 부드럽게 뛰고, 착지한 위치에서 잠시 머무릅니다.
+            let cycle = elapsed.truncatingRemainder(dividingBy: 1)
+            let hop = sin(Double.pi * min(1, cycle / 0.68))
+            result.y -= 0.065 * hop * hop
+        case "breathe": result.scale *= 1 + 0.08 * (1 - cos(phase / 2)) / 2
+        case "drift": result.x += 0.045 * sin(phase / 2)
+        case "rotate": result.rotation += 360 * (elapsed / 3).truncatingRemainder(dividingBy: 1)
+        case "heartbeat":
+            let cycle = elapsed.truncatingRemainder(dividingBy: 1)
+            let first = heartbeatPulse(cycle, start: 0, length: 0.24)
+            let second = heartbeatPulse(cycle, start: 0.28, length: 0.20)
+            result.scale *= 1 + 0.16 * first + 0.10 * second
+        case "wiggle":
+            result.rotation += 5 * sin(phase * 3)
+            result.x += 0.008 * sin(phase * 3)
         default: break
         }
+        result.opacity = min(1, max(0, result.opacity))
         return result
+    }
+
+    // 선택한 등장/퇴장/반복 효과만 단독으로 재생합니다. 짧은 텍스트에서도 확인 가능합니다.
+    static func preview(for item: CanvasOverlay, elapsed: Double, duration: Double, part: PreviewPart) -> OverlayAnimationState {
+        var sample = item
+        let range = item.interval(duration: duration)
+        let clock = max(0, elapsed)
+        let time: Double
+        switch part {
+        case .entrance:
+            sample.animationOut = nil; sample.animationLoop = nil
+            let span = span(for: item, duration: duration, entering: true)
+            time = range.lowerBound + min(span, clock.truncatingRemainder(dividingBy: span + 0.7))
+        case .exit:
+            sample.animationIn = nil; sample.animationLoop = nil
+            let span = span(for: item, duration: duration, entering: false)
+            let phase = clock.truncatingRemainder(dividingBy: span + 0.7)
+            time = range.upperBound - span + min(span, max(0, phase - 0.4))
+        case .loop:
+            sample.animationIn = nil; sample.animationOut = nil
+            time = range.lowerBound + clock
+        }
+        return value(for: sample, time: time, duration: duration)
     }
 }
 
@@ -788,6 +910,21 @@ struct EditProject: Identifiable, Codable, Hashable {
     var duration: Double { clips.reduce(0) { $0 + $1.duration } }
     static func == (lhs: EditProject, rhs: EditProject) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+// 프로젝트 목록과 화면 이동에는 UUID 기반 동일성이 필요하지만,
+// 편집 화면은 같은 프로젝트의 내용 변경도 새로운 상태로 인식해야 합니다.
+struct EditorProjectState: Equatable {
+    let project: EditProject
+    private let revision = UUID()
+
+    init(project: EditProject) {
+        self.project = project
+    }
+
+    static func == (lhs: EditorProjectState, rhs: EditorProjectState) -> Bool {
+        lhs.revision == rhs.revision
+    }
 }
 
 struct EditorSnapshot: Codable, Equatable {

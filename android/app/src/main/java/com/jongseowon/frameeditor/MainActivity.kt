@@ -4,11 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +19,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import com.jongseowon.frameeditor.model.TextOverlay
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -389,14 +394,41 @@ private fun EditorScreen(
     }
 
     fun startTextMode(item: TextOverlay? = null) {
+        if (project.duration <= 0.0) return
         player.pause()
         val start = playhead.toDouble().coerceIn(0.0, (project.duration - 0.1).coerceAtLeast(0.0))
         draftOverlay = item ?: TextOverlay(text = "", start = start, end = minOf(project.duration, start + 3.0))
         textDraft = draftOverlay?.text.orEmpty()
         textTab = "입력"
+        animationTab = "인"
+        animationPreviewSeconds = 0f
         textDialog = true
+        val draft = draftOverlay ?: return
+        if (playhead.toDouble() !in draft.start..draft.end || playhead.toDouble() >= project.duration) {
+            seekToTimeline((draft.start / project.duration).toFloat())
+        }
     }
 
+    fun updateTextDraft(change: (TextOverlay) -> TextOverlay) {
+        draftOverlay = draftOverlay?.let(change)
+    }
+
+    fun closeTextMode(save: Boolean) {
+        val final = draftOverlay?.copy(text = textDraft.trim())
+        if (save && final != null && final.text.isNotBlank()) {
+            // 기존 텍스트의 레이어 순서를 그대로 유지합니다.
+            val overlays = if (project.overlays.any { it.id == final.id })
+                project.overlays.map { if (it.id == final.id) final else it }
+            else project.overlays + final
+            project = project.copy(overlays = overlays)
+            repository.save(project)
+            onProjectChange(project)
+        }
+        textDialog = false
+        draftOverlay = null
+    }
+
+    BackHandler(enabled = textDialog) { closeTextMode(false) }
     LaunchedEffect(textDialog, textTab, animationTab) {
         animationPreviewSeconds = 0f
         if (textDialog && textTab == "애니메이션") {
@@ -405,46 +437,130 @@ private fun EditorScreen(
     }
     if (textDialog && draftOverlay != null) {
         val draft = draftOverlay!!
-        val previewProject = project.copy(overlays = project.overlays.filterNot { it.id == draft.id } + draft)
+        // 빈 입력의 샘플은 미리보기에만 사용하며 프로젝트에는 저장하지 않습니다.
+        val displayDraft = draft.copy(text = draft.text.ifEmpty { "텍스트 입력" })
+        val previewOverlays = if (project.overlays.any { it.id == draft.id })
+            project.overlays.map { if (it.id == draft.id) displayDraft else it }
+        else project.overlays + displayDraft
+        val previewProject = project.copy(overlays = previewOverlays)
         val cycle = animationPreviewSeconds % 1.5f
         val previewTime = if (textTab == "애니메이션") {
             if (animationTab == "아웃") maxOf(draft.start, draft.end - 0.6 + minOf(cycle.toDouble(), 0.59)).toFloat()
-            else minOf(draft.end - 0.001, draft.start + cycle).toFloat()
+            else minOf(draft.end, draft.start + cycle).coerceAtLeast(draft.start).toFloat()
         } else playhead
         val preview: @Composable (Modifier) -> Unit = { modifier ->
-            previewSurface(player, selected, previewProject, repository, previewTime, {}, modifier, showAdd = false, suppressAnimation = textTab != "애니메이션", onOverlaySelect = {}, onOverlayMove = { id, dx, dy ->
-                if (id == draft.id) draftOverlay = draftOverlay?.copy(x = (draft.x + dx).coerceIn(0f, 1f), y = (draft.y + dy).coerceIn(0f, 1f))
-            })
+            previewSurface(player, selected, previewProject, repository, previewTime, {}, modifier,
+                showAdd = false, suppressAnimation = textTab != "애니메이션", editingTextId = draft.id,
+                onOverlaySelect = { if (it.id == draft.id) textTab = "입력" },
+                onOverlayMove = { id, dx, dy ->
+                    if (id == draft.id) updateTextDraft { current ->
+                        current.copy(x = (current.x + dx).coerceIn(0f, 1f), y = (current.y + dy).coerceIn(0f, 1f))
+                    }
+                })
         }
         val panel: @Composable (Modifier) -> Unit = { modifier ->
-            Column(modifier.background(SurfaceColor).padding(8.dp)) {
-                if (textTab == "입력") androidx.compose.material3.OutlinedTextField(value = textDraft, onValueChange = { value -> textDraft = value.take(80); draftOverlay = draftOverlay?.copy(text = textDraft) }, modifier = Modifier.fillMaxWidth(), label = { Text("여기에 입력") })
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { textDialog = false; draftOverlay = null }) { Text("✕") }
-                    listOf("입력" to "⌨", "스타일" to "✦", "색상" to "◉", "글꼴" to "Aa", "정렬" to "☰", "애니메이션" to "◌").forEach { (tab, icon) ->
-                        TextButton(onClick = { textTab = tab }) { Text(icon, color = if (textTab == tab) Accent else MainText, fontSize = 20.sp) }
+            val focusManager = LocalFocusManager.current
+            Column(modifier.background(SurfaceColor).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { focusManager.clearFocus(); closeTextMode(false) }) { Text("취소", color = SecondaryText) }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("텍스트 편집", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text("실시간 미리보기", color = SecondaryText, fontSize = 10.sp)
                     }
-                    TextButton(onClick = {
-                        if (textDraft.isNotBlank()) {
-                            val final = draft.copy(text = textDraft.trim())
-                            project = project.copy(overlays = project.overlays.filterNot { it.id == final.id } + final)
-                            repository.save(project); onProjectChange(project)
-                        }
-                        textDialog = false; draftOverlay = null
-                    }) { Text("✓", color = Accent, fontSize = 22.sp) }
+                    Button(onClick = { focusManager.clearFocus(); closeTextMode(true) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)) { Text("완료") }
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    when (textTab) {
-                        "스타일" -> listOf("기본" to "default", "클린" to "clean", "페이퍼" to "paper", "바이올렛" to "violet").forEach { (label, value) -> TextButton(onClick = { draftOverlay = draft.copy(style = value, color = if (value == "paper") 0xFF1F1F1FL else 0xFFFFFFFFL) }) { Text(label, color = if (draft.style == value) Accent else MainText) } }
-                        "색상" -> listOf(0xFFFFFFFFL, 0xFF000000L, 0xFFFF334FL, 0xFFFFD84DL, 0xFF58A6FFL).forEach { value -> TextButton(onClick = { draftOverlay = draft.copy(color = value) }) { Text("●", color = Color(value), fontSize = 28.sp) } }
-                        "글꼴" -> listOf("시스템" to "system", "명조" to "serif", "고정폭" to "mono").forEach { (label, value) -> TextButton(onClick = { draftOverlay = draft.copy(font = value) }) { Text(label, color = if (draft.font == value) Accent else MainText) } }
-                        "정렬" -> listOf("왼쪽" to "left", "가운데" to "center", "오른쪽" to "right").forEach { (label, value) -> TextButton(onClick = { draftOverlay = draft.copy(alignment = value) }) { Text(label, color = if (draft.alignment == value) Accent else MainText) } }
-                        "애니메이션" -> {
-                            listOf("인", "아웃", "루프").forEach { part -> TextButton(onClick = { animationTab = part }) { Text(part, color = if (part == animationTab) Accent else MainText) } }
-                            val options = if (animationTab == "루프") listOf("없음" to "none", "두근" to "pulse", "둥실" to "float", "깜빡" to "blink") else listOf("없음" to "none", "페이드" to "fade", "확대" to "zoom", "왼쪽" to "left", "오른쪽" to "right", "위" to "up", "아래" to "down")
-                            options.forEach { (label, value) ->
-                                val current = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
-                                TextButton(onClick = { draftOverlay = when (animationTab) { "인" -> draft.copy(animationIn = value); "아웃" -> draft.copy(animationOut = value); else -> draft.copy(animationLoop = value) } }) { Text(label, color = if (current == value) Accent else MainText) }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("입력" to "⌨", "스타일" to "✦", "색상" to "◉", "글꼴" to "Aa", "정렬" to "☰", "애니메이션" to "◌").forEach { (tab, icon) ->
+                        val active = textTab == tab
+                        Column(Modifier.clip(RoundedCornerShape(10.dp))
+                            .background(if (active) Accent.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable {
+                                if (tab != "입력") focusManager.clearFocus()
+                                textTab = tab
+                                if (tab == "애니메이션") animationPreviewSeconds = 0f
+                            }.semantics { this.selected = active }.padding(horizontal = 8.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(icon, color = if (active) Accent else SecondaryText, fontSize = 20.sp)
+                            Text(tab, color = if (active) Accent else SecondaryText, fontSize = 11.sp)
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
+                if (textTab == "입력") {
+                    androidx.compose.material3.OutlinedTextField(value = textDraft, onValueChange = { value ->
+                        textDraft = value
+                        updateTextDraft { it.copy(text = value) }
+                    }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), maxLines = 3, label = { Text("여기에 입력") })
+                } else {
+                    if (textTab == "애니메이션") {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("인" to "등장", "아웃" to "퇴장", "루프" to "반복").forEach { (part, label) ->
+                                val active = animationTab == part
+                                TextButton(modifier = Modifier.weight(1f).background(if (active) Accent.copy(alpha = 0.12f) else Elevated, RoundedCornerShape(8.dp)),
+                                    onClick = { animationTab = part; animationPreviewSeconds = 0f }) {
+                                    Text(label, color = if (active) Accent else SecondaryText, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    androidx.compose.runtime.key(textTab) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            when (textTab) {
+                                "스타일" -> listOf("기본" to "default", "클린" to "clean", "페이퍼" to "paper", "바이올렛" to "violet", "시네마" to "cinema").forEach { (label, value) ->
+                                    TextFormatCard(label, draft.style == value, onClick = {
+                                        updateTextDraft { it.copy(style = value, color = if (value == "paper") 0xFF1F1F1FL else 0xFFFFFFFFL) }
+                                    }) {
+                                        Text("Aa", color = if (value == "paper") Color(0xFF1F1F1F) else Color.White,
+                                            fontSize = 20.sp, fontWeight = textStyleWeight(value),
+                                            modifier = Modifier.background(textStyleBackground(value), RoundedCornerShape(4.dp)).padding(horizontal = 7.dp))
+                                    }
+                                }
+                                "색상" -> listOf("흰색" to 0xFFFFFFFFL, "검정" to 0xFF000000L, "빨강" to 0xFFFF334FL,
+                                    "주황" to 0xFFFF8C42L, "노랑" to 0xFFFFD84DL, "초록" to 0xFF73DC82L, "파랑" to 0xFF58A6FFL, "보라" to 0xFFB48BFFL).forEach { (label, value) ->
+                                    TextFormatCard(label, draft.color == value, onClick = { updateTextDraft { it.copy(color = value) } }) {
+                                        Box(Modifier.size(28.dp).background(Color(value), CircleShape).border(1.dp, SecondaryText, CircleShape))
+                                    }
+                                }
+                                "글꼴" -> listOf("시스템" to "system", "명조" to "serif", "고정폭" to "mono").forEach { (label, value) ->
+                                    TextFormatCard(label, draft.font == value, onClick = { updateTextDraft { it.copy(font = value) } }) {
+                                        Text("Aa", color = MainText, fontSize = 22.sp, fontFamily = textFontFamily(value))
+                                    }
+                                }
+                                "정렬" -> listOf("왼쪽" to "left", "가운데" to "center", "오른쪽" to "right").forEach { (label, value) ->
+                                    TextFormatCard(label, draft.alignment == value, onClick = { updateTextDraft { it.copy(alignment = value) } }) {
+                                        Column(Modifier.width(28.dp), horizontalAlignment = when (value) {
+                                            "left" -> Alignment.Start
+                                            "right" -> Alignment.End
+                                            else -> Alignment.CenterHorizontally
+                                        }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            listOf(26, 16, 21).forEach { w -> Box(Modifier.width(w.dp).height(2.dp).background(MainText, CircleShape)) }
+                                        }
+                                    }
+                                }
+                                "애니메이션" -> {
+                                    val options = if (animationTab == "루프") listOf("없음" to "none", "두근" to "pulse", "둥실" to "float", "깜빡" to "blink")
+                                    else listOf("없음" to "none", "페이드" to "fade", "확대" to "zoom", "왼쪽" to "left", "오른쪽" to "right", "위" to "up", "아래" to "down")
+                                    options.forEach { (label, value) ->
+                                        val current = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
+                                        TextFormatCard(label, current == value, onClick = {
+                                            updateTextDraft {
+                                                when (animationTab) {
+                                                    "인" -> it.copy(animationIn = value)
+                                                    "아웃" -> it.copy(animationOut = value)
+                                                    else -> it.copy(animationLoop = value)
+                                                }
+                                            }
+                                            animationPreviewSeconds = 0f
+                                        }) { Text(when (value) {
+                                            "none" -> "—"; "left" -> "←"; "right" -> "→"; "up" -> "↑"; "down" -> "↓"
+                                            "zoom" -> "↗"; "pulse" -> "♡"; "float" -> "≈"; "blink" -> "✦"; else -> "◐"
+                                        }, color = MainText, fontSize = 20.sp) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -554,6 +670,39 @@ private fun editorHeader(
     }
 }
 
+// 메뉴 선택 상태와 실제 미리보기에서 동일한 스타일 정의를 공유합니다.
+private fun textStyleBackground(style: String): Color = when (style) {
+    "paper" -> Color.White
+    "violet" -> Color(0xFF5731BA)
+    "clean", "cinema" -> Color.Transparent
+    else -> Color.Black.copy(alpha = 0.65f)
+}
+
+private fun textStyleWeight(style: String): FontWeight = when (style) {
+    "clean" -> FontWeight.SemiBold
+    "cinema" -> FontWeight.Normal
+    else -> FontWeight.Bold
+}
+
+private fun textFontFamily(font: String): FontFamily = when (font) {
+    "serif" -> FontFamily.Serif
+    "mono" -> FontFamily.Monospace
+    else -> FontFamily.Default
+}
+
+@Composable
+private fun TextFormatCard(label: String, active: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.width(72.dp).height(66.dp).clip(shape)
+        .background(if (active) Accent.copy(alpha = 0.12f) else Elevated)
+        .border(1.dp, if (active) Accent else Color.Transparent, shape)
+        .clickable(onClick = onClick).semantics { this.selected = active },
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.height(33.dp), contentAlignment = Alignment.Center) { content() }
+        Text(label, color = if (active) Accent else MainText, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
 @Composable
 private fun previewSurface(
     player: ExoPlayer,
@@ -565,6 +714,7 @@ private fun previewSurface(
     modifier: Modifier,
     showAdd: Boolean = true,
     suppressAnimation: Boolean = false,
+    editingTextId: String? = null,
     onOverlaySelect: (TextOverlay) -> Unit = {},
     onOverlayMove: (String, Float, Float) -> Unit = { _, _, _ -> },
 ) {
@@ -579,7 +729,8 @@ private fun previewSurface(
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        project.overlays.filter { playhead.toDouble() >= it.start && playhead.toDouble() <= it.end }.forEach { item ->
+        val latestOnOverlayMove = rememberUpdatedState(onOverlayMove)
+        project.overlays.filter { it.id == editingTextId || playhead.toDouble() in it.start..it.end }.forEach { item ->
             val span = minOf(0.5, (item.end - item.start).coerceAtLeast(0.001) / 2)
             val incoming = ((playhead - item.start) / span).coerceIn(0.0, 1.0).toFloat()
             val outgoing = ((item.end - playhead) / span).coerceIn(0.0, 1.0).toFloat()
@@ -592,14 +743,16 @@ private fun previewSurface(
             } }
             if (!suppressAnimation) { apply(item.animationIn, incoming); apply(item.animationOut, outgoing) }
             when (if (suppressAnimation) "none" else item.animationLoop) { "pulse" -> scale *= 1f + 0.1f * kotlin.math.sin(phase).toFloat(); "float" -> y += 0.025f * kotlin.math.sin(phase).toFloat(); "blink" -> alpha *= 0.65f + 0.35f * kotlin.math.sin(phase).toFloat() }
-            val font = when (item.font) { "serif" -> FontFamily.Serif; "mono" -> FontFamily.Monospace; else -> FontFamily.Default }
+            val font = textFontFamily(item.font)
             val alignment = when (item.alignment) { "left" -> TextAlign.Left; "right" -> TextAlign.Right; else -> TextAlign.Center }
-            val background = when (item.style) { "paper" -> Color.White; "violet" -> Color(0xFF5731BA); "clean" -> Color.Transparent; else -> Color.Black.copy(alpha = 0.65f) }
+            val background = textStyleBackground(item.style)
             Text(item.text.ifEmpty { " " }, modifier = Modifier.fillMaxWidth(0.8f).offset(x = with(density) { ((item.x + x - 0.5f) * widthPx).toDp() }, y = with(density) { ((item.y + y - 0.5f) * heightPx).toDp() })
                 .graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale }
-                .background(background, RoundedCornerShape(8.dp)).clickable { onOverlaySelect(item) }
-                .pointerInput(item.id, widthPx, heightPx) { detectDragGestures { change, amount -> change.consume(); onOverlayMove(item.id, amount.x / widthPx, amount.y / heightPx) } }.padding(6.dp),
-                color = Color(item.color), fontSize = item.fontSize.sp, fontWeight = FontWeight.Bold, fontFamily = font, textAlign = alignment)
+                .background(background, RoundedCornerShape(8.dp))
+                .border(if (item.id == editingTextId) 1.dp else 0.dp, if (item.id == editingTextId) Accent else Color.Transparent, RoundedCornerShape(8.dp))
+                .clickable { onOverlaySelect(item) }
+                .pointerInput(item.id, widthPx, heightPx) { detectDragGestures { change, amount -> change.consume(); latestOnOverlayMove.value(item.id, amount.x / widthPx, amount.y / heightPx) } }.padding(6.dp),
+                color = Color(item.color), fontSize = item.fontSize.sp, fontWeight = textStyleWeight(item.style), fontFamily = font, textAlign = alignment)
         }
         if (showAdd) TextButton(onClick = onAddText, modifier = Modifier.align(Alignment.TopEnd)) { Text("텍스트 +", color = Color.White) }
         Text("선택 클립 미리보기", Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 10.sp)
