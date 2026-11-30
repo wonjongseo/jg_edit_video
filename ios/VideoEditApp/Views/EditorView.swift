@@ -104,6 +104,7 @@ struct EditorView: View {
     @State var motionCopiedValue: VisualMotionValue?
     @State var motionChannel: VisualMotionChannel?
     @State var motionMultiSelect = false
+    @State var motionAutoKeyEnabled = true
     @State var motionKeySelection: Set<MotionKeyReference> = []
     @State var motionClipboard: MotionKeyClipboard?
     @State var motionBezier = [0.25, 0.1, 0.75, 0.9]
