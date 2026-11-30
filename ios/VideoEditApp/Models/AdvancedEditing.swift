@@ -181,6 +181,9 @@ struct AdvancedVisualDraft: Equatable {
     var clip: EditClip
     var layer: VideoLayer?
     let layerBasePosition: CGPoint
+    var allClips = false
+    private var animationPreset: ClipAnimationPreset?
+    private var animationSeconds: Double = 0
     init(clip: EditClip, layer: VideoLayer? = nil, layerBasePosition: CGPoint = CGPoint(x:0.5,y:0.5)) {
         self.original = clip; self.clip = clip
         originalLayer = layer; self.layer = layer; self.layerBasePosition = layerBasePosition
@@ -214,6 +217,7 @@ struct AdvancedVisualDraft: Equatable {
     var chromaEnabled: Bool { clip.advancedChroma != nil || layer?.greenScreen == true }
     mutating func disableChroma() { clip.advancedChroma = nil; layer?.greenScreen = false }
     mutating func animate(_ preset: ClipAnimationPreset, seconds: Double) {
+        animationPreset = preset; animationSeconds = seconds
         if var value = layer {
             let base = VisualMotionValue(position: CGPoint(x:value.x ?? layerBasePosition.x,y:value.y ?? layerBasePosition.y),
                                          scale:value.safeScale,rotation:value.rotation ?? 0,opacity:value.safeOpacity)
@@ -232,6 +236,21 @@ struct AdvancedVisualDraft: Equatable {
             result.videoLayers?[index] = layer
         } else if originalLayer == nil, let index = result.clips.firstIndex(of:original) {
             result.clips[index] = clip
+            if allClips {
+                for i in result.clips.indices where i != index {
+                    var target = result.clips[i]
+                    if clip.advancedMask != original.advancedMask { target.advancedMask = clip.advancedMask }
+                    if clip.advancedChroma != original.advancedChroma { target.advancedChroma = clip.advancedChroma }
+                    if clip.automaticCutout != original.automaticCutout { target.automaticCutout = clip.automaticCutout }
+                    if let animationPreset, clip.mainMotion != original.mainMotion || clip.mainPanRange != original.mainPanRange {
+                        // 프리셋을 대상 영상의 원본 시간 범위와 배속에 맞춰 다시 생성합니다.
+                        target.mainMotion = animationPreset.tracks(start: target.start, end: target.end,
+                            length: animationSeconds * min(2, max(0.25, target.speed)))
+                        target.mainPanRange = nil
+                    }
+                    result.clips[i] = target
+                }
+            }
         }
         return result
     }

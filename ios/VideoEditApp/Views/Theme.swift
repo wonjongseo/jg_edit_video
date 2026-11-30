@@ -226,6 +226,40 @@ struct EditorHeaderActionButton: View {
     }
 }
 
+// 모든 편집 패널에서 적용 범위의 모양과 동작을 공유합니다.
+struct AllClipsScopeButton: View {
+    let isOn: Bool
+    var title = "전체 적용"
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(isOn: Bool, title: String = "전체 적용", action: @escaping () -> Void) {
+        self.isOn = isOn; self.title = title; self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: "square.stack")
+                Text(title).lineLimit(1)
+                Image(systemName: isOn ? "checkmark.square.fill" : "square")
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(isOn ? AppTheme.accent : AppTheme.secondaryText)
+            .padding(.horizontal, 9).frame(minHeight: 44)
+            .background(isOn ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
+                        in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.45)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(isOn ? "켜짐" : "꺼짐")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("editor.scope.all")
+    }
+}
+
 extension Double {
     var timeLabel: String {
         let total = max(0, Int(self))

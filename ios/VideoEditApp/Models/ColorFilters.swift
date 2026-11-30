@@ -277,11 +277,42 @@ struct ColorEditDraft: Equatable {
 
     init(clip: EditClip) { original = clip; grade = ClipColorGrade(clip) }
 
+    // 다른 클립의 기존 색 보정은 유지하면서 변경한 속성만 적용합니다.
+    func grade(for clip: EditClip) -> ClipColorGrade {
+        if clip.id == original.id { return grade }
+        let initial = ClipColorGrade(original)
+        var result = ClipColorGrade(clip)
+        if grade.tintFilter != initial.tintFilter {
+            result.tintFilter = grade.tintFilter; result.filterIntensity = grade.filterIntensity
+        } else if grade.filterIntensity != initial.filterIntensity {
+            result.filterIntensity = grade.filterIntensity
+        }
+        if grade.lutFile != initial.lutFile {
+            result.lutFile = grade.lutFile; result.lutIntensity = grade.lutIntensity
+        } else if grade.lutIntensity != initial.lutIntensity {
+            result.lutIntensity = grade.lutIntensity
+        }
+        if grade.rgbCurves != initial.rgbCurves { result.rgbCurves = grade.rgbCurves }
+        if grade.hslAdjustments != initial.hslAdjustments { result.hslAdjustments = grade.hslAdjustments }
+        if grade.brightness != initial.brightness { result.brightness = grade.brightness }
+        if grade.contrast != initial.contrast { result.contrast = grade.contrast }
+        if grade.saturation != initial.saturation { result.saturation = grade.saturation }
+        if grade.exposure != initial.exposure { result.exposure = grade.exposure }
+        if grade.warmth != initial.warmth { result.warmth = grade.warmth }
+        if grade.hue != initial.hue { result.hue = grade.hue }
+        if grade.highlights != initial.highlights { result.highlights = grade.highlights }
+        if grade.shadows != initial.shadows { result.shadows = grade.shadows }
+        if grade.sharpness != initial.sharpness { result.sharpness = grade.sharpness }
+        if grade.vignetteAmount != initial.vignetteAmount { result.vignetteAmount = grade.vignetteAmount }
+        if grade.advancedColor != initial.advancedColor { result.advancedColor = grade.advancedColor }
+        return result
+    }
+
     func applying(to clips: [EditClip], compareOriginal: Bool = false) -> [EditClip] {
         clips.map { clip in
             guard affects(clip) else { return clip }
             var changed = clip
-            (compareOriginal ? ClipColorGrade() : grade).apply(to: &changed)
+            (compareOriginal ? ClipColorGrade() : grade(for: clip)).apply(to: &changed)
             return changed
         }
     }

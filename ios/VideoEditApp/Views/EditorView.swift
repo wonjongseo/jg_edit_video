@@ -1111,7 +1111,9 @@ private struct MainClipRateSlider: View {
 private struct MainClipCropEditor: View {
     let url: URL
     let time: Double
-    let finish: (EditClip?) -> Void
+    let finish: (EditClip?, Bool) -> Void
+    let canApplyAll: Bool
+    @State private var allClips = false
     @State private var draft: ClipCropDraft
     @State private var frame: UIImage?
     @State private var sourceSize: CGSize = .zero
@@ -1122,8 +1124,8 @@ private struct MainClipCropEditor: View {
     @GestureState private var dragging = false
     @GestureState private var pinching = false
 
-    init(clip: EditClip, url: URL, time: Double, finish: @escaping (EditClip?) -> Void) {
-        self.url = url; self.time = time; self.finish = finish
+    init(clip: EditClip, url: URL, time: Double, canApplyAll: Bool, finish: @escaping (EditClip?, Bool) -> Void) {
+        self.url = url; self.time = time; self.finish = finish; self.canApplyAll = canApplyAll
         _draft = State(initialValue: ClipCropDraft(clip: clip))
     }
 
@@ -1135,8 +1137,10 @@ private struct MainClipCropEditor: View {
                 if geometry.size.width > geometry.size.height {
                     HStack(spacing: 0) {
                         stage.frame(maxWidth: .infinity, maxHeight: .infinity)
-                        ScrollView { controls }
-                            .frame(width: max(240, geometry.size.width * 0.43))
+                        VStack(spacing: 0) {
+                            ScrollView { controls }
+                            scopeFooter
+                        }.frame(width: max(240, geometry.size.width * 0.43))
                     }
                 } else {
                     stage.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1145,6 +1149,7 @@ private struct MainClipCropEditor: View {
                     } else {
                         controls
                     }
+                    scopeFooter
                 }
             }
         }
@@ -1157,17 +1162,27 @@ private struct MainClipCropEditor: View {
 
     private var header: some View {
         HStack {
-            EditorHeaderActionButton(.cancel, label: "크롭 편집 취소") { finish(nil) }
+            EditorHeaderActionButton(.cancel, label: "크롭 편집 취소") { finish(nil, false) }
             Spacer()
             VStack(spacing: 2) {
                 Text("영상 크롭").font(.system(size: 16, weight: .bold))
                 Text("원본 영상 영역 자르기").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
             }
             Spacer()
-            EditorHeaderActionButton(.confirm, label: "크롭 편집 완료") { finish(draft.renderedClip()) }
+            EditorHeaderActionButton(.confirm, label: "크롭 편집 완료") { finish(draft.renderedClip(), allClips) }
                 .disabled(frame == nil)
                 .accessibilityIdentifier("editor.crop.done")
         }.padding(.horizontal, 16).foregroundStyle(AppTheme.primaryText)
+    }
+
+    private var scopeFooter: some View {
+        HStack(spacing: 8) {
+            Text(allClips ? "모든 클립 · 상대 위치" : "현재 클립")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            Spacer(minLength: 0)
+            AllClipsScopeButton(isOn: allClips) { allClips.toggle() }
+                .disabled(!canApplyAll)
+        }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
     }
 
     @ViewBuilder private var stage: some View {
@@ -2052,6 +2067,7 @@ struct EditorView: View {
     @State private var activeTool = "자르기"
     @State private var mainClipTool: MainClipTool?
     @State private var mainClipSpeedDraft: MainClipSpeedDraft?
+    @State private var mainClipRotationDraft: ClipRotationDraft?
     // 영상 편집 메뉴에서 연 하위 편집기의 복귀 대상입니다.
     @State private var mainClipReturnID: UUID?
     @State private var cropEditingClip: EditClip?
@@ -2128,6 +2144,15 @@ struct EditorView: View {
                 ?? item.error?.localizedDescription ?? "영상 재생 중 합성 오류가 발생했습니다."
         }
         .task(id: mediaMetadataKey) { await loadTrackMetadata() }
+        .onChange(of: mainClipTool) { _, tool in
+            if tool != .rotation { discardMainClipRotationDraft() }
+        }
+        .onChange(of: selectedClipID) { _, id in
+            if let draft = mainClipRotationDraft, draft.original.id != id { discardMainClipRotationDraft() }
+        }
+        .onChange(of: project.clips) { _, clips in
+            if let draft = mainClipRotationDraft, !clips.contains(draft.original) { discardMainClipRotationDraft() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 if scrubStart != nil {
@@ -2451,7 +2476,7 @@ struct EditorView: View {
                     AnyView(advancedVisualLayout(draft: draft, size: geometry.size))
                 } else if let clip = cropEditingClip {
                     AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
-                                               time: cropEditingTime, finish: finishMainClipCrop).id(clip.id))
+                                               time: cropEditingTime, canApplyAll: project.clips.count > 1, finish: finishMainClipCrop).id(clip.id))
                 } else if transitionDraft != nil {
                     AnyView(transitionEditorLayout(size: geometry.size))
                 } else if canvasMode {
@@ -3488,6 +3513,7 @@ struct EditorView: View {
 
     private func clearTimelineSelection() {
         guard canSelectTimelineClipByTap, !audioBusy else { return }
+        discardMainClipRotationDraft()
         finishMotionEditor(save:true)
         selectedClipID = nil; selectedTrack = nil
         overlaySelection = nil; pipSelection = nil
@@ -3501,6 +3527,7 @@ struct EditorView: View {
         if motionDraft?.target == .main(clip.id) { return }
         finishMotionEditor(save:true)
         if selectedClipID != clip.id || selectedTrack != nil || activeTool != "자르기" || mainClipTool == nil {
+            discardMainClipRotationDraft()
             mainClipTool = .actions; mainClipSpeedDraft = nil
         }
         selectedClipID = clip.id; selectedTrack = nil
@@ -3512,6 +3539,7 @@ struct EditorView: View {
 
     private func selectTrack(_ row: StudioTrack) {
         if motionDraft != nil && selectedTrack == row.id { return }
+        discardMainClipRotationDraft()
         finishMotionEditor(save:true)
         mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
         if selectedTrack != row.id {
@@ -4330,7 +4358,9 @@ struct EditorView: View {
                         Text("클립을 다시 선택해 주세요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     }
                 case .rotation:
-                    mainClipRotationControls(clip)
+                    if let draft = mainClipRotationDraft {
+                        mainClipRotationControls(draft)
+                    }
                 case .order:
                     mainClipOrderControls(clip)
                 case .more:
@@ -4362,10 +4392,20 @@ struct EditorView: View {
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 0)
+            if tool == .more {
+                Label("좌우로 보기", systemImage: "arrow.left.and.right")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
             if tool == .speed {
                 EditorHeaderActionButton(.confirm, label: "영상 속도 변경 완료") { commitMainClipSpeed() }
                     .disabled(audioBusy || mainClipSpeedDraft?.original != clip)
                     .accessibilityIdentifier("editor.mainClipSpeed.done")
+            } else if tool == .rotation {
+                EditorHeaderActionButton(.confirm, label: "영상 회전 완료") { commitMainClipRotation() }
+                    .disabled(audioBusy || mainClipRotationDraft?.original != clip)
             } else if tool != .actions {
                 EditorHeaderActionButton(.confirm, label: "영상 편집 완료") { returnToMainClipActions(clipID: clip.id) }
                     .accessibilityIdentifier(tool == .more ? "editor.mainClip.more.done" : "editor.mainClip.detail.done")
@@ -4397,7 +4437,7 @@ struct EditorView: View {
                     .accessibilityHint("재생 위치가 영상 안쪽에 있을 때 분할할 수 있습니다.")
                 mainClipAction("속도", icon: "speedometer") { beginMainClipSpeed(clip) }
                 mainClipAction("회전", icon: "rotate.right") {
-                    pausePlayback(); mainClipTool = .rotation
+                    pausePlayback(); mainClipRotationDraft = ClipRotationDraft(clip: clip); mainClipTool = .rotation
                 }
                 mainClipAction("크롭", icon: "crop") { beginMainClipCrop(clip) }
             }
@@ -4452,23 +4492,28 @@ struct EditorView: View {
         }
     }
 
-    private func mainClipRotationControls(_ clip: EditClip) -> some View {
+    private func mainClipRotationControls(_ draft: ClipRotationDraft) -> some View {
+        let clip = draft.clip
         let angle = ((clip.rotationDegrees ?? 0).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
-        return VStack(spacing: 6) {
+        return VStack(spacing: 5) {
             HStack(spacing: 5) {
-                mainClipAction("왼쪽 90°", icon: "rotate.left") { rotateMainClip(clip, by: -90) }
-                mainClipAction("오른쪽 90°", icon: "rotate.right") { rotateMainClip(clip, by: 90) }
-                mainClipAction("좌우 반전", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", emphasized: clip.mirrored == true) {
-                    editClip(clip) { $0.flipWithCrop() }
-                }
-                mainClipAction("초기화", icon: "arrow.counterclockwise") {
-                    guard angle != 0 || clip.mirrored == true else { return }
-                    editClip(clip) { $0.resetRotationWithCrop() }
-                }
+                mainClipAction("왼쪽 90°", icon: "rotate.left") { updateMainClipRotation { $0.turnWithCrop(clockwise: false) } }
+                mainClipAction("오른쪽 90°", icon: "rotate.right") { updateMainClipRotation { $0.turnWithCrop(clockwise: true) } }
+                mainClipAction("좌우 반전", icon: "arrow.left.and.right",
+                               emphasized: clip.mirrored == true) { updateMainClipRotation { $0.flipWithCrop() } }
+                mainClipAction("초기화", icon: "arrow.counterclockwise") { updateMainClipRotation { $0.resetRotationWithCrop() } }
             }
-            Text(String(format: "현재 각도 %.0f°", angle) + (clip.mirrored == true ? " · 좌우 반전됨" : "") + " · 즉시 적용")
-                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Text(String(format: "현재 각도 %.0f°", angle) + (clip.mirrored == true ? " · 반전" : ""))
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                AllClipsScopeButton(isOn: draft.allClips) {
+                    guard var current = mainClipRotationDraft else { return }
+                    current.allClips.toggle(); mainClipRotationDraft = current
+                    refreshPreview()
+                }.disabled(project.clips.count <= 1)
+            }
         }.disabled(audioBusy)
     }
 
@@ -4488,26 +4533,39 @@ struct EditorView: View {
     }
 
     private var mainClipMoreControls: some View {
-        VStack(spacing:5) {
-            HStack(spacing: 5) {
-                mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
-                mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
-                mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
-                mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
-            }
-            HStack(spacing:5) {
-                mainClipAction("속도 곡선",icon:"waveform.path") { beginAdvancedTime(.curve) }
-                mainClipAction("역재생",icon:"arrow.uturn.backward") { beginAdvancedTime(.reverse) }
-                mainClipAction("정지 프레임",icon:"snowflake") { beginAdvancedTime(.freeze) }
-                mainClipAction("애니메이션",icon:"sparkles.rectangle.stack") { beginAdvancedVisual(.animation) }
-            }
-            HStack(spacing:5) {
-                mainClipAction("마스크",icon:"circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
-                mainClipAction("크로마키",icon:"eyedropper.halffull") { beginAdvancedVisual(.chroma) }
-                mainClipAction("배경 제거",icon:"person.crop.rectangle") { beginAdvancedVisual(.cutout) }
-                mainClipAction("템플릿",icon:"square.grid.2x2") { pausePlayback(); showEditingTemplates = true }
-            }
-        }.disabled(audioBusy)
+        // 기본 편집 메뉴와 비슷한 두 줄 높이를 유지하여 하단 버튼이 잘리지 않게 합니다.
+        ScrollView(.horizontal, showsIndicators: true) {
+            HStack(alignment: .top, spacing: 5) {
+                VStack(spacing: 5) {
+                    mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
+                    mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
+                }.frame(width: 78)
+                VStack(spacing: 5) {
+                    mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
+                    mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
+                }.frame(width: 78)
+                VStack(spacing: 5) {
+                    mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
+                    mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
+                }.frame(width: 78)
+                VStack(spacing: 5) {
+                    mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
+                    mainClipAction("애니메이션", icon: "sparkles.rectangle.stack") { beginAdvancedVisual(.animation) }
+                }.frame(width: 78)
+                VStack(spacing: 5) {
+                    mainClipAction("마스크", icon: "circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
+                    mainClipAction("크로마키", icon: "eyedropper.halffull") { beginAdvancedVisual(.chroma) }
+                }.frame(width: 78)
+                VStack(spacing: 5) {
+                    mainClipAction("배경 제거", icon: "person.crop.rectangle") { beginAdvancedVisual(.cutout) }
+                    mainClipAction("템플릿", icon: "square.grid.2x2") { pausePlayback(); showEditingTemplates = true }
+                }.frame(width: 78)
+            }.padding(.bottom, 4)
+        }
+        .frame(height: 101)
+        .disabled(audioBusy)
+        .accessibilityIdentifier("editor.mainClip.more.tools")
+        .accessibilityHint("좌우로 스크롤하여 더 많은 편집 도구를 확인합니다.")
     }
 
     private func beginAdvancedTime(_ action: AdvancedTimeAction) {
@@ -4646,12 +4704,18 @@ struct EditorView: View {
                         AnyView(preview).frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false)
                         advancedVisualPlayback
                     }
-                    ScrollView { controls }.frame(width:max(230,size.width*0.43))
+                    VStack(spacing: 0) {
+                        ScrollView { controls }
+                        advancedVisualScopeFooter(draft)
+                    }.frame(width:max(230,size.width*0.43))
                 }
             } else {
                 AnyView(preview).frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false)
                 advancedVisualPlayback
-                ScrollView { controls }.frame(height:max(160,size.height*0.37))
+                VStack(spacing: 0) {
+                    ScrollView { controls }
+                    advancedVisualScopeFooter(draft)
+                }.frame(height:max(160,size.height*0.37))
             }
         }.background(AppTheme.background)
             .onChange(of:advancedVisualDraft) { _, value in
@@ -4663,6 +4727,21 @@ struct EditorView: View {
                     refreshPreview()
                 }
             }
+    }
+
+    @ViewBuilder
+    private func advancedVisualScopeFooter(_ draft: AdvancedVisualDraft) -> some View {
+        if draft.originalLayer == nil {
+            HStack(spacing: 8) {
+                Text(draft.allClips ? "모든 클립" : "현재 클립")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength: 0)
+                AllClipsScopeButton(isOn: draft.allClips) {
+                    guard var updated = advancedVisualDraft else { return }
+                    updated.allClips.toggle(); advancedVisualDraft = updated
+                }.disabled(project.clips.count <= 1)
+            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+        }
     }
 
     private var advancedVisualPlayback: some View {
@@ -4742,6 +4821,9 @@ struct EditorView: View {
     }
 
     private func leaveMainClipPanel(tool: MainClipTool, clipID: UUID) {
+        if tool == .rotation {
+            discardMainClipRotationDraft()
+        }
         if tool == .actions {
             mainClipSpeedDraft = nil
             mainClipReturnID = nil
@@ -4787,8 +4869,31 @@ struct EditorView: View {
         returnToMainClipActions(clipID: draft.original.id)
     }
 
-    private func rotateMainClip(_ clip: EditClip, by degrees: Double) {
-        editClip(clip) { $0.turnWithCrop(clockwise: degrees > 0) }
+    private func updateMainClipRotation(_ change: (inout EditClip) -> Void) {
+        guard var draft = mainClipRotationDraft, selectedClip == draft.original else { return }
+        pausePlayback()
+        change(&draft.clip)
+        mainClipRotationDraft = draft
+        refreshPreview()
+    }
+
+    private func commitMainClipRotation() {
+        guard let draft = mainClipRotationDraft, selectedClip == draft.original else { return }
+        pausePlayback()
+        let updated = draft.applying(to: project.clips)
+        mainClipRotationDraft = nil
+        if updated != project.clips {
+            pushUndo(); project.clips = updated; persist()
+        }
+        returnToMainClipActions(clipID: draft.original.id)
+        refreshPreview()
+    }
+
+    private func discardMainClipRotationDraft() {
+        guard mainClipRotationDraft != nil else { return }
+        mainClipRotationDraft = nil
+        if mainClipTool == .rotation { mainClipTool = .actions }
+        refreshPreview()
     }
 
     private func beginMainClipCrop(_ clip: EditClip) {
@@ -4802,7 +4907,7 @@ struct EditorView: View {
         cropEditingClip = clip
     }
 
-    private func finishMainClipCrop(_ updated: EditClip?) {
+    private func finishMainClipCrop(_ updated: EditClip?, _ allClips: Bool) {
         guard let original = cropEditingClip else { return }
         cropEditingClip = nil
         returnToMainClipActions(clipID: original.id)
@@ -4812,8 +4917,9 @@ struct EditorView: View {
             importError = "편집 중 영상이 변경되었습니다. 크롭을 다시 열어 주세요."
             return
         }
-        pushUndo()
-        project.clips[index] = updated
+        let clips = ClipCropScope.applying(original: original, edited: updated, allClips: allClips, to: project.clips)
+        guard clips != project.clips else { return }
+        pushUndo(); project.clips = clips
         persist(); refreshPreview()
     }
 
@@ -5682,9 +5788,12 @@ struct EditorView: View {
     private func toggleTransitionScope() {
         guard var draft = transitionDraft else { return }
         draft.allBoundaries.toggle(); transitionDraft = draft
-        let limits = transitionLimits
-        draft.before = min(limits.before,draft.before); draft.after = min(limits.after,draft.after)
-        transitionDraft = draft; scheduleTransitionPreview(immediate: true)
+        if draft.kind != nil {
+            let limits = transitionLimits
+            draft.before = min(limits.before,draft.before); draft.after = min(limits.after,draft.after)
+            transitionDraft = draft
+        }
+        scheduleTransitionPreview(immediate: true)
     }
 
     private func playTransitionPreview() {
@@ -6023,15 +6132,9 @@ struct EditorView: View {
                       systemImage:"clock").font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent)
             }.buttonStyle(.plain)
             Spacer(minLength:0)
-            Button { toggleTransitionScope() } label: {
-                Label(transitionDraft?.allBoundaries == true ? "모든 경계" : "현재 경계",
-                      systemImage:transitionDraft?.allBoundaries == true ? "checkmark.circle.fill" : "square.stack")
-                    .font(.system(size:11,weight:.semibold))
-                    .foregroundStyle(transitionDraft?.allBoundaries == true ? AppTheme.accent : AppTheme.secondaryText)
-                    .padding(.horizontal,8).frame(height:34)
-                    .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
-            }.buttonStyle(.plain).accessibilityLabel("모든 클립 경계에 적용")
-                .accessibilityAddTraits(transitionDraft?.allBoundaries == true ? .isSelected : [])
+            AllClipsScopeButton(isOn: transitionDraft?.allBoundaries == true, title: "전체 전환") {
+                toggleTransitionScope()
+            }.disabled(project.clips.count <= 2)
         }.padding(.horizontal,10).frame(minHeight:44).background(AppTheme.surface)
     }
 
@@ -6106,9 +6209,10 @@ struct EditorView: View {
                 effectEditError = "편집 중 원본 클립이 변경되었습니다. 취소 후 다시 열어주세요."
                 return
             }
-            pushUndo()
-            project.clips[index] = draft.renderedClip()
-            persist()
+            let updated = draft.applying(to: project.clips)
+            if updated != project.clips {
+                pushUndo(); project.clips = updated; persist()
+            }
         }
         resetEffectSearch()
         effectDraft = nil
@@ -6376,6 +6480,17 @@ struct EditorView: View {
                 }
                 effectBrowseFooter
             }
+            Divider()
+            HStack(spacing: 8) {
+                Text(effectDraft?.allClips == true ? "모든 클립" : "현재 클립")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength: 0)
+                AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
+                    guard var draft = effectDraft else { return }
+                    draft.allClips.toggle(); effectDraft = draft
+                    scheduleEffectPreview(immediate: true)
+                }.disabled(project.clips.count <= 1)
+            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.background)
@@ -7948,7 +8063,7 @@ struct EditorView: View {
 
     private func colorOverrides(draft: ColorEditDraft, previous: Bool, raw: Bool) -> [UUID: PreviewColorOverride] {
         Dictionary(uniqueKeysWithValues: project.clips.filter { draft.affects($0) }.map { clip in
-            let grade = raw ? ClipColorGrade() : (previous ? ClipColorGrade(clip) : draft.grade)
+            let grade = raw ? ClipColorGrade() : (previous ? ClipColorGrade(clip) : draft.grade(for: clip))
             return (clip.id, PreviewColorOverride(grade: grade,
                 lutURL: grade.lutFile.map { library.projectFile($0, projectID: project.id) }))
         })
@@ -8365,25 +8480,24 @@ struct EditorView: View {
     }
 
     private var colorScopeFooter: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 5) {
             if colorTab == "필터", colorDraft?.grade.tintFilter != nil {
                 colorStrengthControl
                 Divider().frame(height: 24)
             } else {
-                Text("적용 범위").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Text(colorScopeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            Menu {
-                Button("현재 클립만") { changeColorScope(all: false) }
-                Button("모든 클립") { changeColorScope(all: true) }
-                Button("클립 직접 선택") { colorScopeSheet = true }
-            } label: {
-                Label(colorScopeLabel, systemImage: "chevron.up.chevron.down")
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.accent)
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .padding(.horizontal, 7).frame(minHeight: 36)
-                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-            }.accessibilityLabel("적용 범위: " + colorScopeLabel)
+            Button { colorScopeSheet = true } label: {
+                Image(systemName: "list.bullet.rectangle")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(colorDraft?.additionalClipIDs.isEmpty == false ? AppTheme.accent : AppTheme.secondaryText).frame(width: 44, height: 44)
+            }.buttonStyle(.plain).accessibilityLabel("적용할 클립 직접 선택: " + colorScopeLabel)
+                .disabled(project.clips.count <= 1)
+            AllClipsScopeButton(isOn: colorDraft?.allClips == true) {
+                changeColorScope(all: colorDraft?.allClips != true)
+            }.disabled(project.clips.count <= 1)
                 .layoutPriority(1)
         }.padding(.horizontal, 8).frame(minHeight: 44).background(AppTheme.surface)
     }
@@ -8836,8 +8950,8 @@ struct EditorView: View {
     private func setCanvasScope(all: Bool, ids: Set<UUID> = []) {
         guard var draft = canvasDraft else { return }
         draft.allClips = all; draft.additionalClipIDs = ids.subtracting([draft.original.id])
-        if canvasTab == "크기 및 위치" { draft.copyPlacement = true }
-        if canvasTab == "배경" { draft.copyBackground = true }
+        // 범위 토글만으로 기존 크기·위치나 배경을 덮어쓰지 않습니다.
+        draft.copyPlacement = false; draft.copyBackground = false
         canvasDraft = draft
         ensureCanvasPreviewTarget()
         scheduleCanvasPreview(immediate: true)
@@ -9063,8 +9177,10 @@ struct EditorView: View {
                     else { canvasBackgroundContent }
                 }.padding(.horizontal, 10).padding(.vertical, 7)
             }.scrollDismissesKeyboard(.interactively).frame(maxHeight: .infinity)
-            Divider()
-            canvasScopeFooter
+            if canvasTab != "비율" {
+                Divider()
+                canvasScopeFooter
+            }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(AppTheme.background)
             .sheet(isPresented: $canvasScopeSheet) { canvasScopePicker }
     }
@@ -9410,25 +9526,24 @@ struct EditorView: View {
         }
     }
 
+    @ViewBuilder
     private var canvasScopeFooter: some View {
-        HStack(spacing: 8) {
-            Text(canvasTab == "비율" ? "프로젝트 전체 비율" : "적용 범위").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-            Spacer(minLength: 0)
-            if canvasTab == "비율" {
-                Label("전체", systemImage: "rectangle.on.rectangle").font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(AppTheme.accent)
-            } else {
-                Menu {
-                    Button("현재 클립만") { setCanvasScope(all: false) }
-                    Button("모든 클립") { setCanvasScope(all: true) }
-                    Button("클립 직접 선택") { canvasScopeSheet = true }
-                } label: {
-                    Label(canvasScopeLabel, systemImage: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(AppTheme.accent).padding(.horizontal, 8).frame(minHeight: 36)
-                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-                }.accessibilityLabel("적용 범위: " + canvasScopeLabel)
-            }
-        }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+        // 이전 비율 안내 줄을 별도 표시하지 않습니다.
+        if canvasTab != "비율" {
+            HStack(spacing: 8) {
+                Text(canvasScopeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength: 0)
+                Button { canvasScopeSheet = true } label: {
+                    Image(systemName: "list.bullet.rectangle")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(canvasDraft?.additionalClipIDs.isEmpty == false ? AppTheme.accent : AppTheme.secondaryText).frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("적용할 클립 직접 선택")
+                    .disabled(project.clips.count <= 1)
+                AllClipsScopeButton(isOn: canvasDraft?.allClips == true) {
+                    setCanvasScope(all: canvasDraft?.allClips != true)
+                }.disabled(project.clips.count <= 1)
+            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+        }
     }
 
     private var canvasScopePicker: some View {
@@ -9460,6 +9575,7 @@ struct EditorView: View {
     }
 
     private func chooseTool(_ title: String) {
+        discardMainClipRotationDraft()
         finishMotionEditor(save:true)
         mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
         if title == "경계선" { showCanvasBoundary.toggle(); return }
@@ -11393,8 +11509,8 @@ struct EditorView: View {
 
     private func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, name: project.name) }
     private func pushUndo(_ state: EditorSnapshot? = nil) { history.append(state ?? snapshot()); if history.count > 50 { history.removeFirst() }; redoHistory.removeAll() }
-    private func undo() { guard let state = history.popLast() else { return }; discardMainClipSpeedDraft(); redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
-    private func redo() { guard let state = redoHistory.popLast() else { return }; discardMainClipSpeedDraft(); history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func undo() { guard let state = history.popLast() else { return }; discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func redo() { guard let state = redoHistory.popLast() else { return }; discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
 
     private func splitSelected() {
         guard let clip = selectedClip else { return }
@@ -11811,9 +11927,7 @@ struct EditorView: View {
         previewLoading = true
         var snapshot = project
         // 편집 경계는 유지하되 연속된 원본 구간은 디코더에서 하나로 읽습니다.
-        if let draft = effectDraft, let index = snapshot.clips.firstIndex(where: { $0.id == draft.original.id }) {
-            snapshot.clips[index] = draft.renderedClip()
-        }
+        if let draft = effectDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
         if let draft = colorDraft {
             snapshot.clips = draft.applying(to: snapshot.clips)
         }
@@ -11824,6 +11938,9 @@ struct EditorView: View {
         if let draft = transitionDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
         if let draft = motionDraft { snapshot = draft.applying(to:snapshot) }
         if let draft = advancedVisualDraft { snapshot = draft.applying(to:snapshot) }
+        if mainClipTool == .rotation, selectedTrack == nil, let draft = mainClipRotationDraft {
+            snapshot.clips = draft.applying(to: snapshot.clips)
+        }
         let directEditing = colorDraft != nil || canvasDraft != nil || transitionDraft != nil || motionDraft != nil || advancedVisualDraft != nil
         if !directEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
         previewTask = Task { @MainActor in

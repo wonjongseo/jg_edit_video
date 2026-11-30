@@ -6,6 +6,126 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testAllClipsScopeToggleAloneDoesNotEraseTransitions() throws {
+        let first = EditClip(fileName: "first.mov", sourceDuration: 8, end: 8)
+        var second = EditClip(fileName: "second.mov", sourceDuration: 4, end: 4)
+        let third = EditClip(fileName: "third.mov", sourceDuration: 4, end: 4)
+        second.transitionOut = "dissolve"; second.transitionTarget = third.id
+        second.transitionBefore = 0.2; second.transitionAfter = 0.2
+        let clips = [first, second, third]
+        var draft = TransitionEditDraft(left: first, right: second, existing: nil)
+        XCTAssertFalse(draft.allBoundaries)
+        draft.allBoundaries = true
+        XCTAssertEqual(draft.applying(to: clips), clips)
+        draft.kind = "slide_left"
+        let applied = draft.applying(to: clips)
+        XCTAssertEqual(applied[0].transitionOut, "slide_left")
+        XCTAssertEqual(applied[1].transitionOut, "slide_left")
+        XCTAssertNil(applied[2].transitionOut)
+        XCTAssertEqual(applied.map(\.duration), clips.map(\.duration))
+    }
+
+    func testAllClipsScopePreservesUneditedCanvasAndColorProperties() throws {
+        var first = EditClip(fileName: "first.mov", sourceDuration: 8, end: 8)
+        first.canvasScale = 0.8; first.tintFilter = "warm"; first.brightness = 0.1
+        var second = EditClip(fileName: "second.mov", sourceDuration: 4, end: 4)
+        second.canvasCenterX = 0.2; second.canvasCenterY = 0.8; second.canvasFill = true
+        second.tintFilter = "cool"; second.contrast = 0.3; second.volume = 0.4
+        let originals = [first, second]
+        var canvas = CanvasEditDraft(clip: first, ratio: "9:16")
+        XCTAssertFalse(canvas.allClips)
+        canvas.allClips = true
+        XCTAssertEqual(canvas.applying(to: originals), originals)
+        canvas.clip.canvasScale = 1.1
+        let placed = canvas.applying(to: originals)
+        XCTAssertEqual(placed[1].canvasScale, 1.1)
+        XCTAssertEqual(placed[1].canvasCenterX, second.canvasCenterX)
+        XCTAssertEqual(placed[1].canvasCenterY, second.canvasCenterY)
+        XCTAssertEqual(placed[1].canvasFill, second.canvasFill)
+        var color = ColorEditDraft(clip: first)
+        XCTAssertFalse(color.allClips)
+        color.allClips = true
+        XCTAssertEqual(color.applying(to: originals), originals)
+        color.grade.brightness = 0.25
+        let colored = color.applying(to: originals)
+        XCTAssertEqual(colored[1].brightness, 0.25)
+        XCTAssertEqual(colored[1].tintFilter, second.tintFilter)
+        XCTAssertEqual(colored[1].contrast, second.contrast)
+        XCTAssertEqual(colored[1].volume, second.volume)
+        color.allClips = false
+        XCTAssertEqual(color.applying(to: originals)[1], second)
+    }
+
+    func testAllClipsScopeEffectsScaleToDurationAndRetainExistingEffects() throws {
+        let first = EditClip(fileName: "first.mov", sourceDuration: 8, end: 8)
+        var second = EditClip(fileName: "second.mov", sourceDuration: 4, end: 4)
+        let existing = ClipEffect(kind: "invert", start: 0.5, end: 2, intensity: 0.6)
+        second.additionalEffects = [existing]; second.volume = 0.4
+        let originals = [first, second]
+        var draft = VideoEffectDraft(clip: first)
+        XCTAssertFalse(draft.allClips)
+        let id = draft.choose("glow")
+        draft.set(.start, value: 2, id: id)
+        draft.set(.end, value: 6, id: id)
+        draft.set(.intensity, value: 0.5, id: id)
+        XCTAssertEqual(draft.applying(to: originals)[1], second)
+        draft.allClips = true
+        let applied = draft.applying(to: originals)
+        let effects = try XCTUnwrap(applied[1].additionalEffects)
+        XCTAssertEqual(effects.count, 2)
+        XCTAssertEqual(effects[0], existing)
+        XCTAssertEqual(effects[1].start, 1)
+        XCTAssertEqual(effects[1].end, 3)
+        XCTAssertEqual(effects[1].intensity, 0.5)
+        XCTAssertEqual(applied[1].volume, second.volume)
+        var removal = VideoEffectDraft(clip: applied[0])
+        removal.remove(id); removal.allClips = true
+        XCTAssertEqual(removal.applying(to: applied)[1].additionalEffects, [existing])
+    }
+
+    func testAllClipsScopeRotationAndCropPreserveOtherEdits() throws {
+        let first = EditClip(fileName: "first.mov", sourceDuration: 8, end: 8)
+        var second = EditClip(fileName: "second.mov", sourceDuration: 4, end: 4)
+        second.crop = ClipCrop(x: 0.1, y: 0.2, width: 0.4, height: 0.5)
+        second.tintFilter = "warm"; second.volume = 0.4
+        let clips = [first, second]
+        var rotation = ClipRotationDraft(clip: first)
+        XCTAssertFalse(rotation.allClips)
+        rotation.clip.turnWithCrop(clockwise: true)
+        XCTAssertEqual(rotation.applying(to: clips)[1], second)
+        rotation.allClips = true
+        var expected = second; expected.turnWithCrop(clockwise: true)
+        XCTAssertEqual(rotation.applying(to: clips)[1], expected)
+        XCTAssertEqual(clips[1], second)
+        var crop = first; crop.crop = ClipCrop(x: 0.2, y: 0.1, width: 0.6, height: 0.7)
+        let cropped = ClipCropScope.applying(original: first, edited: crop, allClips: true, to: clips)
+        XCTAssertEqual(cropped[1].crop, crop.crop)
+        XCTAssertEqual(cropped[1].fileName, second.fileName)
+        XCTAssertEqual(cropped[1].duration, second.duration)
+        XCTAssertEqual(cropped[1].tintFilter, second.tintFilter)
+        XCTAssertEqual(cropped[1].volume, second.volume)
+        XCTAssertEqual(ClipCropScope.applying(original: first, edited: crop, allClips: false, to: clips)[1], second)
+    }
+
+    func testAllClipsScopeAnimationRegeneratesForTargetSourceTime() throws {
+        let first = EditClip(fileName: "first.mov", sourceDuration: 8, end: 8)
+        var second = EditClip(fileName: "second.mov", sourceDuration: 6, start: 2, end: 6, speed: 2)
+        second.advancedMask = AdvancedMask(shape: "ellipse")
+        second.tintFilter = "cool"
+        let project = EditProject(name: "scope", clips: [first, second])
+        var draft = AdvancedVisualDraft(clip: first)
+        XCTAssertFalse(draft.allClips)
+        draft.animate(.fadeOut, seconds: 1.2)
+        XCTAssertEqual(draft.applying(to: project).clips[1], second)
+        draft.allClips = true
+        let applied = draft.applying(to: project)
+        XCTAssertEqual(applied.clips[1].mainMotion,
+                       ClipAnimationPreset.fadeOut.tracks(start: second.start, end: second.end, length: 2.4))
+        XCTAssertEqual(applied.clips[1].advancedMask, second.advancedMask)
+        XCTAssertEqual(applied.clips[1].tintFilter, second.tintFilter)
+        XCTAssertEqual(project.clips[1], second)
+    }
+
     func testContextualDiamondTogglesOnlySelectedFrameAndNeverClampsOutside() {
         var draft = VisualMotionDraft(target:.main(UUID()),label:"영상",timelineStart:5,duration:4,
             origin:2,rate:2,fallback:VisualMotionValue(),tracks:VisualMotionTracks())

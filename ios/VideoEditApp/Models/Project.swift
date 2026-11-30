@@ -133,8 +133,12 @@ struct CanvasEditDraft: Equatable {
         clips.map { value in
             guard affects(value) else { return value }
             var updated = value
-            if placementChanged || copyPlacement {
-                updated.canvasScale = clip.canvasScale; updated.canvasFill = clip.canvasFill
+            if copyPlacement || clip.canvasScale != original.canvasScale { updated.canvasScale = clip.canvasScale }
+            if copyPlacement || clip.canvasFill != original.canvasFill { updated.canvasFill = clip.canvasFill }
+            if copyPlacement || clip.canvasX != original.canvasX || clip.canvasY != original.canvasY ||
+                clip.canvasCenterX != original.canvasCenterX || clip.canvasCenterY != original.canvasCenterY ||
+                clip.alignment != original.alignment {
+                // 서로 다른 좌표 방식이 섞이지 않도록 위치는 하나의 단위로 적용합니다.
                 updated.canvasX = clip.canvasX; updated.canvasY = clip.canvasY; updated.alignment = clip.alignment
                 updated.canvasCenterX = clip.canvasCenterX; updated.canvasCenterY = clip.canvasCenterY
             }
@@ -285,7 +289,7 @@ struct TransitionEditDraft: Equatable {
 
     func applying(to clips: [EditClip]) -> [EditClip] {
         guard let selected = index(in: clips) else { return clips }
-        if !allBoundaries, kind == initialKind, before == initialBefore, after == initialAfter { return clips }
+        if kind == initialKind, before == initialBefore, after == initialAfter { return clips }
         var edited = clips
         for i in 0..<(clips.count-1) where i == selected || allBoundaries {
             if let kind, TransitionCatalog.byID[kind] != nil {
@@ -1455,6 +1459,61 @@ extension EditClip {
     }
 }
 
+// 회전·반전 값만 동기화하되 대상 클립의 기존 크롭은 방향에 맞게 보존합니다.
+extension EditClip {
+    mutating func applyOrientationChange(from original: EditClip, to edited: EditClip) {
+        let initialAngle = ClipCropGeometry.angle(original.rotationDegrees ?? 0)
+        let finalAngle = ClipCropGeometry.angle(edited.rotationDegrees ?? 0)
+        if initialAngle != finalAngle {
+            let delta = ClipCropGeometry.angle(finalAngle - (rotationDegrees ?? 0))
+            let turns = Int((delta / 90).rounded())
+            if abs(delta - Double(turns) * 90) < 0.0001 {
+                for _ in 0..<abs(turns) { turnWithCrop(clockwise: turns > 0) }
+            }
+            rotationDegrees = edited.rotationDegrees
+        }
+        if (original.mirrored == true) != (edited.mirrored == true),
+           (mirrored == true) != (edited.mirrored == true) {
+            flipWithCrop()
+            mirrored = edited.mirrored
+        }
+    }
+}
+
+struct ClipRotationDraft: Equatable {
+    let original: EditClip
+    var clip: EditClip
+    var allClips = false
+
+    init(clip: EditClip) { original = clip; self.clip = clip }
+
+    func applying(to clips: [EditClip]) -> [EditClip] {
+        guard clips.contains(original), clip != original else { return clips }
+        return clips.map { value in
+            if value.id == original.id { return clip }
+            guard allClips else { return value }
+            var changed = value
+            changed.applyOrientationChange(from: original, to: clip)
+            return changed
+        }
+    }
+}
+
+// 크롭의 정규화 좌표만 복사하고 영상의 파일, 길이, 오디오 등은 유지합니다.
+enum ClipCropScope {
+    static func applying(original: EditClip, edited: EditClip, allClips: Bool, to clips: [EditClip]) -> [EditClip] {
+        guard clips.contains(original), edited != original else { return clips }
+        return clips.map { value in
+            if value.id == original.id { return edited }
+            guard allClips else { return value }
+            var changed = value
+            changed.applyOrientationChange(from: original, to: edited)
+            if edited.crop != original.crop { changed.crop = edited.crop }
+            return changed
+        }
+    }
+}
+
 struct EditClip: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var fileName: String
@@ -1665,6 +1724,7 @@ struct VideoEffectDraft: Equatable {
     private let legacyPrimaryID: UUID?
     private(set) var effects: [ClipEffect]
     var fadeIn: Bool
+    var allClips = false
 
     init(clip: EditClip) {
         original = clip
@@ -1724,6 +1784,44 @@ struct VideoEffectDraft: Equatable {
         guard let index = effects.firstIndex(where: { $0.id == id }) else { return }
         effects[index].start = 0
         effects[index].end = duration
+    }
+
+    // 이번 세션에서 추가·수정한 효과만 복제합니다.
+    // 서로 다른 길이의 클립에서도 같은 상대 구간에 적용하고, 기존의 다른 효과는 보존합니다.
+    func applying(to clips: [EditClip]) -> [EditClip] {
+        guard clips.contains(original), hasChanges else { return clips }
+        let changed = effects.filter { effect in
+            initialEffects.first(where: { $0.id == effect.id }) != effect
+        }
+        let removed = Set(initialEffects.map(\.id)).subtracting(effects.map(\.id))
+        return clips.map { value in
+            if value.id == original.id { return renderedClip() }
+            guard allClips, value.duration > 0 else { return value }
+            var result = value
+            var additional = value.additionalEffects ?? []
+            // 같은 세션에서 복제된 동일 ID의 효과만 제거합니다. 다른 효과는 삭제하지 않습니다.
+            additional.removeAll { removed.contains($0.id) }
+            for effect in changed {
+                var copy = effect
+                let factor = value.duration / max(0.001, duration)
+                copy.start = min(value.duration, max(0, effect.start * factor))
+                copy.end = min(value.duration, max(copy.start, effect.end * factor))
+                guard copy.end > copy.start else { continue }
+                if let index = additional.firstIndex(where: { $0.id == copy.id }) {
+                    additional[index] = copy
+                } else if !value.allEffects.contains(where: {
+                    $0.kind == copy.kind && abs($0.start-copy.start) < 0.00001 &&
+                    abs($0.end-copy.end) < 0.00001 && abs($0.intensity-copy.intensity) < 0.00001
+                }) {
+                    additional.append(copy)
+                }
+            }
+            if additional != (value.additionalEffects ?? []) {
+                result.additionalEffects = additional.isEmpty ? nil : additional
+            }
+            if fadeIn != (original.fadeIn == true) { result.fadeIn = fadeIn }
+            return result
+        }
     }
 
     // 실제 렌더러와 내보내기가 읽는 기존 필드를 사용합니다. 변경 없이는 기존 파일 형식도 그대로 유지합니다.
