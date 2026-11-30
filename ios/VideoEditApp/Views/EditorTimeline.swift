@@ -950,7 +950,7 @@ extension EditorView {
 
     // 선택한 클립의 마름모를 눌러 이동할 수 있습니다. 자동 키 모드 밖에서는 추가하지 않습니다.
     func motionTimelineMarkers(times: [Double], range: ClosedRange<Double>,
-                                       active: Bool, markerY: CGFloat) -> some View {
+                                       active: Bool, markerY: CGFloat, mainClipID: UUID? = nil) -> some View {
         GeometryReader { geo in
             let duration = max(0.001,range.upperBound-range.lowerBound)
             let inset = min(geo.size.width/2, active ? 9 : 4)
@@ -967,9 +967,11 @@ extension EditorView {
             ForEach(visible,id: \.self) { time in
                 let x = min(geo.size.width-inset,max(inset,geo.size.width*(time-range.lowerBound)/duration))
                 if active {
-                    let selected = abs(playhead-time)<0.5/30
+                    let selected = abs(playhead-time)<0.5*motionFrameDuration &&
+                        (mainClipID.map { motionDraft?.target == .main($0) || (motionDraft == nil && selectedMotionTarget == .main($0)) } ?? true)
                     Button {
-                        if let draft = motionDraft { motionSelectKey(draft.storageTime(time)) }
+                        if let mainClipID { selectMainMotionMarker(clipID: mainClipID, globalTime: time) }
+                        else if let draft = motionDraft { motionSelectKey(draft.storageTime(time)) }
                         else { seek(to:time) }
                     } label: {
                         Image(systemName:"diamond.fill")
@@ -1382,12 +1384,12 @@ extension EditorView {
             let range = clipStart(clip)...(clipStart(clip)+clip.duration)
             if let draft = motionDraft, draft.target == .main(clip.id) {
                 motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
-                                      range:range,active:true,markerY:7)
+                                      range:range,active:true,markerY:7,mainClipID:clip.id)
             } else if let tracks = clip.mainMotion {
                 let rate = min(10, max(0.25, clip.speed))
                 motionTimelineMarkers(times:tracks.times(in:clip.start...max(clip.start,clip.end)).map {
                     range.lowerBound+($0-clip.start)/rate
-                },range:range,active:motionDraft == nil && selectedMotionTarget == .main(clip.id),markerY:7)
+                },range:range,active:motionDraft == nil,markerY:7,mainClipID:clip.id)
             }
         }
     }
