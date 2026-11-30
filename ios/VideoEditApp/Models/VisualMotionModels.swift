@@ -6,12 +6,37 @@ import AVFoundation
 // 오버레이/PIP는 기존 프로젝트 시간 규약을 유지합니다.
 enum VisualMotionChannel: String, CaseIterable {
     case position, scale, rotation, opacity
+    case brightness, contrast, saturation, exposure, warmth, hue, filterIntensity
+
+    static let transformChannels: [Self] = [.position,.scale,.rotation,.opacity]
+    static let colorChannels: [Self] = [.brightness,.contrast,.saturation,.exposure,.warmth,.hue,.filterIntensity]
+    var isColor: Bool { Self.colorChannels.contains(self) }
+    var defaultScalar: Double { [.contrast,.saturation,.filterIntensity].contains(self) ? 1 : 0 }
+    var scalarRange: ClosedRange<Double> {
+        switch self {
+        case .brightness: return -0.5...0.5
+        case .contrast,.saturation: return 0...2
+        case .exposure: return -2...2
+        case .warmth,.hue: return -1...1
+        case .filterIntensity,.opacity: return 0...1
+        case .rotation: return -360...360
+        case .scale: return 0.25...4
+        case .position: return -1...2
+        }
+    }
     var title: String {
         switch self {
         case .position: return "위치 X/Y"
         case .scale: return "크기"
         case .rotation: return "회전"
         case .opacity: return "불투명도"
+        case .brightness: return "밝기"
+        case .contrast: return "대비"
+        case .saturation: return "채도"
+        case .exposure: return "노출"
+        case .warmth: return "색온도"
+        case .hue: return "색조"
+        case .filterIntensity: return "필터 강도"
         }
     }
     func point(_ value: VisualMotionValue) -> CGPoint {
@@ -20,6 +45,7 @@ enum VisualMotionChannel: String, CaseIterable {
         case .scale: return CGPoint(x: value.scale, y: 0)
         case .rotation: return CGPoint(x: value.rotation, y: 0)
         case .opacity: return CGPoint(x: value.opacity, y: 0)
+        default: return CGPoint(x: value.colorValues[self.rawValue] ?? defaultScalar, y: 0)
         }
     }
 }
@@ -29,6 +55,7 @@ struct VisualMotionValue: Equatable {
     var scale: Double = 1
     var rotation: Double = 0
     var opacity: Double = 1
+    var colorValues: [String: Double] = [:]
 }
 
 struct VisualMotionTracks: Codable, Equatable {
@@ -36,6 +63,7 @@ struct VisualMotionTracks: Codable, Equatable {
     var scale: [MotionPoint]? = nil
     var rotation: [MotionPoint]? = nil
     var opacity: [MotionPoint]? = nil
+    var colorTracks: [String: [MotionPoint]]? = nil
 
     subscript(channel: VisualMotionChannel) -> [MotionPoint]? {
         get {
@@ -44,6 +72,7 @@ struct VisualMotionTracks: Codable, Equatable {
             case .scale: return scale
             case .rotation: return rotation
             case .opacity: return opacity
+            default: return colorTracks?[channel.rawValue]
             }
         }
         set {
@@ -54,6 +83,10 @@ struct VisualMotionTracks: Codable, Equatable {
             case .scale: scale = value
             case .rotation: rotation = value
             case .opacity: opacity = value
+            default:
+                var colors = colorTracks ?? [:]
+                colors[channel.rawValue] = value
+                colorTracks = colors.isEmpty ? nil : colors
             }
         }
     }
@@ -67,8 +100,13 @@ struct VisualMotionTracks: Codable, Equatable {
             let sample = MotionPoint.position(points, at: time, fallback: CGPoint(x:value,y:0)).x
             return sample.isFinite ? sample : value
         }
+        var colors = fallback.colorValues
+        for channel in VisualMotionChannel.colorChannels where self[channel] != nil {
+            let v = scalar(self[channel], colors[channel.rawValue] ?? channel.defaultScalar)
+            colors[channel.rawValue] = min(channel.scalarRange.upperBound,max(channel.scalarRange.lowerBound,v))
+        }
         return VisualMotionValue(position:p, scale:scalar(scale,fallback.scale),
-                                 rotation:scalar(rotation,fallback.rotation), opacity:scalar(opacity,fallback.opacity))
+                                 rotation:scalar(rotation,fallback.rotation), opacity:scalar(opacity,fallback.opacity), colorValues: colors)
     }
 
     func times(in range: ClosedRange<Double>) -> [Double] {
@@ -271,25 +309,26 @@ struct VisualMotionDraft: Equatable {
     }
 
     // 키는 프로젝트 시간으로 반 프레임 이내에서만 선택합니다. 범위 밖의 커서는 끝점과 혼동하지 않습니다.
-    func key(at global: Double) -> Double? {
+    func key(at global: Double, frameDuration: Double = 1.0/30, channel: VisualMotionChannel? = nil) -> Double? {
         guard contains(global) else { return nil }
         let time = storageTime(global)
-        return times.min(by:{abs($0-time)<abs($1-time)}).flatMap {
-            abs($0-time)<0.5/30*rate ? $0 : nil
+        let candidates = channel.map { tracks.times(for: $0, in: storageRange) } ?? times
+        return candidates.min(by:{abs($0-time)<abs($1-time)}).flatMap {
+            abs($0-time)<0.5*frameDuration*rate ? $0 : nil
         }
     }
 
     // 미리보기 옆 버튼은 현재 시간에만 추가/삭제합니다. 다른 시점이나 채널은 변경하지 않습니다.
     @discardableResult
-    mutating func toggleKey(at global: Double) -> Double? {
+    mutating func toggleKey(at global: Double, frameDuration: Double = 1.0/30) -> Double? {
         guard contains(global) else { return nil }
         panRange = nil
-        if let existing = key(at:global) {
+        if let existing = key(at:global, frameDuration: frameDuration) {
             tracks.remove(at:existing)
             return nil
         }
-        let time = storageTime(global)
-        let pose = value(at:global)
+        let time = snappedStorageTime(global, frameDuration: frameDuration)
+        let pose = value(at:globalTime(time))
         tracks.add(at:time,value:pose,anchor:time,fallback:pose)
         return time
     }
@@ -503,5 +542,34 @@ enum MotionInterpolation {
         let dx = b.x-a.x, dy = b.y-a.y
         let spatial = 2*(1-t)*t*bend
         return CGPoint(x: a.x+dx*t-dy*spatial, y: a.y+dy*t+dx*spatial)
+    }
+}
+
+
+extension EditClip {
+    var motionColorFallback: [String: Double] {
+        ["brightness": brightness ?? 0, "contrast": contrast ?? 1, "saturation": saturation ?? 1,
+         "exposure": exposure ?? 0, "warmth": warmth ?? 0, "hue": hue ?? 0, "filterIntensity": filterIntensity ?? 1]
+    }
+
+    func animatedColor(at localTime: Double) -> EditClip {
+        guard let tracks = mainMotion, tracks.colorTracks?.isEmpty == false else { return self }
+        let storage = start + min(duration,max(0,localTime))*min(10,max(0.25,speed))
+        let values = tracks.value(at: storage, fallback: VisualMotionValue(colorValues: motionColorFallback)).colorValues
+        var result = self
+        for channel in VisualMotionChannel.colorChannels where tracks[channel]?.isEmpty == false {
+            let value = values[channel.rawValue]
+            switch channel {
+            case .brightness: result.brightness = value
+            case .contrast: result.contrast = value
+            case .saturation: result.saturation = value
+            case .exposure: result.exposure = value
+            case .warmth: result.warmth = value
+            case .hue: result.hue = value
+            case .filterIntensity: result.filterIntensity = value
+            default: break
+            }
+        }
+        return result
     }
 }
