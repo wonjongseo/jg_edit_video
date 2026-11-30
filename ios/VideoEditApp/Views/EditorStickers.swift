@@ -210,7 +210,7 @@ extension EditorView {
                             Button("저장 후 키프레임 편집",systemImage:"diamond") {
                                 let id = item.id
                                 finishStickerMode(save:true)
-                                beginMotionEditor(target:.overlay(id),details:true)
+                                beginMotionEditor(target: .overlay(id))
                             }.font(.system(size:12,weight:.semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
                                 .disabled(item.locked == true || item.hidden == true)
                         default: EmptyView()
