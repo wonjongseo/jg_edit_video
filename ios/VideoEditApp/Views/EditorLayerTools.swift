@@ -245,13 +245,11 @@ extension EditorView {
             HStack(spacing: 5) {
                 mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
                     .disabled(project.duration <= 0)
-                Menu {
-                    Button("한국어") { generateCaptions(locale: "ko-KR") }
-                    Button("English") { generateCaptions(locale: "en-US") }
-                    Button("日本語") { generateCaptions(locale: "ja-JP") }
-                } label: {
-                    contextualMenuLabel(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble")
-                }.buttonStyle(.plain).disabled(generatingCaptions || project.duration <= 0)
+                mainClipAction(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble") {
+                    pendingCaptionLocale = nil
+                    captionLanguageTranslateAfter = false
+                    showCaptionLanguagePicker = true
+                }.disabled(generatingCaptions || project.duration <= 0)
                 if #available(iOS 18.0, *) {
                     mainClipAction("자막 번역", icon: "character.bubble") { openSubtitleTranslation() }
                         .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
@@ -266,13 +264,11 @@ extension EditorView {
                 mainClipAction("SRT 내보내기", icon: "square.and.arrow.up") { saveTextSRT() }
                     .disabled(!project.canvasOverlays.contains { $0.text != nil })
                 if #available(iOS 18.0, *) {
-                    Menu {
-                        Button("한국어") { generateCaptions(locale: "ko-KR", translateAfter: true) }
-                        Button("English") { generateCaptions(locale: "en-US", translateAfter: true) }
-                        Button("日本語") { generateCaptions(locale: "ja-JP", translateAfter: true) }
-                    } label: {
-                        contextualMenuLabel("자막+번역", icon: "captions.bubble.fill")
-                    }.buttonStyle(.plain).disabled(generatingCaptions || project.duration <= 0)
+                    mainClipAction("자동 자막 및 번역", icon: "captions.bubble.fill") {
+                        pendingCaptionLocale = nil
+                        captionLanguageTranslateAfter = true
+                        showCaptionLanguagePicker = true
+                    }.disabled(generatingCaptions || project.duration <= 0)
                 } else {
                     Color.clear.frame(maxWidth: .infinity).frame(height: 46).accessibilityHidden(true)
                 }
