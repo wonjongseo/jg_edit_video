@@ -823,8 +823,9 @@ struct EditorView: View {
                     AnyView(contextualDetailLayout(size: geometry.size,
                         range: layer.start...max(layer.start,min(project.duration,layer.start+layer.clip.duration)),
                         panel: AnyView(contextualPIPPanel(layer,expanded: true))))
-                } else if motionDraft == nil, mainDetailExpanded, selectedTrack == nil,
-                          let clip = selectedClip, let tool = mainClipTool, tool == .speed || tool == .rotation {
+                } else if motionDraft == nil, selectedTrack == nil,
+                          let clip = selectedClip, let tool = mainClipTool,
+                          tool == .more || tool == .order || (mainDetailExpanded && (tool == .speed || tool == .rotation)) {
                     AnyView(mainClipDetailLayout(size: geometry.size, clip: clip, tool: tool))
                 } else if geometry.size.width > geometry.size.height {
                     HStack(spacing: 0) {
