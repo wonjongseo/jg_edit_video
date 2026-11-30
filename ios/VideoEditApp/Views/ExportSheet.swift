@@ -11,9 +11,14 @@ struct ExportSheet: View {
     @State private var showShare = false
     @State private var saving = false
     @State private var savedToPhotos = false
-    @State private var selectedQuality: ExportQuality = .p1080
+    @State private var selectedQuality: ExportQuality
     @State private var selectedFrameRate = 30
     @State private var exportTask: Task<Void, Never>?
+
+    init(project: EditProject, library: ProjectLibrary) {
+        self.project = project; self.library = library
+        _selectedQuality = State(initialValue: ExportQuality(rawValue: UserDefaults.standard.string(forKey: "defaultExportQuality") ?? "") ?? .p1080)
+    }
 
     var body: some View {
         ZStack {

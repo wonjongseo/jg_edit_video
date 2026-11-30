@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import AVKit
 
 struct AdvancedVisualControls: View {
     @Binding var draft: AdvancedVisualDraft
@@ -303,41 +304,317 @@ struct AdvancedTimePanel: View {
     }
 }
 
+// 동일한 템플릿 카드를 시작, 적용, 기본값 설정, 사용자 관리에서 공유합니다.
+enum TemplatePanelMode: Equatable { case create, editor, defaults, manage }
+
+struct TemplateSelection {
+    let id: String
+    let choice: ProjectTemplateChoice?
+    let addTitle: Bool
+    let remember: Bool
+}
+
 struct EditingTemplatesPanel: View {
-    let apply:(EditTemplate,Bool)->Void
+    let mode: TemplatePanelMode
+    let project: EditProject?
+    let sourceClipID: UUID?
+    let complete: (TemplateSelection) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var selected:EditTemplate?
-    @State private var addTitle=true
-    var body:some View {
+    @EnvironmentObject private var library: ProjectLibrary
+    @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
+    @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultID = ProjectTemplateChoice.askID
+    @AppStorage(ProjectTemplateChoice.titleKey) private var defaultAddTitle = false
+    @State private var selectedID: String
+    @State private var addTitle: Bool
+    @State private var remember = false
+    @State private var showPreview = false
+    @State private var showSave = false
+    @State private var renameTarget: UUID?
+    @State private var nameDraft = ""
+    @State private var deleteTarget: UserEditTemplate?
+    @State private var errorText: String?
+
+    init(mode: TemplatePanelMode, initialID: String = ProjectTemplateChoice.basicID,
+         initialAddTitle: Bool = false, project: EditProject? = nil, sourceClipID: UUID? = nil,
+         complete: @escaping (TemplateSelection) -> Void) {
+        self.mode = mode; self.project = project; self.sourceClipID = sourceClipID; self.complete = complete
+        _selectedID = State(initialValue: initialID)
+        _addTitle = State(initialValue: initialAddTitle)
+    }
+
+    private var users: [UserEditTemplate] { ProjectTemplateChoice.decodeUsers(userData) }
+    private var selected: ProjectTemplateChoice? { ProjectTemplateChoice.resolve(selectedID, users: users) }
+    private var heading: String {
+        switch mode {
+        case .create: return "새 프로젝트 · 템플릿"
+        case .editor: return "프로젝트 템플릿"
+        case .defaults: return "기본 템플릿"
+        case .manage: return "나만의 템플릿"
+        }
+    }
+    private var canConfirm: Bool { (mode == .defaults && selectedID == ProjectTemplateChoice.askID) || selected != nil }
+
+    var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment:.leading,spacing:12) {
-                    Text("프로젝트의 화면 비율, 필터, 전환, 영상 애니메이션을 한 번에 적용합니다. 기존 수동 설정은 교체되지만 실행 취소로 복원할 수 있어요.")
-                        .font(.system(size:12)).foregroundStyle(AppTheme.secondaryText)
-                    LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],spacing:8) {
-                        ForEach(EditTemplate.catalog) { item in
-                            Button {selected=item} label:{
-                                VStack(alignment:.leading,spacing:8) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius:9).fill(LinearGradient(colors:[AppTheme.accent.opacity(0.45),AppTheme.surface],startPoint:.topLeading,endPoint:.bottomTrailing))
-                                        VStack { Image(systemName:"film.stack").font(.system(size:25));Text(item.ratio).font(.system(size:11,weight:.bold)) }
-                                            .foregroundStyle(AppTheme.primaryText)
-                                    }.frame(height:75)
-                                    Text(item.name).font(.system(size:13,weight:.semibold))
-                                    Text(item.detail).font(.system(size:10)).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
-                                }.padding(8).frame(maxWidth:.infinity,alignment:.leading)
-                                    .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:10))
-                                    .overlay(RoundedRectangle(cornerRadius:10).stroke(selected==item ? AppTheme.accent : .clear,lineWidth:2))
-                            }.buttonStyle(.plain)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if mode == .editor {
+                            Text("화면 비율·필터·전환·움직임 등 스타일을 교체합니다. 기존 미디어·오디오·텍스트·스티커는 유지되며 실행 취소할 수 있어요.")
+                                .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+                            Button {
+                                renameTarget = nil; nameDraft = ""; showSave = true
+                            } label: {
+                                Label("현재 스타일을 내 템플릿으로 저장", systemImage: "plus.rectangle.on.rectangle")
+                                    .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(AppTheme.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                            }.buttonStyle(.plain).foregroundStyle(AppTheme.accent).disabled(project?.clips.isEmpty != false)
+                        }
+                        if mode == .create {
+                            Text("원하는 스타일을 선택한 다음 영상·사진을 가져오세요. 기본 편집은 효과 없이 시작합니다.")
+                                .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+                        }
+                        if mode == .defaults {
+                            Button { selectedID = ProjectTemplateChoice.askID } label: {
+                                HStack {
+                                    Image(systemName: "list.bullet.rectangle").font(.title2)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("매번 선택").font(.system(size: 14, weight: .semibold))
+                                        Text("새 프로젝트마다 템플릿 선택 화면 표시").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                                    }
+                                    Spacer()
+                                    Image(systemName: selectedID == ProjectTemplateChoice.askID ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(selectedID == ProjectTemplateChoice.askID ? AppTheme.accent : AppTheme.secondaryText)
+                                }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                            }.buttonStyle(.plain).accessibilityAddTraits(selectedID == ProjectTemplateChoice.askID ? .isSelected : [])
+                        }
+                        if mode != .manage {
+                            Text("기본 제공 템플릿").font(.system(size: 13, weight: .bold))
+                            templateGrid([ProjectTemplateChoice.basic] + EditTemplate.catalog.map { .builtIn($0) })
+                        }
+                        if mode == .manage || !users.isEmpty {
+                            Text("나만의 템플릿").font(.system(size: 13, weight: .bold))
+                            if users.isEmpty {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "rectangle.stack").font(.title)
+                                    Text("저장된 템플릿이 없어요")
+                                    Text("편집 화면의 템플릿 메뉴에서 현재 스타일을 저장할 수 있습니다.").font(.caption)
+                                }.foregroundStyle(AppTheme.secondaryText)
+                                    .frame(maxWidth: .infinity).padding(25)
+                            } else { templateGrid(users.map { .user($0) }) }
+                        }
+                    }.padding(16)
+                }
+                if mode != .manage { selectionFooter }
+            }.background(AppTheme.background)
+                .navigationTitle(heading).navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        EditorHeaderActionButton(.cancel, label: "템플릿 닫기") { dismiss() }
+                    }
+                    if mode == .editor || mode == .defaults {
+                        ToolbarItem(placement: .confirmationAction) {
+                            EditorHeaderActionButton(.confirm, label: "템플릿 선택 완료") {
+                                complete(TemplateSelection(id: selectedID, choice: selected,
+                                    addTitle: selected?.supportsIntro == true && addTitle, remember: remember))
+                            }.disabled(!canConfirm)
                         }
                     }
-                    Toggle("인트로 타이틀 추가",isOn:$addTitle).tint(AppTheme.accent)
-                }.padding(16)
-            }.background(AppTheme.background).navigationTitle("편집 템플릿").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement:.cancellationAction) { EditorHeaderActionButton(.cancel, label: "템플릿 선택 취소") { dismiss() } }
-                    ToolbarItem(placement:.confirmationAction) { EditorHeaderActionButton(.confirm, label: "템플릿 적용") { if let selected { apply(selected,addTitle) } }.disabled(selected==nil) }
                 }
+                .sheet(isPresented: $showPreview) {
+                    if let project, let selected {
+                        TemplateVideoPreview(project: selected.applying(to: project, addTitle: false), library: library)
+                    }
+                }
+                .alert(renameTarget == nil ? "내 템플릿 저장" : "템플릿 이름 변경", isPresented: $showSave) {
+                    TextField("템플릿 이름", text: $nameDraft)
+                    Button("취소", role: .cancel) { renameTarget = nil }
+                    Button("저장") { saveOrRename() }
+                } message: {
+                    Text(renameTarget != nil ? "새 이름을 입력하세요." : "선택한 클립의 스타일과 프로젝트 비율·전환을 저장합니다. 원본 미디어, 사용자 LUT, 사진 배경은 저장하지 않습니다.")
+                }
+                .confirmationDialog("템플릿을 삭제할까요?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), titleVisibility: .visible) {
+                    Button("삭제", role: .destructive) { removeTemplate() }
+                    Button("취소", role: .cancel) { deleteTarget = nil }
+                } message: { Text("기존 프로젝트는 변경되지 않습니다.") }
+                .alert("템플릿", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+                    Button("확인", role: .cancel) {}
+                } message: { Text(errorText ?? "") }
+                .onAppear {
+                    if selected == nil && selectedID != ProjectTemplateChoice.askID { selectedID = ProjectTemplateChoice.basicID }
+                }
+        }.tint(AppTheme.accent)
+    }
+
+    private func templateGrid(_ choices: [ProjectTemplateChoice]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 142), spacing: 9)], spacing: 9) {
+            ForEach(choices) { item in
+                ZStack(alignment: .topTrailing) {
+                    if mode == .manage {
+                        templateCard(item)
+                    } else {
+                        Button { selectedID = item.id } label: { templateCard(item) }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selectedID == item.id ? .isSelected : [])
+                    }
+                    if case .user(let user) = item {
+                        Menu {
+                            Button("이름 변경", systemImage: "pencil") { renameTarget = user.id; nameDraft = user.name; showSave = true }
+                            Button("삭제", systemImage: "trash", role: .destructive) { deleteTarget = user }
+                        } label: {
+                            Image(systemName: "ellipsis.circle.fill").font(.system(size: 21))
+                                .foregroundStyle(.white).shadow(radius: 3).frame(width: 44, height: 44)
+                        }.accessibilityLabel(user.name + " 관리")
+                    }
+                }
+            }
+        }
+    }
+
+    private func templateCard(_ item: ProjectTemplateChoice) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            TemplateStyleThumbnail(item: item)
+                .frame(height: 92).clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(alignment: .bottomTrailing) {
+                    Text(item.ratioLabel).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                        .padding(5).background(.black.opacity(0.65), in: Capsule()).padding(5)
+                }
+            HStack(spacing: 3) {
+                Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Spacer(minLength: 0)
+                if mode != .manage && selectedID == item.id {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                }
+            }
+            Text(item.detail).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
+                .frame(minHeight: 25, alignment: .topLeading)
+        }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(mode != .manage && selectedID == item.id ? AppTheme.accent : Color.clear, lineWidth: 2))
+    }
+
+    private var selectionFooter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let selected, selected.supportsIntro {
+                Toggle("인트로 타이틀 새로 추가", isOn: $addTitle).font(.system(size: 12))
+            }
+            if mode == .create {
+                Toggle("이 템플릿을 기본값으로 설정", isOn: $remember).font(.system(size: 12))
+            }
+            if mode == .editor {
+                if selectedID == ProjectTemplateChoice.basicID {
+                    Text("기본 편집은 화면 비율·필터·전환·영상 움직임을 초기화합니다.")
+                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                }
+                Button {
+                    showPreview = true
+                } label: {
+                    Label("내 영상 스타일 미리보기", systemImage: "play.rectangle")
+                        .font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 39)
+                }.buttonStyle(.bordered).disabled(selected == nil || project?.clips.isEmpty != false)
+            }
+            if mode == .defaults {
+                Text(selectedID == ProjectTemplateChoice.askID ? "편집 시작 시 매번 선택할 수 있어요." : "다음 새 프로젝트에 자동 적용됩니다.")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            }
+            if mode == .create {
+                Button {
+                    complete(TemplateSelection(id: selectedID, choice: selected, addTitle: selected?.supportsIntro == true && addTitle, remember: remember))
+                } label: {
+                    Label("영상·사진 선택", systemImage: "photo.on.rectangle.angled")
+                        .font(.system(size: 14, weight: .bold)).frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 11))
+                }.buttonStyle(.plain).disabled(!canConfirm)
+            }
+        }.tint(AppTheme.accent).padding(12).background(AppTheme.surface)
+    }
+
+    private func saveOrRename() {
+        let name = String(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        guard !name.isEmpty else { errorText = "템플릿 이름을 입력해 주세요."; return }
+        var values = users
+        if let id = renameTarget, let index = values.firstIndex(where: { $0.id == id }) {
+            values[index].name = name
+        } else if let project, !project.clips.isEmpty {
+            let item = UserEditTemplate(name: name, project: project, clipID: sourceClipID)
+            values.append(item); selectedID = ProjectTemplateChoice.user(item).id
+        } else { return }
+        guard let data = ProjectTemplateChoice.encodeUsers(values) else { errorText = "저장하지 못했어요."; return }
+        userData = data; renameTarget = nil
+    }
+
+    private func removeTemplate() {
+        guard let item = deleteTarget else { return }
+        let id = ProjectTemplateChoice.user(item).id
+        guard let data = ProjectTemplateChoice.encodeUsers(users.filter { $0.id != item.id }) else { errorText = "삭제하지 못했어요."; return }
+        userData = data; deleteTarget = nil
+        if defaultID == id { defaultID = ProjectTemplateChoice.askID; defaultAddTitle = false }
+        if selectedID == id { selectedID = mode == .defaults ? ProjectTemplateChoice.askID : ProjectTemplateChoice.basicID }
+    }
+}
+
+// 기존 내장 샘플 이미지에 실제 필터를 렌더링합니다. 음원·영상 리소스를 새로 추가하지 않습니다.
+private struct TemplateStyleThumbnail: View {
+    let item: ProjectTemplateChoice
+    @State private var image: CGImage?
+    var body: some View {
+        ZStack {
+            AppTheme.surface
+            if let image {
+                GeometryReader { proxy in
+                    Image(decorative: image, scale: 1, orientation: .up)
+                        .resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height).clipped()
+                }
+            } else {
+                Image(systemName: "film.stack")
+                    .font(.system(size: 24)).foregroundStyle(AppTheme.secondaryText)
+            }
+        }.clipped().task(id: item.id) {
+            image = nil
+            do {
+                let rendered = try await ColorFilterThumbnailCache.shared.thumbnail(key: "template:" + item.id, grade: item.grade)
+                try Task.checkCancellation(); image = rendered
+            } catch {}
+        }.accessibilityHidden(true)
+    }
+}
+
+private struct TemplateVideoPreview: View {
+    let project: EditProject
+    let library: ProjectLibrary
+    @Environment(\.dismiss) private var dismiss
+    @State private var player = AVPlayer()
+    @State private var loading = true
+    @State private var errorText: String?
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                if let errorText { Text(errorText).font(.footnote).foregroundStyle(AppTheme.secondaryText) }
+                else if loading { ProgressView("미리보기 준비 중…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else { VideoPlayer(player: player).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                Text("영상 스타일 미리보기 · 텍스트·스티커는 편집 화면에서 확인할 수 있습니다.")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }.padding(12).background(AppTheme.background)
+                .navigationTitle("적용 전 미리보기").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        EditorHeaderActionButton(.cancel, label: "미리보기 닫기") { player.pause(); dismiss() }
+                    }
+                }
+                .task {
+                    do {
+                        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480,
+                                                                       forceCustomVideoComposition: true)
+                        try Task.checkCancellation()
+                        let item = AVPlayerItem(asset: result.composition)
+                        item.videoComposition = result.videoComposition; item.audioMix = result.audioMix
+                        player.replaceCurrentItem(with: item); loading = false
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        errorText = error.localizedDescription; loading = false
+                    }
+                }
+                .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
         }
     }
 }

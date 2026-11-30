@@ -2013,6 +2013,8 @@ struct EditProject: Identifiable, Codable, Hashable {
     var videoLayers: [VideoLayer]? = nil
     // 타임라인 표시 순서만 저장합니다. 실제 합성 레이어의 앞뒤 순서는 유지합니다.
     var timelineTrackOrder: [String]? = nil
+    // 최근 적용한 스타일의 이름 대신 안정적인 ID를 저장합니다. 기존 프로젝트는 nil입니다.
+    var recentTemplateID: String? = nil
 
     // 메인 클립의 ID를 사용하므로 이동, 분할, 속도 변경에도 같은 오디오 행으로 유지됩니다.
     var linkedOriginalAudioCues: [AudioCue] {
@@ -2349,6 +2351,7 @@ struct EditorSnapshot: Codable, Equatable {
     var overlays: [CanvasOverlay]? = nil
     var videoLayers: [VideoLayer]? = nil
     var timelineTrackOrder: [String]? = nil
+    var recentTemplateID: String? = nil
     var name: String
 }
 

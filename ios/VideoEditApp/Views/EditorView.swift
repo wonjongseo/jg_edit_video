@@ -525,12 +525,31 @@ private struct EditingPreviewSizeKey: PreferenceKey {
     }
 }
 
-private enum MainClipTool: String {
+enum MainClipTool: String {
     case actions = "영상 편집"
     case speed = "속도"
     case rotation = "회전 · 반전"
     case order = "클립 순서"
     case more = "더보기"
+
+    var parent: MainClipTool? {
+        switch self {
+        case .actions: return nil
+        case .order: return .more
+        case .more, .speed, .rotation: return .actions
+        }
+    }
+}
+
+// 전역 편집 화면에 들어가기 직전의 메뉴와 선택 상태를 기억합니다.
+private struct EditorToolReturnRoute {
+    let activeTool: String
+    let mainTool: MainClipTool?
+    let clipID: UUID?
+    let track: TrackKind?
+    let overlayID: UUID?
+    let pipID: UUID?
+    let inspectorOpen: Bool
 }
 
 private struct OriginalAudioReconnectRequest: Equatable {
@@ -2069,7 +2088,11 @@ struct EditorView: View {
     @State private var mainClipSpeedDraft: MainClipSpeedDraft?
     @State private var mainClipRotationDraft: ClipRotationDraft?
     // 영상 편집 메뉴에서 연 하위 편집기의 복귀 대상입니다.
-    @State private var mainClipReturnID: UUID?
+    @State private var globalToolReturn: EditorToolReturnRoute?
+    @State private var mainClipMoreColumnID: String? = "order"
+    @State private var advancedTimeReturnMenu: MainClipTool = .more
+    @State private var advancedVisualReturnMenu: MainClipTool = .more
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var cropEditingClip: EditClip?
     @State private var cropEditingTime: Double = 0
     @State private var advancedVisualDraft: AdvancedVisualDraft?
@@ -2346,9 +2369,11 @@ struct EditorView: View {
             }
         }
         .sheet(isPresented: $showEditingTemplates) {
-            EditingTemplatesPanel { template, addTitle in
+            EditingTemplatesPanel(mode: .editor, initialID: project.recentTemplateID ?? ProjectTemplateChoice.basicID,
+                                  project: project, sourceClipID: selectedClipID) { selection in
+                guard let choice = selection.choice else { return }
                 showEditingTemplates = false
-                applyEditingTemplate(template, addTitle: addTitle)
+                applyEditingTemplate(choice, addTitle: selection.addTitle)
             }
         }
         .background {
@@ -2639,9 +2664,23 @@ struct EditorView: View {
                 Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44).contentShape(Rectangle())
             }.disabled(redoHistory.isEmpty || motionDraft?.hasChanges == true)
                 .opacity(redoHistory.isEmpty || motionDraft?.hasChanges == true ? 0.35 : 1).accessibilityLabel("다시 실행")
+            Button {
+                pausePlayback(); showEditingTemplates = true
+            } label: {
+                Image(systemName: "rectangle.stack").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(AppTheme.accent).frame(width: 44, height: 44)
+            }.disabled(audioBusy || importing || project.clips.isEmpty || motionDraft != nil ||
+                       mainClipTool == .speed || mainClipTool == .rotation)
+                .accessibilityLabel("프로젝트 템플릿").accessibilityIdentifier("editor.templates")
             Button { finishMotionEditor(save:true); pausePlayback(); showExport = true } label: {
-                Label("내보내기", systemImage: "arrow.up.right").font(.system(size: 12, weight: .bold))
-                    .padding(.horizontal, 12).frame(minHeight: 44).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
+                Group {
+                    if horizontalSizeClass == .compact {
+                        Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .bold)).frame(width: 44)
+                    } else {
+                        Label("내보내기", systemImage: "arrow.up.right").font(.system(size: 12, weight: .bold))
+                            .padding(.horizontal, 12)
+                    }
+                }.frame(minHeight: 44).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
             }.accessibilityLabel("내보내기").accessibilityIdentifier("editor.export")
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).padding(.horizontal, 8).padding(.vertical, 5)
             .background(AppTheme.surface)
@@ -3519,7 +3558,7 @@ struct EditorView: View {
         overlaySelection = nil; pipSelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
         audioFadeDraft = nil; audioRevealTrackID = nil
-        mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
         activeTool = "자르기"; inspectorOpen = false
     }
 
@@ -3541,7 +3580,7 @@ struct EditorView: View {
         if motionDraft != nil && selectedTrack == row.id { return }
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
-        mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
         if selectedTrack != row.id {
             audioTimelineTool = nil
             audioSpeedDraft = nil
@@ -4385,7 +4424,7 @@ struct EditorView: View {
                     Text(tool == .actions ? "전체 도구" : "뒤로").font(.system(size: 11, weight: .medium))
                 }.frame(minHeight: 36).padding(.trailing, 4)
             }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
-                .accessibilityLabel(tool == .actions ? "전체 편집 도구로 돌아가기" : "영상 편집 메뉴로 돌아가기")
+                .accessibilityLabel(tool == .actions ? "전체 편집 도구로 돌아가기" : tool == .order ? "더보기로 돌아가기" : "영상 편집 메뉴로 돌아가기")
             VStack(alignment: .leading, spacing: 2) {
                 Text(tool.rawValue).font(.system(size: 13, weight: .semibold))
                 Text(selectedItemDescription ?? clip.duration.timeLabel)
@@ -4406,9 +4445,6 @@ struct EditorView: View {
             } else if tool == .rotation {
                 EditorHeaderActionButton(.confirm, label: "영상 회전 완료") { commitMainClipRotation() }
                     .disabled(audioBusy || mainClipRotationDraft?.original != clip)
-            } else if tool != .actions {
-                EditorHeaderActionButton(.confirm, label: "영상 편집 완료") { returnToMainClipActions(clipID: clip.id) }
-                    .accessibilityIdentifier(tool == .more ? "editor.mainClip.more.done" : "editor.mainClip.detail.done")
             }
         }
         .frame(minHeight: 44)
@@ -4539,30 +4575,30 @@ struct EditorView: View {
                 VStack(spacing: 5) {
                     mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
                     mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
-                }.frame(width: 78)
+                }.frame(width: 78).id("order")
                 VStack(spacing: 5) {
                     mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
                     mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
-                }.frame(width: 78)
+                }.frame(width: 78).id("effect")
                 VStack(spacing: 5) {
                     mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
                     mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
-                }.frame(width: 78)
+                }.frame(width: 78).id("time")
                 VStack(spacing: 5) {
                     mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
                     mainClipAction("애니메이션", icon: "sparkles.rectangle.stack") { beginAdvancedVisual(.animation) }
-                }.frame(width: 78)
+                }.frame(width: 78).id("animation")
                 VStack(spacing: 5) {
                     mainClipAction("마스크", icon: "circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
                     mainClipAction("크로마키", icon: "eyedropper.halffull") { beginAdvancedVisual(.chroma) }
-                }.frame(width: 78)
+                }.frame(width: 78).id("mask")
                 VStack(spacing: 5) {
                     mainClipAction("배경 제거", icon: "person.crop.rectangle") { beginAdvancedVisual(.cutout) }
-                    mainClipAction("템플릿", icon: "square.grid.2x2") { pausePlayback(); showEditingTemplates = true }
-                }.frame(width: 78)
-            }.padding(.bottom, 4)
+                }.frame(width: 78).id("cutout")
+            }.scrollTargetLayout().padding(.bottom, 13)
         }
-        .frame(height: 101)
+        .frame(height: 113)
+        .scrollPosition(id: $mainClipMoreColumnID, anchor: .leading)
         .disabled(audioBusy)
         .accessibilityIdentifier("editor.mainClip.more.tools")
         .accessibilityHint("좌우로 스크롤하여 더 많은 편집 도구를 확인합니다.")
@@ -4576,6 +4612,7 @@ struct EditorView: View {
             advancedError = "정지 프레임을 넣을 영상 위치로 재생 커서를 이동해 주세요."
             return
         }
+        advancedTimeReturnMenu = mainClipTool == .more ? .more : .actions
         advancedTimeRequest = AdvancedTimeRequest(clip:clip,action:action,localTime:min(clip.duration,max(0,local)))
     }
 
@@ -4584,7 +4621,7 @@ struct EditorView: View {
         guard !audioBusy, project.clips.contains(original) else { return }
         if case .curve(let curve) = choice,
            curve.rates.allSatisfy({ abs($0-min(2,max(0.25,original.speed))) < 0.000001 }) {
-            returnToMainClipActions(clipID:original.id); return
+            returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu); return
         }
         pausePlayback()
         advancedProcessing = request.action.rawValue
@@ -4635,15 +4672,14 @@ struct EditorView: View {
                 }
                 try Task.checkCancellation()
                 pushUndo(); project = next; keep = true
-                returnToMainClipActions(clipID:selected)
-                if let clip = project.clips.first(where:{ $0.id == selected }) {
-                    playhead = clipStart(clip); timelineViewportOffset = 0
-                }
+                returnToMainClipMenu(clipID: selected, menu: advancedTimeReturnMenu)
+                // 길이가 바뀐 경우에도 기존 커서를 가능한 범위에서 유지합니다.
+                playhead = min(project.duration, max(0, playhead))
                 persist(); refreshPreview()
             } catch is CancellationError {
-                returnToMainClipActions(clipID:original.id)
+                returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu)
             } catch {
-                returnToMainClipActions(clipID:original.id)
+                returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu)
                 advancedError = error.localizedDescription
             }
         }
@@ -4666,6 +4702,7 @@ struct EditorView: View {
               let clip = layer?.clip ?? selectedClip else { return }
         pausePlayback()
         advancedVisualReturn = (playhead,timelineViewportOffset)
+        advancedVisualReturnMenu = mainClipTool == .more ? .more : .actions
         advancedVisualTab = tab
         var base = CGPoint(x:0.5,y:0.5)
         if let layer {
@@ -4776,61 +4813,65 @@ struct EditorView: View {
         advancedVisualReturn = nil
         if let layer = draft.originalLayer {
             selectedTrack = .pip(layer.id); pipSelection = layer.id; activeTool = "영상 레이어"; inspectorOpen = true
-        } else { returnToMainClipActions(clipID:draft.original.id) }
+        } else { returnToMainClipMenu(clipID: draft.original.id, menu: advancedVisualReturnMenu) }
         refreshPreview()
     }
 
-    private func applyEditingTemplate(_ template: EditTemplate, addTitle: Bool) {
+    private func applyEditingTemplate(_ template: ProjectTemplateChoice, addTitle: Bool) {
         guard !audioBusy, !project.clips.isEmpty else { return }
-        pausePlayback(); pushUndo()
-        let selected = selectedClip?.id
-        project = template.applying(to:project,addTitle:addTitle)
-        if let selected { returnToMainClipActions(clipID:selected) }
+        pausePlayback()
+        let updated = template.applying(to: project, addTitle: addTitle)
+        guard updated.clips != project.clips || updated.canvas != project.canvas ||
+              updated.overlays != project.overlays || updated.recentTemplateID != project.recentTemplateID else { return }
+        // 프로젝트 단위 작업은 현재 선택, 커서, 도구 화면을 건드리지 않습니다.
+        pushUndo(); project = updated
         persist(); refreshPreview()
     }
 
     private func openMainClipGlobalTool(_ tool: String) {
-        guard let clipID = selectedClip?.id else { return }
         chooseTool(tool)
-        if canvasMode || effectDraft != nil || colorDraft != nil {
-            mainClipReturnID = clipID
-        } else {
-            returnToMainClipActions(clipID: clipID)
-        }
     }
 
-    private func returnToMainClipActions(clipID: UUID) {
-        mainClipReturnID = nil
+    private func captureToolReturnRoute() -> EditorToolReturnRoute {
+        let menu = mainClipTool == .speed || mainClipTool == .rotation ? .actions : mainClipTool
+        return EditorToolReturnRoute(activeTool: activeTool, mainTool: menu, clipID: selectedClipID,
+                                     track: selectedTrack, overlayID: overlaySelection, pipID: pipSelection,
+                                     inspectorOpen: inspectorOpen)
+    }
+
+    private func returnToMainClipMenu(clipID: UUID, menu: MainClipTool = .actions) {
+        globalToolReturn = nil
         mainClipSpeedDraft = nil
         activeTool = "자르기"
         guard project.clips.contains(where: { $0.id == clipID }) else {
-            mainClipTool = nil
-            inspectorOpen = false
+            mainClipTool = nil; inspectorOpen = false
             return
         }
-        // 클립 선택과 편집 메뉴를 함께 복원합니다. 재생 위치는 바꾸지 않습니다.
         selectedClipID = clipID
         selectedTrack = nil; pipSelection = nil; overlaySelection = nil
-        mainClipTool = .actions
+        mainClipTool = menu
         inspectorOpen = true
     }
 
     private func returnFromMainClipGlobalTool() {
-        guard let clipID = mainClipReturnID else { return }
-        returnToMainClipActions(clipID: clipID)
+        guard let route = globalToolReturn else { return }
+        globalToolReturn = nil
+        activeTool = route.activeTool
+        selectedClipID = route.clipID.flatMap { id in project.clips.contains(where: { $0.id == id }) ? id : nil }
+        selectedTrack = route.track; overlaySelection = route.overlayID; pipSelection = route.pipID
+        mainClipTool = selectedClipID != nil && route.track == nil ? route.mainTool : nil
+        inspectorOpen = route.inspectorOpen
     }
 
     private func leaveMainClipPanel(tool: MainClipTool, clipID: UUID) {
-        if tool == .rotation {
-            discardMainClipRotationDraft()
-        }
-        if tool == .actions {
+        if tool == .rotation { discardMainClipRotationDraft() }
+        if let parent = tool.parent {
+            returnToMainClipMenu(clipID: clipID, menu: parent)
+        } else {
             mainClipSpeedDraft = nil
-            mainClipReturnID = nil
+            globalToolReturn = nil
             mainClipTool = nil
             inspectorOpen = false
-        } else {
-            returnToMainClipActions(clipID: clipID)
         }
     }
 
@@ -4866,7 +4907,7 @@ struct EditorView: View {
             project = updated
             persist(); refreshPreview()
         }
-        returnToMainClipActions(clipID: draft.original.id)
+        returnToMainClipMenu(clipID: draft.original.id)
     }
 
     private func updateMainClipRotation(_ change: (inout EditClip) -> Void) {
@@ -4885,7 +4926,7 @@ struct EditorView: View {
         if updated != project.clips {
             pushUndo(); project.clips = updated; persist()
         }
-        returnToMainClipActions(clipID: draft.original.id)
+        returnToMainClipMenu(clipID: draft.original.id)
         refreshPreview()
     }
 
@@ -4910,7 +4951,7 @@ struct EditorView: View {
     private func finishMainClipCrop(_ updated: EditClip?, _ allClips: Bool) {
         guard let original = cropEditingClip else { return }
         cropEditingClip = nil
-        returnToMainClipActions(clipID: original.id)
+        returnToMainClipMenu(clipID: original.id)
         guard let updated, updated != original else { return }
         guard let index = project.clips.firstIndex(where: { $0.id == original.id }),
               project.clips[index] == original else {
@@ -9575,16 +9616,22 @@ struct EditorView: View {
     }
 
     private func chooseTool(_ title: String) {
+        if title == "경계선" { showCanvasBoundary.toggle(); return }
+        let previousRoute = captureToolReturnRoute()
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
-        mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
-        if title == "경계선" { showCanvasBoundary.toggle(); return }
+        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
         if title == "텍스트" { beginTextMode(nil); return }
         if title == "스티커" { beginStickerMode(nil); return }
-        if title == "캔버스" { beginCanvasMode(); return }
         if title == "오디오" { beginAudioMode(); return }
-        if title == "효과" { beginEffectMode(); return }
-        if title == "필터" { beginColorMode(); return }
+        if ["캔버스", "효과", "필터"].contains(title) {
+            globalToolReturn = previousRoute
+            if title == "캔버스" { beginCanvasMode() }
+            else if title == "효과" { beginEffectMode() }
+            else { beginColorMode() }
+            if !canvasMode && effectDraft == nil && colorDraft == nil { returnFromMainClipGlobalTool() }
+            return
+        }
         audioFadeDraft = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
         activeTool = title
@@ -9985,7 +10032,7 @@ struct EditorView: View {
         overlaySelection = nil; pipSelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
         audioFadeDraft = nil; audioRevealTrackID = nil
-        mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
         activeTool = "자르기"; inspectorOpen = false
     }
 
@@ -10552,8 +10599,10 @@ struct EditorView: View {
                     Text(cue.label).font(.system(size: 11)).lineLimit(1).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer(minLength: 0)
-                EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
-                    .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
+                if tool != .more {
+                    EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
+                        .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
+                }
             }.padding(.horizontal, 10)
             Divider()
             ScrollView(.vertical, showsIndicators: true) {
@@ -10601,7 +10650,7 @@ struct EditorView: View {
                 return
             }
         }
-        closeAudioDetail(cue)
+        closeAudioDetail(cue, returningToMore: audioOpenedFromMore)
     }
 
     private func audioTimelinePanel(_ cue: AudioCue) -> some View {
@@ -11507,10 +11556,10 @@ struct EditorView: View {
         mutation(&project.clips[index]); persist()
     }
 
-    private func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, name: project.name) }
+    private func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, recentTemplateID: project.recentTemplateID, name: project.name) }
     private func pushUndo(_ state: EditorSnapshot? = nil) { history.append(state ?? snapshot()); if history.count > 50 { history.removeFirst() }; redoHistory.removeAll() }
-    private func undo() { guard let state = history.popLast() else { return }; discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
-    private func redo() { guard let state = redoHistory.popLast() else { return }; discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func undo() { guard let state = history.popLast() else { return }; discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func redo() { guard let state = redoHistory.popLast() else { return }; discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
 
     private func splitSelected() {
         guard let clip = selectedClip else { return }

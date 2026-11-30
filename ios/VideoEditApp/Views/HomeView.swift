@@ -14,7 +14,14 @@ struct HomeView: View {
     @State private var editingNameProject: EditProject?
     @State private var projectName = ""
     @State private var deletingProject: EditProject?
-    @AppStorage("appearanceMode") private var appearanceMode = "dark"
+    @State private var showSettings = false
+    @State private var showNewTemplate = false
+    @State private var openPickerAfterTemplate = false
+    @State private var pendingTemplate: ProjectTemplateChoice?
+    @State private var pendingIntro = false
+    @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultTemplateID = ProjectTemplateChoice.askID
+    @AppStorage(ProjectTemplateChoice.titleKey) private var defaultTemplateIntro = false
+    @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userTemplatesData = Data()
     @State private var sortNewestFirst = true
     @State private var searchText = ""
 
@@ -34,15 +41,10 @@ struct HomeView: View {
                                 Text("당신의 순간,\n하나의 작품으로.").font(.system(size: 32, weight: .bold, design: .rounded)).lineSpacing(2)
                             }
                             Spacer()
-                            Menu {
-                                Picker("화면 모드", selection: $appearanceMode) {
-                                    Label("시스템 설정", systemImage: "iphone").tag("system")
-                                    Label("라이트", systemImage: "sun.max").tag("light")
-                                    Label("다크", systemImage: "moon").tag("dark")
-                                }
-                            } label: {
-                                Image(systemName: "slider.horizontal.3").font(.title3).foregroundStyle(AppTheme.primaryText).frame(width: 46, height: 46).background(AppTheme.surface, in: Circle())
-                            }.accessibilityLabel("화면 모드 설정")
+                            Button { showSettings = true } label: {
+                                Image(systemName: "gearshape").font(.title3).foregroundStyle(AppTheme.primaryText)
+                                    .frame(width: 46, height: 46).background(AppTheme.surface, in: Circle())
+                            }.buttonStyle(.plain).accessibilityLabel("설정").accessibilityIdentifier("home.settings")
                         }
                         if library.indexLoadFailed {
                             VStack(alignment: .leading, spacing: 8) {
@@ -59,7 +61,7 @@ struct HomeView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
                         }
-                        Button { showPicker = true } label: {
+                        Button { startNewProject() } label: {
                             ZStack(alignment: .topLeading) {
                                 RoundedRectangle(cornerRadius: 26).fill(
                                     LinearGradient(colors: [Color(red: 0.31, green: 0.19, blue: 0.66), Color(red: 0.51, green: 0.29, blue: 0.92), Color(red: 0.37, green: 0.22, blue: 0.77)],
@@ -146,9 +148,25 @@ struct HomeView: View {
                         .frame(maxWidth: 1100).frame(maxWidth: .infinity)
                 }
             }.toolbar(.hidden, for: .navigationBar)
+                .sheet(isPresented: $showNewTemplate, onDismiss: {
+                    if openPickerAfterTemplate {
+                        openPickerAfterTemplate = false
+                        showPicker = true
+                    }
+                }) {
+                    EditingTemplatesPanel(mode: .create) { selection in
+                        pendingTemplate = selection.choice; pendingIntro = selection.addTitle
+                        if selection.remember {
+                            defaultTemplateID = selection.id; defaultTemplateIntro = selection.addTitle
+                        }
+                        openPickerAfterTemplate = selection.choice != nil
+                        showNewTemplate = false
+                    }
+                }
                 .sheet(isPresented: $showPicker) {
                     MediaSelectionView { assets in Task { await importAssets(assets) } }
                 }
+                .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
                 .navigationDestination(item: $activeProject) { project in EditorView(project: project) }
                 .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) {} } message: { Text(errorMessage ?? "") }
                 .alert("프로젝트 이름 변경", isPresented: Binding(get: { editingNameProject != nil }, set: { if !$0 { editingNameProject = nil } })) {
@@ -165,11 +183,24 @@ struct HomeView: View {
         }.tint(AppTheme.accent)
     }
 
+    private func startNewProject() {
+        guard !importing, !library.indexLoadFailed else { return }
+        pendingTemplate = nil; pendingIntro = false; openPickerAfterTemplate = false
+        let users = ProjectTemplateChoice.decodeUsers(userTemplatesData)
+        if let choice = ProjectTemplateChoice.resolve(defaultTemplateID, users: users) {
+            pendingTemplate = choice; pendingIntro = choice.supportsIntro && defaultTemplateIntro
+            showPicker = true
+        } else {
+            // 매번 선택 또는 삭제된 사용자 템플릿은 선택 화면으로 복구합니다.
+            showNewTemplate = true
+        }
+    }
+
     private func importAssets(_ assets: [PHAsset]) async {
         guard !assets.isEmpty, !importing else { return }
         importing = true
         defer { importing = false }
-        do { activeProject = try await library.createProject(fromAssets: assets) }
+        do { activeProject = try await library.createProject(fromAssets: assets, template: pendingTemplate, addTitle: pendingIntro) }
         catch { errorMessage = error.localizedDescription }
     }
 
@@ -177,7 +208,7 @@ struct HomeView: View {
         importing = true
         defer { importing = false; selectedItems = [] }
         do {
-            let project = try await library.createProject(from: items)
+            let project = try await library.createProject(from: items, template: pendingTemplate, addTitle: pendingIntro)
             activeProject = project
         } catch { errorMessage = error.localizedDescription }
     }
@@ -185,6 +216,76 @@ struct HomeView: View {
     private var visibleProjects: [EditProject] {
         let filtered = library.projects.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
         return sortNewestFirst ? filtered.sorted { $0.modifiedAt > $1.modifiedAt } : filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+private struct FrameSettingsView: View {
+    @AppStorage("appearanceMode") private var appearance = "dark"
+    @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultID = ProjectTemplateChoice.askID
+    @AppStorage(ProjectTemplateChoice.titleKey) private var defaultIntro = false
+    @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
+    @AppStorage("defaultExportQuality") private var exportQuality = ExportQuality.p1080.rawValue
+    @State private var showDefaults = false
+    @State private var showManage = false
+
+    private var defaultName: String {
+        ProjectTemplateChoice.resolve(defaultID, users: ProjectTemplateChoice.decodeUsers(userData))?.name ?? "매번 선택"
+    }
+    private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0" }
+
+    var body: some View {
+        Form {
+            Section("일반") {
+                Picker(selection: $appearance) {
+                    Text("시스템 설정").tag("system")
+                    Text("라이트").tag("light")
+                    Text("다크").tag("dark")
+                } label: { Label("화면 테마", systemImage: "circle.lefthalf.filled") }
+            }
+            Section("편집 환경") {
+                Button { showDefaults = true } label: {
+                    HStack {
+                        Label("기본 템플릿", systemImage: "rectangle.stack")
+                        Spacer()
+                        Text(defaultName).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    }
+                }.buttonStyle(.plain)
+                Button { showManage = true } label: {
+                    HStack {
+                        Label("나만의 템플릿 관리", systemImage: "folder")
+                        Spacer()
+                        Text("\(ProjectTemplateChoice.decodeUsers(userData).count)개").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    }
+                }.buttonStyle(.plain)
+                Picker(selection: $exportQuality) {
+                    ForEach(ExportQuality.allCases) { quality in
+                        Text(quality.title).tag(quality.rawValue)
+                    }
+                } label: { Label("기본 내보내기 품질", systemImage: "arrow.up.right.video") }
+            }
+            Section("앱 정보") {
+                HStack {
+                    Label("FRAME", systemImage: "viewfinder")
+                    Spacer(); Text(version).foregroundStyle(AppTheme.secondaryText)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden).background(AppTheme.background)
+        .navigationTitle("설정").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .sheet(isPresented: $showDefaults) {
+            EditingTemplatesPanel(mode: .defaults,
+                initialID: ProjectTemplateChoice.resolve(defaultID, users: ProjectTemplateChoice.decodeUsers(userData)) == nil ? ProjectTemplateChoice.askID : defaultID,
+                initialAddTitle: defaultIntro) { selection in
+                    defaultID = selection.id; defaultIntro = selection.addTitle
+                    showDefaults = false
+                }
+        }
+        .sheet(isPresented: $showManage) {
+            EditingTemplatesPanel(mode: .manage) { _ in showManage = false }
+        }
     }
 }
 

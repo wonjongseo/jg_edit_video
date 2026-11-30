@@ -311,18 +311,20 @@ final class ProjectLibrary: ObservableObject {
         } catch { try? FileManager.default.removeItem(at: folder); throw error }
     }
 
-    func createProject(from items: [PhotosPickerItem]) async throws -> EditProject {
+    func createProject(from items: [PhotosPickerItem], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         var project = EditProject(name: "새 프로젝트", clips: [])
         project.clips = try await importClips(from: items, projectID: project.id)
+        if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
         save(project)
         return project
     }
 
-    func createProject(fromAssets assets: [PHAsset]) async throws -> EditProject {
+    func createProject(fromAssets assets: [PHAsset], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         var project = EditProject(name: "새 프로젝트", clips: [])
         project.clips = try await importClips(fromAssets: assets, projectID: project.id)
+        if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
         save(project)
         return project
     }

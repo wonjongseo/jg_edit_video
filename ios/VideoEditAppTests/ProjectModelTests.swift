@@ -3390,6 +3390,74 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(black.alphaAndColor(red:1,green:1,blue:1).3,1,accuracy:0.001)
     }
 
+    func testMainClipToolNavigationReturnsToImmediateParent() {
+        XCTAssertNil(MainClipTool.actions.parent)
+        XCTAssertEqual(MainClipTool.more.parent, .actions)
+        XCTAssertEqual(MainClipTool.order.parent, .more)
+        XCTAssertEqual(MainClipTool.speed.parent, .actions)
+        XCTAssertEqual(MainClipTool.rotation.parent, .actions)
+    }
+
+    func testProjectTemplateSelectionAndSafeBasicReset() throws {
+        var first = EditClip(fileName: "original.mov", sourceDuration: 8, end: 8)
+        first.tintFilter = "warm"; first.visualEffect = "invert"; first.volume = 0.4
+        let second = EditClip(fileName: "second.mov", sourceDuration: 4, end: 4)
+        let text = CanvasOverlay(text: "Keep me", x: 0.5, y: 0.5)
+        let cue = AudioCue(file: "music.m4a", label: "music", start: 0)
+        let originals = EditProject(name: "FRAME", clips: [first, second], cues: [cue], overlays: [text])
+        XCTAssertNil(ProjectTemplateChoice.resolve(ProjectTemplateChoice.askID, users: []))
+        XCTAssertNil(ProjectTemplateChoice.resolve("deleted-user", users: []))
+        let basic = try XCTUnwrap(ProjectTemplateChoice.resolve(ProjectTemplateChoice.basicID, users: []))
+        let fresh = basic.applying(to: originals, addTitle: false, isNew: true)
+        XCTAssertEqual(fresh.clips, originals.clips)
+        let template = try XCTUnwrap(ProjectTemplateChoice.resolve("travel", users: []))
+        let applied = template.applying(to: originals, addTitle: false)
+        XCTAssertEqual(applied.recentTemplateID, "travel")
+        XCTAssertEqual(applied.clips.map(\.id), originals.clips.map(\.id))
+        XCTAssertEqual(applied.clips.map(\.fileName), originals.clips.map(\.fileName))
+        XCTAssertEqual(applied.canvasOverlays, [text])
+        XCTAssertEqual(applied.cues, originals.cues)
+        XCTAssertEqual(applied.clips[0].visualEffect, "invert")
+        XCTAssertEqual(applied.clips[0].volume, 0.4)
+        let reset = basic.applying(to: applied, addTitle: false)
+        XCTAssertNil(reset.canvas); XCTAssertNil(reset.clips[0].tintFilter)
+        XCTAssertNil(reset.clips[0].transitionOut); XCTAssertNil(reset.clips[0].mainMotion)
+        XCTAssertEqual(reset.canvasOverlays, [text]); XCTAssertEqual(reset.cues, originals.cues)
+        let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(applied))
+        XCTAssertEqual(decoded.recentTemplateID, applied.recentTemplateID)
+    }
+
+    func testUserTemplateIsPortableAndKeepsMediaAndTiming() throws {
+        var clip = EditClip(fileName: "not-copied.mov", sourceDuration: 10, start: 2, end: 8)
+        clip.tintFilter = "cool"; clip.lutFile = "private.cube"; clip.lutIntensity = 0.8
+        clip.backdrop = "image"; clip.backgroundFile = "not-copied.jpg"
+        clip.canvasScale = 0.8
+        clip.mainMotion = ClipAnimationPreset.zoomIn.tracks(start: 2, end: 8, length: 2)
+        let source = EditProject(name: "source", clips: [clip], canvas: "9:16")
+        let saved = UserEditTemplate(name: "my style", project: source, clipID: clip.id)
+        XCTAssertNil(saved.grade.lutFile); XCTAssertNil(saved.grade.lutIntensity)
+        XCTAssertFalse(saved.includesBackdrop); XCTAssertNil(saved.backdrop)
+        let data = try XCTUnwrap(ProjectTemplateChoice.encodeUsers([saved]))
+        let json = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(json.contains("not-copied")); XCTAssertFalse(json.contains("private.cube"))
+        let decoded = try XCTUnwrap(ProjectTemplateChoice.decodeUsers(data).first)
+        XCTAssertEqual(decoded, saved)
+        var target = EditClip(fileName: "target.mov", sourceDuration: 12, start: 4, end: 10, speed: 2)
+        target.backdrop = "solid_123456"; target.volume = 0.6
+        let project = EditProject(name: "target", clips: [target])
+        let applied = ProjectTemplateChoice.user(decoded).applying(to: project, addTitle: false)
+        XCTAssertEqual(applied.clips[0].fileName, target.fileName)
+        XCTAssertEqual(applied.clips[0].id, target.id)
+        XCTAssertEqual(applied.clips[0].duration, target.duration)
+        XCTAssertEqual(applied.clips[0].volume, target.volume)
+        XCTAssertEqual(applied.clips[0].backdrop, target.backdrop)
+        XCTAssertEqual(applied.clips[0].canvasScale, 0.8)
+        XCTAssertEqual(applied.canvas, "9:16")
+        let motion = try XCTUnwrap(applied.clips[0].mainMotion)
+        XCTAssertTrue(motion.times(in: 4...10).contains(4))
+        XCTAssertTrue(motion.times(in: 4...10).contains(10))
+    }
+
     func testEditingTemplatesPreserveSourceClipIdsAndAudio() {
         let first = EditClip(fileName:"a.mp4",sourceDuration:3,end:3)
         let second = EditClip(fileName:"b.mp4",sourceDuration:4,end:4)

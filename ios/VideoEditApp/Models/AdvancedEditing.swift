@@ -302,6 +302,9 @@ struct EditTemplate: Identifiable, Equatable {
                 result.clips[i].transitionDuration = seconds
                 result.clips[i].transitionBefore = seconds/2
                 result.clips[i].transitionAfter = seconds/2
+            } else {
+                result.clips[i].transitionOut = nil; result.clips[i].transitionTarget = nil
+                result.clips[i].transitionDuration = nil; result.clips[i].transitionBefore = nil; result.clips[i].transitionAfter = nil
             }
         }
         if addTitle && result.duration > 0 {
@@ -311,6 +314,184 @@ struct EditTemplate: Identifiable, Equatable {
             overlay.animationIn = "fade"; overlay.animationInDuration = 0.35
             result.overlays = result.canvasOverlays + [overlay]
         }
+        return result
+    }
+}
+
+// 프로젝트 미디어를 참조하지 않는 재사용 가능한 스타일입니다.
+struct UserEditTemplate: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var name: String
+    var ratio: String?
+    var grade: ClipColorGrade
+    var canvasScale: Double?
+    var canvasFill: Bool?
+    var canvasX: Double?
+    var canvasY: Double?
+    var canvasCenterX: Double?
+    var canvasCenterY: Double?
+    var alignment: Double?
+    var backdrop: String?
+    var includesBackdrop: Bool
+    var motion: VisualMotionTracks?
+    var panRange: VisualPanRange?
+    var transitionKind: String?
+    var transitionBefore: Double
+    var transitionAfter: Double
+
+    init(name: String, project: EditProject, clipID: UUID? = nil) {
+        self.name = name
+        let clip = project.clips.first { $0.id == clipID } ?? project.clips.first
+        ratio = project.canvas
+        var capturedGrade = clip.map { ClipColorGrade($0) } ?? ClipColorGrade()
+        // 원본 프로젝트에 종속된 사용자 LUT 및 사진 배경은 복사하지 않습니다.
+        capturedGrade.lutFile = nil; capturedGrade.lutIntensity = nil
+        grade = capturedGrade
+        canvasScale = clip?.canvasScale; canvasFill = clip?.canvasFill
+        canvasX = clip?.canvasX; canvasY = clip?.canvasY
+        canvasCenterX = clip?.canvasCenterX; canvasCenterY = clip?.canvasCenterY
+        alignment = clip?.alignment
+        let portableBackdrop = clip?.backgroundFile == nil && clip?.backdrop != "image"
+        includesBackdrop = portableBackdrop
+        backdrop = portableBackdrop ? clip?.backdrop : nil
+        motion = nil; panRange = nil
+        transitionKind = nil; transitionBefore = 0; transitionAfter = 0
+        let timings = TransitionTiming.resolved(project.clips)
+        if let index = project.clips.firstIndex(where: { $0.id == clip?.id }),
+           timings.indices.contains(index), let timing = timings[index] {
+            transitionKind = timing.kind; transitionBefore = timing.before; transitionAfter = timing.after
+        } else if let timing = timings.compactMap({ $0 }).first {
+            transitionKind = timing.kind; transitionBefore = timing.before; transitionAfter = timing.after
+        }
+        if let clip, clip.end > clip.start {
+            let span = clip.end - clip.start
+            if let source = clip.mainMotion {
+                var normalized = VisualMotionTracks()
+                for channel in VisualMotionChannel.allCases {
+                    normalized[channel] = MotionPoint.slice(source[channel], from: clip.start, to: clip.end)?.map {
+                        var point = $0; point.time = min(1, max(0, point.time / span)); return point
+                    }
+                }
+                motion = normalized.isEmpty ? nil : normalized
+            }
+            if let range = clip.mainPanRange {
+                panRange = VisualPanRange(start: min(1,max(0,(range.start-clip.start)/span)),
+                                          end: min(1,max(0,(range.end-clip.start)/span)))
+            }
+        }
+    }
+
+    func applying(to project: EditProject) -> EditProject {
+        var result = project
+        result.canvas = ratio
+        for index in result.clips.indices {
+            var clip = result.clips[index]
+            grade.apply(to: &clip)
+            clip.canvasScale = canvasScale; clip.canvasFill = canvasFill
+            clip.canvasX = canvasX; clip.canvasY = canvasY
+            clip.canvasCenterX = canvasCenterX; clip.canvasCenterY = canvasCenterY; clip.alignment = alignment
+            if includesBackdrop { clip.backdrop = backdrop; clip.backgroundFile = nil }
+            let span = max(0, clip.end - clip.start)
+            if var tracks = motion {
+                for channel in VisualMotionChannel.allCases {
+                    tracks[channel] = tracks[channel]?.map {
+                        var point = $0; point.time = clip.start + min(1,max(0,point.time))*span; return point
+                    }
+                }
+                clip.mainMotion = tracks
+            } else { clip.mainMotion = nil }
+            clip.mainPanRange = panRange.map { range in
+                VisualPanRange(start: clip.start + range.start*span, end: clip.start + range.end*span)
+            }
+            clip.transitionOut = nil; clip.transitionTarget = nil; clip.transitionDuration = nil
+            clip.transitionBefore = nil; clip.transitionAfter = nil
+            if index+1 < result.clips.count, let kind = transitionKind, TransitionCatalog.byID[kind] != nil {
+                let next = result.clips[index+1]
+                let before = TransitionTiming.safe(transitionBefore, maximum: clip.duration*0.45)
+                let after = TransitionTiming.safe(transitionAfter, maximum: next.duration*0.45)
+                if before+after > 0.001 {
+                    clip.transitionOut = kind; clip.transitionTarget = next.id
+                    clip.transitionBefore = before; clip.transitionAfter = after; clip.transitionDuration = before+after
+                }
+            }
+            result.clips[index] = clip
+        }
+        return result
+    }
+}
+
+// 홈, 편집, 설정에서 같은 카탈로그와 선택 ID를 사용합니다.
+enum ProjectTemplateChoice: Identifiable, Equatable {
+    case basic
+    case builtIn(EditTemplate)
+    case user(UserEditTemplate)
+
+    static let askID = "ask"
+    static let basicID = "basic"
+    static let defaultKey = "defaultEditingTemplateID"
+    static let titleKey = "defaultEditingTemplateAddTitle"
+    static let userTemplatesKey = "userEditingTemplates"
+
+    var id: String {
+        switch self {
+        case .basic: return Self.basicID
+        case .builtIn(let item): return item.id
+        case .user(let item): return "user:" + item.id.uuidString
+        }
+    }
+    var name: String {
+        switch self { case .basic: return "기본 편집"; case .builtIn(let item): return item.name; case .user(let item): return item.name }
+    }
+    var detail: String {
+        switch self {
+        case .basic: return "별도 스타일 없이 자유롭게 편집"
+        case .builtIn(let item): return item.detail
+        case .user: return "저장한 화면·색상·전환·움직임"
+        }
+    }
+    var ratioLabel: String {
+        switch self { case .basic: return "원본"; case .builtIn(let item): return item.ratio; case .user(let item): return item.ratio ?? "원본" }
+    }
+    var grade: ClipColorGrade {
+        switch self {
+        case .basic: return ClipColorGrade()
+        case .builtIn(let item):
+            var result = ClipColorGrade(); result.tintFilter = item.filter; result.filterIntensity = 0.85; return result
+        case .user(let item): return item.grade
+        }
+    }
+    var supportsIntro: Bool { if case .builtIn = self { return true }; return false }
+    static func decodeUsers(_ data: Data) -> [UserEditTemplate] {
+        (try? JSONDecoder().decode([UserEditTemplate].self, from: data)) ?? []
+    }
+    static func encodeUsers(_ values: [UserEditTemplate]) -> Data? { try? JSONEncoder().encode(values) }
+    static func choices(users: [UserEditTemplate]) -> [ProjectTemplateChoice] {
+        [ProjectTemplateChoice.basic] + EditTemplate.catalog.map { .builtIn($0) } + users.map { .user($0) }
+    }
+    static func resolve(_ id: String, users: [UserEditTemplate]) -> ProjectTemplateChoice? {
+        choices(users: users).first { $0.id == id }
+    }
+
+    func applying(to project: EditProject, addTitle: Bool, isNew: Bool = false) -> EditProject {
+        var result = project
+        switch self {
+        case .basic:
+            if !isNew {
+                // 기본 편집으로 바꿀 때 템플릿이 다루는 스타일만 초기화하고 원본/레이어는 보존합니다.
+                result.canvas = nil
+                for i in result.clips.indices {
+                    result.clips[i].tintFilter = nil; result.clips[i].filterIntensity = nil
+                    result.clips[i].lutFile = nil; result.clips[i].lutIntensity = nil
+                    result.clips[i].mainMotion = nil; result.clips[i].mainPanRange = nil
+                    result.clips[i].transitionOut = nil; result.clips[i].transitionTarget = nil
+                    result.clips[i].transitionBefore = nil; result.clips[i].transitionAfter = nil
+                    result.clips[i].transitionDuration = nil
+                }
+            }
+        case .builtIn(let item): result = item.applying(to: project, addTitle: addTitle)
+        case .user(let item): result = item.applying(to: project)
+        }
+        result.recentTemplateID = id
         return result
     }
 }
