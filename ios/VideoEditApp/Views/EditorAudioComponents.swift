@@ -364,7 +364,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
 
     private var landscape: Bool { size.width > size.height }
     private var available: CGFloat { max(1, (landscape ? size.width : size.height) - 24) }
-    private var base: Double { expanded ? 1 : (storedFraction.isFinite ? storedFraction : defaultFraction) }
+    private var base: Double { EditorDetailWorkspaceMath.base(stored: storedFraction, fallback: defaultFraction, expanded: expanded) }
     private var resizing: Bool { translation != nil }
     private var expanded: Bool { previousFraction != nil }
     private func fraction(_ movement: CGFloat = 0) -> CGFloat {
@@ -508,11 +508,7 @@ struct EditorNumericValueButton: View {
     @State private var input = ""
 
     private var parsed: Double? {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ",", with: ".")
-        guard let raw = Double(text), raw.isFinite, multiplier.isFinite, multiplier != 0 else { return nil }
-        let candidate = raw / multiplier
-        return range.contains(candidate) ? candidate : nil
+        EditorDetailWorkspaceMath.number(input, range: range, multiplier: multiplier)
     }
 
     var body: some View {
@@ -549,10 +545,10 @@ struct EditorSelectionTimeStrip: View {
 
     private var duration: Double { max(0.000001, range.upperBound - range.lowerBound) }
     private func fraction(_ value: Double) -> Double {
-        min(1,max(0,(value-range.lowerBound)/duration))
+        EditorDetailWorkspaceMath.fraction(time: value, range: range)
     }
     private func position(_ x: CGFloat,width: CGFloat) -> Double {
-        min(1,max(0,Double(x/max(1,width))))
+        EditorDetailWorkspaceMath.fraction(time: Double(x), range: 0...Double(max(1,width)))
     }
 
     var body: some View {
@@ -607,5 +603,24 @@ struct EditorSelectionTimeStrip: View {
                 @unknown default: break
                 }
             }
+    }
+}
+
+
+enum EditorDetailWorkspaceMath {
+    static func base(stored: Double, fallback: Double, expanded: Bool) -> Double {
+        expanded ? 1 : (stored.isFinite ? stored : fallback)
+    }
+    static func fraction(time: Double, range: ClosedRange<Double>) -> Double {
+        guard time.isFinite, range.lowerBound.isFinite, range.upperBound.isFinite,
+              range.upperBound > range.lowerBound else { return 0 }
+        return min(1,max(0,(time-range.lowerBound)/(range.upperBound-range.lowerBound)))
+    }
+    static func number(_ input: String, range: ClosedRange<Double>, multiplier: Double) -> Double? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard let raw = Double(text), raw.isFinite, multiplier.isFinite, multiplier != 0 else { return nil }
+        let candidate = raw / multiplier
+        return range.contains(candidate) ? candidate : nil
     }
 }
