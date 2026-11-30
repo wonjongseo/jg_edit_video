@@ -226,9 +226,9 @@ extension EditorView {
     }
 
     var textCreationPanel: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             contextualPanelHeader("텍스트 및 자막", detail: "텍스트 추가 · 프로젝트 자막 관리", more: false) { leaveContextualTools() }
-            HStack(spacing: 5) {
+            EditorActionGrid {
                 mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
                     .disabled(project.duration <= 0)
                 mainClipAction(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble") {
@@ -243,8 +243,6 @@ extension EditorView {
                     mainClipAction("자막 번역", icon: "character.bubble") {}
                         .disabled(true).accessibilityHint("iOS 18 이상에서 지원합니다.")
                 }
-            }
-            HStack(spacing: 5) {
                 mainClipAction("SRT 가져오기", icon: "square.and.arrow.down") { showSubtitleImporter = true }
                     .disabled(project.duration <= 0)
                 mainClipAction("SRT 내보내기", icon: "square.and.arrow.up") { saveTextSRT() }
@@ -259,7 +257,7 @@ extension EditorView {
                     Color.clear.frame(maxWidth: .infinity).frame(height: 46).accessibilityHidden(true)
                 }
             }
-        }.padding(.horizontal, 10).padding(.vertical, 5)
+        }.padding(.horizontal, 10).padding(.vertical, 6)
             .background(AppTheme.background).accessibilityIdentifier("editor.textCreationPanel")
     }
 
