@@ -127,6 +127,27 @@ extension EditorView {
                         .foregroundStyle(AppTheme.secondaryText).accessibilityLabel("트랙 왼쪽 손잡이로 위아래 순서 이동")
                 }
                 Spacer(minLength: 0)
+                Menu {
+                    ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
+                        Button { setTimelineDensity(value) } label: {
+                            Label(value.title, systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
+                        }
+                    }
+                    Button { toggleTimelineFocus() } label: {
+                        Label(timelineFocused ? "기본 화면" : "타임라인 확대", systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                    Button { pausePlayback(); showTimelineManager = true } label: {
+                        Label("트랙 관리", systemImage: "list.bullet")
+                    }
+                    Section("그룹 표시") {
+                        ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
+                            Button { toggleTimelineGroup(group) } label: {
+                                Label(group.rawValue, systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
+                            }
+                        }
+                    }
+                } label: { Image(systemName: "slider.horizontal.3").frame(width: 34, height: 44) }
+                    .accessibilityLabel("타임라인 설정 및 트랙 관리")
                 Button { zoomTimeline(by: 1 / 1.5) } label: { Image(systemName: "minus.magnifyingglass").frame(width: 40, height: 44) }.accessibilityLabel("타임라인 축소")
                 Button { zoomTimeline(by: 1.5) } label: { Image(systemName: "plus.magnifyingglass").frame(width: 40, height: 44) }.accessibilityLabel("타임라인 확대")
                 Button {
@@ -139,7 +160,7 @@ extension EditorView {
                 }.disabled(importing).accessibilityLabel("메인 영상 또는 사진 추가").accessibilityIdentifier("editor.addTrack")
             }.padding(.horizontal, 12).foregroundStyle(AppTheme.primaryText)
             GeometryReader { proxy in
-                let labelWidth: CGFloat = 48
+                let labelWidth: CGFloat = 76
                 let width = max(1, proxy.size.width - labelWidth)
                 let pps = 60 * timelineZoom
                 VStack(spacing: 0) {
@@ -149,6 +170,13 @@ extension EditorView {
                     }.frame(height: 26)
                     ZStack(alignment: .topLeading) {
                         AnyView(timelineLanes(width: width, labelWidth: labelWidth, pps: pps))
+                            .background(GeometryReader { geometry in
+                                Color.clear
+                                    .onAppear { updateTimelineViewport(geometry.frame(in: .global), labelWidth: labelWidth) }
+                                    .onChange(of: geometry.frame(in: .global)) { _, frame in
+                                        updateTimelineViewport(frame, labelWidth: labelWidth)
+                                    }
+                            })
                         Rectangle().fill(AppTheme.accent).frame(width: 2)
                             .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - 1 - CGFloat(timelineViewportOffset) * pps).allowsHitTesting(false)
                     }
@@ -165,12 +193,25 @@ extension EditorView {
                 Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
             }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }.padding(.top, 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+        .task(id: trackDrag?.id) {
+            guard let id = trackDrag?.id, trackDrag?.leading == nil else { return }
+            while !Task.isCancelled, trackDrag?.id == id {
+                do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
+                guard trackDrag?.id == id, timelineEdgeDirection != 0 else { continue }
+                let next = min(project.duration, max(0, timelineCenterTime + timelineEdgeDirection * 0.06))
+                let delta = next - timelineCenterTime
+                timelineViewportOffset += delta
+                timelineEdgeOffset += delta
+                trackDrag?.delta = timelineMoveTranslation + timelineEdgeOffset
+            }
+        }
         .onChange(of: trackClipGestureActive) { _, active in
             guard !active else { return }
             DispatchQueue.main.async {
                 if !trackClipGestureActive {
                     if pipTrimID != nil { clearTrimFrameSession() }
                     trackDrag = nil
+                    resetTimelineMoveEdge()
                 }
             }
         }
@@ -199,31 +240,37 @@ extension EditorView {
     func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical) {
-                VStack(spacing: trackLaneSpacing) {
+                LazyVStack(spacing: trackLaneSpacing) {
                     VStack(spacing: 0) {
                         if project.clips.count > 1 && motionDraft == nil {
                             transitionTimelineStrip(width: width, labelWidth: labelWidth, pps: pps)
                         }
                         HStack(spacing: 0) {
-                            laneLabel("V1", icon: "film.fill", color: AppTheme.video, width: labelWidth)
+                            laneLabel(timelineTrackName("main", fallback: "메인 영상"), icon: "film.fill", color: AppTheme.video, width: labelWidth)
                             ZStack(alignment: .leading) {
                                 AppTheme.elevated.opacity(0.6)
                                     .contentShape(Rectangle())
                                     .onTapGesture { clearTimelineSelection() }
                                 HStack(spacing: 0) {
-                                    ForEach(project.clips) { clip in
+                                    ForEach(timelineMainSegments, id: \.clip.id) { segment in
+                                        let clip = segment.clip
                                         let tileWidth = max(1, pps * clip.duration)
-                                        clipTile(clip, timelineWidth: width, clipWidth: tileWidth)
-                                            .frame(width: tileWidth)
-                                            .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
+                                        if selectedClipID == clip.id || clipDragID == clip.id || trimDragClipID == clip.id ||
+                                            timelineRangeVisible(segment.start...(segment.start + clip.duration), width: width, pps: pps) {
+                                            clipTile(clip, timelineWidth: width, clipWidth: tileWidth)
+                                                .frame(width: tileWidth)
+                                                .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
+                                        } else {
+                                            Color.clear.frame(width: tileWidth)
+                                        }
                                     }
                                 }.fixedSize(horizontal: true, vertical: false)
                                     .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
-                            }.frame(width: width, height: 56, alignment: .leading).clipped()
+                            }.frame(width: width, height: mainTimelineLaneHeight, alignment: .leading).clipped()
                                 .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
                         }
                     }.id("motion-main-lane")
-                    let rows = studioLanes
+                    let rows = visibleStudioLanes
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         HStack(spacing: 0) {
                             trackOrderHandle(row, index: index, count: rows.count, width: labelWidth)
@@ -242,7 +289,17 @@ extension EditorView {
                     }
                 }.padding(.bottom, 4)
             }.scrollIndicators(.visible)
-            .scrollDisabled(trackRowDrag != nil)
+            .scrollDisabled(trackRowDrag != nil || trackDrag != nil || clipDragID != nil || trimDragClipID != nil)
+            .frame(maxHeight: .infinity)
+            .onChange(of: studioLanes.map(\.id)) { previous, next in
+                let old = Set(previous)
+                guard let added = next.last(where: { !old.contains($0) }), let lane = studioLanes.first(where: { $0.id == added }) else { return }
+                timelineCollapsedGroups.remove(timelineGroup(lane))
+                Task { @MainActor in
+                    await Task.yield()
+                    scrollProxy.scrollTo(added, anchor: .bottom)
+                }
+            }
             .task(id: motionDraft?.target) {
                 guard let target = motionDraft?.target else { return }
                 await Task.yield()
@@ -325,7 +382,7 @@ extension EditorView {
             trackOrderButton(row, index: index, count: count, width: width,
                              height: isAudioLane(row.id) ? height - 25 : height)
             if isAudioLane(row.id) {
-                let value = audioLaneHeights[row.id] ?? .standard
+                let value = audioLaneHeights[row.id] ?? timelineDensity
                 Button {
                     setAudioLaneHeight(value.next, lane: row)
                 } label: {
@@ -354,7 +411,8 @@ extension EditorView {
 
     func trackOrderButton(_ row: StudioLane, index: Int, count: Int, width: CGFloat, height: CGFloat) -> some View {
         Button { selectLane(row) } label: {
-            HStack(spacing: 5) {
+            VStack(spacing: 2) {
+                HStack(spacing: 5) {
                 if row.id == .cue(project.id) {
                     Text("A1").font(.system(size: 11, weight: .bold)).foregroundStyle(row.color)
                 } else {
@@ -364,13 +422,16 @@ extension EditorView {
                     Image(systemName: "line.3.horizontal").font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(trackRowDrag?.id == row.id ? AppTheme.accent : AppTheme.secondaryText)
                 }
+                }
+                Text(timelineTrackName(row.id.storageID, fallback: row.title))
+                    .font(.system(size: 9, weight: .medium)).lineLimit(1).padding(.horizontal, 3)
             }.frame(width: width, height: height)
                 .background(AppTheme.background.opacity(0.55)).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("트랙 선택 및 순서 이동: \(row.title)")
         .accessibilityHint("손잡이를 위아래로 드래그하세요. 영상 합성 순서나 재생 시간은 변경하지 않습니다.")
-        .highPriorityGesture(trackRowOrderGesture(row))
+        .simultaneousGesture(trackRowOrderGesture(row), including: timelineCollapsedGroups.isEmpty ? .all : .none)
         .contextMenu {
             Button { moveTrackRow(row.id, to: index - 1) } label: { Label("위로 이동", systemImage: "arrow.up") }.disabled(index == 0)
             Button { moveTrackRow(row.id, to: index + 1) } label: { Label("아래로 이동", systemImage: "arrow.down") }.disabled(index == count - 1)
@@ -382,11 +443,13 @@ extension EditorView {
     }
 
     func trackRowOrderGesture(_ row: StudioLane) -> some Gesture {
-        DragGesture(minimumDistance: 5, coordinateSpace: .global)
-            .updating($trackRowGestureActive) { _, state, transaction in
-                state = true; transaction.disablesAnimations = true
+        LongPressGesture(minimumDuration: 0.3, maximumDistance: 10)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+            .updating($trackRowGestureActive) { value, state, transaction in
+                if case .second(true, _) = value { state = true; transaction.disablesAnimations = true }
             }
-            .onChanged { event in
+            .onChanged { value in
+                guard case .second(true, let event?) = value else { return }
                 guard trackDrag == nil, trimDragClipID == nil, clipDragID == nil, scrubStart == nil else { return }
                 if trackRowDrag == nil {
                     guard abs(event.translation.height) > abs(event.translation.width) else { return }
@@ -405,8 +468,8 @@ extension EditorView {
                     UISelectionFeedbackGenerator().selectionChanged()
                 }
             }
-            .onEnded { event in
-                guard let drag = trackRowDrag, drag.id == row.id else { return }
+            .onEnded { value in
+                guard case .second(true, let event?) = value, let drag = trackRowDrag, drag.id == row.id else { trackRowDrag = nil; return }
                 trackRowDrag = nil
                 guard studioLanes.map({ $0.id.storageID }) == drag.order else { return }
                 let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
@@ -601,9 +664,11 @@ extension EditorView {
         let height = laneHeight(lane)
         return ZStack(alignment: .leading) {
             AppTheme.elevated.opacity(0.48)
-                .contentShape(Rectangle()).gesture(scrubGesture(pps: pps))
+                .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
                 .simultaneousGesture(TapGesture().onEnded { _ in clearTimelineSelection() })
-            ForEach(lane.clips) { clip in
+            ForEach(lane.clips.filter { clip in
+                selectedTrack == clip.id || trackDrag?.id == clip.id || timelineRangeVisible(displayRange(clip), width: width, pps: pps)
+            }) { clip in
                 timelineClip(clip, width: width, pps: pps, laneHeight: height)
                     .zIndex(trackDrag?.id == clip.id ? 2 : selectedTrack == clip.id ? 1 : 0)
             }
@@ -654,7 +719,7 @@ extension EditorView {
                 audioTimelineClip(row, media: media, slice: slice, pps: pps, laneHeight: laneHeight)
             }
         } else {
-            standardTimelineClip(row, width: width, pps: pps)
+            standardTimelineClip(row, width: width, pps: pps, laneHeight: laneHeight)
         }
     }
 
@@ -766,7 +831,7 @@ extension EditorView {
             }
     }
 
-    func standardTimelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat) -> some View {
+    func standardTimelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat, laneHeight: CGFloat) -> some View {
         let range = displayRange(row)
         let moving = trackDrag?.id == row.id && trackDrag?.leading == nil
         let selected = selectedTrack == row.id || moving
@@ -776,7 +841,7 @@ extension EditorView {
         let actualWidth = CGFloat(range.upperBound - range.lowerBound) * pps
         let tileWidth = row.laneID != nil && actualWidth > 0 ? max(1, actualWidth - 1) : max(12, actualWidth)
         return HStack(spacing: 0) {
-                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps) }
+                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4)) }
                 HStack(spacing: 4) {
                     Image(systemName: moving ? "arrow.left.and.right" : locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon).font(.system(size: 10, weight: .medium))
                     Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
@@ -796,9 +861,9 @@ extension EditorView {
                     contextualMoreTrack = nil
                     beginTextMode(item, tab: "입력")
                 })
-                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps) }
+                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4)) }
             }
-            .frame(width: tileWidth, height: 34)
+            .frame(width: tileWidth, height: max(22, laneHeight - 4))
             .foregroundStyle(row.color)
             .background(row.color.opacity(selected ? 0.33 : 0.19), in: RoundedRectangle(cornerRadius: 5))
             .overlay {
@@ -935,11 +1000,13 @@ extension EditorView {
                     guard canMoveTrackClip(row) else { return }
                     // 선택 패널은 이동 중 변경하지 않아 타임라인의 크기와 제스처가 유지됩니다.
                     pausePlayback()
+                    resetTimelineMoveEdge()
                     trackDrag = TrackDrag(id: row.id, start: row.start, end: row.end, leading: nil)
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
                 guard trackDrag?.id == row.id, trackDrag?.leading == nil else { return }
-                trackDrag?.delta = Double((event?.translation.width ?? 0) / pps)
+                if let event { updateTimelineMoveEdge(location: event.location, translation: event.translation.width, pps: pps) }
+                trackDrag?.delta = timelineMoveTranslation + timelineEdgeOffset
             }
             .onEnded { value in
                 guard let drag = trackDrag, drag.id == row.id, drag.leading == nil else { return }
@@ -951,9 +1018,10 @@ extension EditorView {
                     trackDrag = nil
                     return
                 }
-                trackDrag?.delta = Double(event.translation.width / pps)
+                trackDrag?.delta = Double(event.translation.width / pps) + timelineEdgeOffset
                 let range = displayRange(current)
                 trackDrag = nil
+                resetTimelineMoveEdge()
                 selectTrack(current)
                 guard abs(range.lowerBound - drag.start) > 0.001 else { return }
                 applyTrackRange(current, range: range, edge: nil)
@@ -1245,13 +1313,13 @@ extension EditorView {
         .overlay(alignment: .leading) {
             if motionDraft == nil && (selected || trimDragClipID == clip.id) {
                 trimHandle(clip: clip, leading: true, timelineWidth: timelineWidth)
-                    .frame(width: 44, height: 56).offset(x: -22 - max(0, (44 - clipWidth) / 2))
+                    .frame(width: 44, height: mainTimelineLaneHeight).offset(x: -22 - max(0, (44 - clipWidth) / 2))
             }
         }
         .overlay(alignment: .trailing) {
             if motionDraft == nil && (selected || trimDragClipID == clip.id) {
                 trimHandle(clip: clip, leading: false, timelineWidth: timelineWidth)
-                    .frame(width: 44, height: 56).offset(x: 22 + max(0, (44 - clipWidth) / 2))
+                    .frame(width: 44, height: mainTimelineLaneHeight).offset(x: 22 + max(0, (44 - clipWidth) / 2))
             }
         }
         .overlay(alignment: .top) {
