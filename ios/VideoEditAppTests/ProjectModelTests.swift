@@ -43,6 +43,17 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(palette.contains("000000"))
     }
 
+    func testTimelinePanDirectionPrioritizesVerticalScrolling() {
+        XCTAssertTrue(TimelineWorkspaceMath.prefersHorizontalPan(dx: 80, dy: 8))
+        XCTAssertTrue(TimelineWorkspaceMath.prefersHorizontalPan(dx: -80, dy: 8))
+        XCTAssertFalse(TimelineWorkspaceMath.prefersHorizontalPan(dx: 8, dy: 80))
+        XCTAssertFalse(TimelineWorkspaceMath.prefersHorizontalPan(dx: 8, dy: -80))
+        XCTAssertFalse(TimelineWorkspaceMath.prefersHorizontalPan(dx: 30, dy: 30))
+        XCTAssertFalse(TimelineWorkspaceMath.prefersHorizontalPan(dx: 33, dy: 30))
+        XCTAssertFalse(TimelineWorkspaceMath.prefersHorizontalPan(dx: 0, dy: 0))
+        XCTAssertFalse(TimelineWorkspaceMath.prefersHorizontalPan(dx: .infinity, dy: 1))
+    }
+
     func testTimelineWorkspaceVisibilityAndEdgeScroll() {
         XCTAssertTrue(TimelineWorkspaceMath.isVisible(4...6, center: 5, width: 200, pps: 60))
         XCTAssertFalse(TimelineWorkspaceMath.isVisible(15...16, center: 5, width: 200, pps: 60))
