@@ -125,6 +125,8 @@ struct EditorView: View {
     @AppStorage("audioDetailPortraitPanelFraction") var audioDetailPortraitPanelFraction = 0.57
     @AppStorage("audioDetailLandscapePanelFraction") var audioDetailLandscapePanelFraction = 0.55
     @State var mainDetailExpanded = false
+    @AppStorage("layerDetailPortraitPanelFraction") var layerDetailPortraitPanelFraction = 0.65
+    @AppStorage("layerDetailLandscapePanelFraction") var layerDetailLandscapePanelFraction = 0.55
     @AppStorage("mainDetailPortraitPanelFraction") var mainDetailPortraitPanelFraction = 0.65
     @AppStorage("mainDetailLandscapePanelFraction") var mainDetailLandscapePanelFraction = 0.55
     @State var motionPresetConfirm = false
@@ -813,6 +815,15 @@ struct EditorView: View {
                     AnyView(textEditorLayout(size: geometry.size))
                 } else if motionDraft != nil && motionDetailsOpen {
                     AnyView(motionDetailLayout(size: geometry.size))
+                } else if motionDraft == nil, let item = selectedInspectorOverlay,
+                          contextualMoreTrack == .overlay(item.id) {
+                    AnyView(contextualDetailLayout(size: geometry.size,range: item.interval(duration: project.duration),
+                        panel: AnyView(contextualOverlayPanel(item,expanded: true))))
+                } else if motionDraft == nil, let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
+                          selectedTrack == .pip(layer.id),contextualMoreTrack == .pip(layer.id) {
+                    AnyView(contextualDetailLayout(size: geometry.size,
+                        range: layer.start...max(layer.start,min(project.duration,layer.start+layer.clip.duration)),
+                        panel: AnyView(contextualPIPPanel(layer,expanded: true))))
                 } else if motionDraft == nil, mainDetailExpanded, selectedTrack == nil,
                           let clip = selectedClip, let tool = mainClipTool, tool == .speed || tool == .rotation {
                     AnyView(mainClipDetailLayout(size: geometry.size, clip: clip, tool: tool))
