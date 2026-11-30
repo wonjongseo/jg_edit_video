@@ -42,6 +42,8 @@ struct EditorView: View {
     @GestureState var trackRowGestureActive = false
     @State var timelineDensity: TimelineAudioLaneHeight = .standard
     @State var timelineCollapsedGroups: Set<TimelineLaneGroup> = []
+    @State var timelineKnownLaneIDs: Set<TrackKind>?
+    @State var timelineScrubDirectionRejected = false
     @State var timelineFocused = false
     @State var timelineHeightBeforeFocus: CGFloat?
     @State var showTimelineManager = false
@@ -813,12 +815,14 @@ struct EditorView: View {
                             .background(AppTheme.surface)
                             .overlay(alignment: .top) {
                                 Capsule().fill(AppTheme.secondaryText.opacity(0.65))
-                                    .frame(width: 36, height: 4).padding(.top, 2)
-                                    .allowsHitTesting(false)
+                                    .frame(width: 36, height: 4)
+                                    .frame(width: 72, height: 12)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) { toggleTimelineFocus() }
+                                    .accessibilityLabel("타임라인 확대 또는 복원")
                             }
                             .contentShape(Rectangle())
                             .simultaneousGesture(timelineResizeGesture(availableHeight: geometry.size.height))
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { toggleTimelineFocus() })
                             .accessibilityHint("위아래로 드래그하여 타임라인 높이 조절, 두 번 탭하여 확대 또는 복원")
                             .accessibilityAdjustableAction { direction in
                                 let current = timelineHeight(availableHeight: geometry.size.height)
