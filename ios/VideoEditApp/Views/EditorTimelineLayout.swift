@@ -201,6 +201,16 @@ extension EditorView {
                         Button { renameTimelineTrack("main", fallback: "메인 영상") } label: { Image(systemName: "pencil") }
                             .buttonStyle(.borderless).accessibilityLabel("메인 영상 이름 변경")
                     }
+                    ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
+                        HStack {
+                            Text("영상 \(index + 1) · \(clip.duration.timeLabel)").font(.caption)
+                            Spacer()
+                            Button { duplicateClip(clip) } label: { Image(systemName: "plus.square.on.square") }
+                                .accessibilityLabel("메인 클립 복제")
+                            Button(role: .destructive) { removeClip(clip) } label: { Image(systemName: "trash") }
+                                .disabled(project.clips.count <= 1).accessibilityLabel("메인 클립 삭제")
+                        }.buttonStyle(.borderless)
+                    }
                     let lanes = studioLanes
                     ForEach(Array(lanes.enumerated()), id: \.element.id) { index, lane in
                         VStack(alignment: .leading, spacing: 8) {
@@ -258,7 +268,14 @@ extension EditorView {
                         .disabled(isTrackLocked(row.id)).accessibilityLabel("클립 삭제")
                 }
             } else {
-                Text("기존 배경 음악").font(.caption).foregroundStyle(.secondary)
+                Button(role: .destructive) {
+                    pushUndo()
+                    project.musicFile = nil
+                    project.musicStart = nil
+                    if selectedTrack == .music { selectedTrack = nil }
+                    persist(); refreshPreview()
+                } label: { Image(systemName: "trash") }
+                    .accessibilityLabel("기존 배경 음악 삭제")
             }
         }.buttonStyle(.borderless)
     }
