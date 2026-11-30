@@ -101,10 +101,9 @@ extension EditorView {
             }, preview: AnyView(VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
                 playbackBar
-                EditorSelectionTimeStrip(range: start...max(start,start+clip.duration),time: playhead,
+                standardSelectionTimeStrip(range: start...max(start,start+clip.duration),
                     keys: (clip.mainMotion?.times(in:clip.start...max(clip.start,clip.end)) ?? [])
-                        .map { start+($0-clip.start)/min(10,max(0.25,clip.speed)) },
-                    onSeek: { seek(to: $0) })
+                        .map { start+($0-clip.start)/min(10,max(0.25,clip.speed)) })
             }), panel: AnyView(VStack(spacing: 0) {
                 mainClipPanelHeader(clip,tool: tool,detail: true).padding(.horizontal,8)
                 Divider()
@@ -153,7 +152,7 @@ extension EditorView {
         let canSplit = canCut(clip, margin: 0.12)
         return EditorActionGrid {
                 mainClipAction("분할", icon: "scissors") { splitSelected() }
-                    .disabled(!canSplit).opacity(canSplit ? 1 : 0.4)
+                    .disabled(!canSplit)
                     .accessibilityHint("재생 위치가 영상 안쪽에 있을 때 분할할 수 있습니다.")
                 mainClipAction("속도", icon: "speedometer") { beginMainClipSpeed(clip) }
                 mainClipAction("회전", icon: "rotate.right") {
@@ -167,7 +166,7 @@ extension EditorView {
                     mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
                 }
                 mainClipAction("삭제", icon: "trash", destructive: true) { removeClip(clip) }
-                    .disabled(project.clips.count <= 1).opacity(project.clips.count <= 1 ? 0.4 : 1)
+                    .disabled(project.clips.count <= 1)
                 mainClipAction("더보기", icon: "ellipsis") { mainClipTool = .more }
         }.disabled(audioBusy)
     }
