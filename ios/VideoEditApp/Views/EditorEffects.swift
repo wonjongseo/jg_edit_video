@@ -351,13 +351,7 @@ extension EditorView {
     }
 
     func fxTabButton(_ title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon).font(.system(size: 12, weight: active ? .bold : .medium))
-                .lineLimit(1).frame(maxWidth: .infinity, minHeight: 38)
-                .foregroundStyle(active ? AppTheme.accent : AppTheme.secondaryText)
-                .background(active ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
-                            in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+        EditorControlTab(title: title, icon: icon, selected: active, action: action)
     }
 
     var effectCategoryBar: some View {
@@ -615,8 +609,15 @@ extension EditorView {
             HStack {
                 Text(label).font(.system(size: 12, weight: .medium))
                 Spacer()
-                Text(isIntensity ? "\(Int((value * 100).rounded()))%" : String(format: "%.2f초", value))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(AppTheme.accent)
+                EditorNumericValueButton(label: label,value: value,range: range,
+                    format: isIntensity ? "%.0f%%" : "%.2f초",multiplier: isIntensity ? 100 : 1,
+                    onChange: { newValue in
+                        guard var draft = effectDraft else { return }
+                        draft.set(parameter, value: newValue, id: id)
+                        effectDraft = draft
+                        moveEffectPreviewIntoRange()
+                        scheduleEffectPreview(immediate: true)
+                    })
             }
             Slider(value: Binding(get: {
                 guard let entry = effectDraft?.effect(id) else { return value }
