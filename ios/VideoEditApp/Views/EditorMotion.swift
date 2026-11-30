@@ -661,3 +661,334 @@ extension EditorView {
 
     // MARK: - 화면 전환 스튜디오
 }
+
+
+extension EditorView {
+    func motionChannelKeyButton(_ channel: VisualMotionChannel) -> some View {
+        let key = motionDraft?.key(at: playhead, frameDuration: motionFrameDuration, channel: channel)
+        return Button {
+            guard motionCanEdit, var draft = motionDraft else { return }
+            motionChannel = channel
+            if let key {
+                draft.tracks.remove(channel, at: key)
+                motionKeySelection.remove(MotionKeyReference(channel: channel, time: key))
+            } else {
+                let time = draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
+                let point = channel.point(draft.value(at: draft.globalTime(time)))
+                draft.tracks.set(channel, time: time, point: point, anchor: time, initial: point)
+                motionKeySelection = [MotionKeyReference(channel: channel, time: time)]
+                playhead = draft.globalTime(time)
+            }
+            if channel == .position || channel == .scale { draft.panRange = nil }
+            motionDraft = draft; updateMotionStill()
+        } label: {
+            Image(systemName: key == nil ? "diamond" : "diamond.fill")
+                .foregroundStyle(key == nil ? AppTheme.secondaryText : AppTheme.accent)
+                .frame(width: 30, height: 30)
+        }.buttonStyle(.plain).disabled(!motionCanEdit)
+            .accessibilityLabel(channel.title + (key == nil ? " 키 추가" : " 키 삭제"))
+    }
+
+    var motionPropertyWorkspace: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("속성별 키프레임").font(.system(size: 13, weight: .bold))
+                Spacer()
+                Button(motionMultiSelect ? "다중 선택 중" : "다중 선택") {
+                    motionMultiSelect.toggle()
+                    if !motionMultiSelect { motionKeySelection.removeAll() }
+                }.font(.caption).foregroundStyle(AppTheme.accent)
+                Button("전체 선택") {
+                    guard let draft = motionDraft else { return }
+                    motionKeySelection = Set(motionAllowedChannels.flatMap { channel in
+                        draft.tracks.times(for: channel, in: draft.storageRange).map { MotionKeyReference(channel: channel, time: $0) }
+                    })
+                    motionMultiSelect = true
+                }.font(.caption)
+            }
+            if let draft = motionDraft {
+                ForEach(motionAllowedChannels, id: \.self) { channel in
+                    motionPropertyLane(channel, draft: draft)
+                }
+            }
+            Text("마름모를 탭해 선택하고 좌우로 드래그해 시간을 조절합니다. 다중 선택 중에는 선택된 키 전체가 이동합니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            motionBatchControls
+        }
+    }
+
+    func motionPropertyLane(_ channel: VisualMotionChannel, draft: VisualMotionDraft) -> some View {
+        let keys = draft.tracks.times(for: channel, in: draft.storageRange)
+        return HStack(spacing: 5) {
+            motionChannelKeyButton(channel)
+            Button {
+                motionChannel = channel
+            } label: {
+                Text(channel.title).font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(motionChannel == channel ? AppTheme.accent : AppTheme.primaryText)
+                    .lineLimit(1).frame(width: 58, alignment: .leading)
+            }.buttonStyle(.plain)
+            GeometryReader { geo in
+                let span = max(0.000001, draft.storageRange.upperBound-draft.storageRange.lowerBound)
+                let width = max(1, geo.size.width-16)
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 5).fill(AppTheme.elevated)
+                    Rectangle().fill(AppTheme.line).frame(height: 1)
+                    let fraction = min(1,max(0,(draft.storageTime(playhead)-draft.storageRange.lowerBound)/span))
+                    Rectangle().fill(AppTheme.accent.opacity(0.65)).frame(width: 1)
+                        .position(x: 8+width*fraction,y: geo.size.height/2).allowsHitTesting(false)
+                    ForEach(keys,id: \.self) { time in
+                        let key = MotionKeyReference(channel: channel, time: time)
+                        let selected = motionKeySelection.contains(key)
+                        Image(systemName: selected ? "diamond.fill" : "diamond")
+                            .font(.system(size: 12,weight: .bold))
+                            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                            .frame(width: 22,height: 30).contentShape(Rectangle())
+                            .position(x: 8+width*(time-draft.storageRange.lowerBound)/span,y: geo.size.height/2)
+                            .onTapGesture {
+                                motionChannel = channel
+                                if motionMultiSelect {
+                                    if selected { motionKeySelection.remove(key) } else { motionKeySelection.insert(key) }
+                                } else { motionKeySelection = [key] }
+                                motionSelectKey(time)
+                            }
+                            .gesture(DragGesture(minimumDistance: 10).onEnded { event in
+                                guard abs(event.translation.width) > abs(event.translation.height) else { return }
+                                motionChannel = channel
+                                if !motionKeySelection.contains(key) { motionKeySelection = [key] }
+                                moveSelectedMotionKeys(by: Double(event.translation.width/width)*span/draft.rate)
+                            })
+                            .accessibilityLabel(channel.title + String(format: " %.2f초",draft.globalTime(time)))
+                    }
+                }.clipped()
+            }.frame(height: 32)
+        }
+    }
+
+    var motionActiveSelection: Set<MotionKeyReference> {
+        if !motionKeySelection.isEmpty { return motionKeySelection }
+        guard let draft = motionDraft else { return [] }
+        let channels = motionChannel.map { [$0] } ?? motionAllowedChannels
+        return Set(channels.compactMap { channel in
+            draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel).map {
+                MotionKeyReference(channel: channel, time: $0)
+            }
+        })
+    }
+
+    func moveSelectedMotionKeys(by seconds: Double) {
+        guard motionCanEdit, var draft = motionDraft, seconds.isFinite else { return }
+        let keys = motionActiveSelection
+        let delta = (seconds/motionFrameDuration).rounded()*motionFrameDuration*draft.rate
+        guard abs(delta) > 0.000001 else { return }
+        guard draft.tracks.moveSelection(keys, delta: delta, in: draft.storageRange) else {
+            motionManageMessage = "클립 범위 밖이거나 같은 속성의 키와 겹칩니다."; return
+        }
+        draft.panRange = nil
+        motionKeySelection = Set(keys.map { MotionKeyReference(channel: $0.channel,time: $0.time+delta) })
+        motionDraft = draft
+        if let first = motionKeySelection.map(\.time).min() { motionSeek(draft.globalTime(first),select:first) }
+        motionManageMessage = nil; updateMotionStill()
+    }
+
+    func copySelectedMotionKeys() {
+        guard let draft = motionDraft,
+              let copy = MotionKeyClipboard(tracks: draft.tracks, selection: motionActiveSelection, rate: draft.rate) else { return }
+        motionClipboard = copy
+        motionManageMessage = "선택한 키프레임을 복사했습니다."
+    }
+
+    func pasteMotionKeys(_ clipboard: MotionKeyClipboard, replace: Bool = false, scale: Double = 1, reverse: Bool = false) {
+        guard motionCanEdit, var draft = motionDraft else { return }
+        let selection = replace ? motionActiveSelection : []
+        let start = replace ? (selection.map(\.time).min() ?? draft.storageTime(playhead)) :
+            draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
+        let copy = reverse ? clipboard.reversed() : clipboard
+        guard let inserted = draft.tracks.paste(copy, at: start, rate: draft.rate, in: draft.storageRange,
+                                               allowed: motionAllowedChannels, scale: scale, replacing: selection) else {
+            motionManageMessage = "범위, 속성 호환성 또는 기존 키 충돌을 확인하세요."; return
+        }
+        draft.panRange = nil; motionDraft = draft; motionKeySelection = inserted
+        motionMultiSelect = true
+        motionManageMessage = nil; updateMotionStill()
+    }
+
+    func transformSelectedMotionKeys(scale: Double = 1, reverse: Bool = false) {
+        guard let draft = motionDraft, let copy = MotionKeyClipboard(tracks: draft.tracks,
+            selection: motionActiveSelection, rate: draft.rate) else { return }
+        pasteMotionKeys(copy, replace: true, scale: scale, reverse: reverse)
+    }
+
+    func repeatSelectedMotionKeys(pingPong: Bool) {
+        guard let draft = motionDraft, let copy = MotionKeyClipboard(tracks: draft.tracks,
+            selection: motionActiveSelection, rate: draft.rate), copy.duration > 0,
+              let last = motionActiveSelection.map(\.time).max() else { return }
+        // 같은 프레임 중복을 피하기 위해 다음 합성 프레임부터 반복 구간을 추가합니다.
+        let start = last+motionFrameDuration*draft.rate
+        guard start <= draft.storageRange.upperBound else { motionManageMessage = "반복할 공간이 없습니다."; return }
+        var updated = draft
+        guard let inserted = updated.tracks.paste(pingPong ? copy.reversed() : copy, at: start, rate: draft.rate,
+            in: draft.storageRange, allowed: motionAllowedChannels) else {
+            motionManageMessage = "반복할 공간이 부족하거나 기존 키와 겹칩니다."; return
+        }
+        updated.panRange = nil; motionDraft = updated; motionKeySelection = inserted
+        motionMultiSelect = true; motionManageMessage = nil; updateMotionStill()
+    }
+
+    var motionUserPresets: [MotionUserPreset] {
+        (try? JSONDecoder().decode([MotionUserPreset].self,from: motionPresetData)) ?? []
+    }
+
+    func saveMotionUserPreset() {
+        guard let draft = motionDraft, let copy = MotionKeyClipboard(tracks: draft.tracks,
+            selection: motionActiveSelection, rate: draft.rate) else { return }
+        let name = motionPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        var presets = motionUserPresets
+        presets.append(MotionUserPreset(name: String(name.prefix(50)), clipboard: copy))
+        if let data = try? JSONEncoder().encode(Array(presets.suffix(50))) { motionPresetData = data; motionPresetName = "" }
+    }
+
+    var motionBatchControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("선택된 키 \(motionActiveSelection.count)개").font(.caption).foregroundStyle(AppTheme.secondaryText)
+            HStack {
+                Button("−1 프레임") { moveSelectedMotionKeys(by: -motionFrameDuration) }
+                Button("+1 프레임") { moveSelectedMotionKeys(by: motionFrameDuration) }
+                Button("삭제",role: .destructive) {
+                    guard motionCanEdit, var draft = motionDraft else { return }
+                    draft.tracks.deleteSelection(motionActiveSelection)
+                    draft.panRange = nil; motionDraft = draft; motionKeySelection.removeAll(); updateMotionStill()
+                }
+            }.buttonStyle(.bordered).disabled(motionActiveSelection.isEmpty || !motionCanEdit)
+            HStack {
+                Button("키 복사") { copySelectedMotionKeys() }.disabled(motionActiveSelection.isEmpty)
+                Button("키 붙여넣기") { if let copy = motionClipboard { pasteMotionKeys(copy) } }
+                    .disabled(motionClipboard == nil)
+            }.buttonStyle(.bordered)
+            HStack {
+                Button("시간 반전") { transformSelectedMotionKeys(reverse: true) }
+                Button("0.5배 길이") { transformSelectedMotionKeys(scale: 0.5) }
+                Button("2배 길이") { transformSelectedMotionKeys(scale: 2) }
+            }.buttonStyle(.bordered).disabled(motionActiveSelection.count < 2)
+            HStack {
+                Button("반복 추가") { repeatSelectedMotionKeys(pingPong: false) }
+                Button("왕복 추가") { repeatSelectedMotionKeys(pingPong: true) }
+            }.buttonStyle(.bordered).disabled(motionActiveSelection.count < 2)
+            HStack {
+                TextField("프리셋 이름",text: $motionPresetName).textFieldStyle(.roundedBorder)
+                Button("저장") { saveMotionUserPreset() }
+                    .disabled(motionPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || motionActiveSelection.isEmpty)
+            }
+            Menu("내 애니메이션 프리셋") {
+                ForEach(motionUserPresets) { preset in
+                    Button(preset.name) { pasteMotionKeys(preset.clipboard) }
+                }
+                if !motionUserPresets.isEmpty {
+                    Menu("프리셋 삭제") {
+                        ForEach(motionUserPresets) { preset in
+                            Button(preset.name,role: .destructive) {
+                                if let data = try? JSONEncoder().encode(motionUserPresets.filter { $0.id != preset.id }) { motionPresetData = data }
+                            }
+                        }
+                    }
+                }
+            }.disabled(motionUserPresets.isEmpty)
+            if let message = motionManageMessage { Text(message).font(.caption).foregroundStyle(AppTheme.secondaryText) }
+        }.font(.system(size: 11,weight: .medium)).tint(AppTheme.accent).disabled(!motionCanEdit)
+    }
+
+    var motionCustomCurveControls: some View {
+        VStack(alignment: .leading,spacing: 8) {
+            Picker("속성",selection: $motionChannel) {
+                Text("전체").tag(Optional<VisualMotionChannel>.none)
+                ForEach(motionAllowedChannels,id: \.self) { channel in Text(channel.title).tag(Optional(channel)) }
+            }
+            Picker("그래프",selection: $motionGraphSpeed) {
+                Text("값").tag(false); Text("변화율").tag(true)
+            }.pickerStyle(.segmented)
+            motionSegmentGraph
+            Text("사용자 지정 베지어").font(.system(size: 13,weight: .bold))
+            ForEach(0..<4,id: \.self) { index in
+                HStack {
+                    Text(["X1","Y1","X2","Y2"][index]).font(.caption)
+                    Slider(value: Binding(get: { motionBezier[index] }, set: { motionBezier[index] = $0 }),
+                        in: index % 2 == 0 ? 0...1 : -1...2,step: 0.01)
+                    Text(String(format: "%.2f",motionBezier[index])).font(.caption.monospacedDigit())
+                }
+            }
+            Button("베지어 적용") {
+                setMotionEasing(MotionInterpolation.bezier(motionBezier[0],motionBezier[1],motionBezier[2],motionBezier[3]))
+            }.buttonStyle(.borderedProminent).disabled(motionCurrentKey == nil || !motionCanEdit)
+            Toggle("미리보기에 이동 경로 표시",isOn: $motionPathVisible)
+            if let draft = motionDraft, let key = draft.key(at: playhead,frameDuration: motionFrameDuration,channel:.position),
+               let point = draft.tracks.position?.first(where: { abs($0.time-key)<0.000001 }) {
+                HStack {
+                    Text("공간 곡률").font(.caption)
+                    Slider(value: Binding(get: { MotionInterpolation.parts(point.easing).spatial },set: { value in
+                        guard motionCanEdit,var updated = motionDraft else { return }
+                        updated.tracks.setSegment(.position,at:key,spatial:value)
+                        updated.panRange = nil; motionDraft = updated; updateMotionStill()
+                    }),in:-1...1,step:0.05)
+                }
+            }
+        }.font(.caption).tint(AppTheme.accent)
+    }
+
+    var motionSegmentGraph: some View {
+        let channel = motionChannel ?? .scale
+        let points = motionDraft?.tracks[channel] ?? []
+        let key = motionDraft?.key(at:playhead,frameDuration:motionFrameDuration,channel:channel)
+        let index = points.firstIndex(where: { p in key.map { abs(p.time-$0)<0.000001 } ?? false })
+        let values: [Double] = {
+            guard let i = index,i+1 < points.count else { return [] }
+            let a = points[i],b = points[i+1]
+            let samples = (0...60).map { j -> Double in
+                let p = MotionInterpolation.sample(from:a,to:b,progress:Double(j)/60)
+                return Double(p.x)
+            }
+            if !motionGraphSpeed { return samples }
+            let interval = (b.time-a.time)/max(0.000001,motionDraft?.rate ?? 1)/60
+            guard interval > 0 else { return [] }
+            return zip(samples.dropFirst(),samples).map { ($0.0-$0.1)/interval }
+        }()
+        return VStack(alignment:.leading,spacing:3) {
+            Text(channel.title + (motionGraphSpeed ? " · 초당 변화율" : " · 속성값")).font(.caption)
+            if values.count > 1 {
+                Canvas { ctx,size in
+                    let lo = values.min() ?? 0, hi = values.max() ?? 1
+                    let range = max(0.000001,hi-lo)
+                    var path = Path()
+                    for (i,v) in values.enumerated() {
+                        let p = CGPoint(x: 5+(size.width-10)*Double(i)/Double(values.count-1),
+                                        y: size.height-5-(size.height-10)*(v-lo)/range)
+                        if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
+                    }
+                    ctx.stroke(path,with:.color(AppTheme.accent),lineWidth:2)
+                }.frame(height:75).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:6))
+                HStack {
+                    Text(String(format:"최소 %.2f",values.min() ?? 0)); Spacer()
+                    Text(String(format:"최대 %.2f",values.max() ?? 0))
+                }.font(.caption2)
+            } else { Text("다음 키가 있는 속성의 시작 키를 선택하세요.").font(.caption2).foregroundStyle(AppTheme.secondaryText) }
+        }
+    }
+
+    func motionPathOverlay(_ draft: VisualMotionDraft,size: CGSize) -> some View {
+        let points = (draft.tracks.position ?? []).filter { draft.storageRange.contains($0.time) }
+        return Canvas { ctx,_ in
+            guard points.count > 1 else { return }
+            var path = Path()
+            func pixel(_ point: CGPoint) -> CGPoint { CGPoint(x:point.x*size.width,y:point.y*size.height) }
+            path.move(to:pixel(CGPoint(x:points[0].x,y:points[0].y)))
+            for (a,b) in zip(points,points.dropFirst()) {
+                for i in 1...24 { path.addLine(to:pixel(MotionInterpolation.sample(from:a,to:b,progress:Double(i)/24))) }
+            }
+            ctx.stroke(path,with:.color(AppTheme.accent),style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+            for p in points {
+                let center = pixel(CGPoint(x:p.x,y:p.y))
+                ctx.fill(Path(ellipseIn:CGRect(x:center.x-4,y:center.y-4,width:8,height:8)),with:.color(AppTheme.accent))
+            }
+        }.frame(width:size.width,height:size.height)
+    }
+}
