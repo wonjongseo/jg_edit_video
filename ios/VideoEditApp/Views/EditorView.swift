@@ -48,6 +48,7 @@ struct EditorView: View {
     @State var timelineRenameID: String?
     @State var timelineRenameDraft = ""
     @State var timelineViewportFrame: CGRect = .zero
+    @GestureState var mainMoveGestureActive = false
     @State var timelineEdgeDirection: Double = 0
     @State var timelineEdgeOffset: Double = 0
     @State var timelineMoveTranslation: Double = 0
@@ -822,8 +823,8 @@ struct EditorView: View {
                             .accessibilityAdjustableAction { direction in
                                 let current = timelineHeight(availableHeight: geometry.size.height)
                                 switch direction {
-                                case .increment: userTimelineHeight = min(geometry.size.height * 0.52, current + 32)
-                                case .decrement: userTimelineHeight = max(0, current - 32)
+                                case .increment: timelineFocused = false; userTimelineHeight = min(geometry.size.height * 0.60, current + 32)
+                                case .decrement: timelineFocused = false; userTimelineHeight = max(0, current - 32)
                                 @unknown default: break
                                 }
                             }
