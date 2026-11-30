@@ -648,3 +648,78 @@ enum EditorDetailWorkspaceMath {
         return range.contains(candidate) ? candidate : nil
     }
 }
+
+
+// 일반 트랙의 버튼과 더보기 그리드가 같은 시각 규칙을 사용합니다.
+struct EditorActionTile: View {
+    let title: String
+    let icon: String
+    var emphasized = false
+    var destructive = false
+    var status: String? = nil
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            Text(title).font(.system(size: 10, weight: .medium))
+                .lineLimit(1).minimumScaleFactor(0.75)
+            if let status {
+                Text(status).font(.system(size: 9, weight: .medium))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
+        }
+        .foregroundStyle(destructive ? Color.red : emphasized ? AppTheme.accent : AppTheme.primaryText)
+        .frame(maxWidth: .infinity).frame(height: status == nil ? 46 : 60)
+        .background(emphasized ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
+                    in: RoundedRectangle(cornerRadius: 10))
+        .opacity(enabled ? 1 : 0.4)
+        .contentShape(Rectangle())
+    }
+}
+
+struct EditorActionGrid<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
+            content()
+        }
+    }
+}
+
+struct EditorActionSection<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.secondaryText)
+            EditorActionGrid(content: content)
+        }
+    }
+}
+
+struct EditorTrackPanelHeader<Trailing: View>: View {
+    let title: String
+    let subtitle: String
+    var backTitle = "전체 도구"
+    let back: () -> Void
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: back) {
+                Label(backTitle, systemImage: "chevron.left")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(minHeight: 44)
+            }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(subtitle).font(.system(size: 10))
+                    .foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            trailing()
+        }.frame(minHeight: 44)
+    }
+}
