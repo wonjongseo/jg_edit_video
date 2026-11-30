@@ -4817,31 +4817,50 @@ struct EditorView: View {
         persist(); refreshPreview()
     }
 
+    // 하단 메뉴에서 직접 열 수 있는 편집 도구는 중복 표시하지 않습니다.
+    private var selectedInspectorOverlay: CanvasOverlay? {
+        guard activeTool == "텍스트" || activeTool == "스티커" else { return nil }
+        return project.canvasOverlays.first {
+            $0.id == overlaySelection && ($0.text != nil) == (activeTool == "텍스트")
+        }
+    }
+
+    private var hasContextualInspectorActions: Bool {
+        switch activeTool {
+        case "텍스트", "영상 레이어":
+            return true
+        case "스티커":
+            return selectedInspectorOverlay != nil
+        default:
+            return false
+        }
+    }
+
     private var generalToolPanel: some View {
         VStack(spacing: 0) {
             if motionDraft != nil {
                 AnyView(motionInlinePanel)
-            } else {
-            HStack {
-                Image(systemName: tools.first(where: { $0.1 == activeTool })?.0 ?? "slider.horizontal.3")
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
-                Text(activeTool == "자르기" ? "영상 편집" : activeTool).font(.system(size: 12, weight: .semibold))
-                if let description = selectedItemDescription {
-                    Text("· \(description)").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
-                        .accessibilityLabel("선택 항목: \(description)")
+            } else if hasContextualInspectorActions {
+                HStack {
+                    Image(systemName: tools.first(where: { $0.1 == activeTool })?.0 ?? "slider.horizontal.3")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
+                    Text(activeTool).font(.system(size: 12, weight: .semibold))
+                    if let description = selectedItemDescription {
+                        Text("· \(description)").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                            .accessibilityLabel("선택 항목: \(description)")
+                    }
+                    Spacer(minLength: 4)
+                    Button { inspectorOpen.toggle() } label: {
+                        Image(systemName: inspectorOpen ? "chevron.down" : "chevron.up").frame(width: 38, height: 30)
+                    }.accessibilityLabel(inspectorOpen ? "도구 접기" : "도구 펼치기")
+                }.padding(.horizontal, 12)
+                if inspectorOpen {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        AnyView(inspectorActions)
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }.font(.system(size: 12, weight: .medium)).frame(height: 48)
                 }
-                Spacer(minLength: 4)
-                Button { inspectorOpen.toggle() } label: {
-                    Image(systemName: inspectorOpen ? "chevron.down" : "chevron.up").frame(width: 38, height: 30)
-                }.accessibilityLabel(inspectorOpen ? "도구 접기" : "도구 펼치기")
-            }.padding(.horizontal, 12)
-            if inspectorOpen {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    AnyView(inspectorActions)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .fixedSize(horizontal: true, vertical: false)
-                }.font(.system(size: 12, weight: .medium)).frame(height: 48)
-            }
             }
             toolNavigation
         }.padding(.vertical, 5).background(AppTheme.background)
@@ -4849,82 +4868,51 @@ struct EditorView: View {
 
     private var inspectorActions: some View {
         HStack(spacing: 12) {
-            if activeTool == "자르기" {
-                Button("영상 클립 편집", systemImage: "scissors") { chooseTool("자르기") }
-                    .buttonStyle(.borderedProminent).tint(AppTheme.accent)
-                    .disabled(project.clips.isEmpty || audioBusy)
-            }
-            if activeTool == "캔버스" {
-                Button("캔버스 편집", systemImage: "rectangle") { beginCanvasMode() }
-                    .buttonStyle(.bordered).tint(AppTheme.accent)
-            }
-            if activeTool == "오디오" {
-                AnyView(HStack(spacing: 8) {
-                    Button("오디오 추가", systemImage: "plus") { beginAudioMode() }
-                        .buttonStyle(.borderedProminent).tint(AppTheme.accent)
-                })
-            }
-            if activeTool == "효과", let clip = selectedClip {
-                Button { beginEffectMode() } label: {
-                    Label("효과 편집 · \(clip.allEffects.count)개", systemImage: "sparkles")
-                        .font(.system(size: 12, weight: .semibold))
-                }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
-            }
             if activeTool == "텍스트" || activeTool == "스티커" {
                 AnyView(HStack(spacing: 12) {
-                Button(activeTool == "텍스트" ? "텍스트 추가" : "스티커 선택", systemImage: "plus") {
-                    pausePlayback()
-                    if activeTool == "텍스트" { beginTextMode(nil) }
-                    else { beginStickerMode(nil) }
-                }.buttonStyle(.borderedProminent)
-                if activeTool == "텍스트" {
-                    Menu(generatingCaptions ? "자동 자막 생성 중…" : "자동 자막") {
-                        Button("한국어") { generateCaptions(locale: "ko-KR") }
-                        Button("English") { generateCaptions(locale: "en-US") }
-                        Button("日本語") { generateCaptions(locale: "ja-JP") }
-                    }.disabled(generatingCaptions || project.duration <= 0)
-                    if #available(iOS 18.0, *) {
-                        Button("자막 번역") { showSubtitleTranslation = true }
-                            .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
+                    if activeTool == "텍스트" {
+                        Menu(generatingCaptions ? "자동 자막 생성 중…" : "자동 자막") {
+                            Button("한국어") { generateCaptions(locale: "ko-KR") }
+                            Button("English") { generateCaptions(locale: "en-US") }
+                            Button("日本語") { generateCaptions(locale: "ja-JP") }
+                        }.disabled(generatingCaptions || project.duration <= 0)
+                        if #available(iOS 18.0, *) {
+                            Button("자막 번역") { showSubtitleTranslation = true }
+                                .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
+                        }
+                        Button("SRT 가져오기") { showSubtitleImporter = true }.disabled(project.duration <= 0)
+                        Button("텍스트 SRT 저장") {
+                            let cues = project.canvasOverlays.compactMap { item -> SubtitleCue? in
+                                guard item.hidden != true, let text = item.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                                let interval = item.interval(duration: project.duration)
+                                guard interval.upperBound > interval.lowerBound else { return nil }
+                                return SubtitleCue(start: interval.lowerBound, end: interval.upperBound, text: text)
+                            }.sorted { $0.start < $1.start }
+                            subtitleDocument = SubtitleDocument(text: SubtitleCodec.encode(cues))
+                            showSubtitleExporter = true
+                        }.disabled(!project.canvasOverlays.contains { $0.text != nil })
                     }
-                    Button("SRT 가져오기") { showSubtitleImporter = true }.disabled(project.duration <= 0)
-                    Button("텍스트 SRT 저장") {
-                        let cues = project.canvasOverlays.compactMap { item -> SubtitleCue? in
-                            guard item.hidden != true, let text = item.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-                            let interval = item.interval(duration: project.duration)
-                            guard interval.upperBound > interval.lowerBound else { return nil }
-                            return SubtitleCue(start: interval.lowerBound, end: interval.upperBound, text: text)
-                        }.sorted { $0.start < $1.start }
-                        subtitleDocument = SubtitleDocument(text: SubtitleCodec.encode(cues))
-                        showSubtitleExporter = true
-                    }.disabled(!project.canvasOverlays.contains { $0.text != nil })
-                }
-                if let item = project.canvasOverlays.first(where: { $0.id == overlaySelection && ($0.text != nil) == (activeTool == "텍스트") }) {
-                    if item.text == nil {
-                        Button("스티커 편집", systemImage: "slider.horizontal.3") { beginStickerMode(item) }
-                            .buttonStyle(.borderedProminent).disabled(item.locked == true || item.hidden == true)
+                    if let item = selectedInspectorOverlay {
+                        if item.text == nil {
+                            Button("스티커 편집", systemImage: "slider.horizontal.3") { beginStickerMode(item) }
+                                .buttonStyle(.borderedProminent).disabled(item.locked == true || item.hidden == true)
+                        }
+                        overlayInspector(item)
                     }
-                    overlayInspector(item)
-                }
-
                 })
             }
             if activeTool == "영상 레이어" {
                 AnyView(HStack(spacing: 12) {
-                HStack {
-                    Button("PIP 추가") {
-                        pausePlayback(); addingVideoLayer = true; showAddPicker = true
-                    }.disabled(importing || project.duration <= playhead)
-                    if let layer = project.videoLayers?.first(where: { $0.id == pipSelection }) {
-                        layerInspector(layer)
-                    }
-                    layerManagementMenu
-                }.buttonStyle(.bordered)
-
+                    HStack {
+                        Button("PIP 추가") {
+                            pausePlayback(); addingVideoLayer = true; showAddPicker = true
+                        }.disabled(importing || project.duration <= playhead)
+                        if let layer = project.videoLayers?.first(where: { $0.id == pipSelection }) {
+                            layerInspector(layer)
+                        }
+                        layerManagementMenu
+                    }.buttonStyle(.bordered)
                 })
-            }
-            if activeTool == "필터", selectedClip != nil {
-                AnyView(Button("필터 및 보정", systemImage: "camera.filters") { beginColorMode() }.buttonStyle(.borderedProminent))
             }
         }
     }
