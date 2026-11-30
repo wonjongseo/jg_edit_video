@@ -82,7 +82,36 @@ extension EditorView {
         .accessibilityIdentifier("editor.mainClipPanel")
     }
 
-    func mainClipPanelHeader(_ clip: EditClip, tool: MainClipTool) -> some View {
+    func mainClipDetailLayout(size: CGSize, clip: EditClip, tool: MainClipTool) -> some View {
+        let landscape = size.width > size.height
+        let start = clipStart(clip)
+        return EditorResizableSplit(size: size,
+            storedFraction: landscape ? mainDetailLandscapePanelFraction : mainDetailPortraitPanelFraction,
+            defaultFraction: landscape ? 0.55 : 0.65, label: "영상 상세 편집 영역",
+            save: { fraction in
+                if landscape { mainDetailLandscapePanelFraction = Double(fraction) }
+                else { mainDetailPortraitPanelFraction = Double(fraction) }
+            }, preview: AnyView(VStack(spacing: 0) {
+                AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
+                playbackBar
+                EditorSelectionTimeStrip(range: start...max(start,start+clip.duration),time: playhead,
+                    keys: (clip.mainMotion?.times(in:clip.start...max(clip.start,clip.end)) ?? [])
+                        .map { start+($0-clip.start)/min(10,max(0.25,clip.speed)) },
+                    onSeek: { seek(to: $0) })
+            }), panel: AnyView(VStack(spacing: 0) {
+                mainClipPanelHeader(clip,tool: tool,detail: true).padding(.horizontal,8)
+                Divider()
+                ScrollView {
+                    if tool == .speed, let draft = mainClipSpeedDraft {
+                        mainClipSpeedControls(draft).padding(12)
+                    } else if tool == .rotation, let draft = mainClipRotationDraft {
+                        mainClipRotationControls(draft).padding(12)
+                    }
+                }.frame(maxWidth: .infinity,maxHeight: .infinity)
+            }.background(AppTheme.surface)))
+    }
+
+    func mainClipPanelHeader(_ clip: EditClip, tool: MainClipTool, detail: Bool = false) -> some View {
         HStack(spacing: 8) {
             Button { leaveMainClipPanel(tool: tool, clipID: clip.id) } label: {
                 HStack(spacing: 3) {
@@ -103,6 +132,9 @@ extension EditorView {
                     .foregroundStyle(AppTheme.secondaryText)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+            }
+            if tool == .speed || tool == .rotation {
+                EditorDetailEntry(title: detail ? "간편 편집" : "상세 편집") { mainDetailExpanded.toggle() }
             }
             if tool == .speed {
                 EditorHeaderActionButton(.confirm, label: "영상 속도 변경 완료") { commitMainClipSpeed() }
@@ -371,24 +403,21 @@ extension EditorView {
                 Spacer()
                 EditorHeaderActionButton(.confirm, label: "고급 영상 편집 완료") { finishAdvancedVisual(save:true) }
             }.padding(.horizontal,14).frame(height:48)
-            if size.width > size.height {
-                HStack(spacing:0) {
-                    VStack(spacing:0) {
-                        AnyView(preview).frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false)
+            GeometryReader { geometry in
+                let landscape = geometry.size.width > geometry.size.height
+                EditorResizableSplit(size: geometry.size,
+                    storedFraction: landscape ? advancedVisualLandscapePanelFraction : advancedVisualPortraitPanelFraction,
+                    defaultFraction: landscape ? 0.55 : 0.65,label: "영상 레이어 상세 편집 영역",
+                    save: { fraction in
+                        if landscape { advancedVisualLandscapePanelFraction = Double(fraction) }
+                        else { advancedVisualPortraitPanelFraction = Double(fraction) }
+                    }, preview: AnyView(VStack(spacing: 0) {
+                        AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity).allowsHitTesting(false)
                         advancedVisualPlayback
-                    }
-                    VStack(spacing: 0) {
-                        ScrollView { controls }
+                    }), panel: AnyView(VStack(spacing: 0) {
+                        ScrollView { controls }.scrollIndicators(.visible)
                         advancedVisualScopeFooter(draft)
-                    }.frame(width:max(230,size.width*0.43))
-                }
-            } else {
-                AnyView(preview).frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false)
-                advancedVisualPlayback
-                VStack(spacing: 0) {
-                    ScrollView { controls }
-                    advancedVisualScopeFooter(draft)
-                }.frame(height:max(160,size.height*0.37))
+                    }.background(AppTheme.surface)))
             }
         }.background(AppTheme.background)
             .onChange(of:advancedVisualDraft) { _, value in
