@@ -10,6 +10,13 @@ import Translation
 import AudioToolbox
 import Vision
 
+// 새 알림은 이전 알림을 교체하고 같은 문구에도 독립적인 표시 시간을 부여합니다.
+private struct EditorSnackbarNotice: Identifiable {
+    let id = UUID()
+    let message: String
+    let icon: String
+}
+
 private enum PreviewPreparationError: LocalizedError {
     case itemFailed, timedOut
 
@@ -2006,6 +2013,7 @@ struct EditorView: View {
     @State private var previewStillError: String?
     @State private var history: [EditorSnapshot] = []
     @State private var redoHistory: [EditorSnapshot] = []
+    @State private var editorSnackbar: EditorSnackbarNotice?
     @State private var showExport = false
     @State private var previewCanvas: CGSize = .zero
     @State private var editingPreviewSize: CGSize = .zero
@@ -2328,6 +2336,7 @@ struct EditorView: View {
             refreshPreview()
         }
         .onDisappear {
+            editorSnackbar = nil
             resetOverlayMove()
             trackRowDrag = nil
             trackDrag = nil
@@ -2685,6 +2694,23 @@ struct EditorView: View {
                     lastTick = now
                 }
             }
+            .overlay(alignment: .top) {
+                if let notice = editorSnackbar {
+                    editorSnackbarView(notice)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 62)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                        .zIndex(5)
+                }
+            }
+            .task(id: editorSnackbar?.id) {
+                guard let id = editorSnackbar?.id else { return }
+                do { try await Task.sleep(for: .milliseconds(2000)) }
+                catch { return }
+                guard !Task.isCancelled, editorSnackbar?.id == id else { return }
+                withAnimation(.easeOut(duration: 0.18)) { editorSnackbar = nil }
+            }
             .interactiveDismissDisabled(importing)
             .background(AppTheme.background)
             .disabled(importing)
@@ -2697,6 +2723,32 @@ struct EditorView: View {
                 }
             }
         }
+    }
+
+    private func editorSnackbarView(_ notice: EditorSnackbarNotice) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: notice.icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(AppTheme.accent)
+            Text(notice.message)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(AppTheme.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
+        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(AppTheme.secondaryText.opacity(0.18), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("editor.snackbar")
+    }
+
+    private func showEditorSnackbar(_ message: String, icon: String) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            editorSnackbar = EditorSnackbarNotice(message: message, icon: icon)
+        }
+        UIAccessibility.post(notification: .announcement, argument: message)
     }
 
     // 영상 위에 배치하는 제목과 별개인 프로젝트 이름 편집입니다.
@@ -6413,7 +6465,9 @@ struct EditorView: View {
             }
             let updated = draft.applying(to: project.clips)
             if updated != project.clips {
+                let feedback = EditorOperationFeedback.effectChange(before: project.clips, after: updated)
                 pushUndo(); project.clips = updated; persist()
+                if let feedback { showEditorSnackbar(feedback.appliedMessage, icon: "checkmark.circle.fill") }
             }
         }
         browseMemory.effectAppliedTabs[draft.original.id] = effectAppliedTab
@@ -11762,8 +11816,8 @@ struct EditorView: View {
 
     private func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, recentTemplateID: project.recentTemplateID, name: project.name) }
     private func pushUndo(_ state: EditorSnapshot? = nil) { history.append(state ?? snapshot()); if history.count > 50 { history.removeFirst() }; redoHistory.removeAll() }
-    private func undo() { guard let state = history.popLast() else { return }; discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
-    private func redo() { guard let state = redoHistory.popLast() else { return }; discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(snapshot()); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview() }
+    private func undo() { guard let state = history.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.historyMessage(before: state, after: current, undo: true), icon: "arrow.uturn.backward") }
+    private func redo() { guard let state = redoHistory.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.historyMessage(before: current, after: state, undo: false), icon: "arrow.uturn.forward") }
 
     private func splitSelected() {
         guard let clip = selectedClip else { return }

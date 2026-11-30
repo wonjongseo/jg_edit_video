@@ -3004,6 +3004,49 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(ExportQuality.p4K.longEdge, 3840)
     }
 
+    func testSnackbarReportsMosaicApplyUndoRedoAndDeletion() throws {
+        let clip = EditClip(fileName: "clip.mov", sourceDuration: 4, end: 4)
+        let before = EditorSnapshot(clips: [clip], name: "test")
+        var draft = VideoEffectDraft(clip: clip)
+        let id = draft.choose("mosaic")
+        let after = EditorSnapshot(clips: draft.applying(to: [clip]), name: "test")
+        let applied = try XCTUnwrap(EditorOperationFeedback.effectChange(before: before.clips, after: after.clips))
+        XCTAssertEqual(applied.appliedMessage, "모자이크 효과를 적용했습니다.")
+        XCTAssertEqual(EditorOperationFeedback.historyMessage(before: before, after: after, undo: true), "모자이크 효과 적용 작업을 되돌렸습니다.")
+        XCTAssertEqual(EditorOperationFeedback.historyMessage(before: before, after: after, undo: false), "모자이크 효과 적용 작업을 다시 실행했습니다.")
+        draft.set(.intensity, value: 0.4, id: id)
+        let adjusted = try XCTUnwrap(EditorOperationFeedback.effectChange(before: after.clips, after: draft.applying(to: [clip])))
+        XCTAssertEqual(adjusted.appliedMessage, "모자이크 효과를 조절했습니다.")
+        XCTAssertEqual(EditorOperationFeedback.effectChange(before: after.clips, after: before.clips)?.appliedMessage, "모자이크 효과를 삭제했습니다.")
+        let stored = try JSONDecoder().decode(EditorSnapshot.self, from: JSONEncoder().encode(after))
+        XCTAssertEqual(EditorOperationFeedback.historyMessage(before: before, after: stored, undo: true), "모자이크 효과 적용 작업을 되돌렸습니다.")
+    }
+
+    func testSnackbarIgnoresLegacyEffectIdentityAndRecognizesActualOperations() throws {
+        var clip = EditClip(fileName: "clip.mov", sourceDuration: 4, end: 4)
+        clip.visualEffect = "mosaic"
+        XCTAssertNil(EditorOperationFeedback.effectChange(before: [clip], after: [clip]))
+        let before = EditorSnapshot(clips: [clip], name: "test")
+        var left = clip; left.end = 2
+        var right = clip; right.id = UUID(); right.start = 2
+        let split = EditorSnapshot(clips: [left, right], name: "test")
+        XCTAssertEqual(EditorOperationFeedback.action(before: before, after: split), "영상 분할")
+        var duplicate = clip; duplicate.id = UUID()
+        let copied = EditorSnapshot(clips: [clip, duplicate], name: "test")
+        XCTAssertEqual(EditorOperationFeedback.action(before: before, after: copied), "영상 복제")
+        var faster = clip; faster.speed = 2
+        XCTAssertEqual(EditorOperationFeedback.action(before: before, after: EditorSnapshot(clips: [faster], name: "test")), "영상 속도 변경")
+        var detached = clip; detached.originalAudioDetached = true
+        XCTAssertEqual(EditorOperationFeedback.action(before: before, after: EditorSnapshot(clips: [detached], name: "test")), "원본 오디오 연결 해제")
+        var text = before
+        text.overlays = [CanvasOverlay(text: "hello", x: 0.5, y: 0.5)]
+        XCTAssertEqual(EditorOperationFeedback.action(before: before, after: text), "텍스트 추가")
+        var audio = before
+        audio.cues = [AudioCue(file: "music.m4a", label: "music", start: 0)]
+        XCTAssertEqual(EditorOperationFeedback.action(before: before, after: audio), "오디오 추가")
+        XCTAssertEqual(EditorOperationFeedback.historyMessage(before: before, after: before, undo: true), "되돌릴 변경 사항이 없습니다.")
+    }
+
     func testUndoAndRedoHistoryRoundTripsThroughProjectJSONCodec() throws {
         let original = EditorHistory(
             undo: [EditorSnapshot(clips: [EditClip(fileName: "a.mov", sourceDuration: 4, end: 3)], name: "이전")],
