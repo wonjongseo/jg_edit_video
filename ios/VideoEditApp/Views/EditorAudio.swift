@@ -767,7 +767,7 @@ extension EditorView {
             }
             audioQuickButton("삭제", icon: "trash", destructive: true) { deleteAudioCue(cue) }
                 .disabled(locked || audioBusy)
-            audioQuickButton("더보기", icon: "ellipsis") { toggleAudioTimelineTool(.more) }
+            audioQuickButton("상세 편집", icon: "slider.horizontal.3") { toggleAudioTimelineTool(.more) }
                 .disabled(audioBusy)
         }.padding(.horizontal, 4).padding(.vertical, 3)
     }
