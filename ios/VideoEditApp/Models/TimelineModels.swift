@@ -159,3 +159,25 @@ enum TimelineTrackOrder {
         return Int(min(CGFloat(count - 1), max(0, proposed)))
     }
 }
+
+
+// 시간축 표시 전용 계산입니다. 프로젝트 데이터나 재생 위치는 변경하지 않습니다.
+enum TimelineWorkspaceMath {
+    static func isVisible(_ range: ClosedRange<Double>, center: Double, width: CGFloat, pps: CGFloat) -> Bool {
+        guard center.isFinite, width.isFinite, pps.isFinite, pps > 0 else { return true }
+        let half = Double((max(0, width) / 2 + 80) / pps)
+        return range.upperBound >= center - half && range.lowerBound <= center + half
+    }
+
+    static func edgeDirection(x: CGFloat, frame: CGRect) -> Double {
+        guard x.isFinite, frame.width.isFinite, frame.width > 0 else { return 0 }
+        let threshold = min(44, frame.width / 4)
+        if x < frame.minX + threshold {
+            return -Double(min(1, max(0, (frame.minX + threshold - x) / threshold)))
+        }
+        if x > frame.maxX - threshold {
+            return Double(min(1, max(0, (x - frame.maxX + threshold) / threshold)))
+        }
+        return 0
+    }
+}
