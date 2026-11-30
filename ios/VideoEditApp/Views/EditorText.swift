@@ -220,13 +220,7 @@ extension EditorView {
     }
 
     func textSegment(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .semibold))
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
-                .background(selected ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,
-                            in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+        EditorControlTab(title: title, selected: selected, action: action)
     }
 
     @ViewBuilder
