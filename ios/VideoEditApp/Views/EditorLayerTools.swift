@@ -571,7 +571,24 @@ extension EditorView {
             }, preview: AnyView(VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
                 playbackBar
-                EditorSelectionTimeStrip(range: range,time: playhead,onSeek: { seek(to: $0) })
+                standardSelectionTimeStrip(range: range)
             }),panel: panel)
+    }
+}
+
+
+extension EditorView {
+    // 기존 프레임 큐를 공통 상세 시간축에서도 사용합니다.
+    func standardSelectionTimeStrip(range: ClosedRange<Double>, keys: [Double] = []) -> some View {
+        EditorSelectionTimeStrip(range: range,time: playhead,keys: keys,
+            onScrub: { target in
+                if scrubStart == nil { beginTimelineScrub() }
+                updateSeekPosition(target)
+                requestScrubPreview()
+            },
+            onScrubCancelled: {
+                if scrubStart != nil { finishTimelineScrub(at: playhead) }
+            },
+            onSeek: { finishTimelineScrub(at: $0) })
     }
 }
