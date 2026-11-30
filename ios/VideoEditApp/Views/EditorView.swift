@@ -40,7 +40,24 @@ struct EditorView: View {
     @GestureState var trackClipGestureActive = false
     @State var trackRowDrag: TrackRowDrag?
     @GestureState var trackRowGestureActive = false
-    let trackLaneHeight: CGFloat = 38
+    @State var timelineDensity: TimelineAudioLaneHeight = .standard
+    @State var timelineCollapsedGroups: Set<TimelineLaneGroup> = []
+    @State var timelineFocused = false
+    @State var timelineHeightBeforeFocus: CGFloat?
+    @State var showTimelineManager = false
+    @State var timelineRenameID: String?
+    @State var timelineRenameDraft = ""
+    @State var timelineViewportFrame: CGRect = .zero
+    @State var timelineEdgeDirection: Double = 0
+    @State var timelineEdgeOffset: Double = 0
+    @State var timelineMoveTranslation: Double = 0
+    var trackLaneHeight: CGFloat {
+        switch timelineDensity {
+        case .compact: return 30
+        case .standard: return 38
+        case .expanded: return 62
+        }
+    }
     let trackLaneSpacing: CGFloat = 4
     @State var audioLaneHeights: [TrackKind: TimelineAudioLaneHeight] = [:]
     @State var pipSelection: UUID?
@@ -711,6 +728,7 @@ struct EditorView: View {
                 pendingCaptionLocale = locale
             }
         }
+        .sheet(isPresented: $showTimelineManager) { timelineManager }
         .sheet(isPresented: $showSubtitleTranslation) {
             if #available(iOS 18.0, *) {
                 SubtitleTranslationView(items: SubtitleTranslationPolicy.eligible(project.canvasOverlays),
@@ -782,7 +800,7 @@ struct EditorView: View {
                             AnyView(timeline).frame(maxHeight: .infinity)
                             AnyView(toolPanel).zIndex(2)
                         }
-                        .frame(width: geometry.size.width * 0.48)
+                        .frame(width: geometry.size.width * (timelineFocused ? 0.72 : 0.48))
                     }
                 } else {
                     VStack(spacing: 0) {
@@ -799,7 +817,8 @@ struct EditorView: View {
                             }
                             .contentShape(Rectangle())
                             .simultaneousGesture(timelineResizeGesture(availableHeight: geometry.size.height))
-                            .accessibilityHint("위아래로 드래그하여 타임라인 높이 조절")
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { toggleTimelineFocus() })
+                            .accessibilityHint("위아래로 드래그하여 타임라인 높이 조절, 두 번 탭하여 확대 또는 복원")
                             .accessibilityAdjustableAction { direction in
                                 let current = timelineHeight(availableHeight: geometry.size.height)
                                 switch direction {
