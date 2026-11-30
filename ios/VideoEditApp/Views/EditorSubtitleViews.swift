@@ -31,6 +31,9 @@ struct SubtitleTranslationView: View {
     @State private var verticalOffset = -0.12
     @State private var scaleMultiplier = 1.0
     @State private var color = ""
+    @State private var colorBrowseMemory = EditorBrowseMemory()
+    @State private var showColorHexEditor = false
+    @State private var colorHexDraft = ""
     @State private var activeAttempt: SubtitleTranslationAttempt?
     private var isTranslating: Bool { activeAttempt != nil }
     @State private var errorMessage: String?
@@ -89,6 +92,16 @@ struct SubtitleTranslationView: View {
                     }
                 }
             }
+        }
+        .alert("사용자 지정 색상", isPresented: $showColorHexEditor) {
+            TextField("RRGGBB", text: $colorHexDraft)
+                .textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("취소", role: .cancel) {}
+            Button("적용") {
+                if let hex = OverlayArtwork.normalizedHex(colorHexDraft) { color = hex }
+            }.disabled(OverlayArtwork.normalizedHex(colorHexDraft) == nil)
+        } message: {
+            Text("6자리 HEX 색상 코드를 입력하세요. 예: #FF6347")
         }
         .interactiveDismissDisabled(isTranslating)
         .task { await loadLanguages() }
@@ -202,48 +215,31 @@ struct SubtitleTranslationView: View {
                 Text("원본 대비 비율입니다. 편집기의 크기 한도 안에서 적용됩니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("글자 색상")
-                    Spacer()
-                    Button(color.isEmpty ? "원본 유지 ✓" : "원본 유지") { color = "" }
-                        .buttonStyle(.borderless)
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 10) {
-                    ForEach(["FFFFFF", "000000", "FFD84D", "58A6FF", "FF5252", "FF9F43",
-                             "4ADE80", "C084FC", "FF80AB", "22D3EE", "A3A3A3", "F5E6D3"], id: \.self) { hex in
-                        Button {
-                            color = hex
-                        } label: {
-                            Circle().fill(subtitleColor(hex))
-                                .frame(width: 30, height: 30)
-                                .overlay { Circle().strokeBorder(color == hex ? Color.accentColor : Color.secondary, lineWidth: color == hex ? 3 : 1) }
-                        }.buttonStyle(.borderless)
-                            .accessibilityLabel("#" + hex)
-                            .accessibilityAddTraits(color == hex ? .isSelected : [])
-                    }
-                }
-                ColorPicker("사용자 지정 색상", selection: Binding(get: {
-                    subtitleColor(color.isEmpty ? "FFFFFF" : color)
-                }, set: { value in
-                    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-                    if UIColor(value).getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
-                        color = String(format: "%02X%02X%02X",
-                            Int((min(1, max(0, red)) * 255).rounded()),
-                            Int((min(1, max(0, green)) * 255).rounded()),
-                            Int((min(1, max(0, blue)) * 255).rounded()))
-                    }
-                }), supportsOpacity: false)
-                if !color.isEmpty { Text("#" + color).font(.caption).monospacedDigit() }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("글자 색상")
+                SharedTextColorControls(current: currentSubtitleColor, transparent: false,
+                    selectedHex: OverlayArtwork.hexString(for: currentSubtitleColor) ?? "FFFFFF",
+                    resetLabel: "원본 유지", isReset: color.isEmpty,
+                    onColor: { color = $0 },
+                    onHex: {
+                        colorHexDraft = OverlayArtwork.hexString(for: currentSubtitleColor) ?? "FFFFFF"
+                        showColorHexEditor = true
+                    }, onReset: { color = "" })
+                SharedTextColorSwatches(selectedHex: color.isEmpty ? nil : color,
+                    label: "글자색", onColor: { color = $0 })
+                    .editorBrowsePosition($colorBrowseMemory, key: EditorBrowseKey(page: "subtitle.colors"), anchor: .leading)
+                    .frame(height: 83)
             }
             Text("배치와 스타일은 적용 시 일괄 반영됩니다. 기존 표시 시간은 유지됩니다.").font(.footnote).foregroundStyle(.secondary)
         }
     }
 
-    private func subtitleColor(_ hex: String) -> Color {
-        let rgb = Int(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0xFFFFFF
-        return Color(red: Double((rgb >> 16) & 255) / 255,
-                     green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+    private var currentSubtitleColor: UIColor {
+        if let custom = OverlayArtwork.color(hex: color), !color.isEmpty { return custom }
+        if let item = (ready ? requested : targets).first {
+            return OverlayArtwork.textForegroundColor(for: item)
+        }
+        return .white
     }
 
     private var resultPreview: some View {
@@ -258,7 +254,7 @@ struct SubtitleTranslationView: View {
                             .lineLimit(1...5)
                         Text(results[item.id] ?? "")
                             .font(.system(size: CGFloat(18 * (scaleMultiplier == 1 ? item.safeScale : min(2, max(0.35, item.safeScale * scaleMultiplier))))))
-                            .foregroundStyle(subtitleColor(color.isEmpty ? (item.textColor ?? "FFFFFF") : color))
+                            .foregroundStyle(Color(uiColor: color.isEmpty ? OverlayArtwork.textForegroundColor(for: item) : (OverlayArtwork.color(hex: color) ?? .white)))
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(8)
                             .background(Color.black, in: RoundedRectangle(cornerRadius: 6))
@@ -403,7 +399,12 @@ struct CaptionLanguagePicker: View {
     let onSelect: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var locales: [Locale] = []
+    @State private var offlineIDs: Set<String> = []
+    @State private var showAllLanguages = false
+    @State private var settingsHelp = false
     @State private var loaded = false
 
     private func displayName(_ locale: Locale) -> String {
@@ -413,9 +414,10 @@ struct CaptionLanguagePicker: View {
     private var filtered: [Locale] {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return locales.filter { locale in
-            term.isEmpty || displayName(locale).localizedCaseInsensitiveContains(term)
+            (showAllLanguages || offlineIDs.contains(locale.identifier)) &&
+            (term.isEmpty || displayName(locale).localizedCaseInsensitiveContains(term)
                 || locale.identifier.localizedCaseInsensitiveContains(term)
-                || (locale.localizedString(forIdentifier: locale.identifier) ?? "").localizedCaseInsensitiveContains(term)
+                || (locale.localizedString(forIdentifier: locale.identifier) ?? "").localizedCaseInsensitiveContains(term))
         }
     }
 
@@ -423,8 +425,15 @@ struct CaptionLanguagePicker: View {
         NavigationStack {
             List {
                 Section {
-                    Text("기기에서 인터넷 없이 음성 인식할 수 있는 언어만 표시합니다. 음성 인식 모델 및 기기 상태에 따라 사용 가능 여부가 달라질 수 있습니다.")
+                    Text("자동 자막은 기기에서 음성을 처리합니다. 언어 및 기기 상태에 따라 지원 범위가 달라집니다.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    Button { settingsHelp = true } label: {
+                        Label("음성 언어 추가 및 설정", systemImage: "gearshape")
+                    }
+                    Button { reloadLanguages() } label: {
+                        Label("언어 목록 새로고침", systemImage: "arrow.clockwise")
+                    }
+                    Toggle("지원 언어 모두 보기", isOn: $showAllLanguages)
                 }
                 Section("음성 언어") {
                     if !loaded { ProgressView("지원 언어 확인 중…") }
@@ -439,9 +448,10 @@ struct CaptionLanguagePicker: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(displayName(locale))
-                                Text(locale.identifier).font(.caption).foregroundStyle(.secondary)
+                                Text(offlineIDs.contains(locale.identifier) ? locale.identifier : "\(locale.identifier) · 오프라인 미지원")
+                                    .font(.caption).foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        }.disabled(!offlineIDs.contains(locale.identifier))
                     }
                 }
             }
@@ -453,13 +463,27 @@ struct CaptionLanguagePicker: View {
                     Button("취소") { dismiss() }
                 }
             }
-            .task {
-                guard !loaded else { return }
-                locales = SFSpeechRecognizer.supportedLocales().filter {
-                    SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true
-                }.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
-                loaded = true
+            .alert("음성 언어 추가 및 설정", isPresented: $settingsHelp) {
+                Button("FRAME 설정 열기") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                Button("닫기", role: .cancel) {}
+            } message: {
+                Text("iPhone 설정 > 일반 > 키보드에서 원하는 언어의 키보드를 추가하고 받아쓰기를 활성화해 보세요. FRAME 설정에서는 음성 인식 권한을 확인할 수 있습니다. 키보드를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다.")
+            }
+            .task { reloadLanguages() }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { reloadLanguages() }
             }
         }
+    }
+
+    private func reloadLanguages() {
+        let supported = SFSpeechRecognizer.supportedLocales()
+        locales = supported.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
+        offlineIDs = Set(supported.filter {
+            SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true
+        }.map(\.identifier))
+        loaded = true
     }
 }
