@@ -1564,6 +1564,41 @@ enum PreviewFrameTime {
     }
 }
 
+// 스크럽 중에는 진행 중인 한 프레임과 최신 대기 프레임만 유지합니다.
+struct PreviewScrubQueue: Equatable {
+    private(set) var pending: Double?
+    private(set) var inFlight: Double?
+    private(set) var lastRendered: Double?
+    private let minimumDelta = 1.0 / 60.0
+
+    mutating func request(_ time: Double) {
+        guard time.isFinite else { return }
+        let target = max(0, time)
+        // 방향을 되돌려 현재 렌더 중인 프레임으로 돌아왔다면 이전 대기 요청은 버립니다.
+        if let inFlight, abs(inFlight - target) < minimumDelta {
+            pending = nil
+            return
+        }
+        if inFlight == nil, let lastRendered, abs(lastRendered - target) < minimumDelta {
+            pending = nil
+            return
+        }
+        pending = target
+    }
+
+    mutating func takeNext() -> Double? {
+        guard inFlight == nil, let pending else { return nil }
+        inFlight = pending
+        self.pending = nil
+        return pending
+    }
+
+    mutating func finish(rendered: Bool) {
+        if rendered { lastRendered = inFlight }
+        inFlight = nil
+    }
+}
+
 // 영상 속도를 미리 계산하고 완료할 때만 실제 프로젝트를 변경합니다.
 struct MainClipSpeedDraft: Equatable {
     let original: EditClip

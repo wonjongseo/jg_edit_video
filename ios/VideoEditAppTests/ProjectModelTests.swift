@@ -2274,6 +2274,45 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(clip.allEffects.isEmpty)
     }
 
+    func testPreviewScrubQueueCoalescesWithoutStarvingCompletedFrames() {
+        var queue = PreviewScrubQueue()
+        queue.request(1)
+        XCTAssertEqual(queue.takeNext(), 1)
+        queue.request(2)
+        queue.request(3)
+        queue.request(4)
+        XCTAssertNil(queue.takeNext())
+        XCTAssertEqual(queue.pending, 4)
+        queue.finish(rendered: true)
+        XCTAssertEqual(queue.lastRendered, 1)
+        XCTAssertEqual(queue.takeNext(), 4)
+        queue.request(2)
+        queue.request(1)
+        queue.finish(rendered: true)
+        XCTAssertEqual(queue.takeNext(), 1)
+        queue.finish(rendered: true)
+        queue.request(1.001)
+        XCTAssertNil(queue.takeNext())
+    }
+
+    func testPreviewScrubQueueClearsSupersededRequestsAndRetriesAfterFailure() {
+        var queue = PreviewScrubQueue()
+        queue.request(2)
+        XCTAssertEqual(queue.takeNext(), 2)
+        queue.request(10)
+        queue.request(2.001)
+        XCTAssertNil(queue.pending)
+        queue.finish(rendered: false)
+        XCTAssertNil(queue.lastRendered)
+        queue.request(2)
+        XCTAssertEqual(queue.takeNext(), 2)
+        queue.finish(rendered: true)
+        queue.request(.nan)
+        XCTAssertNil(queue.takeNext())
+        queue.request(-3)
+        XCTAssertEqual(queue.takeNext(), 0)
+    }
+
     func testPreviewDecodeTimeDoesNotSeekPastLastAvailableFrame() {
         XCTAssertEqual(PreviewFrameTime.decodable(3, duration: 3, frameDuration: 1.0 / 30),
                        3 - 1.0 / 30, accuracy: 0.000001)
@@ -2335,6 +2374,25 @@ final class ProjectModelTests: XCTestCase {
             videoComposition: result.videoComposition, time: 1.5)
         let directAfter = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition,
             videoComposition: result.videoComposition, time: 2.5)
+        let scrubSession = UUID()
+        let scrubBefore = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition,
+            videoComposition: result.videoComposition, time: 0.5, quality: .scrub, scrubSession: scrubSession)
+        let scrubInside = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition,
+            videoComposition: result.videoComposition, time: 1.5, quality: .scrub, scrubSession: scrubSession)
+        await EditorPausedFrameRenderer.shared.endScrubSession(scrubSession)
+        XCTAssertLessThanOrEqual(max(scrubInside.width, scrubInside.height), 640)
+        XCTAssertEqual(Double(scrubInside.width) / Double(scrubInside.height),
+                       Double(directInside.width) / Double(directInside.height), accuracy: 0.02)
+        XCTAssertGreaterThan(try pixelRGB(scrubBefore)[0], 135)
+        XCTAssertGreaterThan(try pixelRGB(scrubInside)[1], 130)
+        XCTAssertGreaterThan(try pixelRGB(scrubInside)[2], 130)
+        XCTAssertLessThan(try pixelRGB(scrubInside)[0], 110)
+        // 근접 프레임 캐시를 사용한 뒤에도 정밀 출력의 크기와 합성 결과가 유지됩니다.
+        let preciseAfterScrub = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition,
+            videoComposition: result.videoComposition, time: 1.5)
+        XCTAssertEqual(preciseAfterScrub.width, directInside.width)
+        XCTAssertEqual(preciseAfterScrub.height, directInside.height)
+        XCTAssertEqual(try pixelRGB(preciseAfterScrub), try pixelRGB(directInside))
         var dark = ClipColorGrade(); dark.brightness = -0.3
         let override = PreviewColorOverride(grade: dark, lutURL: nil)
         let overridden = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition,
@@ -2382,6 +2440,10 @@ final class ProjectModelTests: XCTestCase {
         let plainFrame = try await EditorPausedFrameRenderer.shared.frame(asset: plainResult.composition,
             videoComposition: plainResult.videoComposition, time: 1.5)
         XCTAssertGreaterThan(try pixelRGB(plainFrame)[0], 135)
+        let plainScrub = try await EditorPausedFrameRenderer.shared.frame(asset: plainResult.composition,
+            videoComposition: plainResult.videoComposition, time: 1.5, quality: .scrub)
+        XCTAssertGreaterThan(try pixelRGB(plainScrub)[0], 135)
+        XCTAssertLessThanOrEqual(max(plainScrub.width, plainScrub.height), 640)
         switched.clips[0].visualEffect = "invert"
         switched.clips[0].effectStart = 0
         switched.clips[0].effectEnd = 3
