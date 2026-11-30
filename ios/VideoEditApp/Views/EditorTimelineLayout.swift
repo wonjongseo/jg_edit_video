@@ -114,14 +114,7 @@ extension EditorView {
     func updateTimelineMoveEdge(location: CGPoint, translation: CGFloat, pps: CGFloat) {
         guard pps > 0 else { return }
         timelineMoveTranslation = Double(translation / pps)
-        let frame = timelineViewportFrame
-        guard frame.width > 0 else { timelineEdgeDirection = 0; return }
-        let threshold = min(44, frame.width / 4)
-        if location.x < frame.minX + threshold {
-            timelineEdgeDirection = -Double(min(1, max(0, (frame.minX + threshold - location.x) / threshold)))
-        } else if location.x > frame.maxX - threshold {
-            timelineEdgeDirection = Double(min(1, max(0, (location.x - frame.maxX + threshold) / threshold)))
-        } else { timelineEdgeDirection = 0 }
+        timelineEdgeDirection = TimelineWorkspaceMath.edgeDirection(x: location.x, frame: timelineViewportFrame)
     }
 
     func resetTimelineMoveEdge() {
@@ -142,9 +135,7 @@ extension EditorView {
     }
 
     func timelineRangeVisible(_ range: ClosedRange<Double>, width: CGFloat, pps: CGFloat) -> Bool {
-        guard pps > 0 else { return true }
-        let half = Double((width / 2 + 80) / pps)
-        return range.upperBound >= timelineCenterTime - half && range.lowerBound <= timelineCenterTime + half
+        TimelineWorkspaceMath.isVisible(range, center: timelineCenterTime, width: width, pps: pps)
     }
 
     func updateTimelineViewport(_ frame: CGRect, labelWidth: CGFloat) {
