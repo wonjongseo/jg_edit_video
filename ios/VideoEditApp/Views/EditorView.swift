@@ -912,10 +912,8 @@ struct EditorView: View {
             .disabled(importing)
             .overlay {
                 if importing {
-                    VStack(spacing: 10) {
-                        ProgressView().tint(AppTheme.accent)
-                        Text("미디어 불러오는 중…").font(.footnote)
-                    }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    EditorProgressStatus(title: "미디어 불러오는 중…",vertical: true)
+                        .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 }
             }
         }
