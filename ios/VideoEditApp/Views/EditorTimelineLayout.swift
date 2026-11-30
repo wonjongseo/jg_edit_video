@@ -35,7 +35,7 @@ extension EditorView {
     }
 
     func timelineHeight(availableHeight: CGFloat, translation: CGFloat = 0) -> CGFloat {
-        let minimum = min(availableHeight * 0.22, 158 + CGFloat(min(studioLanes.count, 1)) * 38)
+        let minimum = min(availableHeight * 0.28, 158 + CGFloat(min(studioLanes.count, 1)) * 38)
         let maximum = max(minimum, availableHeight * (timelineFocused ? 0.72 : 0.60))
         let selectedAudio = activeTool == "오디오" && (selectedAudioCue != nil || selectedTrack == .music)
         // 처음 오디오 트랙을 추가했을 때 기본 타임라인에서 영상과 음원을 함께 볼 공간을 확보합니다.
@@ -44,7 +44,7 @@ extension EditorView {
             .map { laneHeight($0) } ?? TimelineAudioLaneHeight.standard.points
         let preferredAudioHeight = min(300, max(220, 158 + selectedLaneHeight))
         let hasOriginalLane = studioLanes.contains { $0.id == .cue(project.id) }
-        let defaultHeight = (selectedAudio || hasOriginalLane) ? min(maximum, max(minimum, min(preferredAudioHeight, availableHeight * 0.40))) : minimum
+        let defaultHeight = (selectedAudio || hasOriginalLane) ? min(maximum, max(minimum, min(preferredAudioHeight, availableHeight * 0.40))) : min(maximum, max(minimum, availableHeight * 0.36))
         return min(maximum, max(minimum, (timelineFocused ? maximum : (userTimelineHeight ?? defaultHeight)) - translation))
     }
 
@@ -105,6 +105,12 @@ extension EditorView {
     }
 
     // 이동 중에는 재생 위치를 변경하지 않고 시간축만 스크롤합니다.
+    var timelineMovingID: String? {
+        if let id = clipDragID { return "main:" + id.uuidString }
+        if let drag = trackDrag, drag.leading == nil { return drag.id.storageID }
+        return nil
+    }
+
     func updateTimelineMoveEdge(location: CGPoint, translation: CGFloat, pps: CGFloat) {
         guard pps > 0 else { return }
         timelineMoveTranslation = Double(translation / pps)
@@ -127,11 +133,11 @@ extension EditorView {
 
 
 extension EditorView {
-    var timelineMainSegments: [(clip: EditClip, start: Double)] {
+    var timelineMainSegments: [TimelineMainSegment] {
         var cursor = 0.0
         return project.clips.map { clip in
             defer { cursor += clip.duration }
-            return (clip, cursor)
+            return TimelineMainSegment(clip: clip, start: cursor)
         }
     }
 
@@ -312,4 +318,10 @@ extension EditorView {
         case .music: break
         }
     }
+}
+
+struct TimelineMainSegment: Identifiable {
+    let clip: EditClip
+    let start: Double
+    var id: UUID { clip.id }
 }
