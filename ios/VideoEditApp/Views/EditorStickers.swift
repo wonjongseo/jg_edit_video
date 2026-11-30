@@ -408,48 +408,38 @@ extension EditorView {
     }
 
     func stickerColorControls(border: Bool, color: UIColor, selected: String, transparent: Bool) -> some View {
-        HStack(spacing: 8) {
-            ColorPicker("사용자 지정", selection: Binding(
-                get: { Color(uiColor: transparent ? .white : color) },
-                set: { if let hex = OverlayArtwork.hexString(for: UIColor($0)) { applyStickerColor(hex) } }
-            ), supportsOpacity: false).font(.system(size: 12))
-            Button {
-                stickerHexDraft = selected; showStickerHexEditor = true
-            } label: { Text("#\(selected)").font(.system(size: 11, design: .monospaced)).padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8)) }
-            Button("기본값") {
+        SharedTextColorControls(current: color,transparent: transparent,selectedHex: selected,
+            resetLabel: "기본값",isReset: false,
+            onColor: { applyStickerColor($0) },
+            onHex: { stickerHexDraft = selected; showStickerHexEditor = true },
+            onReset: {
                 updateOverlayDraft {
                     if border { $0.stickerStrokeColor = nil; $0.stickerStrokeWidth = nil }
                     else { $0.textColor = nil }
                 }
-            }.font(.system(size: 12)).foregroundStyle(AppTheme.accent)
-        }.padding(.horizontal, 12)
+            })
     }
 
     func stickerColorSwatches(selected: String, transparent: Bool) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHGrid(rows: [GridItem(.fixed(36)), GridItem(.fixed(36))], spacing: 7) {
-                Button { applyStickerColor("transparent") } label: {
-                    Image(systemName: "nosign").font(.system(size: 23)).frame(width: 34, height: 34)
-                        .background(AppTheme.elevated, in: Circle())
-                        .overlay(Circle().strokeBorder(transparent ? AppTheme.accent : AppTheme.line, lineWidth: 2))
-                }.accessibilityLabel("투명").id("transparent")
-                ForEach(textPalette, id: \.self) { hex in
-                    Button { applyStickerColor(hex) } label: {
-                        Circle().fill(Color(uiColor: OverlayArtwork.color(hex: hex) ?? .white)).frame(width: 30, height: 30)
-                            .padding(2).overlay(Circle().strokeBorder(!transparent && selected == hex ? AppTheme.accent : AppTheme.line, lineWidth: 2))
-                    }.accessibilityLabel("색상 #\(hex)").accessibilityAddTraits(!transparent && selected == hex ? .isSelected : []).id(hex)
-                }
-            }.scrollTargetLayout().padding(.horizontal, 12)
-        }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.colors", category: stickerColorTarget), anchor: .leading).frame(height: 82)
+        SharedTextColorSwatches(selectedHex: transparent ? nil : selected,label: stickerColorTarget,
+            allowsTransparent: true,transparent: transparent,onColor: { applyStickerColor($0) },
+            onTransparent: { applyStickerColor("transparent") })
+            .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.colors", category: stickerColorTarget), anchor: .leading)
     }
 
     func stickerSlider(_ title: String, value: Double, bounds: ClosedRange<Double>, step: Double,
                                display: String, change: @escaping (Double) -> Void) -> some View {
-        HStack(spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .medium)).frame(width: 52, alignment: .leading)
+        VStack(spacing: 2) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Spacer()
+                EditorNumericValueButton(label: title,value: value,range: bounds,format: "%.2f",multiplier: 1,
+                    displayText: display,onChange: { next in
+                        change(min(bounds.upperBound,max(bounds.lowerBound,(next/step).rounded()*step)))
+                    })
+            }
             Slider(value: Binding(get: { min(bounds.upperBound, max(bounds.lowerBound, value)) }, set: change), in: bounds, step: step)
                 .tint(AppTheme.accent).accessibilityLabel(title)
-            Text(display).font(.system(size: 11, design: .monospaced)).frame(width: 52, alignment: .trailing)
         }.padding(.horizontal, 12)
     }
 
