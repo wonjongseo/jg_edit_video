@@ -230,6 +230,7 @@ extension EditorView {
         }
         .onChange(of: timelineScrubActive) { _, active in
             guard !active else { return }
+            timelineScrubDirectionRejected = false
             DispatchQueue.main.async {
                 // 시스템이 제스처를 취소해도 마지막 커서에 정확한 프레임을 준비합니다.
                 if !timelineScrubActive, scrubStart != nil { finishTimelineScrub(at: playhead) }
@@ -298,9 +299,11 @@ extension EditorView {
             }.scrollIndicators(.visible)
             .scrollDisabled(trackRowDrag != nil || trackDrag != nil || clipDragID != nil || trimDragClipID != nil)
             .frame(maxHeight: .infinity)
-            .onChange(of: studioLanes.map(\.id)) { previous, next in
-                let old = Set(previous)
-                guard let added = next.last(where: { !old.contains($0) }), let lane = studioLanes.first(where: { $0.id == added }) else { return }
+            .onChange(of: studioLanes.map(\.id), initial: true) { _, next in
+                let old = timelineKnownLaneIDs
+                timelineKnownLaneIDs = Set(next)
+                guard let old, let added = next.last(where: { !old.contains($0) }),
+                      let lane = studioLanes.first(where: { $0.id == added }) else { return }
                 timelineCollapsedGroups.remove(timelineGroup(lane))
                 Task { @MainActor in
                     await Task.yield()
@@ -539,7 +542,7 @@ extension EditorView {
     func laneLabel(_ title: String, icon: String, color: Color, width: CGFloat) -> some View {
         VStack(spacing: 2) {
             Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-            if !title.isEmpty { Text(title).font(.system(size: 8, weight: .bold, design: .monospaced)) }
+            if !title.isEmpty { Text(title).font(.system(size: 9, weight: .bold)).lineLimit(1).padding(.horizontal, 3) }
         }.foregroundStyle(color).frame(width: width).frame(maxHeight: .infinity)
             .background(AppTheme.background.opacity(0.55))
     }
@@ -577,12 +580,19 @@ extension EditorView {
             }.onChanged { value in
             guard pps.isFinite, pps > 0, trimDragClipID == nil, clipDragID == nil,
                   trackDrag == nil, trackRowDrag == nil else { return }
-            guard scrubStart != nil || abs(value.translation.width) > abs(value.translation.height) else { return }
-            if scrubStart == nil { beginTimelineScrub() }
+            guard !timelineScrubDirectionRejected else { return }
+            if scrubStart == nil {
+                guard abs(value.translation.width) > abs(value.translation.height) else {
+                    timelineScrubDirectionRejected = true
+                    return
+                }
+                beginTimelineScrub()
+            }
             guard let start = scrubStart else { return }
             updateSeekPosition(start - Double(value.translation.width / pps))
             requestScrubPreview()
         }.onEnded { value in
+            timelineScrubDirectionRejected = false
             guard let start = scrubStart else { return }
             let target = pps.isFinite && pps > 0 ? start - Double(value.translation.width / pps) : playhead
             finishTimelineScrub(at: target)
