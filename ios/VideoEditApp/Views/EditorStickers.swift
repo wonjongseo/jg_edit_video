@@ -425,6 +425,7 @@ extension EditorView {
             allowsTransparent: true,transparent: transparent,onColor: { applyStickerColor($0) },
             onTransparent: { applyStickerColor("transparent") })
             .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.colors", category: stickerColorTarget), anchor: .leading)
+            .frame(height: 83)
     }
 
     func stickerSlider(_ title: String, value: Double, bounds: ClosedRange<Double>, step: Double,
