@@ -120,13 +120,15 @@ extension EditorView {
     }
 
     // 일반 도구/헤더를 바꾸지 않고 선택된 대상만 자동 키 편집 상태로 진입합니다.
-    func beginMotionEditor(target explicit: VisualMotionTarget? = nil, toggleKey: Bool = false, details: Bool = false) {
+    func beginMotionEditor(target explicit: VisualMotionTarget? = nil, toggleKey: Bool = false, details: Bool = false, selectKeyAt markerTime: Double? = nil) {
         guard motionDraft == nil, transitionDraft == nil, !canvasMode, !overlayDraftMode,
               !audioMode, !audioBusy, colorDraft == nil, effectDraft == nil, !importing, !trackingOverlay,
               let target = explicit ?? selectedMotionTarget, var draft = makeMotionDraft(target) else { return }
         if explicit == nil {
             guard draft.contains(playhead), !wantsPlayback, !previewLoading, previewError == nil else { return }
         }
+        let markerKey = markerTime.flatMap { draft.existingMarkerKey(at: $0) }
+        if markerTime != nil && markerKey == nil { return }
         pausePlayback()
         switch target {
         case .main(let id):
@@ -145,7 +147,11 @@ extension EditorView {
             playhead = min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,playhead))
             timelineViewportOffset = 0
         }
-        if toggleKey {
+        if let markerKey {
+            // 타임라인 마름모 탭은 선택만 합니다. 기존 키 추가/삭제 로직은 실행하지 않습니다.
+            playhead = draft.globalTime(markerKey)
+            motionSelectedTime = markerKey
+        } else if toggleKey {
             motionSelectedTime = draft.toggleKey(at:playhead, frameDuration: motionFrameDuration)
             if let key = motionSelectedTime { playhead = draft.globalTime(key) }
             UISelectionFeedbackGenerator().selectionChanged()
@@ -158,6 +164,7 @@ extension EditorView {
 
     func finishMotionEditor(save: Bool, rebuild: Bool = true) {
         guard let draft = motionDraft else { return }
+        if scrubStart != nil { stopTimelineScrub() }
         pausePlayback(); motionPlayAfterBuild = false
         if save, draft.hasChanges {
             let updated = draft.applying(to:project)
@@ -288,6 +295,39 @@ extension EditorView {
         seek(to:min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,global)))
         motionSelectedTime = key
     }
+    func selectMainMotionMarker(clipID: UUID, globalTime: Double) {
+        guard canSelectTimelineClipByTap, !previewLoading, previewError == nil,
+              !audioBusy, !importing, !motionPlayAfterBuild,
+              trimDragClipID == nil, trackDrag == nil, clipDragID == nil, scrubStart == nil else { return }
+        let target = VisualMotionTarget.main(clipID)
+        if let draft = motionDraft {
+            guard draft.target == target, let key = draft.existingMarkerKey(at: globalTime) else { return }
+            motionSelectKey(key)
+        } else {
+            guard let clip = project.clips.first(where: { $0.id == clipID }),
+                  let draft = makeMotionDraft(target), draft.existingMarkerKey(at: globalTime) != nil else { return }
+            selectMainTimelineClip(clip)
+            beginMotionEditor(target: target, selectKeyAt: globalTime)
+        }
+    }
+
+    func scrubMotionDetail(to global: Double) {
+        guard let draft = motionDraft, motionDetailsOpen, !motionPlayAfterBuild, global.isFinite else { return }
+        if scrubStart == nil { beginTimelineScrub() }
+        updateSeekPosition(min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,global)))
+        requestScrubPreview()
+    }
+
+    func finishMotionDetailScrub(at global: Double) {
+        guard let draft = motionDraft, !motionPlayAfterBuild else {
+            if scrubStart != nil { stopTimelineScrub() }
+            return
+        }
+        let target = min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,global.isFinite ? global : playhead))
+        if scrubStart != nil { finishTimelineScrub(at: target) }
+        else { motionSeek(target) }
+    }
+
     func motionSelectKey(_ time: Double) {
         guard let draft = motionDraft else { return }
         motionSeek(draft.globalTime(time),select:time)
@@ -542,7 +582,11 @@ extension EditorView {
             if let draft = motionDraft {
                 EditorSelectionTimeStrip(range: draft.timelineRange, time: playhead,
                     keys: draft.times.map { draft.globalTime($0) },
-                    onSeek: { motionSeek($0) })
+                    onScrub: { scrubMotionDetail(to: $0) },
+                    onScrubCancelled: {
+                        if scrubStart != nil { finishMotionDetailScrub(at: playhead) }
+                    },
+                    onSeek: { finishMotionDetailScrub(at: $0) })
                     .disabled(motionPlayAfterBuild)
             }
         }.background(AppTheme.background)
@@ -585,6 +629,7 @@ extension EditorView {
                     else { motionManageControls; motionBatchControls }
                 }.padding(12).frame(maxWidth: .infinity,alignment: .leading)
             }.scrollIndicators(.visible).frame(maxHeight: .infinity)
+                .id(motionTab)
         }.background(AppTheme.surface)
     }
 
