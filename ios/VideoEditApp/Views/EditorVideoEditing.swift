@@ -113,66 +113,45 @@ extension EditorView {
                         mainClipSpeedControls(draft).padding(12)
                     } else if tool == .rotation, let draft = mainClipRotationDraft {
                         mainClipRotationControls(draft).padding(12)
+                    } else if tool == .more {
+                        mainClipMoreControls.padding(12)
+                    } else if tool == .order {
+                        mainClipOrderControls(clip).padding(12)
                     }
-                }.frame(maxWidth: .infinity,maxHeight: .infinity)
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "clip.detail", category: tool.rawValue), anchor: .top)
+                    .frame(maxWidth: .infinity,maxHeight: .infinity)
             }.background(AppTheme.surface)))
     }
 
     func mainClipPanelHeader(_ clip: EditClip, tool: MainClipTool, detail: Bool = false) -> some View {
-        HStack(spacing: 8) {
-            Button { leaveMainClipPanel(tool: tool, clipID: clip.id) } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold))
-                    Text(tool == .actions ? "전체 도구" : "뒤로").font(.system(size: 11, weight: .medium))
-                }.frame(minHeight: 36).padding(.trailing, 4)
-            }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
-                .accessibilityLabel(tool == .actions ? "전체 편집 도구로 돌아가기" : tool == .order ? "더보기로 돌아가기" : "영상 편집 메뉴로 돌아가기")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tool.rawValue).font(.system(size: 13, weight: .semibold))
-                Text(selectedItemDescription ?? clip.duration.timeLabel)
-                    .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+        EditorTrackPanelHeader(title: tool == .more ? "영상 편집 · 더보기" : tool.rawValue,
+            subtitle: selectedItemDescription ?? clip.duration.timeLabel,
+            backTitle: tool == .actions ? "전체 도구" : "뒤로",
+            back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
+                if tool == .speed || tool == .rotation {
+                    EditorDetailEntry(title: detail ? "간편 편집" : "상세 편집") { mainDetailExpanded.toggle() }
+                }
+                if tool == .speed {
+                    EditorHeaderActionButton(.confirm, label: "영상 속도 변경 완료") { commitMainClipSpeed() }
+                        .disabled(audioBusy || mainClipSpeedDraft?.original != clip)
+                        .accessibilityIdentifier("editor.mainClipSpeed.done")
+                } else if tool == .rotation {
+                    EditorHeaderActionButton(.confirm, label: "영상 회전 완료") { commitMainClipRotation() }
+                        .disabled(audioBusy || mainClipRotationDraft?.original != clip)
+                }
             }
-            Spacer(minLength: 0)
-            if tool == .more {
-                Label("좌우로 보기", systemImage: "arrow.left.and.right")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            if tool == .speed || tool == .rotation {
-                EditorDetailEntry(title: detail ? "간편 편집" : "상세 편집") { mainDetailExpanded.toggle() }
-            }
-            if tool == .speed {
-                EditorHeaderActionButton(.confirm, label: "영상 속도 변경 완료") { commitMainClipSpeed() }
-                    .disabled(audioBusy || mainClipSpeedDraft?.original != clip)
-                    .accessibilityIdentifier("editor.mainClipSpeed.done")
-            } else if tool == .rotation {
-                EditorHeaderActionButton(.confirm, label: "영상 회전 완료") { commitMainClipRotation() }
-                    .disabled(audioBusy || mainClipRotationDraft?.original != clip)
-            }
-        }
-        .frame(minHeight: 44)
     }
 
     func mainClipAction(_ title: String, icon: String, destructive: Bool = false,
                                 emphasized: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-            }
-            .foregroundStyle(destructive ? Color.red : emphasized ? AppTheme.accent : AppTheme.primaryText)
-            .frame(maxWidth: .infinity).frame(height: 46)
-            .background(emphasized ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(Rectangle())
+            EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive)
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
 
     func mainClipActionGrid(_ clip: EditClip) -> some View {
         let canSplit = canCut(clip, margin: 0.12)
-        return VStack(spacing: 5) {
-            HStack(spacing: 5) {
+        return EditorActionGrid {
                 mainClipAction("분할", icon: "scissors") { splitSelected() }
                     .disabled(!canSplit).opacity(canSplit ? 1 : 0.4)
                     .accessibilityHint("재생 위치가 영상 안쪽에 있을 때 분할할 수 있습니다.")
@@ -181,8 +160,6 @@ extension EditorView {
                     pausePlayback(); mainClipRotationDraft = ClipRotationDraft(clip: clip); mainClipTool = .rotation
                 }
                 mainClipAction("크롭", icon: "crop") { beginMainClipCrop(clip) }
-            }
-            HStack(spacing: 5) {
                 mainClipAction("복제", icon: "plus.square.on.square") { duplicateClip(clip) }
                 if videoHasOriginalAudio(clip) {
                     originalAudioVideoButton(clip)
@@ -192,7 +169,6 @@ extension EditorView {
                 mainClipAction("삭제", icon: "trash", destructive: true) { removeClip(clip) }
                     .disabled(project.clips.count <= 1).opacity(project.clips.count <= 1 ? 0.4 : 1)
                 mainClipAction("더보기", icon: "ellipsis") { mainClipTool = .more }
-            }
         }.disabled(audioBusy)
     }
 
@@ -247,36 +223,25 @@ extension EditorView {
     }
 
     var mainClipMoreControls: some View {
-        // 기본 편집 메뉴와 비슷한 두 줄 높이를 유지하여 하단 버튼이 잘리지 않게 합니다.
-        ScrollView(.horizontal, showsIndicators: true) {
-            HStack(alignment: .top, spacing: 5) {
-                VStack(spacing: 5) {
-                    mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
-                    mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
-                }.frame(width: 78).id("order")
-                VStack(spacing: 5) {
-                    mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
-                    mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
-                }.frame(width: 78).id("effect")
-                VStack(spacing: 5) {
-                    mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
-                    mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
-                }.frame(width: 78).id("time")
-                VStack(spacing: 5) {
-                    mainClipAction("애니메이션", icon: "sparkles.rectangle.stack") { beginAdvancedVisual(.animation) }
-                    mainClipAction("마스크", icon: "circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
-                }.frame(width: 78).id("animation")
-                VStack(spacing: 5) {
-                    mainClipAction("크로마키", icon: "eyedropper.halffull") { beginAdvancedVisual(.chroma) }
-                    mainClipAction("배경 제거", icon: "person.crop.rectangle") { beginAdvancedVisual(.cutout) }
-                }.frame(width: 78).id("mask")
-            }.scrollTargetLayout().padding(.bottom, 13)
-        }
-        .frame(height: 113)
-        .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "clip.more"), anchor: .leading)
-        .disabled(audioBusy)
-        .accessibilityIdentifier("editor.mainClip.more.tools")
-        .accessibilityHint("좌우로 스크롤하여 더 많은 편집 도구를 확인합니다.")
+        VStack(alignment: .leading, spacing: 14) {
+            EditorActionSection(title: "영상 조절") {
+                mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
+                mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
+                mainClipAction("마스크", icon: "circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
+                mainClipAction("크로마키", icon: "eyedropper.halffull") { beginAdvancedVisual(.chroma) }
+            }.id("visual")
+            EditorActionSection(title: "시간 및 움직임") {
+                mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
+                mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
+                mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
+                mainClipAction("애니메이션", icon: "sparkles.rectangle.stack") { beginAdvancedVisual(.animation) }
+            }.id("time")
+            EditorActionSection(title: "배치 및 기타") {
+                mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
+                mainClipAction("배경 제거", icon: "person.crop.rectangle") { beginAdvancedVisual(.cutout) }
+            }.id("other")
+        }.scrollTargetLayout().disabled(audioBusy)
+            .accessibilityIdentifier("editor.mainClip.more.tools")
     }
 
     func beginAdvancedTime(_ action: AdvancedTimeAction) {
