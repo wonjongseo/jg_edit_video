@@ -326,61 +326,27 @@ extension EditorView {
     }
 
     func textColorControls(background: Bool, current: UIColor,
-                                   transparent: Bool, selectedHex: String, isDefault: Bool) -> some View {
-        HStack(spacing: 10) {
-            ColorPicker("사용자 지정", selection: Binding(
-                get: { Color(uiColor: transparent ? UIColor.white : current.withAlphaComponent(1)) },
-                set: { color in
-                    if let hex = OverlayArtwork.hexString(for: UIColor(color)) {
-                        applyTextColor(hex, background: background)
-                    }
-                }), supportsOpacity: false)
-                .font(.system(size: 12, weight: .medium))
-            Button {
+                           transparent: Bool, selectedHex: String, isDefault: Bool) -> some View {
+        SharedTextColorControls(current: current, transparent: transparent, selectedHex: selectedHex,
+            resetLabel: "기본값", isReset: isDefault, onColor: { applyTextColor($0, background: background) },
+            onHex: {
                 textHexDraft = selectedHex
                 showTextHexEditor = true
-            } label: {
-                Text(transparent ? "HEX" : "#\(selectedHex)").font(.system(size: 11, design: .monospaced))
-                    .padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-            }.accessibilityLabel("HEX 색상 코드 입력")
-            Button {
+            }, onReset: {
                 updateTextDraft {
                     if background { $0.textBackground = nil; $0.textBackgroundOpacity = nil }
                     else { $0.textColor = nil }
                 }
-            } label: {
-                Text("기본값").font(.system(size: 12, weight: .semibold)).foregroundStyle(isDefault ? AppTheme.accent : AppTheme.secondaryText)
-                    .frame(minHeight: 36)
-            }
-        }.padding(.horizontal, 12)
+            })
     }
 
     func textColorSwatches(background: Bool, transparent: Bool, selectedHex: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHGrid(rows: [GridItem(.fixed(38), spacing: 5), GridItem(.fixed(38), spacing: 5)], spacing: 7) {
-                if background {
-                    Button {
-                        updateTextDraft { $0.textBackground = "transparent"; $0.textBackgroundOpacity = nil }
-                    } label: {
-                        ZStack {
-                            Circle().fill(AppTheme.elevated)
-                            Image(systemName: "nosign").font(.system(size: 18, weight: .medium)).foregroundStyle(AppTheme.primaryText)
-                        }.frame(width: 34, height: 34)
-                            .overlay(Circle().strokeBorder(transparent ? AppTheme.accent : AppTheme.line, lineWidth: transparent ? 2 : 1))
-                    }.accessibilityLabel("배경 없음").accessibilityAddTraits(transparent ? .isSelected : []).id("transparent")
-                }
-                ForEach(textPalette, id: \.self) { hex in
-                    let selected = !transparent && selectedHex == hex
-                    Button { applyTextColor(hex, background: background) } label: {
-                        Circle().fill(Color(uiColor: OverlayArtwork.color(hex: hex) ?? .white))
-                            .frame(width: 31, height: 31)
-                            .overlay(Circle().strokeBorder(AppTheme.secondaryText.opacity(0.4), lineWidth: 1))
-                            .padding(3)
-                            .overlay(Circle().strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 2))
-                    }.accessibilityLabel("\(textColorTarget) #\(hex)").accessibilityAddTraits(selected ? .isSelected : []).id(hex)
-                }
-            }.scrollTargetLayout().padding(.horizontal, 12)
-        }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.colors", category: textColorTarget), anchor: .leading).frame(height: 83)
+        SharedTextColorSwatches(selectedHex: transparent ? nil : selectedHex, label: textColorTarget,
+            allowsTransparent: background, transparent: transparent,
+            onColor: { applyTextColor($0, background: background) },
+            onTransparent: { updateTextDraft { $0.textBackground = "transparent"; $0.textBackgroundOpacity = nil } })
+            .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.colors", category: textColorTarget), anchor: .leading)
+            .frame(height: 83)
     }
 
     func beginFontImport(for item: CanvasOverlay) {
@@ -560,4 +526,84 @@ extension EditorView {
             }, preview: AnyView(preview), panel: AnyView(textModePanel(scrollOptions: true)))
     }
 
+}
+
+
+// 텍스트 편집과 자막 번역에서 동일한 색상 컨트롤을 사용합니다.
+// 원본 유지/기본값의 의미와 프로젝트 반영 시점은 호출자가 결정합니다.
+struct SharedTextColorControls: View {
+    let current: UIColor
+    let transparent: Bool
+    let selectedHex: String
+    let resetLabel: String
+    let isReset: Bool
+    let onColor: (String) -> Void
+    let onHex: () -> Void
+    let onReset: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ColorPicker("사용자 지정", selection: Binding(
+                get: { Color(uiColor: transparent ? UIColor.white : current.withAlphaComponent(1)) },
+                set: { color in
+                    if let hex = OverlayArtwork.hexString(for: UIColor(color)) { onColor(hex) }
+                }), supportsOpacity: false)
+                .font(.system(size: 12, weight: .medium))
+            Button(action: onHex) {
+                Text(transparent ? "HEX" : "#\(selectedHex)").font(.system(size: 11, design: .monospaced))
+                    .padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+            }.buttonStyle(.plain).accessibilityLabel("HEX 색상 코드 입력")
+            Button(action: onReset) {
+                Text(resetLabel).font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isReset ? AppTheme.accent : AppTheme.secondaryText)
+                    .frame(minHeight: 36)
+            }.buttonStyle(.plain)
+                .accessibilityAddTraits(isReset ? .isSelected : [])
+        }.padding(.horizontal, 12)
+    }
+}
+
+struct SharedTextColorSwatches: View {
+    static let palette = [
+        "FFFFFF", "FAFAFA", "E7E7E7", "B9B9B9", "808080", "414141", "1F1F1F", "000000",
+        "FF334F", "FF5E75", "C9184A", "8B1538", "FF8C42", "FFB36B",
+        "FFCD38", "FFE88A", "9ACD32", "D9F99D", "73DC82", "1D9A58",
+        "2DD4BF", "0D9488", "64D9FF", "0891B2", "58A6FF", "2563EB",
+        "1E3A8A", "7190FF", "B48BFF", "7C3AED", "5835BC", "5730BA", "A855C7", "05668D",
+        "FF8BD4", "DB2777", "F5D3BD", "D6A678", "885B42", "4B3126"
+    ]
+    let selectedHex: String?
+    let label: String
+    var allowsTransparent = false
+    var transparent = false
+    let onColor: (String) -> Void
+    var onTransparent: () -> Void = {}
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHGrid(rows: [GridItem(.fixed(38), spacing: 5), GridItem(.fixed(38), spacing: 5)], spacing: 7) {
+                if allowsTransparent {
+                    Button(action: onTransparent) {
+                        ZStack {
+                            Circle().fill(AppTheme.elevated)
+                            Image(systemName: "nosign").font(.system(size: 18, weight: .medium)).foregroundStyle(AppTheme.primaryText)
+                        }.frame(width: 34, height: 34)
+                            .overlay(Circle().strokeBorder(transparent ? AppTheme.accent : AppTheme.line, lineWidth: transparent ? 2 : 1))
+                    }.buttonStyle(.plain).accessibilityLabel("배경 없음")
+                        .accessibilityAddTraits(transparent ? .isSelected : []).id("transparent")
+                }
+                ForEach(Self.palette, id: \.self) { hex in
+                    let selected = !transparent && selectedHex == hex
+                    Button { onColor(hex) } label: {
+                        Circle().fill(Color(uiColor: OverlayArtwork.color(hex: hex) ?? .white))
+                            .frame(width: 31, height: 31)
+                            .overlay(Circle().strokeBorder(AppTheme.secondaryText.opacity(0.4), lineWidth: 1))
+                            .padding(3)
+                            .overlay(Circle().strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 2))
+                    }.buttonStyle(.plain).accessibilityLabel("\(label) #\(hex)")
+                        .accessibilityAddTraits(selected ? .isSelected : []).id(hex)
+                }
+            }.scrollTargetLayout().padding(.horizontal, 12)
+        }
+    }
 }
