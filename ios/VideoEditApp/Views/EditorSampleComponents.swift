@@ -56,9 +56,14 @@ struct TransitionSampleThumbnail: View {
                 guard request > 0 else { return }
                 failed = false
                 do {
-                    let still = try await TransitionSampleCache.shared.preview(kind: entry.id, animated: false)
+                    // 빠르게 지나가는 행은 디코딩을 시작하지 않고 기존 포스터를 유지합니다.
+                    try await Task.sleep(for: .milliseconds(150))
                     try Task.checkCancellation()
-                    poster = still.frames.first
+                    if poster == nil {
+                        let still = try await TransitionSampleCache.shared.preview(kind: entry.id, animated: false)
+                        try Task.checkCancellation()
+                        poster = still.frames.first
+                    }
                     if request == 2 {
                         let frames = try await TransitionSampleCache.shared.preview(kind: entry.id, animated: true)
                         try Task.checkCancellation(); loop = frames
@@ -73,7 +78,7 @@ struct TransitionSampleThumbnail: View {
     private func update(_ frame: CGRect) {
         let overlap = min(frame.maxY,viewportHeight) - max(frame.minY,0)
         visible = viewportHeight > 0 && overlap > 8
-        if !visible { poster = nil; loop = nil }
+        if !visible { loop = nil }
     }
     private func sample(_ frame: CGImage) -> some View {
         Image(decorative: frame, scale: 1, orientation: .up).resizable().scaledToFill()

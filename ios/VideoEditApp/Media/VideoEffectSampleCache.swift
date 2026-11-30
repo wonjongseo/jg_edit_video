@@ -151,6 +151,7 @@ actor TransitionSampleCache {
     }
     private let cache = NSCache<NSString, Box>()
     private var framesTask: Task<([CGImage],[CGImage]),Error>?
+    private var stillTask: Task<([CGImage],[CGImage]),Error>?
     private enum SampleError: Error { case missingVideo, missingFrame }
 
     init() {
@@ -183,10 +184,32 @@ actor TransitionSampleCache {
         catch { framesTask = nil; throw error }
     }
 
+    // 포스터 하나를 위해 48개 프레임 전체를 먼저 디코드하지 않습니다.
+    private func stillOriginals() async throws -> ([CGImage], [CGImage]) {
+        if let stillTask { return try await stillTask.value }
+        let task = Task.detached(priority: .utility) { () async throws -> ([CGImage], [CGImage]) in
+            guard let a = VideoEffectSampleCache.sampleURL, let b = Self.secondSampleURL else { throw SampleError.missingVideo }
+            func decode(_ url: URL) async throws -> CGImage {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 192, height: 108)
+                generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 24)
+                generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 24)
+                return try await generator.image(at: CMTime(value: 22, timescale: 24)).0
+            }
+            let first = try await decode(a)
+            let second = try await decode(b)
+            return ([first], [second])
+        }
+        stillTask = task
+        do { return try await task.value }
+        catch { stillTask = nil; throw error }
+    }
+
     func preview(kind: String, animated: Bool) async throws -> VideoEffectSampleCache.Preview {
         let key = "\(kind)|\(animated)" as NSString
         if let hit = cache.object(forKey: key) { return hit.preview }
-        let (first,second) = try await originals()
+        let (first,second) = try await (animated ? originals() : stillOriginals())
         try Task.checkCancellation()
         if let hit = cache.object(forKey: key) { return hit.preview }
         let bounds = CGRect(x: 0,y: 0,width: 192,height: 108)
@@ -200,7 +223,8 @@ actor TransitionSampleCache {
             try Task.checkCancellation()
             let progress = min(1,max(0,(Double(i)-4)/15))
             let result = try autoreleasepool {
-                let a = normalized(first[i]), b = normalized(second[i])
+                let index = animated ? i : 0
+                let a = normalized(first[index]), b = normalized(second[index])
                 let rendered = TransitionRenderer.render(kind, from: a, to: b, bounds: bounds, progress: progress)
                 guard let frame = context.createCGImage(rendered, from: bounds) else { throw SampleError.missingFrame }
                 return frame

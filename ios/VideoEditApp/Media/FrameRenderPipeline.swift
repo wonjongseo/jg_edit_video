@@ -114,8 +114,8 @@ enum FrameRenderPipeline {
         }
         var output = mainImage(mainFrame, plane: main, time: time, bounds: bounds,
                                colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime:motionPreviewTime)
-        if let transition = scene.transition, let source = sourceImage(transition.other) {
-            let other = mainImage(source, plane: transition.other, time: time, bounds: bounds,
+        if let transition = scene.transition {
+            let other = mainImage(CIImage(cgImage: transition.heldFrame), plane: transition.other, time: time, bounds: bounds,
                                   colorOverrides: colorOverrides, canvasOverrides: canvasOverrides)
             output = TransitionRenderer.render(transition.kind,
                 from: transition.primaryIsIncoming ? other : output,

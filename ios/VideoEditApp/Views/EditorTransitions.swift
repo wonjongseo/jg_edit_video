@@ -313,7 +313,9 @@ extension EditorView {
                             }.buttonStyle(.plain).id(category)
                         }
                     }.scrollTargetLayout()
-                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "transition.categories"), anchor: .leading)
+                }.modifier(TransitionScrollAnchor(memory: browseMemory,
+                    key: EditorBrowseKey(page: "transition.categories"),
+                    validIDs: TransitionCatalog.categories, anchor: .leading))
                 Button {
                     browseMemory.transition.searchVisible = true; transitionSearchFocused = true
                 } label: {
@@ -325,12 +327,14 @@ extension EditorView {
                 Image(systemName: transitionSampleAutoplay ? "play.rectangle.fill" : "pause.rectangle")
                     .font(.system(size:15)).foregroundStyle(transitionSampleAutoplay ? AppTheme.accent : AppTheme.secondaryText)
                     .frame(width:32,height:34)
-            }.buttonStyle(.plain).accessibilityLabel("샘플 자동 재생")
+            }.buttonStyle(.plain).accessibilityLabel("선택한 전환 샘플 자동 재생")
         }.padding(.horizontal,8)
     }
 
     var transitionBrowser: some View {
         let entries = TransitionCatalog.filtered(category: browseMemory.transition.category, search: browseMemory.transition.query, favorites: transitionFavorites)
+        let key = EditorBrowseKey(page: "transition.list", category: browseMemory.transition.category, search: browseMemory.transition.query)
+        let ids = (browseMemory.transition.query.isEmpty ? ["transition.none"] : []) + entries.map(\.id)
         return VStack(spacing: 2) {
             transitionCategoryBar
             GeometryReader { geo in
@@ -342,7 +346,8 @@ extension EditorView {
                                     Image(systemName: "circle.slash").font(.system(size: 19)).frame(width:42,height:40)
                                     Text("전환 없음").font(.system(size:13,weight:.semibold))
                                     Spacer()
-                                    if transitionDraft?.kind == nil { Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
+                                    Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                                        .opacity(transitionDraft?.kind == nil ? 1 : 0)
                                 }.padding(.horizontal,8).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:9))
                             }.buttonStyle(.plain).id("transition.none")
                         }
@@ -352,8 +357,8 @@ extension EditorView {
                                 .font(.system(size:12)).foregroundStyle(AppTheme.secondaryText).padding(20)
                         }
                     }.scrollTargetLayout().padding(.horizontal,8).padding(.vertical,5)
-                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "transition.list", category: browseMemory.transition.category, search: browseMemory.transition.query),
-                                        validIDs: (browseMemory.transition.query.isEmpty ? ["transition.none"] : []) + entries.map(\.id))
+                }.modifier(TransitionScrollAnchor(memory: browseMemory, key: key, validIDs: ids, anchor: .top))
+                    .id(key)
                     .coordinateSpace(name:TransitionSampleThumbnail.viewport).scrollDismissesKeyboard(.interactively)
             }
         }.frame(maxHeight:.infinity)
@@ -365,14 +370,15 @@ extension EditorView {
             Button { chooseTransition(entry.id) } label: {
                 HStack(spacing: 9) {
                     TransitionSampleThumbnail(entry:entry,viewportHeight:viewportHeight,
-                        autoplay:transitionSampleAutoplay && !wantsPlayback && !previewLoading)
+                        autoplay:transitionSampleAutoplay && selected && !wantsPlayback && !previewLoading)
                     VStack(alignment:.leading,spacing:4) {
                         Text(entry.title).font(.system(size:13,weight:selected ? .bold : .semibold)).lineLimit(1)
                             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                         Text(entry.detail).font(.system(size:10)).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
                     }
                     Spacer(minLength:0)
-                    if selected { Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
+                    Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                        .opacity(selected ? 1 : 0).accessibilityHidden(!selected)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             Button { toggleTransitionFavorite(entry.id) } label: {
@@ -488,4 +494,32 @@ extension EditorView {
     }
 
     // MARK: - 영상 효과 스튜디오
+}
+
+// 위치 저장은 스크롤의 외부 제어값이 아닙니다. 최초 복원 이후에는 ScrollView가
+// 자체 @State를 소유하므로 미리보기/즐겨찾기 갱신이 스크롤을 되감지 않습니다.
+private struct TransitionScrollAnchor: ViewModifier {
+    let memory: EditorBrowseMemory
+    let key: EditorBrowseKey
+    let validIDs: [String]
+    let anchor: UnitPoint
+    @State private var position: String?
+
+    init(memory: EditorBrowseMemory, key: EditorBrowseKey, validIDs: [String], anchor: UnitPoint) {
+        self.memory = memory
+        self.key = key
+        self.validIDs = validIDs
+        self.anchor = anchor
+        _position = State(initialValue: memory.anchor(for: key, validIDs: validIDs))
+    }
+
+    func body(content: Content) -> some View {
+        content.scrollPosition(id: $position, anchor: anchor)
+            .onChange(of: position) { _, id in
+                memory.remember(id, for: key, validIDs: validIDs)
+            }
+            .onChange(of: validIDs) { _, ids in
+                if let position, !ids.contains(position) { self.position = nil }
+            }
+    }
 }

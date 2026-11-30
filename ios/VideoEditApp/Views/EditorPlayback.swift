@@ -359,7 +359,8 @@ extension EditorView {
                 guard !Task.isCancelled else { return }
                 // 플레이어 준비 실패 시에도 이미 렌더한 정지 화면 또는 이전 프레임을 유지합니다.
                 motionPlayAfterBuild = false
-                previewError = error.localizedDescription
+                let detail = error as NSError
+                previewError = error.localizedDescription + "\n(" + detail.domain + " " + String(detail.code) + ")"
                 previewLoading = false
             }
         }

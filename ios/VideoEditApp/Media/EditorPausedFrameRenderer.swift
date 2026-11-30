@@ -101,7 +101,7 @@ actor EditorPausedFrameRenderer {
         }) else { throw CompositionError.missingCompositionFrame(time) }
         var sources: [CMPersistentTrackID: CGImage] = [:]
         let cache = quality == .scrub ? scrubSourceCache : sourceCache
-        for plane in scene.allPlanes {
+        for plane in scene.planes {
             try Task.checkCancellation()
             let elapsed = max(0, target.seconds - plane.start)
             let speed = plane.sourcePlaybackRate ?? min(10, max(0.25, plane.clip.speed))

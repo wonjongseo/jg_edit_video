@@ -464,6 +464,15 @@ final class ProjectModelTests: XCTestCase {
         let result = try await CompositionBuilder.make(project:project,library:library,quality:.p720)
         let duration = try await result.composition.load(.duration)
         XCTAssertEqual(duration.seconds,6,accuracy:0.05)
+        let tracks = try await result.composition.loadTracks(withMediaType: .video)
+        XCTAssertEqual(tracks.count, 1, "전환만을 위한 늘린 단일 프레임 트랙은 만들지 않습니다.")
+        let scenes = result.videoComposition.instructions.compactMap { $0 as? FrameInstruction }
+        let transitionScenes = scenes.filter { $0.transition != nil }
+        XCTAssertEqual(transitionScenes.count, 2)
+        for scene in transitionScenes {
+            XCTAssertNotNil(scene.transition?.heldFrame)
+            XCTAssertEqual(scene.requiredSourceTrackIDs?.count, scene.planes.count)
+        }
         func center(_ image: CGImage) throws -> [UInt8] {
             let sample = try XCTUnwrap(image.cropping(to:CGRect(x:CGFloat(image.width/2),y:CGFloat(image.height/2),width:1,height:1)))
             var rgba = [UInt8](repeating:0,count:4)

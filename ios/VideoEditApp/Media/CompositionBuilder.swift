@@ -10,34 +10,32 @@ struct CompositionResult {
 }
 
 enum CompositionBuilder {
-    // 영상 전환용 보조 트랙은 원래 비디오/오디오 트랙에 손대지 않습니다.
-    // 잘라낸 미디어를 노출하지 않도록 상대 클립의 첫/마지막 프레임을 해당 구간에 유지합니다.
+    // 전환 상대 영상은 기존 사양대로 잘라낸 구간 밖을 노출하지 않는 경계 정지 프레임입니다.
+    // 단일 프레임을 AVMutableCompositionTrack에서 긴 구간으로 늘리면
+    // 일부 코덱/짧은 클립에서 AVFoundation이 해당 트랙의 프레임을 공급하지 못할 수 있습니다.
+    // 대신 원본 경계 이미지를 한 번 디코드해 실제 영상 트랙과 독립적으로 합성합니다.
     @MainActor
-    private static func makeTransitionSpans(composition: AVMutableComposition, media: [TransitionTrackMedia],
-                                           timings: [TransitionTiming?]) async throws -> [FrameTransition] {
-        guard timings.contains(where: { ($0?.duration ?? 0) > 0.001 }) else { return [] }
-        guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-            throw ExportError.cannotCreateTrack
-        }
+    private static func makeTransitionSpans(media: [TransitionTrackMedia],
+                                           timings: [TransitionTiming?], renderSize: CGSize) async throws -> [FrameTransition] {
         var result: [FrameTransition] = []
         var previousEnd = CMTime.zero
         for (index, timing) in timings.enumerated() {
             try Task.checkCancellation()
-            guard let timing, index+1 < media.count else { continue }
-            let left = media[index], right = media[index+1], cut = right.range.start
+            guard let timing, timing.duration > 0.001, index + 1 < media.count else { continue }
+            let left = media[index], right = media[index + 1], cut = right.range.start
             let from = CMTimeMaximum(previousEnd, CMTimeMaximum(left.range.start, cut - CMTime(seconds: timing.before, preferredTimescale: 600)))
             let to = CMTimeMinimum(right.range.end, cut + CMTime(seconds: timing.after, preferredTimescale: 600))
             let hasBefore = from < cut, hasAfter = cut < to
             if hasBefore {
                 let range = CMTimeRange(start: from, end: cut)
-                let other = try await heldTransitionPlane(right, at: range, first: true, track: track)
-                result.append(FrameTransition(range: range, other: other, kind: timing.kind,
+                let (other, image) = try await heldTransitionPlane(right, at: range, first: true, renderSize: renderSize)
+                result.append(FrameTransition(range: range, other: other, heldFrame: image, kind: timing.kind,
                                               primaryIsIncoming: false, progressFrom: 0, progressTo: hasAfter ? 0.5 : 1))
             }
             if hasAfter {
                 let range = CMTimeRange(start: cut, end: to)
-                let other = try await heldTransitionPlane(left, at: range, first: false, track: track)
-                result.append(FrameTransition(range: range, other: other, kind: timing.kind,
+                let (other, image) = try await heldTransitionPlane(left, at: range, first: false, renderSize: renderSize)
+                result.append(FrameTransition(range: range, other: other, heldFrame: image, kind: timing.kind,
                                               primaryIsIncoming: true, progressFrom: hasBefore ? 0.5 : 0, progressTo: 1))
             }
             if hasBefore || hasAfter { previousEnd = to }
@@ -47,21 +45,38 @@ enum CompositionBuilder {
 
     @MainActor
     private static func heldTransitionPlane(_ media: TransitionTrackMedia, at range: CMTimeRange, first: Bool,
-                                            track: AVMutableCompositionTrack) async throws -> FramePlane {
+                                            renderSize: CGSize) async throws -> (FramePlane, CGImage) {
         let base = media.plane
         let frame = (try? await media.source.load(.minFrameDuration)) ?? CMTime(value: 1, timescale: 30)
         let nativeFrame = frame.seconds.isFinite && frame.seconds > 0 ? frame : CMTime(value: 1, timescale: 30)
         let amount = CMTimeMinimum(base.sourceRange.duration, nativeFrame)
         let start = first ? base.sourceRange.start : base.sourceRange.end - amount
         let source = CMTimeRange(start: start, duration: amount)
-        try track.insertTimeRange(source, of: media.source, at: range.start)
-        track.scaleTimeRange(CMTimeRange(start: range.start, duration: amount), toDuration: range.duration)
-        return FramePlane(track: track.trackID, transform: base.transform, clip: base.clip, start: range.start.seconds,
+        // 마지막 샘플의 끝 경계가 아니라 유효한 프레임 내부를 요청합니다.
+        let target = start + CMTimeMultiplyByFloat64(amount, multiplier: 0.5)
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: base.sourceURL))
+        generator.appliesPreferredTrackTransform = false
+        let longEdge = max(renderSize.width, renderSize.height)
+        generator.maximumSize = CGSize(width: longEdge, height: longEdge)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let image: CGImage
+        do {
+            image = try await generator.image(at: target).0
+        } catch {
+            try Task.checkCancellation()
+            // VFR/HEVC에서 정확한 요청이 실패하면 잘라낸 소스 범위 안에서만 근접 프레임을 허용합니다.
+            generator.requestedTimeToleranceBefore = CMTimeMinimum(target - base.sourceRange.start, nativeFrame)
+            generator.requestedTimeToleranceAfter = CMTimeMinimum(base.sourceRange.end - target, nativeFrame)
+            image = try await generator.image(at: target).0
+        }
+        try Task.checkCancellation()
+        let plane = FramePlane(track: base.track, transform: base.transform, clip: base.clip, start: range.start.seconds,
                           sourceURL: base.sourceURL, sourceRange: source, sourceSize: base.sourceSize,
                           chromaData: base.chromaData, maskImage: base.maskImage,
                           cropPlacement: base.cropPlacement, backgroundImage: base.backgroundImage, lut: base.lut, rgbCurveData: base.rgbCurveData, hslData: base.hslData,
-                          sourcePlaybackRate: amount.seconds / max(0.001, range.duration.seconds),
-                          effectLocalTime: first ? 0 : max(0, base.clip.duration - 1.0/600))
+                          effectLocalTime: first ? 0 : max(0, base.clip.duration - 1.0 / 600))
+        return (plane, image)
     }
 
     static func validatedClips(_ clips: [EditClip]) throws -> [EditClip] {
@@ -288,8 +303,8 @@ enum CompositionBuilder {
             cursor = CMTimeAdd(cursor, outputDuration)
         }
 
-        let transitionSpans = try await makeTransitionSpans(composition: composition, media: transitionMedia,
-                                                              timings: TransitionTiming.resolved(usableClips))
+        let transitionSpans = try await makeTransitionSpans(media: transitionMedia,
+            timings: TransitionTiming.resolved(usableClips), renderSize: renderSize)
         var pipAudio: [AVAudioMixInputParameters] = []
         var pipLayers: [(range: CMTimeRange, instruction: AVMutableVideoCompositionLayerInstruction)] = []
         for (index, layer) in (project.videoLayers ?? []).enumerated() {

@@ -97,6 +97,7 @@ struct TransitionTrackMedia {
 struct FrameTransition {
     let range: CMTimeRange
     let other: FramePlane
+    let heldFrame: CGImage
     let kind: String
     let primaryIsIncoming: Bool
     let progressFrom: Double
@@ -124,7 +125,8 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     var passthroughTrackID: CMPersistentTrackID { kCMPersistentTrackID_Invalid }
     let transition: FrameTransition?
     var allPlanes: [FramePlane] { planes + (transition.map { [$0.other] } ?? []) }
-    var requiredSourceTrackIDs: [NSValue]? { allPlanes.map { NSNumber(value: $0.track) } }
+    // 정지 경계 이미지는 별도 AVFoundation 소스 트랙을 요구하지 않습니다.
+    var requiredSourceTrackIDs: [NSValue]? { planes.map { NSNumber(value: $0.track) } }
     init(range: CMTimeRange, planes: [FramePlane], artwork: [FrameArtwork], duration: Double,
          transition: FrameTransition? = nil) {
         timeRange = range
