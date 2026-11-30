@@ -124,3 +124,192 @@ extension EditorView {
         timelineMoveTranslation = 0
     }
 }
+
+
+extension EditorView {
+    var timelineMainSegments: [(clip: EditClip, start: Double)] {
+        var cursor = 0.0
+        return project.clips.map { clip in
+            defer { cursor += clip.duration }
+            return (clip, cursor)
+        }
+    }
+
+    func timelineRangeVisible(_ range: ClosedRange<Double>, width: CGFloat, pps: CGFloat) -> Bool {
+        guard pps > 0 else { return true }
+        let half = Double((width / 2 + 80) / pps)
+        return range.upperBound >= timelineCenterTime - half && range.lowerBound <= timelineCenterTime + half
+    }
+
+    func updateTimelineViewport(_ frame: CGRect, labelWidth: CGFloat) {
+        let value = CGRect(x: frame.minX + labelWidth, y: frame.minY, width: max(0, frame.width - labelWidth), height: frame.height)
+        if timelineViewportFrame != value { timelineViewportFrame = value }
+    }
+
+    func toggleTimelineGroup(_ group: TimelineLaneGroup) {
+        if timelineCollapsedGroups.contains(group) { timelineCollapsedGroups.remove(group) }
+        else { timelineCollapsedGroups.insert(group) }
+    }
+
+    func timelineTrackName(_ key: String, fallback: String) -> String {
+        project.timelineTrackNames?[key] ?? fallback
+    }
+
+    func renameTimelineTrack(_ key: String, fallback: String) {
+        timelineRenameDraft = timelineTrackName(key, fallback: fallback)
+        timelineRenameID = key
+    }
+
+    func saveTimelineTrackName() {
+        guard let id = timelineRenameID else { return }
+        let name = timelineRenameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        var names = project.timelineTrackNames ?? [:]
+        let previous = names
+        if name.isEmpty { names.removeValue(forKey: id) } else { names[id] = String(name.prefix(60)) }
+        guard names != previous else { return }
+        pushUndo()
+        project.timelineTrackNames = names.isEmpty ? nil : names
+        persist()
+    }
+
+    var timelineManager: some View {
+        NavigationStack {
+            List {
+                Section("그룹 표시") {
+                    ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
+                        let count = studioLanes.filter { timelineGroup($0) == group }.count
+                        Toggle("\(group.rawValue) (\(count))", isOn: Binding(
+                            get: { !timelineCollapsedGroups.contains(group) },
+                            set: { visible in
+                                if visible { timelineCollapsedGroups.remove(group) }
+                                else { timelineCollapsedGroups.insert(group) }
+                            }))
+                    }
+                    Text("접힌 그룹은 타임라인에서만 숨겨집니다. 합성 및 내보내기는 바뀌지 않습니다. 메인 영상은 항상 표시합니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("트랙") {
+                    HStack {
+                        Label(timelineTrackName("main", fallback: "메인 영상"), systemImage: "film.fill")
+                        Spacer()
+                        Button { renameTimelineTrack("main", fallback: "메인 영상") } label: { Image(systemName: "pencil") }
+                            .buttonStyle(.borderless).accessibilityLabel("메인 영상 이름 변경")
+                    }
+                    let lanes = studioLanes
+                    ForEach(Array(lanes.enumerated()), id: \.element.id) { index, lane in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label(timelineTrackName(lane.id.storageID, fallback: lane.title), systemImage: lane.icon)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Button { moveTrackRow(lane.id, to: index - 1) } label: { Image(systemName: "arrow.up") }
+                                    .disabled(index == 0).accessibilityLabel("위로 이동")
+                                Button { moveTrackRow(lane.id, to: index + 1) } label: { Image(systemName: "arrow.down") }
+                                    .disabled(index == lanes.count - 1).accessibilityLabel("아래로 이동")
+                                Button { renameTimelineTrack(lane.id.storageID, fallback: lane.title) } label: { Image(systemName: "pencil") }
+                                    .accessibilityLabel("트랙 이름 변경")
+                            }.buttonStyle(.borderless)
+                            ForEach(lane.clips) { clip in
+                                timelineManagerClip(clip, showTitle: lane.clips.count > 1)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("트랙 관리")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) {
+                Button("완료") { showTimelineManager = false }
+            } }
+            .alert("트랙 이름 변경", isPresented: Binding(get: { timelineRenameID != nil }, set: { if !$0 { timelineRenameID = nil } })) {
+                TextField("트랙 이름", text: $timelineRenameDraft)
+                Button("취소", role: .cancel) { timelineRenameID = nil }
+                Button("저장") { saveTimelineTrackName(); timelineRenameID = nil }
+            } message: {
+                Text("빈 이름을 저장하면 기본 이름으로 돌아갑니다.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    func timelineManagerClip(_ row: StudioTrack, showTitle: Bool) -> some View {
+        HStack(spacing: 12) {
+            if showTitle { Text(row.title).font(.caption).lineLimit(1) }
+            Spacer(minLength: 0)
+            if row.id != .music {
+                Button { toggleManagedTrackLock(row.id) } label: {
+                    Image(systemName: isTrackLocked(row.id) ? "lock.fill" : "lock.open")
+                }.accessibilityLabel(isTrackLocked(row.id) ? "잠금 해제" : "잠금")
+                Button { toggleManagedTrackVisibility(row.id) } label: {
+                    Image(systemName: isAudioLane(row.id)
+                          ? (isTrackHidden(row.id) ? "speaker.slash" : "speaker.wave.2")
+                          : (isTrackHidden(row.id) ? "eye.slash" : "eye"))
+                }.disabled(isTrackLocked(row.id)).accessibilityLabel(isAudioLane(row.id) ? "음소거 전환" : "표시 전환")
+                if !isLinkedOriginalTrack(row.id) {
+                    Button { duplicateManagedTrack(row.id) } label: { Image(systemName: "plus.square.on.square") }
+                        .disabled(isTrackLocked(row.id)).accessibilityLabel("클립 복제")
+                    Button(role: .destructive) { deleteManagedTrack(row.id) } label: { Image(systemName: "trash") }
+                        .disabled(isTrackLocked(row.id)).accessibilityLabel("클립 삭제")
+                }
+            } else {
+                Text("기존 배경 음악").font(.caption).foregroundStyle(.secondary)
+            }
+        }.buttonStyle(.borderless)
+    }
+
+    func toggleManagedTrackLock(_ id: TrackKind) {
+        switch id {
+        case .overlay(let id):
+            guard let i = project.canvasOverlays.firstIndex(where: { $0.id == id }) else { return }
+            var items = project.canvasOverlays
+            items[i].locked = items[i].locked != true
+            pushUndo(); project.overlays = items; persist()
+        case .pip(let id):
+            guard let i = project.videoLayers?.firstIndex(where: { $0.id == id }) else { return }
+            let locked = project.videoLayers?[i].locked == true
+            pushUndo(); project.videoLayers?[i].locked = !locked; persist()
+        case .cue(let id): updateAudioCue(id, allowLocked: true, refresh: false) { $0.locked = $0.locked != true }
+        case .music: break
+        }
+    }
+
+    func toggleManagedTrackVisibility(_ id: TrackKind) {
+        guard !isTrackLocked(id) else { return }
+        switch id {
+        case .overlay(let id):
+            guard let i = project.canvasOverlays.firstIndex(where: { $0.id == id }) else { return }
+            var items = project.canvasOverlays
+            items[i].hidden = items[i].hidden != true
+            pushUndo(); project.overlays = items; persist(); refreshPreview()
+        case .pip(let id):
+            guard let layer = project.videoLayers?.first(where: { $0.id == id }) else { return }
+            editLayer(layer) { $0.hidden = $0.hidden != true }
+        case .cue(let id): updateAudioCue(id) { $0.muted = $0.muted != true }
+        case .music: break
+        }
+    }
+
+    func duplicateManagedTrack(_ id: TrackKind) {
+        switch id {
+        case .overlay(let id):
+            if let item = project.canvasOverlays.first(where: { $0.id == id }) { duplicateContextualOverlay(item) }
+        case .pip(let id):
+            if let layer = project.videoLayers?.first(where: { $0.id == id }) { duplicateContextualPIP(layer) }
+        case .cue(let id):
+            if let cue = audioCue(id: id) { duplicateAudioCue(cue) }
+        case .music: break
+        }
+    }
+
+    func deleteManagedTrack(_ id: TrackKind) {
+        switch id {
+        case .overlay(let id):
+            if let item = project.canvasOverlays.first(where: { $0.id == id }) { deleteContextualOverlay(item) }
+        case .pip(let id):
+            if let layer = project.videoLayers?.first(where: { $0.id == id }) { deleteContextualPIP(layer) }
+        case .cue(let id):
+            if !project.isLinkedOriginalAudio(id), let cue = audioCue(id: id) { deleteAudioCue(cue) }
+        case .music: break
+        }
+    }
+}
