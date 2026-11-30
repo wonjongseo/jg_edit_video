@@ -7,12 +7,12 @@
 | 항목 | 내용 |
 |---|---|
 | 제품명 | **FRAME** (변경하지 않는다) |
-| 문서 버전 | 1.0.0 |
+| 문서 버전 | 1.0.2 |
 | 최초 작성 / 최종 갱신 | 2026-11-30 (JST) |
 | 저장소 | https://github.com/wonjongseo/jg_edit_video.git |
 | 저장 위치 | 저장소 루트 `FRAME_SPEC.md` |
-| 구현 확인 기준 | 원격 `main`의 `438cbe7` (feat: add template settings and improve editor navigation), 2026-11-30 조회 |
-| 추가 작업 기준 | 같은 커밋에 적용 검증한 별도 제공 패치 3종: 목록 탐색 상태, 타임라인·복제·정지 프레임, 스낵바 |
+| 구현 확인 기준 | 원격 `main`의 `6aaacbf` (docs: establish FRAME cross-platform product and UX specification), 2026-11-30 조회 |
+| 추가 작업 기준 | 이전 3종 패치의 원격 커밋 확인; iOS 빌드 오류 수정 패치 제공, Xcode 재검증 대기 |
 | 작성 원칙 | 초기 요구사항 + 사용자와 합의한 변경 + 저장소 확인 결과. 후속 제안과 확정 사양을 구분 |
 | 기준 플랫폼 | 현재 iPhone 중심 iOS 코드; iPad·Mac·Android는 동일 기능·UX 의미로 확장 |
 | 배포 목표 | 글로벌 앱스토어/플레이스토어 상용 제품, Mac은 별도 배포 방식 검토 |
@@ -318,7 +318,10 @@
 - 원본 미디어 범위, 최소 길이, 기기 프레임 경계, 프로젝트 경계를 검증. 원본 밖으로 무한히 늘어나지 않는다.
 - 기본 스냅(목표): 재생헤드, 인접 클립 경계, 필요 시 프레임/눈금. 스냅 시 가이드/햅틱, 끌어당기는 거리와 해제 조건을 통일하고 사용자가 의도적으로 벗어날 수 있게 한다.
 - 미리보기 캔버스의 텍스트 이동은 가로축/세로축 정중앙 부근에서 자석처럼 정렬, 빨간 중심선 가이드로 보임. 스티커·PIP 등에 공통 확장할 때 같은 좌표 의미 사용. 가이드는 출력에 포함하지 않는다.
-- 트림 중 합성 결과를 유지하고 변경 후 같은 재생시간에서 화면과 레이어가 맞는지 확인. 기존 짧은 연속 원본은 프리뷰 최적화로 내부 병합될 수 있으나 사용자에게 보이는 클립 경계·편집 이력은 유지한다.
+- 영상/PIP 트림 중 실제 재생헤드 시간은 고정하고 조작하는 시작/종료 프레임을 별도로 미리보기한다. 손을 떼면 해당 영상 경계로 재생헤드를 이동한다. 오른쪽 경계에서는 다음 클립이 아니라 현재 클립의 마지막 유효 프레임을 표시한다. 일반 재생/탐색을 시작하면 경계 전용 디코딩을 해제한다.
+- 빠른 프레임은 완료되는 순서로 표시하며 최신 요청으로 이어간다. 드래그 중 일반 로딩 표시를 피하고 마지막 정상 프레임을 유지한다. 원본 범위를 확장할 때 임시 미리보기는 최종 정밀 합성과 다를 수 있으며 확정 후 실제 합성으로 검증한다.
+- 연결 원본 소리의 타임라인 길이/파형은 영상과 동기화한다. 드래그 완료 시 Undo 한 번, 취소 시 원래 구간 복원. 텍스트·스티커·GIF·오디오·효과는 실시간 표시를 유지하고 트림 종료 시 재생헤드를 강제로 이동하지 않는다.
+- 기존 짧은 연속 원본은 프리뷰 최적화로 내부 병합될 수 있으나 사용자에게 보이는 클립 경계·편집 이력은 유지한다. 스냅은 추가 검증/개선 목표로 유지한다.
 
 ### TL-004 — 전환 버튼과 트림 충돌 방지 (확정, 패치 제공)
 
@@ -553,6 +556,7 @@
 - 미리보기와 내보내기는 동일 편집 그래프(시간축, 필터, 효과, 전환, 오디오, 레이어, 방향/캔버스)를 사용. 성능상 낮은 해상도로 표시해도 결과 의미와 구성은 같아야 한다.
 - 일반 경계/효과 적용/복제 후 발생했던 검정 화면, 오래된 합성 요청, 종료 시 마지막 프레임 범위, 복제한 클립의 재생 시작 위치, 여러 클립 간 오디오 싱크를 중점 회귀 검증.
 - iOS는 AVPlayerItem 준비 상태, 취소/세대 검증, 정지 프레임 및 스크럽용 최신 프레임 요청 관리. 새 플랫폼은 동등 개념 구현.
+- iOS 합성 준비(`CompositionBuilder.make`, 프로젝트 파일 경로·UIKit 글꼴/오버레이)는 기존 MainActor 경계에서 실행하며, 순수 트랙/합성 조건 판단과 실제 프레임 합성(`FrameCompositor`, `EditorPausedFrameRenderer`)을 불필요하게 MainActor로 이동시키지 않는다. 기존 마스크/색보정/효과 선택 조건 및 GIF 합성 의미를 보존한다.
 - 부하 큰 연속 렌더의 경쟁을 방지하고 정상 프레임을 유지. 실제 렌더 실패/권한·파일 없음에서 재시도나 복구 옵션 제공.
 
 ### DATA-001 — 프로젝트 모델 및 저장 (공통)
@@ -620,6 +624,7 @@
 - 전체 출시 앱은 Full Release Archive를 사용. Lite는 개발·성능 테스트용 현재 목적; 별도 상용 Lite 출시 여부 미확정. Android/Mac은 실제 필요에 맞춰 동등 build variants/schemes 도입.
 - 리소스 Copy Bundle Resources와 컴파일 시간을 분리 계측. Xcode Timing Summary 및 첫/증분 빌드 시간, 설치/앱 배포 크기 확인. 무조건 Clean Build Folder 실행하지 않는다.
 - Swift 코드 분리·스크립트 기반 카탈로그 생성/캐싱 등 실제 병목에 따라 최적화. 400종 음원 팩 통합 시 크기·시간 비교 후 중단/적용 결정.
+- 2026-11-30 사용자 Release Lite 빌드 실패(스크린샷 33 issues): 이전 복제 패치에서 MainActor 주석 배치가 잘못된 것이 확인되었다. 기존 합성 함수의 액터 격리를 복구하고 긴 타입 추론식을 분리하는 패치를 제공한다. AdvancedEditing.swift/ColorFilters.swift/ColorFilterRenderer.swift는 기존 앱 타깃 Sources에 포함됨을 확인했다. Full/Lite의 자산 구성과 Swift 언어 버전은 변경하지 않는다. 실제 오류 해소 여부는 Mac Xcode에서 재빌드 후 판정한다.
 
 ### ASSET-001 — 콘텐츠 라이브러리 설계
 
@@ -674,16 +679,17 @@
 | SMART-001 / AI·자동화 | Δ | R | R | — | 인식 지원·기기 성능·모델·미구현 분리 |
 | DATA-001, HISTORY-001 / 호환·자동 저장·Undo/Redo | C | Δ | R | — | JSON 마이그레이션·미디어 교환 포맷 |
 | EXPORT-001 / 출력·저장·공유 | C + Δ | Δ | R | — | Android 텍스트 출력, 기기 해상도·FPS·코덱 |
-| BUILD-001 / Full·Lite Debug/Release | C | R | R | — | Mac Timing Summary 및 실제 번들 |
+| BUILD-001 / Full·Lite Debug/Release | C + P | R | R | — | Release Lite 컴파일 실패 보고; 액터/타입 추론 수정 패치, 4개 구성 재빌드·타이밍·번들 확인 필요 |
 | PROD-003, UX-008, SEC-001 / 수익화·글로벌 출시 | Δ/R | R | R | R | 가격/광고정책, 문자열/접근성, 배포 및 라이선스 |
 
 ### 13.1 원격과 별도 패치의 경계
 
 | Python 패치 | 합의된 변경 | 2026-11-30 상태 |
 |---|---|---|
-| `patch_frame_editor_browse_state.py` | 목록 상태/복귀/중복 캔버스/전체 편집 이동 규칙 | 기준 커밋에 적용 검증, 사용자 커밋 확인 전 |
-| `patch_frame_timeline_duplicate_freeze.py` | 트림/전환 분리, 반복 원본 디코드 및 복제, 정지 프레임/사진 방향 | 적용·롤백 및 앞선 패치와 호환 확인, 실제 빌드/재생 전 |
-| `patch_frame_editor_snackbar.py` | 모자이크 등 효과 확정과 작업별 Undo/Redo 스낵바 | 적용·롤백 및 앞선 두 패치와 호환 확인, 실제 빌드/기기 전 |
+| `patch_frame_editor_browse_state.py` | 목록 상태/복귀/중복 캔버스/전체 편집 이동 규칙 | 원격 `e5a37e5` 확인, 실기기 검증 전 |
+| `patch_frame_timeline_duplicate_freeze.py` | 트림/전환 분리, 반복 원본 디코드 및 복제, 정지 프레임/사진 방향 | 원격 `227880c` 확인; 합성 액터 배치 회귀 확인, 수정 패치·재빌드 대기 |
+| `patch_frame_editor_snackbar.py` | 모자이크 등 효과 확정과 작업별 Undo/Redo 스낵바 | 원격 `08f4678` 확인, 실기기 검증 전 |
+| `patch_frame_ios_build_fix.py` | 합성 MainActor 경계 복구, 타입 추론식 분리 및 합성 조건 회귀 테스트 | 패치 제공/정적 검증; Xcode 컴파일·XCTest 미실행 |
 | `patch_audio_library_400.py` (이전 대화에서 제공) | Lean 400개 음원 통합 | 사용자가 명시적으로 미적용·나중에 진행 |
 
 - 과거 일부 iOS 빌드 성공 기록이 있지만, 이번 문서 작성 환경에서는 Xcode/실기기 테스트를 실행할 수 없다.
@@ -718,7 +724,7 @@
 | QA-19 | 기본 템플릿 선택, 새 프로젝트, 편집 중 변경, 취소/Undo | 시각 카드 공유, 기존 프로젝트 보호·범위 명확 |
 | QA-20 | Undo·Redo 반복 및 새 작업, App 재실행, 효과 확정 스낵바 | 정확한 작업명, 2초 자동 제거, 최신 알림, 기존 이력 호환 |
 | QA-21 | 9:16,16:9,1:1,4:3,사용자 비율 및 전체 적용 아이콘 | 프로젝트 캔버스 vs 개별 배치 정확, 무관한 편집값 보존 |
-| QA-22 | Full/Lite Debug/Release 리소스 및 연속 증분 빌드 | 허용 자산만 포함, ID 안정, 핵심 편집 parity, 실제 시간·크기 기록 |
+| QA-22 | Full/Lite Debug/Release 4개 구성 컴파일, 리소스 및 연속 증분 빌드 | Swift 컴파일 오류 없음, 허용 자산만 포함, ID 안정, 핵심 편집 parity, 실제 시간·크기 기록. 합성 준비 MainActor 경계·순수 합성 조건 테스트 및 마스크/필터/GIF/복제 미리보기·내보내기 재검증 |
 | QA-23 | 480p~4K,24~60 FPS 지원 설정, 내보내기 중 취소, 오류/권한 | 선택한 결과 정보 검증, MP4/음성/길이/프레임, 원본 보호 |
 | QA-24 | 온디바이스 기능 거부/미지원 언어, 오프라인, 모델 실패 | 이해 가능한 상태와 대체 경로, 편집 손실 없음 |
 | QA-25 | KO/JA/EN, 라이트/다크, VoiceOver/TalkBack, 큰 글자/Reduce Motion | 동등 명칭·접근성·가독성, 레이아웃 잘림 없음 |
@@ -812,6 +818,8 @@
 
 ## 17. 변경 이력 / 의사결정 기록
 
+- 2026-11-30 — TL-003 live trim v2: 영상/PIP 경계 미리보기 및 커서 이동, 빠른 프레임 표시, 취소 복원. iOS 패치 제공 단계; Xcode/실기기 미검증. QA-05 확장: 좌우 늘리기/줄이기, 인접 영상 경계, PIP, 연결 오디오, 취소/Undo, 스크럽 재개, Full/Lite 빌드 확인.
+
 | 날짜(JST) | 영역 | 최신 결정/변경 | 근거·상태 |
 |---|---|---|---|
 | 2026-11-17~26 | 제품 | UI/UX 우선의 고성능 오프라인 영상편집 앱, iOS/Android·원본 보호·글로벌 상용 목표 | 초기 사용자 요구 및 대화에서 확인 |
@@ -827,7 +835,8 @@
 | 2026-11-30 | UX-004 | 공통 목록 탐색 상태, 여러 도구 복원, 더보기 중복 캔버스 제거·재배치 | 패치 제공/검증, 원격 확인 전 |
 | 2026-11-30 | TL-004, EDIT-001/002 | 전환 버튼 상단, 선택 트림 터치 개선, 복제 검정 화면 대응, 정지 프레임 방향 수정 | 패치 제공/검증, 원격 확인 전 |
 | 2026-11-30 | UX-006, HISTORY-001 | 모자이크·효과 적용, 구체적 Undo/Redo 스낵바 | 패치 제공/검증, 원격 확인 전 |
-| 2026-11-30 | SPEC-001~005 | v1.0.0 통합 사양 작성, 향후 iPhone/iPad/Android/Mac 동일 UX·사양 갱신 의무 | 본 문서 최초작성. 사용자 확인 대상 |
+| 2026-11-30 | SPEC-001~005 | v1.0.0 통합 사양 작성, 향후 iPhone/iPad/Android/Mac 동일 UX·사양 갱신 의무 | 원격 `6aaacbf` 확인 |
+| 2026-11-30 | BUILD-001, PREVIEW-001, QA-22 | v1.0.1: iOS Release Lite 컴파일 회귀 대응. 합성 준비 MainActor 복구 및 긴 조건·오버레이 준비 분리; 기존 렌더 경로·자산·UX 유지 | 사용자 스크린샷 및 `227880c` 코드 비교, 패치 제공; 실제 빌드 재검증 필요 |
 
 ## 18. 근거와 미확정 사항
 
@@ -838,7 +847,7 @@
 - 원격 기준 `438cbe7` 및 `README.md`, `ARCHITECTURE.md`, `UI_UX_SPEC.md`, `DEVELOPMENT_PLAN.md`, `PROGRESS_2026.md`, `STUDIO_UPGRADE.md`, `TEST_REPORT.md`, `ios/BUILD_MODES.md`, `ios/STICKER_PACK.md`.
 - 코드 경로: `ios/VideoEditApp/Views/EditorView.swift`, `Theme.swift`, `HomeView.swift`, `AdvancedEditorPanels.swift`, `ExportSheet.swift`; `Models/Project.swift`, `ProjectLibrary.swift`, `AdvancedEditing.swift`, `ColorFilters.swift`, `StickerPack.swift`; `Media/CompositionBuilder.swift`, `AdvancedMedia.swift`, `StillImageMovieWriter.swift`, `AudioWaveform.swift`, `VideoExporter.swift`; `ios/VideoEditAppTests/ProjectModelTests.swift`.
 - Android 코드: `android/app/src/main/java/com/jongseowon/frameeditor/{MainActivity.kt,model/Project.kt,data/ProjectRepository.kt,media/MediaRenderer.kt}`, `android/app/build.gradle.kts`. iOS 사양을 그대로 충족한다고 가정하지 않는다.
-- 기존 추가 패치 3개는 기준 코드에서 각각 또는 병행 적용·롤백 가능성을 확인했으나, 실제 사용자의 Mac/기기 적용 및 빌드 결과를 보지 못했다.
+- 기존 추가 패치 3개는 원격 커밋 `e5a37e5`, `227880c`, `08f4678`에서 확인했다. 사용자가 Release Lite 빌드 실패를 보고하여 합성 코드의 회귀를 수정하는 패치를 제공하며, 성공적인 재컴파일·실기기 검증은 아직 확인하지 못했다.
 
 ### 합의·측정이 필요한 사항
 

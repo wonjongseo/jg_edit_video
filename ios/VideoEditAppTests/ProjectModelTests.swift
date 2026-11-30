@@ -3576,6 +3576,41 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testCustomClipRenderingPreservesEveryEffectTrigger() {
+        let plain = EditClip(fileName: "plain.mp4", sourceDuration: 3, end: 3)
+        XCTAssertFalse(CompositionBuilder.requiresCustomClipRendering(plain))
+
+        // 기존 합성 선택 조건들을 각각 독립적으로 검증합니다.
+        func assertCustom<T>(_ keyPath: WritableKeyPath<EditClip, T?>, _ value: T,
+                             file: StaticString = #filePath, line: UInt = #line) {
+            var clip = plain
+            clip[keyPath: keyPath] = value
+            XCTAssertTrue(CompositionBuilder.requiresCustomClipRendering(clip), file: file, line: line)
+        }
+
+        assertCustom(\.advancedMask, AdvancedMask())
+        assertCustom(\.advancedChroma, AdvancedChroma())
+        assertCustom(\.automaticCutout, "person")
+        assertCustom(\.crop, ClipCrop())
+        assertCustom(\.visualEffect, "invert")
+        assertCustom(\.additionalEffects, [ClipEffect(kind: "invert", end: 1)])
+        assertCustom(\.backdrop, "black")
+        assertCustom(\.tintFilter, "warm")
+        assertCustom(\.lutFile, "test.cube")
+        assertCustom(\.rgbCurves, RGBCurves())
+        assertCustom(\.hslAdjustments, HSLAdjustments())
+        assertCustom(\.advancedColor, AdvancedColorGrade())
+        let colorFields: [WritableKeyPath<EditClip, Double?>] = [
+            \.brightness, \.contrast, \.saturation, \.exposure, \.warmth, \.hue,
+            \.sharpness, \.vignetteAmount, \.highlights, \.shadows
+        ]
+        for field in colorFields { assertCustom(field, 0.1) }
+
+        var emptyEffects = plain
+        emptyEffects.additionalEffects = []
+        XCTAssertFalse(CompositionBuilder.requiresCustomClipRendering(emptyEffects))
+    }
+
     func testDuplicateMaintainsActualTransitionBoundaryAndUniqueEffects() throws {
         var first = EditClip(fileName: "a.mp4", sourceDuration: 5, start: 1, end: 4)
         let second = EditClip(fileName: "b.mp4", sourceDuration: 3, end: 3)

@@ -2223,6 +2223,12 @@ struct EditorView: View {
     @State private var playerTimeObserver: Any?
     @State private var clipDragID: UUID?
     @State private var clipDragOffset: CGSize = .zero
+    // FRAME TL-003 live trim v2
+    @GestureState private var mainTrimGestureActive = false
+    @State private var trimActiveLeading: Bool?
+    @State private var pipTrimID: UUID?
+    @State private var trimPausedBoundary: (logical: Double, lower: Double)?
+    @State private var trimLimitReached = false
     @State private var trimDragClipID: UUID?
     @State private var trimDragStart: Double = 0
     @State private var trimDragEnd: Double = 0
@@ -2293,6 +2299,8 @@ struct EditorView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
+                cancelMainTrim()
+                if pipTrimID != nil { clearTrimFrameSession() }
                 if scrubStart != nil {
                     scrubNeedsResumeSeek = true
                     stopTimelineScrub()
@@ -2336,6 +2344,8 @@ struct EditorView: View {
             refreshPreview()
         }
         .onDisappear {
+            cancelMainTrim()
+            if pipTrimID != nil { clearTrimFrameSession() }
             editorSnackbar = nil
             resetOverlayMove()
             trackRowDrag = nil
@@ -2859,7 +2869,7 @@ struct EditorView: View {
             EditorPlayerView(player: player)
             previewStillLayer
             colorComparisonOverlay
-            if trimDragClipID != nil, let image = trimPreviewImage {
+            if (trimDragClipID != nil || pipTrimID != nil), let image = trimPreviewImage {
                 Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
             }
@@ -2883,9 +2893,9 @@ struct EditorView: View {
             }
             // 기존 정상 프레임이 있으면 정지 프레임을 교체하는 동안 화면을 가리지 않습니다.
             // 실제 새 합성 준비(초기 불러오기/편집 변경)의 로딩 표시는 유지합니다.
-            if previewLoading || (scrubStart == nil && !wantsPlayback && previewStillTask != nil && previewStillImage == nil) {
+            if trimDragClipID == nil && pipTrimID == nil && (previewLoading || (scrubStart == nil && !wantsPlayback && previewStillTask != nil && previewStillImage == nil)) {
                 ProgressView().tint(.white).accessibilityLabel("미리보기 준비 중")
-            } else if let previewError {
+            } else if trimDragClipID == nil && pipTrimID == nil, let previewError {
                 VStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle").font(.title2)
                     Text(previewError).font(.footnote).multilineTextAlignment(.center)
@@ -2893,7 +2903,7 @@ struct EditorView: View {
                         .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 }.foregroundStyle(.white).padding(16)
                     .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14)).padding()
-            } else if !wantsPlayback, let stillError = previewStillError {
+            } else if trimDragClipID == nil && pipTrimID == nil && !wantsPlayback, let stillError = previewStillError {
                 VStack {
                     Spacer()
                     Button { refreshPreview() } label: {
@@ -2918,7 +2928,7 @@ struct EditorView: View {
     // 동일한 AVVideoComposition으로 실제 합성된 프레임을 표시합니다.
     @ViewBuilder
     private var previewStillLayer: some View {
-        if (!wantsPlayback || isSeeking), trimDragClipID == nil, let image = previewStillImage,
+        if (!wantsPlayback || isSeeking), trimDragClipID == nil, pipTrimID == nil, let image = previewStillImage,
            let time = previewStillTime,
            scrubStart != nil || abs(time - playhead) < 0.025 || previewLoading || isSeeking || previewStillTask != nil ||
                 previewStillError != nil || previewError != nil || motionFastTask != nil {
@@ -3413,7 +3423,16 @@ struct EditorView: View {
         .onChange(of: trackClipGestureActive) { _, active in
             guard !active else { return }
             DispatchQueue.main.async {
-                if !trackClipGestureActive { trackDrag = nil }
+                if !trackClipGestureActive {
+                    if pipTrimID != nil { clearTrimFrameSession() }
+                    trackDrag = nil
+                }
+            }
+        }
+        .onChange(of: mainTrimGestureActive) { _, active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !mainTrimGestureActive, trimDragClipID != nil { cancelMainTrim() }
             }
         }
         .onChange(of: timelineScrubActive) { _, active in
@@ -3817,6 +3836,16 @@ struct EditorView: View {
             }
             return TimelineMath.movedRange(start: drag.start, end: drag.end, delta: drag.delta, within: gap)
         }
+        if case .pip(let id) = row.id, let layer = project.videoLayers?.first(where: { $0.id == id }), let leading = drag.leading {
+            let rate = max(0.25, layer.clip.speed)
+            let minimum = min(0.05, max(0, end - start))
+            if leading {
+                let earliest = max(0, start - (layer.clip.start - (layer.clip.sourceStart ?? 0)) / rate)
+                return min(end - minimum, max(earliest, drag.start + drag.delta))...end
+            }
+            let latest = min(project.duration, start + (layer.clip.sourceDuration - layer.clip.start) / rate)
+            return start...max(start, min(latest, max(start + minimum, drag.end + drag.delta)))
+        }
         return drag.displayRange(duration: project.duration)
     }
 
@@ -4101,7 +4130,7 @@ struct EditorView: View {
     }
 
     private func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat, height: CGFloat = 34) -> some View {
-        RoundedRectangle(cornerRadius: 2).fill(AppTheme.accent).frame(width: 4, height: max(22, height - 12))
+        RoundedRectangle(cornerRadius: 2).fill(trackDrag?.id == row.id && trackDrag?.leading == leading ? Color.red : AppTheme.accent).frame(width: 4, height: max(22, height - 12))
             .frame(width: 18, height: height).contentShape(Rectangle())
             .highPriorityGesture(trackGesture(row, leading: leading, pps: pps))
             .accessibilityLabel(leading ? "시작점 조절" : "종료점 조절")
@@ -4179,7 +4208,7 @@ struct EditorView: View {
             .updating($trackClipGestureActive) { _, active, transaction in
                 active = true; transaction.disablesAnimations = true
             }.onChanged { event in
-            guard motionDraft == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
+            guard motionDraft == nil, trimDragClipID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
                   !(audioTimelineTool == .speed && selectedTrack == row.id) else { return }
             if trackDrag == nil {
                 guard abs(event.translation.width) > abs(event.translation.height) else { return }
@@ -4188,14 +4217,73 @@ struct EditorView: View {
             }
             guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
             trackDrag?.delta = Double(event.translation.width / pps)
+            if case .pip(let id) = row.id, let leading {
+                requestPIPTrimFrame(id: id, row: row, leading: leading)
+            }
         }.onEnded { event in
             guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
             trackDrag?.delta = Double(event.translation.width / pps)
             let range = displayRange(row)
             let edge = trackDrag?.leading
             trackDrag = nil
+            if pipTrimID != nil { clearTrimFrameSession(keepImage: true) }
             guard abs(range.lowerBound - row.start) > 0.001 || abs(range.upperBound - row.end) > 0.001 else { return }
             applyTrackRange(row, range: range, edge: edge)
+        }
+    }
+
+    private func requestPIPTrimFrame(id: UUID, row: StudioTrack, leading: Bool) {
+        if pipTrimID != id {
+            clearTrimFrameSession()
+            pipTrimID = id; trimPausedBoundary = nil
+            trimPreviewImage = previewStillImage
+            cancelPreviewStill(clear: false)
+            seekGeneration = UUID()
+            pendingPreviewSeek = nil; playAfterPreviewSeek = false; isSeeking = false
+            player.currentItem?.cancelPendingSeeks()
+        }
+        let range = displayRange(row)
+        let target = leading ? range.lowerBound : max(range.lowerBound, range.upperBound - 1.0 / 30.0)
+        trimPreviewRequestedTime = target
+        guard trimPreviewTask == nil else { return }
+        trimPreviewTask = Task { @MainActor in
+            var last: Double?
+            while !Task.isCancelled, pipTrimID == id {
+                if let time = trimPreviewRequestedTime, time != last {
+                    last = time
+                    do {
+                        let generator: AVAssetImageGenerator
+                        if time >= row.start, time < row.end, let item = player.currentItem, !previewLoading {
+                            generator = AVAssetImageGenerator(asset: item.asset)
+                            generator.videoComposition = item.videoComposition
+                        } else {
+                            // 기존 합성 범위 밖으로 늘릴 때만 임시 합성을 준비합니다. 동시 작업은 하나로 제한합니다.
+                            var draft = project
+                            guard let index = draft.videoLayers?.firstIndex(where: { $0.id == id }), var layer = draft.videoLayers?[index] else { return }
+                            if leading {
+                                let delta = time - layer.start
+                                layer.clip.start = max(layer.clip.sourceStart ?? 0, layer.clip.start + delta * layer.clip.speed)
+                                layer.start = time
+                            } else {
+                                layer.clip.end = min(layer.clip.sourceDuration, max(layer.clip.start + 0.05, layer.clip.start + (time + 1.0 / 30.0 - layer.start) * layer.clip.speed))
+                            }
+                            draft.videoLayers?[index] = layer
+                            let result = try await CompositionBuilder.make(project: draft, library: library, quality: .p720, forceCustomVideoComposition: true)
+                            generator = AVAssetImageGenerator(asset: result.composition)
+                            generator.videoComposition = result.videoComposition
+                        }
+                        guard !Task.isCancelled, pipTrimID == id else { return }
+                        generator.maximumSize = CGSize(width: 640, height: 640)
+                        generator.requestedTimeToleranceBefore = .zero
+                        generator.requestedTimeToleranceAfter = .zero
+                        trimCompositionGenerator = generator
+                        let (frame, _) = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600))
+                        guard !Task.isCancelled, pipTrimID == id else { return }
+                        trimPreviewImage = UIImage(cgImage: frame); trimOverlayTime = time
+                    } catch { /* 정상 프레임을 유지하고 최종 확정 시 정밀 합성합니다. */ }
+                }
+                try? await Task.sleep(for: .milliseconds(40))
+            }
         }
     }
 
@@ -4247,6 +4335,7 @@ struct EditorView: View {
                     }
                 } else { layer.move(to: range) }
                 project.videoLayers?[index] = layer
+                if let edge { placeTrimPlayhead(start: layer.start, end: layer.start + layer.clip.duration, leading: edge) }
             }
             persist(); refreshPreview()
         case .music:
@@ -4448,7 +4537,11 @@ struct EditorView: View {
         trimPreviewTask?.cancel()
         trimPreviewGenerator?.cancelAllCGImageGeneration()
         trimCompositionGenerator?.cancelAllCGImageGeneration()
-        trimPreviewImage = nil
+        trimPreviewImage = previewStillImage
+        cancelPreviewStill(clear: false)
+        seekGeneration = UUID()
+        pendingPreviewSeek = nil; playAfterPreviewSeek = false; isSeeking = false
+        player.currentItem?.cancelPendingSeeks()
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: library.mediaURL(for: clip, projectID: project.id)))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 720, height: 720)
@@ -4474,21 +4567,52 @@ struct EditorView: View {
                     let composedTime = originalStart + (time - clip.start) / min(2, max(0.25, clip.speed))
                     if insideOriginal, let compositionGenerator,
                        let (frame, _) = try? await compositionGenerator.image(at: CMTime(seconds: composedTime, preferredTimescale: 600)), !Task.isCancelled {
-                        if trimPreviewRequestedTime == time { trimPreviewImage = UIImage(cgImage: frame) }
+                        if trimDragClipID == clip.id { trimPreviewImage = UIImage(cgImage: frame); if let edited = project.clips.first(where: { $0.id == clip.id }) { trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(2, max(0.25, edited.speed))) } }
                     } else if let (frame, _) = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)), !Task.isCancelled {
-                        if trimPreviewRequestedTime == time { trimPreviewImage = trimFrameImage(frame, clip: clip) }
+                        if trimDragClipID == clip.id {
+                            trimPreviewImage = trimFrameImage(frame, clip: clip)
+                            if let edited = project.clips.first(where: { $0.id == clip.id }) {
+                                trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(2, max(0.25, edited.speed)))
+                            }
+                        }
                     }
                 }
-                try? await Task.sleep(for: .milliseconds(80))
+                try? await Task.sleep(for: .milliseconds(24))
             }
         }
+    }
+
+    private func clearTrimFrameSession(keepImage: Bool = false) {
+        if keepImage, let image = trimPreviewImage {
+            previewStillImage = image; previewStillTime = playhead
+        }
+        trimPreviewTask?.cancel(); trimPreviewTask = nil
+        trimPreviewGenerator?.cancelAllCGImageGeneration(); trimPreviewGenerator = nil
+        trimCompositionGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator = nil
+        trimPreviewRequestedTime = nil; trimPreviewImage = nil; trimOverlayTime = nil
+        pipTrimID = nil; trimActiveLeading = nil; trimLimitReached = false
+    }
+
+    private func cancelMainTrim() {
+        guard trimDragClipID != nil else { return }
+        if let original = trimUndoSnapshot { project.clips = original.clips }
+        trimUndoSnapshot = nil; trimDragClipID = nil
+        timelineViewportOffset = trimInitialViewportOffset
+        clearTrimFrameSession()
+    }
+
+    // 종료 경계는 논리 시간과 실제 디코드 시간을 분리합니다.
+    private func placeTrimPlayhead(start: Double, end: Double, leading: Bool) {
+        timelineViewportOffset = 0
+        playhead = min(project.duration, max(0, leading ? start : end))
+        trimPausedBoundary = leading ? nil : (logical: playhead, lower: start)
     }
 
     private func trimHandle(clip: EditClip, leading: Bool, timelineWidth: CGFloat) -> some View {
         ZStack {
             Color.clear
             RoundedRectangle(cornerRadius: 6)
-                .fill(AppTheme.accent)
+                .fill(trimDragClipID == clip.id && trimActiveLeading == leading ? Color.red : AppTheme.accent)
                 .frame(width: 14, height: 48)
                 .overlay {
                     Capsule().fill(.white).frame(width: 3, height: 18)
@@ -4498,15 +4622,20 @@ struct EditorView: View {
                 }
         }
             .contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { value in
-                guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+            .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .updating($mainTrimGestureActive) { _, active, transaction in
+                    active = true; transaction.disablesAnimations = true
+                }.onChanged { value in
+                guard pipTrimID == nil, trackDrag == nil, let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
                 selectedClipID = clip.id
                 if trimDragClipID != clip.id {
                     pausePlayback()
                     trimDragClipID = clip.id
+                    trimActiveLeading = leading
+                    trimPausedBoundary = nil
                     trimDragStart = project.clips[index].start
                     trimDragEnd = project.clips[index].end
-                    trimDragSecondsPerPoint = clip.speed / Double(60 * timelineZoom)
+                    trimDragSecondsPerPoint = min(2, max(0.25, clip.speed)) / Double(60 * timelineZoom)
                     trimInitialViewportOffset = timelineViewportOffset
                     beginTrimPreview(for: clip)
                     trimUndoSnapshot = snapshot()
@@ -4527,15 +4656,14 @@ struct EditorView: View {
                 let margin = min(timelineWidth * 0.3, max(24, timelineWidth / 2 - 1))
                 let clampedX = min(timelineWidth - margin, max(margin, edgeX))
                 timelineViewportOffset += Double((edgeX - clampedX) / pps)
-                let target = leading ? edited.start : max(edited.start, edited.end - 1.0 / 30.0)
+                let hitLimit = leading ? (edited.start <= (edited.sourceStart ?? 0) + 0.0001 || edited.start >= trimDragEnd - 0.1001) : (edited.end >= edited.sourceDuration - 0.0001 || edited.end <= trimDragStart + 0.1001)
+                if hitLimit && !trimLimitReached { UISelectionFeedbackGenerator().selectionChanged() }
+                trimLimitReached = hitLimit
+                let target = leading ? edited.start : max(edited.start, edited.end - min(2, max(0.25, edited.speed)) / 30.0)
                 trimPreviewRequestedTime = target
-                trimOverlayTime = clipStart(edited) + (target - edited.start) / min(2, max(0.25, edited.speed))
+                // 오버레이 시간은 완료된 프레임과 함께 갱신합니다.
             }.onEnded { _ in
-                trimPreviewTask?.cancel(); trimPreviewTask = nil
-                trimPreviewGenerator?.cancelAllCGImageGeneration(); trimPreviewGenerator = nil
-                trimCompositionGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator = nil
-                trimPreviewRequestedTime = nil; trimPreviewImage = nil
-                trimOverlayTime = nil
+                guard trimDragClipID == clip.id else { return }
                 trimDragClipID = nil
                 discardMainClipSpeedDraft()
                 if let edited = project.clips.first(where: { $0.id == clip.id }) {
@@ -4558,9 +4686,11 @@ struct EditorView: View {
                     project.shiftLayers(startingAt: clipStart(edited) + originalDuration, by: edited.duration - originalDuration)
                 }
                 trimUndoSnapshot = nil
-                // 트림 미리보기의 임시 이동을 끝내고 기존 재생 위치를 복원합니다.
-                timelineViewportOffset = trimInitialViewportOffset
-                playhead = min(playhead, project.duration)
+                if let edited = project.clips.first(where: { $0.id == clip.id }) {
+                    let start = clipStart(edited)
+                    placeTrimPlayhead(start: start, end: start + edited.duration, leading: leading)
+                }
+                clearTrimFrameSession(keepImage: true)
                 persist()
                 refreshPreview()
             })
@@ -11967,6 +12097,7 @@ struct EditorView: View {
 
     // 커서는 디코딩 완료를 기다리지 않고 손가락 위치를 즉시 반영합니다.
     private func updateSeekPosition(_ value: Double) {
+        trimPausedBoundary = nil
         if audioMode && auditionEntry != nil { stopAudioAudition() }
         timelineViewportOffset = 0
         let target = min(project.duration, max(0, value.isFinite ? value : playhead))
@@ -12117,6 +12248,7 @@ struct EditorView: View {
     }
 
     private func togglePlayback() {
+        trimPausedBoundary = nil
         if motionDraft != nil { toggleMotionPlayback(); return }
         if transitionDraft != nil { playTransitionPreview(); return }
         if wantsPlayback || player.timeControlStatus != .paused {
@@ -12142,6 +12274,10 @@ struct EditorView: View {
         let mediaDuration = item.duration.seconds
         let duration = mediaDuration.isFinite && mediaDuration > 0 ? min(mediaDuration, project.duration) : project.duration
         let frame = item.videoComposition?.frameDuration.seconds ?? 1.0 / 30.0
+        if !wantsPlayback, let edge = trimPausedBoundary, abs(time - edge.logical) < 0.000001 {
+            let safeFrame = frame.isFinite && frame > 0 ? frame : 1.0 / 30.0
+            return PreviewFrameTime.decodable(max(edge.lower, edge.logical - safeFrame), duration: duration, frameDuration: safeFrame)
+        }
         let target = PreviewFrameTime.repeatedSourceBoundary(time, clips: project.clips, frameDuration: frame)
         return PreviewFrameTime.decodable(target, duration: duration, frameDuration: frame)
     }

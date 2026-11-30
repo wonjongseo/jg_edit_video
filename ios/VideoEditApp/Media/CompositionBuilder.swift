@@ -80,14 +80,17 @@ enum CompositionBuilder {
             .standardized
     }
 
-    @MainActor
     // 같은 원본의 비연속 구간을 한 디코더 트랙에서 반복 탐색하지 않습니다.
+    // 프로젝트 모델만 읽는 순수 판정이므로 메인 액터에 격리하지 않습니다.
     static func requiresAlternatingMainVideoTracks(_ clips: [EditClip]) -> Bool {
         zip(clips, clips.dropFirst()).contains { left, right in
             left.fileName == right.fileName && abs(left.end - right.start) > 1.0 / 600.0
         }
     }
 
+    // 프로젝트 라이브러리와 UIKit 글꼴/오버레이 준비는 메인 액터에서 수행합니다.
+    // 실제 프레임 합성은 FrameCompositor / EditorPausedFrameRenderer의 기존 경로에 남깁니다.
+    @MainActor
     static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false) async throws -> CompositionResult {
         try Task.checkCancellation()
         guard [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
@@ -222,8 +225,17 @@ enum CompositionBuilder {
                 guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(name) }
                 return try CubeLUT.parse(Data(contentsOf: url))
             }
-            let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip, start: cursor.seconds, sourceURL: url, sourceRange: sourceRange, sourceSize: naturalSize, chromaData: clip.advancedChroma?.cube(),
-                                   maskImage: clip.advancedMask.flatMap { LayerMask.make(settings: $0) }, cropPlacement: crop == nil ? nil : placement, backgroundImage: backgroundImage, lut: lut, rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube())
+            let chromaData: Data? = clip.advancedChroma?.cube()
+            let maskImage: CIImage? = clip.advancedMask.flatMap { settings in
+                LayerMask.make(settings: settings)
+            }
+            let cropPlacement: CGRect? = crop == nil ? nil : placement
+            let rgbCurveData: Data? = clip.rgbCurves?.cube()
+            let hslData: Data? = clip.hslAdjustments?.cube()
+            let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip,
+                                   start: cursor.seconds, sourceURL: url, sourceRange: sourceRange, sourceSize: naturalSize,
+                                   chromaData: chromaData, maskImage: maskImage, cropPlacement: cropPlacement,
+                                   backgroundImage: backgroundImage, lut: lut, rgbCurveData: rgbCurveData, hslData: hslData)
             planes[videoTrack.trackID, default: []].append(plane)
             transitionMedia.append(TransitionTrackMedia(source: sourceVideo, plane: plane,
                                                         range: CMTimeRange(start: cursor, duration: outputDuration)))
@@ -342,8 +354,13 @@ enum CompositionBuilder {
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(translationX: x, y: y))
             instruction.setTransform(placement, at: start)
-            planes[track.trackID] = [FramePlane(track: track.trackID, transform: placement, clip: layer.clip, start: start.seconds, sourceURL: layerURL, sourceRange: CMTimeRange(start: sourceStart, duration: sourceDuration), sourceSize: naturalSize, pip: layer, chromaData: layer.clip.advancedChroma?.cube() ?? (layer.greenScreen == true ? layer.chromaCube() : nil),
-                                               maskImage: LayerMask.make(for: layer))]
+            let sourceRange = CMTimeRange(start: sourceStart, duration: sourceDuration)
+            let chromaData: Data? = layer.clip.advancedChroma?.cube() ?? (layer.greenScreen == true ? layer.chromaCube() : nil)
+            let maskImage: CIImage? = LayerMask.make(for: layer)
+            let plane = FramePlane(track: track.trackID, transform: placement, clip: layer.clip,
+                                   start: start.seconds, sourceURL: layerURL, sourceRange: sourceRange,
+                                   sourceSize: naturalSize, pip: layer, chromaData: chromaData, maskImage: maskImage)
+            planes[track.trackID] = [plane]
             pipLayers.append((CMTimeRange(start: start, duration: duration), instruction))
         }
 
@@ -369,27 +386,17 @@ enum CompositionBuilder {
         videoComposition.renderSize = renderSize
         videoComposition.frameDuration = CMTime(value: 1, timescale: Int32(frameRate))
         // 내보내기에서는 미리보기와 동일한 텍스트/스티커 이미지를 합성합니다.
-        let artwork: [FrameArtwork] = try includeOverlays ? project.canvasOverlays.filter { $0.hidden != true }.map { item in
-            if let file = item.fontFile { _ = try ProjectFont.register(library.projectFile(file, projectID: project.id)) }
-            let layout = OverlayArtwork.layout(for: item, in: renderSize)
-            let image = OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize)
-            guard let cgImage = image.cgImage else { throw ExportError.exportFailed }
-            let sourceFrames = item.gifFile.map { GIFFrames.load(library.stickerMediaURL($0, projectID: project.id)) } ?? []
-            if let name = item.gifFile, sourceFrames.isEmpty { throw CompositionError.missingMedia(name) }
-            // 가져온 이미지/GIF도 동일한 스티커 렌더러로 스타일을 적용합니다.
-            let limit = CGFloat(GIFFrames.maximumPixelSize(frameCount: sourceFrames.count))
-            let edge = min(limit, max(1, min(layout.size.width, layout.size.height)))
-            let frames: [(CGImage, Double)] = sourceFrames.compactMap { frame, delay in
-                let styled = OverlayArtwork.image(for: item, size: CGSize(width: edge, height: edge), importedFrame: frame)
-                guard let image = styled.cgImage else { return nil }
-                return (image, delay)
-            }
-            if let name = item.gifFile, frames.count != sourceFrames.count { throw CompositionError.missingMedia(name) }
-            return FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames)
-        } : []
+        let artwork: [FrameArtwork]
+        if includeOverlays {
+            artwork = try makeArtwork(project: project, library: library, renderSize: renderSize)
+        } else {
+            artwork = []
+        }
         let hasMainMotion = usableClips.contains { $0.mainMotion?.isEmpty == false }
-        let needsEffects = !transitionSpans.isEmpty || hasMainMotion || forceCustomVideoComposition || !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.advancedMask != nil || $0.advancedChroma != nil || $0.automaticCutout != nil || $0.crop != nil || $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil || $0.advancedColor != nil }
-            || (project.videoLayers ?? []).contains { $0.circleMask == true || $0.greenScreen == true || $0.motion != nil }
+        let hasClipEffects = usableClips.contains(where: requiresCustomClipRendering)
+        let hasPIP = !(project.videoLayers ?? []).isEmpty
+        let needsEffects = !transitionSpans.isEmpty || hasMainMotion || forceCustomVideoComposition
+            || !artwork.isEmpty || hasPIP || hasClipEffects
         if needsEffects {
             videoComposition.customVideoCompositorClass = FrameCompositor.self
             videoComposition.instructions = try instructions.flatMap { part -> [FrameInstruction] in
@@ -510,6 +517,65 @@ enum CompositionBuilder {
         }
         mix.inputParameters = inputs
         return CompositionResult(composition: composition, audioMix: mix, videoComposition: videoComposition)
+    }
+
+    // 큰 옵셔널 비교식을 작은 판정으로 나눠 Swift 컴파일러의 타입 추론 부담을 줄입니다.
+    static func requiresCustomClipRendering(_ clip: EditClip) -> Bool {
+        if clip.advancedMask != nil || clip.advancedChroma != nil || clip.automaticCutout != nil {
+            return true
+        }
+        if clip.crop != nil || clip.visualEffect != nil || clip.additionalEffects?.isEmpty == false {
+            return true
+        }
+        if clip.backdrop != nil || clip.tintFilter != nil || clip.lutFile != nil {
+            return true
+        }
+        if clip.rgbCurves != nil || clip.hslAdjustments != nil || clip.advancedColor != nil {
+            return true
+        }
+        if clip.brightness != nil || clip.contrast != nil || clip.saturation != nil || clip.exposure != nil {
+            return true
+        }
+        if clip.warmth != nil || clip.hue != nil || clip.sharpness != nil || clip.vignetteAmount != nil {
+            return true
+        }
+        return clip.highlights != nil || clip.shadows != nil
+    }
+
+    @MainActor
+    private static func makeArtwork(project: EditProject, library: ProjectLibrary,
+                                    renderSize: CGSize) throws -> [FrameArtwork] {
+        var artwork: [FrameArtwork] = []
+        for item in project.canvasOverlays where item.hidden != true {
+            if let file = item.fontFile {
+                _ = try ProjectFont.register(library.projectFile(file, projectID: project.id))
+            }
+            let layout = OverlayArtwork.layout(for: item, in: renderSize)
+            let image = OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize)
+            guard let cgImage = image.cgImage else { throw ExportError.exportFailed }
+            let sourceFrames: [(CGImage, Double)]
+            if let name = item.gifFile {
+                sourceFrames = GIFFrames.load(library.stickerMediaURL(name, projectID: project.id))
+                guard !sourceFrames.isEmpty else { throw CompositionError.missingMedia(name) }
+            } else {
+                sourceFrames = []
+            }
+            // 가져온 이미지/GIF도 기존 스티커 렌더러로 스타일을 적용합니다.
+            let limit = CGFloat(GIFFrames.maximumPixelSize(frameCount: sourceFrames.count))
+            let actualEdge = min(layout.size.width, layout.size.height)
+            let edge = min(limit, max(1, actualEdge))
+            let frameSize = CGSize(width: edge, height: edge)
+            var frames: [(CGImage, Double)] = []
+            for (frame, delay) in sourceFrames {
+                let styled = OverlayArtwork.image(for: item, size: frameSize, importedFrame: frame)
+                if let rendered = styled.cgImage { frames.append((rendered, delay)) }
+            }
+            if let name = item.gifFile, frames.count != sourceFrames.count {
+                throw CompositionError.missingMedia(name)
+            }
+            artwork.append(FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames))
+        }
+        return artwork
     }
 
     private static func evenDimension(_ value: CGFloat) -> CGFloat {
