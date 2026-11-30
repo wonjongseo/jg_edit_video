@@ -350,6 +350,17 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
 
     @GestureState private var translation: CGFloat? = nil
 
+    init(size: CGSize, storedFraction: Double, defaultFraction: Double, label: String,
+         save: @escaping (CGFloat) -> Void, preview: Preview, panel: Panel) {
+        self.size = size
+        self.storedFraction = storedFraction
+        self.defaultFraction = defaultFraction
+        self.label = label
+        self.save = save
+        self.preview = preview
+        self.panel = panel
+    }
+
     private var landscape: Bool { size.width > size.height }
     private var available: CGFloat { max(1, (landscape ? size.width : size.height) - 24) }
     private var base: Double { storedFraction.isFinite ? storedFraction : defaultFraction }

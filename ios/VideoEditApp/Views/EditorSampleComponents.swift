@@ -50,6 +50,7 @@ struct TransitionSampleThumbnail: View {
                     Color.clear.onAppear { update(frame) }
                         .onChange(of: frame) { _, rect in update(rect) }
                         .onChange(of: viewportHeight) { _, _ in update(frame) }
+                        .onChange(of: resizing) { _, active in if !active { update(frame) } }
                 }
             }
             .task(id: mode) {
@@ -77,6 +78,7 @@ struct TransitionSampleThumbnail: View {
     }
 
     private func update(_ frame: CGRect) {
+        guard !resizing else { return }
         let overlap = min(frame.maxY,viewportHeight) - max(frame.minY,0)
         visible = viewportHeight > 0 && overlap > 8
         if !visible && !resizing { loop = nil }
@@ -148,6 +150,7 @@ struct EffectSampleThumbnail: View {
                     .onAppear { updateVisibility(frame) }
                     .onChange(of: frame) { _, rect in updateVisibility(rect) }
                     .onChange(of: viewportHeight) { _, _ in updateVisibility(frame) }
+                    .onChange(of: resizing) { _, active in if !active { updateVisibility(frame) } }
             }
         }
         .task(id: requestMode) {
@@ -187,6 +190,7 @@ struct EffectSampleThumbnail: View {
     }
 
     private func updateVisibility(_ frame: CGRect) {
+        guard !resizing else { return }
         let overlap = min(frame.maxY, viewportHeight) - max(frame.minY, 0)
         let visible = viewportHeight > 0 && overlap > 8
         if isVisible != visible {
