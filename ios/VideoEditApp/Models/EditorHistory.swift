@@ -28,6 +28,7 @@ struct EditorSnapshot: Codable, Equatable {
     var overlays: [CanvasOverlay]? = nil
     var videoLayers: [VideoLayer]? = nil
     var timelineTrackOrder: [String]? = nil
+    var timelineTrackNames: [String: String]? = nil
     var recentTemplateID: String? = nil
     var name: String
 }
@@ -88,6 +89,7 @@ enum EditorOperationFeedback {
     static func action(before: EditorSnapshot, after: EditorSnapshot) -> String {
         if before.recentTemplateID != after.recentTemplateID { return "템플릿 변경" }
         if before.name != after.name { return "프로젝트 이름 변경" }
+        if before.timelineTrackNames != after.timelineTrackNames { return "트랙 이름 변경" }
         let old = before.clips, new = after.clips
         let oldIDs = Set(old.map(\.id)), newIDs = Set(new.map(\.id))
         let pairs = paired(old, new)
