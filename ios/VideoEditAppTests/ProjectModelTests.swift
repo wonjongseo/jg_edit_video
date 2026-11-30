@@ -403,6 +403,31 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(legacy.visualMotion(at:2),fallback)
     }
 
+    func testDetailWorkspaceExpansionKeepsStoredRatioAndClamps() {
+        let stored = 0.61
+        let base = EditorDetailWorkspaceMath.base(stored: stored,fallback: 0.65,expanded: false)
+        XCTAssertEqual(base,stored)
+        let expanded = EditorDetailWorkspaceMath.base(stored: stored,fallback: 0.65,expanded: true)
+        let normalFraction = StickerPanelLayout.fraction(base,available: 700,landscape: false)
+        let expandedFraction = StickerPanelLayout.fraction(expanded,available: 700,landscape: false)
+        XCTAssertGreaterThan(expandedFraction,normalFraction)
+        XCTAssertLessThanOrEqual(expandedFraction,0.8)
+        XCTAssertEqual(EditorDetailWorkspaceMath.base(stored: stored,fallback: 0.65,expanded: false),stored)
+        XCTAssertEqual(EditorDetailWorkspaceMath.base(stored: .nan,fallback: 0.65,expanded: false),0.65)
+    }
+
+    func testDetailWorkspaceSelectedTimeAndDirectValueInput() throws {
+        XCTAssertEqual(EditorDetailWorkspaceMath.fraction(time: 3,range: 5...10),0)
+        XCTAssertEqual(EditorDetailWorkspaceMath.fraction(time: 7.5,range: 5...10),0.5)
+        XCTAssertEqual(EditorDetailWorkspaceMath.fraction(time: 12,range: 5...10),1)
+        XCTAssertEqual(EditorDetailWorkspaceMath.fraction(time: 5,range: 5...5),0)
+        XCTAssertEqual(try XCTUnwrap(EditorDetailWorkspaceMath.number(" 150,5 ",range: 0.25...4,multiplier: 100)),1.505,accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(EditorDetailWorkspaceMath.number("-30",range: -360...360,multiplier: 1)),-30)
+        XCTAssertNil(EditorDetailWorkspaceMath.number("NaN",range: 0...1,multiplier: 1))
+        XCTAssertNil(EditorDetailWorkspaceMath.number("101",range: 0...1,multiplier: 100))
+        XCTAssertNil(EditorDetailWorkspaceMath.number("abc",range: 0...1,multiplier: 1))
+    }
+
     func testKeyframeWorkspaceChannelSelectionAndCollisionAreAtomic() {
         var tracks = VisualMotionTracks()
         tracks.position = [MotionPoint(time:0,x:0.2,y:0.3),MotionPoint(time:2,x:0.8,y:0.9)]
