@@ -1389,6 +1389,16 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(draft.renderedClip(), clip)
     }
 
+    func testPanelResizeUsesOriginalFractionForEveryCumulativeDragSample() {
+        let samples: [CGFloat] = [-14, -28, -70, -35, 0]
+        let expected: [CGFloat] = [0.67, 0.69, 0.75, 0.70, 0.65]
+        for (movement, fraction) in zip(samples, expected) {
+            XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false, translation: movement), fraction, accuracy: 0.0001)
+        }
+        let committed = StickerPanelLayout.fraction(0.65, available: 700, landscape: false, translation: -70)
+        XCTAssertEqual(StickerPanelLayout.fraction(Double(committed), available: 700, landscape: false), committed, accuracy: 0.0001)
+    }
+
     func testStickerPanelFractionClampsAndRespondsToDrag() {
         XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false), 0.65, accuracy: 0.0001)
         XCTAssertEqual(StickerPanelLayout.fraction(0.65, available: 700, landscape: false, translation: -70), 0.75, accuracy: 0.0001)

@@ -100,7 +100,8 @@ struct EditorView: View {
     @AppStorage("transitionSampleAutoplay") var transitionSampleAutoplay = true
     @AppStorage("transitionPortraitFraction") var transitionPortraitFraction = 0.65
     @AppStorage("transitionLandscapeFraction") var transitionLandscapeFraction = 0.65
-    @GestureState var transitionResizeTranslation: CGFloat = 0
+    @AppStorage("textPortraitPanelFraction") var textPortraitPanelFraction = 0.65
+    @AppStorage("textLandscapePanelFraction") var textLandscapePanelFraction = 0.43
     @State var selectedClipID: UUID?
     @State var previewTask: Task<Void, Never>?
     @State var previewLoading = false
@@ -158,7 +159,6 @@ struct EditorView: View {
     @State var canvasSettleTask: Task<Void, Never>?
     @AppStorage("canvasPortraitPanelFraction") var canvasPortraitPanelFraction = 0.65
     @AppStorage("canvasLandscapePanelFraction") var canvasLandscapePanelFraction = 0.65
-    @GestureState var canvasResizeTranslation: CGFloat = 0
     @State var colorDraft: ColorEditDraft?
     @State var colorTab = "필터"
     @FocusState var colorSearchFocused: Bool
@@ -202,7 +202,6 @@ struct EditorView: View {
     @AppStorage("fxSampleAutoplay") var fxSampleAutoplay = true
     @AppStorage("fxPortraitPanelFraction") var fxPortraitPanelFraction = 0.65
     @AppStorage("fxLandscapePanelFraction") var fxLandscapePanelFraction = 0.65
-    @GestureState var fxResizeTranslation: CGFloat = 0
     @State var customRatioVisible = false
     @State var customRatioWidth = "9"
     @State var customRatioHeight = "16"
@@ -228,7 +227,6 @@ struct EditorView: View {
     @AppStorage("stickerFavoriteIDs") var stickerFavorites = ""
     @AppStorage("stickerPortraitPanelFraction") var stickerPortraitPanelFraction = 0.65
     @AppStorage("stickerLandscapePanelFraction") var stickerLandscapePanelFraction = 0.55
-    @GestureState var stickerResizeTranslation: CGFloat = 0
     @State var textMode = false
     @State var textPreviousSelection: (tool: String, overlay: UUID?, track: TrackKind?, pip: UUID?)?
     @State var textModeOriginal: [CanvasOverlay] = []
@@ -294,7 +292,6 @@ struct EditorView: View {
     @State var audioExtracting = false
     @AppStorage("audioPortraitPanelFraction") var audioPortraitPanelFraction = 0.65
     @AppStorage("audioLandscapePanelFraction") var audioLandscapePanelFraction = 0.55
-    @GestureState var audioResizeTranslation: CGFloat = 0
     @State var showAddPicker = false
     @State var addItems: [PhotosPickerItem] = []
     @State var importing = false
@@ -743,11 +740,7 @@ struct EditorView: View {
                 } else if activeTool == "오디오", let cue = selectedAudioCue, let tool = audioTimelineTool {
                     AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
                 } else if textMode {
-                    if geometry.size.width > geometry.size.height {
-                        HStack(spacing: 0) { AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity); AnyView(textModePanel(scrollOptions: true)).frame(width: geometry.size.width * 0.43) }
-                    } else {
-                        VStack(spacing: 0) { AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity); AnyView(textModePanel()) }
-                    }
+                    AnyView(textEditorLayout(size: geometry.size))
                 } else if geometry.size.width > geometry.size.height {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {

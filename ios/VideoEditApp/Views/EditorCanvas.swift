@@ -195,53 +195,15 @@ extension EditorView {
         else { canvasPortraitPanelFraction = Double(value) }
     }
 
-    func canvasResizeHandle(landscape: Bool, available: CGFloat) -> some View {
-        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
-            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
-            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
-            .background(AppTheme.surface).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                .updating($canvasResizeTranslation) { value, state, transaction in
-                    transaction.animation = nil
-                    state = landscape ? value.translation.width : value.translation.height
-                }.onEnded { value in
-                    let movement = landscape ? value.translation.width : value.translation.height
-                    saveCanvasPanelFraction(canvasPanelFraction(landscape: landscape, available: available,
-                                                                translation: movement), landscape: landscape)
-                })
-            .onTapGesture(count: 2) { saveCanvasPanelFraction(0.65, landscape: landscape) }
-            .accessibilityLabel("캔버스 편집 패널 크기")
-            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
-            .accessibilityAdjustableAction { direction in
-                let movement: CGFloat
-                switch direction {
-                case .increment: movement = -available * 0.05
-                case .decrement: movement = available * 0.05
-                @unknown default: return
-                }
-                saveCanvasPanelFraction(canvasPanelFraction(landscape: landscape, available: available,
-                                                            translation: movement), landscape: landscape)
-            }
-    }
+
 
     @ViewBuilder
     func canvasEditorLayout(size: CGSize) -> some View {
         let landscape = size.width > size.height
-        let available = max(1, (landscape ? size.width : size.height) - 24)
-        let panel = available * canvasPanelFraction(landscape: landscape, available: available, translation: canvasResizeTranslation)
-        if landscape {
-            HStack(spacing: 0) {
-                canvasVideoPreview.frame(width: available - panel).frame(maxHeight: .infinity)
-                canvasResizeHandle(landscape: true, available: available).frame(width: 24)
-                canvasPanel.frame(width: panel).frame(maxHeight: .infinity)
-            }
-        } else {
-            VStack(spacing: 0) {
-                canvasVideoPreview.frame(height: available - panel).frame(maxWidth: .infinity)
-                canvasResizeHandle(landscape: false, available: available).frame(height: 24)
-                canvasPanel.frame(height: panel).frame(maxWidth: .infinity)
-            }
-        }
+        EditorResizableSplit(size: size, storedFraction: landscape ? canvasLandscapePanelFraction : canvasPortraitPanelFraction,
+            defaultFraction: 0.65, label: "캔버스 편집 패널 크기",
+            save: { saveCanvasPanelFraction($0, landscape: landscape) },
+            preview: AnyView(canvasVideoPreview), panel: AnyView(canvasPanel))
     }
 
     var canvasVideoPreview: some View {

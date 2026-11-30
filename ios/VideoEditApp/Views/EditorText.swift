@@ -547,4 +547,17 @@ extension EditorView {
             .disabled(current == nil || current == "none")
             .opacity(current == nil || current == "none" ? 0.45 : 1)
     }
+
+    func textEditorLayout(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        // 입력 탭의 포커스 상태는 EditorView가 그대로 소유합니다.
+        return EditorResizableSplit(size: size,
+            storedFraction: landscape ? textLandscapePanelFraction : textPortraitPanelFraction,
+            defaultFraction: landscape ? 0.43 : 0.65, label: "텍스트 편집 패널 크기",
+            save: { fraction in
+                if landscape { textLandscapePanelFraction = Double(fraction) }
+                else { textPortraitPanelFraction = Double(fraction) }
+            }, preview: AnyView(preview), panel: AnyView(textModePanel(scrollOptions: true)))
+    }
+
 }

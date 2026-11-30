@@ -209,34 +209,7 @@ extension EditorView {
         else { fxPortraitPanelFraction = Double(fraction) }
     }
 
-    func effectResizeHandle(landscape: Bool, available: CGFloat) -> some View {
-        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
-            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
-            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
-            .background(AppTheme.surface).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                .updating($fxResizeTranslation) { value, state, transaction in
-                    transaction.animation = nil
-                    state = landscape ? value.translation.width : value.translation.height
-                }.onEnded { value in
-                    let movement = landscape ? value.translation.width : value.translation.height
-                    setEffectPanelFraction(effectPanelFraction(landscape: landscape, available: available,
-                                                               translation: movement), landscape: landscape)
-                })
-            .onTapGesture(count: 2) { setEffectPanelFraction(0.65, landscape: landscape) }
-            .accessibilityLabel(colorDraft != nil ? "필터 편집 패널 크기" : "효과 편집 패널 크기")
-            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
-            .accessibilityAdjustableAction { direction in
-                let movement: CGFloat
-                switch direction {
-                case .increment: movement = -available * 0.05
-                case .decrement: movement = available * 0.05
-                @unknown default: return
-                }
-                setEffectPanelFraction(effectPanelFraction(landscape: landscape, available: available,
-                                                           translation: movement), landscape: landscape)
-            }
-    }
+
 
     var effectVideoPreview: some View {
         VStack(spacing: 0) {
@@ -278,22 +251,10 @@ extension EditorView {
     @ViewBuilder
     func effectEditorLayout(size: CGSize) -> some View {
         let landscape = size.width > size.height
-        let available = max(1, (landscape ? size.width : size.height) - 24)
-        let fraction = effectPanelFraction(landscape: landscape, available: available, translation: fxResizeTranslation)
-        let panel = available * fraction
-        if landscape {
-            HStack(spacing: 0) {
-                AnyView(effectVideoPreview).frame(width: available - panel).frame(maxHeight: .infinity)
-                effectResizeHandle(landscape: true, available: available).frame(width: 24)
-                AnyView(visualEditorPanel).frame(width: panel).frame(maxHeight: .infinity)
-            }
-        } else {
-            VStack(spacing: 0) {
-                AnyView(effectVideoPreview).frame(height: available - panel).frame(maxWidth: .infinity)
-                effectResizeHandle(landscape: false, available: available).frame(height: 24)
-                AnyView(visualEditorPanel).frame(height: panel).frame(maxWidth: .infinity)
-            }
-        }
+        EditorResizableSplit(size: size, storedFraction: landscape ? fxLandscapePanelFraction : fxPortraitPanelFraction,
+            defaultFraction: 0.65, label: colorDraft != nil ? "필터 편집 패널 크기" : "효과 편집 패널 크기",
+            save: { setEffectPanelFraction($0, landscape: landscape) },
+            preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel))
     }
 
     @ViewBuilder

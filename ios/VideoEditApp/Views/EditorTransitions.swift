@@ -152,64 +152,20 @@ extension EditorView {
         seekPreview(playAfter: true)
     }
 
-    func transitionPanelFraction(landscape: Bool, available: CGFloat) -> CGFloat {
-        let stored = landscape ? transitionLandscapeFraction : transitionPortraitFraction
-        return StickerPanelLayout.fraction(stored.isFinite ? stored : 0.65, available: available,
-                                          landscape: landscape, translation: transitionResizeTranslation)
-    }
+
     func saveTransitionFraction(_ fraction: CGFloat, landscape: Bool) {
         if landscape { transitionLandscapeFraction = Double(fraction) }
         else { transitionPortraitFraction = Double(fraction) }
     }
-    func transitionResizeHandle(landscape: Bool, available: CGFloat) -> some View {
-        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
-            .frame(width: landscape ? 4 : 36,height: landscape ? 36 : 4)
-            .frame(maxWidth: landscape ? 24 : .infinity,maxHeight: landscape ? .infinity : 24)
-            .background(AppTheme.surface).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 3,coordinateSpace: .global)
-                .updating($transitionResizeTranslation) { value,state,transaction in
-                    transaction.animation = nil
-                    state = landscape ? value.translation.width : value.translation.height
-                }.onEnded { value in
-                    let stored = landscape ? transitionLandscapeFraction : transitionPortraitFraction
-                    let movement = landscape ? value.translation.width : value.translation.height
-                    saveTransitionFraction(StickerPanelLayout.fraction(stored, available: available,
-                                                landscape: landscape, translation: movement), landscape: landscape)
-                })
-            .onTapGesture(count: 2) { saveTransitionFraction(0.65,landscape: landscape) }
-            .accessibilityLabel("화면 전환 편집 패널 크기")
-            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
-            .accessibilityAdjustableAction { direction in
-                let movement: CGFloat
-                switch direction {
-                case .increment: movement = -available * 0.05
-                case .decrement: movement = available * 0.05
-                @unknown default: return
-                }
-                let stored = landscape ? transitionLandscapeFraction : transitionPortraitFraction
-                saveTransitionFraction(StickerPanelLayout.fraction(stored,available: available,
-                    landscape: landscape,translation: movement), landscape: landscape)
-            }
-    }
+
 
     @ViewBuilder
     func transitionEditorLayout(size: CGSize) -> some View {
         let landscape = size.width > size.height
-        let available = max(1,(landscape ? size.width : size.height)-24)
-        let panel = available * transitionPanelFraction(landscape: landscape,available: available)
-        if landscape {
-            HStack(spacing: 0) {
-                AnyView(transitionVideoPreview).frame(width: available-panel).frame(maxHeight: .infinity)
-                transitionResizeHandle(landscape: true,available: available).frame(width: 24)
-                AnyView(transitionEditorPanel).frame(width: panel).frame(maxHeight: .infinity)
-            }
-        } else {
-            VStack(spacing: 0) {
-                AnyView(transitionVideoPreview).frame(height: available-panel).frame(maxWidth: .infinity)
-                transitionResizeHandle(landscape: false,available: available).frame(height: 24)
-                AnyView(transitionEditorPanel).frame(height: panel).frame(maxWidth: .infinity)
-            }
-        }
+        EditorResizableSplit(size: size, storedFraction: landscape ? transitionLandscapeFraction : transitionPortraitFraction,
+            defaultFraction: 0.65, label: "화면 전환 편집 패널 크기",
+            save: { saveTransitionFraction($0, landscape: landscape) },
+            preview: AnyView(transitionVideoPreview), panel: AnyView(transitionEditorPanel))
     }
 
     var transitionVideoPreview: some View {
@@ -313,7 +269,7 @@ extension EditorView {
                             }.buttonStyle(.plain).id(category)
                         }
                     }.scrollTargetLayout()
-                }.modifier(TransitionScrollAnchor(memory: browseMemory,
+                }.modifier(EditorLocalBrowsePosition(memory: browseMemory,
                     key: EditorBrowseKey(page: "transition.categories"),
                     validIDs: TransitionCatalog.categories, anchor: .leading))
                 Button {
@@ -357,7 +313,7 @@ extension EditorView {
                                 .font(.system(size:12)).foregroundStyle(AppTheme.secondaryText).padding(20)
                         }
                     }.scrollTargetLayout().padding(.horizontal,8).padding(.vertical,5)
-                }.modifier(TransitionScrollAnchor(memory: browseMemory, key: key, validIDs: ids, anchor: .top))
+                }.modifier(EditorLocalBrowsePosition(memory: browseMemory, key: key, validIDs: ids, anchor: .top))
                     .id(key)
                     .coordinateSpace(name:TransitionSampleThumbnail.viewport).scrollDismissesKeyboard(.interactively)
             }
@@ -494,32 +450,4 @@ extension EditorView {
     }
 
     // MARK: - 영상 효과 스튜디오
-}
-
-// 위치 저장은 스크롤의 외부 제어값이 아닙니다. 최초 복원 이후에는 ScrollView가
-// 자체 @State를 소유하므로 미리보기/즐겨찾기 갱신이 스크롤을 되감지 않습니다.
-private struct TransitionScrollAnchor: ViewModifier {
-    let memory: EditorBrowseMemory
-    let key: EditorBrowseKey
-    let validIDs: [String]
-    let anchor: UnitPoint
-    @State private var position: String?
-
-    init(memory: EditorBrowseMemory, key: EditorBrowseKey, validIDs: [String], anchor: UnitPoint) {
-        self.memory = memory
-        self.key = key
-        self.validIDs = validIDs
-        self.anchor = anchor
-        _position = State(initialValue: memory.anchor(for: key, validIDs: validIDs))
-    }
-
-    func body(content: Content) -> some View {
-        content.scrollPosition(id: $position, anchor: anchor)
-            .onChange(of: position) { _, id in
-                memory.remember(id, for: key, validIDs: validIDs)
-            }
-            .onChange(of: validIDs) { _, ids in
-                if let position, !ids.contains(position) { self.position = nil }
-            }
-    }
 }

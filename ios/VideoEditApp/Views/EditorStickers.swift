@@ -138,25 +138,10 @@ extension EditorView {
     // 핸들의 폭/높이를 제외한 공간을 기준으로 비율을 유지합니다.
     func stickerEditorLayout(size: CGSize) -> some View {
         let landscape = size.width > size.height
-        let available = max(0, (landscape ? size.width : size.height) - 24)
-        let fraction = stickerPanelFraction(landscape: landscape, available: available, translation: stickerResizeTranslation)
-        let panel = available * fraction
-        let previewSize = available - panel
-        return Group {
-            if landscape {
-                HStack(spacing: 0) {
-                    AnyView(preview).frame(width: previewSize).frame(maxHeight: .infinity)
-                    stickerResizeHandle(landscape: true, available: available)
-                    AnyView(stickerModePanel()).frame(width: panel).frame(maxHeight: .infinity)
-                }
-            } else {
-                VStack(spacing: 0) {
-                    AnyView(preview).frame(height: previewSize).frame(maxWidth: .infinity)
-                    stickerResizeHandle(landscape: false, available: available)
-                    AnyView(stickerModePanel()).frame(height: panel).frame(maxWidth: .infinity)
-                }
-            }
-        }
+        return EditorResizableSplit(size: size, storedFraction: landscape ? stickerLandscapePanelFraction : stickerPortraitPanelFraction,
+            defaultFraction: landscape ? 0.55 : 0.65, label: "스티커 편집 패널 크기",
+            save: { setStickerPanelFraction($0, landscape: landscape) },
+            preview: AnyView(preview), panel: AnyView(stickerModePanel()))
     }
 
     func stickerPanelFraction(landscape: Bool, available: CGFloat, translation: CGFloat = 0) -> CGFloat {
@@ -171,47 +156,7 @@ extension EditorView {
         else { stickerPortraitPanelFraction = Double(fraction) }
     }
 
-    func stickerResizeHandle(landscape: Bool, available: CGFloat) -> some View {
-        let fraction = stickerPanelFraction(landscape: landscape, available: available, translation: stickerResizeTranslation)
-        return Capsule().fill(AppTheme.secondaryText.opacity(0.8))
-            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
-            .frame(width: landscape ? 24 : nil, height: landscape ? nil : 24)
-            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
-            .background(AppTheme.surface)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                    .updating($stickerResizeTranslation) { value, state, transaction in
-                        transaction.animation = nil
-                        state = landscape ? value.translation.width : value.translation.height
-                    }
-                    .onEnded { value in
-                        let translation = landscape ? value.translation.width : value.translation.height
-                        setStickerPanelFraction(stickerPanelFraction(landscape: landscape, available: available,
-                                                                    translation: translation), landscape: landscape)
-                    }
-            )
-            .onTapGesture(count: 2) {
-                setStickerPanelFraction(landscape ? 0.55 : 0.65, landscape: landscape)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("스티커 편집 패널 크기")
-            .accessibilityValue("\(Int((fraction * 100).rounded()))퍼센트")
-            .accessibilityHint(landscape ? "좌우로 드래그하여 조절, 두 번 탭하여 기본 크기" : "상하로 드래그하여 조절, 두 번 탭하여 기본 크기")
-            .accessibilityAdjustableAction { direction in
-                let change: CGFloat
-                switch direction {
-                case .increment: change = -available * 0.05
-                case .decrement: change = available * 0.05
-                @unknown default: return
-                }
-                setStickerPanelFraction(stickerPanelFraction(landscape: landscape, available: available,
-                                                            translation: change), landscape: landscape)
-            }
-            .accessibilityAction(named: Text("기본 크기로 복원")) {
-                setStickerPanelFraction(landscape ? 0.55 : 0.65, landscape: landscape)
-            }
-    }
+
 
     func stickerModePanel() -> some View {
         VStack(spacing: 0) {
@@ -399,20 +344,7 @@ extension EditorView {
 
     @ViewBuilder
     func stickerThumbnail(_ entry: StickerCatalogEntry) -> some View {
-        switch entry.kind {
-        case .emoji(let value): Text(value).font(.system(size: 30))
-        case .gif(let file):
-            if let image = StickerGIFLibrary.thumbnail(file) { Image(uiImage: image).resizable().scaledToFit() }
-            else { Image(systemName: "exclamationmark.triangle").foregroundStyle(AppTheme.secondaryText) }
-        default:
-            let sample: CanvasOverlay = {
-                var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5)
-                entry.apply(to: &item)
-                return item
-            }()
-            Image(uiImage: OverlayArtwork.previewImage(for: sample, size: CGSize(width: 96, height: 96), fontSize: nil))
-                .resizable().scaledToFit()
-        }
+        EditorStickerPoster(entry: entry)
     }
 
     var stickerImportPanel: some View {
@@ -573,6 +505,40 @@ extension EditorView {
                 HStack(spacing: 8) { textAnimationOptions(item) }.scrollTargetLayout().padding(.horizontal, 12)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.animation", category: animationTab), anchor: .leading)
             textAnimationTiming(item)
+        }
+    }
+}
+
+private struct EditorStickerPoster: View {
+    let entry: StickerCatalogEntry
+    @Environment(\.editorPanelResizing) private var resizing
+    @State private var poster: UIImage?
+    @State private var loadedID: String?
+
+    var body: some View {
+        Group {
+            if case .emoji(let value) = entry.kind {
+                Text(value).font(.system(size: 30))
+            } else if let poster {
+                Image(uiImage: poster).resizable().scaledToFit()
+            } else {
+                Image(systemName: loadedID == entry.id ? "exclamationmark.triangle" : "photo")
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
+        }
+        .task(id: entry.id + "|" + String(resizing)) { @MainActor in
+            guard !resizing, loadedID != entry.id else { return }
+            do { try await Task.sleep(for: .milliseconds(80)); try Task.checkCancellation() }
+            catch { return }
+            switch entry.kind {
+            case .emoji: break
+            case .gif(let file): poster = StickerGIFLibrary.thumbnail(file)
+            default:
+                var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5)
+                entry.apply(to: &item)
+                poster = OverlayArtwork.previewImage(for: item, size: CGSize(width: 96, height: 96), fontSize: nil)
+            }
+            loadedID = entry.id
         }
     }
 }

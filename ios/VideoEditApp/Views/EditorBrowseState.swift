@@ -76,22 +76,50 @@ struct EditorBrowseMemory {
     }
 }
 
-// iOS 17의 안정적인 항목 ID 기준 복원. 분류/검색별 ScrollView만 새로 만들고
-// 입력 필드, 초안, 미리보기 플레이어의 정체성은 바꾸지 않습니다.
+// 스크롤 ID는 ScrollView의 로컬 상태입니다. 바깥쪽 탐색 저장소는 복원과 기록에만 사용합니다.
 extension View {
     @ViewBuilder
     func editorBrowsePosition(_ memory: Binding<EditorBrowseMemory>, key: EditorBrowseKey,
                               validIDs: [String]? = nil, anchor: UnitPoint = .top,
                               preserveViewIdentity: Bool = false) -> some View {
-        let position = Binding<String?>(get: {
-            memory.wrappedValue.anchor(for: key, validIDs: validIDs) ?? validIDs?.first
-        }, set: { id in
-            memory.wrappedValue.remember(id, for: key, validIDs: validIDs)
-        })
         if preserveViewIdentity {
-            self.scrollPosition(id: position, anchor: anchor)
+            modifier(EditorLocalBrowsePosition(memory: memory.wrappedValue, key: key, validIDs: validIDs, anchor: anchor))
         } else {
-            self.scrollPosition(id: position, anchor: anchor).id(key)
+            modifier(EditorLocalBrowsePosition(memory: memory.wrappedValue, key: key, validIDs: validIDs, anchor: anchor)).id(key)
         }
+    }
+}
+
+struct EditorLocalBrowsePosition: ViewModifier {
+    let memory: EditorBrowseMemory
+    let key: EditorBrowseKey
+    let validIDs: [String]?
+    let anchor: UnitPoint
+    @Environment(\.editorPanelResizing) private var resizing
+    @State private var position: String?
+
+    init(memory: EditorBrowseMemory, key: EditorBrowseKey, validIDs: [String]?, anchor: UnitPoint) {
+        self.memory = memory
+        self.key = key
+        self.validIDs = validIDs
+        self.anchor = anchor
+        _position = State(initialValue: memory.anchor(for: key, validIDs: validIDs))
+    }
+
+    func body(content: Content) -> some View {
+        content.scrollPosition(id: $position, anchor: anchor)
+            .onChange(of: key) { _, newKey in
+                position = memory.anchor(for: newKey, validIDs: validIDs) ?? validIDs?.first
+            }
+            .onChange(of: validIDs) { _, ids in
+                if let position, ids?.contains(position) == false { self.position = nil }
+            }
+            .onChange(of: position) { _, id in
+                guard !resizing else { return }
+                memory.remember(id, for: key, validIDs: validIDs)
+            }
+            .onChange(of: resizing) { _, active in
+                if !active { memory.remember(position, for: key, validIDs: validIDs) }
+            }
     }
 }

@@ -327,3 +327,92 @@ struct AudioFadeSettings: View {
         }
     }
 }
+
+// 크기 조절은 편집기 전체의 GestureState가 아니라 이 분할 뷰가 소유합니다.
+private struct EditorPanelResizingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var editorPanelResizing: Bool {
+        get { self[EditorPanelResizingKey.self] }
+        set { self[EditorPanelResizingKey.self] = newValue }
+    }
+}
+
+struct EditorResizableSplit<Preview: View, Panel: View>: View {
+    let size: CGSize
+    let storedFraction: Double
+    let defaultFraction: Double
+    let label: String
+    let save: (CGFloat) -> Void
+    let preview: Preview
+    let panel: Panel
+
+    @GestureState private var translation: CGFloat? = nil
+
+    private var landscape: Bool { size.width > size.height }
+    private var available: CGFloat { max(1, (landscape ? size.width : size.height) - 24) }
+    private var base: Double { storedFraction.isFinite ? storedFraction : defaultFraction }
+    private var resizing: Bool { translation != nil }
+    private func fraction(_ movement: CGFloat = 0) -> CGFloat {
+        StickerPanelLayout.fraction(base, available: available, landscape: landscape, translation: movement)
+    }
+    private func commit(_ value: CGFloat) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { save(value) }
+    }
+
+    var body: some View {
+        let panelSize = available * fraction(translation ?? 0)
+        Group {
+            if landscape {
+                HStack(spacing: 0) {
+                    preview.frame(width: available - panelSize).frame(maxHeight: .infinity)
+                    handle.frame(width: 24)
+                    panel.frame(width: panelSize).frame(maxHeight: .infinity)
+                        .environment(\.editorPanelResizing, resizing)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    preview.frame(height: available - panelSize).frame(maxWidth: .infinity)
+                    handle.frame(height: 24)
+                    panel.frame(height: panelSize).frame(maxWidth: .infinity)
+                        .environment(\.editorPanelResizing, resizing)
+                }
+            }
+        }
+        .transaction { transaction in
+            if resizing { transaction.animation = nil; transaction.disablesAnimations = true }
+        }
+    }
+
+    private var handle: some View {
+        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
+            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
+            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
+            .background(AppTheme.surface).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($translation) { value, state, transaction in
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                    state = landscape ? value.translation.width : value.translation.height
+                }
+                .onEnded { value in
+                    commit(fraction(landscape ? value.translation.width : value.translation.height))
+                })
+            .onTapGesture(count: 2) { commit(CGFloat(defaultFraction)) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue("\(Int((fraction(translation ?? 0) * 100).rounded()))퍼센트")
+            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: commit(fraction(-available * 0.05))
+                case .decrement: commit(fraction(available * 0.05))
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: Text("기본 크기로 복원")) { commit(CGFloat(defaultFraction)) }
+    }
+}

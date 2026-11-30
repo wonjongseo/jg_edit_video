@@ -17,12 +17,13 @@ struct TransitionSampleThumbnail: View {
     let viewportHeight: CGFloat
     let autoplay: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.editorPanelResizing) private var resizing
     @State private var visible = false
     @State private var poster: CGImage?
     @State private var loop: VideoEffectSampleCache.Preview?
     @State private var failed = false
 
-    private var mode: Int { visible ? (autoplay && !reduceMotion ? 2 : 1) : 0 }
+    private var mode: Int { visible && !resizing ? (autoplay && !reduceMotion ? 2 : 1) : 0 }
     var body: some View {
         ZStack {
             AppTheme.surface
@@ -64,13 +65,13 @@ struct TransitionSampleThumbnail: View {
                         try Task.checkCancellation()
                         poster = still.frames.first
                     }
-                    if request == 2 {
+                    if request == 2 && loop == nil {
                         let frames = try await TransitionSampleCache.shared.preview(kind: entry.id, animated: true)
                         try Task.checkCancellation(); loop = frames
                     }
                 } catch { if !Task.isCancelled { failed = true } }
             }
-            .onChange(of: mode) { _, request in if request != 2 { loop = nil } }
+            .onChange(of: mode) { _, request in if request != 2 && !resizing { loop = nil } }
             .onDisappear { visible = false; poster = nil; loop = nil }
             .accessibilityHidden(true)
     }
@@ -78,7 +79,7 @@ struct TransitionSampleThumbnail: View {
     private func update(_ frame: CGRect) {
         let overlap = min(frame.maxY,viewportHeight) - max(frame.minY,0)
         visible = viewportHeight > 0 && overlap > 8
-        if !visible { loop = nil }
+        if !visible && !resizing { loop = nil }
     }
     private func sample(_ frame: CGImage) -> some View {
         Image(decorative: frame, scale: 1, orientation: .up).resizable().scaledToFill()
@@ -95,13 +96,14 @@ struct EffectSampleThumbnail: View {
     let tint: Color
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.editorPanelResizing) private var resizing
     @State private var isVisible = false
     @State private var poster: CGImage?
     @State private var loop: VideoEffectSampleCache.Preview?
     @State private var failed = false
 
     private var requestMode: Int {
-        guard isVisible, renderAllowed else { return 0 }
+        guard isVisible, renderAllowed, !resizing else { return 0 }
         return entry.animated && autoplay && !reduceMotion ? 2 : 1
     }
 
@@ -153,10 +155,14 @@ struct EffectSampleThumbnail: View {
             guard mode > 0 else { return }
             failed = false
             do {
-                let still = try await VideoEffectSampleCache.shared.preview(kind: entry.id, animated: false)
+                try await Task.sleep(for: .milliseconds(150))
                 try Task.checkCancellation()
-                poster = still.frames.first
-                if mode == 2 {
+                if poster == nil {
+                    let still = try await VideoEffectSampleCache.shared.preview(kind: entry.id, animated: false)
+                    try Task.checkCancellation()
+                    poster = still.frames.first
+                }
+                if mode == 2 && loop == nil {
                     let animated = try await VideoEffectSampleCache.shared.preview(kind: entry.id, animated: true)
                     try Task.checkCancellation()
                     loop = animated
@@ -169,7 +175,7 @@ struct EffectSampleThumbnail: View {
             }
         }
         .onChange(of: requestMode) { _, mode in
-            if mode != 2 { loop = nil }
+            if mode != 2 && !resizing { loop = nil }
         }
         .onDisappear {
             isVisible = false
@@ -185,7 +191,7 @@ struct EffectSampleThumbnail: View {
         let visible = viewportHeight > 0 && overlap > 8
         if isVisible != visible {
             isVisible = visible
-            if !visible { loop = nil; poster = nil }
+            if !visible && !resizing { loop = nil; poster = nil }
         }
     }
 
@@ -203,7 +209,9 @@ struct ColorFilterThumbnail: View {
     let grade: ClipColorGrade
     let lutURL: URL?
     var source: ColorThumbnailSource? = nil
+    @Environment(\.editorPanelResizing) private var resizing
     @State private var image: CGImage?
+    @State private var renderedKey: String?
     @State private var failed = false
 
     var body: some View {
@@ -219,13 +227,18 @@ struct ColorFilterThumbnail: View {
                     .font(.system(size: 20)).foregroundStyle(AppTheme.secondaryText)
             }
         }.clipped()
-            .task(id: key + "|" + (source?.key ?? "pending")) {
+            .task(id: key + "|" + (source?.key ?? "pending") + "|" + String(resizing)) {
+                guard !resizing, let source else { return }
+                let requestKey = key + "|" + source.key
+                guard renderedKey != requestKey else { return }
                 image = nil; failed = false
-                guard let source else { return }
                 do {
+                    try await Task.sleep(for: .milliseconds(100))
+                    try Task.checkCancellation()
                     let value = try await ColorFilterThumbnailCache.shared.thumbnail(key: key, grade: grade, lutURL: lutURL, source: source)
                     try Task.checkCancellation()
                     image = value
+                    renderedKey = requestKey
                 } catch { if !Task.isCancelled { failed = true } }
             }
             .accessibilityHidden(true)

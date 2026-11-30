@@ -107,36 +107,7 @@ extension EditorView {
         else { audioPortraitPanelFraction = Double(fraction) }
     }
 
-    func audioResizeHandle(landscape: Bool, available: CGFloat) -> some View {
-        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
-            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
-            .frame(width: landscape ? 24 : nil, height: landscape ? nil : 24)
-            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
-            .background(AppTheme.surface).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                .updating($audioResizeTranslation) { value, state, transaction in
-                    transaction.animation = nil
-                    state = landscape ? value.translation.width : value.translation.height
-                }
-                .onEnded { value in
-                    let translation = landscape ? value.translation.width : value.translation.height
-                    setAudioPanelFraction(audioPanelFraction(landscape: landscape, available: available,
-                                                              translation: translation), landscape: landscape)
-                })
-            .onTapGesture(count: 2) { setAudioPanelFraction(landscape ? 0.55 : 0.65, landscape: landscape) }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("오디오 편집 패널 크기")
-            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
-            .accessibilityAdjustableAction { direction in
-                let delta: CGFloat
-                switch direction {
-                case .increment: delta = -available * 0.05
-                case .decrement: delta = available * 0.05
-                @unknown default: return
-                }
-                setAudioPanelFraction(audioPanelFraction(landscape: landscape, available: available, translation: delta), landscape: landscape)
-            }
-    }
+
 
     var audioVideoPreview: some View {
         VStack(spacing: 0) {
@@ -149,22 +120,10 @@ extension EditorView {
     @ViewBuilder
     func audioEditorLayout(size: CGSize) -> some View {
         let landscape = size.width > size.height
-        let available = max(1, (landscape ? size.width : size.height) - 24)
-        let fraction = audioPanelFraction(landscape: landscape, available: available, translation: audioResizeTranslation)
-        let panel = available * fraction
-        if landscape {
-            HStack(spacing: 0) {
-                AnyView(audioVideoPreview).frame(width: available - panel).frame(maxHeight: .infinity)
-                audioResizeHandle(landscape: true, available: available)
-                AnyView(audioModePanel).frame(width: panel).frame(maxHeight: .infinity)
-            }
-        } else {
-            VStack(spacing: 0) {
-                AnyView(audioVideoPreview).frame(height: available - panel).frame(maxWidth: .infinity)
-                audioResizeHandle(landscape: false, available: available)
-                AnyView(audioModePanel).frame(height: panel).frame(maxWidth: .infinity)
-            }
-        }
+        EditorResizableSplit(size: size, storedFraction: landscape ? audioLandscapePanelFraction : audioPortraitPanelFraction,
+            defaultFraction: landscape ? 0.55 : 0.65, label: "오디오 편집 패널 크기",
+            save: { setAudioPanelFraction($0, landscape: landscape) },
+            preview: AnyView(audioVideoPreview), panel: AnyView(audioModePanel))
     }
 
     var isAudioCatalogPage: Bool {
