@@ -21,6 +21,7 @@ struct EditProject: Identifiable, Codable, Hashable {
     var videoLayers: [VideoLayer]? = nil
     // 타임라인 표시 순서만 저장합니다. 실제 합성 레이어의 앞뒤 순서는 유지합니다.
     var timelineTrackOrder: [String]? = nil
+    var timelineTrackNames: [String: String]? = nil
     // 최근 적용한 스타일의 이름 대신 안정적인 ID를 저장합니다. 기존 프로젝트는 nil입니다.
     var recentTemplateID: String? = nil
     // 번역 언어는 프로젝트별 사용자 설정으로, 오래된 프로젝트는 nil입니다.
