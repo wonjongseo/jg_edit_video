@@ -308,6 +308,15 @@ struct VisualMotionDraft: Equatable {
             global <= timelineRange.upperBound+0.000001
     }
 
+    // 화면에 실제 표시된 마름모는 프레임 스냅과 별개로 저장된 키의 정확한 시각을 선택합니다.
+    func existingMarkerKey(at global: Double) -> Double? {
+        guard contains(global), rate.isFinite, rate > 0 else { return nil }
+        let storage = storageTime(global)
+        return times.min(by: { abs($0-storage) < abs($1-storage) }).flatMap {
+            abs(globalTime($0)-global) <= 0.000001 ? $0 : nil
+        }
+    }
+
     // 키는 프로젝트 시간으로 반 프레임 이내에서만 선택합니다. 범위 밖의 커서는 끝점과 혼동하지 않습니다.
     func key(at global: Double, frameDuration: Double = 1.0/30, channel: VisualMotionChannel? = nil) -> Double? {
         guard contains(global) else { return nil }
