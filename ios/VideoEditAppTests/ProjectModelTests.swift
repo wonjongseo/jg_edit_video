@@ -2180,6 +2180,28 @@ final class ProjectModelTests: XCTestCase {
     }
 
     @MainActor
+    func testProjectRenamePersistsNameWithoutChangingMediaAndKeepsUndoSnapshot() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let clip = EditClip(fileName: "source.mov", sourceDuration: 6, end: 6)
+        var project = EditProject(name: "새 프로젝트", clips: [clip])
+        XCTAssertTrue(library.save(project))
+        let snapshot = EditorSnapshot(clips: project.clips, name: project.name)
+        project.name = "여행 브이로그"
+        XCTAssertTrue(library.save(project, history: EditorHistory(undo: [snapshot])))
+        let reopened = ProjectLibrary(documentsDirectory: directory)
+        let saved = try XCTUnwrap(reopened.projects.first)
+        XCTAssertEqual(saved.id, project.id)
+        XCTAssertEqual(saved.name, "여행 브이로그")
+        XCTAssertEqual(saved.clips, [clip])
+        let undo = reopened.loadHistory(projectID: project.id).undo
+        XCTAssertEqual(undo.last?.name, "새 프로젝트")
+        XCTAssertEqual(undo.last?.clips, [clip])
+    }
+
+    @MainActor
     func testHistoryIsLoadedOnlyForMatchingSavedProjectRevision() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

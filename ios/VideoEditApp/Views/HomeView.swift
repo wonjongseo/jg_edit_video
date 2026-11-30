@@ -265,7 +265,7 @@ struct MediaSelectionView: View {
                                 let position = selected.firstIndex { $0.localIdentifier == asset.localIdentifier }
                                 Button {
                                     if let position { selected.remove(at: position) }
-                                    else if selected.count < 20 { selected.append(asset) }
+                                    else { selected.append(asset) }
                                 } label: {
                                     MediaAssetThumbnail(asset: asset, position: position)
                                 }.buttonStyle(.plain)
@@ -273,7 +273,7 @@ struct MediaSelectionView: View {
                         }
                     }
                     HStack {
-                        Text("선택 \(selected.count)/20").foregroundStyle(.secondary)
+                        Text("선택 \(selected.count)개").foregroundStyle(.secondary)
                         Spacer()
                         Button("추가") {
                             let result = selected

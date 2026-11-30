@@ -1499,6 +1499,8 @@ struct EditorView: View {
     @State private var addingVideoLayer = false
     @State private var titleDraft = ""
     @State private var showTitleEditor = false
+    @State private var projectNameDraft = ""
+    @State private var showProjectNameEditor = false
     @State private var canvasMode = false
     @State private var canvasTab = "비율"
     @State private var canvasDraft: CanvasEditDraft?
@@ -2066,13 +2068,53 @@ struct EditorView: View {
         }
     }
 
+    // 영상 위에 배치하는 제목과 별개인 프로젝트 이름 편집입니다.
+    private var projectNameButton: some View {
+        Button {
+            pausePlayback()
+            projectNameDraft = project.name
+            showProjectNameEditor = true
+        } label: {
+            HStack(spacing: 4) {
+                Text(project.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1).truncationMode(.tail)
+                Image(systemName: "pencil")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize()
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .disabled(importing)
+            .accessibilityLabel("프로젝트 이름 변경")
+            .accessibilityValue(project.name)
+            .accessibilityIdentifier("editor.renameProject")
+            .alert("프로젝트 이름 변경", isPresented: $showProjectNameEditor) {
+                TextField("프로젝트 이름", text: $projectNameDraft)
+                Button("취소", role: .cancel) {}
+                Button("저장") { saveProjectName() }
+                    .disabled(projectNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } message: {
+                Text("프로젝트 목록에 표시되는 이름이에요.")
+            }
+    }
+
+    private func saveProjectName() {
+        let name = projectNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != project.name else { return }
+        finishMotionEditor(save: true)
+        pushUndo()
+        project.name = name
+        persist()
+    }
+
     private var topBar: some View {
         HStack(spacing: 4) {
             Button { finishMotionEditor(save:true,rebuild:false); persist(); dismiss() } label: {
                 Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44)
             }.disabled(importing).accessibilityLabel("프로젝트 목록으로")
             VStack(alignment: .leading, spacing: 3) {
-                Text(project.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                projectNameButton
                 Button(motionDraft?.hasChanges == true ? "키프레임 편집 중" : (library.indexSaveFailed || library.historySaveFailed ? "저장 실패 · 재시도" : "자동 저장됨")) {
                     finishMotionEditor(save:true)
                     persist()
