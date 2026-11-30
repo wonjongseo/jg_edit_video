@@ -133,31 +133,25 @@ extension EditorView {
         }
     }
 
-    func applyTranslatedCaptions(original: [CanvasOverlay], translated: [String], keepOriginal: Bool) {
-        guard original.count == translated.count,
-              original.allSatisfy({ old in project.canvasOverlays.contains(where: { $0 == old }) }) else {
-            importError = "번역하는 동안 원본 텍스트가 변경되어 결과를 적용하지 않았습니다."
-            return
-        }
-        pausePlayback(); pushUndo()
-        var overlays = project.canvasOverlays
-        for (item, text) in zip(original, translated) {
-            guard let index = overlays.firstIndex(where: { $0.id == item.id }) else { continue }
-            if keepOriginal {
-                var copy = item
-                copy.id = UUID(); copy.text = text
-                copy.y = max(0.05, item.y - 0.1)
-                copy.motion = item.motion?.map { point in
-                    var value = point; value.y = max(0.05, point.y - 0.1); return value
-                }
-                overlays.append(copy)
-            } else { overlays[index].text = text }
-        }
-        project.overlays = overlays
-        persist(); refreshPreview()
+    func openSubtitleTranslation(selection: Set<UUID> = []) {
+        guard !generatingCaptions, !overlayDraftMode else { return }
+        pausePlayback()
+        subtitleTranslationSelection = selection
+        showSubtitleTranslation = true
     }
 
-    func generateCaptions(locale: String) {
+    func applyTranslatedCaptions(original: [CanvasOverlay], translated: [String], options: SubtitleTranslationOptions) -> Bool {
+        guard let overlays = SubtitleTranslationPolicy.applying(original: original, translated: translated,
+                to: project.canvasOverlays, options: options) else { return false }
+        guard overlays != project.canvasOverlays else { return true }
+        pausePlayback(); pushUndo()
+        project.overlays = overlays
+        persist(); refreshPreview()
+        showEditorSnackbar("자막 \(translated.count)개 번역 적용", icon: "character.bubble")
+        return true
+    }
+
+    func generateCaptions(locale: String, translateAfter: Bool = false) {
         guard !generatingCaptions else { return }
         pausePlayback(); generatingCaptions = true; captionError = nil
         let clips = project.clips
@@ -169,9 +163,19 @@ extension EditorView {
                 guard project.id == projectID, project.clips == clips else { throw CaptionRecognitionError.projectChanged }
                 guard !cues.isEmpty else { throw CaptionRecognitionError.noSpeech }
                 pushUndo()
-                project.overlays = project.canvasOverlays + cues.map { CanvasOverlay(text: $0.text, x: 0.5, y: 0.85, visibleFrom: $0.start, visibleUntil: $0.end) }
+                let captions = cues.map { cue in
+                    CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
+                                  subtitleRole: "caption", subtitleLanguage: locale)
+                }
+                project.overlays = project.canvasOverlays + captions
                 persist(); refreshPreview()
                 showEditorSnackbar("자동 자막 \(cues.count)개를 추가했습니다.", icon: "captions.bubble")
+                if translateAfter {
+                    if #available(iOS 18.0, *) {
+                        subtitleTranslationSelection = Set(captions.map(\.id))
+                        showSubtitleTranslation = true
+                    }
+                }
             } catch is CancellationError {
                 // 취소는 오류 경고를 표시하지 않습니다.
             } catch {
@@ -242,7 +246,7 @@ extension EditorView {
                     contextualMenuLabel(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble")
                 }.buttonStyle(.plain).disabled(generatingCaptions || project.duration <= 0)
                 if #available(iOS 18.0, *) {
-                    mainClipAction("자막 번역", icon: "character.bubble") { showSubtitleTranslation = true }
+                    mainClipAction("자막 번역", icon: "character.bubble") { openSubtitleTranslation() }
                         .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
                 } else {
                     mainClipAction("자막 번역", icon: "character.bubble") {}
@@ -254,7 +258,17 @@ extension EditorView {
                     .disabled(project.duration <= 0)
                 mainClipAction("SRT 내보내기", icon: "square.and.arrow.up") { saveTextSRT() }
                     .disabled(!project.canvasOverlays.contains { $0.text != nil })
-                Color.clear.frame(maxWidth: .infinity).frame(height: 46).accessibilityHidden(true)
+                if #available(iOS 18.0, *) {
+                    Menu {
+                        Button("한국어") { generateCaptions(locale: "ko-KR", translateAfter: true) }
+                        Button("English") { generateCaptions(locale: "en-US", translateAfter: true) }
+                        Button("日本語") { generateCaptions(locale: "ja-JP", translateAfter: true) }
+                    } label: {
+                        contextualMenuLabel("자막+번역", icon: "captions.bubble.fill")
+                    }.buttonStyle(.plain).disabled(generatingCaptions || project.duration <= 0)
+                } else {
+                    Color.clear.frame(maxWidth: .infinity).frame(height: 46).accessibilityHidden(true)
+                }
             }
         }.padding(.horizontal, 10).padding(.vertical, 5)
             .background(AppTheme.background).accessibilityIdentifier("editor.textCreationPanel")
@@ -320,6 +334,11 @@ extension EditorView {
     func overlayMoreGrid(_ item: CanvasOverlay) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
             if item.text != nil {
+                if #available(iOS 18.0, *) {
+                    mainClipAction("선택 번역", icon: "character.bubble") {
+                        openSubtitleTranslation(selection: [item.id])
+                    }.disabled(item.locked == true || item.hidden == true || generatingCaptions)
+                }
                 Menu {
                     Button("한국어") { generateSpeech(for: item, language: "ko-KR") }
                     Button("English") { generateSpeech(for: item, language: "en-US") }

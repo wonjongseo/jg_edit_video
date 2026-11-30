@@ -55,6 +55,10 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var animationInDuration: Double? = nil
     var animationOutDuration: Double? = nil
     var animationLoopSpeed: Double? = nil
+    // nil은 기존 일반 텍스트/분류되지 않은 자막입니다. 이전 JSON과 호환됩니다.
+    var subtitleRole: String? = nil
+    var subtitleLanguage: String? = nil
+    var subtitleTranslationGroup: UUID? = nil
 
     mutating func applyTextStyle(from source: CanvasOverlay) {
         scale = source.scale; opacity = source.opacity; style = source.style

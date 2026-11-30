@@ -6,6 +6,38 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testTranslationTargetsExcludeGeneralTextAndRespectSelectionAndRange() {
+        let caption = CanvasOverlay(text: "hello", x: 0.5, y: 0.85, visibleFrom: 1, visibleUntil: 3, subtitleRole: "caption")
+        let title = CanvasOverlay(text: "Title", x: 0.5, y: 0.2, visibleFrom: 0, visibleUntil: 6)
+        var locked = caption; locked.id = UUID(); locked.locked = true
+        let all = [caption, title, locked]
+        XCTAssertEqual(SubtitleTranslationPolicy.targets(all, scope: .all, selected: [], includeGeneralText: false, start: 0, end: 6, duration: 6), [caption])
+        XCTAssertEqual(SubtitleTranslationPolicy.targets(all, scope: .selected, selected: [title.id, locked.id], includeGeneralText: false, start: 0, end: 6, duration: 6), [title])
+        XCTAssertTrue(SubtitleTranslationPolicy.targets(all, scope: .range, selected: [], includeGeneralText: false, start: 3, end: 6, duration: 6).isEmpty)
+        XCTAssertEqual(SubtitleTranslationPolicy.targets(all, scope: .range, selected: [], includeGeneralText: false, start: 2, end: 4, duration: 6), [caption])
+    }
+
+    func testTranslationDraftPreservesTimingOriginalAndRejectsStaleSource() throws {
+        let caption = CanvasOverlay(text: "hello", x: 0.5, y: 0.85, visibleFrom: 1, visibleUntil: 3, subtitleRole: "caption")
+        let options = SubtitleTranslationOptions(keepOriginal: true, verticalOffset: -0.12, scaleMultiplier: 0.8, color: "FFFFFF", language: "ko")
+        let result = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [caption], translated: ["안녕"], to: [caption], options: options))
+        XCTAssertEqual(result.count, 2)
+        XCTAssertEqual(result[0], caption)
+        XCTAssertNotEqual(result[1].id, caption.id)
+        XCTAssertEqual(result[1].visibleFrom, caption.visibleFrom)
+        XCTAssertEqual(result[1].visibleUntil, caption.visibleUntil)
+        XCTAssertEqual(result[1].subtitleRole, "translation")
+        XCTAssertEqual(result[1].y, 0.73, accuracy: 0.001)
+        XCTAssertEqual(result[1].safeScale, 0.8, accuracy: 0.001)
+        var changed = caption; changed.text = "changed"
+        XCTAssertNil(SubtitleTranslationPolicy.applying(original: [caption], translated: ["안녕"], to: [changed], options: options))
+        XCTAssertNil(SubtitleTranslationPolicy.applying(original: [caption], translated: [""], to: [caption], options: options))
+        let replaced = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [caption], translated: ["안녕"], to: [caption], options: SubtitleTranslationOptions(keepOriginal: false, language: "ko")))
+        XCTAssertEqual(replaced.first?.id, caption.id)
+        XCTAssertEqual(replaced.first?.text, "안녕")
+    }
+
+
     func testCaptionNoSpeechIsNotARecognitionServiceFailure() {
         XCTAssertTrue(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
         XCTAssertFalse(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1101)))

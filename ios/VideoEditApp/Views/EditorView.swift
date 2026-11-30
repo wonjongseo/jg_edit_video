@@ -72,6 +72,7 @@ struct EditorView: View {
     @State var showSubtitleImporter = false
     @State var showSubtitleExporter = false
     @State var showSubtitleTranslation = false
+    @State var subtitleTranslationSelection: Set<UUID> = []
     @State var subtitleDocument = SubtitleDocument(text: "")
     @Environment(\.scenePhase) var scenePhase
     @State var playhead: Double = 0
@@ -541,7 +542,7 @@ struct EditorView: View {
                 guard cues.allSatisfy({ $0.start >= 0 && $0.end <= project.duration + 0.001 }) else { throw SubtitleError.outsideProject }
                 pausePlayback(); pushUndo()
                 let overlays = cues.map { cue in
-                    CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: min(project.duration, cue.end))
+                    CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: min(project.duration, cue.end), subtitleRole: "caption")
                 }
                 project.overlays = project.canvasOverlays + overlays
                 if let first = overlays.first { overlaySelection = first.id; selectedTrack = .overlay(first.id) }
@@ -699,8 +700,9 @@ struct EditorView: View {
                       onCompletion: handleAudioImport)
         .sheet(isPresented: $showSubtitleTranslation) {
             if #available(iOS 18.0, *) {
-                SubtitleTranslationView(items: project.canvasOverlays.filter { $0.hidden != true && $0.locked != true && !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { original, translated, keepOriginal in
-                    applyTranslatedCaptions(original: original, translated: translated, keepOriginal: keepOriginal)
+                SubtitleTranslationView(items: SubtitleTranslationPolicy.eligible(project.canvasOverlays),
+                    duration: project.duration, initialSelection: subtitleTranslationSelection) { original, translated, options in
+                    applyTranslatedCaptions(original: original, translated: translated, options: options)
                 }
             }
         }

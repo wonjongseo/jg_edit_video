@@ -71,3 +71,80 @@ private extension String {
         return result.reversed()
     }
 }
+
+enum SubtitleTranslationScope: String, CaseIterable, Identifiable {
+    case all = "전체", selected = "선택", range = "시간 구간"
+    var id: String { rawValue }
+}
+
+struct SubtitleTranslationOptions {
+    var keepOriginal = true
+    var verticalOffset = -0.12
+    var scaleMultiplier = 1.0
+    var color: String? = nil
+    var language: String
+}
+
+enum SubtitleTranslationPolicy {
+    static func eligible(_ items: [CanvasOverlay]) -> [CanvasOverlay] {
+        items.filter { $0.hidden != true && $0.locked != true &&
+            !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    static func targets(_ items: [CanvasOverlay], scope: SubtitleTranslationScope,
+                        selected: Set<UUID>, includeGeneralText: Bool,
+                        start: Double, end: Double, duration: Double) -> [CanvasOverlay] {
+        eligible(items).filter { item in
+            if scope == .selected { return selected.contains(item.id) }
+            guard includeGeneralText || item.subtitleRole == "caption" else { return false }
+            if scope == .range {
+                guard start.isFinite, end.isFinite, start >= 0, end <= duration, end > start else { return false }
+                let interval = item.interval(duration: duration)
+                return interval.lowerBound < end && interval.upperBound > start
+            }
+            return true
+        }.sorted {
+            let a = $0.interval(duration: duration).lowerBound, b = $1.interval(duration: duration).lowerBound
+            return a == b ? $0.id.uuidString < $1.id.uuidString : a < b
+        }
+    }
+
+    // 번역 확정 전에는 프로젝트를 건드리지 않으며 오래된 스냅샷도 적용하지 않습니다.
+    static func applying(original: [CanvasOverlay], translated: [String], to current: [CanvasOverlay],
+                         options: SubtitleTranslationOptions) -> [CanvasOverlay]? {
+        guard !original.isEmpty, original.count == translated.count,
+              Set(original.map(\.id)).count == original.count,
+              original.allSatisfy({ current.contains($0) && $0.locked != true && $0.hidden != true }),
+              translated.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+        var result = current
+        let group = UUID()
+        for (item, text) in zip(original, translated) {
+            guard let index = result.firstIndex(where: { $0.id == item.id }) else { return nil }
+            var copy = item
+            copy.text = text
+            copy.subtitleLanguage = options.language
+            if item.subtitleRole == "caption" || item.subtitleRole == "translation" {
+                copy.subtitleRole = options.keepOriginal ? "translation" : item.subtitleRole
+            }
+            if options.keepOriginal {
+                copy.id = UUID()
+                copy.subtitleTranslationGroup = group
+                let offset = options.verticalOffset
+                copy.y = min(0.95, max(0.05, item.y + offset))
+                copy.motion = item.motion?.map { point in
+                    var p = point; p.y = min(0.95, max(0.05, p.y + offset)); return p
+                }
+            }
+            if options.scaleMultiplier != 1 {
+                let factor = options.scaleMultiplier
+                copy.scale = min(2, max(0.35, item.safeScale * factor))
+                copy.scaleMotion = item.scaleMotion?.map { point in
+                    var p = point; p.x = min(2, max(0.35, p.x * factor)); return p
+                }
+            }
+            if let color = options.color { copy.textColor = color }
+            if options.keepOriginal { result.append(copy) } else { result[index] = copy }
+        }
+        return result
+    }
+}
