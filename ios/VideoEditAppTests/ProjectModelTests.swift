@@ -3000,4 +3000,161 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testSpeedCurveMapsTrimmedSourceToContinuousOutput() {
+        let curve = SpeedCurve(rates:[0.5,1,3,1,0.5])
+        let segments = curve.segments(from:2,to:12)
+        XCTAssertEqual(segments.count,80)
+        XCTAssertEqual(segments.first?.sourceStart,2)
+        XCTAssertEqual(segments.last?.sourceEnd,12)
+        XCTAssertEqual(curve.rate(at:0.5),3,accuracy:0.000001)
+        for (a,b) in zip(segments,segments.dropFirst()) {
+            XCTAssertEqual(a.sourceEnd,b.sourceStart,accuracy:0.000001)
+            XCTAssertEqual(a.outputStart+a.length,b.outputStart,accuracy:0.000001)
+        }
+        XCTAssertEqual(SpeedCurve.outputTime(2,segments:segments),0,accuracy:0.000001)
+        XCTAssertEqual(SpeedCurve.outputTime(12,segments:segments),curve.duration(from:2,to:12),accuracy:0.000001)
+        XCTAssertEqual(SpeedCurve(rates:[2,2,2,2,2]).duration(from:2,to:12),5,accuracy:0.000001)
+    }
+
+    func testAdvancedRetimeAndFreezePreserveTimelineIdentityAndShiftUnlockedTracks() {
+        let clip = EditClip(fileName:"original.mp4",sourceDuration:8,start:2,end:6)
+        let other = EditClip(fileName:"other.mp4",sourceDuration:3,end:3)
+        var project = EditProject(name:"advanced",clips:[clip,other],
+            cues:[AudioCue(file:"sound.m4a",label:"sound",start:4.5)])
+        let updated = DerivedClipEdit.retimed(clip,file:"new.mp4",duration:2,label:"속도 곡선",
+                                             timeMap:{ ($0-2)/2 })
+        XCTAssertTrue(project.replaceRetime(original:clip,updated:updated))
+        XCTAssertEqual(project.clips.map(\.id),[clip.id,other.id])
+        XCTAssertEqual(project.duration,5,accuracy:0.000001)
+        XCTAssertEqual(project.cues?.first?.start,2.5)
+        XCTAssertFalse(project.replaceRetime(original:clip,updated:updated))
+        let frozen = DerivedClipEdit.freeze(updated,file:"still.mp4",seconds:1,duration:2)
+        XCTAssertTrue(project.insertFreeze(original:updated,frozen:frozen,at:1))
+        XCTAssertEqual(project.clips.map(\.fileName),["new.mp4","still.mp4","new.mp4","other.mp4"])
+        XCTAssertEqual(project.clips[0].end,1,accuracy:0.000001)
+        XCTAssertEqual(project.clips[2].start,1,accuracy:0.000001)
+        XCTAssertTrue(project.clips[1].originalAudioDetached == true)
+        XCTAssertEqual(project.duration,7,accuracy:0.000001)
+        XCTAssertEqual(project.cues?.first?.start,4.5)
+    }
+
+    func testAdvancedVisualSettingsRoundTripAndCancelDoesNotChangeProject() throws {
+        let clip = EditClip(fileName:"source.mp4",sourceDuration:3,end:3)
+        let project = EditProject(name:"visual",clips:[clip])
+        var draft = AdvancedVisualDraft(clip:clip)
+        draft.mask = AdvancedMask(shape:"star",scale:0.8,feather:0.07)
+        draft.chroma = AdvancedChroma(red:0,green:0,blue:1)
+        draft.clip.automaticCutout = "person"
+        draft.animate(.zoomIn,seconds:0.8)
+        XCTAssertTrue(draft.hasChanges)
+        XCTAssertNil(project.clips[0].advancedMask)
+        let result = draft.applying(to:project)
+        let decoded = try JSONDecoder().decode(EditClip.self,from:JSONEncoder().encode(result.clips[0]))
+        XCTAssertEqual(decoded,result.clips[0])
+        XCTAssertNotNil(decoded.mainMotion)
+        XCTAssertEqual(decoded.advancedMask?.shape,"star")
+        XCTAssertEqual(decoded.automaticCutout,"person")
+        XCTAssertLessThan(decoded.advancedChroma?.alphaAndColor(red:0,green:0,blue:1).3 ?? 1,0.001)
+        draft.disableChroma()
+        draft.mask = AdvancedMask(shape:"none")
+        XCTAssertNil(draft.clip.advancedMask)
+        XCTAssertNil(draft.clip.advancedChroma)
+        XCTAssertEqual(AdvancedBlendMode.options.count,16)
+    }
+
+    func testAdvancedChromaKeepsNonKeyColorsAndCubeHasExpectedSize() {
+        let chroma = AdvancedChroma()
+        XCTAssertEqual(chroma.alphaAndColor(red:0,green:0.55,blue:0).3,0,accuracy:0.001)
+        XCTAssertEqual(chroma.alphaAndColor(red:1,green:0,blue:0).3,1,accuracy:0.001)
+        XCTAssertEqual(chroma.alphaAndColor(red:0,green:0,blue:0).3,1,accuracy:0.001)
+        XCTAssertEqual(chroma.cube().count,32*32*32*4*MemoryLayout<Float>.size)
+        let black = AdvancedChroma(red:0,green:0,blue:0)
+        XCTAssertEqual(black.alphaAndColor(red:0,green:0,blue:0).3,0,accuracy:0.001)
+        XCTAssertEqual(black.alphaAndColor(red:1,green:1,blue:1).3,1,accuracy:0.001)
+    }
+
+    func testEditingTemplatesPreserveSourceClipIdsAndAudio() {
+        let first = EditClip(fileName:"a.mp4",sourceDuration:3,end:3)
+        let second = EditClip(fileName:"b.mp4",sourceDuration:4,end:4)
+        let original = EditProject(name:"template",clips:[first,second],
+            cues:[AudioCue(file:"music.m4a",label:"music",start:1)])
+        XCTAssertEqual(EditTemplate.catalog.count,12)
+        for template in EditTemplate.catalog {
+            XCTAssertNotNil(ColorFilterCatalog.byID[template.filter],template.id)
+            XCTAssertNotNil(TransitionCatalog.byID[template.transition],template.id)
+            let result = template.applying(to:original,addTitle:true)
+            XCTAssertEqual(result.clips.map(\.id),[first.id,second.id])
+            XCTAssertEqual(result.cues,original.cues)
+            XCTAssertEqual(result.duration,original.duration,accuracy:0.000001)
+            XCTAssertEqual(result.canvas,template.ratio)
+            XCTAssertEqual(result.clips[0].transitionTarget,second.id)
+            XCTAssertEqual(result.canvasOverlays.count,1)
+        }
+    }
+
+    @MainActor
+    func testAdvancedMediaGeneratesReadableDerivedClips() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let original = directory.appendingPathComponent("source.mp4")
+        let image = UIGraphicsImageRenderer(size:CGSize(width:64,height:36)).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x:0,y:0,width:64,height:36))
+        }
+        let length = try await StillImageMovieWriter.write(imageData:try XCTUnwrap(image.pngData()),to:original,duration:1)
+        let clip = EditClip(fileName:"source.mp4",sourceDuration:length,end:length)
+        let processor = AdvancedMediaProcessor.shared
+        let curve = try await processor.speedCurve(url:original,clip:clip,curve:SpeedCurve(rates:[2,2,2,2,2]),
+            output:directory.appendingPathComponent("curve.mp4"))
+        XCTAssertEqual(curve,0.5,accuracy:0.12)
+        let reverse = try await processor.reverse(url:original,clip:clip,output:directory.appendingPathComponent("reverse.mp4")) { _ in }
+        XCTAssertEqual(reverse,1,accuracy:0.12)
+        let freeze = try await processor.freeze(url:original,clip:clip,at:0.5,duration:1.5,
+            output:directory.appendingPathComponent("freeze.mp4"))
+        XCTAssertEqual(freeze,1.5,accuracy:0.12)
+    }
+
+    @MainActor
+    func testAdvancedMaskAndChromaAffectActualCompositionPixels() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let library = ProjectLibrary(documentsDirectory:directory)
+        var project = EditProject(name:"advanced pixels",clips:[],canvas:"1:1")
+        let url = library.projectFile("source.mp4",projectID:project.id)
+        try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+        let image = UIGraphicsImageRenderer(size:CGSize(width:48,height:48)).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x:0,y:0,width:48,height:48))
+        }
+        _ = try await StillImageMovieWriter.write(imageData:try XCTUnwrap(image.pngData()),to:url,duration:1)
+        var clip = EditClip(fileName:url.lastPathComponent,sourceDuration:1,end:1)
+        clip.backdrop = "solid_00FF00"
+        clip.advancedMask = AdvancedMask(shape:"ellipse",scale:0.6)
+        project.clips = [clip]
+        func pixel(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {
+            let crop = try XCTUnwrap(image.cropping(to:CGRect(x:x,y:y,width:1,height:1)))
+            var rgba = [UInt8](repeating:0,count:4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let ctx = CGContext(data:bytes.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                ctx.draw(crop,in:CGRect(x:0,y:0,width:1,height:1))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return rgba
+        }
+        let masked = try await CompositionBuilder.make(project:project,library:library,quality:.p480)
+        let frame = try await EditorPausedFrameRenderer.shared.frame(asset:masked.composition,videoComposition:masked.videoComposition,time:0.5)
+        let center = try pixel(frame,x:frame.width/2,y:frame.height/2)
+        let corner = try pixel(frame,x:5,y:5)
+        XCTAssertGreaterThan(center[0],center[1])
+        XCTAssertGreaterThan(corner[1],corner[0])
+        clip.advancedMask = nil
+        clip.advancedChroma = AdvancedChroma(red:1,green:0,blue:0)
+        project.clips = [clip]
+        let keyed = try await CompositionBuilder.make(project:project,library:library,quality:.p480)
+        let keyedFrame = try await EditorPausedFrameRenderer.shared.frame(asset:keyed.composition,videoComposition:keyed.videoComposition,time:0.5)
+        let keyedCenter = try pixel(keyedFrame,x:keyedFrame.width/2,y:keyedFrame.height/2)
+        XCTAssertGreaterThan(keyedCenter[1],keyedCenter[0])
+    }
+
 }

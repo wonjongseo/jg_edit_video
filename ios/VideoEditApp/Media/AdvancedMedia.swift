@@ -1,0 +1,228 @@
+import AVFoundation
+import CoreImage
+import CoreVideo
+import Vision
+import UIKit
+
+enum AdvancedMediaError: LocalizedError {
+    case unavailable, invalidDuration, reverseLimit, encoding
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: return "원본 영상 트랙을 읽을 수 없습니다."
+        case .invalidDuration: return "생성한 영상의 길이가 올바르지 않습니다."
+        case .reverseLimit: return "역재생은 기기 메모리와 처리 시간을 위해 한 번에 30초까지 지원합니다. 먼저 영상 구간을 분할해 주세요."
+        case .encoding: return "새 편집 영상 파일을 생성하지 못했습니다."
+        }
+    }
+}
+
+// 서버를 사용하지 않고 편집 확정 시에만 파생 파일을 생성합니다. 원본 파일은 그대로 보존합니다.
+actor AdvancedMediaProcessor {
+    static let shared = AdvancedMediaProcessor()
+    private let context = CIContext(options:[.cacheIntermediates:false])
+
+    func speedCurve(url: URL, clip: EditClip, curve: SpeedCurve, output: URL) async throws -> Double {
+        let asset = AVURLAsset(url:url)
+        guard let source = try await asset.loadTracks(withMediaType:.video).first else { throw AdvancedMediaError.unavailable }
+        let available = try await source.load(.timeRange)
+        let composition = AVMutableComposition()
+        guard let video = composition.addMutableTrack(withMediaType:.video,preferredTrackID:kCMPersistentTrackID_Invalid) else { throw AdvancedMediaError.encoding }
+        video.preferredTransform = try await source.load(.preferredTransform)
+        let sourceAudio: AVAssetTrack?
+        if clip.originalAudioDetached == true { sourceAudio = nil }
+        else { sourceAudio = try await asset.loadTracks(withMediaType:.audio).first }
+        let audio = sourceAudio == nil ? nil : composition.addMutableTrack(withMediaType:.audio,preferredTrackID:kCMPersistentTrackID_Invalid)
+        let audioRange: CMTimeRange?
+        if let sourceAudio { audioRange = try await sourceAudio.load(.timeRange) } else { audioRange = nil }
+        let segments = curve.segments(from:clip.start,to:clip.end)
+        var cursor = CMTime.zero
+        for segment in segments {
+            try Task.checkCancellation()
+            let a = CMTimeMaximum(CMTime(seconds:segment.sourceStart,preferredTimescale:60000),available.start)
+            let b = CMTimeMinimum(CMTime(seconds:segment.sourceEnd,preferredTimescale:60000),available.end)
+            let range = CMTimeRange(start:a,end:b)
+            guard range.duration > .zero else { continue }
+            let out = CMTimeMultiplyByFloat64(range.duration,multiplier:1/segment.rate)
+            try video.insertTimeRange(range,of:source,at:cursor)
+            if abs(segment.rate-1) > 0.000001 {
+                video.scaleTimeRange(CMTimeRange(start:cursor,duration:range.duration),toDuration:out)
+            }
+            if let sourceAudio, let audio, let audioRange {
+                let from = CMTimeMaximum(a,audioRange.start), to = CMTimeMinimum(b,audioRange.end)
+                if to > from {
+                    let destination = cursor+CMTimeMultiplyByFloat64(from-a,multiplier:1/segment.rate)
+                    let duration = to-from
+                    try audio.insertTimeRange(CMTimeRange(start:from,duration:duration),of:sourceAudio,at:destination)
+                    audio.scaleTimeRange(CMTimeRange(start:destination,duration:duration),
+                                         toDuration:CMTimeMultiplyByFloat64(duration,multiplier:1/segment.rate))
+                }
+            }
+            cursor = cursor+out
+        }
+        guard cursor.seconds.isFinite, cursor.seconds > 0,
+              let export = AVAssetExportSession(asset:composition,presetName:AVAssetExportPresetHighestQuality),
+              export.supportedFileTypes.contains(.mp4) else { throw AdvancedMediaError.encoding }
+        export.outputURL = output; export.outputFileType = .mp4; export.shouldOptimizeForNetworkUse = true
+        if let audio {
+            let mix = AVMutableAudioMix()
+            let input = AVMutableAudioMixInputParameters(track:audio)
+            input.audioTimePitchAlgorithm = .spectral
+            mix.inputParameters = [input]; export.audioMix = mix
+        }
+        await withTaskCancellationHandler(operation:{ await export.export() },onCancel:{ export.cancelExport() })
+        try Task.checkCancellation()
+        guard export.status == .completed else { throw export.error ?? AdvancedMediaError.encoding }
+        return try await Self.videoDuration(output)
+    }
+
+    // 프레임 한 장씩만 읽고 기록하여 전체 영상을 메모리에 쌓지 않습니다.
+    func reverse(url: URL, clip: EditClip, output: URL, progress: @escaping @MainActor (Double) -> Void) async throws -> Double {
+        guard clip.duration.isFinite, clip.duration > 0.04 else { throw AdvancedMediaError.invalidDuration }
+        guard clip.duration <= 30.0001 else { throw AdvancedMediaError.reverseLimit }
+        let asset = AVURLAsset(url:url)
+        guard let track = try await asset.loadTracks(withMediaType:.video).first else { throw AdvancedMediaError.unavailable }
+        let sourceSize = try await track.load(.naturalSize)
+        let orientation = try await track.load(.preferredTransform)
+        let size = CGRect(origin:.zero,size:sourceSize).applying(orientation).standardized.size
+        guard size.width > 0, size.height > 0 else { throw AdvancedMediaError.unavailable }
+        let factor = min(1,1080/max(size.width,size.height))
+        let width = max(2,Int((size.width*factor).rounded()) & ~1)
+        let height = max(2,Int((size.height*factor).rounded()) & ~1)
+        let fps: Int32 = 30
+        let count = max(1,Int((clip.duration*Double(fps)).rounded()))
+        let generator = AVAssetImageGenerator(asset:asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width:width,height:height)
+        generator.requestedTimeToleranceBefore = CMTime(seconds:0.04,preferredTimescale:600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds:0.04,preferredTimescale:600)
+        let writer = try AVAssetWriter(outputURL:output,fileType:.mp4)
+        let input = AVAssetWriterInput(mediaType:.video,outputSettings:[
+            AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[
+            kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
+            kCVPixelBufferIOSurfacePropertiesKey as String:[:] as [String:Any]
+        ])
+        guard writer.canAdd(input) else { throw AdvancedMediaError.encoding }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? AdvancedMediaError.encoding }
+        writer.startSession(atSourceTime:.zero)
+        do {
+            let rate = min(2,max(0.25,clip.speed))
+            for index in 0..<count {
+                try Task.checkCancellation()
+                let seconds = max(clip.start,min(clip.end-1.0/600,clip.end-(Double(index)+0.5)/Double(fps)*rate))
+                let (image,_) = try await generator.image(at:CMTime(seconds:seconds,preferredTimescale:60000))
+                while !input.isReadyForMoreMediaData {
+                    try Task.checkCancellation()
+                    guard writer.status == .writing else { throw writer.error ?? AdvancedMediaError.encoding }
+                    try await Task.sleep(for:.milliseconds(8))
+                }
+                let ok = autoreleasepool { () -> Bool in
+                    guard let pool = adaptor.pixelBufferPool else { return false }
+                    var buffer: CVPixelBuffer?
+                    guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault,pool,&buffer) == kCVReturnSuccess,
+                          let buffer else { return false }
+                    let source = CIImage(cgImage:image)
+                    let target = CGRect(x:0,y:0,width:width,height:height)
+                    let transformed = source.transformed(by:CGAffineTransform(scaleX:target.width/source.extent.width,y:target.height/source.extent.height))
+                    context.render(transformed,to:buffer,bounds:target,colorSpace:CGColorSpace(name:CGColorSpace.sRGB))
+                    return adaptor.append(buffer,withPresentationTime:CMTime(value:Int64(index),timescale:fps))
+                }
+                guard ok else { throw writer.error ?? AdvancedMediaError.encoding }
+                if index % 5 == 0 || index == count-1 { await progress(Double(index+1)/Double(count)) }
+            }
+            input.markAsFinished()
+            writer.endSession(atSourceTime:CMTime(value:Int64(count),timescale:fps))
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void,Never>) in
+                writer.finishWriting { continuation.resume() }
+            }
+            try Task.checkCancellation()
+            guard writer.status == .completed else { throw writer.error ?? AdvancedMediaError.encoding }
+            return try await Self.videoDuration(output)
+        } catch {
+            generator.cancelAllCGImageGeneration()
+            writer.cancelWriting()
+            throw error
+        }
+    }
+
+    func freeze(url: URL, clip: EditClip, at local: Double, duration: Double, output: URL) async throws -> Double {
+        let generator = AVAssetImageGenerator(asset:AVURLAsset(url:url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width:1920,height:1920)
+        generator.requestedTimeToleranceBefore = CMTime(seconds:0.04,preferredTimescale:600)
+        generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+        let time = min(max(clip.start,clip.end-1.0/30),clip.start+max(0,local)*min(2,max(0.25,clip.speed)))
+        let (frame,_) = try await generator.image(at:CMTime(seconds:time,preferredTimescale:600))
+        try Task.checkCancellation()
+        guard let data = UIImage(cgImage:frame).pngData() else { throw AdvancedMediaError.encoding }
+        _ = try await StillImageMovieWriter.write(imageData:data,to:output,duration:duration)
+        try Task.checkCancellation()
+        return try await Self.videoDuration(output)
+    }
+
+    private static func videoDuration(_ url: URL) async throws -> Double {
+        let asset = AVURLAsset(url:url)
+        guard let track = try await asset.loadTracks(withMediaType:.video).first else { throw AdvancedMediaError.unavailable }
+        let time = try await track.load(.timeRange).duration.seconds
+        guard time.isFinite, time > 0.02 else { throw AdvancedMediaError.invalidDuration }
+        return time
+    }
+}
+
+enum AutomaticCutoutRenderer {
+    // 방향이 적용된 프레임을 낮은 해상도로 분석하며 각 프레임의 실제 알파 마스크를 사용합니다.
+    // 피사체가 탐지되지 않거나 기기가 요청을 처리하지 못하면 해당 프레임을 보존합니다.
+    static func apply(_ image: CIImage, mode: String) -> CIImage {
+        let box = image.extent
+        guard !box.isInfinite, box.width > 1, box.height > 1 else { return image }
+        let scale = min(1,384/max(box.width,box.height))
+        let source = image.transformed(by:CGAffineTransform(translationX:-box.minX,y:-box.minY))
+            .transformed(by:CGAffineTransform(scaleX:scale,y:scale))
+        do {
+            let handler = VNImageRequestHandler(ciImage:source,options:[:])
+            let buffer: CVPixelBuffer
+            if mode == "foreground" {
+                let request = VNGenerateForegroundInstanceMaskRequest()
+                try handler.perform([request])
+                guard let result = request.results?.first, !result.allInstances.isEmpty else { return image }
+                buffer = try result.generateScaledMaskForImage(forInstances:result.allInstances,from:handler)
+            } else {
+                let request = VNGeneratePersonSegmentationRequest()
+                request.qualityLevel = .fast
+                request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+                try handler.perform([request])
+                guard let result = request.results?.first else { return image }
+                buffer = result.pixelBuffer
+                guard containsPerson(buffer) else { return image }
+            }
+            let raw = CIImage(cvPixelBuffer:buffer)
+            guard raw.extent.width > 0, raw.extent.height > 0 else { return image }
+            let mask = raw.transformed(by:CGAffineTransform(translationX:-raw.extent.minX,y:-raw.extent.minY))
+                .transformed(by:CGAffineTransform(scaleX:box.width/raw.extent.width,y:box.height/raw.extent.height))
+                .transformed(by:CGAffineTransform(translationX:box.minX,y:box.minY))
+                .cropped(to:box)
+            return image.applyingFilter("CIBlendWithMask",parameters:[
+                kCIInputBackgroundImageKey:CIImage(color:.clear).cropped(to:box),kCIInputMaskImageKey:mask
+            ]).cropped(to:box)
+        } catch { return image }
+    }
+    private static func containsPerson(_ buffer: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent8 else { return true }
+        guard CVPixelBufferLockBaseAddress(buffer,.readOnly) == kCVReturnSuccess else { return true }
+        defer { CVPixelBufferUnlockBaseAddress(buffer,.readOnly) }
+        guard let address = CVPixelBufferGetBaseAddress(buffer) else { return true }
+        let pixels = address.assumingMemoryBound(to:UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        for y in Swift.stride(from:0,to:CVPixelBufferGetHeight(buffer),by:4) {
+            for x in Swift.stride(from:0,to:CVPixelBufferGetWidth(buffer),by:4) {
+                if pixels[y*stride+x] > 32 { return true }
+            }
+        }
+        return false
+    }
+
+}

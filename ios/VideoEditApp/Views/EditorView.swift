@@ -2046,6 +2046,16 @@ struct EditorView: View {
     @State private var mainClipReturnID: UUID?
     @State private var cropEditingClip: EditClip?
     @State private var cropEditingTime: Double = 0
+    @State private var advancedVisualDraft: AdvancedVisualDraft?
+    @State private var advancedVisualTab: AdvancedVisualTab = .mask
+    @State private var advancedVisualReturn: (time: Double, offset: Double)?
+    @State private var advancedVisualRefresh: Task<Void, Never>?
+    @State private var advancedTimeRequest: AdvancedTimeRequest?
+    @State private var showEditingTemplates = false
+    @State private var advancedProcessing: String?
+    @State private var advancedProgress: Double?
+    @State private var advancedTask: Task<Void, Never>?
+    @State private var advancedError: String?
     @State private var playerTimeObserver: Any?
     @State private var clipDragID: UUID?
     @State private var clipDragOffset: CGSize = .zero
@@ -2150,6 +2160,8 @@ struct EditorView: View {
             // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
             guard !showFullPreview else { return }
             finishMotionEditor(save:true, rebuild:false)
+            advancedVisualRefresh?.cancel()
+            advancedTask?.cancel()
             effectRefreshTask?.cancel()
             transitionRefreshTask?.cancel(); transitionRefreshTask = nil
             motionPlayAfterBuild = false; cancelMotionFastFrame()
@@ -2278,6 +2290,24 @@ struct EditorView: View {
                 Task { await appendAssets(assets) }
             }
         }
+        .sheet(item: $advancedTimeRequest) { request in
+            AdvancedTimePanel(request: request) { choice in
+                advancedTimeRequest = nil
+                startAdvancedTimeEdit(request, choice: choice)
+            }
+        }
+        .sheet(isPresented: $showEditingTemplates) {
+            EditingTemplatesPanel { template, addTitle in
+                showEditingTemplates = false
+                applyEditingTemplate(template, addTitle: addTitle)
+            }
+        }
+        .background {
+            Color.clear.frame(width:1,height:1)
+                .alert("고급 편집", isPresented: Binding(get:{ advancedError != nil },set:{ if !$0 { advancedError = nil } })) {
+                    Button("확인",role:.cancel) { advancedError = nil }
+                } message: { Text(advancedError ?? "") }
+        }
         .alert("미디어를 추가하지 못했습니다", isPresented: Binding(
             get: { importError != nil },
             set: { if !$0 { importError = nil } }
@@ -2391,7 +2421,11 @@ struct EditorView: View {
     private var editorScreen: some View {
         GeometryReader { geometry in
             Group {
-                if let clip = cropEditingClip {
+                if advancedProcessing != nil {
+                    AnyView(advancedProcessingView)
+                } else if let draft = advancedVisualDraft {
+                    AnyView(advancedVisualLayout(draft: draft, size: geometry.size))
+                } else if let clip = cropEditingClip {
                     AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
                                                time: cropEditingTime, finish: finishMainClipCrop).id(clip.id))
                 } else if transitionDraft != nil {
@@ -2653,7 +2687,7 @@ struct EditorView: View {
                 let height = previewCanvas.height * scale
                 ZStack(alignment: .topLeading) {
                     Color.clear
-                    if motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil { pipHandles(canvas: CGSize(width: width, height: height)) }
+                    if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil { pipHandles(canvas: CGSize(width: width, height: height)) }
                     ForEach(motionPreviewProject.canvasOverlays.filter {
                         $0.hidden != true && ($0.interval(duration: project.duration).contains(trimOverlayTime ?? playhead) || (overlayDraftMode && editingOverlay == $0.id))
                     }) { item in
@@ -3330,18 +3364,9 @@ struct EditorView: View {
         Menu("레이어 관리") {
             ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, layer in
                 Section("PIP \(index + 1) · \(layer.start.timeLabel)") {
-                    Button(layer.greenScreen == true ? "그린스크린 해제" : "그린스크린 적용") {
-                        pushUndo()
-                        project.videoLayers?[index].greenScreen = layer.greenScreen != true
-                        persist(); refreshPreview()
-                    }
-                    Button(layer.circleMask == true || layer.maskShape != nil ? "마스크 해제" : "원형 마스크") {
-                        pushUndo()
-                        let isMasked = layer.maskShape != nil || layer.circleMask == true
-                        project.videoLayers?[index].circleMask = !isMasked
-                        project.videoLayers?[index].maskShape = nil
-                        persist(); refreshPreview()
-                    }
+                    Button("크로마키 편집") { beginAdvancedVisual(.chroma,layer:layer) }
+                    Button("마스크 편집") { beginAdvancedVisual(.mask,layer:layer) }
+                    Button("합성 편집") { beginAdvancedVisual(.blend,layer:layer) }
                     Button("레이어 시작으로 이동") { seek(to: layer.start) }
                     Button("재생 헤드로 시작점 이동") {
                         guard let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }
@@ -4014,7 +4039,7 @@ struct EditorView: View {
                 ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
                                    start: trimDragClipID == clip.id ? trimDragStart : clip.start,
                                    end: trimDragClipID == clip.id ? trimDragEnd : clip.end)
-                Text(clip.duration.timeLabel).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
+                Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
             }.overlay(alignment: .topTrailing) {
                 if videoHasOriginalAudio(clip) {
                     Image(systemName: linked ? "link" : "link.badge.plus")
@@ -4385,6 +4410,10 @@ struct EditorView: View {
                         .accessibilityAddTraits(abs(draft.rate - rate) < 0.001 ? .isSelected : [])
                 }
             }
+            Button("속도 곡선",systemImage:"waveform.path") {
+                discardMainClipSpeedDraft()
+                beginAdvancedTime(.curve)
+            }.font(.system(size:11,weight:.semibold)).foregroundStyle(AppTheme.accent).buttonStyle(.plain)
             Text("완료 전에는 길이만 계산하며 영상과 연결 오디오는 변경하지 않습니다.")
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -4427,12 +4456,229 @@ struct EditorView: View {
     }
 
     private var mainClipMoreControls: some View {
-        HStack(spacing: 5) {
-            mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
-            mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
-            mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
-            mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
+        VStack(spacing:5) {
+            HStack(spacing: 5) {
+                mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
+                mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
+                mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
+                mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
+            }
+            HStack(spacing:5) {
+                mainClipAction("속도 곡선",icon:"waveform.path") { beginAdvancedTime(.curve) }
+                mainClipAction("역재생",icon:"arrow.uturn.backward") { beginAdvancedTime(.reverse) }
+                mainClipAction("정지 프레임",icon:"snowflake") { beginAdvancedTime(.freeze) }
+                mainClipAction("애니메이션",icon:"sparkles.rectangle.stack") { beginAdvancedVisual(.animation) }
+            }
+            HStack(spacing:5) {
+                mainClipAction("마스크",icon:"circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
+                mainClipAction("크로마키",icon:"eyedropper.halffull") { beginAdvancedVisual(.chroma) }
+                mainClipAction("배경 제거",icon:"person.crop.rectangle") { beginAdvancedVisual(.cutout) }
+                mainClipAction("템플릿",icon:"square.grid.2x2") { pausePlayback(); showEditingTemplates = true }
+            }
         }.disabled(audioBusy)
+    }
+
+    private func beginAdvancedTime(_ action: AdvancedTimeAction) {
+        guard !audioBusy, let clip = selectedClip, selectedTrack == nil, clip.duration > 0.04 else { return }
+        pausePlayback()
+        let local = playhead - clipStart(clip)
+        if action == .freeze && (local < -0.001 || local > clip.duration+0.001) {
+            advancedError = "정지 프레임을 넣을 영상 위치로 재생 커서를 이동해 주세요."
+            return
+        }
+        advancedTimeRequest = AdvancedTimeRequest(clip:clip,action:action,localTime:min(clip.duration,max(0,local)))
+    }
+
+    private func startAdvancedTimeEdit(_ request: AdvancedTimeRequest, choice: AdvancedTimeChoice) {
+        let original = request.clip
+        guard !audioBusy, project.clips.contains(original) else { return }
+        if case .curve(let curve) = choice,
+           curve.rates.allSatisfy({ abs($0-min(2,max(0.25,original.speed))) < 0.000001 }) {
+            returnToMainClipActions(clipID:original.id); return
+        }
+        pausePlayback()
+        advancedProcessing = request.action.rawValue
+        advancedProgress = nil
+        let file = "edited_\(UUID().uuidString).mp4"
+        let url = library.mediaURL(for:original,projectID:project.id)
+        let output = library.projectFile(file,projectID:project.id)
+        advancedTask = Task { @MainActor in
+            var keep = false
+            defer {
+                if !keep { try? FileManager.default.removeItem(at:output) }
+                advancedProcessing = nil; advancedProgress = nil; advancedTask = nil
+            }
+            do {
+                let processor = AdvancedMediaProcessor.shared
+                var next = project
+                let selected: UUID
+                switch choice {
+                case .curve(let curve):
+                    let length = try await processor.speedCurve(url:url,clip:original,curve:curve,output:output)
+                    let segments = curve.segments(from:original.start,to:original.end)
+                    let expected = segments.reduce(0.0) { $0+$1.length }
+                    let clip = DerivedClipEdit.retimed(original,file:file,duration:length,label:"속도 곡선",timeMap:{
+                        SpeedCurve.outputTime($0,segments:segments)*length/max(0.001,expected)
+                    })
+                    try Task.checkCancellation()
+                    next = project
+                    guard next.replaceRetime(original:original,updated:clip) else { throw AdvancedMediaError.invalidDuration }
+                    selected = clip.id
+                case .reverse:
+                    let length = try await processor.reverse(url:url,clip:original,output:output) { value in
+                        advancedProgress = value
+                    }
+                    let clip = DerivedClipEdit.retimed(original,file:file,duration:length,label:"역재생",timeMap:{
+                        (original.end-$0)*length/max(0.001,original.end-original.start)
+                    },silent:true)
+                    try Task.checkCancellation()
+                    next = project
+                    guard next.replaceRetime(original:original,updated:clip) else { throw AdvancedMediaError.invalidDuration }
+                    selected = clip.id
+                case .freeze(let seconds):
+                    let length = try await processor.freeze(url:url,clip:original,at:request.localTime,duration:seconds,output:output)
+                    let frozen = DerivedClipEdit.freeze(original,file:file,seconds:request.localTime,duration:length)
+                    try Task.checkCancellation()
+                    next = project
+                    guard next.insertFreeze(original:original,frozen:frozen,at:request.localTime) else { throw AdvancedMediaError.invalidDuration }
+                    selected = frozen.id
+                }
+                try Task.checkCancellation()
+                pushUndo(); project = next; keep = true
+                returnToMainClipActions(clipID:selected)
+                if let clip = project.clips.first(where:{ $0.id == selected }) {
+                    playhead = clipStart(clip); timelineViewportOffset = 0
+                }
+                persist(); refreshPreview()
+            } catch is CancellationError {
+                returnToMainClipActions(clipID:original.id)
+            } catch {
+                returnToMainClipActions(clipID:original.id)
+                advancedError = error.localizedDescription
+            }
+        }
+    }
+
+    private var advancedProcessingView: some View {
+        VStack(spacing:16) {
+            if let advancedProgress {
+                ProgressView(value:advancedProgress).tint(AppTheme.accent).frame(maxWidth:240)
+                Text("\(Int(advancedProgress*100))%").monospacedDigit().font(.title3)
+            } else { ProgressView().tint(AppTheme.accent) }
+            Text((advancedProcessing ?? "편집")+" 처리 중").font(.headline)
+            Text("원본을 보존하고 새 영상 파일을 만드는 중입니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            Button("취소") { advancedTask?.cancel() }.buttonStyle(.bordered)
+        }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).background(AppTheme.background)
+    }
+
+    private func beginAdvancedVisual(_ tab: AdvancedVisualTab, layer: VideoLayer? = nil) {
+        guard !audioBusy, layer?.locked != true, layer?.hidden != true,
+              let clip = layer?.clip ?? selectedClip else { return }
+        pausePlayback()
+        advancedVisualReturn = (playhead,timelineViewportOffset)
+        advancedVisualTab = tab
+        var base = CGPoint(x:0.5,y:0.5)
+        if let layer {
+            let canvas = previewCanvas
+            let size = layer.fittedSize(in:canvas,source:pipSizes[layer.id] ?? CGSize(width:1,height:1))
+            let index = project.videoLayers?.firstIndex(where:{ $0.id == layer.id }) ?? 0
+            base = layer.defaultPosition(index:index,in:canvas,size:size)
+        }
+        advancedVisualDraft = AdvancedVisualDraft(clip:clip,layer:layer,layerBasePosition:base)
+        if let layer {
+            selectedTrack = .pip(layer.id); pipSelection = layer.id; overlaySelection = nil; activeTool = "영상 레이어"
+            if playhead < layer.start || playhead >= layer.start+layer.clip.duration { playhead = min(project.duration,layer.start+0.03) }
+        } else {
+            if playhead < clipStart(clip) || playhead >= clipStart(clip)+clip.duration { playhead = clipStart(clip)+min(0.03,clip.duration/2) }
+        }
+        refreshPreview()
+    }
+
+    private func advancedVisualLayout(draft: AdvancedVisualDraft, size: CGSize) -> some View {
+        let controls = AdvancedVisualControls(draft:Binding(get:{ advancedVisualDraft ?? draft },set:{ advancedVisualDraft=$0 }),
+                                              tab:$advancedVisualTab)
+        return VStack(spacing:0) {
+            HStack {
+                Button("취소") { finishAdvancedVisual(save:false) }.foregroundStyle(AppTheme.secondaryText)
+                Spacer()
+                VStack(spacing:2) {
+                    Text(draft.layer == nil ? "영상 고급 편집" : "영상 레이어 합성").font(.system(size:14,weight:.bold))
+                    Text("미리보기 · 완료 시 확정").font(.system(size:10)).foregroundStyle(AppTheme.secondaryText)
+                }
+                Spacer()
+                Button("완료") { finishAdvancedVisual(save:true) }
+                    .font(.system(size:13,weight:.bold)).foregroundStyle(AppTheme.accentForeground)
+                    .padding(.horizontal,13).frame(height:34)
+                    .background(AppTheme.accent,in:RoundedRectangle(cornerRadius:9)).buttonStyle(.plain)
+            }.padding(.horizontal,14).frame(height:48)
+            if size.width > size.height {
+                HStack(spacing:0) {
+                    VStack(spacing:0) {
+                        AnyView(preview).frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false)
+                        advancedVisualPlayback
+                    }
+                    ScrollView { controls }.frame(width:max(230,size.width*0.43))
+                }
+            } else {
+                AnyView(preview).frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false)
+                advancedVisualPlayback
+                ScrollView { controls }.frame(height:max(160,size.height*0.37))
+            }
+        }.background(AppTheme.background)
+            .onChange(of:advancedVisualDraft) { _, value in
+                guard value != nil else { return }
+                advancedVisualRefresh?.cancel()
+                advancedVisualRefresh=Task { @MainActor in
+                    try? await Task.sleep(for:.milliseconds(180))
+                    guard !Task.isCancelled, advancedVisualDraft != nil else { return }
+                    refreshPreview()
+                }
+            }
+    }
+
+    private var advancedVisualPlayback: some View {
+        HStack {
+            Button("처음",systemImage:"backward.end.fill") {
+                if let draft = advancedVisualDraft { seek(to:draft.layer?.start ?? clipStart(draft.original)) }
+            }.font(.system(size:12,weight:.medium))
+            Spacer()
+            Button { togglePlayback() } label:{
+                Image(systemName:wantsPlayback ? "pause.fill":"play.fill").frame(width:46,height:38)
+                    .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent,in:RoundedRectangle(cornerRadius:10))
+            }.buttonStyle(.plain).disabled(previewLoading || previewError != nil || player.currentItem == nil)
+            Spacer()
+            Text(playhead.timeLabel).font(.system(size:12,weight:.medium,design:.monospaced))
+        }.padding(.horizontal,12).padding(.vertical,4).background(AppTheme.surface)
+    }
+
+    private func finishAdvancedVisual(save: Bool) {
+        guard let draft = advancedVisualDraft else { return }
+        advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
+        pausePlayback()
+        if save {
+            let updated = draft.applying(to:project)
+            if updated.clips != project.clips || updated.videoLayers != project.videoLayers {
+                pushUndo(); project = updated; persist()
+            }
+        }
+        advancedVisualDraft = nil
+        if let position = advancedVisualReturn {
+            playhead = min(project.duration,max(0,position.time)); timelineViewportOffset = position.offset
+        }
+        advancedVisualReturn = nil
+        if let layer = draft.originalLayer {
+            selectedTrack = .pip(layer.id); pipSelection = layer.id; activeTool = "영상 레이어"; inspectorOpen = true
+        } else { returnToMainClipActions(clipID:draft.original.id) }
+        refreshPreview()
+    }
+
+    private func applyEditingTemplate(_ template: EditTemplate, addTitle: Bool) {
+        guard !audioBusy, !project.clips.isEmpty else { return }
+        pausePlayback(); pushUndo()
+        let selected = selectedClip?.id
+        project = template.applying(to:project,addTitle:addTitle)
+        if let selected { returnToMainClipActions(clipID:selected) }
+        persist(); refreshPreview()
     }
 
     private func openMainClipGlobalTool(_ tool: String) {
@@ -9512,51 +9758,8 @@ struct EditorView: View {
                 Button("오른쪽 15°") { editLayer(layer) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
                 Button("초기화") { editLayer(layer) { $0.setRotation(0, at: playhead) } }
             }
-            Menu("마스크") {
-                Button("없음") { editLayer(layer) { $0.maskShape = nil; $0.circleMask = false } }
-                Button("타원") { editLayer(layer) { $0.maskShape = "ellipse"; $0.circleMask = false } }
-                Button("사각형") { editLayer(layer) { $0.maskShape = "rectangle"; $0.circleMask = false } }
-                Button("둥근 사각형") { editLayer(layer) { $0.maskShape = "rounded"; $0.circleMask = false } }
-                Button("마름모") { editLayer(layer) { $0.maskShape = "diamond"; $0.circleMask = false } }
-                Button(layer.maskInverted == true ? "반전 해제" : "마스크 반전") { editLayer(layer) { $0.maskInverted = $0.maskInverted != true } }
-                Menu("마스크 크기") {
-                    ForEach([25, 50, 75, 100], id: \.self) { value in
-                        Button("\(value)%") { editLayer(layer) { $0.maskScale = Double(value) / 100 } }
-                    }
-                }
-                Menu("마스크 위치") {
-                    Button("가운데") { editLayer(layer) { $0.maskX = 0.5; $0.maskY = 0.5 } }
-                    Button("왼쪽") { editLayer(layer) { $0.maskX = max(0, ($0.maskX ?? 0.5) - 0.1) } }
-                    Button("오른쪽") { editLayer(layer) { $0.maskX = min(1, ($0.maskX ?? 0.5) + 0.1) } }
-                    Button("위") { editLayer(layer) { $0.maskY = max(0, ($0.maskY ?? 0.5) - 0.1) } }
-                    Button("아래") { editLayer(layer) { $0.maskY = min(1, ($0.maskY ?? 0.5) + 0.1) } }
-                }
-                Menu("가장자리 부드럽게") {
-                    ForEach([0, 5, 10, 15, 20], id: \.self) { value in
-                        Button("\(value)%") { editLayer(layer) { $0.maskFeather = Double(value) / 100 } }
-                    }
-                }
-            }
-            Menu("크로마키") {
-                Button("끄기") { editLayer(layer) { $0.greenScreen = false } }
-                Button("초록색") { editLayer(layer) { $0.greenScreen = true; $0.chromaColor = "green" } }
-                Button("파란색") { editLayer(layer) { $0.greenScreen = true; $0.chromaColor = "blue" } }
-                Button("빨간색") { editLayer(layer) { $0.greenScreen = true; $0.chromaColor = "red" } }
-                Menu("제거 강도") {
-                    ForEach([0, 25, 50, 75, 100], id: \.self) { strength in
-                        Button("\(strength)%") { editLayer(layer) { $0.chromaStrength = Double(strength) / 100 } }
-                    }
-                }.disabled(layer.greenScreen != true)
-            }
-            Menu("블렌딩") {
-                Button("일반") { editLayer(layer) { $0.blendMode = nil } }
-                Button("곱하기") { editLayer(layer) { $0.blendMode = "multiply" } }
-                Button("스크린") { editLayer(layer) { $0.blendMode = "screen" } }
-                Button("오버레이") { editLayer(layer) { $0.blendMode = "overlay" } }
-                Button("소프트 라이트") { editLayer(layer) { $0.blendMode = "softLight" } }
-                Button("어둡게") { editLayer(layer) { $0.blendMode = "darken" } }
-                Button("밝게") { editLayer(layer) { $0.blendMode = "lighten" } }
-            }
+            Button("합성 편집",systemImage:"square.on.square") { beginAdvancedVisual(.mask,layer:layer) }
+                .disabled(layer.locked == true || layer.hidden == true)
             Menu("투명도") {
                 ForEach([25, 50, 75, 100], id: \.self) { value in
                     Button("\(value)%") { editLayer(layer) { $0.setOpacity(Double(value) / 100, at: playhead) } }
@@ -9615,7 +9818,7 @@ struct EditorView: View {
         return audioCue(id: id)
     }
 
-    private var audioBusy: Bool { audioAssetLoading != nil || processingPitch || audioExtracting || preparingRecording || importing }
+    private var audioBusy: Bool { audioAssetLoading != nil || processingPitch || audioExtracting || preparingRecording || importing || advancedProcessing != nil }
     private var audioAddStart: Double { min(playhead, max(0, project.duration - 0.05)) }
 
     private func beginAudioMode(tab: AudioEditorTab = .home) {
@@ -11563,7 +11766,8 @@ struct EditorView: View {
         }
         if let draft = transitionDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
         if let draft = motionDraft { snapshot = draft.applying(to:snapshot) }
-        let directEditing = colorDraft != nil || canvasDraft != nil || transitionDraft != nil || motionDraft != nil
+        if let draft = advancedVisualDraft { snapshot = draft.applying(to:snapshot) }
+        let directEditing = colorDraft != nil || canvasDraft != nil || transitionDraft != nil || motionDraft != nil || advancedVisualDraft != nil
         if !directEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
         previewTask = Task { @MainActor in
             do {

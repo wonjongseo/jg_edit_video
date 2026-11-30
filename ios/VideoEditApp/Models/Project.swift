@@ -1465,6 +1465,10 @@ struct EditClip: Identifiable, Codable, Equatable {
     var rotationDegrees: Double? = nil
     var mirrored: Bool? = nil
     var crop: ClipCrop? = nil
+    var advancedMask: AdvancedMask? = nil
+    var advancedChroma: AdvancedChroma? = nil
+    var automaticCutout: String? = nil
+    var derivedEditLabel: String? = nil
     var transitionOut: String? = nil
     var transitionTarget: UUID? = nil
     var transitionDuration: Double? = nil
@@ -2609,6 +2613,8 @@ enum PreviewClipOptimizer {
                previous.additionalEffects?.isEmpty != false, clip.additionalEffects?.isEmpty != false,
                previous.backdrop == clip.backdrop, previous.alignment == clip.alignment,
                previous.rotationDegrees == clip.rotationDegrees, previous.mirrored == clip.mirrored, previous.crop == clip.crop,
+               previous.advancedMask == clip.advancedMask, previous.advancedChroma == clip.advancedChroma,
+               previous.automaticCutout == clip.automaticCutout,
                previous.canvasScale == clip.canvasScale, previous.canvasFill == clip.canvasFill, previous.canvasX == clip.canvasX,
                previous.canvasY == clip.canvasY, previous.canvasCenterX == clip.canvasCenterX,
                previous.canvasCenterY == clip.canvasCenterY, previous.backgroundFile == clip.backgroundFile,

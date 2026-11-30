@@ -1,0 +1,418 @@
+import Foundation
+import CoreGraphics
+
+// 편집 곡선은 원본 시간축 위의 다섯 제어점입니다. AVFoundation에 짧은 구간으로 변환합니다.
+struct SpeedCurve: Equatable {
+    var rates: [Double] = Array(repeating: 1, count: 5)
+    static let presets: [(String, [Double])] = [
+        ("균일", [1,1,1,1,1]), ("몽타주", [1,2.5,0.45,2.5,1]),
+        ("히어로", [2,1,0.35,1,2]), ("가속", [0.5,0.8,1.2,2,3]),
+        ("감속", [3,2,1.2,0.8,0.5]), ("펄스", [1,3,1,3,1])
+    ]
+    struct Segment: Equatable {
+        let sourceStart: Double
+        let sourceEnd: Double
+        let rate: Double
+        let outputStart: Double
+        var length: Double { (sourceEnd-sourceStart)/rate }
+    }
+    func rate(at fraction: Double) -> Double {
+        let values = rates.count == 5 ? rates.map { $0.isFinite ? min(4,max(0.25,$0)) : 1 } : Array(repeating: 1, count: 5)
+        let x = min(1,max(0,fraction.isFinite ? fraction : 0))*4
+        let index = min(3,Int(x))
+        let t = x-Double(index)
+        // 제어점 사이를 부드럽게 연결합니다.
+        let eased = t*t*(3-2*t)
+        return values[index]+(values[index+1]-values[index])*eased
+    }
+    func segments(from start: Double, to end: Double) -> [Segment] {
+        guard start.isFinite, end.isFinite, end > start else { return [] }
+        let length = end-start
+        let count = Int(min(80,max(1,ceil(length*8))))
+        var cursor = 0.0
+        return (0..<count).map { index in
+            let a = start+length*Double(index)/Double(count)
+            let b = start+length*Double(index+1)/Double(count)
+            let speed = rate(at:(Double(index)+0.5)/Double(count))
+            let segment = Segment(sourceStart:a,sourceEnd:b,rate:speed,outputStart:cursor)
+            cursor += segment.length
+            return segment
+        }
+    }
+    func duration(from start: Double, to end: Double) -> Double {
+        segments(from:start,to:end).reduce(0) { $0+$1.length }
+    }
+    static func outputTime(_ time: Double, segments: [Segment]) -> Double {
+        guard let first = segments.first, let last = segments.last else { return 0 }
+        let t = min(last.sourceEnd,max(first.sourceStart,time))
+        let segment = segments.first { t <= $0.sourceEnd } ?? last
+        return segment.outputStart+(t-segment.sourceStart)/segment.rate
+    }
+}
+
+struct AdvancedMask: Codable, Equatable {
+    var shape: String = "ellipse"
+    var scale: Double = 1
+    var x: Double = 0.5
+    var y: Double = 0.5
+    var feather: Double = 0
+    var inverted = false
+    static let shapes: [(String,String,String)] = [
+        ("none","없음","nosign"), ("ellipse","타원","oval"), ("rectangle","사각형","rectangle"),
+        ("rounded","둥근 사각","rectangle"), ("diamond","마름모","diamond"),
+        ("heart","하트","heart"), ("star","별","star"), ("horizontal","가로 분할","rectangle.split.1x2"),
+        ("vertical","세로 분할","rectangle.split.2x1")
+    ]
+}
+
+struct AdvancedChroma: Codable, Equatable {
+    var red: Double = 0
+    var green: Double = 1
+    var blue: Double = 0
+    var tolerance: Double = 0.36
+    var softness: Double = 0.16
+    var spill: Double = 0.35
+
+    // 색의 밝기가 아니라 RGB 채널 비율을 비교해 조명에 따른 오차를 줄입니다.
+    func alphaAndColor(red r: Float, green g: Float, blue b: Float) -> (Float,Float,Float,Float) {
+        let kr = Float(red), kg = Float(green), kb = Float(blue)
+        let saturation = max(kr,kg,kb)-min(kr,kg,kb)
+        let keySum = max(0.001,kr+kg+kb), sum = max(0.001,r+g+b)
+        let dr: Float, dg: Float, db: Float
+        if saturation < 0.12 {
+            dr = kr-r; dg = kg-g; db = kb-b
+        } else {
+            dr = kr/keySum-r/sum; dg = kg/keySum-g/sum; db = kb/keySum-b/sum
+        }
+        let distance = sqrt(dr*dr+dg*dg+db*db)
+        let limit = Float(min(0.8,max(0.01,tolerance)))
+        let edge = Float(min(0.5,max(0.005,softness)))
+        let t = min(1,max(0,(distance-limit+edge/2)/edge))
+        let alpha = t*t*(3-2*t)
+        var rgb = [r,g,b]
+        let removal = Float(min(1,max(0,spill)))*(1-t)
+        if saturation >= 0.12 {
+            if kr >= kg && kr >= kb { rgb[0] -= max(0,r-max(g,b))*removal }
+            else if kg >= kb { rgb[1] -= max(0,g-max(r,b))*removal }
+            else { rgb[2] -= max(0,b-max(r,g))*removal }
+        }
+        return (rgb[0]*alpha,rgb[1]*alpha,rgb[2]*alpha,alpha)
+    }
+
+    func cube() -> Data {
+        var data: [Float] = []
+        data.reserveCapacity(32*32*32*4)
+        for b in 0..<32 { for g in 0..<32 { for r in 0..<32 {
+            let value = alphaAndColor(red:Float(r)/31,green:Float(g)/31,blue:Float(b)/31)
+            data.append(contentsOf:[value.0,value.1,value.2,value.3])
+        } } }
+        return data.withUnsafeBytes { Data($0) }
+    }
+}
+
+enum AdvancedBlendMode {
+    static let options: [(String,String,String?)] = [
+        ("normal","일반",nil), ("multiply","곱하기","CIMultiplyBlendMode"),
+        ("screen","스크린","CIScreenBlendMode"), ("overlay","오버레이","CIOverlayBlendMode"),
+        ("softLight","소프트 라이트","CISoftLightBlendMode"), ("hardLight","하드 라이트","CIHardLightBlendMode"),
+        ("darken","어둡게","CIDarkenBlendMode"), ("lighten","밝게","CILightenBlendMode"),
+        ("difference","차이","CIDifferenceBlendMode"), ("exclusion","제외","CIExclusionBlendMode"),
+        ("colorDodge","컬러 닷지","CIColorDodgeBlendMode"), ("colorBurn","컬러 번","CIColorBurnBlendMode"),
+        ("hue","색조","CIHueBlendMode"), ("saturation","채도","CISaturationBlendMode"),
+        ("color","색상","CIColorBlendMode"), ("luminosity","명도","CILuminosityBlendMode")
+    ]
+    static func filter(_ id: String?) -> String? { options.first(where:{ $0.0 == id })?.2 }
+}
+
+// 프리셋도 기존 키프레임과 같은 데이터에 저장합니다.
+enum ClipAnimationPreset: String, CaseIterable, Identifiable {
+    case none = "없음", fade = "페이드 인", fadeOut = "페이드 아웃", zoomIn = "줌 인", zoomOut = "줌 아웃"
+    case slideLeft = "왼쪽에서", slideRight = "오른쪽에서", slideUp = "아래에서", pop = "팝"
+    case spin = "회전 등장", pulse = "두근", pan = "팬 앤 줌", breathe = "호흡"
+    var id: String { rawValue }
+
+    func tracks(start: Double, end: Double, length: Double, base: VisualMotionValue = VisualMotionValue()) -> VisualMotionTracks? {
+        guard self != .none, end > start else { return nil }
+        let span = min(end-start,max(0.001,length))
+        let a = start, b = start+span
+        var result = VisualMotionTracks()
+        var points: [(Double,VisualMotionValue)] = []
+        var first = base, middle = base, last = base
+        switch self {
+        case .none: return nil
+        case .fade: first.opacity = 0; points = [(a,first),(b,last)]
+        case .fadeOut: last.opacity = 0; points = [(a,base),(end-span,base),(end,last)]
+        case .zoomIn: first.scale *= 0.55; first.opacity = 0; points = [(a,first),(b,last)]
+        case .zoomOut: first.scale *= 1.45; first.opacity = 0; points = [(a,first),(b,last)]
+        case .slideLeft: first.position.x -= 1; points = [(a,first),(b,last)]
+        case .slideRight: first.position.x += 1; points = [(a,first),(b,last)]
+        case .slideUp: first.position.y += 1; points = [(a,first),(b,last)]
+        case .pop: first.scale *= 0.55; first.opacity = 0; middle.scale *= 1.12
+            points = [(a,first),(a+span*0.72,middle),(b,last)]
+        case .spin: first.rotation -= 90; first.scale *= 0.65; first.opacity = 0; points = [(a,first),(b,last)]
+        case .pan: last.scale *= 1.35; last.position.x -= 0.06; points = [(a,base),(end,last)]
+        case .pulse, .breathe:
+            var t = start
+            while t < end-0.00001 && points.count < 120 {
+                let finish = min(end,t+span)
+                middle = base; middle.scale *= self == .pulse ? 1.13 : 1.06
+                points += [(t,base),((t+finish)/2,middle),(finish,base)]
+                t = finish
+            }
+        }
+        if let firstPoint = points.first, firstPoint.0 > start { points.insert((start,base),at:0) }
+        if let lastPoint = points.last, lastPoint.0 < end { points.append((end,lastPoint.1)) }
+        for (time,value) in points {
+            result.add(at:time,value:value,anchor:start,fallback:base)
+            result.setEasing("easeInOut",at:time)
+        }
+        return result
+    }
+}
+
+enum AdvancedVisualTab: String, CaseIterable, Identifiable {
+    case mask = "마스크", chroma = "크로마키", cutout = "배경 제거", blend = "합성", animation = "애니메이션"
+    var id: String { rawValue }
+}
+
+struct AdvancedVisualDraft: Equatable {
+    let original: EditClip
+    let originalLayer: VideoLayer?
+    var clip: EditClip
+    var layer: VideoLayer?
+    let layerBasePosition: CGPoint
+    init(clip: EditClip, layer: VideoLayer? = nil, layerBasePosition: CGPoint = CGPoint(x:0.5,y:0.5)) {
+        self.original = clip; self.clip = clip
+        originalLayer = layer; self.layer = layer; self.layerBasePosition = layerBasePosition
+    }
+    var mask: AdvancedMask {
+        get {
+            if let value = clip.advancedMask { return value }
+            if let layer, let shape = layer.maskShape ?? (layer.circleMask == true ? "circle" : nil) {
+                return AdvancedMask(shape:shape == "circle" ? "ellipse" : shape,scale:layer.maskScale ?? 1,
+                                    x:layer.maskX ?? 0.5,y:layer.maskY ?? 0.5,
+                                    feather:layer.maskFeather ?? 0,inverted:layer.maskInverted == true)
+            }
+            return AdvancedMask(shape:"none")
+        }
+        set {
+            clip.advancedMask = newValue.shape == "none" ? nil : newValue
+            layer?.maskShape = nil; layer?.circleMask = false
+        }
+    }
+    var chroma: AdvancedChroma {
+        get {
+            if let value = clip.advancedChroma { return value }
+            switch layer?.chromaColor {
+            case "red": return AdvancedChroma(red:1,green:0,blue:0)
+            case "blue": return AdvancedChroma(red:0,green:0,blue:1)
+            default: return AdvancedChroma()
+            }
+        }
+        set { clip.advancedChroma = newValue; layer?.greenScreen = false }
+    }
+    var chromaEnabled: Bool { clip.advancedChroma != nil || layer?.greenScreen == true }
+    mutating func disableChroma() { clip.advancedChroma = nil; layer?.greenScreen = false }
+    mutating func animate(_ preset: ClipAnimationPreset, seconds: Double) {
+        if var value = layer {
+            let base = VisualMotionValue(position: CGPoint(x:value.x ?? layerBasePosition.x,y:value.y ?? layerBasePosition.y),
+                                         scale:value.safeScale,rotation:value.rotation ?? 0,opacity:value.safeOpacity)
+            value.visualTracks = preset.tracks(start:0,end:clip.duration,length:seconds,base:base) ?? VisualMotionTracks()
+            layer = value
+        } else {
+            clip.mainMotion = preset.tracks(start:clip.start,end:clip.end,length:seconds*min(2,max(0.25,clip.speed)))
+            clip.mainPanRange = nil
+        }
+    }
+    func applying(to project: EditProject) -> EditProject {
+        var result = project
+        if let originalLayer, var layer,
+           let index = project.videoLayers?.firstIndex(where:{ $0 == originalLayer }) {
+            layer.clip = clip
+            result.videoLayers?[index] = layer
+        } else if originalLayer == nil, let index = result.clips.firstIndex(of:original) {
+            result.clips[index] = clip
+        }
+        return result
+    }
+    var hasChanges: Bool {
+        clip != original || layer != originalLayer
+    }
+}
+
+struct EditTemplate: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let detail: String
+    let ratio: String
+    let filter: String
+    let transition: String
+    let transitionSeconds: Double
+    let animation: ClipAnimationPreset
+    let title: String
+
+    static let catalog: [EditTemplate] = [
+        .init(id:"vlog",name:"일상 브이로그",detail:"따뜻한 색 · 부드러운 연결",ratio:"16:9",filter:"grade_sunlit",transition:"dissolve",transitionSeconds:0.4,animation:.fade,title:"MY DAILY VLOG"),
+        .init(id:"reels",name:"숏폼 하이라이트",detail:"세로 · 빠른 줌",ratio:"9:16",filter:"grade_crisp",transition:"flash",transitionSeconds:0.2,animation:.pop,title:"HIGHLIGHTS"),
+        .init(id:"travel",name:"여행 기록",detail:"생생한 풍경 · 팬 앤 줌",ratio:"16:9",filter:"grade_fresh",transition:"slide_left",transitionSeconds:0.35,animation:.pan,title:"TRAVEL DIARY"),
+        .init(id:"film",name:"빈티지 필름",detail:"바랜 필름 · 페이드",ratio:"4:3",filter:"fade",transition:"fade_black",transitionSeconds:0.5,animation:.fade,title:"MEMORIES"),
+        .init(id:"food",name:"푸드 릴스",detail:"선명한 음식 · 줌 인",ratio:"9:16",filter:"warm",transition:"dissolve",transitionSeconds:0.25,animation:.zoomIn,title:"TODAY'S MENU"),
+        .init(id:"cinema",name:"시네마틱",detail:"와이드 · 차분한 흑백",ratio:"21:9",filter:"noir",transition:"fade_black",transitionSeconds:0.55,animation:.fade,title:"A SHORT FILM"),
+        .init(id:"photo",name:"사진 다이어리",detail:"정사각형 · 아날로그",ratio:"1:1",filter:"instant",transition:"dissolve",transitionSeconds:0.55,animation:.pan,title:"PHOTO DIARY"),
+        .init(id:"night",name:"야경",detail:"쿨톤 · 슬라이드",ratio:"16:9",filter:"cool",transition:"slide_up",transitionSeconds:0.35,animation:.slideUp,title:"NIGHT WALK"),
+        .init(id:"beauty",name:"뷰티",detail:"밝고 부드러운 보정",ratio:"9:16",filter:"grade_airy",transition:"soft_flash",transitionSeconds:0.3,animation:.fade,title:"GET READY"),
+        .init(id:"review",name:"상품 리뷰",detail:"정돈된 색감 · 팝",ratio:"9:16",filter:"grade_clean",transition:"slide_right",transitionSeconds:0.25,animation:.pop,title:"REVIEW"),
+        .init(id:"memory",name:"기념일",detail:"감성 톤 · 디졸브",ratio:"16:9",filter:"grade_soft_day",transition:"dissolve",transitionSeconds:0.6,animation:.pan,title:"SPECIAL DAY"),
+        .init(id:"minimal",name:"미니멀",detail:"자연스러운 색 · 잔잔한 등장",ratio:"1:1",filter:"grade_natural",transition:"dissolve",transitionSeconds:0.3,animation:.fade,title:"MOMENTS")
+    ]
+
+    func applying(to project: EditProject, addTitle: Bool) -> EditProject {
+        var result = project
+        result.canvas = ratio
+        for i in result.clips.indices {
+            result.clips[i].tintFilter = filter
+            result.clips[i].filterIntensity = 0.85
+            result.clips[i].lutFile = nil; result.clips[i].lutIntensity = nil
+            result.clips[i].mainMotion = animation.tracks(start:result.clips[i].start,end:result.clips[i].end,
+                length:min(result.clips[i].end-result.clips[i].start,0.75*min(2,max(0.25,result.clips[i].speed))))
+            result.clips[i].mainPanRange = nil
+            if i+1 < result.clips.count {
+                let seconds = min(transitionSeconds,min(result.clips[i].duration,result.clips[i+1].duration)*0.45)
+                result.clips[i].transitionOut = transition
+                result.clips[i].transitionTarget = result.clips[i+1].id
+                result.clips[i].transitionDuration = seconds
+                result.clips[i].transitionBefore = seconds/2
+                result.clips[i].transitionAfter = seconds/2
+            }
+        }
+        if addTitle && result.duration > 0 {
+            var overlay = CanvasOverlay(text:title,x:0.5,y:0.22)
+            overlay.visibleFrom = 0; overlay.visibleUntil = min(3,result.duration)
+            overlay.textColor = "FFFFFF"; overlay.textShadow = true
+            overlay.animationIn = "fade"; overlay.animationInDuration = 0.35
+            result.overlays = result.canvasOverlays + [overlay]
+        }
+        return result
+    }
+}
+
+enum DerivedClipEdit {
+    static func retimed(_ original: EditClip, file: String, duration: Double, label: String,
+                        timeMap: (Double) -> Double, silent: Bool = false) -> EditClip {
+        var result = original
+        result.fileName = file; result.sourceDuration = duration; result.sourceStart = nil
+        result.start = 0; result.end = duration; result.speed = 1; result.derivedEditLabel = label
+        let oldRate = min(2,max(0.25,original.speed))
+        func mapped(_ value: Double) -> Double { min(duration,max(0,timeMap(value))) }
+        if var tracks = original.mainMotion {
+            for channel in VisualMotionChannel.allCases {
+                guard let points = tracks[channel], !points.isEmpty else { continue }
+                let sampleTimes = ([original.start,original.end]+points.map(\.time).filter{ $0 >= original.start && $0 <= original.end }).sorted()
+                tracks[channel] = sampleTimes.map { t in
+                    let p = MotionPoint.position(points,at:t,fallback:.zero)
+                    return MotionPoint(time:mapped(t),x:p.x,y:p.y,easing:"easeInOut")
+                }
+            }
+            result.mainMotion = tracks
+        }
+        if let pan = original.mainPanRange {
+            let a = mapped(pan.start), b = mapped(pan.end)
+            result.mainPanRange = VisualPanRange(start:min(a,b),end:max(a,b))
+        }
+        func effect(_ value: ClipEffect) -> ClipEffect? {
+            var next = value
+            let a = mapped(original.start + value.start*oldRate), b = mapped(original.start + value.end*oldRate)
+            next.start = min(a,b); next.end = max(a,b)
+            return next.end > next.start ? next : nil
+        }
+        if let kind = original.visualEffect, let next = effect(ClipEffect(kind:kind,start:original.effectStart ?? 0,end:original.effectEnd ?? original.duration)) {
+            result.effectStart = next.start; result.effectEnd = next.end
+        } else { result.visualEffect = nil; result.effectStart = nil; result.effectEnd = nil }
+        result.additionalEffects = original.additionalEffects?.compactMap(effect)
+        result.originalAudioSettings?.volumePoints = original.originalAudioSettings?.volumePoints?.map {
+            AudioVolumePoint(sourceTime:mapped($0.sourceTime),value:$0.value)
+        }.sorted { $0.sourceTime < $1.sourceTime }
+        if silent { result.originalAudioDetached = true; result.originalAudioSettings = nil; result.volume = 0 }
+        return result
+    }
+
+    static func slice(_ clip: EditClip, from start: Double, to end: Double, id: UUID) -> EditClip {
+        var result = clip; result.id = id
+        let speed = min(2,max(0.25,clip.speed))
+        result.start = clip.start+start*speed; result.end = clip.start+end*speed
+        if start > 0 { result.fadeIn = nil; result.originalAudioSettings?.fadeInDuration = nil }
+        if end < clip.duration { result.transitionOut = nil; result.transitionTarget = nil
+            result.transitionDuration = nil; result.transitionBefore = nil; result.transitionAfter = nil
+            result.originalAudioSettings?.fadeOutDuration = nil
+        }
+        if let kind = clip.visualEffect {
+            if let next = ClipEffect(kind:kind,start:clip.effectStart ?? 0,end:clip.effectEnd ?? clip.duration).slice(start..<end) {
+                result.effectStart = next.start; result.effectEnd = next.end
+            } else { result.visualEffect = nil; result.effectStart = nil; result.effectEnd = nil }
+        }
+        result.additionalEffects = clip.additionalEffects?.compactMap { $0.slice(start..<end) }
+        return result
+    }
+
+    static func freeze(_ clip: EditClip, file: String, seconds: Double, duration: Double) -> EditClip {
+        let source = clip.start+seconds*min(2,max(0.25,clip.speed))
+        var result = retimed(clip,file:file,duration:duration,label:"정지 프레임",timeMap:{ _ in 0 },silent:true)
+        result.id = UUID()
+        result.visualEffect = nil; result.additionalEffects = nil; result.fadeIn = nil
+        result.transitionOut = nil; result.transitionTarget = nil; result.transitionDuration = nil
+        result.transitionBefore = nil; result.transitionAfter = nil; result.mainPanRange = nil
+        if let tracks = clip.mainMotion {
+            var staticTracks = VisualMotionTracks()
+            let value = tracks.value(at:source,fallback:VisualMotionValue())
+            staticTracks.add(at:0,value:value,anchor:0,fallback:value)
+            result.mainMotion = staticTracks
+        }
+        return result
+    }
+}
+
+extension EditProject {
+    @discardableResult
+    mutating func replaceRetime(original: EditClip, updated: EditClip) -> Bool {
+        guard let index = clips.firstIndex(of:original), updated.id == original.id,
+              updated.duration.isFinite, updated.duration > 0.02 else { return false }
+        let boundary = clips.prefix(index).reduce(0.0) { $0+$1.duration }+original.duration
+        clips[index] = updated
+        shiftLayers(startingAt:boundary,by:updated.duration-original.duration)
+        return true
+    }
+
+    @discardableResult
+    mutating func insertFreeze(original: EditClip, frozen: EditClip, at local: Double) -> Bool {
+        guard let index = clips.firstIndex(of:original), local.isFinite, frozen.duration > 0.02 else { return false }
+        let length = original.duration
+        var position = min(length,max(0,local))
+        // 너무 짧은 영상 조각은 만들지 않습니다.
+        if position < 0.04 { position = 0 }
+        if length-position < 0.04 { position = length }
+        let boundary = clips.prefix(index).reduce(0.0) { $0+$1.duration }+position
+        var pieces: [EditClip] = []
+        if position > 0 {
+            var left = DerivedClipEdit.slice(original,from:0,to:position,id:original.id)
+            left.transitionOut = nil; left.transitionTarget = nil; left.transitionDuration = nil
+            left.transitionBefore = nil; left.transitionAfter = nil
+            pieces.append(left)
+        }
+        var still = frozen
+        if position == length {
+            still.transitionOut = original.transitionOut; still.transitionTarget = original.transitionTarget
+            still.transitionDuration = original.transitionDuration; still.transitionBefore = original.transitionBefore
+            still.transitionAfter = original.transitionAfter
+        }
+        pieces.append(still)
+        if position < length {
+            pieces.append(DerivedClipEdit.slice(original,from:position,to:length,id:position == 0 ? original.id : UUID()))
+        }
+        if position == 0, index > 0, clips[index-1].transitionTarget == original.id {
+            clips[index-1].transitionTarget = still.id
+        }
+        clips.replaceSubrange(index...index,with:pieces)
+        shiftLayers(startingAt:boundary,by:frozen.duration)
+        return true
+    }
+}

@@ -57,6 +57,7 @@ enum CompositionBuilder {
         track.scaleTimeRange(CMTimeRange(start: range.start, duration: amount), toDuration: range.duration)
         return FramePlane(track: track.trackID, transform: base.transform, clip: base.clip, start: range.start.seconds,
                           sourceURL: base.sourceURL, sourceRange: source, sourceSize: base.sourceSize,
+                          chromaData: base.chromaData, maskImage: base.maskImage,
                           cropPlacement: base.cropPlacement, backgroundImage: base.backgroundImage, lut: base.lut, rgbCurveData: base.rgbCurveData, hslData: base.hslData,
                           sourcePlaybackRate: amount.seconds / max(0.001, range.duration.seconds),
                           effectLocalTime: first ? 0 : max(0, base.clip.duration - 1.0/600))
@@ -203,7 +204,8 @@ enum CompositionBuilder {
                 guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(name) }
                 return try CubeLUT.parse(Data(contentsOf: url))
             }
-            let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip, start: cursor.seconds, sourceURL: url, sourceRange: sourceRange, sourceSize: naturalSize, cropPlacement: crop == nil ? nil : placement, backgroundImage: backgroundImage, lut: lut, rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube())
+            let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip, start: cursor.seconds, sourceURL: url, sourceRange: sourceRange, sourceSize: naturalSize, chromaData: clip.advancedChroma?.cube(),
+                                   maskImage: clip.advancedMask.flatMap { LayerMask.make(settings: $0) }, cropPlacement: crop == nil ? nil : placement, backgroundImage: backgroundImage, lut: lut, rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube())
             planes[videoTrack.trackID, default: []].append(plane)
             transitionMedia.append(TransitionTrackMedia(source: sourceVideo, plane: plane,
                                                         range: CMTimeRange(start: cursor, duration: outputDuration)))
@@ -322,7 +324,8 @@ enum CompositionBuilder {
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(translationX: x, y: y))
             instruction.setTransform(placement, at: start)
-            planes[track.trackID] = [FramePlane(track: track.trackID, transform: placement, clip: layer.clip, start: start.seconds, sourceURL: layerURL, sourceRange: CMTimeRange(start: sourceStart, duration: sourceDuration), sourceSize: naturalSize, pip: layer, chromaData: layer.greenScreen == true ? layer.chromaCube() : nil, maskImage: LayerMask.make(for: layer))]
+            planes[track.trackID] = [FramePlane(track: track.trackID, transform: placement, clip: layer.clip, start: start.seconds, sourceURL: layerURL, sourceRange: CMTimeRange(start: sourceStart, duration: sourceDuration), sourceSize: naturalSize, pip: layer, chromaData: layer.clip.advancedChroma?.cube() ?? (layer.greenScreen == true ? layer.chromaCube() : nil),
+                                               maskImage: LayerMask.make(for: layer))]
             pipLayers.append((CMTimeRange(start: start, duration: duration), instruction))
         }
 
@@ -367,7 +370,7 @@ enum CompositionBuilder {
             return FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames)
         } : []
         let hasMainMotion = usableClips.contains { $0.mainMotion?.isEmpty == false }
-        let needsEffects = hasMainMotion || forceCustomVideoComposition || !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.crop != nil || $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.transitionOut != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil || $0.advancedColor != nil }
+        let needsEffects = hasMainMotion || forceCustomVideoComposition || !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.advancedMask != nil || $0.advancedChroma != nil || $0.automaticCutout != nil || $0.crop != nil || $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.transitionOut != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil || $0.advancedColor != nil }
             || (project.videoLayers ?? []).contains { $0.circleMask == true || $0.greenScreen == true || $0.motion != nil }
         if needsEffects {
             videoComposition.customVideoCompositorClass = FrameCompositor.self
@@ -538,7 +541,16 @@ enum CompositionError: LocalizedError {
 
 private enum LayerMask {
     static func make(for layer: VideoLayer) -> CIImage? {
+        if let settings = layer.clip.advancedMask { return make(settings: settings) }
         guard let shape = layer.maskShape ?? (layer.circleMask == true ? "circle" : nil), shape != "none" else { return nil }
+        return make(settings: AdvancedMask(shape: shape, scale: layer.maskScale ?? 1, x: layer.maskX ?? 0.5,
+                                           y: layer.maskY ?? 0.5, feather: layer.maskFeather ?? 0,
+                                           inverted: layer.maskInverted == true))
+    }
+
+    static func make(settings: AdvancedMask) -> CIImage? {
+        let shape = settings.shape
+        guard shape != "none" else { return nil }
         let dimension = 256
         guard let context = CGContext(data: nil, width: dimension, height: dimension, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
@@ -546,9 +558,9 @@ private enum LayerMask {
         let rect = CGRect(x: 0, y: 0, width: dimension, height: dimension)
         context.setFillColor(gray: 0, alpha: 1); context.fill(rect)
         context.setFillColor(gray: 1, alpha: 1)
-        let scale = min(1, max(0.1, layer.maskScale ?? 1))
-        let centerX = min(1, max(0, layer.maskX ?? 0.5)) * Double(dimension)
-        let centerY = (1 - min(1, max(0, layer.maskY ?? 0.5))) * Double(dimension)
+        let scale = min(1, max(0.1, settings.scale))
+        let centerX = min(1, max(0, settings.x)) * Double(dimension)
+        let centerY = (1 - min(1, max(0, settings.y))) * Double(dimension)
         let side = (Double(dimension) - 2) * scale
         let inner = CGRect(x: centerX - side / 2, y: centerY - side / 2, width: side, height: side)
         switch shape {
@@ -559,13 +571,35 @@ private enum LayerMask {
             context.move(to: CGPoint(x: inner.midX, y: inner.maxY)); context.addLine(to: CGPoint(x: inner.maxX, y: inner.midY))
             context.addLine(to: CGPoint(x: inner.midX, y: inner.minY)); context.addLine(to: CGPoint(x: inner.minX, y: inner.midY))
             context.closePath(); context.fillPath()
+        case "star":
+            for i in 0..<10 {
+                let angle = Double(i) * .pi / 5 + .pi / 2
+                let radius = side * (i % 2 == 0 ? 0.49 : 0.22)
+                let point = CGPoint(x: inner.midX + cos(angle)*radius, y: inner.midY + sin(angle)*radius)
+                if i == 0 { context.move(to: point) } else { context.addLine(to: point) }
+            }
+            context.closePath(); context.fillPath()
+        case "heart":
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: inner.midX, y: inner.minY))
+            path.addCurve(to: CGPoint(x: inner.midX, y: inner.midY + side*0.24),
+                          control1: CGPoint(x: inner.minX-side*0.35, y: inner.midY+side*0.13),
+                          control2: CGPoint(x: inner.minX+side*0.13, y: inner.maxY+side*0.25))
+            path.addCurve(to: CGPoint(x: inner.midX, y: inner.minY),
+                          control1: CGPoint(x: inner.maxX-side*0.13, y: inner.maxY+side*0.25),
+                          control2: CGPoint(x: inner.maxX+side*0.35, y: inner.midY+side*0.13))
+            path.closeSubpath(); context.addPath(path); context.fillPath()
+        case "horizontal":
+            context.fill(CGRect(x:0,y:centerY-side*0.25,width:Double(dimension),height:side*0.5))
+        case "vertical":
+            context.fill(CGRect(x:centerX-side*0.25,y:0,width:side*0.5,height:Double(dimension)))
         default: return nil
         }
         guard let cg = context.makeImage() else { return nil }
         var image = CIImage(cgImage: cg)
-        let feather = min(0.2, max(0, layer.maskFeather ?? 0)) * Double(dimension)
+        let feather = min(0.2, max(0, settings.feather)) * Double(dimension)
         if feather > 0 { image = image.clampedToExtent().applyingGaussianBlur(sigma: feather).cropped(to: rect) }
-        if layer.maskInverted == true { image = image.applyingFilter("CIColorInvert").cropped(to: rect) }
+        if settings.inverted { image = image.applyingFilter("CIColorInvert").cropped(to: rect) }
         return image
     }
 }
@@ -1500,6 +1534,9 @@ private enum FrameRenderPipeline {
                                     width: placement.width, height: placement.height)
             image = image.cropped(to: cropBounds)
         }
+        if let mode = plane.clip.automaticCutout {
+            image = AutomaticCutoutRenderer.apply(image, mode: mode)
+        }
         return image
     }
 
@@ -1509,6 +1546,15 @@ private enum FrameRenderPipeline {
         var image = preparedImage(source, plane: plane, time: time, bounds: bounds,
                                   colorOverrides: colorOverrides, canvasOverrides: canvasOverrides)
         let clip = canvasOverrides[plane.clip.id] ?? plane.clip
+        if let sourceMask = plane.maskImage, image.extent.width > 0, image.extent.height > 0 {
+            let box = image.extent
+            let mask = sourceMask.transformed(by: CGAffineTransform(scaleX: box.width/sourceMask.extent.width,
+                                                                    y: box.height/sourceMask.extent.height)
+                .concatenating(CGAffineTransform(translationX: box.minX, y: box.minY)))
+            image = image.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: box), kCIInputMaskImageKey: mask
+            ]).cropped(to: box)
+        }
         // 정적 캔버스 배치와 색 보정 뒤에 메인 영상 모션을 적용합니다.
         let motionTime = canvasOverrides[plane.clip.id] != nil ? (motionPreviewTime ?? time) : time
         let motion = clip.visualMotion(at: plane.effectLocalTime ?? max(0,motionTime-plane.start))
@@ -1575,10 +1621,7 @@ private enum FrameRenderPipeline {
                 let alpha = CGFloat(pip.opacity(at: transformTime))
                 image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)])
             }
-            let blendFilters = ["multiply": "CIMultiplyBlendMode", "screen": "CIScreenBlendMode",
-                                "overlay": "CIOverlayBlendMode", "softLight": "CISoftLightBlendMode",
-                                "darken": "CIDarkenBlendMode", "lighten": "CILightenBlendMode"]
-            if let mode = plane.pip?.blendMode, let filter = blendFilters[mode] {
+            if let filter = AdvancedBlendMode.filter(pip.blendMode) {
                 output = image.applyingFilter(filter, parameters: [kCIInputBackgroundImageKey: output]).cropped(to: bounds)
             } else {
                 output = image.composited(over: output)

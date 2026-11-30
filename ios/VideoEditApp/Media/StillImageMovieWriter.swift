@@ -7,7 +7,8 @@ enum StillImageMovieWriter {
     static let stillDuration: Double = 3
     private static let frameRate: Int32 = 30
 
-    static func write(imageData: Data, to url: URL) async throws -> Double {
+    static func write(imageData: Data, to url: URL, duration: Double = 3) async throws -> Double {
+        let targetDuration = duration.isFinite ? min(30,max(0.1,duration)) : stillDuration
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(
                 source,
@@ -53,7 +54,7 @@ enum StillImageMovieWriter {
         guard writer.startWriting() else { throw StillImageError.writer(writer.error?.localizedDescription ?? "알 수 없는 오류") }
         writer.startSession(atSourceTime: .zero)
 
-        let frameCount = Int(stillDuration * Double(frameRate))
+        let frameCount = max(1,Int((targetDuration * Double(frameRate)).rounded()))
         let queue = DispatchQueue(label: "com.frame.still-image-encoding")
         let state = StillWriterState(writer: writer, input: input, adaptor: adaptor)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -75,6 +76,7 @@ enum StillImageMovieWriter {
                 guard frame == frameCount else { return }
                 completed = true
                 state.input.markAsFinished()
+                state.writer.endSession(atSourceTime:CMTime(value:Int64(frameCount),timescale:frameRate))
                 state.writer.finishWriting {
                     if state.writer.status == .completed {
                         continuation.resume()
@@ -84,7 +86,7 @@ enum StillImageMovieWriter {
                 }
             }
         }
-        return stillDuration
+        return Double(frameCount) / Double(frameRate)
     }
 
     private static func makePixelBuffer(image: CGImage, width: Int, height: Int, adaptor: AVAssetWriterInputPixelBufferAdaptor) -> CVPixelBuffer? {
