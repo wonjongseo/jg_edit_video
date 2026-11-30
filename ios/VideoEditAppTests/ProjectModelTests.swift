@@ -538,6 +538,47 @@ final class ProjectModelTests: XCTestCase {
     }
 
     @MainActor
+    func testAnimatedColorPausedPreviewMatchesCommittedFrame() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let library = ProjectLibrary(documentsDirectory:directory)
+        var project = EditProject(name:"색상 키프레임",clips:[],canvas:"16:9")
+        let file = library.projectFile("source.mp4",projectID:project.id)
+        try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+        let image = UIGraphicsImageRenderer(size:CGSize(width:128,height:72)).image { ctx in
+            UIColor(white:0.3,alpha:1).setFill()
+            ctx.fill(CGRect(x:0,y:0,width:128,height:72))
+        }
+        _ = try await StillImageMovieWriter.write(imageData:try XCTUnwrap(image.pngData()),to:file)
+        var clip = EditClip(fileName:file.lastPathComponent,sourceDuration:3,end:3)
+        project.clips = [clip]
+        let prepared = try await CompositionBuilder.make(project:project,library:library,quality:.p480,forceCustomVideoComposition:true)
+        var keys = VisualMotionTracks()
+        keys.set(.brightness,time:0,point:CGPoint(x:0,y:0),anchor:0,initial:.zero)
+        keys.set(.brightness,time:2,point:CGPoint(x:0.3,y:0),anchor:0,initial:.zero)
+        clip.mainMotion = keys
+        project.clips = [clip]
+        let committed = try await CompositionBuilder.make(project:project,library:library,quality:.p480)
+        XCTAssertNotNil(committed.videoComposition.customVideoCompositorClass)
+        let base = try await EditorPausedFrameRenderer.shared.frame(asset:prepared.composition,videoComposition:prepared.videoComposition,time:1)
+        let draft = try await EditorPausedFrameRenderer.shared.frame(asset:prepared.composition,videoComposition:prepared.videoComposition,time:1,canvasOverrides:[clip.id:clip])
+        let final = try await EditorPausedFrameRenderer.shared.frame(asset:committed.composition,videoComposition:committed.videoComposition,time:1)
+        func red(_ frame: CGImage) throws -> UInt8 {
+            let sample = try XCTUnwrap(frame.cropping(to:CGRect(x:CGFloat(frame.width/2),y:CGFloat(frame.height/2),width:1,height:1)))
+            var rgba = [UInt8](repeating:0,count:4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let context = CGContext(data:bytes.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                context.draw(sample,in:CGRect(x:0,y:0,width:1,height:1))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return rgba[0]
+        }
+        XCTAssertGreaterThan(try red(draft),try red(base))
+        XCTAssertEqual(try red(draft),try red(final))
+    }
+
     func testMainMotionPreviewOverridesMatchCommittedRendering() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer { try? FileManager.default.removeItem(at:directory) }
