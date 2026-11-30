@@ -85,7 +85,7 @@ extension EditorView {
         return VStack(spacing:2) {
             Image(systemName:hasKey ? "diamond.fill" : "diamond")
                 .font(.system(size:20,weight:.semibold))
-            Text(!draft.contains(playhead) ? "범위 밖" : active ? "자동 키" : "키프레임")
+            Text(!draft.contains(playhead) ? "범위 밖" : "키프레임")
                 .font(.system(size:9,weight:.semibold)).lineLimit(1)
         }
         .foregroundStyle(active || hasKey ? AppTheme.accent : AppTheme.primaryText)
@@ -98,8 +98,8 @@ extension EditorView {
         .disabled(!enabled)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(hasKey ? "키프레임 삭제" : "키프레임 추가")
-        .accessibilityValue(active ? "자동 키 켜짐" : "자동 키 꺼짐")
-        .accessibilityHint(enabled ? "탭하여 현재 키를 추가하거나 삭제합니다. 길게 눌러 상세 설정을 엽니다." : "일시정지하고 선택한 클립 안으로 재생 헤드를 이동하세요.")
+        .accessibilityValue(active && motionAutoKeyEnabled ? "자동 추가 켜짐" : "자동 추가 꺼짐")
+        .accessibilityHint(enabled ? "탭하여 현재 키를 추가하거나 삭제합니다. 길게 눌러 상세 편집을 엽니다." : "일시정지하고 선택한 클립 안으로 재생 헤드를 이동하세요.")
         .accessibilityAction { if enabled { toggleContextualMotionKey() } }
         .accessibilityAction(named: Text("상세 설정 및 프리셋")) { if enabled { openContextualMotionDetails() } }
         .accessibilityIdentifier("editor.contextualKeyframe")
@@ -459,77 +459,133 @@ extension EditorView {
     }
 
     var motionInlinePanel: some View {
-        VStack(spacing:4) {
-            HStack(spacing:5) {
-                Image(systemName:"diamond.fill").font(.system(size:10)).foregroundStyle(AppTheme.accent)
-                VStack(alignment:.leading,spacing:2) {
-                    Text((motionAutoKeyEnabled ? "자동 키 켜짐 · " : "자동 키 꺼짐 · ") + (motionDraft?.label ?? ""))
-                        .font(.system(size:11,weight:.bold)).foregroundStyle(AppTheme.accent).lineLimit(1)
-                    Text(!motionCursorInRange ? "선택한 클립 안으로 이동하세요" :
-                         wantsPlayback ? "일시정지 후 편집" :
-                         previewLoading ? "미리보기 준비 중…" :
-                         (motionDraft?.times.count ?? 0) == 0 ? "마름모를 누르거나 화면을 움직이세요" :
-                         motionAutoKeyEnabled ? "드래그·핀치로 키 자동 생성" : "기존 속성 키만 변경")
-                        .font(.system(size:10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
-                }
-                Spacer(minLength:2)
-                EditorHeaderActionButton(.cancel, label: "키프레임 변경 취소") { finishMotionEditor(save:false) }
-                EditorHeaderActionButton(.confirm, label: "키프레임 저장 및 자동 키 끄기") { finishMotionEditor(save:true) }
-            }.buttonStyle(.plain).padding(.horizontal,12)
-            HStack(spacing:4) {
-                Button { navigateMotionKey(previous:true) } label: {
-                    Image(systemName:"backward.end.fill").frame(width:36,height:34)
-                }.disabled(!hasMotionKey(previous:true) || motionPlayAfterBuild).accessibilityLabel("이전 키프레임")
-                Button { navigateMotionKey(previous:false) } label: {
-                    Image(systemName:"forward.end.fill").frame(width:36,height:34)
-                }.disabled(!hasMotionKey(previous:false) || motionPlayAfterBuild).accessibilityLabel("다음 키프레임")
-                if motionCursorInRange {
-                    Text(String(format:"%.0f%% · X %.0f Y %.0f",motionValue.scale*100,motionValue.position.x*100,motionValue.position.y*100))
-                        .font(.system(size:10,design:.monospaced)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
-                }
-                Spacer(minLength:0)
-                if motionPresetAvailable {
-                    Menu {
-                        Section("클립 전체에 적용") {
-                            ForEach(VisualMotionPreset.allCases,id:\.self) { preset in
-                                Button(preset.title,systemImage:preset.icon) { requestMotionPreset(preset) }
-                            }
-                        }
-                    } label: {
-                        Label("프리셋",systemImage:"sparkles").font(.system(size:11,weight:.semibold)).frame(minHeight:34)
-                    }.disabled(!motionCanEdit).accessibilityHint("선택한 클립 전체에 움직임을 적용합니다")
-                }
-                Button { motionDetailsOpen.toggle() } label: {
-                    Image(systemName:motionDetailsOpen ? "chevron.down" : "slider.horizontal.3")
-                        .font(.system(size:14,weight:.semibold)).frame(width:36,height:34)
-                        .foregroundStyle(motionDetailsOpen ? AppTheme.accent : AppTheme.primaryText)
-                }.accessibilityLabel(motionDetailsOpen ? "상세 설정 닫기" : "상세 설정 열기")
-            }.buttonStyle(.plain).padding(.horizontal,10)
-            if motionDetailsOpen {
-                HStack(spacing:5) {
-                    fxTabButton("변형",icon:"arrow.up.and.down.and.arrow.left.and.right",active:motionTab == "변형") { motionTab = "변형" }
-                    fxTabButton("곡선",icon:"chart.line.uptrend.xyaxis",active:motionTab == "곡선") { motionTab = "곡선" }
-                    fxTabButton("키 관리",icon:"diamond",active:motionTab == "키 관리") { motionTab = "키 관리" }
-                    fxTabButton("속성",icon:"list.bullet",active:motionTab == "속성") { motionTab = "속성" }
-                }.padding(.horizontal,8)
-                ScrollView {
-                    if motionTab == "변형" { motionTransformControls.padding(10) }
-                    else if motionTab == "곡선" { motionCurveControls.padding(10) }
-                    else if motionTab == "속성" { motionPropertyWorkspace.padding(10) }
-                    else { motionManageControls.padding(10); motionBatchControls.padding(10) }
-                }.frame(height: motionTab == "속성" ? 210 : 165)
-            }
+        VStack(spacing: 3) {
+            motionEditorHeader(detail: false)
+            motionQuickControls(detail: false)
         }.padding(.vertical,6).background(AppTheme.surface)
-            .alert("기존 위치·크기 키프레임을 바꿀까요?",isPresented:$motionPresetConfirm) {
-                Button("취소",role:.cancel) { motionPendingPreset = nil }
-                Button("프리셋 적용",role:.destructive) {
+            .modifier(MotionTemplateConfirmation(show: $motionPresetConfirm,
+                cancel: { motionPendingPreset = nil },
+                apply: {
                     guard let preset = motionPendingPreset else { return }
-                    motionPendingPreset = nil
-                    applyMotionPreset(preset)
-                }
-            } message: {
-                Text("선택한 클립 전체의 위치와 크기만 바꿉니다. 회전·투명도와 다른 클립은 유지됩니다.")
+                    motionPendingPreset = nil; applyMotionPreset(preset)
+                }))
+    }
+
+    func motionEditorHeader(detail: Bool) -> some View {
+        HStack(spacing: 6) {
+            if detail {
+                Button { motionDetailsOpen = false } label: {
+                    Image(systemName: "chevron.left").frame(width: 36,height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("간편 편집으로 돌아가기")
             }
+            VStack(alignment: .leading,spacing: 3) {
+                Text(detail ? "키프레임 상세 편집" : "키프레임")
+                    .font(.system(size: 14,weight: .bold))
+                Text((motionDraft?.label ?? "") + (motionAutoKeyEnabled ? " · 자동 추가 켜짐" : " · 자동 추가 꺼짐"))
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            EditorHeaderActionButton(.cancel,label: "키프레임 변경 취소") { finishMotionEditor(save: false) }
+            EditorHeaderActionButton(.confirm,label: "키프레임 변경 확정") { finishMotionEditor(save: true) }
+        }.padding(.horizontal, 10).frame(minHeight: 44)
+    }
+
+    func motionQuickControls(detail: Bool) -> some View {
+        HStack(spacing: 4) {
+            Button { navigateMotionKey(previous: true) } label: {
+                Image(systemName: "backward.end.fill").frame(width: 34,height: 44)
+            }.disabled(!hasMotionKey(previous: true) || motionPlayAfterBuild).accessibilityLabel("이전 키프레임")
+            Button { navigateMotionKey(previous: false) } label: {
+                Image(systemName: "forward.end.fill").frame(width: 34,height: 44)
+            }.disabled(!hasMotionKey(previous: false) || motionPlayAfterBuild).accessibilityLabel("다음 키프레임")
+            Spacer(minLength: 0)
+            if motionPresetAvailable {
+                Menu {
+                    Section("선택 영상 전체의 위치·크기 변경") {
+                        ForEach(VisualMotionPreset.allCases,id: \.self) { preset in
+                            Button(preset.title,systemImage: preset.icon) { requestMotionPreset(preset) }
+                        }
+                    }
+                } label: {
+                    Label("움직임 템플릿",systemImage: "sparkles")
+                        .font(.system(size: 11,weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).frame(minHeight: 44)
+                }.disabled(!motionCanEdit)
+                    .accessibilityHint("미리 만들어진 위치와 크기 애니메이션을 선택한 영상 전체에 적용합니다.")
+            }
+            if !detail {
+                EditorDetailEntry { motionDetailsOpen = true }
+            }
+        }.buttonStyle(.plain).padding(.horizontal, 8)
+    }
+
+    func motionDetailLayout(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        return EditorResizableSplit(size: size,
+            storedFraction: landscape ? motionLandscapePanelFraction : motionPortraitPanelFraction,
+            defaultFraction: landscape ? 0.55 : 0.68, label: "키프레임 상세 편집 영역",
+            save: { fraction in
+                if landscape { motionLandscapePanelFraction = Double(fraction) }
+                else { motionPortraitPanelFraction = Double(fraction) }
+            }, preview: AnyView(motionDetailPreview), panel: AnyView(motionDetailPanel))
+            .modifier(MotionTemplateConfirmation(show: $motionPresetConfirm,
+                cancel: { motionPendingPreset = nil },
+                apply: {
+                    guard let preset = motionPendingPreset else { return }
+                    motionPendingPreset = nil; applyMotionPreset(preset)
+                }))
+    }
+
+    var motionDetailPreview: some View {
+        VStack(spacing: 0) {
+            AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
+            motionDetailTransport
+            if let draft = motionDraft {
+                EditorSelectionTimeStrip(range: draft.timelineRange, time: playhead,
+                    keys: draft.times.map { draft.globalTime($0) },
+                    onSeek: { motionSeek($0) })
+                    .disabled(motionPlayAfterBuild)
+            }
+        }.background(AppTheme.background)
+    }
+
+    var motionDetailTransport: some View {
+        HStack(spacing: 5) {
+            Text(playhead.timeLabel).font(.system(size: 11,weight: .medium,design: .monospaced))
+            Spacer(minLength: 0)
+            Button { motionSeek(playhead-motionFrameDuration) } label: {
+                Image(systemName: "backward.frame.fill").frame(width: 36,height: 40)
+            }.disabled(motionPlayAfterBuild || wantsPlayback)
+            Button { toggleMotionPlayback() } label: {
+                Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
+                    .frame(width: 44,height: 40).foregroundStyle(AppTheme.accent)
+            }.disabled(previewLoading || previewError != nil || motionPlayAfterBuild)
+            Button { motionSeek(playhead+motionFrameDuration) } label: {
+                Image(systemName: "forward.frame.fill").frame(width: 36,height: 40)
+            }.disabled(motionPlayAfterBuild || wantsPlayback)
+            if let draft = motionDraft { contextualMotionButton(draft) }
+        }.padding(.horizontal,8).buttonStyle(.plain).background(AppTheme.surface)
+    }
+
+    var motionDetailPanel: some View {
+        VStack(spacing: 0) {
+            motionEditorHeader(detail: true)
+            motionQuickControls(detail: true)
+            HStack(spacing: 4) {
+                fxTabButton("변형",icon:"arrow.up.and.down.and.arrow.left.and.right",active:motionTab == "변형") { motionTab = "변형" }
+                fxTabButton("속성",icon:"list.bullet",active:motionTab == "속성") { motionTab = "속성" }
+                fxTabButton("곡선",icon:"chart.line.uptrend.xyaxis",active:motionTab == "곡선") { motionTab = "곡선" }
+                fxTabButton("관리",icon:"diamond",active:motionTab == "키 관리") { motionTab = "키 관리" }
+            }.padding(.horizontal, 8).padding(.bottom, 5)
+            Divider()
+            ScrollView(.vertical) {
+                VStack(alignment: .leading,spacing: 12) {
+                    if motionTab == "변형" { motionTransformControls }
+                    else if motionTab == "곡선" { motionCurveControls }
+                    else if motionTab == "속성" { motionPropertyWorkspace }
+                    else { motionManageControls; motionBatchControls }
+                }.padding(12).frame(maxWidth: .infinity,alignment: .leading)
+            }.scrollIndicators(.visible).frame(maxHeight: .infinity)
+        }.background(AppTheme.surface)
     }
 
     func hasMotionKey(previous: Bool) -> Bool {
@@ -547,7 +603,13 @@ extension EditorView {
     var motionTransformControls: some View {
         let value = motionValue
         return VStack(spacing:10) {
-            Toggle("자동 키 생성",isOn: $motionAutoKeyEnabled).font(.caption).tint(AppTheme.accent)
+            Toggle("키프레임 자동 추가",isOn: $motionAutoKeyEnabled)
+                .font(.system(size: 14, weight: .medium)).tint(AppTheme.accent)
+            Text(motionAutoKeyEnabled
+                 ? "위치나 크기 등 속성을 변경하면 현재 시간에 키프레임이 자동으로 추가됩니다."
+                 : "새 키는 자동으로 추가되지 않습니다. 마름모를 눌러 키를 만든 후 값을 조절하세요.")
+                .font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
             motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
                 changeMotion(.position,point:CGPoint(x:$0,y:motionValue.position.y))
@@ -555,13 +617,13 @@ extension EditorView {
             motionSlider("세로 위치",value:value.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
                 changeMotion(.position,point:CGPoint(x:motionValue.position.x,y:$0))
             }
-            motionSlider("확대",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
+            motionSlider("크기",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
                 changeMotion(.scale,point:CGPoint(x:$0,y:0))
             }
             motionSlider("회전",value:value.rotation,range:-360...360,format:"%.0f°",channel:.rotation) {
                 changeMotion(.rotation,point:CGPoint(x:$0,y:0))
             }
-            motionSlider("투명도",value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100,channel:.opacity) {
+            motionSlider("불투명도",value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100,channel:.opacity) {
                 changeMotion(.opacity,point:CGPoint(x:$0,y:0))
             }
             if motionAllowedChannels.contains(where: { $0.isColor }) {
@@ -589,12 +651,13 @@ extension EditorView {
                 if let channel {
                     motionChannelKeyButton(channel)
                 }
-                Text(label).font(.system(size:12,weight:.medium))
+                Text(label).font(.system(size:14,weight:.medium))
                 Spacer()
-                Text(String(format:format,value*multiplier)).font(.system(size:12,design:.monospaced)).foregroundStyle(AppTheme.accent)
+                EditorNumericValueButton(label: label, value: value, range: range, format: format,
+                    multiplier: multiplier,onChange: change).disabled(!motionCanEdit)
             }
             Slider(value:Binding(get:{ min(range.upperBound,max(range.lowerBound,value)) },set:change),in:range)
-                .tint(AppTheme.accent).disabled(!motionCanEdit).accessibilityLabel(label)
+                .tint(AppTheme.accent).disabled(!motionCanEdit).frame(minHeight: 36).accessibilityLabel(label)
         }
     }
 
@@ -1000,5 +1063,20 @@ extension EditorView {
                 ctx.fill(Path(ellipseIn:CGRect(x:center.x-4,y:center.y-4,width:8,height:8)),with:.color(AppTheme.accent))
             }
         }.frame(width:size.width,height:size.height)
+    }
+}
+
+
+private struct MotionTemplateConfirmation: ViewModifier {
+    @Binding var show: Bool
+    let cancel: () -> Void
+    let apply: () -> Void
+    func body(content: Content) -> some View {
+        content.alert("기존 위치·크기 키프레임을 바꿀까요?",isPresented: $show) {
+            Button("취소",role: .cancel,action: cancel)
+            Button("템플릿 적용",role: .destructive,action: apply)
+        } message: {
+            Text("선택한 영상 전체의 위치와 크기만 바꿉니다. 회전·불투명도와 다른 클립은 유지됩니다.")
+        }
     }
 }
