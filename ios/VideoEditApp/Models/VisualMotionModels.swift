@@ -573,3 +573,77 @@ extension EditClip {
         return result
     }
 }
+
+
+// 복사 데이터는 프로젝트 초 단위로 저장해 배속이 다른 클립에도 같은 재생 길이로 붙여넣습니다.
+struct MotionKeyClipboard: Codable, Equatable {
+    var channels: [String: [MotionPoint]]
+    var duration: Double
+
+    init?(tracks: VisualMotionTracks, selection: Set<MotionKeyReference>, rate: Double) {
+        guard rate.isFinite, rate > 0, let first = selection.map(\.time).min(),
+              let last = selection.map(\.time).max(), first.isFinite, last.isFinite else { return nil }
+        var channels: [String: [MotionPoint]] = [:]
+        for channel in VisualMotionChannel.allCases {
+            let points = (tracks[channel] ?? []).filter { selection.contains(MotionKeyReference(channel: channel, time: $0.time)) }
+            if !points.isEmpty {
+                channels[channel.rawValue] = points.map { p in var copy = p; copy.time = (p.time-first)/rate; return copy }
+            }
+        }
+        guard !channels.isEmpty else { return nil }
+        self.channels = channels
+        self.duration = (last-first)/rate
+    }
+
+    func reversed() -> Self {
+        var result = self
+        for (channel, points) in channels {
+            let ordered = points.sorted { $0.time < $1.time }
+            result.channels[channel] = ordered.indices.reversed().map { i in
+                var p = ordered[i]
+                p.time = duration-p.time
+                if i > 0 {
+                    let curve = MotionInterpolation.parts(ordered[i-1].easing)
+                    let reversed = curve.temporal.hasPrefix("reverse:") ? String(curve.temporal.dropFirst(8)) : "reverse:" + curve.temporal
+                    p.easing = MotionInterpolation.combined(temporal: reversed, spatial: -curve.spatial)
+                } else { p.easing = nil }
+                return p
+            }
+        }
+        return result
+    }
+}
+
+struct MotionUserPreset: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var clipboard: MotionKeyClipboard
+}
+
+extension VisualMotionTracks {
+    // 선택 전체를 먼저 검증하고, 경계를 넘거나 기존 키와 충돌할 경우 아무것도 적용하지 않습니다.
+    mutating func paste(_ clipboard: MotionKeyClipboard, at start: Double, rate: Double,
+                        in range: ClosedRange<Double>, allowed: [VisualMotionChannel],
+                        scale: Double = 1, replacing selection: Set<MotionKeyReference> = []) -> Set<MotionKeyReference>? {
+        guard start.isFinite, rate.isFinite, rate > 0, scale.isFinite, scale > 0 else { return nil }
+        var result = self
+        result.deleteSelection(selection)
+        var inserted = Set<MotionKeyReference>()
+        for (name, points) in clipboard.channels {
+            guard let channel = VisualMotionChannel(rawValue: name), allowed.contains(channel) else { return nil }
+            var next = result[channel] ?? []
+            for point in points {
+                var copy = point
+                copy.time = start + point.time * rate * scale
+                guard copy.time.isFinite, range.contains(copy.time),
+                      !next.contains(where: { abs($0.time-copy.time) < 0.000001 }) else { return nil }
+                next.append(copy)
+                inserted.insert(MotionKeyReference(channel: channel, time: copy.time))
+            }
+            result[channel] = next
+        }
+        guard !inserted.isEmpty else { return nil }
+        self = result
+        return inserted
+    }
+}
