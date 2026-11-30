@@ -33,6 +33,16 @@ final class ProjectModelTests: XCTestCase {
                        SubtitleTranslationLanguageSettings(sourceLanguage: "", targetLanguage: ""))
     }
 
+    @MainActor
+    func testSharedTextAndSubtitlePaletteHasUniqueValidColors() {
+        let palette = SharedTextColorSwatches.palette
+        XCTAssertEqual(palette.count, 40)
+        XCTAssertEqual(Set(palette).count, palette.count)
+        XCTAssertTrue(palette.allSatisfy { OverlayArtwork.normalizedHex($0) == $0 })
+        XCTAssertEqual(palette.first, "FFFFFF")
+        XCTAssertTrue(palette.contains("000000"))
+    }
+
     func testTranslationStyleArbitraryScaleAndColorPreservesOriginal() throws {
         var caption = CanvasOverlay(text: "원본", x: 0.5, y: 0.8, visibleFrom: 0, visibleUntil: 2)
         caption.scale = 1
