@@ -816,7 +816,7 @@ extension EditorView {
                         Image(systemName: selected ? "diamond.fill" : "diamond")
                             .font(.system(size: 12,weight: .bold))
                             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                            .frame(width: 22,height: 30).contentShape(Rectangle())
+                            .frame(width: 28,height: 40).contentShape(Rectangle())
                             .position(x: 8+width*(time-draft.storageRange.lowerBound)/span,y: geo.size.height/2)
                             .onTapGesture {
                                 motionChannel = channel
@@ -834,7 +834,7 @@ extension EditorView {
                             .accessibilityLabel(channel.title + String(format: " %.2f초",draft.globalTime(time)))
                     }
                 }.clipped()
-            }.frame(height: 32)
+            }.frame(height: 44)
         }
     }
 
@@ -1038,7 +1038,7 @@ extension EditorView {
                         if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
                     }
                     ctx.stroke(path,with:.color(AppTheme.accent),lineWidth:2)
-                }.frame(height:75).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:6))
+                }.frame(height:150).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:6))
                 HStack {
                     Text(String(format:"최소 %.2f",values.min() ?? 0)); Spacer()
                     Text(String(format:"최대 %.2f",values.max() ?? 0))
