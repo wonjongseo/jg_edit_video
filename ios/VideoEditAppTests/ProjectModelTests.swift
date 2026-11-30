@@ -403,6 +403,22 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(legacy.visualMotion(at:2),fallback)
     }
 
+    func testStandardToolPanelAndTimelineGeometryRemainBounded() {
+        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 800),160)
+        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 400),120)
+        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 200),76)
+        XCTAssertEqual(EditorStandardPanelLayout.timelineHeight(available: 800,
+            hasAdditionalTracks: true,hasAudioTracks: true,storedHeight: nil,focused: false),320)
+        XCTAssertEqual(EditorStandardPanelLayout.timelineHeight(available: 800,
+            hasAdditionalTracks: true,hasAudioTracks: true,storedHeight: 260,focused: false),260)
+        XCTAssertEqual(EditorStandardPanelLayout.timelineHeight(available: 800,
+            hasAdditionalTracks: true,hasAudioTracks: true,storedHeight: 260,focused: false,translation: 20),240)
+        let focused = EditorStandardPanelLayout.timelineHeight(available: 800,
+            hasAdditionalTracks: true,hasAudioTracks: true,storedHeight: 260,focused: true)
+        XCTAssertGreaterThan(focused,320)
+        XCTAssertLessThanOrEqual(focused+EditorStandardPanelLayout.toolHeight(available: 800)+168,800)
+    }
+
     func testDetailWorkspaceExpansionKeepsStoredRatioAndClamps() {
         let stored = 0.61
         let base = EditorDetailWorkspaceMath.base(stored: stored,fallback: 0.65,expanded: false)
