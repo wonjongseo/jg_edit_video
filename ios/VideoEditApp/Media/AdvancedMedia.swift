@@ -110,7 +110,7 @@ actor AdvancedMediaProcessor {
         guard writer.startWriting() else { throw writer.error ?? AdvancedMediaError.encoding }
         writer.startSession(atSourceTime:.zero)
         do {
-            let rate = min(2,max(0.25,clip.speed))
+            let rate = min(10, max(0.25, clip.speed))
             for index in 0..<count {
                 try Task.checkCancellation()
                 let seconds = max(clip.start,min(clip.end-1.0/600,clip.end-(Double(index)+0.5)/Double(fps)*rate))
@@ -155,7 +155,7 @@ actor AdvancedMediaProcessor {
         generator.maximumSize = CGSize(width:1920,height:1920)
         generator.requestedTimeToleranceBefore = CMTime(seconds:0.04,preferredTimescale:600)
         generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
-        let time = min(max(clip.start,clip.end-1.0/30),clip.start+max(0,local)*min(2,max(0.25,clip.speed)))
+        let time = min(max(clip.start,clip.end-1.0/30),clip.start+max(0,local)*min(10, max(0.25, clip.speed)))
         let (frame,_) = try await generator.image(at:CMTime(seconds:time,preferredTimescale:600))
         try Task.checkCancellation()
         _ = try await StillImageMovieWriter.write(frame:frame,to:output,duration:duration)

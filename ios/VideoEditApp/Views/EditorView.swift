@@ -83,7 +83,7 @@ private enum OnDeviceCaptions {
                     }
                 }
             }
-            let rate = min(2, max(0.25, clip.speed))
+            let rate = min(10, max(0.25, clip.speed))
             for (text, time, duration) in segments {
                 let start = cursor + (from - clip.start + time) / rate
                 let end = min(cursor + clip.duration, start + max(0.1, duration / rate))
@@ -1207,7 +1207,7 @@ private struct MainClipRateSlider: View {
                 })
             .transaction { $0.animation = nil }
         }
-        .frame(height: 40)
+        .frame(height: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("영상 속도")
         .accessibilityValue(String(format: "%.2f배", rate))
@@ -4503,7 +4503,7 @@ struct EditorView: View {
                 motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
                                       range:range,active:true,markerY:7)
             } else if let tracks = clip.mainMotion {
-                let rate = min(2,max(0.25,clip.speed))
+                let rate = min(10, max(0.25, clip.speed))
                 motionTimelineMarkers(times:tracks.times(in:clip.start...max(clip.start,clip.end)).map {
                     range.lowerBound+($0-clip.start)/rate
                 },range:range,active:motionDraft == nil && selectedMotionTarget == .main(clip.id),markerY:7)
@@ -4564,15 +4564,15 @@ struct EditorView: View {
                 if let time = trimPreviewRequestedTime, time != lastTime {
                     lastTime = time
                     let insideOriginal = time >= clip.start && time < clip.end
-                    let composedTime = originalStart + (time - clip.start) / min(2, max(0.25, clip.speed))
+                    let composedTime = originalStart + (time - clip.start) / min(10, max(0.25, clip.speed))
                     if insideOriginal, let compositionGenerator,
                        let (frame, _) = try? await compositionGenerator.image(at: CMTime(seconds: composedTime, preferredTimescale: 600)), !Task.isCancelled {
-                        if trimDragClipID == clip.id { trimPreviewImage = UIImage(cgImage: frame); if let edited = project.clips.first(where: { $0.id == clip.id }) { trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(2, max(0.25, edited.speed))) } }
+                        if trimDragClipID == clip.id { trimPreviewImage = UIImage(cgImage: frame); if let edited = project.clips.first(where: { $0.id == clip.id }) { trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.25, edited.speed))) } }
                     } else if let (frame, _) = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)), !Task.isCancelled {
                         if trimDragClipID == clip.id {
                             trimPreviewImage = trimFrameImage(frame, clip: clip)
                             if let edited = project.clips.first(where: { $0.id == clip.id }) {
-                                trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(2, max(0.25, edited.speed)))
+                                trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.25, edited.speed)))
                             }
                         }
                     }
@@ -4635,7 +4635,7 @@ struct EditorView: View {
                     trimPausedBoundary = nil
                     trimDragStart = project.clips[index].start
                     trimDragEnd = project.clips[index].end
-                    trimDragSecondsPerPoint = min(2, max(0.25, clip.speed)) / Double(60 * timelineZoom)
+                    trimDragSecondsPerPoint = min(10, max(0.25, clip.speed)) / Double(60 * timelineZoom)
                     trimInitialViewportOffset = timelineViewportOffset
                     beginTrimPreview(for: clip)
                     trimUndoSnapshot = snapshot()
@@ -4644,7 +4644,7 @@ struct EditorView: View {
                 if leading {
                     project.clips[index].start = min(trimDragEnd - 0.1, max(project.clips[index].sourceStart ?? 0, trimDragStart + delta))
                     // 앞부분을 줄이면 뒤 클립의 시간도 당겨지므로 화면 중심을 함께 이동합니다.
-                    timelineViewportOffset = trimInitialViewportOffset - (project.clips[index].start - trimDragStart) / max(0.25, min(2, clip.speed))
+                    timelineViewportOffset = trimInitialViewportOffset - (project.clips[index].start - trimDragStart) / max(0.25, min(10, clip.speed))
                 } else {
                     project.clips[index].end = max(trimDragStart + 0.1, min(project.clips[index].sourceDuration, trimDragEnd + delta))
                 }
@@ -4659,7 +4659,7 @@ struct EditorView: View {
                 let hitLimit = leading ? (edited.start <= (edited.sourceStart ?? 0) + 0.0001 || edited.start >= trimDragEnd - 0.1001) : (edited.end >= edited.sourceDuration - 0.0001 || edited.end <= trimDragStart + 0.1001)
                 if hitLimit && !trimLimitReached { UISelectionFeedbackGenerator().selectionChanged() }
                 trimLimitReached = hitLimit
-                let target = leading ? edited.start : max(edited.start, edited.end - min(2, max(0.25, edited.speed)) / 30.0)
+                let target = leading ? edited.start : max(edited.start, edited.end - min(10, max(0.25, edited.speed)) / 30.0)
                 trimPreviewRequestedTime = target
                 // 오버레이 시간은 완료된 프레임과 함께 갱신합니다.
             }.onEnded { _ in
@@ -4670,9 +4670,9 @@ struct EditorView: View {
                     if (abs(edited.start - trimDragStart) > 0.000001 || abs(edited.end - trimDragEnd) > 0.000001), let original = trimUndoSnapshot {
                         pushUndo(original)
                     }
-                    let originalDuration = (trimDragEnd - trimDragStart) / min(2, max(0.25, edited.speed))
+                    let originalDuration = (trimDragEnd - trimDragStart) / min(10, max(0.25, edited.speed))
                     if leading, let index = project.clips.firstIndex(where: { $0.id == clip.id }) {
-                        let shift = (edited.start - trimDragStart) / min(2, max(0.25, edited.speed))
+                        let shift = (edited.start - trimDragStart) / min(10, max(0.25, edited.speed))
                         if edited.visualEffect != nil, edited.effectStart != nil || edited.effectEnd != nil {
                             project.clips[index].effectStart = (edited.effectStart ?? 0) - shift
                             project.clips[index].effectEnd = (edited.effectEnd ?? originalDuration) - shift
@@ -4731,7 +4731,12 @@ struct EditorView: View {
                     mainClipActionGrid(clip)
                 case .speed:
                     if let draft = mainClipSpeedDraft {
-                        mainClipSpeedControls(draft)
+                        ScrollView(.vertical) {
+                            mainClipSpeedControls(draft)
+                        }
+                        .frame(maxHeight: 195)
+                        .scrollIndicators(.visible)
+                        .layoutPriority(1)
                     } else {
                         Text("클립을 다시 선택해 주세요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     }
@@ -4830,41 +4835,56 @@ struct EditorView: View {
         }.disabled(audioBusy)
     }
 
+    // FRAME EDIT-002: 일반 배속과 프리셋의 터치 영역을 분리합니다.
     private func mainClipSpeedControls(_ draft: MainClipSpeedDraft) -> some View {
-        VStack(spacing: 7) {
-            HStack {
+        VStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Text("재생 속도").font(.system(size: 12, weight: .semibold))
                 Text(String(format: "%.2f×", draft.rate))
-                    .font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(AppTheme.accent)
-                Spacer()
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(AppTheme.accent)
+                Spacer(minLength: 2)
                 Text(String(format: "%.2f초 → %.2f초", draft.originalDuration, draft.proposedDuration))
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.75)
             }
             MainClipRateSlider(rate: draft.rate) { value in
                 updateMainClipSpeed(value, clipID: draft.original.id)
             }
-            HStack(spacing: 5) {
-                ForEach([0.25, 0.5, 1.0, 1.5, 2.0], id: \.self) { rate in
-                    Button { updateMainClipSpeed(rate, clipID: draft.original.id) } label: {
-                        Text(String(format: "%.2g×", rate))
-                            .font(.system(size: 11, weight: .semibold))
-                            .frame(maxWidth: .infinity).frame(height: 30)
-                            .foregroundStyle(abs(draft.rate - rate) < 0.001 ? AppTheme.accent : AppTheme.secondaryText)
-                            .background(abs(draft.rate - rate) < 0.001 ? AppTheme.accent.opacity(0.16) : AppTheme.elevated,
-                                        in: RoundedRectangle(cornerRadius: 8))
-                    }.buttonStyle(.plain)
-                        .accessibilityAddTraits(abs(draft.rate - rate) < 0.001 ? .isSelected : [])
-                }
+            ScrollView(.horizontal) {
+                HStack(spacing: 10) {
+                    ForEach([0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0], id: \.self) { rate in
+                        let selected = abs(draft.rate - rate) < 0.001
+                        Button { updateMainClipSpeed(rate, clipID: draft.original.id) } label: {
+                            Text(String(format: "%.3g×", rate))
+                                .font(.system(size: 12, weight: .semibold))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .padding(.horizontal, 3)
+                                .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                                .background(selected ? AppTheme.accent.opacity(0.16) : AppTheme.elevated,
+                                            in: RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }.padding(.bottom, 8)
+            }.scrollIndicators(.visible)
+            HStack(alignment: .center, spacing: 10) {
+                Text("체크를 누르면 속도가 적용됩니다.")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    discardMainClipSpeedDraft()
+                    beginAdvancedTime(.curve)
+                } label: {
+                    Label("속도 곡선", systemImage: "waveform.path")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(minHeight: 44).padding(.horizontal, 8)
+                        .contentShape(Rectangle())
+                }.foregroundStyle(AppTheme.accent).buttonStyle(.plain)
             }
-            Button("속도 곡선",systemImage:"waveform.path") {
-                discardMainClipSpeedDraft()
-                beginAdvancedTime(.curve)
-            }.font(.system(size:11,weight:.semibold)).foregroundStyle(AppTheme.accent).buttonStyle(.plain)
-            Text("체크 버튼을 누르기 전에는 길이만 계산하며 영상과 연결 오디오는 변경하지 않습니다.")
-                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        }.padding(.bottom, 8)
     }
 
     private func mainClipRotationControls(_ draft: ClipRotationDraft) -> some View {
@@ -4956,7 +4976,7 @@ struct EditorView: View {
         let original = request.clip
         guard !audioBusy, project.clips.contains(original) else { return }
         if case .curve(let curve) = choice,
-           curve.rates.allSatisfy({ abs($0-min(2,max(0.25,original.speed))) < 0.000001 }) {
+           curve.rates.allSatisfy({ abs($0-min(10, max(0.25, original.speed))) < 0.000001 }) {
             returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu); return
         }
         pausePlayback()
@@ -5279,7 +5299,7 @@ struct EditorView: View {
         mainClipSpeedDraft = nil
         let elapsed = playhead - clipStart(clip)
         let sourceTime = elapsed >= 0 && elapsed < clip.duration
-            ? clip.start + elapsed * min(2, max(0.25, clip.speed)) : clip.start
+            ? clip.start + elapsed * min(10, max(0.25, clip.speed)) : clip.start
         cropEditingTime = min(max(clip.start, clip.end - 1.0/30), max(clip.start, sourceTime))
         cropEditingClip = clip
     }
@@ -5458,7 +5478,7 @@ struct EditorView: View {
             guard let clip = project.clips.first(where:{$0.id == id}), clip.duration > 0.02 else { return nil }
             let index = project.clips.firstIndex(where:{$0.id == id}) ?? 0
             return VisualMotionDraft(target:target,label:"영상 \(index+1)",timelineStart:clipStart(clip),duration:clip.duration,
-                origin:clip.start,rate:min(2,max(0.25,clip.speed)),fallback:VisualMotionValue(),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange)
+                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange)
         case .pip(let id):
             guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
             let layer = layers[index]
@@ -8496,7 +8516,7 @@ struct EditorView: View {
         }
         let clip = project.clips.first(where: { draft.affects($0) && playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }) ?? draft.original
         let local = min(max(0, clip.duration - 1.0 / 30), max(0, playhead - clipStart(clip)))
-        let seconds = min(max(clip.start, clip.end - 1.0 / 600), clip.start + local * min(2, max(0.25, clip.speed)))
+        let seconds = min(max(clip.start, clip.end - 1.0 / 600), clip.start + local * min(10, max(0.25, clip.speed)))
         let url = library.mediaURL(for: clip, projectID: project.id)
         if let source = colorSource, !source.key.hasPrefix(url.path + "|") { colorSource = nil }
         colorSourceLoading = true; colorSourceError = false
@@ -10290,7 +10310,7 @@ struct EditorView: View {
                 ForEach([0.5, 1, 1.5, 2], id: \.self) { value in
                     Button(String(format: "%.1f×", value)) {
                         editLayer(layer) { updated in
-                            let ratio = min(2,max(0.25,updated.clip.speed))/min(2,max(0.25,value))
+                            let ratio = min(10, max(0.25, updated.clip.speed))/min(2,max(0.25,value))
                             var tracks = updated.visualTracks
                             for channel in VisualMotionChannel.allCases {
                                 tracks[channel] = tracks[channel]?.map { point in

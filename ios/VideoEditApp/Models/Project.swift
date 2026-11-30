@@ -900,7 +900,7 @@ struct VideoLayer: Codable, Identifiable, Equatable {
         let visibleLength = range.upperBound - range.lowerBound
         // 기존 프로젝트에서 영상 끝에 가려져 있던 소스 길이가 이동하면서 늘어나지 않게 합니다.
         if clip.duration > visibleLength + 0.000001 {
-            clip.end = min(clip.end, clip.start + visibleLength * min(2, max(0.25, clip.speed)))
+            clip.end = min(clip.end, clip.start + visibleLength * min(10, max(0.25, clip.speed)))
         }
         start = range.lowerBound
         // PIP의 키프레임은 클립 상대 시간이라 별도의 시간 이동이 필요하지 않습니다.
@@ -1611,7 +1611,7 @@ struct EditClip: Identifiable, Codable, Equatable {
     var transitionBefore: Double? = nil
     var transitionAfter: Double? = nil
 
-    var duration: Double { max(0, end - start) / min(2, max(speed, 0.25)) }
+    var duration: Double { max(0, end - start) / min(10, max(speed, 0.25)) }
     var sourceDuration: Double
     var sourceStart: Double? = nil
     // 연결된 원본 소리의 편집값만 저장합니다. 기존 프로젝트에서는 모두 nil입니다.
@@ -1624,7 +1624,7 @@ struct EditClip: Identifiable, Codable, Equatable {
         let to = sourceEnd ?? end
         guard originalAudioDetached != true, to > from else { return nil }
         var cue = AudioCue(id: id, file: fileName, label: label, start: timelineStart,
-                           sourceStart: from, length: to - from, speed: min(2, max(0.25, speed)),
+                           sourceStart: from, length: to - from, speed: min(10, max(0.25, speed)),
                            volume: volume ?? 1, kind: "original", trackID: laneID)
         originalAudioSettings?.apply(to: &cue)
         return cue
@@ -1719,20 +1719,21 @@ struct PreviewScrubQueue: Equatable {
 struct MainClipSpeedDraft: Equatable {
     let original: EditClip
     private(set) var rate: Double
-    static let allowedRates: ClosedRange<Double> = 0.25...2
+    static let allowedRates: ClosedRange<Double> = 0.25...10
     static let rateStep: Double = 0.05
 
     // 트랙의 양 끝과 배속의 양 끝을 동일하게 대응시키고 0.05배 단위로 반올림합니다.
     static func rate(atNormalizedPosition position: Double) -> Double {
         let fraction = position.isFinite ? min(1, max(0, position)) : 0
-        let steps = (allowedRates.upperBound - allowedRates.lowerBound) / rateStep
-        let tick = (fraction * steps).rounded()
-        let value = allowedRates.lowerBound + tick * rateStep
+        // 왼쪽 절반은 일반 배속, 오른쪽 절반은 고배속을 조절합니다.
+        let raw = fraction <= 0.5 ? 0.25 + fraction * 3.5 : 2 + (fraction - 0.5) * 16
+        let value = (raw / rateStep).rounded() * rateStep
         return clamped((value * 100).rounded() / 100)
     }
 
     static func normalizedPosition(forRate rate: Double) -> Double {
-        (clamped(rate) - allowedRates.lowerBound) / (allowedRates.upperBound - allowedRates.lowerBound)
+        let value = clamped(rate)
+        return value <= 2 ? (value - 0.25) / 3.5 : 0.5 + (value - 2) / 16
     }
 
     init(clip: EditClip) {
@@ -2249,7 +2250,7 @@ struct EditProject: Identifiable, Codable, Hashable {
                 var layer = videoLayers[index]
                 if layer.locked == true { splitLayers.append(layer); continue }
                 let end = layer.start + layer.clip.duration
-                let rate = min(2, max(0.25, layer.clip.speed))
+                let rate = min(10, max(0.25, layer.clip.speed))
                 if layer.start < range.lowerBound - 0.02, end > range.upperBound + 0.02 {
                     let original = layer
                     let leftDuration = range.lowerBound - layer.start
@@ -2916,7 +2917,7 @@ extension EditClip {
     // 메인 영상은 정적 캔버스 배치 이후 모션을 적용합니다. 트림/속도/분할 후에도
     // 같은 원본 프레임에 같은 키가 대응하도록 편집 시간을 원본 시간으로 변환합니다.
     func visualMotion(at localTime: Double) -> VisualMotionValue {
-        let time = start + min(duration,max(0,localTime)) * min(2,max(0.25,speed))
+        let time = start + min(duration,max(0,localTime)) * min(10, max(0.25, speed))
         return mainMotion?.value(at: time, fallback: VisualMotionValue()) ?? VisualMotionValue()
     }
 }

@@ -2939,10 +2939,10 @@ final class ProjectModelTests: XCTestCase {
         let bounds = MainClipSpeedDraft.allowedRates
         XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: -0.1), bounds.lowerBound)
         XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 0), 0.25)
-        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 1), 2)
+        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 1), 10)
         XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 1.1), bounds.upperBound)
-        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 0.5), 1.15, accuracy: 0.000001)
-        for tick in 0...35 {
+        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 0.5), 2, accuracy: 0.000001)
+        for tick in 0...195 {
             let rate = (Double(tick) + 5) / 20
             let position = MainClipSpeedDraft.normalizedPosition(forRate: rate)
             XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: position), rate, accuracy: 0.000001)
@@ -2955,9 +2955,11 @@ final class ProjectModelTests: XCTestCase {
             draft.selectRate(MainClipSpeedDraft.rate(atNormalizedPosition: position))
             XCTAssertEqual(project.clips[0], clip)
         }
-        XCTAssertEqual(draft.proposedDuration, 7.38, accuracy: 0.000001)
+        XCTAssertEqual(draft.proposedDuration, 1.476, accuracy: 0.000001)
         XCTAssertTrue(project.applyMainClipSpeed(draft))
-        XCTAssertEqual(project.clips[0].duration, 7.38, accuracy: 0.000001)
+        XCTAssertEqual(project.clips[0].duration, 1.476, accuracy: 0.000001)
+        let linked = project.clips[0].linkedOriginalCue(at: 0, laneID: UUID())
+        XCTAssertEqual(linked?.speed, 10)
         var restored = MainClipSpeedDraft(clip: project.clips[0])
         restored.selectRate(MainClipSpeedDraft.rate(atNormalizedPosition: MainClipSpeedDraft.normalizedPosition(forRate: 1)))
         XCTAssertTrue(project.applyMainClipSpeed(restored))
@@ -2967,8 +2969,8 @@ final class ProjectModelTests: XCTestCase {
     func testMainClipSpeedDraftClampsRatesAndRejectsStaleClip() {
         let clip = EditClip(fileName: "video.mov", sourceDuration: 8, end: 8)
         var draft = MainClipSpeedDraft(clip: clip)
-        draft.selectRate(10)
-        XCTAssertEqual(draft.rate, 2)
+        draft.selectRate(11)
+        XCTAssertEqual(draft.rate, 10)
         draft.selectRate(0.01)
         XCTAssertEqual(draft.rate, 0.25)
         draft.selectRate(.infinity)

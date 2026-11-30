@@ -192,7 +192,7 @@ struct AdvancedTimePanel: View {
     @State private var selectedPoint=2
     init(request:AdvancedTimeRequest,apply:@escaping (AdvancedTimeChoice)->Void) {
         self.request=request;self.apply=apply
-        _curve=State(initialValue:SpeedCurve(rates:Array(repeating:min(2,max(0.25,request.clip.speed)),count:5)))
+        _curve=State(initialValue:SpeedCurve(rates:Array(repeating:min(4,max(0.25,request.clip.speed)),count:5)))
     }
     var body: some View {
         NavigationStack {

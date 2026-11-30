@@ -178,7 +178,7 @@ enum CompositionBuilder {
                 throw CompositionError.invalidClipRange(clip.fileName)
             }
 
-            let speed = min(2, max(0.25, clip.speed))
+            let speed = min(10, max(0.25, clip.speed))
             let outputDuration = CMTime(seconds: sourceRange.duration.seconds / speed, preferredTimescale: 600)
             try videoTrack.insertTimeRange(sourceRange, of: sourceVideo, at: cursor)
             if abs(speed - 1) > 0.001 {
@@ -314,7 +314,7 @@ enum CompositionBuilder {
             }
             let sourceStart = CMTimeMaximum(available.start, requestedStart)
             let sourceEnd = CMTimeMinimum(CMTimeRangeGetEnd(available), requestedEnd)
-            let speed = min(2, max(0.25, layer.clip.speed))
+            let speed = min(10, max(0.25, layer.clip.speed))
             let sourceDuration = CMTimeMinimum(sourceEnd - sourceStart, CMTimeMultiplyByFloat64(cursor - start, multiplier: speed))
             guard sourceDuration > .zero else { throw CompositionError.invalidClipRange(layer.clip.fileName) }
             let duration = CMTimeMinimum(cursor - start, CMTimeMultiplyByFloat64(sourceDuration, multiplier: 1 / speed))
@@ -1841,7 +1841,7 @@ actor EditorPausedFrameRenderer {
         for plane in scene.allPlanes {
             try Task.checkCancellation()
             let elapsed = max(0, target.seconds - plane.start)
-            let speed = plane.sourcePlaybackRate ?? min(2, max(0.25, plane.clip.speed))
+            let speed = plane.sourcePlaybackRate ?? min(10, max(0.25, plane.clip.speed))
             let duration = plane.sourceRange.duration.seconds
             let sourceSeconds = plane.sourceRange.start.seconds + (plane.effectLocalTime != nil ? 0 : min(max(0, duration - 1.0 / 600), elapsed * speed))
             let sourceTime = CMTime(seconds: sourceSeconds, preferredTimescale: 600)
