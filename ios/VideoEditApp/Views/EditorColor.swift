@@ -607,8 +607,9 @@ extension EditorView {
             HStack {
                 Text(title).font(.system(size: 12, weight: .medium))
                 Spacer()
-                Text(percent ? "\(Int((value * 100).rounded()))%" : String(format: "%.2f", value))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(AppTheme.accent)
+                EditorNumericValueButton(label: title,value: value,range: range,
+                    format: percent ? "%.0f%%" : "%.2f",multiplier: percent ? 100 : 1,
+                    onChange: { next in write(next); scheduleColorPreview(immediate: true) })
             }
             Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, read())) }, set: write),
                    in: range, onEditingChanged: { editing in if !editing { scheduleColorPreview(immediate: true) } })
