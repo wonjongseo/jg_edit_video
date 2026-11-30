@@ -159,7 +159,7 @@ extension EditorView {
 
     func generateCaptions(locale: String) {
         guard !generatingCaptions else { return }
-        pausePlayback(); generatingCaptions = true
+        pausePlayback(); generatingCaptions = true; captionError = nil
         let clips = project.clips
         let projectID = project.id
         Task {
@@ -167,11 +167,22 @@ extension EditorView {
             do {
                 let cues = try await OnDeviceCaptions.transcribe(clips: clips, projectID: projectID, library: library, locale: locale)
                 guard project.id == projectID, project.clips == clips else { throw CaptionRecognitionError.projectChanged }
-                guard !cues.isEmpty else { importError = "인식된 음성이 없습니다."; return }
+                guard !cues.isEmpty else { throw CaptionRecognitionError.noSpeech }
                 pushUndo()
                 project.overlays = project.canvasOverlays + cues.map { CanvasOverlay(text: $0.text, x: 0.5, y: 0.85, visibleFrom: $0.start, visibleUntil: $0.end) }
                 persist(); refreshPreview()
-            } catch { importError = error.localizedDescription }
+                showEditorSnackbar("자동 자막 \(cues.count)개를 추가했습니다.", icon: "captions.bubble")
+            } catch is CancellationError {
+                // 취소는 오류 경고를 표시하지 않습니다.
+            } catch {
+                if let error = error as? CaptionRecognitionError {
+                    captionError = error.localizedDescription
+                } else {
+                    let detail = error as NSError
+                    captionError = "자동 자막 처리에 실패했습니다.\n" + detail.localizedDescription
+                        + "\n(" + detail.domain + " " + String(detail.code) + ")"
+                }
+            }
         }
     }
 

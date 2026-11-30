@@ -59,6 +59,7 @@ struct EditorView: View {
     @State var processingPitch = false
     @State var generatingSpeech = false
     @State var generatingCaptions = false
+    @State var captionError: String?
     @State var fontImportRequest: FontImportRequest?
     @State var pendingFontImportError: String?
     @State var fontImportError: String?
@@ -607,6 +608,15 @@ struct EditorView: View {
                 .alert("고급 편집", isPresented: Binding(get:{ advancedError != nil },set:{ if !$0 { advancedError = nil } })) {
                     Button("확인",role:.cancel) { advancedError = nil }
                 } message: { Text(advancedError ?? "") }
+        }
+        .background {
+            Color.clear.frame(width: 1, height: 1)
+                .alert("자동 자막", isPresented: Binding(
+                    get: { captionError != nil },
+                    set: { if !$0 { captionError = nil } }
+                )) {
+                    Button("확인", role: .cancel) { captionError = nil }
+                } message: { Text(captionError ?? "") }
         }
         .alert("미디어를 추가하지 못했습니다", isPresented: Binding(
             get: { importError != nil },

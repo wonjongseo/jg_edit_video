@@ -6,6 +6,34 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testCaptionNoSpeechIsNotARecognitionServiceFailure() {
+        XCTAssertTrue(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
+        XCTAssertFalse(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1101)))
+        XCTAssertFalse(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "other", code: 1110)))
+    }
+
+    func testCaptionChunksPreserveSourceOffsets() {
+        let chunks = CaptionRecognitionPolicy.chunks(from: 12, to: 110)
+        XCTAssertEqual(chunks, [12.0..<57.0, 57.0..<102.0, 102.0..<110.0])
+        XCTAssertTrue(CaptionRecognitionPolicy.chunks(from: 1, to: 1).isEmpty)
+        XCTAssertTrue(CaptionRecognitionPolicy.chunks(from: .nan, to: 10).isEmpty)
+    }
+
+    func testCaptionTimingAfterSilentChunkAndSpeedChange() {
+        let silent = CaptionRecognitionPolicy.cues(segments: [], sourceStart: 10, sourceEnd: 55,
+            clipStart: 10, clipDuration: 30, speed: 2, cursor: 4, locale: "ko-KR")
+        XCTAssertTrue(silent.isEmpty)
+        let spoken = CaptionRecognitionPolicy.cues(segments: [("안녕하세요", 2, 1), ("반갑습니다", 3.1, 1)],
+            sourceStart: 55, sourceEnd: 70, clipStart: 10, clipDuration: 30, speed: 2, cursor: 4, locale: "ko-KR")
+        XCTAssertEqual(spoken.count, 1)
+        XCTAssertEqual(spoken.first?.text, "안녕하세요 반갑습니다")
+        XCTAssertEqual(spoken.first?.start ?? -1, 27.5, accuracy: 0.001)
+        XCTAssertEqual(spoken.first?.end ?? -1, 28.55, accuracy: 0.001)
+        let end = CaptionRecognitionPolicy.cues(segments: [("끝", 1.8, 5)], sourceStart: 68, sourceEnd: 70,
+            clipStart: 10, clipDuration: 30, speed: 2, cursor: 4, locale: "ko-KR")
+        XCTAssertEqual(end.first?.end ?? -1, 34, accuracy: 0.001)
+    }
+
     func testAllClipsScopeToggleAloneDoesNotEraseTransitions() throws {
         let first = EditClip(fileName: "first.mov", sourceDuration: 8, end: 8)
         var second = EditClip(fileName: "second.mov", sourceDuration: 4, end: 4)
