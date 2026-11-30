@@ -21,10 +21,22 @@ extension EditorView {
     }
 
     @ViewBuilder
+    // 선택 여부와 관계없이 동일한 영역을 예약합니다. 긴 도구는 내부에서만 스크롤합니다.
+    func standardToolPanel(availableHeight: CGFloat) -> some View {
+        let height = EditorStandardPanelLayout.toolHeight(available: availableHeight)
+        return ScrollView(.vertical) {
+            AnyView(toolPanel)
+                .frame(minHeight: height, alignment: .bottom)
+                .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.visible)
+        .frame(height: height)
+        .background(AppTheme.background)
+        .accessibilityIdentifier("editor.standardToolPanel")
+    }
+
     var toolPanel: some View {
-        if motionDraft != nil {
-            generalToolPanel
-        } else if activeTool == "자르기", selectedTrack == nil, let clip = selectedClip, let tool = mainClipTool {
+        if activeTool == "자르기", selectedTrack == nil, let clip = selectedClip, let tool = mainClipTool {
             mainClipPanel(clip, tool: tool)
         } else if activeTool == "오디오", let cue = selectedAudioCue {
             audioTimelinePanel(cue).id(cue.id)
@@ -53,12 +65,7 @@ extension EditorView {
                     mainClipActionGrid(clip)
                 case .speed:
                     if let draft = mainClipSpeedDraft {
-                        ScrollView(.vertical) {
-                            mainClipSpeedControls(draft)
-                        }
-                        .frame(maxHeight: 195)
-                        .scrollIndicators(.visible)
-                        .layoutPriority(1)
+                        mainClipSpeedControls(draft)
                     } else {
                         Text("클립을 다시 선택해 주세요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     }
@@ -649,9 +656,7 @@ extension EditorView {
 
     var generalToolPanel: some View {
         VStack(spacing: 0) {
-            if motionDraft != nil {
-                AnyView(motionInlinePanel)
-            } else if hasContextualInspectorActions {
+            if hasContextualInspectorActions {
                 HStack {
                     Image(systemName: tools.first(where: { $0.1 == activeTool })?.0 ?? "slider.horizontal.3")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
