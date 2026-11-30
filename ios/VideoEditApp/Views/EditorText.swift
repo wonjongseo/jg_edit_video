@@ -211,7 +211,7 @@ extension EditorView {
                     Button("저장 후 키프레임 편집",systemImage:"diamond") {
                         let id = item.id
                         finishTextMode(save:true)
-                        beginMotionEditor(target:.overlay(id),details:true)
+                        beginMotionEditor(target: .overlay(id))
                     }.font(.system(size:12,weight:.semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
                       .disabled(titleDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || item.locked == true)
                 }
