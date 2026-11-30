@@ -102,6 +102,17 @@ struct EditorView: View {
     @State var motionDraft: VisualMotionDraft?
     @State var motionSelectedTime: Double?
     @State var motionCopiedValue: VisualMotionValue?
+    @State var motionChannel: VisualMotionChannel?
+    @State var motionMultiSelect = false
+    @State var motionKeySelection: Set<MotionKeyReference> = []
+    @State var motionClipboard: MotionKeyClipboard?
+    @State var motionBezier = [0.25, 0.1, 0.75, 0.9]
+    @State var motionGraphSpeed = false
+    @State var motionPathVisible = false
+    @State var motionManageMessage: String?
+    @State var motionPresetName = ""
+    @AppStorage("frame.motion.userPresets.v1") var motionPresetData = Data()
+
     @State var motionTab = "변형"
     @State var motionResetConfirm = false
     @State var motionResumeRefresh = false
