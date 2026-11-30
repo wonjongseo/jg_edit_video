@@ -416,6 +416,23 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(EditorDetailWorkspaceMath.base(stored: .nan,fallback: 0.65,expanded: false),0.65)
     }
 
+    func testExistingTimelineMarkerSelectsExactSourceKeyWithoutMutation() throws {
+        let id = UUID()
+        var tracks = VisualMotionTracks()
+        tracks.position = [MotionPoint(time: 2,x: 0.5,y: 0.5),MotionPoint(time: 5.123,x: 0.8,y: 0.4),MotionPoint(time: 8,x: 0.4,y: 0.5)]
+        let draft = VisualMotionDraft(target: .main(id),label: "영상",timelineStart: 10,duration: 3,
+            origin: 2,rate: 2,fallback: VisualMotionValue(),tracks: tracks)
+        let global = draft.globalTime(5.123)
+        XCTAssertEqual(try XCTUnwrap(draft.existingMarkerKey(at: global)),5.123,accuracy: 0.000001)
+        XCTAssertEqual(draft.existingMarkerKey(at: 10),2)
+        XCTAssertEqual(draft.existingMarkerKey(at: 13),8)
+        XCTAssertNil(draft.existingMarkerKey(at: global+0.01))
+        XCTAssertNil(draft.existingMarkerKey(at: 9))
+        XCTAssertNil(draft.existingMarkerKey(at: .nan))
+        XCTAssertFalse(draft.hasChanges)
+        XCTAssertEqual(draft.tracks,tracks)
+    }
+
     func testDetailWorkspaceSelectedTimeAndDirectValueInput() throws {
         XCTAssertEqual(EditorDetailWorkspaceMath.fraction(time: 3,range: 5...10),0)
         XCTAssertEqual(EditorDetailWorkspaceMath.fraction(time: 7.5,range: 5...10),0.5)
