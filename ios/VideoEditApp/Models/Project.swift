@@ -440,12 +440,17 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var safeOpacity: Double { min(1, max(0, opacity ?? 1)) }
     var safeRotation: Double { rotation ?? 0 }
     var label: String {
-        text ?? StickerPackLibrary.design(stickerPackID)?.motif.title ?? sticker ?? (gifFile != nil ? "이미지·GIF" : shape == nil ? "반짝이" : "도형")
+        if let text { return text }
+        if let design = StickerPackLibrary.design(stickerPackID) { return design.motif.title }
+        if let gif = StickerGIFLibrary.asset(gifFile) { return gif.title }
+        if let sticker { return sticker }
+        return gifFile != nil ? "이미지·GIF" : shape == nil ? "반짝이" : "도형"
     }
     var hasBuiltInStickerMotion: Bool { text == nil && gifFile == nil && StickerPackLibrary.design(stickerPackID)?.animated == true }
     var supportsStickerColor: Bool { text == nil && gifFile == nil && (shape != nil || StickerPackLibrary.design(stickerPackID) != nil) }
     var stickerCatalogID: String? {
-        guard text == nil, gifFile == nil else { return nil }
+        guard text == nil else { return nil }
+        if let gifFile { return StickerGIFLibrary.asset(gifFile) == nil ? nil : "gif:" + gifFile }
         if let stickerPackID { return "pack:" + stickerPackID }
         if let shape { return "shape:" + shape }
         if let sticker { return "emoji:" + sticker }
@@ -509,7 +514,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
 
 // 기기 기본 이모지, 도형, 앱 내장 오리지널 벡터를 사용합니다. 별도 다운로드나 서버가 필요하지 않습니다.
 struct StickerCatalogEntry: Identifiable, Equatable {
-    enum Kind: Equatable { case emoji(String), shape(String), illustration(String), sparkle }
+    enum Kind: Equatable { case emoji(String), shape(String), illustration(String), gif(String), sparkle }
     let title: String
     let category: String
     let keywords: String
@@ -520,14 +525,18 @@ struct StickerCatalogEntry: Identifiable, Equatable {
         case .emoji(let value): return "emoji:" + value
         case .shape(let value): return "shape:" + value
         case .illustration(let value): return "pack:" + value
+        case .gif(let file): return "gif:" + file
         case .sparkle: return "sparkle"
         }
     }
 
     var animated: Bool {
+        if isGIF { return true }
         if case .illustration(let id) = kind { return StickerPackLibrary.design(id)?.animated == true }
         return false
     }
+
+    var isGIF: Bool { if case .gif = kind { return true }; return false }
 
     func matches(search: String) -> Bool {
         let terms = search.split(whereSeparator: { $0.isWhitespace })
@@ -549,14 +558,15 @@ struct StickerCatalogEntry: Identifiable, Equatable {
         case .emoji(let value): item.sticker = value
         case .shape(let value): item.shape = value
         case .illustration(let value): item.stickerPackID = value
+        case .gif(let file): item.gifFile = file
         case .sparkle: break
         }
     }
 }
 
 enum StickerCatalog {
-    static let categories = ["인기", "전체", "최근", "즐겨찾기", "움직이는", "도형"] + StickerPackLibrary.categories + ["일상"]
-    static let popular = StickerPackLibrary.featured + ["emoji:❤️", "emoji:✨", "emoji:🔥", "emoji:😂", "emoji:🎉", "emoji:👍", "emoji:🌈", "shape:arrow", "shape:bubble", "sparkle"]
+    static let categories = ["인기", "신규", "전체", "최근", "즐겨찾기", "GIF", "움직이는", "도형"] + StickerPackLibrary.categories + ["일상"]
+    static let popular = StickerGIFLibrary.featured + StickerPackLibrary.featured + ["emoji:❤️", "emoji:✨", "emoji:🔥", "emoji:😂", "emoji:🎉", "emoji:👍", "emoji:🌈", "shape:arrow", "shape:bubble", "sparkle"]
 
     private static func emojis(_ category: String, _ values: [(String, String, String)]) -> [StickerCatalogEntry] {
         values.map { StickerCatalogEntry(title: $0.1, category: category, keywords: $0.2, kind: .emoji($0.0)) }
@@ -604,7 +614,7 @@ enum StickerCatalog {
             ("☀️","태양","sun"), ("🌙","달","moon"), ("☁️","구름","cloud"), ("🎧","헤드폰","headphones")
         ])
         // 기존 등록 ID와 즐겨찾기는 그대로 유지하며 신규 도안을 앞에 표시합니다.
-        return StickerPackLibrary.entries + result
+        return StickerGIFLibrary.entries + StickerPackLibrary.entries + result
     }()
     private static let entriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
 
@@ -617,9 +627,11 @@ enum StickerCatalog {
         switch category {
         case "인기": source = query.isEmpty ? ordered(popular) : entries
         case "전체": source = entries
+        case "신규": source = entries.filter { $0.isGIF || $0.id.hasPrefix("pack:extra2-") }
         case "최근": source = ordered(recent)
         case "즐겨찾기": source = ordered(favorites)
         case "움직이는": source = entries.filter(\.animated)
+        case "GIF": source = entries.filter(\.isGIF)
         default: source = entries.filter { $0.category == category }
         }
         return source.filter { $0.matches(search: query) }

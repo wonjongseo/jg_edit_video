@@ -1246,12 +1246,12 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testStickerPackCountsSearchAndPersistence() throws {
-        XCTAssertEqual(StickerPackLibrary.motifs.count, 165)
-        XCTAssertEqual(StickerPackLibrary.categories.count, 20)
-        XCTAssertEqual(StickerPackLibrary.designs.filter { !$0.animated }.count, 680)
-        XCTAssertEqual(StickerPackLibrary.designs.filter(\.animated).count, 90)
-        XCTAssertEqual(StickerCatalog.entries.count, 857)
-        XCTAssertEqual(Set(StickerCatalog.entries.map(\.id)).count, 857)
+        XCTAssertEqual(StickerPackLibrary.motifs.count, 225)
+        XCTAssertEqual(StickerPackLibrary.categories.count, 30)
+        XCTAssertEqual(StickerPackLibrary.designs.filter { !$0.animated }.count, 920)
+        XCTAssertEqual(StickerPackLibrary.designs.filter(\.animated).count, 150)
+        XCTAssertEqual(StickerCatalog.entries.count, 1217)
+        XCTAssertEqual(Set(StickerCatalog.entries.map(\.id)).count, 1217)
         let counts = Dictionary(grouping: StickerPackLibrary.designs, by: { $0.motif.category })
         XCTAssertEqual(counts["감정"]?.count, 56)
         XCTAssertEqual(counts["감성"]?.count, 66)
@@ -1262,7 +1262,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(search("camera glossy").contains("pack:travel-camera.glossy"))
         XCTAssertTrue(search("飛行機").contains("pack:travel-plane.pastel"))
         XCTAssertTrue(search("고양이 파스텔").contains("pack:animal-cat.pastel"))
-        XCTAssertEqual(StickerCatalog.filtered(category: "움직이는", search: "", recent: [], favorites: []).count, 90)
+        XCTAssertEqual(StickerCatalog.filtered(category: "움직이는", search: "", recent: [], favorites: []).count, 210)
         let choice = try XCTUnwrap(StickerCatalog.entries.first { $0.id == "pack:animal-cat.motion" })
         var item = CanvasOverlay(text: nil, x: 0.22, y: 0.64, visibleFrom: 2, visibleUntil: 7, gifFile: "old.gif")
         item.animationIn = "fade"; item.animationOut = "pop"
@@ -1287,6 +1287,46 @@ final class ProjectModelTests: XCTestCase {
         emoji.apply(to: &item)
         XCTAssertNil(item.stickerPackID)
         XCTAssertFalse(item.hasBuiltInStickerMotion)
+    }
+
+    @MainActor
+    func testBuiltInGIFCatalogFramesAndProjectCompatibility() throws {
+        XCTAssertEqual(StickerGIFLibrary.assets.count, 60)
+        let gifs = StickerCatalog.filtered(category: "GIF", search: "", recent: [], favorites: [])
+        XCTAssertEqual(gifs.count, 60)
+        XCTAssertEqual(StickerCatalog.filtered(category: "신규", search: "", recent: [], favorites: []).count, 360)
+        XCTAssertTrue(gifs.allSatisfy { $0.isGIF && $0.animated })
+        XCTAssertTrue(StickerCatalog.filtered(category: "GIF", search: "우주", recent: [], favorites: []).contains { $0.title == "로켓" })
+        // 기존 벡터/이모지 ID 및 가져온 파일 사용법은 변경하지 않습니다.
+        let asset = try XCTUnwrap(StickerGIFLibrary.assets.first)
+        var item = CanvasOverlay(text: nil, x: 0.25, y: 0.7, visibleFrom: 1, visibleUntil: 4)
+        let original = item.id
+        asset.entry.apply(to: &item)
+        XCTAssertEqual(item.id, original)
+        XCTAssertEqual(item.stickerCatalogID, asset.entry.id)
+        XCTAssertEqual(item.label, asset.title)
+        XCTAssertFalse(item.supportsStickerColor)
+        let decoded = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(decoded, item)
+        XCTAssertEqual(StickerCatalog.filtered(category: "즐겨찾기", search: "", recent: [], favorites: [asset.entry.id]), [asset.entry])
+        let docs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: docs) }
+        let library = ProjectLibrary(documentsDirectory: docs)
+        let projectID = UUID()
+        for asset in StickerGIFLibrary.assets {
+            let url = try XCTUnwrap(StickerGIFLibrary.url(asset.file))
+            XCTAssertEqual(library.stickerMediaURL(asset.file, projectID: projectID), url)
+            let frames = GIFFrames.load(url)
+            XCTAssertGreaterThanOrEqual(frames.count, 2, asset.file)
+            XCTAssertTrue(frames.allSatisfy { $0.0.width == 160 && $0.0.height == 160 })
+            let duration = frames.reduce(0.0) { $0 + $1.1 }
+            XCTAssertEqual(duration, 1.44, accuracy: 0.1, asset.file)
+            XCTAssertEqual(GIFFrames.frameIndex(frames, at: 0), GIFFrames.frameIndex(frames, at: duration + 0.001))
+        }
+        XCTAssertNotNil(StickerGIFLibrary.thumbnail(asset.file))
+        XCTAssertEqual(library.stickerMediaURL("imported.gif", projectID: projectID), library.projectFile("imported.gif", projectID: projectID))
+        item.gifFile = "imported.gif"
+        XCTAssertNil(item.stickerCatalogID)
     }
 
     @MainActor

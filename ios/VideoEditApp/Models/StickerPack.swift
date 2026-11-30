@@ -1,5 +1,7 @@
 import Foundation
 import CoreGraphics
+import ImageIO
+import UIKit
 
 // 오리지널 벡터 데이터의 색상 역할 및 도형 정보를 저장합니다.
 struct StickerVectorLayer: Decodable {
@@ -72,7 +74,8 @@ struct StickerPackDesign {
 // Swift 코드/프로젝트 JSON에는 안정적인 디자인 ID만 저장합니다. 그림은 앱에 포함합니다.
 enum StickerPackLibrary {
     static let categories = ["감정", "브이로그", "말풍선", "포인트", "여행", "음식", "감성", "동물", "기념일", "크리에이터",
-                             "날씨", "자연", "운동", "음악", "공부", "비즈니스", "뷰티", "게임·테크", "가족·육아", "생활 소품"]
+                             "날씨", "자연", "운동", "음악", "공부", "비즈니스", "뷰티", "게임·테크", "가족·육아", "생활 소품",
+                             "편집 표시", "필름·카메라", "디저트", "바다·여름", "우주", "레트로", "행운", "교통", "반려동물", "겨울"]
     static let motifs: [StickerPackMotif] = {
         guard let url = Bundle.main.url(forResource: "StickerPack", withExtension: "json"),
               let data = try? Data(contentsOf: url),
@@ -98,6 +101,8 @@ enum StickerPackLibrary {
         return byID[id]
     }
     static let featured = [
+        "extra2-focus.motion", "extra2-clap.retro", "extra2-macaron.pastel", "extra2-planet.glossy",
+        "extra2-paw.pastel", "extra2-snow-globe.motion",
         "reaction-love.pastel", "reaction-laugh.motion", "vlog-vlog.retro", "comic-wow.paper", "accent-arrow.glossy",
         "accent-sparkle.motion", "travel-camera.pastel", "food-coffee.glossy", "decor-heart.pastel",
         "decor-polaroid.pastel", "animal-cat.pastel", "season-confetti.motion", "creator-subscribe.retro",
@@ -147,5 +152,59 @@ enum StickerPackLibrary {
         default: break
         }
         return result
+    }
+}
+
+// 설치 파일에 포함한 실제 GIF입니다. 카탈로그만 읽고, 프레임은 선택된 GIF만 디코딩합니다.
+struct StickerGIFAsset: Decodable {
+    let file: String
+    let title: String
+    let category: String
+    let keywords: String
+    var entry: StickerCatalogEntry {
+        StickerCatalogEntry(title: title, category: category, keywords: keywords, kind: .gif(file))
+    }
+}
+
+enum StickerGIFLibrary {
+    static let assets: [StickerGIFAsset] = {
+        guard let url = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "BuiltInGIFs"),
+              let data = try? Data(contentsOf: url),
+              let result = try? JSONDecoder().decode([StickerGIFAsset].self, from: data) else { return [] }
+        // 파일명과 ID는 안전한 앱 리소스만 허용합니다.
+        var seen = Set<String>()
+        return result.filter {
+            $0.file.hasPrefix("jg_gif_v2_") && $0.file.hasSuffix(".gif") &&
+                !$0.file.contains("/") && !$0.file.contains("..") && seen.insert($0.file).inserted
+        }
+    }()
+    private static let byFile = Dictionary(uniqueKeysWithValues: assets.map { ($0.file, $0) })
+    static let entries = assets.map(\.entry)
+    static let featured = assets.enumerated().filter { $0.offset % 6 == 0 }.map { $0.element.entry.id }
+    static func asset(_ file: String?) -> StickerGIFAsset? {
+        guard let file else { return nil }
+        return byFile[file]
+    }
+    static func url(_ file: String) -> URL? {
+        guard asset(file) != nil else { return nil }
+        return Bundle.main.url(forResource: String(file.dropLast(4)), withExtension: "gif", subdirectory: "BuiltInGIFs")
+    }
+
+    // 그리드에서는 대표 프레임 한 장만 캐싱해 동시 GIF 디코딩으로 인한 스크롤 지연을 줄입니다.
+    @MainActor private static let thumbnails: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 80
+        cache.totalCostLimit = 4 * 1024 * 1024
+        return cache
+    }()
+
+    @MainActor static func thumbnail(_ file: String) -> UIImage? {
+        if let image = thumbnails.object(forKey: file as NSString) { return image }
+        guard let url = url(file), let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let frame = GIFFrames.thumbnail(source, index: min(4, max(0, CGImageSourceGetCount(source) - 1)),
+                                              maximumPixelSize: 96) else { return nil }
+        let image = UIImage(cgImage: frame)
+        thumbnails.setObject(image, forKey: file as NSString, cost: frame.width * frame.height * 4)
+        return image
     }
 }

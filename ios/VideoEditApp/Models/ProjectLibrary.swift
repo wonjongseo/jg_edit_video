@@ -165,6 +165,11 @@ final class ProjectLibrary: ObservableObject {
         return name
     }
 
+    // 내장 GIF는 앱 리소스에서 바로 읽고 사용자 가져오기 파일은 계속 프로젝트에 보관합니다.
+    func stickerMediaURL(_ name: String, projectID: UUID) -> URL {
+        StickerGIFLibrary.url(name) ?? projectFile(name, projectID: projectID)
+    }
+
     func projectFile(_ name: String, projectID: UUID) -> URL {
         root.appendingPathComponent(projectID.uuidString, isDirectory: true).appendingPathComponent(name)
     }

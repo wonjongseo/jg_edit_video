@@ -356,7 +356,7 @@ enum CompositionBuilder {
             let layout = OverlayArtwork.layout(for: item, in: renderSize)
             let image = OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize)
             guard let cgImage = image.cgImage else { throw ExportError.exportFailed }
-            let sourceFrames = item.gifFile.map { GIFFrames.load(library.projectFile($0, projectID: project.id)) } ?? []
+            let sourceFrames = item.gifFile.map { GIFFrames.load(library.stickerMediaURL($0, projectID: project.id)) } ?? []
             if let name = item.gifFile, sourceFrames.isEmpty { throw CompositionError.missingMedia(name) }
             // 가져온 이미지/GIF도 동일한 스티커 렌더러로 스타일을 적용합니다.
             let limit = CGFloat(GIFFrames.maximumPixelSize(frameCount: sourceFrames.count))

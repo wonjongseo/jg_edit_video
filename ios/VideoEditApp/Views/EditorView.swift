@@ -2716,7 +2716,7 @@ struct EditorView: View {
                         // 드래그 중에는 텍스트의 일시적인 애니메이션 변위를 제거해
                         // 표시되는 중심과 저장될 중심 및 가이드선이 일치하게 합니다.
                         let displayedAnimation = item.text != nil && overlayDragPosition?.id == item.id ? OverlayAnimationState() : animation
-                        ArtworkPreview(item: layoutItem, size: size, fontSize: layout.fontSize, gifURL: item.gifFile.map { library.projectFile($0, projectID: project.id) }, time: stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : (trimOverlayTime ?? playhead) - (item.visibleFrom ?? 0))
+                        ArtworkPreview(item: layoutItem, size: size, fontSize: layout.fontSize, gifURL: item.gifFile.map { library.stickerMediaURL($0, projectID: project.id) }, time: stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : (trimOverlayTime ?? playhead) - (item.visibleFrom ?? 0))
                         // 기존 수동 불투명도는 텍스트에만 적용하고 선택 영역은 편집 가능하게 유지합니다.
                         .opacity(item.opacity(at: animationTime))
                         .overlay {
@@ -7529,7 +7529,7 @@ struct EditorView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
-                TextField("스티커 검색", text: $stickerSearch).font(.system(size: 13))
+                TextField("스티커 · GIF 검색", text: $stickerSearch).font(.system(size: 13))
                     .autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
                     .onSubmit { stickerSearchFocused = false }
                 if !stickerSearch.isEmpty {
@@ -7575,7 +7575,7 @@ struct EditorView: View {
                 HStack {
                     Text("\(entries.count)개").font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
                     Spacer()
-                    Text("스타일로도 검색할 수 있어요").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                    Text(stickerCategory == "GIF" ? "선택하면 움직임을 미리 볼 수 있어요" : "스타일로도 검색할 수 있어요").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }.padding(.horizontal, 12)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 60, maximum: 90), spacing: 7)], spacing: 7) {
                     ForEach(entries) { entry in stickerCollectionTile(entry) }
@@ -7595,7 +7595,12 @@ struct EditorView: View {
                 VStack(spacing: 2) {
                     stickerThumbnail(entry).frame(width: 44, height: 42)
                         .overlay(alignment: .bottomLeading) {
-                            if entry.animated {
+                            if entry.isGIF {
+                                Text("GIF").font(.system(size: 8, weight: .heavy))
+                                    .padding(.horizontal, 3).padding(.vertical, 2)
+                                    .foregroundStyle(AppTheme.accentForeground)
+                                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 3))
+                            } else if entry.animated {
                                 Image(systemName: "play.circle.fill").font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(AppTheme.accent).background(AppTheme.surface, in: Circle())
                             }
@@ -7606,7 +7611,7 @@ struct EditorView: View {
                     .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                     .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
-            }.accessibilityLabel(entry.title + (entry.animated ? ", 움직이는 스티커" : "")).accessibilityAddTraits(selected ? .isSelected : [])
+            }.accessibilityLabel(entry.title + (entry.isGIF ? ", GIF 스티커" : entry.animated ? ", 움직이는 스티커" : "")).accessibilityAddTraits(selected ? .isSelected : [])
             Button { toggleStickerFavorite(entry.id) } label: {
                 Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText)
@@ -7619,6 +7624,9 @@ struct EditorView: View {
     private func stickerThumbnail(_ entry: StickerCatalogEntry) -> some View {
         switch entry.kind {
         case .emoji(let value): Text(value).font(.system(size: 30))
+        case .gif(let file):
+            if let image = StickerGIFLibrary.thumbnail(file) { Image(uiImage: image).resizable().scaledToFit() }
+            else { Image(systemName: "exclamationmark.triangle").foregroundStyle(AppTheme.secondaryText) }
         default:
             let sample: CanvasOverlay = {
                 var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5)
