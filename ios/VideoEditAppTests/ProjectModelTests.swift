@@ -2502,6 +2502,35 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.duration, first.duration + 14.76 + last.duration, accuracy: 0.001)
     }
 
+    func testMainClipSpeedSliderMapsAbsoluteTouchToStableRateSteps() {
+        let bounds = MainClipSpeedDraft.allowedRates
+        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: -0.1), bounds.lowerBound)
+        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 0), 0.25)
+        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 1), 2)
+        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 1.1), bounds.upperBound)
+        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 0.5), 1.15, accuracy: 0.000001)
+        for tick in 0...35 {
+            let rate = (Double(tick) + 5) / 20
+            let position = MainClipSpeedDraft.normalizedPosition(forRate: rate)
+            XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: position), rate, accuracy: 0.000001)
+        }
+
+        let clip = EditClip(fileName: "video.mov", sourceDuration: 14.76, end: 14.76)
+        var project = EditProject(name: "Speed slider", clips: [clip])
+        var draft = MainClipSpeedDraft(clip: clip)
+        for position in [0.0, 0.2, 0.56, 0.95, 0.3, 1.0] {
+            draft.selectRate(MainClipSpeedDraft.rate(atNormalizedPosition: position))
+            XCTAssertEqual(project.clips[0], clip)
+        }
+        XCTAssertEqual(draft.proposedDuration, 7.38, accuracy: 0.000001)
+        XCTAssertTrue(project.applyMainClipSpeed(draft))
+        XCTAssertEqual(project.clips[0].duration, 7.38, accuracy: 0.000001)
+        var restored = MainClipSpeedDraft(clip: project.clips[0])
+        restored.selectRate(MainClipSpeedDraft.rate(atNormalizedPosition: MainClipSpeedDraft.normalizedPosition(forRate: 1)))
+        XCTAssertTrue(project.applyMainClipSpeed(restored))
+        XCTAssertEqual(project.clips[0], clip)
+    }
+
     func testMainClipSpeedDraftClampsRatesAndRejectsStaleClip() {
         let clip = EditClip(fileName: "video.mov", sourceDuration: 8, end: 8)
         var draft = MainClipSpeedDraft(clip: clip)

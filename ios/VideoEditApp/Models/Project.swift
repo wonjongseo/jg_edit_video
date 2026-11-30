@@ -1301,6 +1301,20 @@ struct MainClipSpeedDraft: Equatable {
     let original: EditClip
     private(set) var rate: Double
     static let allowedRates: ClosedRange<Double> = 0.25...2
+    static let rateStep: Double = 0.05
+
+    // 트랙의 양 끝과 배속의 양 끝을 동일하게 대응시키고 0.05배 단위로 반올림합니다.
+    static func rate(atNormalizedPosition position: Double) -> Double {
+        let fraction = position.isFinite ? min(1, max(0, position)) : 0
+        let steps = (allowedRates.upperBound - allowedRates.lowerBound) / rateStep
+        let tick = (fraction * steps).rounded()
+        let value = allowedRates.lowerBound + tick * rateStep
+        return clamped((value * 100).rounded() / 100)
+    }
+
+    static func normalizedPosition(forRate rate: Double) -> Double {
+        (clamped(rate) - allowedRates.lowerBound) / (allowedRates.upperBound - allowedRates.lowerBound)
+    }
 
     init(clip: EditClip) {
         original = clip

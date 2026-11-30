@@ -1033,6 +1033,63 @@ private struct AudioFadeSettings: View {
 }
 
 // 속도는 패널에 진입한 시점의 클립을 기준으로 계산하고 완료 버튼에서만 저장합니다.
+// 배속 바 전체를 터치 영역으로 사용하고 터치 절대 위치에서 배속을 계산합니다.
+private struct MainClipRateSlider: View {
+    let rate: Double
+    let onChange: (Double) -> Void
+    private let thumbDiameter: CGFloat = 24
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = max(0, geometry.size.width - thumbDiameter)
+            let inset = thumbDiameter / 2
+            let fraction = CGFloat(MainClipSpeedDraft.normalizedPosition(forRate: rate))
+            ZStack(alignment: .leading) {
+                Capsule().fill(AppTheme.elevated)
+                    .frame(width: width, height: 6)
+                    .offset(x: inset)
+                Capsule().fill(AppTheme.accent)
+                    .frame(width: width * fraction, height: 6)
+                    .offset(x: inset)
+                Circle().fill(AppTheme.accent)
+                    .frame(width: thumbDiameter, height: thumbDiameter)
+                    .overlay(Circle().strokeBorder(AppTheme.accentForeground.opacity(0.7), lineWidth: 1))
+                    .offset(x: width * fraction)
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                .onChanged { touch in
+                    update(at: touch.location.x, width: width)
+                }
+                .onEnded { touch in
+                    // 손을 뗀 마지막 좌표도 반영하여 마지막 값이 누락되지 않게 합니다.
+                    update(at: touch.location.x, width: width)
+                })
+            .transaction { $0.animation = nil }
+        }
+        .frame(height: 40)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("영상 속도")
+        .accessibilityValue(String(format: "%.2f배", rate))
+        .accessibilityAdjustableAction { direction in
+            let next: Double
+            switch direction {
+            case .increment: next = rate + MainClipSpeedDraft.rateStep
+            case .decrement: next = rate - MainClipSpeedDraft.rateStep
+            @unknown default: return
+            }
+            onChange(MainClipSpeedDraft.rate(atNormalizedPosition: MainClipSpeedDraft.normalizedPosition(forRate: next)))
+        }
+        .accessibilityIdentifier("editor.mainClipSpeed.slider")
+    }
+
+    private func update(at x: CGFloat, width: CGFloat) {
+        guard width > 0, x.isFinite else { return }
+        onChange(MainClipSpeedDraft.rate(atNormalizedPosition: Double((x - thumbDiameter / 2) / width)))
+    }
+}
+
 private struct AudioSpeedSettings: View {
     let draft: AudioSpeedDraft
     let maximumDuration: Double
@@ -1679,6 +1736,8 @@ struct EditorView: View {
     @State private var activeTool = "자르기"
     @State private var mainClipTool: MainClipTool?
     @State private var mainClipSpeedDraft: MainClipSpeedDraft?
+    // 영상 편집 메뉴에서 연 하위 편집기의 복귀 대상입니다.
+    @State private var mainClipReturnID: UUID?
     @State private var playerTimeObserver: Any?
     @State private var clipDragID: UUID?
     @State private var clipDragOffset: CGSize = .zero
@@ -2053,7 +2112,7 @@ struct EditorView: View {
                         VStack(spacing: 0) {
                             topBar
                             AnyView(timeline).frame(maxHeight: .infinity)
-                            AnyView(toolPanel)
+                            AnyView(toolPanel).zIndex(2)
                         }
                         .frame(width: geometry.size.width * 0.48)
                     }
@@ -2082,7 +2141,7 @@ struct EditorView: View {
                                 }
                             }
                         AnyView(timeline).frame(height: timelineHeight(availableHeight: geometry.size.height, translation: timelineResizeTranslation))
-                        AnyView(toolPanel)
+                        AnyView(toolPanel).zIndex(2)
                     }
                 }
             }
@@ -2731,6 +2790,7 @@ struct EditorView: View {
                     }
                 }
                 .clipped()
+                .contentShape(Rectangle())
                 .simultaneousGesture(MagnificationGesture().onChanged { scale in
                     timelineZoom = min(6, max(0.1, lastScale * scale))
                 }.onEnded { _ in lastScale = timelineZoom })
@@ -3053,7 +3113,7 @@ struct EditorView: View {
         overlaySelection = nil; pipSelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
         audioFadeDraft = nil; audioRevealTrackID = nil
-        mainClipTool = nil; mainClipSpeedDraft = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
         activeTool = "자르기"; inspectorOpen = false
     }
 
@@ -3073,7 +3133,7 @@ struct EditorView: View {
     private func selectTrack(_ row: StudioTrack) {
         if motionDraft != nil && selectedTrack == row.id { return }
         finishMotionEditor(save:true)
-        mainClipTool = nil; mainClipSpeedDraft = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
         if selectedTrack != row.id {
             audioTimelineTool = nil
             audioSpeedDraft = nil
@@ -3882,31 +3942,37 @@ struct EditorView: View {
     private func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
         VStack(spacing: 6) {
             mainClipPanelHeader(clip, tool: tool)
-            switch tool {
-            case .actions:
-                mainClipActionGrid(clip)
-            case .speed:
-                if let draft = mainClipSpeedDraft {
-                    mainClipSpeedControls(draft)
-                } else {
-                    Text("클립을 다시 선택해 주세요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            Group {
+                switch tool {
+                case .actions:
+                    mainClipActionGrid(clip)
+                case .speed:
+                    if let draft = mainClipSpeedDraft {
+                        mainClipSpeedControls(draft)
+                    } else {
+                        Text("클립을 다시 선택해 주세요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    }
+                case .rotation:
+                    mainClipRotationControls(clip)
+                case .order:
+                    mainClipOrderControls(clip)
+                case .more:
+                    mainClipMoreControls
                 }
-            case .rotation:
-                mainClipRotationControls(clip)
-            case .order:
-                mainClipOrderControls(clip)
-            case .more:
-                mainClipMoreControls
             }
+            // 완료/뒤로 탭 순간에 패널 높이가 바뀌어 다른 컨트롤을 누르는 일을 방지합니다.
+            .frame(minHeight: 97, alignment: .top)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
         .background(AppTheme.background)
+        .contentShape(Rectangle())
         .accessibilityIdentifier("editor.mainClipPanel")
     }
 
     private func mainClipPanelHeader(_ clip: EditClip, tool: MainClipTool) -> some View {
         HStack(spacing: 8) {
-            Button { leaveMainClipPanel(tool: tool) } label: {
+            Button { leaveMainClipPanel(tool: tool, clipID: clip.id) } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold))
                     Text(tool == .actions ? "전체 도구" : "뒤로").font(.system(size: 11, weight: .medium))
@@ -3929,9 +3995,10 @@ struct EditorView: View {
                     .disabled(audioBusy || mainClipSpeedDraft?.original != clip)
                     .accessibilityIdentifier("editor.mainClipSpeed.done")
             } else if tool != .actions {
-                Button("완료") { mainClipTool = .actions }
+                Button("완료") { returnToMainClipActions(clipID: clip.id) }
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
                     .frame(minHeight: 36).buttonStyle(.plain)
+                    .accessibilityIdentifier(tool == .more ? "editor.mainClip.more.done" : "editor.mainClip.detail.done")
             }
         }
     }
@@ -3988,14 +4055,12 @@ struct EditorView: View {
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
             }
-            Slider(value: Binding(get: { mainClipSpeedDraft?.rate ?? draft.rate },
-                                  set: { mainClipSpeedDraft?.selectRate($0) }),
-                   in: MainClipSpeedDraft.allowedRates, step: 0.05)
-                .tint(AppTheme.accent)
-                .accessibilityLabel("영상 속도")
+            MainClipRateSlider(rate: draft.rate) { value in
+                updateMainClipSpeed(value, clipID: draft.original.id)
+            }
             HStack(spacing: 5) {
                 ForEach([0.25, 0.5, 1.0, 1.5, 2.0], id: \.self) { rate in
-                    Button { mainClipSpeedDraft?.selectRate(rate) } label: {
+                    Button { updateMainClipSpeed(rate, clipID: draft.original.id) } label: {
                         Text(String(format: "%.2g×", rate))
                             .font(.system(size: 11, weight: .semibold))
                             .frame(maxWidth: .infinity).frame(height: 30)
@@ -4056,18 +4121,55 @@ struct EditorView: View {
     }
 
     private func openMainClipGlobalTool(_ tool: String) {
-        mainClipTool = nil; mainClipSpeedDraft = nil
+        guard let clipID = selectedClip?.id else { return }
         chooseTool(tool)
+        if canvasMode || effectDraft != nil || colorDraft != nil {
+            mainClipReturnID = clipID
+        } else {
+            returnToMainClipActions(clipID: clipID)
+        }
     }
 
-    private func leaveMainClipPanel(tool: MainClipTool) {
+    private func returnToMainClipActions(clipID: UUID) {
+        mainClipReturnID = nil
         mainClipSpeedDraft = nil
+        activeTool = "자르기"
+        guard project.clips.contains(where: { $0.id == clipID }) else {
+            mainClipTool = nil
+            inspectorOpen = false
+            return
+        }
+        // 클립 선택과 편집 메뉴를 함께 복원합니다. 재생 위치는 바꾸지 않습니다.
+        selectedClipID = clipID
+        selectedTrack = nil; pipSelection = nil; overlaySelection = nil
+        mainClipTool = .actions
+        inspectorOpen = true
+    }
+
+    private func returnFromMainClipGlobalTool() {
+        guard let clipID = mainClipReturnID else { return }
+        returnToMainClipActions(clipID: clipID)
+    }
+
+    private func leaveMainClipPanel(tool: MainClipTool, clipID: UUID) {
         if tool == .actions {
+            mainClipSpeedDraft = nil
+            mainClipReturnID = nil
             mainClipTool = nil
             inspectorOpen = false
         } else {
-            mainClipTool = .actions
+            returnToMainClipActions(clipID: clipID)
         }
+    }
+
+    private func updateMainClipSpeed(_ value: Double, clipID: UUID) {
+        guard mainClipTool == .speed, selectedClipID == clipID,
+              var draft = mainClipSpeedDraft, draft.original.id == clipID else { return }
+        let previous = draft.rate
+        draft.selectRate(value)
+        // Optional 내부를 직접 변경하는 대신 전체 초안 상태를 교체해 값 변경을 확실히 전달합니다.
+        guard abs(draft.rate - previous) > 0.000001 else { return }
+        mainClipSpeedDraft = draft
     }
 
     private func discardMainClipSpeedDraft() {
@@ -4092,7 +4194,7 @@ struct EditorView: View {
             project = updated
             persist(); refreshPreview()
         }
-        discardMainClipSpeedDraft()
+        returnToMainClipActions(clipID: draft.original.id)
     }
 
     private func rotateMainClip(_ clip: EditClip, by degrees: Double) {
@@ -5429,6 +5531,7 @@ struct EditorView: View {
             timelineViewportOffset = position.offset
         }
         effectReturnPosition = nil
+        returnFromMainClipGlobalTool()
         refreshPreview()
     }
 
@@ -7215,6 +7318,7 @@ struct EditorView: View {
             playhead = min(project.duration, max(0, position.time)); timelineViewportOffset = position.offset
         }
         colorReturnPosition = nil
+        returnFromMainClipGlobalTool()
         refreshPreview()
     }
 
@@ -8140,6 +8244,7 @@ struct EditorView: View {
         }
         discardCanvasDraft(keeping: Set(project.clips.compactMap(\.backgroundFile)))
         if save { persist() }
+        returnFromMainClipGlobalTool()
         refreshPreview()
     }
 
@@ -8800,7 +8905,7 @@ struct EditorView: View {
 
     private func chooseTool(_ title: String) {
         finishMotionEditor(save:true)
-        mainClipTool = nil; mainClipSpeedDraft = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
         if title == "경계선" { showCanvasBoundary.toggle(); return }
         if title == "텍스트" { beginTextMode(nil); return }
         if title == "스티커" { beginStickerMode(nil); return }
@@ -9251,7 +9356,7 @@ struct EditorView: View {
         overlaySelection = nil; pipSelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
         audioFadeDraft = nil; audioRevealTrackID = nil
-        mainClipTool = nil; mainClipSpeedDraft = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; mainClipReturnID = nil
         activeTool = "자르기"; inspectorOpen = false
     }
 
