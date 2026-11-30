@@ -117,7 +117,6 @@ struct EditorView: View {
     @State var motionTab = "변형"
     @State var motionResetConfirm = false
     @State var motionResumeRefresh = false
-    @State var motionDetailsOpen = false
     @AppStorage("motionPortraitPanelFraction") var motionPortraitPanelFraction = 0.68
     @AppStorage("motionLandscapePanelFraction") var motionLandscapePanelFraction = 0.55
     @AppStorage("advancedVisualPortraitPanelFraction") var advancedVisualPortraitPanelFraction = 0.65
@@ -813,7 +812,7 @@ struct EditorView: View {
                     AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
                 } else if textMode {
                     AnyView(textEditorLayout(size: geometry.size))
-                } else if motionDraft != nil && motionDetailsOpen {
+                } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: geometry.size))
                 } else if motionDraft == nil, let item = selectedInspectorOverlay,
                           contextualMoreTrack == .overlay(item.id) {
@@ -838,7 +837,7 @@ struct EditorView: View {
                         VStack(spacing: 0) {
                             topBar
                             AnyView(timeline).frame(maxHeight: .infinity)
-                            AnyView(toolPanel).zIndex(2)
+                            standardToolPanel(availableHeight: geometry.size.height).zIndex(2)
                         }
                         .frame(width: geometry.size.width * (timelineFocused ? 0.72 : 0.48))
                     }
@@ -870,7 +869,7 @@ struct EditorView: View {
                                 }
                             }
                         AnyView(timeline).frame(height: timelineHeight(availableHeight: geometry.size.height, translation: timelineResizeTranslation))
-                        AnyView(toolPanel).zIndex(2)
+                        standardToolPanel(availableHeight: geometry.size.height).zIndex(2)
                     }
                 }
             }
