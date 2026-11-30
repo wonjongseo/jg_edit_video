@@ -535,12 +535,15 @@ struct EditorNumericValueButton: View {
 
 
 // 선택한 대상의 시간 범위만 표시합니다. 프로젝트 시간은 그대로 사용합니다.
-// 드래그 도중에는 로컬 커서만 움직이고 종료 시 한 번 탐색하여 합성 요청을 줄입니다.
+// 기본은 종료 시 한 번 탐색하며, 실시간 미리보기가 필요한 문맥은 스크럽 콜백을 연결합니다.
 struct EditorSelectionTimeStrip: View {
     let range: ClosedRange<Double>
     let time: Double
     var keys: [Double] = []
+    var onScrub: ((Double) -> Void)? = nil
+    var onScrubCancelled: (() -> Void)? = nil
     let onSeek: (Double) -> Void
+    @State private var liveScrubbing = false
     @GestureState private var dragFraction: Double? = nil
 
     private var duration: Double { max(0.000001, range.upperBound - range.lowerBound) }
@@ -580,7 +583,13 @@ struct EditorSelectionTimeStrip: View {
                             transaction.disablesAnimations = true
                             state = position(value.location.x,width: geo.size.width)
                         }
+                        .onChanged { value in
+                            guard let onScrub else { return }
+                            if !liveScrubbing { liveScrubbing = true }
+                            onScrub(range.lowerBound+position(value.location.x,width: geo.size.width)*duration)
+                        }
                         .onEnded { value in
+                            liveScrubbing = false
                             onSeek(range.lowerBound+position(value.location.x,width: geo.size.width)*duration)
                         })
             }.frame(height: 28)
@@ -593,6 +602,21 @@ struct EditorSelectionTimeStrip: View {
                 Text(range.upperBound.timeLabel)
             }.font(.system(size: 10,design: .monospaced))
         }.padding(.horizontal,10).padding(.vertical,4)
+            .onChange(of: dragFraction != nil) { _, active in
+                guard !active, liveScrubbing else { return }
+                DispatchQueue.main.async {
+                    if liveScrubbing, dragFraction == nil {
+                        liveScrubbing = false
+                        onScrubCancelled?()
+                    }
+                }
+            }
+            .onDisappear {
+                if liveScrubbing {
+                    liveScrubbing = false
+                    onScrubCancelled?()
+                }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("선택 구간 시간")
             .accessibilityValue(time.timeLabel)
