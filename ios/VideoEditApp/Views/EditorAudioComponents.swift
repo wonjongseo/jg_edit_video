@@ -349,6 +349,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     let panel: Panel
 
     @GestureState private var translation: CGFloat? = nil
+    @State private var previousFraction: CGFloat? = nil
 
     init(size: CGSize, storedFraction: Double, defaultFraction: Double, label: String,
          save: @escaping (CGFloat) -> Void, preview: Preview, panel: Panel) {
@@ -365,6 +366,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     private var available: CGFloat { max(1, (landscape ? size.width : size.height) - 24) }
     private var base: Double { storedFraction.isFinite ? storedFraction : defaultFraction }
     private var resizing: Bool { translation != nil }
+    private var expanded: Bool { previousFraction != nil }
     private func fraction(_ movement: CGFloat = 0) -> CGFloat {
         StickerPanelLayout.fraction(base, available: available, landscape: landscape, translation: movement)
     }
@@ -374,20 +376,30 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
         withTransaction(transaction) { save(value) }
     }
 
+    private func toggleDetailSize() {
+        if let previous = previousFraction {
+            previousFraction = nil
+            commit(fraction(available * (fraction() - previous)))
+        } else {
+            previousFraction = fraction()
+            commit(fraction(-available))
+        }
+    }
+
     var body: some View {
         let panelSize = available * fraction(translation ?? 0)
         Group {
             if landscape {
                 HStack(spacing: 0) {
                     preview.frame(width: available - panelSize).frame(maxHeight: .infinity)
-                    handle.frame(width: 24)
+                    handleStrip.frame(width: 24)
                     panel.frame(width: panelSize).frame(maxHeight: .infinity)
                         .environment(\.editorPanelResizing, resizing)
                 }
             } else {
                 VStack(spacing: 0) {
                     preview.frame(height: available - panelSize).frame(maxWidth: .infinity)
-                    handle.frame(height: 24)
+                    handleStrip.frame(height: 24)
                     panel.frame(height: panelSize).frame(maxWidth: .infinity)
                         .environment(\.editorPanelResizing, resizing)
                 }
@@ -396,6 +408,37 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
         .transaction { transaction in
             if resizing { transaction.animation = nil; transaction.disablesAnimations = true }
         }
+    }
+
+    private var handleStrip: some View {
+        Group {
+            if landscape {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    handle.frame(height: 72)
+                    detailSizeButton
+                    Spacer(minLength: 0)
+                }
+            } else {
+                ZStack {
+                    handle
+                    HStack {
+                        Spacer()
+                        detailSizeButton.padding(.trailing, 8)
+                    }
+                }
+            }
+        }.background(AppTheme.surface)
+    }
+
+    private var detailSizeButton: some View {
+        Button(action: toggleDetailSize) {
+            Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.accent)
+                .frame(minWidth: 24, minHeight: 24)
+        }.buttonStyle(.plain)
+            .accessibilityLabel(expanded ? "간편 편집 크기로 복원" : "상세 편집 영역 확대")
     }
 
     private var handle: some View {
@@ -410,13 +453,14 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
                     state = landscape ? value.translation.width : value.translation.height
                 }
                 .onEnded { value in
+                    previousFraction = nil
                     commit(fraction(landscape ? value.translation.width : value.translation.height))
                 })
-            .onTapGesture(count: 2) { commit(CGFloat(defaultFraction)) }
+            .onTapGesture(count: 2) { toggleDetailSize() }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityValue("\(Int((fraction(translation ?? 0) * 100).rounded()))퍼센트")
-            .accessibilityHint("드래그하여 조절, 두 번 탭하여 기본 크기로 복원")
+            .accessibilityHint("드래그하여 조절, 두 번 탭하여 상세 영역 확대 또는 복원")
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: commit(fraction(-available * 0.05))
@@ -424,6 +468,66 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
                 @unknown default: break
                 }
             }
-            .accessibilityAction(named: Text("기본 크기로 복원")) { commit(CGFloat(defaultFraction)) }
+            .accessibilityAction(named: Text("상세 영역 확대 또는 복원")) { toggleDetailSize() }
+            .accessibilityAction(named: Text("기본 크기로 복원")) { previousFraction = nil; commit(CGFloat(defaultFraction)) }
+    }
+}
+
+
+// 상세 편집 진입의 명칭과 아이콘을 모든 문맥에서 동일하게 유지합니다.
+struct EditorDetailEntry: View {
+    var title = "상세 편집"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: "slider.horizontal.3")
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(AppTheme.accent)
+                .padding(.horizontal, 8).frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(title)
+    }
+}
+
+// 숫자 입력은 확정한 값만 편집 초안으로 전달합니다.
+struct EditorNumericValueButton: View {
+    let label: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let format: String
+    let multiplier: Double
+    let onChange: (Double) -> Void
+    @State private var editing = false
+    @State private var input = ""
+
+    private var parsed: Double? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard let raw = Double(text), raw.isFinite, multiplier.isFinite, multiplier != 0 else { return nil }
+        let candidate = raw / multiplier
+        return range.contains(candidate) ? candidate : nil
+    }
+
+    var body: some View {
+        Button {
+            input = String(format: "%.3f", value * multiplier)
+            editing = true
+        } label: {
+            Text(String(format: format, value * multiplier))
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundStyle(AppTheme.accent)
+                .padding(.horizontal, 8).frame(minHeight: 34)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 7))
+        }.buttonStyle(.plain)
+        .accessibilityLabel(label + " 값 직접 입력")
+        .alert(label + " 직접 입력", isPresented: $editing) {
+            TextField(label, text: $input).keyboardType(.numbersAndPunctuation)
+            Button("취소", role: .cancel) {}
+            Button("적용") { if let parsed { onChange(parsed) } }.disabled(parsed == nil)
+        } message: {
+            Text(String(format: "입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
+        }
     }
 }
