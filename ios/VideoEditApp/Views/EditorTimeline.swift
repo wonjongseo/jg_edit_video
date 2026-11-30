@@ -111,8 +111,8 @@ extension EditorView {
 
     var timeline: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("타임라인").font(.system(size: 12, weight: .bold))
+            HStack(spacing: 4) {
+                Text("타임라인").lineLimit(1).font(.system(size: 12, weight: .bold))
                 if let drag = trackDrag, drag.leading == nil,
                    let row = studioTracks.first(where: { $0.id == drag.id }) {
                     Text(String(format: "%.2f초", displayRange(row).lowerBound))
@@ -120,11 +120,7 @@ extension EditorView {
                         .foregroundStyle(AppTheme.accent)
                         .accessibilityLabel("클립 시작 위치")
                 } else {
-                    Text("\(studioLanes.count + 1)개 트랙").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-                }
-                if studioLanes.count > 1 {
-                    Image(systemName: "line.3.horizontal").font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(AppTheme.secondaryText).accessibilityLabel("트랙 왼쪽 손잡이로 위아래 순서 이동")
+                    Text(timelineCollapsedGroups.isEmpty ? "\(studioLanes.count + 1)개 트랙" : "\(visibleStudioLanes.count + 1)/\(studioLanes.count + 1)개").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer(minLength: 0)
                 Menu {
@@ -158,7 +154,7 @@ extension EditorView {
                         .padding(.horizontal, 10).frame(height: 32)
                         .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
                 }.disabled(importing).accessibilityLabel("메인 영상 또는 사진 추가").accessibilityIdentifier("editor.addTrack")
-            }.padding(.horizontal, 12).foregroundStyle(AppTheme.primaryText)
+            }.padding(.horizontal, 8).foregroundStyle(AppTheme.primaryText)
             GeometryReader { proxy in
                 let labelWidth: CGFloat = 76
                 let width = max(1, proxy.size.width - labelWidth)
@@ -170,6 +166,7 @@ extension EditorView {
                     }.frame(height: 26)
                     ZStack(alignment: .topLeading) {
                         AnyView(timelineLanes(width: width, labelWidth: labelWidth, pps: pps))
+                            .frame(height: max(1, proxy.size.height - 26))
                             .background(GeometryReader { geometry in
                                 Color.clear
                                     .onAppear { updateTimelineViewport(geometry.frame(in: .global), labelWidth: labelWidth) }
@@ -193,16 +190,26 @@ extension EditorView {
                 Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
             }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }.padding(.top, 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
-        .task(id: trackDrag?.id) {
-            guard let id = trackDrag?.id, trackDrag?.leading == nil else { return }
-            while !Task.isCancelled, trackDrag?.id == id {
+        .task(id: timelineMovingID) {
+            guard let id = timelineMovingID else { return }
+            while !Task.isCancelled, timelineMovingID == id {
                 do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
-                guard trackDrag?.id == id, timelineEdgeDirection != 0 else { continue }
+                guard timelineMovingID == id, timelineEdgeDirection != 0 else { continue }
                 let next = min(project.duration, max(0, timelineCenterTime + timelineEdgeDirection * 0.06))
                 let delta = next - timelineCenterTime
                 timelineViewportOffset += delta
                 timelineEdgeOffset += delta
-                trackDrag?.delta = timelineMoveTranslation + timelineEdgeOffset
+                if clipDragID != nil {
+                    clipDragOffset = CGSize(width: CGFloat(timelineMoveTranslation + timelineEdgeOffset) * 60 * timelineZoom, height: 0)
+                } else {
+                    trackDrag?.delta = timelineMoveTranslation + timelineEdgeOffset
+                }
+            }
+        }
+        .onChange(of: mainMoveGestureActive) { _, active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !mainMoveGestureActive, clipDragID != nil { resetClipDrag(); resetTimelineMoveEdge() }
             }
         }
         .onChange(of: trackClipGestureActive) { _, active in
@@ -252,7 +259,7 @@ extension EditorView {
                                     .contentShape(Rectangle())
                                     .onTapGesture { clearTimelineSelection() }
                                 HStack(spacing: 0) {
-                                    ForEach(timelineMainSegments, id: \.clip.id) { segment in
+                                    ForEach(timelineMainSegments) { segment in
                                         let clip = segment.clip
                                         let tileWidth = max(1, pps * clip.duration)
                                         if selectedClipID == clip.id || clipDragID == clip.id || trimDragClipID == clip.id ||
@@ -273,7 +280,7 @@ extension EditorView {
                     let rows = visibleStudioLanes
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         HStack(spacing: 0) {
-                            trackOrderHandle(row, index: index, count: rows.count, width: labelWidth)
+                            trackOrderHandle(row, index: studioLanes.firstIndex(where: { $0.id == row.id }) ?? index, count: studioLanes.count, width: labelWidth)
                                 .allowsHitTesting(motionDraft == nil)
                             timelineRow(row, width: width, pps: pps)
                         }
@@ -306,8 +313,14 @@ extension EditorView {
                 guard !Task.isCancelled, motionDraft?.target == target else { return }
                 switch target {
                 case .main: scrollProxy.scrollTo("motion-main-lane", anchor: .top)
-                case .overlay(let id): scrollProxy.scrollTo(TrackKind.overlay(id), anchor: .center)
-                case .pip(let id): scrollProxy.scrollTo(TrackKind.pip(id), anchor: .center)
+                case .overlay(let id):
+                    if let lane = studioLanes.first(where: { $0.id == .overlay(id) }) { timelineCollapsedGroups.remove(timelineGroup(lane)) }
+                    await Task.yield()
+                    scrollProxy.scrollTo(TrackKind.overlay(id), anchor: .center)
+                case .pip(let id):
+                    timelineCollapsedGroups.remove(.video)
+                    await Task.yield()
+                    scrollProxy.scrollTo(TrackKind.pip(id), anchor: .center)
                 }
             }
             .task(id: audioRevealTrackID) {
@@ -315,6 +328,8 @@ extension EditorView {
                 await Task.yield()
                 guard !Task.isCancelled, audioRevealTrackID == id, selectedTrack == .cue(id) else { return }
                 if trackDrag == nil, let cue = audioCue(id: id) {
+                    timelineCollapsedGroups.remove(.audio)
+                    await Task.yield()
                     scrollProxy.scrollTo(TrackKind.cue(cue.laneID), anchor: .bottom)
                 }
                 audioRevealTrackID = nil
@@ -763,7 +778,7 @@ extension EditorView {
             .foregroundStyle(row.color)
             .background(row.color.opacity(0.16))
             .contentShape(Rectangle())
-            .gesture(clipMoveOrScrubGesture(row, pps: pps))
+            .simultaneousGesture(clipMoveOrScrubGesture(row, pps: pps))
             .simultaneousGesture(TapGesture().onEnded { _ in
                 guard canSelectTimelineClipByTap else { return }
                 selectTrack(row)
@@ -810,7 +825,7 @@ extension EditorView {
                                             playhead >= range.start && playhead <= range.end ? range.fraction(at: playhead) : nil)
         }.frame(maxWidth: .infinity).frame(height: max(1, height))
             .contentShape(Rectangle())
-            .gesture(clipMoveOrScrubGesture(row, pps: pps))
+            .simultaneousGesture(clipMoveOrScrubGesture(row, pps: pps))
             .simultaneousGesture(SpatialTapGesture().onEnded { event in
                 guard canSelectTimelineClipByTap else { return }
                 // 이미 선택한 클립의 키프레임 표식만 탐색 예외로 처리합니다.
@@ -847,7 +862,7 @@ extension EditorView {
                     Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
                 }.padding(.horizontal, 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .gesture(clipMoveOrScrubGesture(row, pps: pps))
+                .simultaneousGesture(clipMoveOrScrubGesture(row, pps: pps))
                 .simultaneousGesture(TapGesture().onEnded { _ in
                     guard canSelectTimelineClipByTap, !overlayDraftMode else { return }
                     selectTrack(row)
@@ -1269,20 +1284,28 @@ extension EditorView {
                 }
             }
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? AppTheme.accent : paired ? AppTheme.accent.opacity(0.75) : .clear, lineWidth: 2))
-                .gesture(
-                    LongPressGesture(minimumDuration: 0.28)
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.28, maximumDistance: 10)
                         .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                        .updating($mainMoveGestureActive) { value, active, transaction in
+                            if case .second(true, _) = value { active = true; transaction.disablesAnimations = true }
+                        }
                         .onChanged { value in
                             guard motionDraft == nil, case .second(true, let drag?) = value else { return }
-                            pausePlayback()
+                            guard scrubStart == nil, trackDrag == nil, trackRowDrag == nil, trimDragClipID == nil else { return }
+                            if clipDragID == nil { resetTimelineMoveEdge(); pausePlayback() }
                             selectedClipID = clip.id
                             selectedTrack = nil; pipSelection = nil; overlaySelection = nil
                             clipDragID = clip.id
-                            clipDragOffset = drag.translation
+                            let pps = 60 * timelineZoom
+                            updateTimelineMoveEdge(location: drag.location, translation: drag.translation.width, pps: pps)
+                            clipDragOffset = CGSize(width: drag.translation.width + CGFloat(timelineEdgeOffset) * pps, height: 0)
                         }
                         .onEnded { value in
-                            guard motionDraft == nil, case .second(true, let drag?) = value else { resetClipDrag(); return }
-                            reorderClip(clip.id, translation: drag.translation.width)
+                            guard motionDraft == nil, clipDragID == clip.id, case .second(true, let drag?) = value else { resetClipDrag(); resetTimelineMoveEdge(); return }
+                            let translation = drag.translation.width + CGFloat(timelineEdgeOffset) * 60 * timelineZoom
+                            resetTimelineMoveEdge()
+                            reorderClip(clip.id, translation: translation)
                             discardMainClipSpeedDraft()
                         },
                     including: motionDraft == nil ? .all : .none
