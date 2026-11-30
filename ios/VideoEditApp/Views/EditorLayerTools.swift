@@ -295,20 +295,20 @@ extension EditorView {
         persist()
     }
 
-    func contextualOverlayPanel(_ item: CanvasOverlay) -> some View {
+    func contextualOverlayPanel(_ item: CanvasOverlay, expanded: Bool = false) -> some View {
         let isText = item.text != nil
         let more = contextualMoreTrack == .overlay(item.id)
         let editable = item.locked != true && item.hidden != true
         let length = item.interval(duration: project.duration)
         let detail = (isText ? (item.text ?? "") : "스티커") + " · " + (length.upperBound - length.lowerBound).timeLabel
         return VStack(spacing: 5) {
-            contextualPanelHeader((isText ? "텍스트" : "스티커") + (more ? " · 더보기" : " 편집"), detail: detail, more: more) {
+            contextualPanelHeader((isText ? "텍스트" : "스티커") + (more ? " · 상세 편집" : " 편집"), detail: detail, more: more) {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
             if more {
                 ScrollView {
                     overlayMoreGrid(item)
-                }.frame(maxHeight: 160).scrollIndicators(.visible)
+                }.frame(maxHeight: expanded ? .infinity : 160).scrollIndicators(.visible)
             } else {
                 HStack(spacing: 4) {
                     mainClipAction("편집", icon: "square.and.pencil", emphasized: true) {
@@ -327,7 +327,7 @@ extension EditorView {
                         .disabled(item.locked == true)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }
                         .disabled(item.locked == true)
-                    mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
+                    mainClipAction("상세 편집", icon: "slider.horizontal.3") { contextualMoreTrack = .overlay(item.id) }
                 }
             }
         }.padding(.horizontal, 10).padding(.vertical, 5).background(AppTheme.background)
@@ -425,15 +425,15 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
-    func contextualPIPPanel(_ layer: VideoLayer) -> some View {
+    func contextualPIPPanel(_ layer: VideoLayer, expanded: Bool = false) -> some View {
         let more = contextualMoreTrack == .pip(layer.id)
         let editable = layer.locked != true && layer.hidden != true
         return VStack(spacing: 5) {
-            contextualPanelHeader(more ? "영상 레이어 · 더보기" : "영상 레이어 편집", detail: layer.clip.duration.timeLabel, more: more) {
+            contextualPanelHeader(more ? "영상 레이어 · 상세 편집" : "영상 레이어 편집", detail: layer.clip.duration.timeLabel, more: more) {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
             if more {
-                ScrollView { pipMoreGrid(layer) }.frame(maxHeight: 160).scrollIndicators(.visible)
+                ScrollView { pipMoreGrid(layer) }.frame(maxHeight: expanded ? .infinity : 160).scrollIndicators(.visible)
             } else {
                 HStack(spacing: 4) {
                     mainClipAction("합성", icon: "square.on.square", emphasized: true) { beginAdvancedVisual(.blend, layer: layer) }.disabled(!editable)
@@ -446,7 +446,7 @@ extension EditorView {
                     mainClipAction("마스크", icon: "circle.dashed") { beginAdvancedVisual(.mask, layer: layer) }.disabled(!editable)
                     mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualPIP(layer) }.disabled(layer.locked == true)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualPIP(layer) }.disabled(layer.locked == true)
-                    mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .pip(layer.id) }
+                    mainClipAction("상세 편집", icon: "slider.horizontal.3") { contextualMoreTrack = .pip(layer.id) }
                 }
             }
         }.padding(.horizontal, 10).padding(.vertical, 5).background(AppTheme.background)
@@ -516,4 +516,22 @@ extension EditorView {
     }
 
     // MARK: - 오디오 전용 편집 화면
+}
+
+
+extension EditorView {
+    func contextualDetailLayout(size: CGSize, range: ClosedRange<Double>, panel: AnyView) -> some View {
+        let landscape = size.width > size.height
+        return EditorResizableSplit(size: size,
+            storedFraction: landscape ? layerDetailLandscapePanelFraction : layerDetailPortraitPanelFraction,
+            defaultFraction: landscape ? 0.55 : 0.65,label: "레이어 상세 편집 영역",
+            save: { fraction in
+                if landscape { layerDetailLandscapePanelFraction = Double(fraction) }
+                else { layerDetailPortraitPanelFraction = Double(fraction) }
+            }, preview: AnyView(VStack(spacing: 0) {
+                AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
+                playbackBar
+                EditorSelectionTimeStrip(range: range,time: playhead,onSeek: { seek(to: $0) })
+            }),panel: panel)
+    }
 }
