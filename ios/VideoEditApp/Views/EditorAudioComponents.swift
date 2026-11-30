@@ -302,9 +302,12 @@ struct AudioFadeSettings: View {
                 Text(leading ? "페이드 인 · 서서히 커지기" : "페이드 아웃 · 서서히 작아지기")
                     .font(.system(size: 12, weight: .semibold))
                 Spacer(minLength: 4)
-                Text(String(format: "%.2f초", leading ? incoming : outgoing))
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(AppTheme.accent)
+                EditorNumericValueButton(label: leading ? "페이드 인" : "페이드 아웃",
+                    value: leading ? incoming : outgoing,range: 0...limit,format: "%.2f초",multiplier: 1,
+                    onChange: { value in
+                        draftIn = nil; draftOut = nil
+                        if leading { commit(value, outgoing) } else { commit(incoming, value) }
+                    })
             }
             Slider(value: Binding(
                 get: { leading ? incoming : outgoing },
@@ -660,6 +663,16 @@ enum EditorDetailWorkspaceMath {
 
 
 // 일반 트랙의 버튼과 더보기 그리드가 같은 시각 규칙을 사용합니다.
+enum EditorActionLayout {
+    static let columns = 4
+    static let tileHeight: CGFloat = 46
+    static let spacing: CGFloat = 5
+    static var standardGridHeight: CGFloat { tileHeight * 2 + spacing }
+    static let copyIndex = 4
+    static let deleteIndex = 6
+    static let moreIndex = 7
+}
+
 struct EditorActionTile: View {
     let title: String
     let icon: String
@@ -672,14 +685,15 @@ struct EditorActionTile: View {
         VStack(spacing: 4) {
             Image(systemName: icon).font(.system(size: 17, weight: .semibold))
             Text(title).font(.system(size: 10, weight: .medium))
-                .lineLimit(1).minimumScaleFactor(0.75)
+                .lineLimit(status == nil ? 1 : 2).minimumScaleFactor(0.75)
+                .multilineTextAlignment(.center)
             if let status {
                 Text(status).font(.system(size: 9, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
         }
         .foregroundStyle(destructive ? Color.red : emphasized ? AppTheme.accent : AppTheme.primaryText)
-        .frame(maxWidth: .infinity).frame(height: status == nil ? 46 : 60)
+        .frame(maxWidth: .infinity).frame(height: status == nil ? EditorActionLayout.tileHeight : 66)
         .background(emphasized ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                     in: RoundedRectangle(cornerRadius: 10))
         .opacity(enabled ? 1 : 0.4)
@@ -690,7 +704,7 @@ struct EditorActionTile: View {
 struct EditorActionGrid<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: EditorActionLayout.spacing), count: EditorActionLayout.columns), spacing: EditorActionLayout.spacing) {
             content()
         }
     }
@@ -752,5 +766,19 @@ struct EditorControlTab: View {
                 .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                             in: RoundedRectangle(cornerRadius: 9))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+
+// 작업 진행 상태를 공통 글자 크기와 간격으로 표시합니다. 취소 가능한 작업만 별도 취소 동작을 제공합니다.
+struct EditorProgressStatus: View {
+    let title: String
+    var vertical = false
+    var body: some View {
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            ProgressView().tint(AppTheme.accent)
+            Text(title).font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+        }.accessibilityElement(children: .combine)
     }
 }
