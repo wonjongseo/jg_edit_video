@@ -2453,6 +2453,71 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(position.y, 0.6, accuracy: 0.001)
     }
 
+    func testMainClipSpeedDraftOnlyAppliesOnConfirmationAndRestoresSourceRange() throws {
+        let first = EditClip(fileName: "first.mov", sourceDuration: 4, end: 4)
+        var edited = EditClip(fileName: "edited.mov", sourceDuration: 20, start: 2, end: 16.76)
+        edited.visualEffect = "shake"
+        edited.effectStart = 2
+        edited.effectEnd = 6
+        edited.additionalEffects = [ClipEffect(kind: "zoom", start: 4, end: 8)]
+        let last = EditClip(fileName: "last.mov", sourceDuration: 10, end: 10)
+        let boundary = first.duration + edited.duration
+        let music = AudioCue(file: "music.m4a", label: "Music", start: boundary + 1, kind: "music")
+        let detached = AudioCue(file: "detached.m4a", label: "Detached", start: boundary + 2, kind: "originalDetached")
+        var project = EditProject(name: "Speed", clips: [first, edited, last], cues: [music, detached])
+        var draft = MainClipSpeedDraft(clip: edited)
+
+        draft.selectRate(2)
+        XCTAssertEqual(draft.proposedDuration, 7.38, accuracy: 0.001)
+        XCTAssertEqual(project.clips, [first, edited, last])
+        XCTAssertEqual(project.cues, [music, detached])
+        draft.selectRate(1)
+        XCTAssertFalse(draft.hasChanges)
+        XCTAssertEqual(draft.proposedDuration, 14.76, accuracy: 0.001)
+        XCTAssertFalse(project.applyMainClipSpeed(draft))
+
+        draft.selectRate(2)
+        XCTAssertTrue(project.applyMainClipSpeed(draft))
+        XCTAssertEqual(project.clips[1].duration, 7.38, accuracy: 0.001)
+        XCTAssertEqual(project.clips[1].start, edited.start)
+        XCTAssertEqual(project.clips[1].end, edited.end)
+        XCTAssertEqual(project.clips[1].sourceDuration, edited.sourceDuration)
+        XCTAssertEqual(project.clips[1].effectStart, 1)
+        XCTAssertEqual(project.clips[1].effectEnd, 3)
+        XCTAssertEqual(project.clips[1].additionalEffects?.first?.start, 2)
+        XCTAssertEqual(project.clips[1].additionalEffects?.first?.end, 4)
+        XCTAssertEqual(try XCTUnwrap(project.cues?.first?.start), music.start - 7.38, accuracy: 0.001)
+        XCTAssertEqual(project.cues?.last, detached)
+        XCTAssertEqual(project.linkedOriginalAudioCues[1].speed, 2)
+        XCTAssertEqual(project.linkedOriginalAudioCues[1].id, edited.id)
+        XCTAssertEqual(project.linkedOriginalAudioCues[2].start, first.duration + 7.38, accuracy: 0.001)
+        XCTAssertFalse(project.applyMainClipSpeed(draft))
+
+        var restore = MainClipSpeedDraft(clip: project.clips[1])
+        restore.selectRate(1)
+        XCTAssertTrue(project.applyMainClipSpeed(restore))
+        XCTAssertEqual(project.clips[1], edited)
+        XCTAssertEqual(try XCTUnwrap(project.cues?.first?.start), music.start, accuracy: 0.001)
+        XCTAssertEqual(project.cues?.last, detached)
+        XCTAssertEqual(project.duration, first.duration + 14.76 + last.duration, accuracy: 0.001)
+    }
+
+    func testMainClipSpeedDraftClampsRatesAndRejectsStaleClip() {
+        let clip = EditClip(fileName: "video.mov", sourceDuration: 8, end: 8)
+        var draft = MainClipSpeedDraft(clip: clip)
+        draft.selectRate(10)
+        XCTAssertEqual(draft.rate, 2)
+        draft.selectRate(0.01)
+        XCTAssertEqual(draft.rate, 0.25)
+        draft.selectRate(.infinity)
+        XCTAssertEqual(draft.rate, 0.25)
+        var project = EditProject(name: "Stale", clips: [clip])
+        project.clips[0].end = 5
+        XCTAssertFalse(project.applyMainClipSpeed(draft))
+        XCTAssertEqual(project.clips[0].end, 5)
+        XCTAssertEqual(project.clips[0].speed, 1)
+    }
+
     func testClipDurationUsesPlaybackSpeed() {
         let fastClip = EditClip(fileName: "fast.mov", sourceDuration: 10, end: 10, speed: 2)
         let slowClip = EditClip(fileName: "slow.mov", sourceDuration: 10, end: 10, speed: 0.5)

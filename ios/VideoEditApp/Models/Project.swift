@@ -1296,6 +1296,48 @@ enum PreviewFrameTime {
     }
 }
 
+// 영상 속도를 미리 계산하고 완료할 때만 실제 프로젝트를 변경합니다.
+struct MainClipSpeedDraft: Equatable {
+    let original: EditClip
+    private(set) var rate: Double
+    static let allowedRates: ClosedRange<Double> = 0.25...2
+
+    init(clip: EditClip) {
+        original = clip
+        rate = Self.clamped(clip.speed)
+    }
+
+    private static func clamped(_ value: Double) -> Double {
+        guard value.isFinite else { return 1 }
+        return min(allowedRates.upperBound, max(allowedRates.lowerBound, value))
+    }
+
+    var originalDuration: Double { original.duration }
+    var proposedDuration: Double { max(0, original.end - original.start) / rate }
+    var hasChanges: Bool { abs(original.speed - rate) > 0.000001 }
+
+    mutating func selectRate(_ value: Double) {
+        guard value.isFinite else { return }
+        rate = Self.clamped(value)
+    }
+
+    func renderedClip() -> EditClip {
+        guard hasChanges else { return original }
+        var clip = original
+        let factor = Self.clamped(original.speed) / rate
+        if let start = clip.effectStart { clip.effectStart = start * factor }
+        if let end = clip.effectEnd { clip.effectEnd = end * factor }
+        clip.additionalEffects = clip.additionalEffects?.map { effect in
+            var result = effect
+            result.start *= factor
+            result.end *= factor
+            return result
+        }
+        clip.speed = rate
+        return clip
+    }
+}
+
 // 효과 편집 중에는 저장된 EditClip을 변경하지 않습니다.
 // 레거시 기본 효과도 한 번만 ID를 부여하여 목록/미리보기/슬라이더가 동일한 항목을 참조합니다.
 struct VideoEffectDraft: Equatable {
@@ -1811,6 +1853,18 @@ struct EditProject: Identifiable, Codable, Hashable {
             self.overlays = overlays
         }
         shiftLayers(startingAt: range.upperBound, by: -length)
+    }
+
+    // 원본이 변경되지 않았을 때만 속도를 한 번 적용하고 뒤쪽 레이어를 이동합니다.
+    @discardableResult
+    mutating func applyMainClipSpeed(_ draft: MainClipSpeedDraft) -> Bool {
+        guard draft.hasChanges, draft.proposedDuration.isFinite, draft.proposedDuration > 0,
+              let index = clips.firstIndex(where: { $0.id == draft.original.id }),
+              clips[index] == draft.original else { return false }
+        let boundary = clips.prefix(index).reduce(0.0) { $0 + $1.duration } + draft.originalDuration
+        clips[index] = draft.renderedClip()
+        shiftLayers(startingAt: boundary, by: clips[index].duration - draft.originalDuration)
+        return true
     }
 
     // 편집 경계 뒤에 시작하는 레이어의 영상과의 상대 위치를 유지합니다.
