@@ -20,7 +20,6 @@ extension EditorView {
         return "클립 \(index + 1) · \(clip.duration.timeLabel)"
     }
 
-    @ViewBuilder
     // 선택 여부와 관계없이 동일한 영역을 예약합니다. 긴 도구는 내부에서만 스크롤합니다.
     func standardToolPanel(availableHeight: CGFloat) -> some View {
         let height = EditorStandardPanelLayout.toolHeight(available: availableHeight)
@@ -35,6 +34,7 @@ extension EditorView {
         .accessibilityIdentifier("editor.standardToolPanel")
     }
 
+    @ViewBuilder
     var toolPanel: some View {
         if activeTool == "자르기", selectedTrack == nil, let clip = selectedClip, let tool = mainClipTool {
             mainClipPanel(clip, tool: tool)
