@@ -190,6 +190,38 @@ enum AppTheme {
     }
 }
 
+// 편집 헤더의 확정/취소 버튼은 동일한 아이콘과 터치 영역을 공유합니다.
+// 실제 저장, 취소, 비활성화 조건은 호출하는 편집 화면이 결정합니다.
+struct EditorHeaderActionButton: View {
+    enum Kind: Equatable { case confirm, cancel }
+
+    let kind: Kind
+    let label: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ kind: Kind, label: String, action: @escaping () -> Void) {
+        self.kind = kind
+        self.label = label
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: kind == .confirm ? "checkmark" : "xmark")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(kind == .confirm ? AppTheme.accentForeground : AppTheme.secondaryText)
+                .frame(width: 40, height: 40)
+                .background(kind == .confirm ? AppTheme.accent : Color.clear, in: Circle())
+                .opacity(isEnabled ? 1 : 0.4)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+}
+
 extension Double {
     var timeLabel: String {
         let total = max(0, Int(self))

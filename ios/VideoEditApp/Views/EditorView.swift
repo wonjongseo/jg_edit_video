@@ -278,7 +278,7 @@ private struct SubtitleTranslationView: View {
                 }.disabled(isTranslating || items.isEmpty || sourceLanguage == targetLanguage)
             }
             .navigationTitle("자막 번역")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() }.disabled(isTranslating) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { EditorHeaderActionButton(.cancel, label: "자막 번역 취소") { dismiss() }.disabled(isTranslating) } }
             .translationTask(configuration) { session in
                 do {
                     var translated: [String] = []
@@ -1140,22 +1140,15 @@ private struct MainClipCropEditor: View {
 
     private var header: some View {
         HStack {
-            Button { finish(nil) } label: {
-                Label("취소", systemImage: "xmark").font(.system(size: 13, weight: .medium))
-                    .frame(minHeight: 44)
-            }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
+            EditorHeaderActionButton(.cancel, label: "크롭 편집 취소") { finish(nil) }
             Spacer()
             VStack(spacing: 2) {
                 Text("영상 크롭").font(.system(size: 16, weight: .bold))
                 Text("원본 영상 영역 자르기").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
             }
             Spacer()
-            Button { finish(draft.renderedClip()) } label: {
-                Text("완료").font(.system(size: 13, weight: .bold))
-                    .padding(.horizontal, 15).frame(height: 34)
-                    .foregroundStyle(AppTheme.accentForeground)
-                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
-            }.buttonStyle(.plain).disabled(frame == nil)
+            EditorHeaderActionButton(.confirm, label: "크롭 편집 완료") { finish(draft.renderedClip()) }
+                .disabled(frame == nil)
                 .accessibilityIdentifier("editor.crop.done")
         }.padding(.horizontal, 16).foregroundStyle(AppTheme.primaryText)
     }
@@ -1446,7 +1439,7 @@ private struct AudioSpeedSettings: View {
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12)).foregroundStyle(Color.orange)
             } else {
-                Text("완료를 누르면 적용됩니다. 그 전에는 원래 속도로 재생되고 뒤로 가면 변경이 취소됩니다.")
+                Text("체크 버튼을 누르면 적용됩니다. 그 전에는 원래 속도로 재생되고 뒤로 가면 변경이 취소됩니다.")
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             }
             Button("변경 취소 · 초기값으로") { setRate(draft.originalRate) }
@@ -4325,21 +4318,15 @@ struct EditorView: View {
             }
             Spacer(minLength: 0)
             if tool == .speed {
-                Button("완료") { commitMainClipSpeed() }
-                    .font(.system(size: 12, weight: .bold))
-                    .padding(.horizontal, 12).frame(height: 32)
-                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
-                    .foregroundStyle(AppTheme.accentForeground)
-                    .buttonStyle(.plain)
+                EditorHeaderActionButton(.confirm, label: "영상 속도 변경 완료") { commitMainClipSpeed() }
                     .disabled(audioBusy || mainClipSpeedDraft?.original != clip)
                     .accessibilityIdentifier("editor.mainClipSpeed.done")
             } else if tool != .actions {
-                Button("완료") { returnToMainClipActions(clipID: clip.id) }
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
-                    .frame(minHeight: 36).buttonStyle(.plain)
+                EditorHeaderActionButton(.confirm, label: "영상 편집 완료") { returnToMainClipActions(clipID: clip.id) }
                     .accessibilityIdentifier(tool == .more ? "editor.mainClip.more.done" : "editor.mainClip.detail.done")
             }
         }
+        .frame(minHeight: 44)
     }
 
     private func mainClipAction(_ title: String, icon: String, destructive: Bool = false,
@@ -4414,7 +4401,7 @@ struct EditorView: View {
                 discardMainClipSpeedDraft()
                 beginAdvancedTime(.curve)
             }.font(.system(size:11,weight:.semibold)).foregroundStyle(AppTheme.accent).buttonStyle(.plain)
-            Text("완료 전에는 길이만 계산하며 영상과 연결 오디오는 변경하지 않습니다.")
+            Text("체크 버튼을 누르기 전에는 길이만 계산하며 영상과 연결 오디오는 변경하지 않습니다.")
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -4599,17 +4586,14 @@ struct EditorView: View {
                                               tab:$advancedVisualTab)
         return VStack(spacing:0) {
             HStack {
-                Button("취소") { finishAdvancedVisual(save:false) }.foregroundStyle(AppTheme.secondaryText)
+                EditorHeaderActionButton(.cancel, label: "고급 영상 편집 취소") { finishAdvancedVisual(save:false) }
                 Spacer()
                 VStack(spacing:2) {
                     Text(draft.layer == nil ? "영상 고급 편집" : "영상 레이어 합성").font(.system(size:14,weight:.bold))
-                    Text("미리보기 · 완료 시 확정").font(.system(size:10)).foregroundStyle(AppTheme.secondaryText)
+                    Text("미리보기 · 체크 버튼으로 확정").font(.system(size:10)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
-                Button("완료") { finishAdvancedVisual(save:true) }
-                    .font(.system(size:13,weight:.bold)).foregroundStyle(AppTheme.accentForeground)
-                    .padding(.horizontal,13).frame(height:34)
-                    .background(AppTheme.accent,in:RoundedRectangle(cornerRadius:9)).buttonStyle(.plain)
+                EditorHeaderActionButton(.confirm, label: "고급 영상 편집 완료") { finishAdvancedVisual(save:true) }
             }.padding(.horizontal,14).frame(height:48)
             if size.width > size.height {
                 HStack(spacing:0) {
@@ -5367,14 +5351,8 @@ struct EditorView: View {
                         .font(.system(size:10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength:2)
-                Button { finishMotionEditor(save:false) } label: {
-                    Image(systemName:"xmark").font(.system(size:13,weight:.semibold)).frame(width:36,height:34)
-                }.accessibilityLabel("키프레임 변경 취소")
-                Button { finishMotionEditor(save:true) } label: {
-                    Text("완료").font(.system(size:12,weight:.bold))
-                        .foregroundStyle(AppTheme.accentForeground).padding(.horizontal,12).frame(height:30)
-                        .background(AppTheme.accent,in:RoundedRectangle(cornerRadius:8))
-                }.accessibilityLabel("키프레임 저장 및 자동 키 끄기")
+                EditorHeaderActionButton(.cancel, label: "키프레임 변경 취소") { finishMotionEditor(save:false) }
+                EditorHeaderActionButton(.confirm, label: "키프레임 저장 및 자동 키 끄기") { finishMotionEditor(save:true) }
             }.buttonStyle(.plain).padding(.horizontal,12)
             HStack(spacing:4) {
                 Button { navigateMotionKey(previous:true) } label: {
@@ -5796,10 +5774,7 @@ struct EditorView: View {
 
     private var transitionHeader: some View {
         HStack(spacing: 6) {
-            Button { finishTransitionEditor(save: false) } label: {
-                Image(systemName: "xmark").font(.system(size: 14,weight: .semibold))
-                    .frame(width:44,height:44).contentShape(Rectangle())
-            }.accessibilityLabel("화면 전환 취소")
+            EditorHeaderActionButton(.cancel, label: "화면 전환 취소") { finishTransitionEditor(save: false) }
             VStack(alignment: .leading,spacing: 2) {
                 Text("화면 전환").font(.system(size: 15,weight: .bold))
                 if let index = transitionIndex {
@@ -5807,11 +5782,7 @@ struct EditorView: View {
                 }
             }
             Spacer(minLength: 0)
-            Button { finishTransitionEditor(save: true) } label: {
-                Label("완료",systemImage: "checkmark").font(.system(size:12,weight:.bold))
-                    .foregroundStyle(AppTheme.accentForeground).padding(.horizontal,12).frame(height:32)
-                    .background(AppTheme.accent,in: RoundedRectangle(cornerRadius: 9)).frame(minHeight:44)
-            }.accessibilityLabel("화면 전환 적용 완료")
+            EditorHeaderActionButton(.confirm, label: "화면 전환 적용 완료") { finishTransitionEditor(save: true) }
         }.buttonStyle(.plain).padding(.horizontal,8).background(AppTheme.surface)
     }
 
@@ -6306,10 +6277,7 @@ struct EditorView: View {
 
     private var effectModeHeader: some View {
         HStack(spacing: 6) {
-            Button { finishEffectMode(keep: false) } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("효과 편집 취소")
+            EditorHeaderActionButton(.cancel, label: "효과 편집 취소") { finishEffectMode(keep: false) }
             VStack(alignment: .leading, spacing: 3) {
                 Text("영상 효과").font(.system(size: 16, weight: .bold))
                 if let draft = effectDraft {
@@ -6318,13 +6286,7 @@ struct EditorView: View {
                 }
             }
             Spacer(minLength: 4)
-            Button { finishEffectMode(keep: true) } label: {
-                Label("완료", systemImage: "checkmark").font(.system(size: 13, weight: .bold))
-                    .padding(.horizontal, 13).frame(height: 36)
-                    .foregroundStyle(AppTheme.accentForeground)
-                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 11))
-                    .frame(minHeight: 44)
-            }.accessibilityLabel("영상 효과 적용 완료")
+            EditorHeaderActionButton(.confirm, label: "영상 효과 적용 완료") { finishEffectMode(keep: true) }
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).padding(.horizontal, 8)
     }
 
@@ -6761,10 +6723,7 @@ struct EditorView: View {
     private func textModePanel(scrollOptions: Bool = false) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button { finishTextMode(save: false) } label: {
-                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                }.accessibilityLabel("텍스트 편집 취소")
+                EditorHeaderActionButton(.cancel, label: "텍스트 편집 취소") { finishTextMode(save: false) }
                 Spacer(minLength: 0)
                 VStack(spacing: 2) {
                     Text("텍스트 편집").font(.system(size: 15, weight: .semibold))
@@ -6772,13 +6731,7 @@ struct EditorView: View {
                         .foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer(minLength: 0)
-                Button { finishTextMode(save: true) } label: {
-                    Label("완료", systemImage: "checkmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .padding(.horizontal, 12).frame(minHeight: 40)
-                        .foregroundStyle(AppTheme.accentForeground)
-                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 12))
-                }.accessibilityLabel("텍스트 편집 완료")
+                EditorHeaderActionButton(.confirm, label: "텍스트 편집 완료") { finishTextMode(save: true) }
             }.padding(.horizontal, 10).padding(.vertical, 4)
             Divider()
             // 기능 이름을 표시하고 취소·완료를 스크롤 영역 밖에 배치합니다.
@@ -7447,21 +7400,15 @@ struct EditorView: View {
     private func stickerModePanel() -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button { finishStickerMode(save: false) } label: {
-                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44)
-                }.accessibilityLabel("스티커 편집 취소")
+                EditorHeaderActionButton(.cancel, label: "스티커 편집 취소") { finishStickerMode(save: false) }
                 Spacer(minLength: 0)
                 VStack(spacing: 2) {
                     Text("스티커 편집").font(.system(size: 15, weight: .semibold))
                     Text("실시간 미리보기").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer(minLength: 0)
-                Button { finishStickerMode(save: true) } label: {
-                    Label("완료", systemImage: "checkmark").font(.system(size: 13, weight: .bold))
-                        .padding(.horizontal, 12).frame(minHeight: 40).foregroundStyle(AppTheme.accentForeground)
-                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 12))
-                }.disabled(stickerDraft == nil).opacity(stickerDraft == nil ? 0.4 : 1)
-                    .accessibilityLabel("스티커 편집 완료")
+                EditorHeaderActionButton(.confirm, label: "스티커 편집 완료") { finishStickerMode(save: true) }
+                    .disabled(stickerDraft == nil)
             }.padding(.horizontal, 10).padding(.vertical, 4)
             Divider()
             ScrollView(.horizontal, showsIndicators: false) {
@@ -8246,19 +8193,10 @@ struct EditorView: View {
 
     private var colorModeHeader: some View {
         HStack(spacing: 6) {
-            Button { finishColorMode(keep: false) } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("필터 편집 취소")
+            EditorHeaderActionButton(.cancel, label: "필터 편집 취소") { finishColorMode(keep: false) }
             Text("필터 및 보정").font(.system(size: 15, weight: .bold))
             Spacer(minLength: 0)
-            Button { finishColorMode(keep: true) } label: {
-                Label("완료", systemImage: "checkmark").font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(AppTheme.accentForeground)
-                    .padding(.horizontal, 12).frame(height: 32)
-                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
-                    .frame(minHeight: 44).contentShape(Rectangle())
-            }.accessibilityLabel("필터 편집 완료")
+            EditorHeaderActionButton(.confirm, label: "필터 편집 완료") { finishColorMode(keep: true) }
         }.buttonStyle(.plain).padding(.horizontal, 8).background(AppTheme.surface)
     }
 
@@ -8439,10 +8377,10 @@ struct EditorView: View {
                         }.disabled(clip.id == colorDraft?.original.id)
                     }
                 }
-                Section { Text("완료를 누르면 선택한 클립의 색상 보정값을 현재 설정으로 변경합니다. 원본 영상과 영상 효과는 그대로 유지됩니다.")
+                Section { Text("체크 버튼을 누르면 선택한 클립의 색상 보정값을 현재 설정으로 변경합니다. 원본 영상과 영상 효과는 그대로 유지됩니다.")
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText) }
             }.navigationTitle("적용할 클립 선택").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { colorScopeSheet = false } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { EditorHeaderActionButton(.confirm, label: "필터 적용 범위 선택 완료") { colorScopeSheet = false } } }
         }
     }
 
@@ -9100,18 +9038,12 @@ struct EditorView: View {
 
     private var canvasModeHeader: some View {
         HStack(spacing: 6) {
-            Button { finishCanvasMode(save: false) } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("캔버스 편집 취소")
+            EditorHeaderActionButton(.cancel, label: "캔버스 편집 취소") { finishCanvasMode(save: false) }
             Text("캔버스").font(.system(size: 15, weight: .bold))
             Spacer(minLength: 0)
             if canvasImporting { ProgressView().controlSize(.small) }
-            Button { finishCanvasMode(save: true) } label: {
-                Label("완료", systemImage: "checkmark").font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(AppTheme.accentForeground).padding(.horizontal, 12).frame(height: 32)
-                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9)).frame(minHeight: 44)
-            }.disabled(canvasImporting).opacity(canvasImporting ? 0.5 : 1).accessibilityLabel("캔버스 적용 완료")
+            EditorHeaderActionButton(.confirm, label: "캔버스 적용 완료") { finishCanvasMode(save: true) }
+                .disabled(canvasImporting)
         }.buttonStyle(.plain).padding(.horizontal, 8).background(AppTheme.surface)
     }
 
@@ -9490,7 +9422,7 @@ struct EditorView: View {
                 Section { Text("선택한 클립에 현재 탭의 설정과 다른 탭에서 변경한 값을 적용합니다. 비율은 프로젝트 전체에 적용됩니다.")
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText) }
             }.navigationTitle("적용할 클립 선택").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { canvasScopeSheet = false } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { EditorHeaderActionButton(.confirm, label: "캔버스 적용 범위 선택 완료") { canvasScopeSheet = false } } }
         }
     }
 
@@ -10037,10 +9969,8 @@ struct EditorView: View {
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             }
             Spacer(minLength: 0)
-            Button(action: closeAudioMode) {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-                    .frame(width: 44, height: 44)
-            }.accessibilityLabel("타임라인으로 돌아가기").disabled(audioBusy || recorder != nil)
+            EditorHeaderActionButton(.cancel, label: "타임라인으로 돌아가기", action: closeAudioMode)
+                .disabled(audioBusy || recorder != nil)
         }.padding(.horizontal, 10).buttonStyle(.plain)
     }
 
@@ -10473,15 +10403,8 @@ struct EditorView: View {
                     Text(cue.label).font(.system(size: 11)).lineLimit(1).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer(minLength: 0)
-                Button { confirmAudioDetail(cue, tool: tool) } label: {
-                    Text("완료").font(.system(size: 14, weight: .bold))
-                        .padding(.horizontal, 17).frame(height: 36)
-                        .foregroundStyle(AppTheme.accentForeground)
-                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                        .frame(minHeight: 44)
-                }.buttonStyle(.plain)
+                EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
                     .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
-                    .opacity(tool == .speed && !canConfirmAudioSpeed(cue) ? 0.45 : 1)
             }.padding(.horizontal, 10)
             Divider()
             ScrollView(.vertical, showsIndicators: true) {

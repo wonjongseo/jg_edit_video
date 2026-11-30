@@ -221,9 +221,9 @@ struct AdvancedTimePanel: View {
             }.background(AppTheme.background)
                 .navigationTitle(request.action.rawValue).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement:.cancellationAction) { Button("취소"){ dismiss() } }
+                    ToolbarItem(placement:.cancellationAction) { EditorHeaderActionButton(.cancel, label: "시간 편집 취소") { dismiss() } }
                     ToolbarItem(placement:.confirmationAction) {
-                        Button("완료") {
+                        EditorHeaderActionButton(.confirm, label: request.action.rawValue + " 편집 완료") {
                             switch request.action {
                             case .curve: apply(.curve(curve))
                             case .reverse: apply(.reverse)
@@ -335,8 +335,8 @@ struct EditingTemplatesPanel: View {
                 }.padding(16)
             }.background(AppTheme.background).navigationTitle("편집 템플릿").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement:.cancellationAction) {Button("취소"){dismiss()}}
-                    ToolbarItem(placement:.confirmationAction) { Button("적용"){if let selected {apply(selected,addTitle)}}.disabled(selected==nil) }
+                    ToolbarItem(placement:.cancellationAction) { EditorHeaderActionButton(.cancel, label: "템플릿 선택 취소") { dismiss() } }
+                    ToolbarItem(placement:.confirmationAction) { EditorHeaderActionButton(.confirm, label: "템플릿 적용") { if let selected { apply(selected,addTitle) } }.disabled(selected==nil) }
                 }
         }
     }
