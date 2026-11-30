@@ -3390,6 +3390,62 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(black.alphaAndColor(red:1,green:1,blue:1).3,1,accuracy:0.001)
     }
 
+    func testBrowseMemoryIsolatedByPageCategorySearchAndSession() {
+        let memory = EditorBrowseMemory()
+        let effects = EditorBrowseKey(page: "effect.list", category: "빛", search: "")
+        let searched = EditorBrowseKey(page: "effect.list", category: "search", search: "빛")
+        let music = EditorBrowseKey(page: "audio:음악", category: "전체")
+        let sound = EditorBrowseKey(page: "audio:효과음", category: "전체")
+        memory.remember("e-17", for: effects)
+        memory.remember("e-42", for: searched)
+        memory.remember("music-3", for: music)
+        memory.remember("sfx-19", for: sound)
+        // 목록이 사라질 때 들어오는 nil, 더 이상 존재하지 않는 항목은 이전 상태를 덮지 않습니다.
+        memory.remember(nil, for: effects)
+        memory.remember("invalid", for: effects, validIDs: ["e-17"])
+        XCTAssertEqual(memory.anchor(for: effects), "e-17")
+        XCTAssertEqual(memory.anchor(for: searched), "e-42")
+        XCTAssertEqual(memory.anchor(for: music), "music-3")
+        XCTAssertEqual(memory.anchor(for: sound), "sfx-19")
+        XCTAssertNil(memory.anchor(for: effects, validIDs: ["other"]))
+        XCTAssertNil(EditorBrowseMemory().anchor(for: effects))
+    }
+
+    func testBrowseMemoryKeepsAudioFiltersSeparateAndBoundsAnchors() {
+        var memory = EditorBrowseMemory()
+        memory.audio["음악"] = EditorBrowseFilter(category: "여행", query: "walking")
+        memory.audio["효과음"] = EditorBrowseFilter(category: "전환", query: "whoosh")
+        memory.audio["즐겨찾기:최근 사용"] = EditorBrowseFilter(category: "전체", query: "wind")
+        XCTAssertEqual(memory.audioFilter(for: "음악").query, "walking")
+        XCTAssertEqual(memory.audioFilter(for: "효과음").category, "전환")
+        XCTAssertEqual(memory.audioFilter(for: "즐겨찾기:즐겨찾기").query, "")
+        XCTAssertEqual(memory.audioFilter(for: "즐겨찾기:최근 사용").query, "wind")
+        for i in 0...EditorBrowseMemory.maxContexts {
+            memory.remember("item", for: EditorBrowseKey(page: "effect.list", search: String(i)))
+        }
+        XCTAssertNil(memory.anchor(for: EditorBrowseKey(page: "effect.list", search: "0")))
+        XCTAssertEqual(memory.anchor(for: EditorBrowseKey(page: "effect.list", search: String(EditorBrowseMemory.maxContexts))), "item")
+    }
+
+    func testReturningToEffectBrowserReplacesInsteadOfDuplicating() {
+        let clip = EditClip(fileName: "video.mov", sourceDuration: 10, end: 10)
+        var draft = VideoEffectDraft(clip: clip)
+        let first = draft.choose("blur")
+        draft.set(.intensity, value: 0.65, id: first)
+        draft.set(.start, value: 2, id: first)
+        let returned = EditorBrowseMemory.validEffectSelection(selected: first, browsing: nil, available: draft.effects.map(\.id))
+        XCTAssertEqual(returned, first)
+        XCTAssertEqual(draft.choose("glow", replacing: returned), first)
+        XCTAssertEqual(draft.effects.count, 1)
+        XCTAssertEqual(draft.effect(first)?.intensity, 0.65)
+        XCTAssertEqual(draft.effect(first)?.start, 2)
+        XCTAssertEqual(EditorBrowseMemory.validEffectSelection(selected: UUID(), browsing: first, available: [first]), first)
+        XCTAssertNil(EditorBrowseMemory.validEffectSelection(selected: first, browsing: nil, available: []))
+        let added = draft.choose("glow")
+        XCTAssertNotEqual(added, first)
+        XCTAssertEqual(draft.effects.count, 2)
+    }
+
     func testMainClipToolNavigationReturnsToImmediateParent() {
         XCTAssertNil(MainClipTool.actions.parent)
         XCTAssertEqual(MainClipTool.more.parent, .actions)

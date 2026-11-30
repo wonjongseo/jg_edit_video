@@ -705,12 +705,99 @@ private struct EditorDocumentPicker: UIViewControllerRepresentable {
     }
 }
 
+// 탐색 정보는 편집 세션에서만 유지합니다. 프로젝트 데이터/Undo에는 포함되지 않습니다.
+struct EditorBrowseKey: Hashable {
+    var page: String
+    var category: String = ""
+    var search: String = ""
+}
+
+struct EditorBrowseFilter: Equatable {
+    var category: String
+    var query = ""
+    var searchVisible = false
+}
+
+struct EditorBrowseMemory {
+    var effect = EditorBrowseFilter(category: "인기")
+    var color = EditorBrowseFilter(category: "인기")
+    var transition = EditorBrowseFilter(category: "인기")
+    var sticker = EditorBrowseFilter(category: "인기")
+    var font = EditorBrowseFilter(category: "")
+    var audio: [String: EditorBrowseFilter] = [:]
+    var audioFavoritesScope = "즐겨찾기"
+    var audioSelection: [String: String] = [:]
+    var canvasVisited = false
+    var textAnimationTab = "인"
+    var stickerAnimationTab = "인"
+    var appliedEffectSelection: [UUID: UUID] = [:]
+    var effectAppliedTabs: [UUID: Bool] = [:]
+    var transitionTabs: [String: String] = [:]
+    // 항목 위치는 화면 자체를 다시 렌더링할 필요가 없는 정보입니다.
+    // 필터/검색은 @State로 갱신하고 스크롤 쓰기는 이 세션의 가벼운 참조 저장소에만 기록합니다.
+    private final class AnchorStore {
+        var anchors: [EditorBrowseKey: String] = [:]
+        var recentKeys: [EditorBrowseKey] = []
+    }
+    private let positions = AnchorStore()
+    static let maxContexts = 128
+
+    init() {}
+
+    func anchor(for key: EditorBrowseKey, validIDs: [String]? = nil) -> String? {
+        guard let id = positions.anchors[key], validIDs?.contains(id) != false else { return nil }
+        return id
+    }
+
+    // 뷰가 사라지면서 nil을 보내더라도 마지막 유효한 항목을 보존합니다.
+    func remember(_ id: String?, for key: EditorBrowseKey, validIDs: [String]? = nil) {
+        guard let id, validIDs?.contains(id) != false else { return }
+        guard positions.anchors[key] != id else { return }
+        positions.anchors[key] = id
+        positions.recentKeys.removeAll { $0 == key }
+        positions.recentKeys.append(key)
+        while positions.recentKeys.count > Self.maxContexts {
+            let oldest = positions.recentKeys.removeFirst()
+            positions.anchors.removeValue(forKey: oldest)
+        }
+    }
+
+    static func validEffectSelection(selected: UUID?, browsing: UUID?, available: [UUID]) -> UUID? {
+        [selected, browsing].compactMap { $0 }.first { available.contains($0) }
+    }
+
+    func audioFilter(for page: String) -> EditorBrowseFilter {
+        audio[page] ?? EditorBrowseFilter(category: "전체")
+    }
+}
+
+// iOS 17의 안정적인 항목 ID 기준 복원. 분류/검색별 ScrollView만 새로 만들고
+// 입력 필드, 초안, 미리보기 플레이어의 정체성은 바꾸지 않습니다.
+extension View {
+    @ViewBuilder
+    func editorBrowsePosition(_ memory: Binding<EditorBrowseMemory>, key: EditorBrowseKey,
+                              validIDs: [String]? = nil, anchor: UnitPoint = .top,
+                              preserveViewIdentity: Bool = false) -> some View {
+        let position = Binding<String?>(get: {
+            memory.wrappedValue.anchor(for: key, validIDs: validIDs) ?? validIDs?.first
+        }, set: { id in
+            memory.wrappedValue.remember(id, for: key, validIDs: validIDs)
+        })
+        if preserveViewIdentity {
+            self.scrollPosition(id: position, anchor: anchor)
+        } else {
+            self.scrollPosition(id: position, anchor: anchor).id(key)
+        }
+    }
+}
+
 private struct TextFontBrowser: View {
     let choices: [TextFontChoice]
     let current: CanvasOverlay
     let onSelect: (TextFontChoice) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
+    @Binding var search: String
+    @Binding var browseMemory: EditorBrowseMemory
 
     private var visibleChoices: [TextFontChoice] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -720,28 +807,37 @@ private struct TextFontBrowser: View {
 
     var body: some View {
         NavigationStack {
-            List(visibleChoices) { choice in
-                Button {
-                    onSelect(choice)
-                    dismiss()
-                } label: {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(choice.title).font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(AppTheme.primaryText)
-                            Text(current.text?.isEmpty == false ? String((current.text ?? "").prefix(22)) : "Aa 한글 日本語")
-                                .font(choice.name.map { Font.custom($0, size: 23) } ?? Font.system(size: 23, weight: .semibold))
-                                .foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                        }
-                        Spacer()
-                        if choice.file != nil {
-                            Image(systemName: "doc").foregroundStyle(AppTheme.secondaryText).accessibilityLabel("가져온 글꼴")
-                        }
-                        if choice.matches(current) { Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
-                    }.contentShape(Rectangle()).padding(.vertical, 4)
-                }.buttonStyle(.plain)
-                    .accessibilityAddTraits(choice.matches(current) ? .isSelected : [])
-            }
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(visibleChoices) { choice in
+                        VStack(spacing: 0) {
+                            Button {
+                                onSelect(choice)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(choice.title).font(.system(size: 13, weight: .medium))
+                                            .foregroundStyle(AppTheme.primaryText)
+                                        Text(current.text?.isEmpty == false ? String((current.text ?? "").prefix(22)) : "Aa 한글 日本語")
+                                            .font(choice.name.map { Font.custom($0, size: 23) } ?? Font.system(size: 23, weight: .semibold))
+                                            .foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    if choice.file != nil {
+                                        Image(systemName: "doc").foregroundStyle(AppTheme.secondaryText).accessibilityLabel("가져온 글꼴")
+                                    }
+                                    if choice.matches(current) { Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
+                                }.contentShape(Rectangle()).padding(.vertical, 4)
+                            }.buttonStyle(.plain)
+                                .accessibilityAddTraits(choice.matches(current) ? .isSelected : [])
+                            Divider()
+                        }.id(choice.id)
+                    }
+                }.scrollTargetLayout().padding(.horizontal, 16)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "font.all", search: search),
+                                   validIDs: visibleChoices.map(\.id), preserveViewIdentity: true)
+                .scrollDismissesKeyboard(.interactively)
             .searchable(text: $search, prompt: "글꼴 검색")
             .navigationTitle("모든 글꼴")
             .navigationBarTitleDisplayMode(.inline)
@@ -1811,6 +1907,7 @@ struct EditorView: View {
     // EditProject는 ID만 비교하므로 직접 @State에 넣으면 내용 변경이 무시될 수 있습니다.
     // 편집 상태마다 새로운 revision을 부여해 SwiftUI가 즉시 화면을 갱신하도록 합니다.
     @State private var editorProject: EditorProjectState
+    @State private var browseMemory = EditorBrowseMemory()
 
     private var project: EditProject {
         get { editorProject.project }
@@ -1885,9 +1982,7 @@ struct EditorView: View {
     @State private var motionFastGeneration = UUID()
     @State private var transitionDraft: TransitionEditDraft?
     @State private var transitionTab = "전환"
-    @State private var transitionCategory = "인기"
-    @State private var transitionSearchVisible = false
-    @State private var transitionSearch = ""
+    @State private var transitionBrowseBoundary: String?
     @FocusState private var transitionSearchFocused: Bool
     @State private var transitionReturnPosition: (time: Double, offset: Double)?
     @State private var transitionRefreshTask: Task<Void, Never>?
@@ -1956,9 +2051,6 @@ struct EditorView: View {
     @GestureState private var canvasResizeTranslation: CGFloat = 0
     @State private var colorDraft: ColorEditDraft?
     @State private var colorTab = "필터"
-    @State private var colorCategory = "인기"
-    @State private var colorSearch = ""
-    @State private var colorSearchVisible = false
     @FocusState private var colorSearchFocused: Bool
     @State private var colorCompare = false
     @State private var colorComparePrevious = false
@@ -1992,9 +2084,6 @@ struct EditorView: View {
     @State private var effectDraft: VideoEffectDraft?
     @State private var effectSelectedID: UUID?
     @State private var effectBrowseID: UUID?
-    @State private var effectCategory = "인기"
-    @State private var effectSearchActive = false
-    @State private var effectSearch = ""
     @FocusState private var effectSearchFocused: Bool
     @State private var effectAppliedTab = false
     @State private var effectEditError: String?
@@ -2018,8 +2107,6 @@ struct EditorView: View {
     @State private var stickerPreviousSelection: (tool: String, overlay: UUID?, track: TrackKind?, pip: UUID?)?
     @State private var stickerDraftFiles: Set<String> = []
     @State private var stickerTab = "컬렉션"
-    @State private var stickerCategory = "인기"
-    @State private var stickerSearch = ""
     @FocusState private var stickerSearchFocused: Bool
     @State private var stickerColorTarget = "채우기"
     @State private var stickerHexDraft = ""
@@ -2033,6 +2120,7 @@ struct EditorView: View {
     @AppStorage("stickerLandscapePanelFraction") private var stickerLandscapePanelFraction = 0.55
     @GestureState private var stickerResizeTranslation: CGFloat = 0
     @State private var textMode = false
+    @State private var textPreviousSelection: (tool: String, overlay: UUID?, track: TrackKind?, pip: UUID?)?
     @State private var textModeOriginal: [CanvasOverlay] = []
     @State private var textModeHistory: [EditorSnapshot] = []
     @State private var textModeRedo: [EditorSnapshot] = []
@@ -2054,12 +2142,32 @@ struct EditorView: View {
     @State private var audioLinkError: String?
     @State private var audioRevealTrackID: UUID?
     @State private var audioFadeDraft: (id: UUID, incoming: Double, outgoing: Double)?
-    @State private var audioSearch = ""
-    @State private var audioCategory = "전체"
+    private var audioBrowsePage: String {
+        audioTab == .favorites ? audioTab.rawValue + ":" + browseMemory.audioFavoritesScope : audioTab.rawValue
+    }
+    private func audioSearchBinding(for page: String) -> Binding<String> {
+        Binding(get: { browseMemory.audioFilter(for: page).query }, set: { query in
+            var filter = browseMemory.audioFilter(for: page)
+            filter.query = query; browseMemory.audio[page] = filter
+        })
+    }
+    private var audioSearch: String {
+        get { browseMemory.audioFilter(for: audioBrowsePage).query }
+        nonmutating set {
+            var filter = browseMemory.audioFilter(for: audioBrowsePage)
+            filter.query = newValue; browseMemory.audio[audioBrowsePage] = filter
+        }
+    }
+    private var audioCategory: String {
+        get { browseMemory.audioFilter(for: audioBrowsePage).category }
+        nonmutating set {
+            var filter = browseMemory.audioFilter(for: audioBrowsePage)
+            filter.category = newValue; browseMemory.audio[audioBrowsePage] = filter
+        }
+    }
     @FocusState private var audioSearchFocused: Bool
     @AppStorage("audioFavoriteIDs") private var audioFavorites = ""
     @AppStorage("audioRecentIDs") private var audioRecent = ""
-    @State private var audioFavoriteScope = "즐겨찾기"
     @State private var audioPreview: AVAudioPlayer?
     @State private var auditionEntry: AudioCatalogEntry?
     @State private var auditionURL: URL?
@@ -2089,7 +2197,6 @@ struct EditorView: View {
     @State private var mainClipRotationDraft: ClipRotationDraft?
     // 영상 편집 메뉴에서 연 하위 편집기의 복귀 대상입니다.
     @State private var globalToolReturn: EditorToolReturnRoute?
-    @State private var mainClipMoreColumnID: String? = "order"
     @State private var advancedTimeReturnMenu: MainClipTool = .more
     @State private var advancedVisualReturnMenu: MainClipTool = .more
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -2370,7 +2477,7 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showEditingTemplates) {
             EditingTemplatesPanel(mode: .editor, initialID: project.recentTemplateID ?? ProjectTemplateChoice.basicID,
-                                  project: project, sourceClipID: selectedClipID) { selection in
+                                  project: project, sourceClipID: selectedClipID, browseMemory: $browseMemory) { selection in
                 guard let choice = selection.choice else { return }
                 showEditingTemplates = false
                 applyEditingTemplate(choice, addTitle: selection.addTitle)
@@ -4574,31 +4681,28 @@ struct EditorView: View {
             HStack(alignment: .top, spacing: 5) {
                 VStack(spacing: 5) {
                     mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
-                    mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
+                    mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
                 }.frame(width: 78).id("order")
                 VStack(spacing: 5) {
-                    mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
                     mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
+                    mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
                 }.frame(width: 78).id("effect")
                 VStack(spacing: 5) {
-                    mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
                     mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
+                    mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
                 }.frame(width: 78).id("time")
                 VStack(spacing: 5) {
-                    mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
                     mainClipAction("애니메이션", icon: "sparkles.rectangle.stack") { beginAdvancedVisual(.animation) }
+                    mainClipAction("마스크", icon: "circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
                 }.frame(width: 78).id("animation")
                 VStack(spacing: 5) {
-                    mainClipAction("마스크", icon: "circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
                     mainClipAction("크로마키", icon: "eyedropper.halffull") { beginAdvancedVisual(.chroma) }
-                }.frame(width: 78).id("mask")
-                VStack(spacing: 5) {
                     mainClipAction("배경 제거", icon: "person.crop.rectangle") { beginAdvancedVisual(.cutout) }
-                }.frame(width: 78).id("cutout")
+                }.frame(width: 78).id("mask")
             }.scrollTargetLayout().padding(.bottom, 13)
         }
         .frame(height: 113)
-        .scrollPosition(id: $mainClipMoreColumnID, anchor: .leading)
+        .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "clip.more"), anchor: .leading)
         .disabled(audioBusy)
         .accessibilityIdentifier("editor.mainClip.more.tools")
         .accessibilityHint("좌우로 스크롤하여 더 많은 편집 도구를 확인합니다.")
@@ -5749,8 +5853,10 @@ struct EditorView: View {
         transitionReturnPosition = (playhead,timelineViewportOffset)
         let existing = TransitionTiming.resolved(project.clips)[index]
         transitionDraft = TransitionEditDraft(left: project.clips[index], right: project.clips[index+1], existing: existing)
-        transitionTab = "전환"; transitionCategory = existing.flatMap { TransitionCatalog.byID[$0.kind]?.category } ?? "인기"
-        resetTransitionSearch()
+        let boundary = leftID.uuidString + ":" + rightID.uuidString
+        transitionBrowseBoundary = boundary
+        transitionTab = existing == nil ? "전환" : (browseMemory.transitionTabs[boundary] ?? "전환")
+        transitionSearchFocused = false
         showTransitionFrame()
         refreshPreview()
     }
@@ -5763,7 +5869,9 @@ struct EditorView: View {
             if updated != project.clips { pushUndo(); project.clips = updated; persist() }
         }
         transitionRefreshTask?.cancel(); transitionRefreshTask = nil
-        pausePlayback(); transitionDraft = nil; resetTransitionSearch()
+        if let boundary = transitionBrowseBoundary { browseMemory.transitionTabs[boundary] = transitionTab }
+        transitionBrowseBoundary = nil
+        pausePlayback(); transitionDraft = nil; transitionSearchFocused = false
         if let position = transitionReturnPosition {
             playhead = min(project.duration,max(0,position.time)); timelineViewportOffset = position.offset
         }
@@ -5943,12 +6051,14 @@ struct EditorView: View {
                     transitionTab = "전환"
                 }
                 fxTabButton("길이",icon: "clock",active: transitionTab == "길이") {
-                    resetTransitionSearch(); transitionTab = "길이"
+                    transitionSearchFocused = false; transitionTab = "길이"
                 }
             }.padding(.horizontal,8).padding(.vertical,3)
             if transitionTab == "전환" { transitionBrowser }
             else {
-                ScrollView { transitionDurationContent.padding(10) }.frame(maxHeight: .infinity)
+                ScrollView { transitionDurationContent.padding(10) }
+                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "transition.duration"))
+                    .frame(maxHeight: .infinity)
             }
             Divider()
             transitionFooter
@@ -5976,19 +6086,19 @@ struct EditorView: View {
         transitionFavoriteIDs = favorites.sorted().joined(separator: ",")
     }
     private func resetTransitionSearch() {
-        transitionSearchFocused = false; transitionSearchVisible = false; transitionSearch = ""
+        transitionSearchFocused = false; browseMemory.transition.searchVisible = false; browseMemory.transition.query = ""
     }
 
     private var transitionCategoryBar: some View {
         HStack(spacing: 5) {
-            if transitionSearchVisible {
+            if browseMemory.transition.searchVisible {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
-                    TextField("\(TransitionCatalog.entries.count)개 전환 검색",text: $transitionSearch)
+                    TextField("\(TransitionCatalog.entries.count)개 전환 검색",text: $browseMemory.transition.query)
                         .font(.system(size:12)).focused($transitionSearchFocused).submitLabel(.search)
                         .onSubmit { transitionSearchFocused = false }
-                    if !transitionSearch.isEmpty {
-                        Button { transitionSearch = "" } label: { Image(systemName:"xmark.circle.fill") }
+                    if !browseMemory.transition.query.isEmpty {
+                        Button { browseMemory.transition.query = "" } label: { Image(systemName:"xmark.circle.fill") }
                             .buttonStyle(.plain).accessibilityLabel("검색어 지우기")
                     }
                 }.padding(.horizontal,8).frame(height:34)
@@ -5999,17 +6109,17 @@ struct EditorView: View {
                 ScrollView(.horizontal,showsIndicators: false) {
                     HStack(spacing: 5) {
                         ForEach(TransitionCatalog.categories,id: \.self) { category in
-                            Button { transitionCategory = category } label: {
+                            Button { browseMemory.transition.category = category } label: {
                                 Text(category).font(.system(size:12,weight:.medium)).padding(.horizontal,10).frame(height:30)
-                                    .foregroundStyle(transitionCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
-                                    .background(transitionCategory == category ? AppTheme.accent : AppTheme.elevated,in: Capsule())
+                                    .foregroundStyle(browseMemory.transition.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
+                                    .background(browseMemory.transition.category == category ? AppTheme.accent : AppTheme.elevated,in: Capsule())
                                     .frame(minHeight:36)
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).id(category)
                         }
-                    }
-                }
+                    }.scrollTargetLayout()
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "transition.categories"), anchor: .leading)
                 Button {
-                    transitionSearchVisible = true; transitionSearchFocused = true
+                    browseMemory.transition.searchVisible = true; transitionSearchFocused = true
                 } label: {
                     Image(systemName:"magnifyingglass").font(.system(size:15,weight:.semibold))
                         .frame(width:36,height:34).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:8))
@@ -6024,13 +6134,13 @@ struct EditorView: View {
     }
 
     private var transitionBrowser: some View {
-        let entries = TransitionCatalog.filtered(category: transitionCategory, search: transitionSearch, favorites: transitionFavorites)
+        let entries = TransitionCatalog.filtered(category: browseMemory.transition.category, search: browseMemory.transition.query, favorites: transitionFavorites)
         return VStack(spacing: 2) {
             transitionCategoryBar
             GeometryReader { geo in
                 ScrollView {
                     LazyVStack(spacing: 5) {
-                        if transitionSearch.isEmpty {
+                        if browseMemory.transition.query.isEmpty {
                             Button { chooseTransition(nil) } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "circle.slash").font(.system(size: 19)).frame(width:42,height:40)
@@ -6038,15 +6148,17 @@ struct EditorView: View {
                                     Spacer()
                                     if transitionDraft?.kind == nil { Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
                                 }.padding(.horizontal,8).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:9))
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).id("transition.none")
                         }
-                        ForEach(entries) { entry in transitionRow(entry,viewportHeight: geo.size.height) }
+                        ForEach(entries) { entry in transitionRow(entry,viewportHeight: geo.size.height).id(entry.id) }
                         if entries.isEmpty {
                             Text("전환이 없어요. 다른 카테고리나 검색어를 선택하세요.")
                                 .font(.system(size:12)).foregroundStyle(AppTheme.secondaryText).padding(20)
                         }
-                    }.padding(.horizontal,8).padding(.vertical,5)
-                }.coordinateSpace(name:TransitionSampleThumbnail.viewport).scrollDismissesKeyboard(.interactively)
+                    }.scrollTargetLayout().padding(.horizontal,8).padding(.vertical,5)
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "transition.list", category: browseMemory.transition.category, search: browseMemory.transition.query),
+                                        validIDs: (browseMemory.transition.query.isEmpty ? ["transition.none"] : []) + entries.map(\.id))
+                    .coordinateSpace(name:TransitionSampleThumbnail.viewport).scrollDismissesKeyboard(.interactively)
             }
         }.frame(maxHeight:.infinity)
     }
@@ -6087,7 +6199,7 @@ struct EditorView: View {
                     Spacer()
                     Text(String(format:"%.2f초",before+after)).font(.system(size:13,weight:.bold,design:.monospaced)).foregroundStyle(AppTheme.accent)
                 }
-                transitionRangeDiagram(before:before,after:after)
+                transitionRangeDiagram(before:before,after:after).id("range")
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:5) {
                         ForEach([0.2,0.5,1.0,1.5,2.0,3.0],id:\.self) { seconds in
@@ -6096,18 +6208,18 @@ struct EditorView: View {
                                     .padding(.horizontal,9).frame(height:32)
                                     .foregroundStyle(abs(before+after-seconds)<0.04 ? AppTheme.accentForeground : AppTheme.secondaryText)
                                     .background(abs(before+after-seconds)<0.04 ? AppTheme.accent : AppTheme.elevated,in:Capsule())
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).id(String(seconds))
                         }
-                    }
-                }
+                    }.scrollTargetLayout()
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "transition.presets"), anchor: .leading).id("presets")
                 Slider(value:Binding(get:{ min(limits.before+limits.after,max(0, (transitionDraft?.before ?? 0)+(transitionDraft?.after ?? 0))) },
                     set:{ setTransitionTotal($0) }),in:0...max(0.001,limits.before+limits.after),
                     onEditingChanged:{ if !$0 { scheduleTransitionPreview(immediate:true) } })
-                    .tint(AppTheme.accent).accessibilityLabel("전체 전환 길이")
+                    .tint(AppTheme.accent).accessibilityLabel("전체 전환 길이").id("duration")
                 Divider()
                 Text("경계 앞·뒤 미세 조정").font(.system(size:13,weight:.semibold))
-                transitionSideSlider("앞 클립",value:before,limit:limits.before,isBefore:true)
-                transitionSideSlider("뒤 클립",value:after,limit:limits.after,isBefore:false)
+                transitionSideSlider("앞 클립",value:before,limit:limits.before,isBefore:true).id("before")
+                transitionSideSlider("뒤 클립",value:after,limit:limits.after,isBefore:false).id("after")
                 if abs(before-draft.before)>0.001 || abs(after-draft.after)>0.001 {
                     Text("인접 전환과 겹치지 않도록 실제 적용 길이를 자동으로 조절했어요.")
                         .font(.system(size:11)).foregroundStyle(AppTheme.accent)
@@ -6121,7 +6233,7 @@ struct EditorView: View {
                     Button("전환 선택") { transitionTab = "전환" }.font(.system(size:12)).buttonStyle(.bordered).tint(AppTheme.accent)
                 }.frame(maxWidth:.infinity).padding(20)
             }
-        }
+        }.scrollTargetLayout()
     }
 
     private func transitionSideSlider(_ title: String, value: Double, limit: Double, isBefore: Bool) -> some View {
@@ -6167,7 +6279,7 @@ struct EditorView: View {
     private var transitionFooter: some View {
         HStack(spacing:8) {
             Button {
-                resetTransitionSearch(); transitionTab = "길이"
+                transitionSearchFocused = false; transitionTab = "길이"
             } label: {
                 Label(transitionSelectedTiming.map { String(format:"%.2f초",$0.duration) } ?? "전환 없음",
                       systemImage:"clock").font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent)
@@ -6184,8 +6296,8 @@ struct EditorView: View {
     private var fxCategories: [String] { VideoEffectCatalog.categories }
 
     private var visibleEffectKinds: [String] {
-        VideoEffectCatalog.entries(in: effectSearchActive ? "전체" : effectCategory,
-                                   search: effectSearchActive ? effectSearch : "").map(\.id)
+        VideoEffectCatalog.entries(in: browseMemory.effect.searchVisible ? "전체" : browseMemory.effect.category,
+                                   search: browseMemory.effect.searchVisible ? browseMemory.effect.query : "").map(\.id)
     }
 
     private func fxIcon(_ kind: String) -> String {
@@ -6211,8 +6323,8 @@ struct EditorView: View {
 
     private func resetEffectSearch() {
         effectSearchFocused = false
-        effectSearchActive = false
-        effectSearch = ""
+        browseMemory.effect.searchVisible = false
+        browseMemory.effect.query = ""
     }
 
     private func beginEffectMode() {
@@ -6226,11 +6338,10 @@ struct EditorView: View {
         activeTool = "효과"
         let draft = VideoEffectDraft(clip: clip)
         effectDraft = draft
-        effectSelectedID = draft.effects.first?.id
-        effectBrowseID = nil
-        effectCategory = "인기"
-        resetEffectSearch()
-        effectAppliedTab = !draft.effects.isEmpty
+        effectSelectedID = browseMemory.appliedEffectSelection[clip.id].flatMap { id in draft.effect(id) == nil ? nil : id } ?? draft.effects.first?.id
+        effectSearchFocused = false
+        effectAppliedTab = !draft.effects.isEmpty && (browseMemory.effectAppliedTabs[clip.id] ?? true)
+        effectBrowseID = effectAppliedTab ? nil : effectSelectedID
         let start = clipStart(clip)
         if playhead < start || playhead >= start + clip.duration {
             playhead = start + min(0.1, clip.duration / 2)
@@ -6255,7 +6366,11 @@ struct EditorView: View {
                 pushUndo(); project.clips = updated; persist()
             }
         }
-        resetEffectSearch()
+        browseMemory.effectAppliedTabs[draft.original.id] = effectAppliedTab
+        if let id = effectSelectedID, (keep ? draft.effect(id) != nil : draft.original.allEffects.contains(where: { $0.id == id })) {
+            browseMemory.appliedEffectSelection[draft.original.id] = id
+        }
+        effectSearchFocused = false
         effectDraft = nil
         effectSelectedID = nil
         effectBrowseID = nil
@@ -6313,9 +6428,21 @@ struct EditorView: View {
     }
 
     private func showAppliedEffects() {
-        resetEffectSearch()
-        effectBrowseID = nil
+        effectSearchFocused = false
+        if let draft = effectDraft {
+            effectSelectedID = effectBrowseID.flatMap { draft.effect($0)?.id }
+                ?? effectSelectedID.flatMap { draft.effect($0)?.id } ?? draft.effects.first?.id
+        }
         effectAppliedTab = true
+    }
+
+    private func returnToEffectBrowser() {
+        // 조절 중이던 효과를 그대로 선택합니다. 새 효과 추가는 + 버튼만 담당합니다.
+        effectBrowseID = EditorBrowseMemory.validEffectSelection(selected: effectSelectedID, browsing: effectBrowseID,
+                                                                 available: effectDraft?.effects.map(\.id) ?? [])
+        effectSelectedID = effectBrowseID
+        effectSearchFocused = false
+        effectAppliedTab = false
     }
 
     private func beginAdditionalEffect() {
@@ -6474,7 +6601,7 @@ struct EditorView: View {
             Divider()
             HStack(spacing: 6) {
                 fxTabButton("효과 찾기", icon: "sparkles", active: !effectAppliedTab) {
-                    if effectAppliedTab { beginAdditionalEffect() }
+                    if effectAppliedTab { returnToEffectBrowser() }
                 }
                 fxTabButton("적용된 효과 \(effectDraft?.effects.count ?? 0)", icon: "square.stack", active: effectAppliedTab) {
                     showAppliedEffects()
@@ -6503,7 +6630,7 @@ struct EditorView: View {
                         LazyVStack(spacing: 7) {
                             ForEach(visibleEffectKinds, id: \.self) { kind in
                                 if let entry = VideoEffectCatalog.byID[kind] {
-                                    effectRow(entry, viewportHeight: viewport.size.height)
+                                    effectRow(entry, viewportHeight: viewport.size.height).id(kind)
                                 }
                             }
                             if visibleEffectKinds.isEmpty {
@@ -6514,8 +6641,9 @@ struct EditorView: View {
                                 }.foregroundStyle(AppTheme.secondaryText)
                                     .frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
-                        }.padding(.horizontal, 12).padding(.vertical, 7)
+                        }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 7)
                     }
+                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.list", category: browseMemory.effect.searchVisible ? "search" : browseMemory.effect.category, search: browseMemory.effect.searchVisible ? browseMemory.effect.query : ""), validIDs: visibleEffectKinds)
                     .coordinateSpace(name: EffectSampleThumbnail.viewport)
                     .scrollDismissesKeyboard(.interactively)
                 }
@@ -6552,17 +6680,17 @@ struct EditorView: View {
 
     private var effectCategoryBar: some View {
         HStack(spacing: 6) {
-            if effectSearchActive {
+            if browseMemory.effect.searchVisible {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 13))
-                    TextField("\(VideoEffectCatalog.entries.count)개 효과 검색", text: $effectSearch)
+                    TextField("\(VideoEffectCatalog.entries.count)개 효과 검색", text: $browseMemory.effect.query)
                         .font(.system(size: 13))
                         .focused($effectSearchFocused)
                         .submitLabel(.search)
                         .onSubmit { effectSearchFocused = false }
-                    if !effectSearch.isEmpty {
+                    if !browseMemory.effect.query.isEmpty {
                         Text("\(visibleEffectKinds.count)개").font(.system(size: 10, design: .monospaced))
-                        Button { effectSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        Button { browseMemory.effect.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).accessibilityLabel("검색어 지우기")
                     }
                 }.padding(.horizontal, 10).frame(height: 34)
@@ -6574,18 +6702,18 @@ struct EditorView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(fxCategories, id: \.self) { category in
-                            Button { effectCategory = category } label: {
+                            Button { browseMemory.effect.category = category } label: {
                                 Text(category == "전체" ? "전체 \(VideoEffectCatalog.entries.count)" : category)
-                                    .font(.system(size: 12, weight: effectCategory == category ? .semibold : .medium))
+                                    .font(.system(size: 12, weight: browseMemory.effect.category == category ? .semibold : .medium))
                                     .padding(.horizontal, 13).frame(minHeight: 34)
-                                    .foregroundStyle(effectCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
-                                    .background(effectCategory == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
-                            }.buttonStyle(.plain).accessibilityAddTraits(effectCategory == category ? .isSelected : [])
+                                    .foregroundStyle(browseMemory.effect.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
+                                    .background(browseMemory.effect.category == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
+                            }.buttonStyle(.plain).accessibilityAddTraits(browseMemory.effect.category == category ? .isSelected : []).id(category)
                         }
-                    }
-                }
+                    }.scrollTargetLayout()
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.categories"), anchor: .leading)
                 Button {
-                    effectSearchActive = true
+                    browseMemory.effect.searchVisible = true
                     effectSearchFocused = true
                 } label: {
                     Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
@@ -6764,8 +6892,7 @@ struct EditorView: View {
                 Button("종류 변경", systemImage: "arrow.triangle.2.circlepath") {
                     effectBrowseID = effect.id
                     effectSelectedID = effect.id
-                    resetEffectSearch()
-                    effectCategory = VideoEffectCatalog.byID[effect.kind]?.category.rawValue ?? "인기"
+                    effectSearchFocused = false
                     effectAppliedTab = false
                 }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             }
@@ -6850,6 +6977,7 @@ struct EditorView: View {
     private func beginTextMode(_ existing: CanvasOverlay?) {
         guard project.duration > 0, !overlayDraftMode, existing?.locked != true, existing?.hidden != true else { return }
         pausePlayback()
+        textPreviousSelection = (activeTool, overlaySelection, selectedTrack, pipSelection)
         textModeOriginal = project.canvasOverlays
         textModeHistory = history
         textModeRedo = redoHistory
@@ -6864,7 +6992,7 @@ struct EditorView: View {
         activeTool = "텍스트"
         textTab = "입력"
         textColorTarget = "글자색"
-        animationTab = "인"
+        animationTab = browseMemory.textAnimationTab
         textAnimationPreviewTime = 0
         pipSelection = nil
         textMode = true
@@ -6896,7 +7024,10 @@ struct EditorView: View {
             project.overlays = textModeOriginal
             history = textModeHistory
             redoHistory = textModeRedo
-            overlaySelection = nil; selectedTrack = nil
+            if let previous = textPreviousSelection {
+                activeTool = previous.tool; overlaySelection = previous.overlay
+                selectedTrack = previous.track; pipSelection = previous.pip
+            } else { overlaySelection = nil; selectedTrack = nil }
         } else {
             updateTextDraft { $0.text = value }
             let final = project.canvasOverlays
@@ -6905,7 +7036,7 @@ struct EditorView: View {
             if final != textModeOriginal { pushUndo() }
             project.overlays = final
         }
-        textMode = false; editingOverlay = nil
+        textMode = false; editingOverlay = nil; textPreviousSelection = nil
         persist()
     }
 
@@ -6943,10 +7074,10 @@ struct EditorView: View {
                             .background(textTab == tab ? AppTheme.accent.opacity(0.13) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 10))
                         }.accessibilityLabel(tab)
-                            .accessibilityAddTraits(textTab == tab ? .isSelected : [])
+                            .accessibilityAddTraits(textTab == tab ? .isSelected : []).id(tab)
                     }
-                }.padding(.horizontal, 10).padding(.vertical, 7)
-            }
+                }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 7)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.tabs"), anchor: .leading)
             Divider()
             if textTab == "입력" {
                 TextField("여기에 입력", text: Binding(
@@ -6961,6 +7092,7 @@ struct EditorView: View {
             } else if let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
                 if scrollOptions {
                     ScrollView(.vertical, showsIndicators: true) { textFormatOptions(item) }
+                        .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.panel", category: textTab == "애니메이션" ? textTab + ":" + animationTab : textTab))
                 } else {
                     textFormatOptions(item)
                 }
@@ -6971,7 +7103,7 @@ struct EditorView: View {
         .sheet(isPresented: $showTextFontBrowser) {
             if textMode, let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
                 TextFontBrowser(choices: [.system] + importedTextFonts + ProjectFont.systemChoices, current: item,
-                                onSelect: selectTextFont)
+                                onSelect: selectTextFont, search: $browseMemory.font.query, browseMemory: $browseMemory)
             }
         }
         .alert("사용자 지정 색상", isPresented: $showTextHexEditor) {
@@ -7010,21 +7142,22 @@ struct EditorView: View {
     private func textFormatOptions(_ item: CanvasOverlay) -> some View {
         VStack(spacing: 7) {
             if textTab == "스타일" {
-                textStylePanel(item)
+                textStylePanel(item).id("style")
             } else if textTab == "색상" {
-                textColorOptions(item)
+                textColorOptions(item).id("colors")
             } else if textTab == "글꼴" {
-                textFontOptions(item)
+                textFontOptions(item).id("fonts")
             } else {
                 if textTab == "애니메이션" {
                     HStack(spacing: 6) {
                         ForEach([("인", "등장"), ("아웃", "퇴장"), ("루프", "반복")], id: \.0) { value, label in
                             textSegment(label, selected: animationTab == value) {
                                 animationTab = value
+                                browseMemory.textAnimationTab = value
                                 textAnimationPreviewTime = 0
                             }
                         }
-                    }.padding(.horizontal, 12).padding(.top, 8)
+                    }.padding(.horizontal, 12).padding(.top, 8).id("animation.tabs")
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -7033,10 +7166,10 @@ struct EditorView: View {
                         case "애니메이션": textAnimationOptions(item)
                         default: EmptyView()
                         }
-                    }.padding(.horizontal, 12).padding(.vertical, 5)
-                }.id(textTab == "애니메이션" ? animationTab : textTab)
+                    }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 5)
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.options", category: textTab == "애니메이션" ? animationTab : textTab), anchor: .leading).id("options")
                 if textTab == "애니메이션" {
-                    textAnimationTiming(item)
+                    textAnimationTiming(item).id("timing")
                     Button("저장 후 키프레임 편집",systemImage:"diamond") {
                         let id = item.id
                         finishTextMode(save:true)
@@ -7045,7 +7178,7 @@ struct EditorView: View {
                       .disabled(titleDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || item.locked == true)
                 }
             }
-        }.padding(.bottom, 8)
+        }.scrollTargetLayout().padding(.bottom, 8)
     }
 
     private func textSegment(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -7073,16 +7206,16 @@ struct EditorView: View {
                 let sample = CanvasOverlay(text: "Aa", x: 0.5, y: 0.5, style: style)
                 Image(uiImage: OverlayArtwork.previewImage(for: sample, size: CGSize(width: 100, height: 52), fontSize: 32))
                     .resizable().scaledToFit().frame(width: 50, height: 26)
-            }
+            }.id(style)
         }
     }
 
     private func textStylePanel(_ item: CanvasOverlay) -> some View {
         VStack(spacing: 7) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { textStyleOptions(item) }
+                HStack(spacing: 8) { textStyleOptions(item) }.scrollTargetLayout()
                     .padding(.horizontal, 12).padding(.vertical, 5)
-            }
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.styles"), anchor: .leading)
             HStack(spacing: 6) {
                 textFormatToggle("외곽선", icon: "textformat.abc", selected: item.outline == true) {
                     updateTextDraft { $0.outline = !($0.outline ?? false) }
@@ -7203,7 +7336,7 @@ struct EditorView: View {
                             Image(systemName: "nosign").font(.system(size: 18, weight: .medium)).foregroundStyle(AppTheme.primaryText)
                         }.frame(width: 34, height: 34)
                             .overlay(Circle().strokeBorder(transparent ? AppTheme.accent : AppTheme.line, lineWidth: transparent ? 2 : 1))
-                    }.accessibilityLabel("배경 없음").accessibilityAddTraits(transparent ? .isSelected : [])
+                    }.accessibilityLabel("배경 없음").accessibilityAddTraits(transparent ? .isSelected : []).id("transparent")
                 }
                 ForEach(textPalette, id: \.self) { hex in
                     let selected = !transparent && selectedHex == hex
@@ -7213,10 +7346,10 @@ struct EditorView: View {
                             .overlay(Circle().strokeBorder(AppTheme.secondaryText.opacity(0.4), lineWidth: 1))
                             .padding(3)
                             .overlay(Circle().strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 2))
-                    }.accessibilityLabel("\(textColorTarget) #\(hex)").accessibilityAddTraits(selected ? .isSelected : [])
+                    }.accessibilityLabel("\(textColorTarget) #\(hex)").accessibilityAddTraits(selected ? .isSelected : []).id(hex)
                 }
-            }.padding(.horizontal, 12)
-        }.frame(height: 83).id(textColorTarget)
+            }.scrollTargetLayout().padding(.horizontal, 12)
+        }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.colors", category: textColorTarget), anchor: .leading).frame(height: 83)
     }
 
     private func beginFontImport(for item: CanvasOverlay) {
@@ -7309,10 +7442,10 @@ struct EditorView: View {
                         textOption(choice.title, selected: choice.matches(item), action: { selectTextFont(choice) }) {
                             Text("Aa가").font(choice.name.map { Font.custom($0, size: 21) } ?? Font.system(size: 21, weight: .bold))
                                 .lineLimit(1)
-                        }.frame(maxWidth: 140)
+                        }.frame(maxWidth: 140).id(choice.id)
                     }
-                }.padding(.horizontal, 12).padding(.vertical, 5)
-            }.id(importedTextFonts.first?.id ?? "noImportedFonts")
+                }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 5)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.fonts"), validIDs: quickTextFonts(item).map(\.id), anchor: .leading)
         }
     }
 
@@ -7322,7 +7455,7 @@ struct EditorView: View {
                  ("오른쪽", "right", "text.alignright")], id: \.1) { label, value, icon in
             textOption(label, selected: (item.textAlignment ?? "center") == value, action: {
                 updateTextDraft { $0.textAlignment = value }
-            }) { Image(systemName: icon).font(.system(size: 20)) }
+            }) { Image(systemName: icon).font(.system(size: 20)) }.id(value)
         }
     }
 
@@ -7356,7 +7489,7 @@ struct EditorView: View {
                     else { overlay.animationLoop = selected }
                 }
                 textAnimationPreviewTime = 0
-            }) { Image(systemName: icon).font(.system(size: 19)) }
+            }) { Image(systemName: icon).font(.system(size: 19)) }.id(value)
         }
     }
 
@@ -7407,10 +7540,9 @@ struct EditorView: View {
         stickerMode = true
         activeTool = "스티커"
         stickerTab = existing == nil ? "컬렉션" : "조절"
-        stickerCategory = "인기"
-        stickerSearch = ""
+        stickerSearchFocused = false
         stickerColorTarget = "채우기"
-        animationTab = "인"
+        animationTab = browseMemory.stickerAnimationTab
         textAnimationPreviewTime = 0
         editingOverlay = existing?.id
         overlaySelection = existing?.id
@@ -7617,16 +7749,17 @@ struct EditorView: View {
                                 .foregroundStyle(stickerTab == tab ? AppTheme.accent : AppTheme.secondaryText)
                                 .background(stickerTab == tab ? AppTheme.accent.opacity(0.13) : Color.clear,
                                             in: RoundedRectangle(cornerRadius: 10))
-                        }.accessibilityLabel(tab).accessibilityAddTraits(stickerTab == tab ? .isSelected : [])
+                        }.accessibilityLabel(tab).accessibilityAddTraits(stickerTab == tab ? .isSelected : []).id(tab)
                     }
-                }.padding(.horizontal, 10).padding(.vertical, 7)
-            }
+                }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 7)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.tabs"), anchor: .leading)
             Divider()
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(spacing: 8) {
-                    if stickerTab == "컬렉션" {
-                        stickerCollection
-                    } else if stickerTab == "가져오기" {
+            if stickerTab == "컬렉션" {
+                stickerCollection
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 8) {
+                    if stickerTab == "가져오기" {
                         stickerImportPanel
                     } else if let item = stickerDraft {
                         switch stickerTab {
@@ -7649,8 +7782,10 @@ struct EditorView: View {
                             Button("컬렉션 열기") { stickerTab = "컬렉션" }.foregroundStyle(AppTheme.accent)
                         }.padding(20)
                     }
-                }.padding(.vertical, 8).frame(maxWidth: .infinity)
-            }.scrollDismissesKeyboard(.interactively)
+                    }.scrollTargetLayout().padding(.vertical, 8).frame(maxWidth: .infinity)
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.panel", category: stickerTab))
+                    .scrollDismissesKeyboard(.interactively)
+            }
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).background(AppTheme.surface)
         .alert("스티커 색상", isPresented: $showStickerHexEditor) {
             TextField("RRGGBB", text: $stickerHexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -7662,18 +7797,34 @@ struct EditorView: View {
     }
 
     private var stickerCollection: some View {
+        let entries = StickerCatalog.filtered(category: browseMemory.sticker.category, search: browseMemory.sticker.query,
+                                              recent: stickerIDs(stickerRecent), favorites: stickerIDs(stickerFavorites))
+        let key = EditorBrowseKey(page: "sticker.list", category: browseMemory.sticker.category, search: browseMemory.sticker.query)
+        return ScrollView(.vertical, showsIndicators: true) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 60, maximum: 90), spacing: 7)], spacing: 7) {
+                Section {
+                    ForEach(entries) { entry in stickerCollectionTile(entry).id(entry.id) }
+                } header: {
+                    stickerCollectionHeader(count: entries.count).id("sticker.header")
+                }
+            }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 8)
+        }.editorBrowsePosition($browseMemory, key: key, validIDs: ["sticker.header"] + entries.map(\.id),
+                               preserveViewIdentity: true).scrollDismissesKeyboard(.interactively)
+    }
+
+    private func stickerCollectionHeader(count: Int) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
-                TextField("스티커 · GIF 검색", text: $stickerSearch).font(.system(size: 13))
+                TextField("스티커 · GIF 검색", text: $browseMemory.sticker.query).font(.system(size: 13))
                     .autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
                     .onSubmit { stickerSearchFocused = false }
-                if !stickerSearch.isEmpty {
-                    Button { stickerSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                if !browseMemory.sticker.query.isEmpty {
+                    Button { browseMemory.sticker.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .accessibilityLabel("검색 지우기")
                 }
                 Menu {
-                    Picker("카테고리", selection: $stickerCategory) {
+                    Picker("카테고리", selection: $browseMemory.sticker.category) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
                             Text(category).tag(category)
                         }
@@ -7683,39 +7834,34 @@ struct EditorView: View {
                         .font(.system(size: 19)).foregroundStyle(AppTheme.accent)
                         .frame(minWidth: 28, minHeight: 28)
                 }.accessibilityLabel("스티커 카테고리 선택")
-            }.padding(9).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, 12)
+            }.padding(9).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
-                            Button { stickerCategory = category } label: {
+                            Button { browseMemory.sticker.category = category } label: {
                                 Text(category).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10)
                                     .frame(minHeight: 34)
-                                    .foregroundStyle(stickerCategory == category ? AppTheme.accent : AppTheme.secondaryText)
-                                    .background(stickerCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,
+                                    .foregroundStyle(browseMemory.sticker.category == category ? AppTheme.accent : AppTheme.secondaryText)
+                                    .background(browseMemory.sticker.category == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,
                                                 in: Capsule())
-                            }.accessibilityAddTraits(stickerCategory == category ? .isSelected : []).id(category)
+                            }.accessibilityAddTraits(browseMemory.sticker.category == category ? .isSelected : []).id(category)
                         }
-                    }.padding(.horizontal, 12)
-                }
-                .onChange(of: stickerCategory) { _, category in
+                    }.scrollTargetLayout()
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.categories"), anchor: .leading)
+                .onChange(of: browseMemory.sticker.category) { _, category in
                     withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(category, anchor: .center) }
                 }
             }
-            let entries = StickerCatalog.filtered(category: stickerCategory, search: stickerSearch,
-                                                  recent: stickerIDs(stickerRecent), favorites: stickerIDs(stickerFavorites))
-            if entries.isEmpty {
-                Text(stickerCategory == "즐겨찾기" && stickerSearch.isEmpty ? "별 아이콘을 눌러 즐겨찾기를 추가하세요." : "표시할 스티커가 없습니다.")
+            if count == 0 {
+                Text(browseMemory.sticker.category == "즐겨찾기" && browseMemory.sticker.query.isEmpty ? "별 아이콘을 눌러 즐겨찾기를 추가하세요." : "표시할 스티커가 없습니다.")
                     .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).padding(18)
             } else {
                 HStack {
-                    Text("\(entries.count)개").font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
+                    Text("\(count)개").font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
                     Spacer()
-                    Text(stickerCategory == "GIF" ? "선택하면 움직임을 미리 볼 수 있어요" : "스타일로도 검색할 수 있어요").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-                }.padding(.horizontal, 12)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 60, maximum: 90), spacing: 7)], spacing: 7) {
-                    ForEach(entries) { entry in stickerCollectionTile(entry) }
-                }.padding(.horizontal, 12)
+                    Text(browseMemory.sticker.category == "GIF" ? "선택하면 움직임을 미리 볼 수 있어요" : "스타일로도 검색할 수 있어요").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                }
             }
         }
     }
@@ -7859,15 +8005,15 @@ struct EditorView: View {
                     Image(systemName: "nosign").font(.system(size: 23)).frame(width: 34, height: 34)
                         .background(AppTheme.elevated, in: Circle())
                         .overlay(Circle().strokeBorder(transparent ? AppTheme.accent : AppTheme.line, lineWidth: 2))
-                }.accessibilityLabel("투명")
+                }.accessibilityLabel("투명").id("transparent")
                 ForEach(textPalette, id: \.self) { hex in
                     Button { applyStickerColor(hex) } label: {
                         Circle().fill(Color(uiColor: OverlayArtwork.color(hex: hex) ?? .white)).frame(width: 30, height: 30)
                             .padding(2).overlay(Circle().strokeBorder(!transparent && selected == hex ? AppTheme.accent : AppTheme.line, lineWidth: 2))
-                    }.accessibilityLabel("색상 #\(hex)").accessibilityAddTraits(!transparent && selected == hex ? .isSelected : [])
+                    }.accessibilityLabel("색상 #\(hex)").accessibilityAddTraits(!transparent && selected == hex ? .isSelected : []).id(hex)
                 }
-            }.padding(.horizontal, 12)
-        }.frame(height: 82)
+            }.scrollTargetLayout().padding(.horizontal, 12)
+        }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.colors", category: stickerColorTarget), anchor: .leading).frame(height: 82)
     }
 
     private func stickerSlider(_ title: String, value: Double, bounds: ClosedRange<Double>, step: Double,
@@ -7924,13 +8070,13 @@ struct EditorView: View {
             HStack(spacing: 6) {
                 ForEach([("인", "등장"), ("아웃", "퇴장"), ("루프", "반복")], id: \.0) { value, label in
                     textSegment(label, selected: animationTab == value) {
-                        animationTab = value; textAnimationPreviewTime = 0
+                        animationTab = value; browseMemory.stickerAnimationTab = value; textAnimationPreviewTime = 0
                     }
                 }
             }.padding(.horizontal, 12)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { textAnimationOptions(item) }.padding(.horizontal, 12)
-            }.id(animationTab)
+                HStack(spacing: 8) { textAnimationOptions(item) }.scrollTargetLayout().padding(.horizontal, 12)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.animation", category: animationTab), anchor: .leading)
             textAnimationTiming(item)
         }
     }
@@ -8005,13 +8151,12 @@ struct EditorView: View {
         selectMainTimelineClip(clip)
         activeTool = "필터"
         colorDraft = ColorEditDraft(clip: clip)
-        colorCompare = false; colorTab = "필터"; colorCategory = "인기"; resetColorSearch()
+        colorCompare = false; colorSearchFocused = false
         colorDraftLUTFiles = []
         colorSavedPresets = library.loadColorPresets()
-        hslBand = 0; curveChannel = "master"; colorAdvancedTab = false
+        hslBand = 0; curveChannel = "master"
         colorComparePrevious = false; colorCompareFull = false; colorCompareFraction = 0.5
         colorSource = nil; colorReferenceImage = nil; colorCopyNotice = nil
-        if let id = clip.tintFilter, let entry = ColorFilterCatalog.byID[id] { colorCategory = entry.category.rawValue }
         let start = clipStart(clip)
         if playhead < start || playhead >= start + clip.duration { playhead = start + min(0.1, clip.duration / 2) }
         loadColorThumbnailFrame()
@@ -8040,7 +8185,7 @@ struct EditorView: View {
             try? FileManager.default.removeItem(at: library.projectFile(name, projectID: project.id))
         }
         colorDraftLUTFiles = []
-        colorDraft = nil; closeColorComparison(); resetColorSearch()
+        colorDraft = nil; closeColorComparison(); colorSearchFocused = false
         colorReferenceImage = nil; colorReferenceTime = nil; colorReferenceKey = nil; colorSource = nil; colorCopyNotice = nil
         if let position = colorReturnPosition {
             playhead = min(project.duration, max(0, position.time)); timelineViewportOffset = position.offset
@@ -8325,7 +8470,7 @@ struct EditorView: View {
             HStack(spacing: 5) {
                 ForEach([("필터", "camera.filters"), ("조정", "slider.horizontal.3"), ("내 필터", "heart.text.square")], id: \.0) { title, icon in
                     fxTabButton(title, icon: icon, active: colorTab == title) {
-                        if colorTab != title { resetColorSearch(); colorTab = title }
+                        if colorTab != title { colorSearchFocused = false; colorTab = title }
                     }
                 }
             }.padding(.horizontal, 8).padding(.vertical, 3)
@@ -8333,9 +8478,11 @@ struct EditorView: View {
                 colorFilterBrowser
             } else if colorTab == "조정" {
                 ScrollView { colorAdjustmentContent.padding(8) }
+                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.adjust", category: colorAdvancedTab ? "advanced" : "basic"))
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollView { colorPersonalContent.padding(8) }
+                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.personal"))
                     .frame(maxHeight: .infinity)
             }
             Divider()
@@ -8390,19 +8537,19 @@ struct EditorView: View {
     }
 
     private func resetColorSearch() {
-        colorSearchFocused = false; colorSearchVisible = false; colorSearch = ""
+        colorSearchFocused = false; browseMemory.color.searchVisible = false; browseMemory.color.query = ""
     }
 
     private var colorFilterCategoryBar: some View {
         HStack(spacing: 5) {
-            if colorSearchVisible {
+            if browseMemory.color.searchVisible {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12))
-                    TextField("\(ColorFilterCatalog.entries.count)개 필터 검색", text: $colorSearch)
+                    TextField("\(ColorFilterCatalog.entries.count)개 필터 검색", text: $browseMemory.color.query)
                         .font(.system(size: 12)).focused($colorSearchFocused).submitLabel(.search)
                         .onSubmit { colorSearchFocused = false }
-                    if !colorSearch.isEmpty {
-                        Button { colorSearch = "" } label: {
+                    if !browseMemory.color.query.isEmpty {
+                        Button { browseMemory.color.query = "" } label: {
                             Image(systemName: "xmark.circle.fill").frame(width: 30, height: 34)
                         }.buttonStyle(.plain).accessibilityLabel("검색어 지우기")
                     }
@@ -8416,16 +8563,16 @@ struct EditorView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
                         ForEach(ColorFilterCatalog.categories, id: \.self) { category in
-                            Button { colorCategory = category; colorSearch = "" } label: {
+                            Button { browseMemory.color.category = category; browseMemory.color.query = "" } label: {
                                 Text(category).font(.system(size: 12, weight: .medium))
                                     .padding(.horizontal, 10).frame(height: 30)
-                                    .foregroundStyle(colorCategory == category ? AppTheme.accentForeground : AppTheme.secondaryText)
-                                    .background(colorCategory == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
+                                    .foregroundStyle(browseMemory.color.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
+                                    .background(browseMemory.color.category == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
                                     .frame(minHeight: 36).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityAddTraits(colorCategory == category ? .isSelected : [])
+                            }.buttonStyle(.plain).accessibilityAddTraits(browseMemory.color.category == category ? .isSelected : []).id(category)
                         }
-                    }
-                }
+                    }.scrollTargetLayout()
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.categories"), anchor: .leading)
                 if colorSourceLoading && colorSource == nil {
                     ProgressView().controlSize(.small).accessibilityLabel("영상 프레임 준비 중")
                 } else if colorSourceError {
@@ -8436,7 +8583,7 @@ struct EditorView: View {
                         .accessibilityLabel("영상 프레임 다시 불러오기")
                 }
                 Button {
-                    colorSearchVisible = true; colorSearchFocused = true
+                    browseMemory.color.searchVisible = true; colorSearchFocused = true
                 } label: {
                     Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
                         .frame(width: 36, height: 34)
@@ -8447,16 +8594,18 @@ struct EditorView: View {
     }
 
     private var colorFilterBrowser: some View {
-        VStack(spacing: 2) {
+        let entries = ColorFilterCatalog.filtered(category: browseMemory.color.category, search: browseMemory.color.query, favorites: colorFavorites, recent: recentColorFilters)
+        return VStack(spacing: 2) {
             colorFilterCategoryBar
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 6)], spacing: 6) {
-                    colorFilterCard(nil)
-                    ForEach(ColorFilterCatalog.filtered(category: colorCategory, search: colorSearch, favorites: colorFavorites, recent: recentColorFilters)) { entry in
-                        colorFilterCard(entry)
+                    colorFilterCard(nil).id("color.none")
+                    ForEach(entries) { entry in
+                        colorFilterCard(entry).id(entry.id)
                     }
-                }.padding(.horizontal, 8).padding(.vertical, 5)
-            }.scrollDismissesKeyboard(.interactively)
+                }.scrollTargetLayout().padding(.horizontal, 8).padding(.vertical, 5)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.list", category: browseMemory.color.category, search: browseMemory.color.query), validIDs: ["color.none"] + entries.map(\.id))
+                .scrollDismissesKeyboard(.interactively)
                 .frame(maxHeight: .infinity)
         }.frame(maxHeight: .infinity)
     }
@@ -8625,30 +8774,30 @@ struct EditorView: View {
                         .font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                 }.buttonStyle(.bordered).tint(AppTheme.accent)
             }
-            colorSlider("밝기", key: \.brightness, normal: 0, range: -0.5...0.5)
-            colorSlider("노출", key: \.exposure, normal: 0, range: -2...2)
-            colorSlider("대비", key: \.contrast, normal: 1, range: 0...2)
-            colorSlider("하이라이트", key: \.highlights, normal: 1, range: 0...1)
-            colorSlider("그림자", key: \.shadows, normal: 0, range: 0...1)
+            colorSlider("밝기", key: \.brightness, normal: 0, range: -0.5...0.5).id("밝기")
+            colorSlider("노출", key: \.exposure, normal: 0, range: -2...2).id("노출")
+            colorSlider("대비", key: \.contrast, normal: 1, range: 0...2).id("대비")
+            colorSlider("하이라이트", key: \.highlights, normal: 1, range: 0...1).id("하이라이트")
+            colorSlider("그림자", key: \.shadows, normal: 0, range: 0...1).id("그림자")
             Divider()
-            colorSlider("채도", key: \.saturation, normal: 1, range: 0...2)
-            colorAdvancedSlider("생동감", key: \.vibrance, range: -1...1)
-            colorSlider("색온도", key: \.warmth, normal: 0, range: -1...1)
-            colorSlider("색조", key: \.hue, normal: 0, range: -1...1)
-            colorSlider("선명도", key: \.sharpness, normal: 0, range: 0...2)
-            colorSlider("비네팅", key: \.vignetteAmount, normal: 0, range: 0...2)
-        }
+            colorSlider("채도", key: \.saturation, normal: 1, range: 0...2).id("채도")
+            colorAdvancedSlider("생동감", key: \.vibrance, range: -1...1).id("생동감")
+            colorSlider("색온도", key: \.warmth, normal: 0, range: -1...1).id("색온도")
+            colorSlider("색조", key: \.hue, normal: 0, range: -1...1).id("색조")
+            colorSlider("선명도", key: \.sharpness, normal: 0, range: 0...2).id("선명도")
+            colorSlider("비네팅", key: \.vignetteAmount, normal: 0, range: 0...2).id("비네팅")
+        }.scrollTargetLayout()
     }
 
     private var colorAdvancedContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let histogram = colorSource?.histogram {
                 Text("원본 프레임 RGB 히스토그램").font(.system(size: 12, weight: .semibold))
-                colorHistogramGraph(histogram)
+                colorHistogramGraph(histogram).id("histogram")
             }
-            colorCurveContent
+            colorCurveContent.id("curve")
             Divider()
-            colorHSLContent
+            colorHSLContent.id("hsl")
             Divider()
             Text("색상 휠").font(.system(size: 13, weight: .bold))
             HStack(alignment: .top, spacing: 10) {
@@ -8657,9 +8806,9 @@ struct EditorView: View {
                 colorWheel("하이라이트", key: \.highlights)
             }
             Divider()
-            colorAdvancedSlider("안개 감소 · 대비", key: \.dehaze, range: 0...1)
-            colorAdvancedSlider("필름 그레인", key: \.grain, range: 0...1)
-        }
+            colorAdvancedSlider("안개 감소 · 대비", key: \.dehaze, range: 0...1).id("dehaze")
+            colorAdvancedSlider("필름 그레인", key: \.grain, range: 0...1).id("grain")
+        }.scrollTargetLayout()
     }
 
     private func colorAdvancedSlider(_ title: String, key: WritableKeyPath<AdvancedColorGrade, Double>,
@@ -8868,9 +9017,9 @@ struct EditorView: View {
                         } label: { Label("삭제", systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis").font(.system(size: 14)).frame(width: 32, height: 34) }
                         .accessibilityLabel("내 필터 관리")
-                }.padding(7).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                }.padding(7).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10)).id(preset.id.uuidString)
             }
-        }
+        }.scrollTargetLayout()
     }
 
     // MARK: - 캔버스 스튜디오
@@ -8899,9 +9048,10 @@ struct EditorView: View {
         canvasSessionID = UUID(); canvasDraftFiles = []; canvasImporting = false
         canvasSourceSize = .zero; canvasPreviewRatio = nil
         canvasOriginalAspect = 1
-        canvasTab = "비율"; customRatioVisible = false
+        customRatioVisible = false
         canvasDragOrigin = nil; canvasPinchBase = nil; canvasSnap = .init()
-        syncCanvasBackgroundControls()
+        syncCanvasBackgroundControls(selectTab: !browseMemory.canvasVisited)
+        browseMemory.canvasVisited = true
         let start = clipStart(clip)
         if playhead < start || playhead >= start + clip.duration { playhead = start + min(0.1, clip.duration / 2) }
         canvasMode = true
@@ -8998,14 +9148,14 @@ struct EditorView: View {
         scheduleCanvasPreview(immediate: true)
     }
 
-    private func syncCanvasBackgroundControls() {
+    private func syncCanvasBackgroundControls(selectTab: Bool = true) {
         switch CanvasBackdrop.parse(canvasDraft?.clip.backdrop) {
-        case .solid(let hex): canvasBackgroundTab = "단색"; canvasSolidHex = hex
+        case .solid(let hex): if selectTab { canvasBackgroundTab = "단색" }; canvasSolidHex = hex
         case .gradient(let a, let b, let angle):
-            canvasBackgroundTab = "그라데이션"; canvasGradientA = a; canvasGradientB = b; canvasGradientAngle = angle
-        case .blur: canvasBackgroundTab = "흐림"
-        case .pattern: canvasBackgroundTab = "패턴"
-        case .image: canvasBackgroundTab = "사진"
+            if selectTab { canvasBackgroundTab = "그라데이션" }; canvasGradientA = a; canvasGradientB = b; canvasGradientAngle = angle
+        case .blur: if selectTab { canvasBackgroundTab = "흐림" }
+        case .pattern: if selectTab { canvasBackgroundTab = "패턴" }
+        case .image: if selectTab { canvasBackgroundTab = "사진" }
         }
     }
 
@@ -9217,7 +9367,8 @@ struct EditorView: View {
                     else if canvasTab == "크기 및 위치" { canvasPlacementContent }
                     else { canvasBackgroundContent }
                 }.padding(.horizontal, 10).padding(.vertical, 7)
-            }.scrollDismissesKeyboard(.interactively).frame(maxHeight: .infinity)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "canvas.panel", category: canvasTab == "배경" ? "배경:" + canvasBackgroundTab : canvasTab))
+                .scrollDismissesKeyboard(.interactively).frame(maxHeight: .infinity)
             if canvasTab != "비율" {
                 Divider()
                 canvasScopeFooter
@@ -9273,9 +9424,9 @@ struct EditorView: View {
                 }.buttonStyle(.plain)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 6)], spacing: 6) {
-                ForEach(canvasRatios, id: \.0) { ratio, title in canvasRatioCard(ratio, subtitle: title) }
+                ForEach(canvasRatios, id: \.0) { ratio, title in canvasRatioCard(ratio, subtitle: title).id(ratio) }
                 if let custom = canvasDisplayRatio, !canvasRatios.contains(where: { $0.0 == custom }) {
-                    canvasRatioCard(custom, subtitle: "사용자 지정")
+                    canvasRatioCard(custom, subtitle: "사용자 지정").id(custom)
                 }
                 Button {
                     if let ratio = canvasDisplayRatio?.split(separator: ":"), ratio.count == 2 {
@@ -9289,8 +9440,8 @@ struct EditorView: View {
                         Text("사용자 지정").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                     }.frame(maxWidth: .infinity).padding(.vertical, 7)
                         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
-            }
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent).id("custom")
+            }.scrollTargetLayout()
             if customRatioVisible {
                 let value = "\(customRatioWidth):\(customRatioHeight)"
                 HStack(spacing: 6) {
@@ -9329,7 +9480,7 @@ struct EditorView: View {
     private var canvasPlacementContent: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text("미리보기에서 영상 이동 또는 두 손가락으로 확대 · 축소")
-                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).id("instructions")
             HStack(spacing: 6) {
                 canvasPlacementAction("맞추기", icon: "arrow.down.right.and.arrow.up.left", active: canvasDraft?.clip.canvasFill != true) {
                     resetCanvasPlacement(fill: false)
@@ -9338,7 +9489,7 @@ struct EditorView: View {
                     resetCanvasPlacement(fill: true)
                 }
                 canvasPlacementAction("초기화", icon: "arrow.counterclockwise") { resetCanvasPlacement() }
-            }
+            }.id("fit")
             let zoom = canvasDraft?.clip.canvasScale ?? 1
             HStack {
                 Text("크기").font(.system(size: 12, weight: .medium))
@@ -9348,7 +9499,7 @@ struct EditorView: View {
             Slider(value: Binding(get: { min(3, max(0.3, canvasDraft?.clip.canvasScale ?? 1)) },
                                   set: { value in updateCanvasClip(immediate: false) { $0.canvasScale = value } }),
                    in: 0.3...3, onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
-                .tint(AppTheme.accent).accessibilityLabel("영상 크기")
+                .tint(AppTheme.accent).accessibilityLabel("영상 크기").id("zoom")
             HStack {
                 Text("위치 맞춤").font(.system(size: 12, weight: .semibold))
                 Spacer()
@@ -9360,10 +9511,10 @@ struct EditorView: View {
                 canvasPlacementAction("오른쪽", icon: "align.horizontal.right") { alignCanvas(x: 1) }
                 canvasPlacementAction("위", icon: "align.vertical.top") { alignCanvas(y: 0) }
                 canvasPlacementAction("아래", icon: "align.vertical.bottom") { alignCanvas(y: 1) }
-            }
+            }.id("position")
             Text("중앙에 접근하면 자석처럼 붙고 빨간 정렬선이 표시됩니다.")
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-        }
+        }.scrollTargetLayout()
     }
 
     private func alignCanvas(x: Double? = nil, y: Double? = nil) {
@@ -9398,10 +9549,10 @@ struct EditorView: View {
                                 .padding(.horizontal, 10).frame(height: 32)
                                 .foregroundStyle(canvasBackgroundTab == title ? AppTheme.accentForeground : AppTheme.secondaryText)
                                 .background(canvasBackgroundTab == title ? AppTheme.accent : AppTheme.elevated, in: Capsule())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).id(title)
                     }
-                }
-            }
+                }.scrollTargetLayout()
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "canvas.background.categories"), anchor: .leading)
             switch canvasBackgroundTab {
             case "그라데이션": canvasGradientContent
             case "흐림": canvasBlurContent
@@ -9422,9 +9573,9 @@ struct EditorView: View {
                 ForEach(CanvasBackdrop.solids, id: \.1) { title, hex in
                     canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .solid(hex)) {
                         canvasSolidHex = hex; chooseCanvasBackground(.solid(hex))
-                    } thumbnail: { canvasColor(hex) }
+                    } thumbnail: { canvasColor(hex) }.id(hex)
                 }
-            }
+            }.scrollTargetLayout()
             HStack(spacing: 8) {
                 ColorPicker("사용자 지정", selection: Binding(
                     get: { canvasColor(CanvasBackdrop.hex(canvasSolidHex) ?? "000000") },
@@ -9462,9 +9613,9 @@ struct EditorView: View {
                     canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .gradient(a,b,45)) {
                         canvasGradientA = a; canvasGradientB = b; canvasGradientAngle = 45
                         chooseCanvasBackground(.gradient(a,b,45))
-                    } thumbnail: { canvasGradient(a,b,angle: 45) }
+                    } thumbnail: { canvasGradient(a,b,angle: 45) }.id(title)
                 }
-            }
+            }.scrollTargetLayout()
             RoundedRectangle(cornerRadius: 8).fill(canvasGradient(canvasGradientA, canvasGradientB, angle: canvasGradientAngle)).frame(height: 40)
             HStack {
                 ColorPicker("시작 색상", selection: Binding(get: { canvasColor(canvasGradientA) }, set: { color in
@@ -9506,7 +9657,7 @@ struct EditorView: View {
             }, set: { chooseCanvasBackground(.blur($0), immediate: false) }), in: 0...1,
                    onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
                 .tint(AppTheme.accent).accessibilityLabel("배경 흐림 강도")
-        }
+        }.scrollTargetLayout()
     }
 
     private func canvasPatternSample(_ id: String, a: String, b: String) -> some View {
@@ -9543,9 +9694,9 @@ struct EditorView: View {
             ForEach(CanvasBackdrop.patterns, id: \.0) { id, title, a, b in
                 canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .pattern(id)) {
                     chooseCanvasBackground(.pattern(id))
-                } thumbnail: { canvasPatternSample(id, a: a, b: b) }
+                } thumbnail: { canvasPatternSample(id, a: a, b: b) }.id(id)
             }
-        }
+        }.scrollTargetLayout()
     }
 
     private var canvasPhotoContent: some View {
@@ -9969,7 +10120,7 @@ struct EditorView: View {
                 selectedClipID = clip.id
             }
         }
-        audioSearch = ""; audioCategory = "전체"; audioSearchFocused = false
+        audioSearchFocused = false
         audioTab = tab
         audioTimelineTool = nil
         audioSpeedDraft = nil
@@ -9992,8 +10143,7 @@ struct EditorView: View {
         guard !audioBusy, recorder == nil else { return }
         guard tab != audioTab else { return }
         stopAudioAudition()
-        audioSearch = ""; audioCategory = "전체"; audioSearchFocused = false
-        if tab == .favorites { audioFavoriteScope = "즐겨찾기" }
+        audioSearchFocused = false
         audioTab = tab
     }
 
@@ -10016,7 +10166,6 @@ struct EditorView: View {
         audioRevealTrackID = cue.id
         overlaySelection = nil; pipSelection = nil
         activeTool = "오디오"; inspectorOpen = true
-        timelineViewportOffset = 0
         // 추출/복제한 트랙의 시작 위치도 바로 확인할 수 있게 합니다.
         if playhead < cue.start || playhead >= project.duration {
             seek(to: cue.start)
@@ -10114,15 +10263,14 @@ struct EditorView: View {
         VStack(spacing: 0) {
             audioAddHeader
             Rectangle().fill(AppTheme.line).frame(height: 1)
-            ScrollView(.vertical) {
-                audioAddContent
-                    .padding(12)
-            }
-            .frame(maxHeight: .infinity)
-            .scrollDismissesKeyboard(.interactively)
-            // 곡을 바꾸거나 로딩해도 목록의 높이는 달라지지 않습니다.
             if isAudioCatalogPage {
+                audioCollection
+                // 곡을 바꾸거나 로딩해도 목록의 높이는 달라지지 않습니다.
                 audioAuditionDock
+            } else {
+                ScrollView(.vertical) {
+                    audioAddContent.padding(12)
+                }.frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively)
             }
         }.background(AppTheme.surface)
             .foregroundStyle(AppTheme.primaryText)
@@ -10174,7 +10322,7 @@ struct EditorView: View {
     private var audioAddPage: some View {
         switch audioTab {
         case .home: audioAddHome
-        case .music, .effects, .favorites: audioCollection
+        case .music, .effects, .favorites: EmptyView()
         case .record: audioRecordPanel
         case .importFile: audioImportPanel
         case .extract: audioExtractPanel
@@ -10240,63 +10388,69 @@ struct EditorView: View {
         let kind: AudioCatalogEntry.Kind? = audioTab == .music ? .music : audioTab == .effects ? .effect : nil
         let categories = ["전체"] + (audioTab == .music ? AudioCatalog.musicCategories.map { $0.0 } :
                                      audioTab == .effects ? AudioCatalog.soundCategories.map { $0.0 } : [])
-        let ids: [String]? = audioTab == .favorites ? audioIDs(audioFavoriteScope == "즐겨찾기" ? audioFavorites : audioRecent) : nil
+        let ids: [String]? = audioTab == .favorites ? audioIDs(browseMemory.audioFavoritesScope == "즐겨찾기" ? audioFavorites : audioRecent) : nil
         let entries = AudioCatalog.filtered(kind: kind, category: audioCategory, search: audioSearch, ids: ids)
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
-                TextField("제목 · 분위기 검색", text: $audioSearch).font(.system(size: 13))
-                    .focused($audioSearchFocused).submitLabel(.search)
-                if !audioSearch.isEmpty {
-                    Button { audioSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .accessibilityLabel("오디오 검색 지우기")
-                }
-            }.padding(10).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-            if audioTab == .favorites {
-                HStack(spacing: 6) {
-                    textSegment("즐겨찾기", selected: audioFavoriteScope == "즐겨찾기") { audioFavoriteScope = "즐겨찾기" }
-                    textSegment("최근 사용", selected: audioFavoriteScope == "최근 사용") { audioFavoriteScope = "최근 사용" }
-                }
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(categories, id: \.self) { category in
-                            Button { audioCategory = category } label: {
-                                Text(category).font(.system(size: 12, weight: .medium))
-                                    .padding(.horizontal, 10).frame(height: 34)
-                                    .foregroundStyle(audioCategory == category ? AppTheme.accent : AppTheme.secondaryText)
-                                    .background(audioCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated, in: Capsule())
-                            }.buttonStyle(.plain)
-                                .accessibilityAddTraits(audioCategory == category ? .isSelected : [])
+        let key = EditorBrowseKey(page: "audio:" + audioBrowsePage, category: audioCategory, search: audioSearch)
+        return ScrollView(.vertical) {
+            LazyVStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
+                        TextField("제목 · 분위기 검색", text: audioSearchBinding(for: audioBrowsePage)).font(.system(size: 13))
+                            .focused($audioSearchFocused).submitLabel(.search)
+                        if !audioSearch.isEmpty {
+                            Button { audioSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                .accessibilityLabel("오디오 검색 지우기")
                         }
+                    }.padding(10).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                    if audioTab == .favorites {
+                        HStack(spacing: 6) {
+                            textSegment("즐겨찾기", selected: browseMemory.audioFavoritesScope == "즐겨찾기") { browseMemory.audioFavoritesScope = "즐겨찾기" }
+                            textSegment("최근 사용", selected: browseMemory.audioFavoritesScope == "최근 사용") { browseMemory.audioFavoritesScope = "최근 사용" }
+                        }
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(categories, id: \.self) { category in
+                                    Button { audioCategory = category } label: {
+                                        Text(category).font(.system(size: 12, weight: .medium))
+                                            .padding(.horizontal, 10).frame(height: 34)
+                                            .foregroundStyle(audioCategory == category ? AppTheme.accent : AppTheme.secondaryText)
+                                            .background(audioCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated, in: Capsule())
+                                    }.buttonStyle(.plain)
+                                        .accessibilityAddTraits(audioCategory == category ? .isSelected : []).id(category)
+                                }
+                            }.scrollTargetLayout()
+                        }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "audio.categories:" + audioBrowsePage), anchor: .leading)
                     }
-                }
-            }
-            HStack {
-                Text("\(entries.count)개").font(.system(size: 11, weight: .medium))
-                Spacer()
-                Text("앱 내장 · 직접 합성한 음원").font(.system(size: 10))
-            }.foregroundStyle(AppTheme.secondaryText)
-            if entries.isEmpty {
-                VStack(spacing: 7) {
+                    HStack {
+                        Text("\(entries.count)개").font(.system(size: 11, weight: .medium))
+                        Spacer()
+                        Text("앱 내장 · 직접 합성한 음원").font(.system(size: 10))
+                    }.foregroundStyle(AppTheme.secondaryText)
+                }.id("audio.header")
+                if entries.isEmpty {
+                    VStack(spacing: 7) {
                     Image(systemName: audioTab == .favorites ? "star" : "magnifyingglass").font(.system(size: 25))
                     Text(audioTab == .favorites && audioSearch.isEmpty ? "아직 저장한 음원이 없어요" : "검색 결과가 없어요").font(.system(size: 12))
-                }.frame(maxWidth: .infinity).padding(22).foregroundStyle(AppTheme.secondaryText)
-            }
-            LazyVStack(spacing: 7) {
-                ForEach(entries) { entry in audioCatalogTile(entry) }
-            }
-        }
+                    }.frame(maxWidth: .infinity).padding(22).foregroundStyle(AppTheme.secondaryText)
+                }
+                ForEach(entries) { entry in audioCatalogTile(entry).id(entry.id) }
+            }.scrollTargetLayout().padding(12)
+        }.editorBrowsePosition($browseMemory, key: key,
+                              validIDs: ["audio.header"] + entries.map(\.id), preserveViewIdentity: true)
+            .frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively)
     }
 
     private func audioCatalogTile(_ entry: AudioCatalogEntry) -> some View {
         let active = auditionEntry?.id == entry.id
+        let selected = active || browseMemory.audioSelection[audioBrowsePage] == entry.id
         let favorite = audioIDs(audioFavorites).contains(entry.id)
         let tempo = entry.bpm.map { "\(Int($0)) BPM · " } ?? ""
         let duration = entry.kind == .music ? entry.duration.timeLabel : String(format: "%.2f초", entry.duration)
         let subtitle = entry.category + " · " + tempo + duration
         return HStack(spacing: 9) {
-            Button { playAudioAudition(entry) } label: {
+            Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; playAudioAudition(entry) } label: {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12).fill(AppTheme.accent.opacity(active ? 0.23 : 0.12))
                     if audioAssetLoading == entry.id {
@@ -10318,7 +10472,7 @@ struct EditorView: View {
                 Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 15))
                     .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText).frame(width: 40, height: 44)
             }.buttonStyle(.plain).accessibilityLabel(favorite ? "즐겨찾기 해제" : "즐겨찾기 추가")
-            Button { audioSearchFocused = false; insertAudioAsset(entry) } label: {
+            Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; audioSearchFocused = false; insertAudioAsset(entry) } label: {
                 Text("추가").font(.system(size: 12, weight: .bold))
                     .frame(width: 48, height: 34).foregroundStyle(AppTheme.accentForeground)
                     .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
@@ -10327,7 +10481,7 @@ struct EditorView: View {
                 .accessibilityLabel("\(entry.title) 타임라인에 추가")
         }.frame(height: 44).padding(8)
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(active ? AppTheme.accent : Color.clear, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? AppTheme.accent : Color.clear, lineWidth: 1))
     }
 
     // 재생 전, 로딩, 재생, 일시정지, 정지 모두 정확히 같은 높이를 사용합니다.

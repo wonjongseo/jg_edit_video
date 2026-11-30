@@ -319,6 +319,8 @@ struct EditingTemplatesPanel: View {
     let project: EditProject?
     let sourceClipID: UUID?
     let complete: (TemplateSelection) -> Void
+    private let sharedBrowseMemory: Binding<EditorBrowseMemory>?
+    @State private var localBrowseMemory = EditorBrowseMemory()
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: ProjectLibrary
     @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
@@ -336,8 +338,10 @@ struct EditingTemplatesPanel: View {
 
     init(mode: TemplatePanelMode, initialID: String = ProjectTemplateChoice.basicID,
          initialAddTitle: Bool = false, project: EditProject? = nil, sourceClipID: UUID? = nil,
+         browseMemory: Binding<EditorBrowseMemory>? = nil,
          complete: @escaping (TemplateSelection) -> Void) {
         self.mode = mode; self.project = project; self.sourceClipID = sourceClipID; self.complete = complete
+        sharedBrowseMemory = browseMemory
         _selectedID = State(initialValue: initialID)
         _addTitle = State(initialValue: initialAddTitle)
     }
@@ -404,7 +408,8 @@ struct EditingTemplatesPanel: View {
                             } else { templateGrid(users.map { .user($0) }) }
                         }
                     }.padding(16)
-                }
+                }.editorBrowsePosition(sharedBrowseMemory ?? $localBrowseMemory,
+                                       key: EditorBrowseKey(page: "template.list", category: heading))
                 if mode != .manage { selectionFooter }
             }.background(AppTheme.background)
                 .navigationTitle(heading).navigationBarTitleDisplayMode(.inline)
@@ -466,9 +471,9 @@ struct EditingTemplatesPanel: View {
                                 .foregroundStyle(.white).shadow(radius: 3).frame(width: 44, height: 44)
                         }.accessibilityLabel(user.name + " 관리")
                     }
-                }
+                }.id(item.id)
             }
-        }
+        }.scrollTargetLayout()
     }
 
     private func templateCard(_ item: ProjectTemplateChoice) -> some View {
