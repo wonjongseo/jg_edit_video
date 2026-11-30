@@ -71,6 +71,9 @@ struct EditorView: View {
     @State var showLUTImporter = false
     @State var showSubtitleImporter = false
     @State var showSubtitleExporter = false
+    @State var showCaptionLanguagePicker = false
+    @State var captionLanguageTranslateAfter = false
+    @State var pendingCaptionLocale: String?
     @State var showSubtitleTranslation = false
     @State var subtitleTranslationSelection: Set<UUID> = []
     @State var subtitleDocument = SubtitleDocument(text: "")
@@ -698,6 +701,16 @@ struct EditorView: View {
         .fileImporter(isPresented: $showMusicPicker,
                       allowedContentTypes: audioImportContentTypes,
                       onCompletion: handleAudioImport)
+        .sheet(isPresented: $showCaptionLanguagePicker, onDismiss: {
+            if let locale = pendingCaptionLocale {
+                pendingCaptionLocale = nil
+                generateCaptions(locale: locale, translateAfter: captionLanguageTranslateAfter)
+            }
+        }) {
+            CaptionLanguagePicker(translateAfter: captionLanguageTranslateAfter) { locale in
+                pendingCaptionLocale = locale
+            }
+        }
         .sheet(isPresented: $showSubtitleTranslation) {
             if #available(iOS 18.0, *) {
                 SubtitleTranslationView(items: SubtitleTranslationPolicy.eligible(project.canvasOverlays),
