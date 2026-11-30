@@ -118,6 +118,15 @@ struct EditorView: View {
     @State var motionResetConfirm = false
     @State var motionResumeRefresh = false
     @State var motionDetailsOpen = false
+    @AppStorage("motionPortraitPanelFraction") var motionPortraitPanelFraction = 0.68
+    @AppStorage("motionLandscapePanelFraction") var motionLandscapePanelFraction = 0.55
+    @AppStorage("advancedVisualPortraitPanelFraction") var advancedVisualPortraitPanelFraction = 0.65
+    @AppStorage("advancedVisualLandscapePanelFraction") var advancedVisualLandscapePanelFraction = 0.55
+    @AppStorage("audioDetailPortraitPanelFraction") var audioDetailPortraitPanelFraction = 0.57
+    @AppStorage("audioDetailLandscapePanelFraction") var audioDetailLandscapePanelFraction = 0.55
+    @State var mainDetailExpanded = false
+    @AppStorage("mainDetailPortraitPanelFraction") var mainDetailPortraitPanelFraction = 0.65
+    @AppStorage("mainDetailLandscapePanelFraction") var mainDetailLandscapePanelFraction = 0.55
     @State var motionPresetConfirm = false
     @State var motionPendingPreset: VisualMotionPreset?
     @State var motionDragOrigin: CGPoint?
@@ -802,6 +811,11 @@ struct EditorView: View {
                     AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
                 } else if textMode {
                     AnyView(textEditorLayout(size: geometry.size))
+                } else if motionDraft != nil && motionDetailsOpen {
+                    AnyView(motionDetailLayout(size: geometry.size))
+                } else if motionDraft == nil, mainDetailExpanded, selectedTrack == nil,
+                          let clip = selectedClip, let tool = mainClipTool, tool == .speed || tool == .rotation {
+                    AnyView(mainClipDetailLayout(size: geometry.size, clip: clip, tool: tool))
                 } else if geometry.size.width > geometry.size.height {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
@@ -849,6 +863,8 @@ struct EditorView: View {
                     }
                 }
             }
+            .onChange(of: mainClipTool) { _, _ in mainDetailExpanded = false }
+            .onChange(of: selectedClipID) { _, _ in mainDetailExpanded = false }
             .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
                 let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }
