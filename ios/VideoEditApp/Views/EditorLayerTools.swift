@@ -18,7 +18,14 @@ extension EditorView {
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
         mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
-        if title == "텍스트" { beginTextMode(nil); return }
+        contextualMoreTrack = nil
+        if title == "텍스트" {
+            audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
+            audioOpenedFromMore = false; audioRevealTrackID = nil
+            selectedClipID = nil; selectedTrack = nil; overlaySelection = nil; pipSelection = nil
+            activeTool = "텍스트"; inspectorOpen = true
+            return
+        }
         if title == "스티커" { beginStickerMode(nil); return }
         if title == "오디오" { beginAudioMode(); return }
         if ["캔버스", "효과", "필터"].contains(title) {
@@ -168,137 +175,266 @@ extension EditorView {
         }
     }
 
-    func overlayInspector(_ item: CanvasOverlay) -> some View {
+    // MARK: - 선택 항목 전용 메뉴
+
+    func contextualPanelHeader(_ title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Button(item.locked == true ? "잠금 해제" : "잠금", systemImage: item.locked == true ? "lock.open" : "lock") {
-                guard let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
-                pushUndo(); project.overlays?[index].locked = item.locked != true; persist()
+            Button(action: back) {
+                Label(more ? "뒤로" : "전체 도구", systemImage: "chevron.left")
+                    .font(.system(size: 11, weight: .semibold)).frame(minHeight: 44)
+            }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
-            HStack(spacing: 8) {
-            if item.text != nil {
-                if item.textBoxHeight != nil {
-                    Button("높이 자동", systemImage: "arrow.up.and.down") { editOverlay(item) { $0.textBoxHeight = nil } }
+            Spacer(minLength: 0)
+        }.frame(minHeight: 44)
+    }
+
+    func contextualMenuLabel(_ title: String, icon: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+        }.foregroundStyle(AppTheme.primaryText)
+            .frame(maxWidth: .infinity).frame(height: 46)
+            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+    }
+
+    func leaveContextualTools() {
+        contextualMoreTrack = nil
+        clearTimelineSelection()
+    }
+
+    func saveTextSRT() {
+        let cues = project.canvasOverlays.compactMap { item -> SubtitleCue? in
+            guard item.hidden != true, let text = item.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            let interval = item.interval(duration: project.duration)
+            guard interval.upperBound > interval.lowerBound else { return nil }
+            return SubtitleCue(start: interval.lowerBound, end: interval.upperBound, text: text)
+        }.sorted { $0.start < $1.start }
+        subtitleDocument = SubtitleDocument(text: SubtitleCodec.encode(cues))
+        showSubtitleExporter = true
+    }
+
+    var textCreationPanel: some View {
+        VStack(spacing: 5) {
+            contextualPanelHeader("텍스트 및 자막", detail: "텍스트 추가 · 프로젝트 자막 관리", more: false) { leaveContextualTools() }
+            HStack(spacing: 5) {
+                mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
+                    .disabled(project.duration <= 0)
+                Menu {
+                    Button("한국어") { generateCaptions(locale: "ko-KR") }
+                    Button("English") { generateCaptions(locale: "en-US") }
+                    Button("日本語") { generateCaptions(locale: "ja-JP") }
+                } label: {
+                    contextualMenuLabel(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble")
+                }.buttonStyle(.plain).disabled(generatingCaptions || project.duration <= 0)
+                if #available(iOS 18.0, *) {
+                    mainClipAction("자막 번역", icon: "character.bubble") { showSubtitleTranslation = true }
+                        .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
+                } else {
+                    mainClipAction("자막 번역", icon: "character.bubble") {}
+                        .disabled(true).accessibilityHint("iOS 18 이상에서 지원합니다.")
                 }
-                Menu(generatingSpeech ? "음성 생성 중…" : "음성으로 만들기") {
+            }
+            HStack(spacing: 5) {
+                mainClipAction("SRT 가져오기", icon: "square.and.arrow.down") { showSubtitleImporter = true }
+                    .disabled(project.duration <= 0)
+                mainClipAction("SRT 내보내기", icon: "square.and.arrow.up") { saveTextSRT() }
+                    .disabled(!project.canvasOverlays.contains { $0.text != nil })
+                Color.clear.frame(maxWidth: .infinity).frame(height: 46).accessibilityHidden(true)
+            }
+        }.padding(.horizontal, 10).padding(.vertical, 5)
+            .background(AppTheme.background).accessibilityIdentifier("editor.textCreationPanel")
+    }
+
+    func duplicateContextualOverlay(_ item: CanvasOverlay) {
+        guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
+        pushUndo(); var copy = current; copy.id = UUID()
+        copy.x = min(0.95, copy.x + 0.05); copy.y = min(0.95, copy.y + 0.05)
+        copy.motion = nil
+        project.overlays = project.canvasOverlays + [copy]
+        overlaySelection = copy.id; selectedTrack = .overlay(copy.id)
+        contextualMoreTrack = nil; persist()
+    }
+
+    func deleteContextualOverlay(_ item: CanvasOverlay) {
+        guard project.canvasOverlays.contains(where: { $0.id == item.id && $0.locked != true }) else { return }
+        pushUndo(); project.overlays = project.canvasOverlays.filter { $0.id != item.id }
+        overlaySelection = nil; selectedTrack = nil; contextualMoreTrack = nil
+        activeTool = "자르기"; mainClipTool = nil; selectedClipID = nil; inspectorOpen = false
+        persist()
+    }
+
+    func contextualOverlayPanel(_ item: CanvasOverlay) -> some View {
+        let isText = item.text != nil
+        let more = contextualMoreTrack == .overlay(item.id)
+        let editable = item.locked != true && item.hidden != true
+        let length = item.interval(duration: project.duration)
+        let detail = (isText ? (item.text ?? "") : "스티커") + " · " + (length.upperBound - length.lowerBound).timeLabel
+        return VStack(spacing: 5) {
+            contextualPanelHeader((isText ? "텍스트" : "스티커") + (more ? " · 더보기" : " 편집"), detail: detail, more: more) {
+                if more { contextualMoreTrack = nil } else { leaveContextualTools() }
+            }
+            if more {
+                ScrollView {
+                    overlayMoreGrid(item)
+                }.frame(maxHeight: 160).scrollIndicators(.visible)
+            } else {
+                HStack(spacing: 4) {
+                    mainClipAction("편집", icon: "square.and.pencil", emphasized: true) {
+                        if isText { beginTextMode(item, tab: "입력") }
+                        else { beginStickerMode(item, tab: "컬렉션") }
+                    }.disabled(!editable)
+                    mainClipAction(isText ? "스타일" : "조절", icon: isText ? "paintpalette" : "slider.horizontal.3") {
+                        if isText { beginTextMode(item, tab: "스타일") }
+                        else { beginStickerMode(item, tab: "조절") }
+                    }.disabled(!editable)
+                    mainClipAction("애니메이션", icon: "sparkles") {
+                        if isText { beginTextMode(item, tab: "애니메이션") }
+                        else { beginStickerMode(item, tab: "애니메이션") }
+                    }.disabled(!editable)
+                    mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }
+                        .disabled(item.locked == true)
+                    mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }
+                        .disabled(item.locked == true)
+                    mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
+                }
+            }
+        }.padding(.horizontal, 10).padding(.vertical, 5).background(AppTheme.background)
+            .accessibilityIdentifier(isText ? "editor.textContextPanel" : "editor.stickerContextPanel")
+    }
+
+    func overlayMoreGrid(_ item: CanvasOverlay) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
+            if item.text != nil {
+                Menu {
                     Button("한국어") { generateSpeech(for: item, language: "ko-KR") }
                     Button("English") { generateSpeech(for: item, language: "en-US") }
                     Button("日本語") { generateSpeech(for: item, language: "ja-JP") }
-                }.disabled(generatingSpeech || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Menu("글꼴") {
-                    Button("글꼴 가져오기") { beginFontImport(for: item) }
-                    Button("시스템") { editOverlay(item) { $0.fontName = nil; $0.fontFile = nil } }
-                    ForEach(["HelveticaNeue", "Georgia", "Menlo", "AvenirNext-Bold"], id: \.self) { font in
-                        Button(font) { editOverlay(item) { $0.fontName = font; $0.fontFile = nil } }
-                    }
-                }
-                Menu("색상") {
-                    ForEach(["흰색", "검정", "빨강", "노랑", "파랑"], id: \.self) { label in
-                        Button(label) { editOverlay(item) { $0.textColor = ["흰색":"FFFFFF", "검정":"000000", "빨강":"FF334F", "노랑":"FFD84D", "파랑":"58A6FF"][label] } }
-                    }
-                }
-                Menu("서식") {
-                    Button("왼쪽 정렬") { editOverlay(item) { $0.textAlignment = "left" } }
-                    Button("가운데 정렬") { editOverlay(item) { $0.textAlignment = "center" } }
-                    Button("오른쪽 정렬") { editOverlay(item) { $0.textAlignment = "right" } }
-                    Button("기울임") { editOverlay(item) { $0.isItalic = !($0.isItalic ?? false) } }
-                    Button("밑줄") { editOverlay(item) { $0.isUnderlined = !($0.isUnderlined ?? false) } }
-                    Button("외곽선") { editOverlay(item) { $0.outline = !($0.outline ?? false) } }
-                    Button("자간 넓게") { editOverlay(item) { $0.letterSpacing = min(10, ($0.letterSpacing ?? 0) + 1) } }
-                    Button("자간 좁게") { editOverlay(item) { $0.letterSpacing = max(-2, ($0.letterSpacing ?? 0) - 1) } }
-                    Button("행간 넓게") { editOverlay(item) { $0.lineSpacing = min(12, ($0.lineSpacing ?? 0) + 1) } }
-                    Button("행간 좁게") { editOverlay(item) { $0.lineSpacing = max(0, ($0.lineSpacing ?? 0) - 1) } }
-                    Button(item.textShadow == true ? "그림자 끄기" : "그림자 켜기") { editOverlay(item) { $0.textShadow = $0.textShadow != true } }
-                }
-                Menu("배경") {
-                    Button("스타일 기본값") { editOverlay(item) { $0.textBackground = nil; $0.textBackgroundOpacity = nil } }
-                    Button("투명") { editOverlay(item) { $0.textBackground = "transparent"; $0.textBackgroundOpacity = nil } }
-                    ForEach(["검정", "흰색", "빨강", "파랑"], id: \.self) { label in
-                        Button(label) { editOverlay(item) { $0.textBackground = ["검정":"000000", "흰색":"FFFFFF", "빨강":"FF334F", "파랑":"58A6FF"][label] } }
-                    }
-                }
-                Button("서식 전체 적용") {
-                    pushUndo()
-                    for index in (project.overlays ?? []).indices where project.overlays?[index].text != nil && project.overlays?[index].locked != true {
-                        project.overlays?[index].applyTextStyle(from: item)
-                    }
-                    persist()
-                }
-                Menu("스타일") {
-                    ForEach(["기본", "클린", "페이퍼", "바이올렛", "시네마"], id: \.self) { label in
-                        Button(label) { editOverlay(item) { $0.style = ["클린":"clean", "페이퍼":"paper", "바이올렛":"violet", "시네마":"cinema"][label] } }
-                    }
-                }
+                } label: { contextualMenuLabel(generatingSpeech ? "생성 중…" : "음성 생성", icon: "waveform") }
+                    .buttonStyle(.plain).disabled(item.locked == true || generatingSpeech || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            Menu {
+                Button("작은 피사체") { trackOverlay(item, boxSize: 0.1) }
+                Button("중간 피사체") { trackOverlay(item, boxSize: 0.2) }
+                Button("큰 피사체") { trackOverlay(item, boxSize: 0.4) }
+            } label: { contextualMenuLabel(trackingOverlay ? "추적 중…" : "피사체 추적", icon: "viewfinder") }
+                .buttonStyle(.plain).disabled(item.locked == true || trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
             if item.text != nil {
-                Menu("변형") {
+                Menu {
                     Button("크게 +") { editOverlay(item) { $0.setScale(min(2, $0.scale(at: playhead) + 0.15), at: playhead) } }
                     Button("작게 −") { editOverlay(item) { $0.setScale(max(0.35, $0.scale(at: playhead) - 0.15), at: playhead) } }
                     Button("왼쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
                     Button("오른쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
                     Button("초기화") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
-                }
-                Menu("투명도") {
+                } label: { contextualMenuLabel("변형", icon: "arrow.up.left.and.arrow.down.right") }
+                    .buttonStyle(.plain).disabled(item.locked == true)
+                Menu {
                     ForEach([25, 50, 75, 100], id: \.self) { value in
                         Button("\(value)%") { editOverlay(item) { $0.setOpacity(Double(value) / 100, at: playhead) } }
                     }
-                }
+                } label: { contextualMenuLabel("투명도", icon: "circle.lefthalf.filled") }
+                    .buttonStyle(.plain).disabled(item.locked == true)
             }
-            Menu(trackingOverlay ? "피사체 추적 중…" : "피사체 추적") {
-                Button("작은 피사체") { trackOverlay(item, boxSize: 0.1) }
-                Button("중간 피사체") { trackOverlay(item, boxSize: 0.2) }
-                Button("큰 피사체") { trackOverlay(item, boxSize: 0.4) }
-            }.disabled(trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
-            Menu("시간·모션") {
+            Menu {
                 Button("재생 헤드부터 표시") { editOverlay(item) { $0.visibleFrom = playhead } }
                     .disabled(playhead >= (item.visibleUntil ?? project.duration))
                 Button("재생 헤드까지 표시") { editOverlay(item) { $0.visibleUntil = playhead } }
                     .disabled(playhead <= (item.visibleFrom ?? 0))
-            }
-            Button("복제", systemImage: "plus.square.on.square") {
-                pushUndo(); var copy = item; copy.id = UUID()
-                copy.x = min(0.95, copy.x + 0.05); copy.y = min(0.95, copy.y + 0.05)
-                copy.motion = nil
-                project.overlays = project.canvasOverlays + [copy]; overlaySelection = copy.id; selectedTrack = .overlay(copy.id); persist()
-            }
-            Button("맨 앞으로", systemImage: "square.3.layers.3d.top.filled") {
+            } label: { contextualMenuLabel("표시 시간", icon: "clock") }
+                .buttonStyle(.plain).disabled(item.locked == true)
+            mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {
                 pushUndo(); project.overlays = project.canvasOverlays.filter { $0.id != item.id } + [item]; persist()
-            }
-            Button(item.hidden == true ? "표시" : "숨기기", systemImage: item.hidden == true ? "eye" : "eye.slash") {
-                editOverlay(item) { $0.hidden = $0.hidden != true }
-            }
-            Button("삭제", role: .destructive) {
-                pushUndo(); project.overlays = project.canvasOverlays.filter { $0.id != item.id }; overlaySelection = nil; selectedTrack = nil; persist()
-            }
-
             }.disabled(item.locked == true)
-        }.buttonStyle(.bordered)
+            mainClipAction(item.hidden == true ? "표시" : "숨기기", icon: item.hidden == true ? "eye" : "eye.slash") {
+                editOverlay(item) { $0.hidden = $0.hidden != true }
+            }.disabled(item.locked == true)
+            mainClipAction(item.locked == true ? "잠금 해제" : "잠금", icon: item.locked == true ? "lock.open" : "lock") {
+                guard let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
+                pushUndo(); project.overlays?[index].locked = item.locked != true; persist()
+            }
+            if item.text != nil {
+                mainClipAction("서식 전체 적용", icon: "paintbrush") {
+                    pushUndo()
+                    for index in (project.overlays ?? []).indices where project.overlays?[index].text != nil && project.overlays?[index].locked != true {
+                        project.overlays?[index].applyTextStyle(from: item)
+                    }
+                    persist()
+                }.disabled(item.locked == true)
+                mainClipAction("높이 자동", icon: "arrow.up.and.down") { editOverlay(item) { $0.textBoxHeight = nil } }
+                    .disabled(item.locked == true || item.textBoxHeight == nil)
+                Menu {
+                    Button("자간 넓게") { editOverlay(item) { $0.letterSpacing = min(10, ($0.letterSpacing ?? 0) + 1) } }
+                    Button("자간 좁게") { editOverlay(item) { $0.letterSpacing = max(-2, ($0.letterSpacing ?? 0) - 1) } }
+                    Button("행간 넓게") { editOverlay(item) { $0.lineSpacing = min(12, ($0.lineSpacing ?? 0) + 1) } }
+                    Button("행간 좁게") { editOverlay(item) { $0.lineSpacing = max(0, ($0.lineSpacing ?? 0) - 1) } }
+                } label: { contextualMenuLabel("자간·행간", icon: "text.alignleft") }
+                    .buttonStyle(.plain).disabled(item.locked == true)
+            }
+        }.padding(.bottom, 2)
     }
 
-    func layerInspector(_ layer: VideoLayer) -> some View {
-        HStack(spacing: 8) {
-            Button(layer.locked == true ? "잠금 해제" : "잠금", systemImage: layer.locked == true ? "lock.open" : "lock") {
-                guard let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }
-                pushUndo(); project.videoLayers?[index].locked = layer.locked != true; persist()
+    func duplicateContextualPIP(_ layer: VideoLayer) {
+        guard let current = project.videoLayers?.first(where: { $0.id == layer.id }), current.locked != true else { return }
+        pushUndo(); var copy = current; copy.clip.id = UUID()
+        project.videoLayers = (project.videoLayers ?? []) + [copy]
+        pipSelection = copy.id; selectedTrack = .pip(copy.id); contextualMoreTrack = nil
+        persist(); refreshPreview()
+    }
+
+    func deleteContextualPIP(_ layer: VideoLayer) {
+        guard project.videoLayers?.contains(where: { $0.id == layer.id && $0.locked != true }) == true else { return }
+        pushUndo(); project.videoLayers?.removeAll { $0.id == layer.id }
+        pipSelection = nil; selectedTrack = nil; contextualMoreTrack = nil
+        activeTool = "자르기"; mainClipTool = nil; selectedClipID = nil; inspectorOpen = false
+        persist(); refreshPreview()
+    }
+
+    func contextualPIPPanel(_ layer: VideoLayer) -> some View {
+        let more = contextualMoreTrack == .pip(layer.id)
+        let editable = layer.locked != true && layer.hidden != true
+        return VStack(spacing: 5) {
+            contextualPanelHeader(more ? "영상 레이어 · 더보기" : "영상 레이어 편집", detail: layer.clip.duration.timeLabel, more: more) {
+                if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
-            HStack(spacing: 8) {
-            Menu("크기") {
-                ForEach([50, 100, 150, 200, 300], id: \.self) { value in
-                    Button("\(value)%") { editLayer(layer) { $0.setScale(Double(value) / 100, at: playhead) } }
+            if more {
+                ScrollView { pipMoreGrid(layer) }.frame(maxHeight: 160).scrollIndicators(.visible)
+            } else {
+                HStack(spacing: 4) {
+                    mainClipAction("합성", icon: "square.on.square", emphasized: true) { beginAdvancedVisual(.blend, layer: layer) }.disabled(!editable)
+                    Menu {
+                        ForEach([50, 100, 150, 200, 300], id: \.self) { value in
+                            Button("\(value)%") { editLayer(layer) { $0.setScale(Double(value) / 100, at: playhead) } }
+                        }
+                    } label: { contextualMenuLabel("크기", icon: "arrow.up.left.and.arrow.down.right") }
+                        .buttonStyle(.plain).disabled(layer.locked == true)
+                    mainClipAction("마스크", icon: "circle.dashed") { beginAdvancedVisual(.mask, layer: layer) }.disabled(!editable)
+                    mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualPIP(layer) }.disabled(layer.locked == true)
+                    mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualPIP(layer) }.disabled(layer.locked == true)
+                    mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .pip(layer.id) }
                 }
             }
-            Menu("회전") {
+        }.padding(.horizontal, 10).padding(.vertical, 5).background(AppTheme.background)
+            .accessibilityIdentifier("editor.pipContextPanel")
+    }
+
+    func pipMoreGrid(_ layer: VideoLayer) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
+            Menu {
                 Button("왼쪽 15°") { editLayer(layer) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
                 Button("오른쪽 15°") { editLayer(layer) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
                 Button("초기화") { editLayer(layer) { $0.setRotation(0, at: playhead) } }
-            }
-            Button("합성 편집",systemImage:"square.on.square") { beginAdvancedVisual(.mask,layer:layer) }
-                .disabled(layer.locked == true || layer.hidden == true)
-            Menu("투명도") {
+            } label: { contextualMenuLabel("회전", icon: "rotate.right") }
+                .buttonStyle(.plain).disabled(layer.locked == true)
+            Menu {
                 ForEach([25, 50, 75, 100], id: \.self) { value in
                     Button("\(value)%") { editLayer(layer) { $0.setOpacity(Double(value) / 100, at: playhead) } }
                 }
-            }
-            Menu("속도") {
+            } label: { contextualMenuLabel("투명도", icon: "circle.lefthalf.filled") }
+                .buttonStyle(.plain).disabled(layer.locked == true)
+            Menu {
                 ForEach([0.5, 1, 1.5, 2], id: \.self) { value in
                     Button(String(format: "%.1f×", value)) {
                         editLayer(layer) { updated in
@@ -313,35 +449,37 @@ extension EditorView {
                         }
                     }
                 }
-            }
-            Menu("음량") {
+            } label: { contextualMenuLabel("속도", icon: "speedometer") }
+                .buttonStyle(.plain).disabled(layer.locked == true)
+            Menu {
                 ForEach([0, 25, 50, 100], id: \.self) { value in
                     Button("\(value)%") { editLayer(layer) { $0.clip.volume = Float(value) / 100 } }
                 }
-            }
-            Button("복제", systemImage: "plus.square.on.square") {
-                pushUndo(); var copy = layer; copy.clip.id = UUID()
-                project.videoLayers = (project.videoLayers ?? []) + [copy]; pipSelection = copy.id; selectedTrack = .pip(copy.id)
-                persist(); refreshPreview()
-            }
-            Button("맨 앞으로", systemImage: "square.3.layers.3d.top.filled") {
+            } label: { contextualMenuLabel("음량", icon: "speaker.wave.2") }
+                .buttonStyle(.plain).disabled(layer.locked == true)
+            mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {
                 pushUndo(); project.videoLayers = (project.videoLayers ?? []).filter { $0.id != layer.id } + [layer]; persist(); refreshPreview()
-            }
-            Menu(trackingOverlay ? "피사체 추적 중…" : "피사체 추적") {
+            }.disabled(layer.locked == true)
+            Menu {
                 Button("작은 피사체") { trackVideoLayer(layer, boxSize: 0.1) }
                 Button("중간 피사체") { trackVideoLayer(layer, boxSize: 0.2) }
                 Button("큰 피사체") { trackVideoLayer(layer, boxSize: 0.4) }
-            }.disabled(trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
-            Button("위치 초기화") { editLayer(layer) { $0.x = nil; $0.y = nil; $0.motion = nil } }
-            Button(layer.hidden == true ? "표시" : "숨기기", systemImage: layer.hidden == true ? "eye" : "eye.slash") {
+            } label: { contextualMenuLabel(trackingOverlay ? "추적 중…" : "피사체 추적", icon: "viewfinder") }
+                .buttonStyle(.plain).disabled(layer.locked == true || trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
+            mainClipAction("위치 초기화", icon: "arrow.counterclockwise") { editLayer(layer) { $0.x = nil; $0.y = nil; $0.motion = nil } }
+                .disabled(layer.locked == true)
+            mainClipAction(layer.hidden == true ? "표시" : "숨기기", icon: layer.hidden == true ? "eye" : "eye.slash") {
                 editLayer(layer) { $0.hidden = $0.hidden != true }
-            }
-            Button("삭제", role: .destructive) {
-                pushUndo(); project.videoLayers?.removeAll { $0.id == layer.id }; pipSelection = nil; selectedTrack = nil; persist(); refreshPreview()
-            }
-
             }.disabled(layer.locked == true)
-        }.buttonStyle(.bordered)
+            mainClipAction(layer.locked == true ? "잠금 해제" : "잠금", icon: layer.locked == true ? "lock.open" : "lock") {
+                guard let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }
+                pushUndo(); project.videoLayers?[index].locked = layer.locked != true; persist()
+            }
+            mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
+                pausePlayback(); addingVideoLayer = true; showAddPicker = true
+            }.disabled(importing || project.duration <= playhead)
+            layerManagementMenu
+        }.padding(.bottom, 2)
     }
 
     // MARK: - 오디오 전용 편집 화면

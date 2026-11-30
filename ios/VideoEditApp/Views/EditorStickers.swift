@@ -23,7 +23,7 @@ extension EditorView {
         (textMode && textTab == "애니메이션") || (stickerMode && stickerTab == "애니메이션")
     }
 
-    func beginStickerMode(_ existing: CanvasOverlay?) {
+    func beginStickerMode(_ existing: CanvasOverlay?, tab: String? = nil) {
         guard project.duration > 0, !overlayDraftMode, !trackingOverlay, !importing, !generatingCaptions, !generatingSpeech,
               existing?.text == nil, existing?.locked != true, existing?.hidden != true else { return }
         pausePlayback()
@@ -34,7 +34,7 @@ extension EditorView {
         stickerDraftFiles = []
         stickerMode = true
         activeTool = "스티커"
-        stickerTab = existing == nil ? "컬렉션" : "조절"
+        stickerTab = tab ?? (existing == nil ? "컬렉션" : "조절")
         stickerSearchFocused = false
         stickerColorTarget = "채우기"
         animationTab = browseMemory.stickerAnimationTab

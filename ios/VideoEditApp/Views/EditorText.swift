@@ -12,7 +12,7 @@ import Vision
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
-    func beginTextMode(_ existing: CanvasOverlay?) {
+    func beginTextMode(_ existing: CanvasOverlay?, tab: String = "입력") {
         guard project.duration > 0, !overlayDraftMode, existing?.locked != true, existing?.hidden != true else { return }
         pausePlayback()
         textPreviousSelection = (activeTool, overlaySelection, selectedTrack, pipSelection)
@@ -28,7 +28,7 @@ extension EditorView {
         titleDraft = item.text ?? ""
         project.overlays = project.canvasOverlays
         activeTool = "텍스트"
-        textTab = "입력"
+        textTab = tab
         textColorTarget = "글자색"
         animationTab = browseMemory.textAnimationTab
         textAnimationPreviewTime = 0
@@ -36,7 +36,7 @@ extension EditorView {
         textMode = true
         let range = item.interval(duration: project.duration)
         if !range.contains(playhead) || playhead >= project.duration { seek(to: range.lowerBound) }
-        textFocused = true
+        textFocused = tab == "입력"
     }
 
     func updateTextDraft(_ change: (inout CanvasOverlay) -> Void) {

@@ -515,6 +515,7 @@ extension EditorView {
         guard canSelectTimelineClipByTap, !audioBusy else { return }
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
+        contextualMoreTrack = nil
         selectedClipID = nil; selectedTrack = nil
         overlaySelection = nil; pipSelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
@@ -530,6 +531,7 @@ extension EditorView {
             discardMainClipRotationDraft()
             mainClipTool = .actions; mainClipSpeedDraft = nil
         }
+        contextualMoreTrack = nil
         selectedClipID = clip.id; selectedTrack = nil
         pipSelection = nil; overlaySelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
@@ -543,6 +545,7 @@ extension EditorView {
         finishMotionEditor(save:true)
         mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
         if selectedTrack != row.id {
+            contextualMoreTrack = nil
             audioTimelineTool = nil
             audioSpeedDraft = nil
             audioOpenedFromMore = false
@@ -781,8 +784,17 @@ extension EditorView {
                 .contentShape(Rectangle())
                 .gesture(clipMoveOrScrubGesture(row, pps: pps))
                 .simultaneousGesture(TapGesture().onEnded { _ in
-                    guard canSelectTimelineClipByTap else { return }
+                    guard canSelectTimelineClipByTap, !overlayDraftMode else { return }
                     selectTrack(row)
+                })
+                .simultaneousGesture(TapGesture(count: 2).onEnded { _ in
+                    guard canSelectTimelineClipByTap, !overlayDraftMode,
+                          case .overlay(let id) = row.id,
+                          let item = project.canvasOverlays.first(where: { $0.id == id && $0.text != nil }),
+                          item.locked != true, item.hidden != true else { return }
+                    selectTrack(row)
+                    contextualMoreTrack = nil
+                    beginTextMode(item, tab: "입력")
                 })
                 if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps) }
             }

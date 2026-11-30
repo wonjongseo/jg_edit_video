@@ -52,6 +52,7 @@ struct EditorView: View {
     @State var audioSourceStarts: [String: Double] = [:]
     @State var audioFilesWithoutSound: Set<String> = []
     @State var inspectorOpen = true
+    @State var contextualMoreTrack: TrackKind?
     @State var hslBand = 0
     @State var curveChannel = "red"
     @State var trackingOverlay = false
