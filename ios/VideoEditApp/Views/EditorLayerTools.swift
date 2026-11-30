@@ -200,27 +200,13 @@ extension EditorView {
     // MARK: - 선택 항목 전용 메뉴
 
     func contextualPanelHeader(_ title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
-            Button(action: back) {
-                Label(more ? "뒤로" : "전체 도구", systemImage: "chevron.left")
-                    .font(.system(size: 11, weight: .semibold)).frame(minHeight: 44)
-            }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }.frame(minHeight: 44)
+        EditorTrackPanelHeader(title: title, subtitle: detail, backTitle: more ? "뒤로" : "전체 도구", back: back) {
+            EmptyView()
+        }
     }
 
     func contextualMenuLabel(_ title: String, icon: String) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-            Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
-        }.foregroundStyle(AppTheme.primaryText)
-            .frame(maxWidth: .infinity).frame(height: 46)
-            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(Rectangle())
+        EditorActionTile(title: title, icon: icon)
     }
 
     func leaveContextualTools() {
@@ -302,7 +288,7 @@ extension EditorView {
         let length = item.interval(duration: project.duration)
         let detail = (isText ? (item.text ?? "") : "스티커") + " · " + (length.upperBound - length.lowerBound).timeLabel
         return VStack(spacing: 5) {
-            contextualPanelHeader((isText ? "텍스트" : "스티커") + (more ? " · 상세 편집" : " 편집"), detail: detail, more: more) {
+            contextualPanelHeader((isText ? "텍스트" : "스티커") + (more ? " 편집 · 더보기" : " 편집"), detail: detail, more: more) {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
             if more {
@@ -310,32 +296,66 @@ extension EditorView {
                     overlayMoreGrid(item)
                 }.frame(maxHeight: expanded ? .infinity : 160).scrollIndicators(.visible)
             } else {
-                HStack(spacing: 4) {
-                    mainClipAction("편집", icon: "square.and.pencil", emphasized: true) {
+                EditorActionGrid {
+                    mainClipAction(isText ? "편집" : "변경", icon: isText ? "square.and.pencil" : "face.smiling", emphasized: true) {
                         if isText { beginTextMode(item, tab: "입력") }
                         else { beginStickerMode(item, tab: "컬렉션") }
                     }.disabled(!editable)
-                    mainClipAction(isText ? "스타일" : "조절", icon: isText ? "paintpalette" : "slider.horizontal.3") {
+                    mainClipAction(isText ? "스타일" : "크기", icon: isText ? "paintpalette" : "arrow.up.left.and.arrow.down.right") {
                         if isText { beginTextMode(item, tab: "스타일") }
                         else { beginStickerMode(item, tab: "조절") }
                     }.disabled(!editable)
+                    if isText {
+                        overlayTransformMenu(item)
+                    } else {
+                        overlayRotationMenu(item)
+                    }
                     mainClipAction("애니메이션", icon: "sparkles") {
                         if isText { beginTextMode(item, tab: "애니메이션") }
                         else { beginStickerMode(item, tab: "애니메이션") }
                     }.disabled(!editable)
                     mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }
                         .disabled(item.locked == true)
+                    overlayOrderButton(item)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }
                         .disabled(item.locked == true)
-                    mainClipAction("상세 편집", icon: "slider.horizontal.3") { contextualMoreTrack = .overlay(item.id) }
+                    mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
                 }
             }
         }.padding(.horizontal, 10).padding(.vertical, 5).background(AppTheme.background)
             .accessibilityIdentifier(isText ? "editor.textContextPanel" : "editor.stickerContextPanel")
     }
 
+    func overlayTransformMenu(_ item: CanvasOverlay) -> some View {
+        Menu {
+                    Button("크게 +") { editOverlay(item) { $0.setScale(min(2, $0.scale(at: playhead) + 0.15), at: playhead) } }
+                    Button("작게 −") { editOverlay(item) { $0.setScale(max(0.35, $0.scale(at: playhead) - 0.15), at: playhead) } }
+                    Button("왼쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
+                    Button("오른쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
+                    Button("초기화") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
+                } label: { contextualMenuLabel("변형", icon: "arrow.up.left.and.arrow.down.right") }
+                    .buttonStyle(.plain).disabled(item.locked == true)
+    }
+
+    func overlayRotationMenu(_ item: CanvasOverlay) -> some View {
+        Menu {
+            Button("왼쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
+            Button("오른쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
+        } label: { contextualMenuLabel("회전", icon: "rotate.right") }
+            .buttonStyle(.plain).disabled(item.locked == true || item.hidden == true)
+    }
+
+    func overlayOrderButton(_ item: CanvasOverlay) -> some View {
+        Menu {
+            Button("맨 앞으로") {
+                pushUndo(); project.overlays = project.canvasOverlays.filter { $0.id != item.id } + [item]; persist()
+            }
+        } label: { contextualMenuLabel("순서", icon: "square.3.layers.3d.top.filled") }
+            .buttonStyle(.plain).disabled(item.locked == true)
+    }
+
     func overlayMoreGrid(_ item: CanvasOverlay) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
+        EditorActionGrid {
             if item.text != nil {
                 if #available(iOS 18.0, *) {
                     mainClipAction("선택 번역", icon: "character.bubble") {
@@ -356,14 +376,7 @@ extension EditorView {
             } label: { contextualMenuLabel(trackingOverlay ? "추적 중…" : "피사체 추적", icon: "viewfinder") }
                 .buttonStyle(.plain).disabled(item.locked == true || trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
             if item.text != nil {
-                Menu {
-                    Button("크게 +") { editOverlay(item) { $0.setScale(min(2, $0.scale(at: playhead) + 0.15), at: playhead) } }
-                    Button("작게 −") { editOverlay(item) { $0.setScale(max(0.35, $0.scale(at: playhead) - 0.15), at: playhead) } }
-                    Button("왼쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
-                    Button("오른쪽 15°") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
-                    Button("초기화") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
-                } label: { contextualMenuLabel("변형", icon: "arrow.up.left.and.arrow.down.right") }
-                    .buttonStyle(.plain).disabled(item.locked == true)
+                overlayTransformMenu(item)
                 Menu {
                     ForEach([25, 50, 75, 100], id: \.self) { value in
                         Button("\(value)%") { editOverlay(item) { $0.setOpacity(Double(value) / 100, at: playhead) } }
@@ -378,9 +391,7 @@ extension EditorView {
                     .disabled(playhead <= (item.visibleFrom ?? 0))
             } label: { contextualMenuLabel("표시 시간", icon: "clock") }
                 .buttonStyle(.plain).disabled(item.locked == true)
-            mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {
-                pushUndo(); project.overlays = project.canvasOverlays.filter { $0.id != item.id } + [item]; persist()
-            }.disabled(item.locked == true)
+            overlayOrderButton(item)
             mainClipAction(item.hidden == true ? "표시" : "숨기기", icon: item.hidden == true ? "eye" : "eye.slash") {
                 editOverlay(item) { $0.hidden = $0.hidden != true }
             }.disabled(item.locked == true)
@@ -429,38 +440,53 @@ extension EditorView {
         let more = contextualMoreTrack == .pip(layer.id)
         let editable = layer.locked != true && layer.hidden != true
         return VStack(spacing: 5) {
-            contextualPanelHeader(more ? "영상 레이어 · 상세 편집" : "영상 레이어 편집", detail: layer.clip.duration.timeLabel, more: more) {
+            contextualPanelHeader(more ? "영상 레이어 편집 · 더보기" : "영상 레이어 편집", detail: layer.clip.duration.timeLabel, more: more) {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
             if more {
                 ScrollView { pipMoreGrid(layer) }.frame(maxHeight: expanded ? .infinity : 160).scrollIndicators(.visible)
             } else {
-                HStack(spacing: 4) {
-                    mainClipAction("합성", icon: "square.on.square", emphasized: true) { beginAdvancedVisual(.blend, layer: layer) }.disabled(!editable)
+                EditorActionGrid {
                     Menu {
                         ForEach([50, 100, 150, 200, 300], id: \.self) { value in
                             Button("\(value)%") { editLayer(layer) { $0.setScale(Double(value) / 100, at: playhead) } }
                         }
                     } label: { contextualMenuLabel("크기", icon: "arrow.up.left.and.arrow.down.right") }
                         .buttonStyle(.plain).disabled(layer.locked == true)
+                    pipRotationMenu(layer)
+                    mainClipAction("합성", icon: "square.on.square", emphasized: true) { beginAdvancedVisual(.blend, layer: layer) }.disabled(!editable)
                     mainClipAction("마스크", icon: "circle.dashed") { beginAdvancedVisual(.mask, layer: layer) }.disabled(!editable)
                     mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualPIP(layer) }.disabled(layer.locked == true)
+                    pipVolumeMenu(layer)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualPIP(layer) }.disabled(layer.locked == true)
-                    mainClipAction("상세 편집", icon: "slider.horizontal.3") { contextualMoreTrack = .pip(layer.id) }
+                    mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .pip(layer.id) }
                 }
             }
         }.padding(.horizontal, 10).padding(.vertical, 5).background(AppTheme.background)
             .accessibilityIdentifier("editor.pipContextPanel")
     }
 
-    func pipMoreGrid(_ layer: VideoLayer) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
-            Menu {
+    func pipRotationMenu(_ layer: VideoLayer) -> some View {
+        Menu {
                 Button("왼쪽 15°") { editLayer(layer) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
                 Button("오른쪽 15°") { editLayer(layer) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
                 Button("초기화") { editLayer(layer) { $0.setRotation(0, at: playhead) } }
             } label: { contextualMenuLabel("회전", icon: "rotate.right") }
                 .buttonStyle(.plain).disabled(layer.locked == true)
+    }
+
+    func pipVolumeMenu(_ layer: VideoLayer) -> some View {
+        Menu {
+                ForEach([0, 25, 50, 100], id: \.self) { value in
+                    Button("\(value)%") { editLayer(layer) { $0.clip.volume = Float(value) / 100 } }
+                }
+            } label: { contextualMenuLabel("음량", icon: "speaker.wave.2") }
+                .buttonStyle(.plain).disabled(layer.locked == true)
+    }
+
+    func pipMoreGrid(_ layer: VideoLayer) -> some View {
+        EditorActionGrid {
+            pipRotationMenu(layer)
             Menu {
                 ForEach([25, 50, 75, 100], id: \.self) { value in
                     Button("\(value)%") { editLayer(layer) { $0.setOpacity(Double(value) / 100, at: playhead) } }
@@ -484,12 +510,7 @@ extension EditorView {
                 }
             } label: { contextualMenuLabel("속도", icon: "speedometer") }
                 .buttonStyle(.plain).disabled(layer.locked == true)
-            Menu {
-                ForEach([0, 25, 50, 100], id: \.self) { value in
-                    Button("\(value)%") { editLayer(layer) { $0.clip.volume = Float(value) / 100 } }
-                }
-            } label: { contextualMenuLabel("음량", icon: "speaker.wave.2") }
-                .buttonStyle(.plain).disabled(layer.locked == true)
+            pipVolumeMenu(layer)
             mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {
                 pushUndo(); project.videoLayers = (project.videoLayers ?? []).filter { $0.id != layer.id } + [layer]; persist(); refreshPreview()
             }.disabled(layer.locked == true)
