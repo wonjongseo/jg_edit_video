@@ -204,10 +204,7 @@ extension EditorView {
         VStack(alignment: .leading, spacing: 10) {
             audioAddPage
             if audioBusy && !isAudioCatalogPage {
-                HStack(spacing: 8) {
-                    ProgressView().tint(AppTheme.accent)
-                    Text("오디오 준비 중…").font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
-                }.frame(maxWidth: .infinity)
+                EditorProgressStatus(title: "오디오 준비 중…").frame(maxWidth: .infinity)
             }
         }
     }
