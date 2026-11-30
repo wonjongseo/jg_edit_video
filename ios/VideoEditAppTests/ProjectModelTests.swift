@@ -43,6 +43,33 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(palette.contains("000000"))
     }
 
+    func testTimelineWorkspaceVisibilityAndEdgeScroll() {
+        XCTAssertTrue(TimelineWorkspaceMath.isVisible(4...6, center: 5, width: 200, pps: 60))
+        XCTAssertFalse(TimelineWorkspaceMath.isVisible(15...16, center: 5, width: 200, pps: 60))
+        XCTAssertTrue(TimelineWorkspaceMath.isVisible(8...9, center: 5, width: 200, pps: 60))
+        let frame = CGRect(x: 76, y: 0, width: 300, height: 200)
+        XCTAssertEqual(TimelineWorkspaceMath.edgeDirection(x: 76, frame: frame), -1)
+        XCTAssertEqual(TimelineWorkspaceMath.edgeDirection(x: 226, frame: frame), 0)
+        XCTAssertEqual(TimelineWorkspaceMath.edgeDirection(x: 376, frame: frame), 1)
+        XCTAssertEqual(TimelineWorkspaceMath.edgeDirection(x: 98, frame: frame), -0.5, accuracy: 0.001)
+        XCTAssertEqual(TimelineWorkspaceMath.edgeDirection(x: 0, frame: .zero), 0)
+    }
+
+    func testTimelineTrackNamesRoundTripAndHistory() throws {
+        var project = EditProject(name: "timeline", clips: [])
+        let legacy = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertNil(legacy.timelineTrackNames)
+        project.timelineTrackNames = ["main": "메인", "music": "BGM"]
+        let restored = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(restored.timelineTrackNames, project.timelineTrackNames)
+        let before = EditorSnapshot(clips: [], name: "timeline")
+        var after = before
+        after.timelineTrackNames = project.timelineTrackNames
+        XCTAssertEqual(EditorOperationFeedback.action(before: before, after: after), "트랙 이름 변경")
+        let history = try JSONDecoder().decode(EditorSnapshot.self, from: JSONEncoder().encode(after))
+        XCTAssertEqual(history.timelineTrackNames, after.timelineTrackNames)
+    }
+
     func testTranslationStyleArbitraryScaleAndColorPreservesOriginal() throws {
         var caption = CanvasOverlay(text: "원본", x: 0.5, y: 0.8, visibleFrom: 0, visibleUntil: 2)
         caption.scale = 1
