@@ -163,6 +163,12 @@ enum TimelineTrackOrder {
 
 // 시간축 표시 전용 계산입니다. 프로젝트 데이터나 재생 위치는 변경하지 않습니다.
 enum TimelineWorkspaceMath {
+    // 방향이 모호한 대각선 제스처는 트랙 탐색을 우선합니다.
+    static func prefersHorizontalPan(dx: CGFloat, dy: CGFloat) -> Bool {
+        guard dx.isFinite, dy.isFinite else { return false }
+        return abs(dx) > 0 && abs(dx) > abs(dy) * 1.15
+    }
+
     static func isVisible(_ range: ClosedRange<Double>, center: Double, width: CGFloat, pps: CGFloat) -> Bool {
         guard center.isFinite, width.isFinite, pps.isFinite, pps > 0 else { return true }
         let half = Double((max(0, width) / 2 + 80) / pps)
