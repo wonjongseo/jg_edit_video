@@ -21,3 +21,10 @@ Xcode 26에서 `ios/VideoEditApp.xcodeproj`를 열어 iOS 17 이상 대상으로
 - [테스트 보고서](TEST_REPORT.md)
 # my_vlog
 # jg_edit_video
+
+
+<!-- FRAME_SPEC_LINK_START -->
+## FRAME 공통 제품 사양서
+
+- [FRAME_SPEC.md](FRAME_SPEC.md) — iPhone/iPad/Android/Mac 공통 기능·UX, 현재 구현 상태, QA 및 사양 갱신 규칙의 기준 문서.
+<!-- FRAME_SPEC_LINK_END -->
