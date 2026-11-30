@@ -138,7 +138,7 @@ extension EditorView {
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil; audioOpenedFromMore = false
         motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "변형"
-        motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionPathVisible = false; motionManageMessage = nil
+        motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionDetailsOpen = details; motionPresetConfirm = false; motionPendingPreset = nil
         motionPlayAfterBuild = false
         if explicit != nil {
@@ -217,7 +217,7 @@ extension EditorView {
         let raw = draft.storageTime(playhead)
         if let key = motionSelectedTime, draft.times.contains(where:{abs($0-key)<0.000001}),
            abs(key-raw)<0.000001 { return key }
-        return draft.key(at:playhead)
+        return draft.key(at:playhead, frameDuration: motionFrameDuration)
     }
     var motionCanvasOverrides: [UUID: EditClip] {
         guard let draft = motionDraft, case .main(let id) = draft.target,
@@ -273,7 +273,7 @@ extension EditorView {
                 let frame = try await EditorPausedFrameRenderer.shared.frame(asset:item.asset,
                     videoComposition:composition,time:time,canvasOverrides:canvas,pipOverrides:pip,motionPreviewTime:logical)
                 guard !Task.isCancelled,motionFastGeneration == token,player.currentItem === item,
-                      !wantsPlayback,abs(playhead-logical)<0.000001 else { return }
+                      !wantsPlayback,motionFastRevision == revision,abs(playhead-logical)<0.000001 else { return }
                 let image = UIImage(cgImage:frame)
                 previewStillImage = image; previewStillTime = logical; previewStillError = nil
             } catch {
@@ -295,12 +295,17 @@ extension EditorView {
     func changeMotion(_ channel: VisualMotionChannel, point: CGPoint) {
         guard motionCanEdit,var draft = motionDraft else { return }
         guard motionAllowedChannels.contains(channel) else { return }
-        let time = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel)
-            ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
+        let existing = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel)
+        guard motionAutoKeyEnabled || existing != nil else {
+            motionManageMessage = "자동 키가 꺼져 있습니다. 먼저 해당 속성의 키를 추가하세요."
+            return
+        }
+        let time = existing ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
         let initial = draft.tracks.value(at:draft.storageRange.lowerBound,fallback:draft.fallback)
         draft.tracks.set(channel,time:time,point:point,anchor:draft.storageRange.lowerBound,initial:channel.point(initial))
         if channel == .position || channel == .scale { draft.panRange = nil }
         motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
+        motionManageMessage = nil
         updateMotionStill()
     }
     func addMotionKey(value: VisualMotionValue? = nil) {
@@ -314,6 +319,7 @@ extension EditorView {
     func removeMotionKey() {
         guard motionCanEdit,var draft = motionDraft, let key = motionCurrentKey else { return }
         draft.tracks.remove(at:key); draft.panRange = nil
+        motionKeySelection.removeAll()
         motionDraft = draft; motionSelectedTime = nil; updateMotionStill()
         UISelectionFeedbackGenerator().selectionChanged()
     }
@@ -321,6 +327,7 @@ extension EditorView {
         guard motionCanEdit,var draft = motionDraft,let key = motionCurrentKey else { return }
         let time = draft.snappedStorageTime(global, frameDuration: motionFrameDuration)
         guard draft.tracks.move(from:key,to:time,in:draft.storageRange) else { return }
+        motionKeySelection.removeAll()
         draft.panRange = nil
         motionDraft = draft; motionSeek(draft.globalTime(time),select:time)
     }
@@ -339,6 +346,7 @@ extension EditorView {
         for channel in VisualMotionChannel.allCases {
             draft.tracks[channel] = draft.tracks[channel]?.filter { !draft.storageRange.contains($0.time) }
         }
+        motionKeySelection.removeAll()
         motionDraft = draft; motionSelectedTime = nil; updateMotionStill()
     }
 
@@ -455,13 +463,13 @@ extension EditorView {
             HStack(spacing:5) {
                 Image(systemName:"diamond.fill").font(.system(size:10)).foregroundStyle(AppTheme.accent)
                 VStack(alignment:.leading,spacing:2) {
-                    Text("자동 키 켜짐 · " + (motionDraft?.label ?? ""))
+                    Text((motionAutoKeyEnabled ? "자동 키 켜짐 · " : "자동 키 꺼짐 · ") + (motionDraft?.label ?? ""))
                         .font(.system(size:11,weight:.bold)).foregroundStyle(AppTheme.accent).lineLimit(1)
                     Text(!motionCursorInRange ? "선택한 클립 안으로 이동하세요" :
                          wantsPlayback ? "일시정지 후 편집" :
                          previewLoading ? "미리보기 준비 중…" :
                          (motionDraft?.times.count ?? 0) == 0 ? "마름모를 누르거나 화면을 움직이세요" :
-                         "드래그·핀치로 키 자동 생성")
+                         motionAutoKeyEnabled ? "드래그·핀치로 키 자동 생성" : "기존 속성 키만 변경")
                         .font(.system(size:10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength:2)
@@ -539,6 +547,8 @@ extension EditorView {
     var motionTransformControls: some View {
         let value = motionValue
         return VStack(spacing:10) {
+            Toggle("자동 키 생성",isOn: $motionAutoKeyEnabled).font(.caption).tint(AppTheme.accent)
+            if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
             motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
                 changeMotion(.position,point:CGPoint(x:$0,y:motionValue.position.y))
             }
