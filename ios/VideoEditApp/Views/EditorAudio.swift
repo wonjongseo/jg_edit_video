@@ -579,29 +579,31 @@ extension EditorView {
 
     func audioSettingsLayout(size: CGSize, panel: AnyView) -> some View {
         let landscape = size.width > size.height
-        let panelHeight = size.height * 0.46
-        let workspaceHeight = landscape ? size.height : size.height - panelHeight
-        let expandedAudio = studioLanes.contains { lane in
-            isAudioLane(lane.id) && laneHeight(lane) >= TimelineAudioLaneHeight.expanded.points &&
-                lane.clips.contains(where: { $0.id == selectedTrack })
-        }
-        // 정밀 파형 편집 시에는 타임라인에 추가 공간을 확보하되 영상 미리보기를 남깁니다.
-        let timelineSpace = min(expandedAudio ? 270 : 230, workspaceHeight * (expandedAudio ? 0.60 : 0.52))
-        return Group {
-            if landscape {
-                HStack(spacing: 0) {
-                    audioDetailWorkspace(timelineSpace: timelineSpace)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    panel.frame(width: size.width * 0.49)
+        return EditorResizableSplit(size: size,
+            storedFraction: landscape ? audioDetailLandscapePanelFraction : audioDetailPortraitPanelFraction,
+            defaultFraction: landscape ? 0.55 : 0.57,label: "오디오 상세 편집 영역",
+            save: { fraction in
+                if landscape { audioDetailLandscapePanelFraction = Double(fraction) }
+                else { audioDetailPortraitPanelFraction = Double(fraction) }
+            }, preview: AnyView(GeometryReader { geometry in
+                let expandedAudio = studioLanes.contains { lane in
+                    isAudioLane(lane.id) && laneHeight(lane) >= TimelineAudioLaneHeight.expanded.points &&
+                        lane.clips.contains(where: { $0.id == selectedTrack })
                 }
-            } else {
-                VStack(spacing: 0) {
+                // 실제 남은 높이에 맞춰 타임라인을 제한하고 작은 영역은 선택 구간 탐색으로 대체합니다.
+                if geometry.size.height < 240, let cue = selectedAudioCue, let range = audioRange(cue) {
+                    VStack(spacing: 0) {
+                        AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
+                        playbackBar
+                        EditorSelectionTimeStrip(range: range.start...max(range.start,range.end),time: playhead,
+                            onSeek: { seek(to: $0) })
+                    }
+                } else {
+                    let timelineSpace = min(expandedAudio ? 270 : 230,
+                        max(80,geometry.size.height*(expandedAudio ? 0.53 : 0.45)))
                     audioDetailWorkspace(timelineSpace: timelineSpace)
-                        .frame(maxHeight: .infinity)
-                    panel.frame(height: panelHeight)
                 }
-            }
-        }
+            }),panel: panel)
     }
 
     func audioDetailWorkspace(timelineSpace: CGFloat) -> some View {
