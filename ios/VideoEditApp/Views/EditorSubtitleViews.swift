@@ -161,8 +161,8 @@ struct SubtitleTranslationView: View {
                         }
                     }
                 } else {
-                    Toggle("일반 텍스트·기존 미분류 자막 포함", isOn: $includeGeneralText)
-                    Text("끄면 자막으로 분류된 항목만, 켜면 제목·일반 텍스트·기존 미분류 자막·이미 생성된 번역본도 포함합니다.")
+                    Toggle("제목 및 직접 추가한 텍스트도 번역", isOn: $includeGeneralText)
+                    Text("끄면 자동 생성하거나 SRT에서 가져온 자막만 번역합니다. 켜면 제목, 직접 추가한 텍스트, 이전에 만든 자막이나 번역본도 포함합니다.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if scope == .range {
                         TextField("시작 (초)", value: $rangeStart, format: .number).keyboardType(.decimalPad)
@@ -171,7 +171,7 @@ struct SubtitleTranslationView: View {
                     }
                 }
                 Text("번역 대상 \(targets.count)개").font(.footnote).foregroundStyle(.secondary)
-                if targets.isEmpty { Text("자막을 선택하거나 일반 텍스트 포함 옵션을 확인하세요.").font(.footnote) }
+                if targets.isEmpty { Text("자막을 선택하거나 다른 텍스트도 번역하도록 설정하세요.").font(.footnote) }
             }
             displayOptions
         }.disabled(isTranslating)
@@ -187,19 +187,63 @@ struct SubtitleTranslationView: View {
                     Text("같은 위치").tag(0.0)
                 }
             }
-            Picker("글자 크기", selection: $scaleMultiplier) {
-                Text("원본 크기").tag(1.0)
-                Text("작게 (80%)").tag(0.8)
-                Text("크게 (120%)").tag(1.2)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("글자 크기")
+                    Spacer()
+                    Text(scaleMultiplier == 1 ? "원본 · 100%" : "\(Int((scaleMultiplier * 100).rounded()))%")
+                        .monospacedDigit().foregroundStyle(.secondary)
+                    Button("원본") { scaleMultiplier = 1 }.buttonStyle(.borderless)
+                }
+                Slider(value: $scaleMultiplier, in: 0.5...2.0, step: 0.05) {
+                    Text("글자 크기")
+                } minimumValueLabel: { Text("50%").font(.caption) }
+                  maximumValueLabel: { Text("200%").font(.caption) }
+                Text("원본 대비 비율입니다. 편집기의 크기 한도 안에서 적용됩니다.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            Picker("글자 색상", selection: $color) {
-                Text("원본 유지").tag("")
-                Text("흰색").tag("FFFFFF")
-                Text("노란색").tag("FFD84D")
-                Text("하늘색").tag("58A6FF")
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("글자 색상")
+                    Spacer()
+                    Button(color.isEmpty ? "원본 유지 ✓" : "원본 유지") { color = "" }
+                        .buttonStyle(.borderless)
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 10) {
+                    ForEach(["FFFFFF", "000000", "FFD84D", "58A6FF", "FF5252", "FF9F43",
+                             "4ADE80", "C084FC", "FF80AB", "22D3EE", "A3A3A3", "F5E6D3"], id: \.self) { hex in
+                        Button {
+                            color = hex
+                        } label: {
+                            Circle().fill(subtitleColor(hex))
+                                .frame(width: 30, height: 30)
+                                .overlay { Circle().strokeBorder(color == hex ? Color.accentColor : Color.secondary, lineWidth: color == hex ? 3 : 1) }
+                        }.buttonStyle(.borderless)
+                            .accessibilityLabel("#" + hex)
+                            .accessibilityAddTraits(color == hex ? .isSelected : [])
+                    }
+                }
+                ColorPicker("사용자 지정 색상", selection: Binding(get: {
+                    subtitleColor(color.isEmpty ? "FFFFFF" : color)
+                }, set: { value in
+                    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+                    if UIColor(value).getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
+                        color = String(format: "%02X%02X%02X",
+                            Int((min(1, max(0, red)) * 255).rounded()),
+                            Int((min(1, max(0, green)) * 255).rounded()),
+                            Int((min(1, max(0, blue)) * 255).rounded()))
+                    }
+                }), supportsOpacity: false)
+                if !color.isEmpty { Text("#" + color).font(.caption).monospacedDigit() }
             }
             Text("배치와 스타일은 적용 시 일괄 반영됩니다. 기존 표시 시간은 유지됩니다.").font(.footnote).foregroundStyle(.secondary)
         }
+    }
+
+    private func subtitleColor(_ hex: String) -> Color {
+        let rgb = Int(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0xFFFFFF
+        return Color(red: Double((rgb >> 16) & 255) / 255,
+                     green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
 
     private var resultPreview: some View {
@@ -212,6 +256,13 @@ struct SubtitleTranslationView: View {
                         TextField("번역 내용", text: Binding(get: { results[item.id] ?? "" },
                             set: { results[item.id] = $0 }), axis: .vertical)
                             .lineLimit(1...5)
+                        Text(results[item.id] ?? "")
+                            .font(.system(size: CGFloat(18 * (scaleMultiplier == 1 ? item.safeScale : min(2, max(0.35, item.safeScale * scaleMultiplier))))))
+                            .foregroundStyle(subtitleColor(color.isEmpty ? (item.textColor ?? "FFFFFF") : color))
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(8)
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 6))
+                            .accessibilityLabel("글자 크기와 색상 예시")
                     }.padding(.vertical, 3)
                 }
             }
@@ -342,5 +393,73 @@ struct SubtitleDocument: FileDocument {
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
+
+
+// 음성 인식 언어는 기기가 제공하는 목록을 사용하며 서버 인식으로 전환하지 않습니다.
+struct CaptionLanguagePicker: View {
+    let translateAfter: Bool
+    let onSelect: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var locales: [Locale] = []
+    @State private var loaded = false
+
+    private func displayName(_ locale: Locale) -> String {
+        Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
+    }
+
+    private var filtered: [Locale] {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return locales.filter { locale in
+            term.isEmpty || displayName(locale).localizedCaseInsensitiveContains(term)
+                || locale.identifier.localizedCaseInsensitiveContains(term)
+                || (locale.localizedString(forIdentifier: locale.identifier) ?? "").localizedCaseInsensitiveContains(term)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("기기에서 인터넷 없이 음성 인식할 수 있는 언어만 표시합니다. 음성 인식 모델 및 기기 상태에 따라 사용 가능 여부가 달라질 수 있습니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("음성 언어") {
+                    if !loaded { ProgressView("지원 언어 확인 중…") }
+                    else if filtered.isEmpty {
+                        Text(search.isEmpty ? "사용 가능한 오프라인 음성 인식 언어가 없습니다." : "검색 결과가 없습니다.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(filtered, id: \.identifier) { locale in
+                        Button {
+                            onSelect(locale.identifier)
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(displayName(locale))
+                                Text(locale.identifier).font(.caption).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $search, prompt: "언어 검색")
+            .navigationTitle(translateAfter ? "자동 자막 및 번역" : "자동 자막")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("취소") { dismiss() }
+                }
+            }
+            .task {
+                guard !loaded else { return }
+                locales = SFSpeechRecognizer.supportedLocales().filter {
+                    SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true
+                }.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
+                loaded = true
+            }
+        }
     }
 }
