@@ -81,6 +81,13 @@ enum CompositionBuilder {
     }
 
     @MainActor
+    // 같은 원본의 비연속 구간을 한 디코더 트랙에서 반복 탐색하지 않습니다.
+    static func requiresAlternatingMainVideoTracks(_ clips: [EditClip]) -> Bool {
+        zip(clips, clips.dropFirst()).contains { left, right in
+            left.fileName == right.fileName && abs(left.end - right.start) > 1.0 / 600.0
+        }
+    }
+
     static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false) async throws -> CompositionResult {
         try Task.checkCancellation()
         guard [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
@@ -118,9 +125,19 @@ enum CompositionBuilder {
         let renderSize = CGSize(width: evenDimension(rawSize.width), height: evenDimension(rawSize.height))
 
         let composition = AVMutableComposition()
-        guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+        guard let primaryVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
               let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw ExportError.cannotCreateTrack
+        }
+
+        let secondaryVideoTrack: AVMutableCompositionTrack?
+        if requiresAlternatingMainVideoTracks(usableClips) {
+            guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                throw ExportError.cannotCreateTrack
+            }
+            secondaryVideoTrack = track
+        } else {
+            secondaryVideoTrack = nil
         }
 
         let audioParameters = AVMutableAudioMixInputParameters(track: audioTrack)
@@ -130,8 +147,9 @@ enum CompositionBuilder {
         var cursor = CMTime.zero
         var instructions: [AVMutableVideoCompositionInstruction] = []
 
-        for clip in usableClips {
+        for (index, clip) in usableClips.enumerated() {
             try Task.checkCancellation()
+            let videoTrack = index.isMultiple(of: 2) ? primaryVideoTrack : (secondaryVideoTrack ?? primaryVideoTrack)
             let url = library.mediaURL(for: clip, projectID: project.id)
             guard FileManager.default.fileExists(atPath: url.path) else {
                 throw CompositionError.missingMedia(clip.fileName)
@@ -370,7 +388,7 @@ enum CompositionBuilder {
             return FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames)
         } : []
         let hasMainMotion = usableClips.contains { $0.mainMotion?.isEmpty == false }
-        let needsEffects = hasMainMotion || forceCustomVideoComposition || !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.advancedMask != nil || $0.advancedChroma != nil || $0.automaticCutout != nil || $0.crop != nil || $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.transitionOut != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil || $0.advancedColor != nil }
+        let needsEffects = !transitionSpans.isEmpty || hasMainMotion || forceCustomVideoComposition || !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.advancedMask != nil || $0.advancedChroma != nil || $0.automaticCutout != nil || $0.crop != nil || $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil || $0.advancedColor != nil }
             || (project.videoLayers ?? []).contains { $0.circleMask == true || $0.greenScreen == true || $0.motion != nil }
         if needsEffects {
             videoComposition.customVideoCompositorClass = FrameCompositor.self

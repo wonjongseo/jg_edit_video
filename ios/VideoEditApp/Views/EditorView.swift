@@ -3384,37 +3384,28 @@ struct EditorView: View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical) {
                 VStack(spacing: trackLaneSpacing) {
-                    HStack(spacing: 0) {
-                        laneLabel("V1", icon: "film.fill", color: AppTheme.video, width: labelWidth)
-                        ZStack(alignment: .leading) {
-                            AppTheme.elevated.opacity(0.6)
-                                .contentShape(Rectangle())
-                                .onTapGesture { clearTimelineSelection() }
-                            HStack(spacing: 0) {
-                                ForEach(project.clips) { clip in
-                                    clipTile(clip, timelineWidth: width).frame(width: max(1, pps * clip.duration))
-                                        .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
-                                }
-                            }.fixedSize(horizontal: true, vertical: false)
-                                .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
-                            ForEach(Array(project.clips.dropLast().enumerated()), id: \.element.id) { index, clip in
-                                let boundary = project.clips.prefix(index + 1).reduce(0.0) { $0 + $1.duration }
-                                let target = project.clips[index + 1]
-                                Button {
-                                    beginTransitionEditor(leftID: clip.id, rightID: target.id)
-                                } label: {
-                                    Image(systemName: clip.transitionTarget == target.id ? (TransitionCatalog.byID[clip.transitionOut ?? ""]?.icon ?? "arrow.left.arrow.right") : "arrow.left.arrow.right")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(clip.transitionTarget == target.id && clip.transitionOut != nil ? AppTheme.accentForeground : AppTheme.primaryText).frame(width: 32, height: 32)
-                                        .background(clip.transitionTarget == target.id && clip.transitionOut != nil ? AppTheme.accent : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
-                                }.buttonStyle(.plain).accessibilityLabel("클립 사이 화면 전환")
-                                    .opacity(motionDraft == nil ? 1 : 0).disabled(motionDraft != nil)
-                                    .accessibilityHidden(motionDraft != nil).allowsHitTesting(motionDraft == nil)
-                                    .position(x: width / 2 + CGFloat(boundary - timelineCenterTime) * pps, y: 28)
-                                    .zIndex(2)
-                            }
-                        }.frame(width: width, height: 56, alignment: .leading).clipped()
-                            .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
+                    VStack(spacing: 0) {
+                        if project.clips.count > 1 && motionDraft == nil {
+                            transitionTimelineStrip(width: width, labelWidth: labelWidth, pps: pps)
+                        }
+                        HStack(spacing: 0) {
+                            laneLabel("V1", icon: "film.fill", color: AppTheme.video, width: labelWidth)
+                            ZStack(alignment: .leading) {
+                                AppTheme.elevated.opacity(0.6)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { clearTimelineSelection() }
+                                HStack(spacing: 0) {
+                                    ForEach(project.clips) { clip in
+                                        let tileWidth = max(1, pps * clip.duration)
+                                        clipTile(clip, timelineWidth: width, clipWidth: tileWidth)
+                                            .frame(width: tileWidth)
+                                            .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
+                                    }
+                                }.fixedSize(horizontal: true, vertical: false)
+                                    .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
+                            }.frame(width: width, height: 56, alignment: .leading).clipped()
+                                .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
+                        }
                     }.id("motion-main-lane")
                     let rows = studioLanes
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -3455,6 +3446,53 @@ struct EditorView: View {
                 }
                 audioRevealTrackID = nil
             }
+        }
+    }
+
+    // 전환은 영상 경계 바로 위의 독립된 터치 영역에 표시합니다.
+    // 축소하면 겹치는 버튼 대신 작은 경계 표시를 남겨 두고, 선택 클립 주변을 우선합니다.
+    private func transitionTimelineStrip(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
+        let boundaries = TimelineTransitionBoundary.visible(in: project.clips, center: timelineCenterTime,
+                                                          width: width, pixelsPerSecond: pps)
+        let selected = selectedTrack == nil ? selectedClipID : nil
+        let buttons = TimelineTransitionBoundary.buttonIDs(boundaries, selected: selected, width: width)
+        return HStack(spacing: 0) {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(AppTheme.secondaryText)
+                .frame(width: labelWidth, height: 40)
+                .accessibilityHidden(true)
+            ZStack(alignment: .leading) {
+                Color.clear
+                ForEach(boundaries) { boundary in
+                    if buttons.contains(boundary.id) {
+                        Button {
+                            beginTransitionEditor(leftID: boundary.id, rightID: boundary.rightID)
+                        } label: {
+                            Image(systemName: TransitionCatalog.byID[boundary.kind ?? ""]?.icon ?? "arrow.left.arrow.right")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(boundary.kind == nil ? AppTheme.primaryText : AppTheme.accentForeground)
+                                .frame(width: 22, height: 22)
+                                .background(boundary.kind == nil ? AppTheme.elevated : AppTheme.accent,
+                                            in: RoundedRectangle(cornerRadius: 6))
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("클립 사이 화면 전환")
+                        .position(x: boundary.x, y: 20)
+                    } else {
+                        Capsule()
+                            .fill(boundary.kind == nil ? AppTheme.secondaryText : AppTheme.accent)
+                            .frame(width: 2, height: 7)
+                            .position(x: boundary.x, y: 36)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .frame(width: width, height: 40).clipped()
+            .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
         }
     }
 
@@ -4241,7 +4279,7 @@ struct EditorView: View {
         persist(); refreshPreview()
     }
 
-    private func clipTile(_ clip: EditClip, timelineWidth: CGFloat) -> some View {
+    private func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat) -> some View {
         let selected = selectedClipID == clip.id && selectedTrack == nil
         let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
         let paired = linked && selectedTrack == .cue(clip.id)
@@ -4295,15 +4333,27 @@ struct EditorView: View {
                 .accessibilityAction {
                     selectMainTimelineClip(clip)
                 }
+                .accessibilityAction(named: Text("이전 클립과 화면 전환")) {
+                    if let index = project.clips.firstIndex(where: { $0.id == clip.id }), index > 0 {
+                        beginTransitionEditor(leftID: project.clips[index - 1].id, rightID: clip.id)
+                    }
+                }
+                .accessibilityAction(named: Text("다음 클립과 화면 전환")) {
+                    if let index = project.clips.firstIndex(where: { $0.id == clip.id }), index + 1 < project.clips.count {
+                        beginTransitionEditor(leftID: clip.id, rightID: project.clips[index + 1].id)
+                    }
+                }
         }
         .overlay(alignment: .leading) {
             if motionDraft == nil && (selected || trimDragClipID == clip.id) {
-                trimHandle(clip: clip, leading: true, timelineWidth: timelineWidth).frame(width: 36).offset(x: -18)
+                trimHandle(clip: clip, leading: true, timelineWidth: timelineWidth)
+                    .frame(width: 44, height: 56).offset(x: -22 - max(0, (44 - clipWidth) / 2))
             }
         }
         .overlay(alignment: .trailing) {
             if motionDraft == nil && (selected || trimDragClipID == clip.id) {
-                trimHandle(clip: clip, leading: false, timelineWidth: timelineWidth).frame(width: 36).offset(x: 18)
+                trimHandle(clip: clip, leading: false, timelineWidth: timelineWidth)
+                    .frame(width: 44, height: 56).offset(x: 22 + max(0, (44 - clipWidth) / 2))
             }
         }
         .overlay(alignment: .top) {
@@ -4387,7 +4437,7 @@ struct EditorView: View {
             Color.clear
             RoundedRectangle(cornerRadius: 6)
                 .fill(AppTheme.accent)
-                .frame(width: 24, height: 48)
+                .frame(width: 14, height: 48)
                 .overlay {
                     Capsule().fill(.white).frame(width: 3, height: 18)
                 }
@@ -4462,7 +4512,7 @@ struct EditorView: View {
                 persist()
                 refreshPreview()
             })
-            .frame(minWidth: 36, minHeight: 48)
+            .frame(minWidth: 44, minHeight: 56)
             .accessibilityLabel(leading ? "클립 시작 부분 자르기" : "클립 끝 부분 자르기")
     }
 
@@ -11814,13 +11864,17 @@ struct EditorView: View {
     }
 
     private func duplicateClip(_ clip: EditClip) {
-        guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+        var updated = project
+        guard let copy = updated.duplicateMainClip(id: clip.id) else { return }
+        pausePlayback()
         pushUndo()
-        var copy = clip
-        copy.id = UUID()
-        project.shiftLayers(startingAt: clipStart(clip) + clip.duration, by: clip.duration)
-        project.clips.insert(copy, at: index + 1)
+        mainClipRotationDraft = nil
+        if mainClipTool == .rotation { mainClipTool = .actions }
+        discardMainClipSpeedDraft()
+        project = updated
         selectedClipID = copy.id
+        selectedTrack = nil; pipSelection = nil; overlaySelection = nil
+        timelineViewportOffset = 0
         playhead = clipStart(copy)
         persist()
         refreshPreview()
@@ -12034,7 +12088,8 @@ struct EditorView: View {
         let mediaDuration = item.duration.seconds
         let duration = mediaDuration.isFinite && mediaDuration > 0 ? min(mediaDuration, project.duration) : project.duration
         let frame = item.videoComposition?.frameDuration.seconds ?? 1.0 / 30.0
-        return PreviewFrameTime.decodable(time, duration: duration, frameDuration: frame)
+        let target = PreviewFrameTime.repeatedSourceBoundary(time, clips: project.clips, frameDuration: frame)
+        return PreviewFrameTime.decodable(target, duration: duration, frameDuration: frame)
     }
 
     private func cancelPreviewStill(clear: Bool) {

@@ -3533,6 +3533,107 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testDuplicateMaintainsActualTransitionBoundaryAndUniqueEffects() throws {
+        var first = EditClip(fileName: "a.mp4", sourceDuration: 5, start: 1, end: 4)
+        let second = EditClip(fileName: "b.mp4", sourceDuration: 3, end: 3)
+        first.transitionOut = "dissolve"
+        first.transitionTarget = second.id
+        first.transitionBefore = 0.2; first.transitionAfter = 0.3
+        first.additionalEffects = [ClipEffect(kind: "invert", end: 1)]
+        var project = EditProject(name: "duplicate", clips: [first, second])
+        project.cues = [AudioCue(file: "music.m4a", label: "music", start: 3)]
+        let copy = try XCTUnwrap(project.duplicateMainClip(id: first.id))
+        XCTAssertEqual(project.clips.map(\.id), [first.id, copy.id, second.id])
+        XCTAssertEqual(copy.fileName, first.fileName)
+        XCTAssertEqual(copy.start, first.start)
+        XCTAssertEqual(copy.duration, first.duration)
+        XCTAssertNil(project.clips[0].transitionOut)
+        XCTAssertNil(project.clips[0].transitionTarget)
+        XCTAssertEqual(copy.transitionTarget, second.id)
+        XCTAssertEqual(copy.transitionOut, "dissolve")
+        XCTAssertNotEqual(copy.additionalEffects?.first?.id, first.additionalEffects?.first?.id)
+        XCTAssertEqual(project.cues?.first?.start, 6)
+        XCTAssertEqual(project.duration, 9, accuracy: 0.001)
+        XCTAssertTrue(CompositionBuilder.requiresAlternatingMainVideoTracks(project.clips))
+        XCTAssertEqual(PreviewFrameTime.repeatedSourceBoundary(3, clips: project.clips, frameDuration: 1.0 / 30), 3 + 1.0 / 60, accuracy: 0.000001)
+        XCTAssertEqual(PreviewFrameTime.repeatedSourceBoundary(2.9, clips: project.clips, frameDuration: 1.0 / 30), 2.9)
+        let contiguous = EditClip(fileName: first.fileName, sourceDuration: 5, start: 4, end: 5)
+        XCTAssertFalse(CompositionBuilder.requiresAlternatingMainVideoTracks([first, contiguous]))
+    }
+
+    func testTransitionButtonsKeepSeparateTouchTargetsAtSmallZoom() {
+        let clips = (0..<4).map { index in
+            EditClip(fileName: "\(index).mp4", sourceDuration: 1, end: 1)
+        }
+        let compact = TimelineTransitionBoundary.visible(in: clips, center: 2, width: 220, pixelsPerSecond: 10)
+        XCTAssertEqual(compact.map(\.x), [100, 110, 120])
+        let chosen = TimelineTransitionBoundary.buttonIDs(compact, selected: clips[0].id, width: 220)
+        XCTAssertEqual(chosen, Set([clips[0].id]))
+        let expanded = TimelineTransitionBoundary.visible(in: clips, center: 2, width: 220, pixelsPerSecond: 60)
+        XCTAssertEqual(TimelineTransitionBoundary.buttonIDs(expanded, selected: clips[0].id, width: 220).count, 3)
+    }
+
+    @MainActor
+    func testDuplicateAndFreezePreserveDecodedFrameOrientation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        var project = EditProject(name: "orientation", clips: [], canvas: "1:1")
+        let url = library.projectFile("source.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 32, width: 64, height: 32))
+        }
+        let length = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(image.pngData()), to: url, duration: 1)
+        let clip = EditClip(fileName: url.lastPathComponent, sourceDuration: length, end: length)
+        let freezeURL = library.projectFile("freeze.mp4", projectID: project.id)
+        _ = try await AdvancedMediaProcessor.shared.freeze(url: url, clip: clip, at: 0.5, duration: 0.5, output: freezeURL)
+
+        func sample(_ image: CGImage, y: Int) throws -> [UInt8] {
+            let crop = try XCTUnwrap(image.cropping(to: CGRect(x: image.width / 2, y: y, width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let ctx = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return rgba
+        }
+        func assertOrientation(_ image: CGImage) throws {
+            let top = try sample(image, y: image.height / 4)
+            let bottom = try sample(image, y: image.height * 3 / 4)
+            XCTAssertGreaterThan(top[0], 150)
+            XCTAssertLessThan(top[2], 100)
+            XCTAssertGreaterThan(bottom[2], 150)
+            XCTAssertLessThan(bottom[0], 100)
+        }
+
+        for file in [url, freezeURL] {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+            generator.appliesPreferredTrackTransform = true
+            let (frame, _) = try await generator.image(at: CMTime(seconds: 0.2, preferredTimescale: 600))
+            try assertOrientation(frame)
+        }
+        project.clips = [clip]
+        _ = try XCTUnwrap(project.duplicateMainClip(id: clip.id))
+        for custom in [false, true] {
+            let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480, forceCustomVideoComposition: custom)
+            let tracks = try await result.composition.loadTracks(withMediaType: .video)
+            XCTAssertEqual(tracks.count, 2)
+            let generator = AVAssetImageGenerator(asset: result.composition)
+            generator.videoComposition = result.videoComposition
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            for seconds in [length - 1.0 / 30, length, length + 1.0 / 30, length + 0.5] {
+                let (image, _) = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
+                try assertOrientation(image)
+            }
+        }
+    }
+
     @MainActor
     func testAdvancedMediaGeneratesReadableDerivedClips() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)

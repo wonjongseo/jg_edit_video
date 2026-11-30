@@ -158,8 +158,7 @@ actor AdvancedMediaProcessor {
         let time = min(max(clip.start,clip.end-1.0/30),clip.start+max(0,local)*min(2,max(0.25,clip.speed)))
         let (frame,_) = try await generator.image(at:CMTime(seconds:time,preferredTimescale:600))
         try Task.checkCancellation()
-        guard let data = UIImage(cgImage:frame).pngData() else { throw AdvancedMediaError.encoding }
-        _ = try await StillImageMovieWriter.write(imageData:data,to:output,duration:duration)
+        _ = try await StillImageMovieWriter.write(frame:frame,to:output,duration:duration)
         try Task.checkCancellation()
         return try await Self.videoDuration(output)
     }

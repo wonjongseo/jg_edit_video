@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreVideo
+import CoreImage
 import ImageIO
 import UIKit
 
@@ -8,7 +9,6 @@ enum StillImageMovieWriter {
     private static let frameRate: Int32 = 30
 
     static func write(imageData: Data, to url: URL, duration: Double = 3) async throws -> Double {
-        let targetDuration = duration.isFinite ? min(30,max(0.1,duration)) : stillDuration
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(
                 source,
@@ -22,6 +22,12 @@ enum StillImageMovieWriter {
             throw StillImageError.invalidImage
         }
 
+        return try await write(frame: image, to: url, duration: duration)
+    }
+
+    // 이미 방향이 적용된 CGImage를 추가 반전 없이 영상 픽셀 버퍼에 렌더링합니다.
+    static func write(frame image: CGImage, to url: URL, duration: Double = 3) async throws -> Double {
+        let targetDuration = duration.isFinite ? min(30,max(0.1,duration)) : stillDuration
         let aspect = CGFloat(image.width) / CGFloat(image.height)
         let size = aspect >= 1
             ? CGSize(width: 1920, height: 1920 / aspect)
@@ -42,11 +48,12 @@ enum StillImageMovieWriter {
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: input,
             sourcePixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
                 kCVPixelBufferWidthKey as String: width,
                 kCVPixelBufferHeightKey as String: height,
                 kCVPixelBufferCGImageCompatibilityKey as String: true,
-                kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
+                kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
             ]
         )
         guard writer.canAdd(input) else { throw StillImageError.cannotCreateVideo }
@@ -54,6 +61,14 @@ enum StillImageMovieWriter {
         guard writer.startWriting() else { throw StillImageError.writer(writer.error?.localizedDescription ?? "알 수 없는 오류") }
         writer.startSession(atSourceTime: .zero)
 
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let scale = min(CGFloat(width) / CGFloat(image.width), CGFloat(height) / CGFloat(image.height))
+        let scaled = CIImage(cgImage: image).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let centered = scaled.transformed(by: CGAffineTransform(
+            translationX: (bounds.width - scaled.extent.width) / 2,
+            y: (bounds.height - scaled.extent.height) / 2))
+        let rendered = centered.composited(over: CIImage(color: .black).cropped(to: bounds)).cropped(to: bounds)
+        let renderContext = CIContext(options: [.cacheIntermediates: false])
         let frameCount = max(1,Int((targetDuration * Double(frameRate)).rounded()))
         let queue = DispatchQueue(label: "com.frame.still-image-encoding")
         let state = StillWriterState(writer: writer, input: input, adaptor: adaptor)
@@ -63,7 +78,7 @@ enum StillImageMovieWriter {
             state.input.requestMediaDataWhenReady(on: queue) {
                 guard !completed else { return }
                 while state.input.isReadyForMoreMediaData && frame < frameCount {
-                    guard let pixelBuffer = makePixelBuffer(image: image, width: width, height: height, adaptor: state.adaptor),
+                    guard let pixelBuffer = makePixelBuffer(image: rendered, context: renderContext, bounds: bounds, adaptor: state.adaptor),
                           state.adaptor.append(pixelBuffer, withPresentationTime: CMTime(value: Int64(frame), timescale: frameRate)) else {
                         completed = true
                         state.input.markAsFinished()
@@ -89,33 +104,13 @@ enum StillImageMovieWriter {
         return Double(frameCount) / Double(frameRate)
     }
 
-    private static func makePixelBuffer(image: CGImage, width: Int, height: Int, adaptor: AVAssetWriterInputPixelBufferAdaptor) -> CVPixelBuffer? {
+    private static func makePixelBuffer(image: CIImage, context: CIContext, bounds: CGRect,
+                                        adaptor: AVAssetWriterInputPixelBufferAdaptor) -> CVPixelBuffer? {
         guard let pool = adaptor.pixelBufferPool else { return nil }
         var optionalBuffer: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &optionalBuffer) == kCVReturnSuccess,
               let buffer = optionalBuffer else { return nil }
-        CVPixelBufferLockBaseAddress(buffer, [])
-        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-        guard let baseAddress = CVPixelBufferGetBaseAddress(buffer),
-              let context = CGContext(
-                data: baseAddress,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-              ) else { return nil }
-
-        context.setFillColor(UIColor.black.cgColor)
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        let scale = min(CGFloat(width) / CGFloat(image.width), CGFloat(height) / CGFloat(image.height))
-        let drawWidth = CGFloat(image.width) * scale
-        let drawHeight = CGFloat(image.height) * scale
-        let drawRect = CGRect(x: (CGFloat(width) - drawWidth) / 2, y: (CGFloat(height) - drawHeight) / 2, width: drawWidth, height: drawHeight)
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: 1, y: -1)
-        context.draw(image, in: drawRect)
+        context.render(image, to: buffer, bounds: bounds, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
         return buffer
     }
 }

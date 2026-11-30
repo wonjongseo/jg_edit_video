@@ -227,6 +227,48 @@ enum TransitionCatalog {
 }
 
 // 전환은 경계 전후의 영상 구간만 사용하며 프로젝트 길이와 오디오를 변경하지 않습니다.
+// 타임라인 경계의 좌표와 버튼 충돌 판정은 표시 배율과 독립적으로 관리합니다.
+struct TimelineTransitionBoundary: Identifiable {
+    let id: UUID
+    let rightID: UUID
+    let x: CGFloat
+    let kind: String?
+
+    static func visible(in clips: [EditClip], center: Double, width: CGFloat,
+                        pixelsPerSecond: CGFloat) -> [Self] {
+        guard clips.count > 1, width > 0, pixelsPerSecond > 0 else { return [] }
+        var time = 0.0
+        var result: [Self] = []
+        for index in 0..<(clips.count - 1) {
+            let left = clips[index], right = clips[index + 1]
+            time += left.duration
+            let x = width / 2 + CGFloat(time - center) * pixelsPerSecond
+            guard x >= 0, x <= width else { continue }
+            result.append(Self(id: left.id, rightID: right.id, x: x,
+                               kind: TransitionTiming.raw(left: left, right: right)?.kind))
+        }
+        return result
+    }
+
+    static func buttonIDs(_ boundaries: [Self], selected: UUID?, width: CGFloat) -> Set<UUID> {
+        func priority(_ boundary: Self) -> Int {
+            if boundary.id == selected || boundary.rightID == selected { return 0 }
+            return boundary.kind == nil ? 2 : 1
+        }
+        let ordered = boundaries.sorted {
+            let a = priority($0), b = priority($1)
+            if a != b { return a < b }
+            let left = abs($0.x - width / 2), right = abs($1.x - width / 2)
+            return left == right ? $0.x < $1.x : left < right
+        }
+        var chosen: [Self] = []
+        for boundary in ordered where !chosen.contains(where: { abs($0.x - boundary.x) < 40 }) {
+            chosen.append(boundary)
+        }
+        return Set(chosen.map(\.id))
+    }
+}
+
 struct TransitionTiming: Equatable {
     let kind: String
     var before: Double
@@ -1615,6 +1657,21 @@ struct EditClip: Identifiable, Codable, Equatable {
 
 // 논리적인 커서는 끝점에 놓일 수 있지만 디코더에는 유효한 마지막 프레임 시점을 전달합니다.
 enum PreviewFrameTime {
+    // 반복된 원본의 접점에서는 실제 합성 타임스케일 반올림을 피해 다음 구간 안에서 디코딩합니다.
+    // 표시되는 커서 시간 자체는 바꾸지 않습니다.
+    static func repeatedSourceBoundary(_ time: Double, clips: [EditClip], frameDuration: Double) -> Double {
+        guard clips.count > 1, time.isFinite else { return time }
+        let frame = frameDuration.isFinite && frameDuration > 0 ? frameDuration : 1.0 / 30.0
+        var boundary = 0.0
+        for (left, right) in zip(clips, clips.dropFirst()) {
+            boundary += left.duration
+            guard abs(time - boundary) < 0.000001, left.fileName == right.fileName,
+                  abs(left.end - right.start) > 1.0 / 600.0 else { continue }
+            return boundary + min(frame / 2, right.duration / 2)
+        }
+        return time
+    }
+
     static func decodable(_ time: Double, duration: Double, frameDuration: Double) -> Double {
         guard duration.isFinite, duration > 0 else { return 0 }
         let frame = frameDuration.isFinite && frameDuration > 0 ? frameDuration : 1.0 / 30.0
@@ -2282,6 +2339,33 @@ struct EditProject: Identifiable, Codable, Hashable {
         clips[index] = draft.renderedClip()
         shiftLayers(startingAt: boundary, by: clips[index].duration - draft.originalDuration)
         return true
+    }
+
+    // 원본은 그대로 참조하고 편집 식별자만 새로 만듭니다.
+    // 원래 다음 클립으로 가던 전환은 복제본 뒤의 실제 경계로 이동합니다.
+    mutating func duplicateMainClip(id: UUID) -> EditClip? {
+        guard let index = clips.firstIndex(where: { $0.id == id }),
+              clips[index].duration.isFinite, clips[index].duration > 0 else { return nil }
+        let original = clips[index]
+        var copy = original
+        copy.id = UUID()
+        copy.additionalEffects = original.additionalEffects?.map { effect in
+            var value = effect
+            value.id = UUID()
+            return value
+        }
+        func clearTransition(_ clip: inout EditClip) {
+            clip.transitionOut = nil; clip.transitionTarget = nil
+            clip.transitionDuration = nil; clip.transitionBefore = nil; clip.transitionAfter = nil
+        }
+        if index + 1 >= clips.count || TransitionTiming.raw(left: original, right: clips[index + 1]) == nil {
+            clearTransition(&copy)
+        }
+        clearTransition(&clips[index])
+        let boundary = clips.prefix(index + 1).reduce(0.0) { $0 + $1.duration }
+        shiftLayers(startingAt: boundary, by: copy.duration)
+        clips.insert(copy, at: index + 1)
+        return copy
     }
 
     // 편집 경계 뒤에 시작하는 레이어의 영상과의 상대 위치를 유지합니다.
