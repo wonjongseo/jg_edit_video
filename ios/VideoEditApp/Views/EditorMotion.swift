@@ -41,7 +41,7 @@ extension EditorView {
             guard let clip = project.clips.first(where:{$0.id == id}), clip.duration > 0.02 else { return nil }
             let index = project.clips.firstIndex(where:{$0.id == id}) ?? 0
             return VisualMotionDraft(target:target,label:"영상 \(index+1)",timelineStart:clipStart(clip),duration:clip.duration,
-                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange)
+                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionColorFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange)
         case .pip(let id):
             guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
             let layer = layers[index]
@@ -67,7 +67,7 @@ extension EditorView {
 
     // 현재 시간에 실제 키가 있으면 채워진 마름모, 자동 생성 활성화는 별도의 배경으로 구분합니다.
     func contextualMotionButton(_ draft: VisualMotionDraft) -> some View {
-        let hasKey = draft.key(at:playhead) != nil
+        let hasKey = draft.key(at:playhead, frameDuration: motionFrameDuration) != nil
         let active = motionDraft != nil
         let enabled = draft.contains(playhead) && !wantsPlayback && !motionPlayAfterBuild &&
             !previewLoading && previewError == nil && trimDragClipID == nil && trackDrag == nil &&
@@ -138,6 +138,7 @@ extension EditorView {
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil; audioOpenedFromMore = false
         motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "변형"
+        motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionPathVisible = false; motionManageMessage = nil
         motionDetailsOpen = details; motionPresetConfirm = false; motionPendingPreset = nil
         motionPlayAfterBuild = false
         if explicit != nil {
@@ -145,10 +146,10 @@ extension EditorView {
             timelineViewportOffset = 0
         }
         if toggleKey {
-            motionSelectedTime = draft.toggleKey(at:playhead)
+            motionSelectedTime = draft.toggleKey(at:playhead, frameDuration: motionFrameDuration)
             if let key = motionSelectedTime { playhead = draft.globalTime(key) }
             UISelectionFeedbackGenerator().selectionChanged()
-        } else if let key = draft.key(at:playhead) {
+        } else if let key = draft.key(at:playhead, frameDuration: motionFrameDuration) {
             motionSelectedTime = key
         }
         motionDraft = draft
@@ -174,6 +175,22 @@ extension EditorView {
         motionDragOrigin = nil; motionPinchBase = nil; motionSnap = .init()
         playhead = min(project.duration,max(0,playhead))
         if rebuild { refreshPreview() }
+    }
+
+    var motionFrameDuration: Double {
+        let value = player.currentItem?.videoComposition?.frameDuration.seconds ?? 1.0/30
+        return value.isFinite && value > 0 ? value : 1.0/30
+    }
+
+    var motionAllowedChannels: [VisualMotionChannel] {
+        guard let draft = motionDraft else { return VisualMotionChannel.transformChannels }
+        if case .main(let id) = draft.target {
+            let clip = project.clips.first { $0.id == id }
+            return VisualMotionChannel.transformChannels + VisualMotionChannel.colorChannels.filter {
+                $0 != .filterIntensity || clip?.tintFilter != nil
+            }
+        }
+        return VisualMotionChannel.transformChannels
     }
 
     var motionValue: VisualMotionValue { motionDraft?.value(at:playhead) ?? VisualMotionValue() }
@@ -222,7 +239,7 @@ extension EditorView {
     func motionDecodeTime(_ logical: Double,item: AVPlayerItem) -> Double {
         var target = previewDecodeTime(logical,item:item)
         if let draft = motionDraft, abs(logical-draft.timelineRange.upperBound)<0.000001 {
-            let last = max(draft.timelineStart,draft.timelineRange.upperBound-1.0/30)
+            let last = max(draft.timelineStart,draft.timelineRange.upperBound-motionFrameDuration)
             target = min(target,last)
         }
         return target
@@ -277,25 +294,18 @@ extension EditorView {
     }
     func changeMotion(_ channel: VisualMotionChannel, point: CGPoint) {
         guard motionCanEdit,var draft = motionDraft else { return }
-        let raw = draft.storageTime(playhead)
-        let time = motionCurrentKey ?? draft.times.first(where:{abs($0-raw)<0.5/30*draft.rate}) ?? raw
+        guard motionAllowedChannels.contains(channel) else { return }
+        let time = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel)
+            ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
         let initial = draft.tracks.value(at:draft.storageRange.lowerBound,fallback:draft.fallback)
-        let initialPoint: CGPoint
-        switch channel {
-        case .position: initialPoint = initial.position
-        case .scale: initialPoint = CGPoint(x:initial.scale,y:0)
-        case .rotation: initialPoint = CGPoint(x:initial.rotation,y:0)
-        case .opacity: initialPoint = CGPoint(x:initial.opacity,y:0)
-        }
-        draft.tracks.set(channel,time:time,point:point,anchor:draft.storageRange.lowerBound,initial:initialPoint)
+        draft.tracks.set(channel,time:time,point:point,anchor:draft.storageRange.lowerBound,initial:channel.point(initial))
         if channel == .position || channel == .scale { draft.panRange = nil }
         motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
         updateMotionStill()
     }
     func addMotionKey(value: VisualMotionValue? = nil) {
         guard motionCanEdit,var draft = motionDraft else { return }
-        let raw = draft.storageTime(playhead)
-        let time = motionCurrentKey ?? draft.times.first(where:{abs($0-raw)<0.5/30*draft.rate}) ?? raw
+        let time = motionCurrentKey ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
         let current = draft.value(at:draft.globalTime(time))
         draft.tracks.add(at:time,value:value ?? current,anchor:time,fallback:current); draft.panRange = nil
         motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
@@ -309,14 +319,18 @@ extension EditorView {
     }
     func moveMotionKey(_ global: Double) {
         guard motionCanEdit,var draft = motionDraft,let key = motionCurrentKey else { return }
-        let time = draft.storageTime(global)
+        let time = draft.snappedStorageTime(global, frameDuration: motionFrameDuration)
         guard draft.tracks.move(from:key,to:time,in:draft.storageRange) else { return }
         draft.panRange = nil
         motionDraft = draft; motionSeek(draft.globalTime(time),select:time)
     }
     func setMotionEasing(_ id: String) {
         guard motionCanEdit,var draft = motionDraft,let key = motionCurrentKey else { return }
-        draft.tracks.setEasing(id,at:key); draft.panRange = nil; motionDraft = draft; updateMotionStill()
+        if let channel = motionChannel {
+            guard let selected = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel) else { return }
+            draft.tracks.setSegment(channel, at: selected, temporal: id)
+        } else { draft.tracks.setEasing(id,at:key) }
+        draft.panRange = nil; motionDraft = draft; updateMotionStill()
     }
     func resetMotion() {
         guard var draft = motionDraft else { return }
@@ -378,6 +392,7 @@ extension EditorView {
                         .allowsHitTesting(false)
                     if let draft = motionDraft {
                         motionTargetOutline(draft,size:size).allowsHitTesting(false)
+                        if motionPathVisible { motionPathOverlay(draft, size: size).allowsHitTesting(false) }
                     }
                     if motionSnap.x { Rectangle().fill(.red).frame(width:1.5).allowsHitTesting(false) }
                     if motionSnap.y { Rectangle().fill(.red).frame(height:1.5).allowsHitTesting(false) }
@@ -487,12 +502,14 @@ extension EditorView {
                     fxTabButton("변형",icon:"arrow.up.and.down.and.arrow.left.and.right",active:motionTab == "변형") { motionTab = "변형" }
                     fxTabButton("곡선",icon:"chart.line.uptrend.xyaxis",active:motionTab == "곡선") { motionTab = "곡선" }
                     fxTabButton("키 관리",icon:"diamond",active:motionTab == "키 관리") { motionTab = "키 관리" }
+                    fxTabButton("속성",icon:"list.bullet",active:motionTab == "속성") { motionTab = "속성" }
                 }.padding(.horizontal,8)
                 ScrollView {
                     if motionTab == "변형" { motionTransformControls.padding(10) }
                     else if motionTab == "곡선" { motionCurveControls.padding(10) }
-                    else { motionManageControls.padding(10) }
-                }.frame(height:135)
+                    else if motionTab == "속성" { motionPropertyWorkspace.padding(10) }
+                    else { motionManageControls.padding(10); motionBatchControls.padding(10) }
+                }.frame(height: motionTab == "속성" ? 210 : 165)
             }
         }.padding(.vertical,6).background(AppTheme.surface)
             .alert("기존 위치·크기 키프레임을 바꿀까요?",isPresented:$motionPresetConfirm) {
@@ -522,20 +539,30 @@ extension EditorView {
     var motionTransformControls: some View {
         let value = motionValue
         return VStack(spacing:10) {
-            motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100) {
+            motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
                 changeMotion(.position,point:CGPoint(x:$0,y:motionValue.position.y))
             }
-            motionSlider("세로 위치",value:value.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100) {
+            motionSlider("세로 위치",value:value.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
                 changeMotion(.position,point:CGPoint(x:motionValue.position.x,y:$0))
             }
-            motionSlider("확대",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100) {
+            motionSlider("확대",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
                 changeMotion(.scale,point:CGPoint(x:$0,y:0))
             }
-            motionSlider("회전",value:value.rotation,range:-360...360,format:"%.0f°") {
+            motionSlider("회전",value:value.rotation,range:-360...360,format:"%.0f°",channel:.rotation) {
                 changeMotion(.rotation,point:CGPoint(x:$0,y:0))
             }
-            motionSlider("투명도",value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100) {
+            motionSlider("투명도",value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100,channel:.opacity) {
                 changeMotion(.opacity,point:CGPoint(x:$0,y:0))
+            }
+            if motionAllowedChannels.contains(where: { $0.isColor }) {
+                Divider()
+                Text("색상 보정").font(.system(size:13,weight:.bold))
+                ForEach(motionAllowedChannels.filter { $0.isColor }, id: \.self) { channel in
+                    motionSlider(channel.title, value: motionValue.colorValues[channel.rawValue] ?? channel.defaultScalar,
+                        range: channel.scalarRange, format: "%.2f", channel: channel) {
+                        changeMotion(channel, point: CGPoint(x: $0, y: 0))
+                    }
+                }
             }
             HStack {
                 Button("중앙 정렬") { changeMotion(.position,point:CGPoint(x:0.5,y:0.5)) }
@@ -546,9 +573,12 @@ extension EditorView {
     }
 
     func motionSlider(_ label: String,value: Double,range: ClosedRange<Double>,format: String,multiplier: Double = 1,
-                              change: @escaping (Double)->Void) -> some View {
+                              channel: VisualMotionChannel? = nil, change: @escaping (Double)->Void) -> some View {
         VStack(spacing:2) {
             HStack {
+                if let channel {
+                    motionChannelKeyButton(channel)
+                }
                 Text(label).font(.system(size:12,weight:.medium))
                 Spacer()
                 Text(String(format:format,value*multiplier)).font(.system(size:12,design:.monospaced)).foregroundStyle(AppTheme.accent)
@@ -559,17 +589,17 @@ extension EditorView {
     }
 
     var motionCurveControls: some View {
-        let choices = [("linear","선형"),("easeIn","가속"),("easeOut","감속"),("easeInOut","부드럽게"),("hold","유지")]
+        let choices = [("linear","선형"),("easeIn","가속"),("easeOut","감속"),("easeInOut","부드럽게"),("hold","유지"),("bounce","바운스"),("elastic","탄성"),("overshoot","오버슈트")]
         return VStack(alignment:.leading,spacing:9) {
             Text(motionCurrentKey == nil ? "마름모를 선택해 주세요" : "선택한 키 → 다음 키").font(.system(size:13,weight:.bold))
             Text("이 키에서 다음 키로 이동하는 방식을 정합니다.").font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
             LazyVGrid(columns:[GridItem(.adaptive(minimum:90))],spacing:6) {
                 ForEach(choices,id:\.0) { id,title in
                     let active = motionDraft.map { draft in
-                        let points = VisualMotionChannel.allCases.compactMap { channel in
+                        let points = (motionChannel.map { [$0] } ?? motionAllowedChannels).compactMap { channel in
                             draft.tracks[channel]?.first { point in motionCurrentKey.map { abs(point.time-$0)<0.000001 } ?? false }
                         }
-                        return !points.isEmpty && points.allSatisfy { ($0.easing ?? "linear") == id }
+                        return !points.isEmpty && points.allSatisfy { MotionInterpolation.parts($0.easing).temporal == id }
                     } ?? false
                     Button { setMotionEasing(id) } label: {
                         VStack(spacing:4) {
@@ -579,8 +609,7 @@ extension EditorView {
                                     path.move(to:CGPoint(x:3,y:h-3))
                                     for step in 1...24 {
                                         let t = Double(step)/24
-                                        let y = id == "easeIn" ? t*t : id == "easeOut" ? 1-(1-t)*(1-t) :
-                                            id == "easeInOut" ? t*t*(3-2*t) : id == "hold" ? (step == 24 ? 1 : 0) : t
+                                        let y = MotionInterpolation.progress(id, at: t)
                                         path.addLine(to:CGPoint(x:3+(w-6)*t,y:h-3-(h-6)*y))
                                     }
                                 }.stroke(active ? AppTheme.accent : AppTheme.secondaryText,style:StrokeStyle(lineWidth:2,lineCap:.round))
@@ -591,6 +620,7 @@ extension EditorView {
                     }.buttonStyle(.plain).disabled(!motionCanEdit || motionCurrentKey == nil)
                 }
             }
+            motionCustomCurveControls
         }
     }
 
