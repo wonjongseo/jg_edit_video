@@ -233,8 +233,16 @@ struct AudioValueSlider: View {
             HStack {
                 Text(title).font(.system(size: 12, weight: .medium))
                 Spacer()
-                Text(format(displayed)).font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(AppTheme.accent)
+                Button {
+                    commit(min(bounds.upperBound, max(bounds.lowerBound, 1)))
+                } label: {
+                    Image(systemName: "arrow.counterclockwise").frame(width: 34,height: 34)
+                }.buttonStyle(.plain).accessibilityLabel("음량 기본값")
+                EditorNumericValueButton(label: title,value: displayed,range: bounds,format: "%.0f%%",multiplier: 100,
+                    displayText: format(displayed),onChange: { next in
+                        let snapped = min(bounds.upperBound,max(bounds.lowerBound,(next/step).rounded()*step))
+                        if abs(snapped-value)>0.0001 { commit(snapped) }
+                    })
             }
             Slider(value: Binding(get: { displayed }, set: { next in
                 if editing { draft = next }
@@ -503,6 +511,7 @@ struct EditorNumericValueButton: View {
     let range: ClosedRange<Double>
     let format: String
     let multiplier: Double
+    var displayText: String? = nil
     let onChange: (Double) -> Void
     @State private var editing = false
     @State private var input = ""
@@ -516,7 +525,7 @@ struct EditorNumericValueButton: View {
             input = String(format: "%.3f", value * multiplier)
             editing = true
         } label: {
-            Text(String(format: format, value * multiplier))
+            Text(displayText ?? String(format: format, value * multiplier))
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .foregroundStyle(AppTheme.accent)
                 .padding(.horizontal, 8).frame(minHeight: 34)
@@ -721,5 +730,27 @@ struct EditorTrackPanelHeader<Trailing: View>: View {
             Spacer(minLength: 0)
             trailing()
         }.frame(minHeight: 44)
+    }
+}
+
+
+struct EditorControlTab: View {
+    let title: String
+    var icon: String? = nil
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon { Image(systemName: icon) }
+                Text(title)
+            }.font(.system(size: 12, weight: selected ? .bold : .medium))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
+                            in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
