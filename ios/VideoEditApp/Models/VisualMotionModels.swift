@@ -6,6 +6,22 @@ import AVFoundation
 // 오버레이/PIP는 기존 프로젝트 시간 규약을 유지합니다.
 enum VisualMotionChannel: String, CaseIterable {
     case position, scale, rotation, opacity
+    var title: String {
+        switch self {
+        case .position: return "위치 X/Y"
+        case .scale: return "크기"
+        case .rotation: return "회전"
+        case .opacity: return "불투명도"
+        }
+    }
+    func point(_ value: VisualMotionValue) -> CGPoint {
+        switch self {
+        case .position: return value.position
+        case .scale: return CGPoint(x: value.scale, y: 0)
+        case .rotation: return CGPoint(x: value.rotation, y: 0)
+        case .opacity: return CGPoint(x: value.opacity, y: 0)
+        }
+    }
 }
 
 struct VisualMotionValue: Equatable {
@@ -83,6 +99,44 @@ struct VisualMotionTracks: Codable, Equatable {
         set(.opacity,time:time,point:CGPoint(x:value.opacity,y:0),anchor:anchor,initial:CGPoint(x:fallback.opacity,y:0))
     }
 
+    func times(for channel: VisualMotionChannel, in range: ClosedRange<Double>) -> [Double] {
+        (self[channel] ?? []).map(\.time).filter { $0.isFinite && range.contains($0) }
+    }
+    mutating func remove(_ channel: VisualMotionChannel, at time: Double) {
+        self[channel] = self[channel]?.filter { abs($0.time - time) > 0.000001 }
+    }
+    mutating func setSegment(_ channel: VisualMotionChannel, at time: Double, temporal: String? = nil, spatial: Double? = nil) {
+        self[channel] = self[channel]?.map { point in
+            guard abs(point.time - time) < 0.000001 else { return point }
+            var updated = point
+            let previous = MotionInterpolation.parts(point.easing)
+            updated.easing = MotionInterpolation.combined(temporal: temporal ?? previous.temporal,
+                spatial: channel == .position ? (spatial ?? previous.spatial) : 0)
+            return updated
+        }
+    }
+    @discardableResult
+    mutating func moveSelection(_ selection: Set<MotionKeyReference>, delta: Double, in range: ClosedRange<Double>) -> Bool {
+        guard delta.isFinite, !selection.isEmpty else { return false }
+        var updated = self
+        for channel in VisualMotionChannel.allCases {
+            let keys = selection.filter { $0.channel == channel }
+            guard !keys.isEmpty else { continue }
+            let points = self[channel] ?? []
+            let selected = points.filter { p in keys.contains(where: { abs($0.time - p.time) < 0.000001 }) }
+            guard selected.count == keys.count else { return false }
+            let remaining = points.filter { p in !keys.contains(where: { abs($0.time - p.time) < 0.000001 }) }
+            let moved = selected.map { p -> MotionPoint in var copy = p; copy.time += delta; return copy }
+            guard moved.allSatisfy({ p in range.contains(p.time) && !remaining.contains(where: { abs($0.time - p.time) < 0.000001 }) }) else { return false }
+            updated[channel] = remaining + moved
+        }
+        self = updated
+        return true
+    }
+    mutating func deleteSelection(_ selection: Set<MotionKeyReference>) {
+        for key in selection { remove(key.channel, at: key.time) }
+    }
+
     mutating func remove(at time: Double) {
         for channel in VisualMotionChannel.allCases { self[channel] = self[channel]?.filter { abs($0.time-time) > 0.000001 } }
     }
@@ -106,7 +160,7 @@ struct VisualMotionTracks: Codable, Equatable {
             guard let points = self[channel] else { continue }
             self[channel] = points.map { point in
                 var value = point
-                if abs(value.time-time) < 0.000001 { value.easing = easing }
+                if abs(value.time-time) < 0.000001 { value.easing = MotionInterpolation.combined(temporal: easing, spatial: MotionInterpolation.parts(point.easing).spatial) }
                 return value
             }
         }
@@ -202,6 +256,13 @@ struct VisualMotionDraft: Equatable {
     }
     func globalTime(_ storage: Double) -> Double { timelineStart+(storage-origin)/rate }
     var times: [Double] { tracks.times(in:storageRange) }
+    func snappedStorageTime(_ global: Double, frameDuration: Double) -> Double {
+        guard frameDuration.isFinite, frameDuration > 0, rate.isFinite, rate > 0 else { return storageTime(global) }
+        let relative = min(duration, max(0, global - timelineStart))
+        if relative <= 0.000001 || duration - relative <= 0.000001 { return storageTime(global) }
+        return storageTime((global / frameDuration).rounded() * frameDuration)
+    }
+
     func value(at global: Double) -> VisualMotionValue { tracks.value(at:storageTime(global),fallback:fallback) }
 
     func contains(_ global: Double) -> Bool {
@@ -328,20 +389,16 @@ struct MotionPoint: Codable, Equatable {
     static func position(_ points: [MotionPoint]?, at time: Double, fallback: CGPoint) -> CGPoint {
         guard let points, let first = points.first, let last = points.last else { return fallback }
         if time <= first.time { return CGPoint(x: first.x, y: first.y) }
-        for (a, b) in zip(points, points.dropFirst()) where time <= b.time {
-            if time == b.time { return CGPoint(x:b.x,y:b.y) }
-            let raw = min(1, max(0, (time - a.time) / max(0.00001, b.time - a.time)))
-            let t: Double
-            switch a.easing {
-            case "easeIn": t = raw * raw
-            case "easeOut": t = 1 - (1 - raw) * (1 - raw)
-            case "easeInOut": t = raw * raw * (3 - 2 * raw)
-            case "hold": t = 0
-            default: t = raw
-            }
-            return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        if time >= last.time { return CGPoint(x: last.x, y: last.y) }
+        var low = 0, high = points.count - 1
+        while high - low > 1 {
+            let mid = (low + high) / 2
+            if points[mid].time < time { low = mid } else { high = mid }
         }
-        return CGPoint(x: last.x, y: last.y)
+        let a = points[low], b = points[high]
+        if time == b.time { return CGPoint(x: b.x, y: b.y) }
+        let raw = min(1, max(0, (time - a.time) / max(0.00001, b.time - a.time)))
+        return MotionInterpolation.sample(from: a, to: b, progress: raw)
     }
 
     // 자동 키가 꺼진 일반 편집은 경로를 평행 이동하고 키의 시간·곡선을 보존합니다.
@@ -380,5 +437,71 @@ struct MotionPoint: Codable, Equatable {
             .map { MotionPoint(time: $0.time - start, x: $0.x, y: $0.y, easing: $0.easing) }
         result.append(MotionPoint(time: end - start, x: last.x, y: last.y))
         return result
+    }
+}
+
+
+struct MotionKeyReference: Hashable {
+    let channel: VisualMotionChannel
+    let time: Double
+}
+
+// 기존 easing 문자열을 확장해 기존 시간 재배치 코드와 JSON 호환성을 유지합니다.
+enum MotionInterpolation {
+    static func parts(_ value: String?) -> (temporal: String, spatial: Double) {
+        let tokens = (value ?? "linear").split(separator: "|", omittingEmptySubsequences: false)
+        let temporal = tokens.first.map(String.init) ?? "linear"
+        let spatial = tokens.count > 1 ? (Double(tokens[1]) ?? 0) : 0
+        return (temporal, spatial.isFinite ? min(1, max(-1, spatial)) : 0)
+    }
+    static func combined(temporal: String, spatial: Double) -> String {
+        spatial == 0 ? temporal : temporal + "|" + String(spatial)
+    }
+    static func bezier(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) -> String {
+        "bezier:" + [x1,y1,x2,y2].map { String($0) }.joined(separator: ",")
+    }
+    static func progress(_ value: String?, at raw: Double) -> Double {
+        let t = min(1, max(0, raw))
+        if t == 0 || t == 1 { return t }
+        let id = parts(value).temporal
+        if id.hasPrefix("reverse:") { return 1 - progress(String(id.dropFirst(8)), at: 1 - t) }
+        if id.hasPrefix("bezier:") {
+            let p = id.dropFirst(7).split(separator: ",").compactMap { Double($0) }
+            if p.count == 4, p.allSatisfy(\.isFinite) {
+                let x1 = min(1,max(0,p[0])), x2 = min(1,max(0,p[2]))
+                func cubic(_ u: Double, _ a: Double, _ b: Double) -> Double {
+                    let v = 1-u
+                    return 3*v*v*u*a + 3*v*u*u*b + u*u*u
+                }
+                var lo = 0.0, hi = 1.0
+                for _ in 0..<18 {
+                    let mid = (lo+hi)/2
+                    if cubic(mid,x1,x2) < t { lo = mid } else { hi = mid }
+                }
+                return cubic((lo+hi)/2,min(2,max(-1,p[1])),min(2,max(-1,p[3])))
+            }
+        }
+        switch id {
+        case "easeIn": return t*t
+        case "easeOut": return 1-(1-t)*(1-t)
+        case "easeInOut": return t*t*(3-2*t)
+        case "hold": return 0
+        case "overshoot": let u = t-1; return 1+2.70158*u*u*u+1.70158*u*u
+        case "elastic": return pow(2,-10*t)*sin((t*10-0.75)*2*Double.pi/3)+1
+        case "bounce":
+            let n = 7.5625, d = 2.75
+            if t < 1/d { return n*t*t }
+            if t < 2/d { let u=t-1.5/d; return n*u*u+0.75 }
+            if t < 2.5/d { let u=t-2.25/d; return n*u*u+0.9375 }
+            let u=t-2.625/d; return n*u*u+0.984375
+        default: return t
+        }
+    }
+    static func sample(from a: MotionPoint, to b: MotionPoint, progress raw: Double) -> CGPoint {
+        let t = progress(a.easing, at: raw)
+        let bend = parts(a.easing).spatial
+        let dx = b.x-a.x, dy = b.y-a.y
+        let spatial = 2*(1-t)*t*bend
+        return CGPoint(x: a.x+dx*t-dy*spatial, y: a.y+dy*t+dx*spatial)
     }
 }
