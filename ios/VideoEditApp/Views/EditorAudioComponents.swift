@@ -364,7 +364,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
 
     private var landscape: Bool { size.width > size.height }
     private var available: CGFloat { max(1, (landscape ? size.width : size.height) - 24) }
-    private var base: Double { storedFraction.isFinite ? storedFraction : defaultFraction }
+    private var base: Double { expanded ? 1 : (storedFraction.isFinite ? storedFraction : defaultFraction) }
     private var resizing: Bool { translation != nil }
     private var expanded: Bool { previousFraction != nil }
     private func fraction(_ movement: CGFloat = 0) -> CGFloat {
@@ -377,12 +377,12 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     }
 
     private func toggleDetailSize() {
-        if let previous = previousFraction {
-            previousFraction = nil
-            commit(fraction(available * (fraction() - previous)))
-        } else {
-            previousFraction = fraction()
-            commit(fraction(-available))
+        // 확대는 일시적인 UI 상태입니다. 나갔다 돌아와도 마지막 직접 조절 비율은 유지합니다.
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if expanded { previousFraction = nil }
+            else { previousFraction = fraction() }
         }
     }
 
@@ -453,8 +453,9 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
                     state = landscape ? value.translation.width : value.translation.height
                 }
                 .onEnded { value in
+                    let next = fraction(landscape ? value.translation.width : value.translation.height)
                     previousFraction = nil
-                    commit(fraction(landscape ? value.translation.width : value.translation.height))
+                    commit(next)
                 })
             .onTapGesture(count: 2) { toggleDetailSize() }
             .accessibilityElement(children: .ignore)
@@ -463,8 +464,12 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
             .accessibilityHint("드래그하여 조절, 두 번 탭하여 상세 영역 확대 또는 복원")
             .accessibilityAdjustableAction { direction in
                 switch direction {
-                case .increment: commit(fraction(-available * 0.05))
-                case .decrement: commit(fraction(available * 0.05))
+                case .increment:
+                    let next = fraction(-available * 0.05)
+                    previousFraction = nil; commit(next)
+                case .decrement:
+                    let next = fraction(available * 0.05)
+                    previousFraction = nil; commit(next)
                 @unknown default: break
                 }
             }
@@ -529,5 +534,78 @@ struct EditorNumericValueButton: View {
         } message: {
             Text(String(format: "입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
         }
+    }
+}
+
+
+// 선택한 대상의 시간 범위만 표시합니다. 프로젝트 시간은 그대로 사용합니다.
+// 드래그 도중에는 로컬 커서만 움직이고 종료 시 한 번 탐색하여 합성 요청을 줄입니다.
+struct EditorSelectionTimeStrip: View {
+    let range: ClosedRange<Double>
+    let time: Double
+    var keys: [Double] = []
+    let onSeek: (Double) -> Void
+    @GestureState private var dragFraction: Double? = nil
+
+    private var duration: Double { max(0.000001, range.upperBound - range.lowerBound) }
+    private func fraction(_ value: Double) -> Double {
+        min(1,max(0,(value-range.lowerBound)/duration))
+    }
+    private func position(_ x: CGFloat,width: CGFloat) -> Double {
+        min(1,max(0,Double(x/max(1,width))))
+    }
+
+    var body: some View {
+        VStack(spacing: 3) {
+            GeometryReader { geo in
+                let f = dragFraction ?? fraction(time)
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 5).fill(AppTheme.elevated)
+                    Rectangle().fill(AppTheme.accent.opacity(0.12))
+                        .frame(width: geo.size.width * CGFloat(f))
+                    Canvas { context,size in
+                        for key in keys where key.isFinite && range.contains(key) {
+                            let x = min(size.width-4,max(4,size.width * CGFloat(fraction(key))))
+                            let y = size.height / 2
+                            var path = Path()
+                            path.move(to: CGPoint(x: x,y: y-4))
+                            path.addLine(to: CGPoint(x: x+4,y: y))
+                            path.addLine(to: CGPoint(x: x,y: y+4))
+                            path.addLine(to: CGPoint(x: x-4,y: y))
+                            path.closeSubpath()
+                            context.fill(path,with: .color(AppTheme.accent))
+                        }
+                    }.allowsHitTesting(false)
+                    Rectangle().fill(AppTheme.primaryText).frame(width: 2,height: 27)
+                        .position(x: min(geo.size.width-1,max(1,geo.size.width*CGFloat(f))),y: geo.size.height/2)
+                }.contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .updating($dragFraction) { value,state,transaction in
+                            transaction.disablesAnimations = true
+                            state = position(value.location.x,width: geo.size.width)
+                        }
+                        .onEnded { value in
+                            onSeek(range.lowerBound+position(value.location.x,width: geo.size.width)*duration)
+                        })
+            }.frame(height: 28)
+            HStack {
+                Text(range.lowerBound.timeLabel)
+                Spacer()
+                Text((range.lowerBound+(dragFraction ?? fraction(time))*duration).timeLabel)
+                    .foregroundStyle(AppTheme.accent)
+                Spacer()
+                Text(range.upperBound.timeLabel)
+            }.font(.system(size: 10,design: .monospaced))
+        }.padding(.horizontal,10).padding(.vertical,4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("선택 구간 시간")
+            .accessibilityValue(time.timeLabel)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: onSeek(min(range.upperBound,max(range.lowerBound,time+duration*0.05)))
+                case .decrement: onSeek(min(range.upperBound,max(range.lowerBound,time-duration*0.05)))
+                @unknown default: break
+                }
+            }
     }
 }
