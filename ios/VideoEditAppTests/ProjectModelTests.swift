@@ -403,6 +403,77 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(legacy.visualMotion(at:2),fallback)
     }
 
+    func testKeyframeWorkspaceChannelSelectionAndCollisionAreAtomic() {
+        var tracks = VisualMotionTracks()
+        tracks.position = [MotionPoint(time:0,x:0.2,y:0.3),MotionPoint(time:2,x:0.8,y:0.9)]
+        tracks.scale = [MotionPoint(time:0,x:1,y:0),MotionPoint(time:2,x:2,y:0)]
+        let selected: Set<MotionKeyReference> = [.init(channel:.position,time:0)]
+        let old = tracks
+        XCTAssertFalse(tracks.moveSelection(selected,delta:2,in:0...4))
+        XCTAssertEqual(tracks,old)
+        XCTAssertFalse(tracks.moveSelection(selected,delta:-1,in:0...4))
+        XCTAssertTrue(tracks.moveSelection(selected,delta:1,in:0...4))
+        XCTAssertEqual(tracks.position?.map(\.time),[1,2])
+        XCTAssertEqual(tracks.scale,old.scale)
+        tracks.remove(.position,at:1)
+        XCTAssertEqual(tracks.position?.map(\.time),[2])
+        XCTAssertEqual(tracks.scale,old.scale)
+    }
+
+    func testKeyframeWorkspaceBezierSpatialAndLegacyCurves() throws {
+        XCTAssertEqual(MotionInterpolation.progress("linear",at:0.25),0.25,accuracy:0.00001)
+        XCTAssertEqual(MotionInterpolation.progress("hold",at:0.99),0)
+        let custom = MotionInterpolation.bezier(0.25,0.25,0.75,0.75)
+        XCTAssertEqual(MotionInterpolation.progress(custom,at:0.35),0.35,accuracy:0.00001)
+        for curve in ["bounce","elastic","overshoot",custom] {
+            XCTAssertEqual(MotionInterpolation.progress(curve,at:0),0)
+            XCTAssertEqual(MotionInterpolation.progress(curve,at:1),1)
+        }
+        let a = MotionPoint(time:0,x:0,y:0,easing:"linear|0.5")
+        let b = MotionPoint(time:2,x:1,y:0)
+        let mid = MotionPoint.position([a,b],at:1,fallback:.zero)
+        XCTAssertEqual(mid.x,0.5,accuracy:0.00001)
+        XCTAssertEqual(mid.y,0.25,accuracy:0.00001)
+        let restored = try JSONDecoder().decode(MotionPoint.self,from:JSONEncoder().encode(a))
+        XCTAssertEqual(restored,a)
+    }
+
+    func testKeyframeWorkspaceClipboardRateReverseAndRejectedPaste() throws {
+        var source = VisualMotionTracks()
+        source.scale = [MotionPoint(time:2,x:1,y:0,easing:"easeIn"),MotionPoint(time:6,x:2,y:0)]
+        let selected: Set<MotionKeyReference> = [.init(channel:.scale,time:2),.init(channel:.scale,time:6)]
+        let clipboard = try XCTUnwrap(MotionKeyClipboard(tracks:source,selection:selected,rate:2))
+        XCTAssertEqual(clipboard.duration,2)
+        var destination = VisualMotionTracks()
+        XCTAssertNotNil(destination.paste(clipboard.reversed(),at:1,rate:0.5,in:0...4,allowed:[.scale]))
+        XCTAssertEqual(destination.scale?.map(\.time),[1,2])
+        XCTAssertEqual(destination.scale?.first?.x,2)
+        XCTAssertEqual(destination.value(at:1.5,fallback:VisualMotionValue()).scale,1.25,accuracy:0.00001)
+        let old = destination
+        XCTAssertNil(destination.paste(clipboard,at:1,rate:1,in:0...4,allowed:[.scale]))
+        XCTAssertEqual(destination,old)
+        XCTAssertNil(destination.paste(clipboard,at:0,rate:1,in:0...4,allowed:[.opacity]))
+    }
+
+    func testKeyframeWorkspaceFrameSnapAndAnimatedColorRoundTrip() throws {
+        var clip = EditClip(fileName:"main",sourceDuration:10,start:2,end:8,speed:2)
+        clip.brightness = -0.1
+        var tracks = VisualMotionTracks()
+        tracks.set(.brightness,time:2,point:CGPoint(x:-0.1,y:0),anchor:2,initial:CGPoint(x:-0.1,y:0))
+        tracks.set(.brightness,time:6,point:CGPoint(x:0.3,y:0),anchor:2,initial:CGPoint(x:-0.1,y:0))
+        clip.mainMotion = tracks
+        XCTAssertEqual(try XCTUnwrap(clip.animatedColor(at:1).brightness),0.1,accuracy:0.00001)
+        XCTAssertEqual(clip.brightness,-0.1)
+        var trimmed = clip; trimmed.start = 4
+        XCTAssertEqual(try XCTUnwrap(trimmed.animatedColor(at:0).brightness),0.1,accuracy:0.00001)
+        let restored = try JSONDecoder().decode(EditClip.self,from:JSONEncoder().encode(clip))
+        XCTAssertEqual(restored,clip)
+        let draft = VisualMotionDraft(target:.main(clip.id),label:"main",timelineStart:1,duration:3,
+            origin:2,rate:2,fallback:VisualMotionValue(),tracks:tracks)
+        XCTAssertEqual(draft.snappedStorageTime(1.043,frameDuration:1.0/24),2+2.0/24,accuracy:0.00001)
+        XCTAssertEqual(draft.snappedStorageTime(4,frameDuration:1.0/24),8,accuracy:0.00001)
+    }
+
     func testVisualMotionChannelsHoldMoveCopyAndPanRange() throws {
         var tracks = VisualMotionTracks()
         tracks.set(.rotation,time:0,point:CGPoint(x:0,y:0),anchor:0,initial:.zero)
