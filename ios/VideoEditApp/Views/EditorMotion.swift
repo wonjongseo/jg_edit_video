@@ -65,7 +65,7 @@ extension EditorView {
         }
     }
 
-    // 현재 시간에 실제 키가 있으면 채워진 마름모, 자동 생성 활성화는 별도의 배경으로 구분합니다.
+    // 일반 화면에서는 진입만 하고, 키프레임 편집 화면 안에서는 현재 키를 추가/삭제합니다.
     func contextualMotionButton(_ draft: VisualMotionDraft) -> some View {
         let hasKey = draft.key(at:playhead, frameDuration: motionFrameDuration) != nil
         let active = motionDraft != nil
@@ -73,57 +73,43 @@ extension EditorView {
             !previewLoading && previewError == nil && trimDragClipID == nil && trackDrag == nil &&
             clipDragID == nil && overlayDragPosition == nil && overlayPinch == nil && overlayRotate == nil &&
             pipDragPosition == nil
-        let gesture = LongPressGesture(minimumDuration:0.45,maximumDistance:10)
-            .exclusively(before:TapGesture())
-            .onEnded { result in
-                guard enabled else { return }
-                switch result {
-                case .first(_): openContextualMotionDetails()
-                case .second(_): toggleContextualMotionKey()
-                }
+        let title = active ? (hasKey ? "키 삭제" : "키 추가") : "키프레임"
+        return Button {
+            guard enabled else { return }
+            if active { toggleContextualMotionKey() }
+            else { beginMotionEditor() }
+        } label: {
+            VStack(spacing:2) {
+                Image(systemName:hasKey ? "diamond.fill" : "diamond")
+                    .font(.system(size:20,weight:.semibold))
+                Text(!draft.contains(playhead) ? "범위 밖" : title)
+                    .font(.system(size:9,weight:.semibold)).lineLimit(1)
             }
-        return VStack(spacing:2) {
-            Image(systemName:hasKey ? "diamond.fill" : "diamond")
-                .font(.system(size:20,weight:.semibold))
-            Text(!draft.contains(playhead) ? "범위 밖" : "키프레임")
-                .font(.system(size:9,weight:.semibold)).lineLimit(1)
-        }
-        .foregroundStyle(active || hasKey ? AppTheme.accent : AppTheme.primaryText)
-        .frame(width:54,height:44)
-        .background(active ? AppTheme.accent.opacity(0.18) : AppTheme.elevated,in:RoundedRectangle(cornerRadius:10))
-        .overlay { RoundedRectangle(cornerRadius:10).strokeBorder(active ? AppTheme.accent : AppTheme.line,lineWidth:active ? 1.5 : 1) }
+            .foregroundStyle(active || hasKey ? AppTheme.accent : AppTheme.primaryText)
+            .frame(width:54,height:44)
+            .background(active ? AppTheme.accent.opacity(0.18) : AppTheme.elevated,in:RoundedRectangle(cornerRadius:10))
+            .overlay { RoundedRectangle(cornerRadius:10).strokeBorder(active ? AppTheme.accent : AppTheme.line,lineWidth:active ? 1.5 : 1) }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
         .opacity(enabled ? 1 : 0.4)
-        .contentShape(Rectangle())
-        .gesture(gesture)
         .disabled(!enabled)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(hasKey ? "키프레임 삭제" : "키프레임 추가")
+        .accessibilityLabel(active ? title : "키프레임 편집 열기")
         .accessibilityValue(active && motionAutoKeyEnabled ? "자동 추가 켜짐" : "자동 추가 꺼짐")
-        .accessibilityHint(enabled ? "탭하여 현재 키를 추가하거나 삭제합니다. 길게 눌러 상세 편집을 엽니다." : "일시정지하고 선택한 클립 안으로 재생 헤드를 이동하세요.")
-        .accessibilityAction { if enabled { toggleContextualMotionKey() } }
-        .accessibilityAction(named: Text("상세 설정 및 프리셋")) { if enabled { openContextualMotionDetails() } }
+        .accessibilityHint(enabled ? (active ? "현재 시각의 키를 추가하거나 삭제합니다." : "기존 키를 변경하지 않고 키프레임 편집 화면을 엽니다.") : "일시정지하고 선택한 클립 안으로 재생 헤드를 이동하세요.")
         .accessibilityIdentifier("editor.contextualKeyframe")
     }
 
     func toggleContextualMotionKey() {
-        if motionDraft != nil {
-            if motionCurrentKey != nil { removeMotionKey() }
-            else { addMotionKey() }
-        } else {
-            beginMotionEditor(toggleKey:true)
-        }
-    }
-
-    func openContextualMotionDetails() {
-        if motionDraft != nil { motionDetailsOpen = true }
-        else { beginMotionEditor(details:true) }
+        guard motionDraft != nil else { return }
+        if motionCurrentKey != nil { removeMotionKey() }
+        else { addMotionKey() }
     }
 
     // 일반 도구/헤더를 바꾸지 않고 선택된 대상만 자동 키 편집 상태로 진입합니다.
-    func beginMotionEditor(target explicit: VisualMotionTarget? = nil, toggleKey: Bool = false, details: Bool = false, selectKeyAt markerTime: Double? = nil) {
+    func beginMotionEditor(target explicit: VisualMotionTarget? = nil, selectKeyAt markerTime: Double? = nil) {
         guard motionDraft == nil, transitionDraft == nil, !canvasMode, !overlayDraftMode,
               !audioMode, !audioBusy, colorDraft == nil, effectDraft == nil, !importing, !trackingOverlay,
-              let target = explicit ?? selectedMotionTarget, var draft = makeMotionDraft(target) else { return }
+              let target = explicit ?? selectedMotionTarget, let draft = makeMotionDraft(target) else { return }
         if explicit == nil {
             guard draft.contains(playhead), !wantsPlayback, !previewLoading, previewError == nil else { return }
         }
@@ -141,7 +127,7 @@ extension EditorView {
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil; audioOpenedFromMore = false
         motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "변형"
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
-        motionDetailsOpen = details; motionPresetConfirm = false; motionPendingPreset = nil
+        motionPresetConfirm = false; motionPendingPreset = nil
         motionPlayAfterBuild = false
         if explicit != nil {
             playhead = min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,playhead))
@@ -151,10 +137,6 @@ extension EditorView {
             // 타임라인 마름모 탭은 선택만 합니다. 기존 키 추가/삭제 로직은 실행하지 않습니다.
             playhead = draft.globalTime(markerKey)
             motionSelectedTime = markerKey
-        } else if toggleKey {
-            motionSelectedTime = draft.toggleKey(at:playhead, frameDuration: motionFrameDuration)
-            if let key = motionSelectedTime { playhead = draft.globalTime(key) }
-            UISelectionFeedbackGenerator().selectionChanged()
         } else if let key = draft.key(at:playhead, frameDuration: motionFrameDuration) {
             motionSelectedTime = key
         }
@@ -178,7 +160,6 @@ extension EditorView {
         }
         cancelMotionFastFrame()
         motionDraft = nil; motionSelectedTime = nil; motionPresetConfirm = false; motionPendingPreset = nil
-        motionDetailsOpen = false
         motionDragOrigin = nil; motionPinchBase = nil; motionSnap = .init()
         playhead = min(project.duration,max(0,playhead))
         if rebuild { refreshPreview() }
@@ -312,7 +293,7 @@ extension EditorView {
     }
 
     func scrubMotionDetail(to global: Double) {
-        guard let draft = motionDraft, motionDetailsOpen, !motionPlayAfterBuild, global.isFinite else { return }
+        guard let draft = motionDraft, !motionPlayAfterBuild, global.isFinite else { return }
         if scrubStart == nil { beginTimelineScrub() }
         updateSeekPosition(min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,global)))
         requestScrubPreview()
@@ -498,28 +479,10 @@ extension EditorView {
         }
     }
 
-    var motionInlinePanel: some View {
-        VStack(spacing: 3) {
-            motionEditorHeader(detail: false)
-            motionQuickControls(detail: false)
-        }.padding(.vertical,6).background(AppTheme.surface)
-            .modifier(MotionTemplateConfirmation(show: $motionPresetConfirm,
-                cancel: { motionPendingPreset = nil },
-                apply: {
-                    guard let preset = motionPendingPreset else { return }
-                    motionPendingPreset = nil; applyMotionPreset(preset)
-                }))
-    }
-
-    func motionEditorHeader(detail: Bool) -> some View {
+    var motionEditorHeader: some View {
         HStack(spacing: 6) {
-            if detail {
-                Button { motionDetailsOpen = false } label: {
-                    Image(systemName: "chevron.left").frame(width: 36,height: 44)
-                }.buttonStyle(.plain).accessibilityLabel("간편 편집으로 돌아가기")
-            }
             VStack(alignment: .leading,spacing: 3) {
-                Text(detail ? "키프레임 상세 편집" : "키프레임")
+                Text("키프레임 편집")
                     .font(.system(size: 14,weight: .bold))
                 Text((motionDraft?.label ?? "") + (motionAutoKeyEnabled ? " · 자동 추가 켜짐" : " · 자동 추가 꺼짐"))
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
@@ -530,7 +493,7 @@ extension EditorView {
         }.padding(.horizontal, 10).frame(minHeight: 44)
     }
 
-    func motionQuickControls(detail: Bool) -> some View {
+    var motionQuickControls: some View {
         HStack(spacing: 4) {
             Button { navigateMotionKey(previous: true) } label: {
                 Image(systemName: "backward.end.fill").frame(width: 34,height: 44)
@@ -551,9 +514,6 @@ extension EditorView {
                         .font(.system(size: 11,weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).frame(minHeight: 44)
                 }.disabled(!motionCanEdit)
                     .accessibilityHint("미리 만들어진 위치와 크기 애니메이션을 선택한 영상 전체에 적용합니다.")
-            }
-            if !detail {
-                EditorDetailEntry { motionDetailsOpen = true }
             }
         }.buttonStyle(.plain).padding(.horizontal, 8)
     }
@@ -612,8 +572,8 @@ extension EditorView {
 
     var motionDetailPanel: some View {
         VStack(spacing: 0) {
-            motionEditorHeader(detail: true)
-            motionQuickControls(detail: true)
+            motionEditorHeader
+            motionQuickControls
             HStack(spacing: 4) {
                 fxTabButton("변형",icon:"arrow.up.and.down.and.arrow.left.and.right",active:motionTab == "변형") { motionTab = "변형" }
                 fxTabButton("속성",icon:"list.bullet",active:motionTab == "속성") { motionTab = "속성" }
