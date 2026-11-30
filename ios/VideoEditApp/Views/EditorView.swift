@@ -701,7 +701,9 @@ struct EditorView: View {
         .sheet(isPresented: $showSubtitleTranslation) {
             if #available(iOS 18.0, *) {
                 SubtitleTranslationView(items: SubtitleTranslationPolicy.eligible(project.canvasOverlays),
-                    duration: project.duration, initialSelection: subtitleTranslationSelection) { original, translated, options in
+                    duration: project.duration, initialSelection: subtitleTranslationSelection,
+                    savedLanguages: project.subtitleTranslationLanguages,
+                    onLanguageChange: rememberSubtitleTranslationLanguages) { original, translated, options in
                     applyTranslatedCaptions(original: original, translated: translated, options: options)
                 }
             }

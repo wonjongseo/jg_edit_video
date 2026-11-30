@@ -6,6 +6,42 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testProjectTranslationLanguagesRoundTripAndLegacyCompatibility() throws {
+        let legacy = EditProject(name: "legacy", clips: [])
+        let legacyDecoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(legacy))
+        XCTAssertNil(legacyDecoded.subtitleTranslationLanguages)
+        var project = legacy
+        project.subtitleTranslationLanguages = SubtitleTranslationLanguageSettings(sourceLanguage: "ja", targetLanguage: "ko")
+        let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(decoded.subtitleTranslationLanguages, project.subtitleTranslationLanguages)
+        XCTAssertNil(EditProject(name: "other", clips: []).subtitleTranslationLanguages)
+    }
+
+    func testTranslationLanguagesRestoreSelectionAndFallback() {
+        let supported = ["ja", "ko", "en"]
+        XCTAssertEqual(SubtitleTranslationLanguageSettings.restored(nil, supportedIdentifiers: supported),
+                       SubtitleTranslationLanguageSettings(sourceLanguage: "", targetLanguage: "en"))
+        let saved = SubtitleTranslationLanguageSettings(sourceLanguage: "ja", targetLanguage: "ko")
+        XCTAssertEqual(SubtitleTranslationLanguageSettings.restored(saved, supportedIdentifiers: supported), saved)
+        let autoDetect = SubtitleTranslationLanguageSettings(sourceLanguage: "", targetLanguage: "ja")
+        XCTAssertEqual(SubtitleTranslationLanguageSettings.restored(autoDetect, supportedIdentifiers: supported), autoDetect)
+        let cleared = SubtitleTranslationLanguageSettings(sourceLanguage: "ja", targetLanguage: "")
+        XCTAssertEqual(SubtitleTranslationLanguageSettings.restored(cleared, supportedIdentifiers: supported), cleared)
+        XCTAssertEqual(SubtitleTranslationLanguageSettings.restored(saved, supportedIdentifiers: ["en"]),
+                       SubtitleTranslationLanguageSettings(sourceLanguage: "", targetLanguage: "en"))
+        XCTAssertEqual(SubtitleTranslationLanguageSettings.restored(saved, supportedIdentifiers: []),
+                       SubtitleTranslationLanguageSettings(sourceLanguage: "", targetLanguage: ""))
+    }
+
+    func testRepeatedTranslationAttemptsHaveIndependentIdentities() {
+        let settings = SubtitleTranslationLanguageSettings(sourceLanguage: "ko", targetLanguage: "ja")
+        let first = SubtitleTranslationAttempt(languages: settings)
+        let second = SubtitleTranslationAttempt(languages: settings)
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(first.languages, second.languages)
+    }
+
     func testTranslationTargetsExcludeGeneralTextAndRespectSelectionAndRange() {
         let caption = CanvasOverlay(text: "hello", x: 0.5, y: 0.85, visibleFrom: 1, visibleUntil: 3, subtitleRole: "caption")
         let title = CanvasOverlay(text: "Title", x: 0.5, y: 0.2, visibleFrom: 0, visibleUntil: 6)

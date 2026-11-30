@@ -23,6 +23,8 @@ struct EditProject: Identifiable, Codable, Hashable {
     var timelineTrackOrder: [String]? = nil
     // 최근 적용한 스타일의 이름 대신 안정적인 ID를 저장합니다. 기존 프로젝트는 nil입니다.
     var recentTemplateID: String? = nil
+    // 번역 언어는 프로젝트별 사용자 설정으로, 오래된 프로젝트는 nil입니다.
+    var subtitleTranslationLanguages: SubtitleTranslationLanguageSettings? = nil
 
     // 메인 클립의 ID를 사용하므로 이동, 분할, 속도 변경에도 같은 오디오 행으로 유지됩니다.
     var linkedOriginalAudioCues: [AudioCue] {

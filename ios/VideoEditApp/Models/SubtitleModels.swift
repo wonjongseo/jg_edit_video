@@ -77,6 +77,28 @@ enum SubtitleTranslationScope: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+// 프로젝트별 언어 설정만 저장합니다. 빈 원본 언어는 자동 감지, 빈 번역 언어는 미선택입니다.
+struct SubtitleTranslationLanguageSettings: Codable, Equatable {
+    var sourceLanguage: String
+    var targetLanguage: String
+
+    static func restored(_ saved: Self?, supportedIdentifiers: [String]) -> Self {
+        let supported = Set(supportedIdentifiers)
+        let fallback = supported.contains("en") ? "en" : (supportedIdentifiers.first ?? "")
+        let source = saved?.sourceLanguage ?? ""
+        let target = saved.map { value in
+            value.targetLanguage.isEmpty || supported.contains(value.targetLanguage) ? value.targetLanguage : fallback
+        } ?? fallback
+        return Self(sourceLanguage: supported.contains(source) ? source : "", targetLanguage: target)
+    }
+}
+
+// 같은 언어 조합이라도 새 요청으로 구분하여 이전 세션의 응답을 받지 않습니다.
+struct SubtitleTranslationAttempt: Identifiable, Equatable {
+    let id = UUID()
+    let languages: SubtitleTranslationLanguageSettings
+}
+
 struct SubtitleTranslationOptions {
     var keepOriginal = true
     var verticalOffset = -0.12

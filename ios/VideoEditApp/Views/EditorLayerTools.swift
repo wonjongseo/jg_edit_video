@@ -140,6 +140,13 @@ extension EditorView {
         showSubtitleTranslation = true
     }
 
+    // 언어 선택만으로 편집 이력이나 미리보기 합성을 변경하지 않습니다.
+    func rememberSubtitleTranslationLanguages(_ settings: SubtitleTranslationLanguageSettings) {
+        guard project.subtitleTranslationLanguages != settings else { return }
+        project.subtitleTranslationLanguages = settings
+        persist()
+    }
+
     func applyTranslatedCaptions(original: [CanvasOverlay], translated: [String], options: SubtitleTranslationOptions) -> Bool {
         guard let overlays = SubtitleTranslationPolicy.applying(original: original, translated: translated,
                 to: project.canvasOverlays, options: options) else { return false }
