@@ -13,7 +13,7 @@ enum FrameRenderPipeline {
     }
 
     private static func preparedImage(_ source: CIImage, plane: FramePlane, time: Double, bounds: CGRect,
-                                      colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip]) -> CIImage {
+                                      colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip], motionPreviewTime: Double? = nil) -> CIImage {
         // AVFoundation과 AVAssetImageGenerator는 원본보다 작은 버퍼를 반환할 수 있습니다.
         // transform을 계산한 트랙의 naturalSize 좌표계로 먼저 맞춥니다.
         var image = normalize(source, to: plane.sourceSize)
@@ -25,7 +25,10 @@ enum FrameRenderPipeline {
             image = ColorFilterRenderer.render(override.grade, image: image, bounds: sourceBounds,
                                                lut: override.lut, hslData: override.hsl, curveData: override.curve)
         } else {
-            image = ColorFilterRenderer.render(ClipColorGrade(plane.clip), image: image, bounds: sourceBounds,
+            let clip = canvasOverrides[plane.clip.id] ?? plane.clip
+            let logical = canvasOverrides[plane.clip.id] != nil ? (motionPreviewTime ?? time) : time
+            let local = plane.effectLocalTime ?? max(0, logical - plane.start)
+            image = ColorFilterRenderer.render(ClipColorGrade(clip.animatedColor(at: local)), image: image, bounds: sourceBounds,
                                                lut: plane.lut, hslData: plane.hslData, curveData: plane.rgbCurveData)
         }
         let localTime = plane.effectLocalTime ?? max(0, time - plane.start)
@@ -75,7 +78,7 @@ enum FrameRenderPipeline {
                                   colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip],
                                   motionPreviewTime: Double? = nil) -> CIImage {
         var image = preparedImage(source, plane: plane, time: time, bounds: bounds,
-                                  colorOverrides: colorOverrides, canvasOverrides: canvasOverrides)
+                                  colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime: motionPreviewTime)
         let clip = canvasOverrides[plane.clip.id] ?? plane.clip
         if let sourceMask = plane.maskImage, image.extent.width > 0, image.extent.height > 0 {
             let box = image.extent
