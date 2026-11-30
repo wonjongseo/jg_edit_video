@@ -57,7 +57,7 @@ enum CompositionBuilder {
         track.scaleTimeRange(CMTimeRange(start: range.start, duration: amount), toDuration: range.duration)
         return FramePlane(track: track.trackID, transform: base.transform, clip: base.clip, start: range.start.seconds,
                           sourceURL: base.sourceURL, sourceRange: source, sourceSize: base.sourceSize,
-                          backgroundImage: base.backgroundImage, lut: base.lut, rgbCurveData: base.rgbCurveData, hslData: base.hslData,
+                          cropPlacement: base.cropPlacement, backgroundImage: base.backgroundImage, lut: base.lut, rgbCurveData: base.rgbCurveData, hslData: base.hslData,
                           sourcePlaybackRate: amount.seconds / max(0.001, range.duration.seconds),
                           effectLocalTime: first ? 0 : max(0, base.clip.duration - 1.0/600))
     }
@@ -172,22 +172,21 @@ enum CompositionBuilder {
                 throw CompositionError.invalidDimensions(clip.fileName)
             }
 
-            // 회전된 실제 크기를 기준으로 캔버스에 맞춰 잘림을 방지합니다.
-            let rotated = rotatedBounds(size: CGSize(width: clipWidth, height: clipHeight), degrees: clip.rotationDegrees ?? 0)
-            let placement = CanvasPlacement.rect(source: rotated.size, canvas: renderSize, clip: clip)
-            let scale = placement.width / rotated.width
-            let offsetX = placement.minX, offsetY = placement.minY
-            let angle = (clip.rotationDegrees ?? 0) * .pi / 180
-            let mirror = clip.mirrored == true
-                ? CGAffineTransform(scaleX: -1, y: 1).concatenating(CGAffineTransform(translationX: rotated.width, y: 0))
-                : .identity
+            // 크롭은 회전/반전과 각도 보정 후의 영상 좌표에서 실행됩니다.
+            // 선택 영역을 캔버스에 배치하고, 합성 시 영역 밖 픽셀을 제거합니다.
+            let oriented = CGSize(width: clipWidth, height: clipHeight)
+            let stage = ClipCropGeometry.stageSize(source: oriented, degrees: clip.rotationDegrees ?? 0)
+            let crop = clip.crop?.normalized
+            let region = crop?.rect(in: stage) ?? CGRect(origin: .zero, size: stage)
+            let placement = CanvasPlacement.rect(source: region.size, canvas: renderSize, clip: clip)
+            let scale = placement.width / region.width
             let transform = preferredTransform
                 .concatenating(CGAffineTransform(translationX: -transformedBounds.minX, y: -transformedBounds.minY))
-                .concatenating(CGAffineTransform(rotationAngle: angle))
-                .concatenating(CGAffineTransform(translationX: -rotated.minX, y: -rotated.minY))
-                .concatenating(mirror)
+                .concatenating(ClipCropGeometry.stageTransform(source: oriented, degrees: clip.rotationDegrees ?? 0,
+                                                            mirrored: clip.mirrored == true, straighten: crop?.straighten ?? 0))
+                .concatenating(CGAffineTransform(translationX: -region.minX, y: -region.minY))
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-                .concatenating(CGAffineTransform(translationX: offsetX, y: offsetY))
+                .concatenating(CGAffineTransform(translationX: placement.minX, y: placement.minY))
 
             let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
             var backgroundImage: CIImage?
@@ -204,7 +203,7 @@ enum CompositionBuilder {
                 guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(name) }
                 return try CubeLUT.parse(Data(contentsOf: url))
             }
-            let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip, start: cursor.seconds, sourceURL: url, sourceRange: sourceRange, sourceSize: naturalSize, backgroundImage: backgroundImage, lut: lut, rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube())
+            let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip, start: cursor.seconds, sourceURL: url, sourceRange: sourceRange, sourceSize: naturalSize, cropPlacement: crop == nil ? nil : placement, backgroundImage: backgroundImage, lut: lut, rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube())
             planes[videoTrack.trackID, default: []].append(plane)
             transitionMedia.append(TransitionTrackMedia(source: sourceVideo, plane: plane,
                                                         range: CMTimeRange(start: cursor, duration: outputDuration)))
@@ -368,7 +367,7 @@ enum CompositionBuilder {
             return FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames)
         } : []
         let hasMainMotion = usableClips.contains { $0.mainMotion?.isEmpty == false }
-        let needsEffects = hasMainMotion || forceCustomVideoComposition || !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.transitionOut != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil || $0.advancedColor != nil }
+        let needsEffects = hasMainMotion || forceCustomVideoComposition || !artwork.isEmpty || !(project.videoLayers ?? []).isEmpty || usableClips.contains { $0.crop != nil || $0.visualEffect != nil || $0.additionalEffects?.isEmpty == false || $0.backdrop != nil || $0.tintFilter != nil || $0.lutFile != nil || $0.rgbCurves != nil || $0.hslAdjustments != nil || $0.transitionOut != nil || $0.brightness != nil || $0.contrast != nil || $0.saturation != nil || $0.exposure != nil || $0.warmth != nil || $0.hue != nil || $0.sharpness != nil || $0.vignetteAmount != nil || $0.highlights != nil || $0.shadows != nil || $0.advancedColor != nil }
             || (project.videoLayers ?? []).contains { $0.circleMask == true || $0.greenScreen == true || $0.motion != nil }
         if needsEffects {
             videoComposition.customVideoCompositorClass = FrameCompositor.self
@@ -582,6 +581,8 @@ private struct FramePlane {
     var pip: VideoLayer?
     var chromaData: Data? = nil
     var maskImage: CIImage? = nil
+    // 캔버스 좌상단 기준으로 실제 잘라낼 위치와 크기입니다.
+    var cropPlacement: CGRect? = nil
     var backgroundImage: CIImage? = nil
     var lut: CubeLUT? = nil
     var rgbCurveData: Data? = nil
@@ -1476,21 +1477,29 @@ private enum FrameRenderPipeline {
         let flipCanvas = CGAffineTransform(translationX: 0, y: bounds.height).scaledBy(x: 1, y: -1)
         let canvasClip = canvasOverrides[plane.clip.id] ?? plane.clip
         var transform = plane.transform
+        var cropPlacement = plane.cropPlacement
         if plane.pip == nil, canvasOverrides[plane.clip.id] != nil,
            (canvasClip.canvasScale != plane.clip.canvasScale || canvasClip.canvasFill != plane.clip.canvasFill ||
            canvasClip.canvasX != plane.clip.canvasX || canvasClip.canvasY != plane.clip.canvasY ||
            canvasClip.canvasCenterX != plane.clip.canvasCenterX || canvasClip.canvasCenterY != plane.clip.canvasCenterY ||
            canvasClip.alignment != plane.clip.alignment) {
-            let box = CGRect(origin: .zero, size: plane.sourceSize).applying(transform).standardized
+            let box = cropPlacement ?? CGRect(origin: .zero, size: plane.sourceSize).applying(transform).standardized
             if box.width > 0, box.height > 0 {
                 let rect = CanvasPlacement.rect(source: box.size, canvas: bounds.size, clip: canvasClip)
                 let factor = rect.width / box.width
                 transform = transform.concatenating(CGAffineTransform(translationX: -box.minX, y: -box.minY))
                     .concatenating(CGAffineTransform(scaleX: factor, y: factor))
                     .concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY))
+                if cropPlacement != nil { cropPlacement = rect }
             }
         }
         image = image.transformed(by: flipSource.concatenating(transform).concatenating(flipCanvas))
+        if let placement = cropPlacement {
+            // 키프레임/전환이 적용되기 전에 물리적으로 잘라내므로 잘린 픽셀이 다시 보이지 않습니다.
+            let cropBounds = CGRect(x: placement.minX, y: bounds.height - placement.maxY,
+                                    width: placement.width, height: placement.height)
+            image = image.cropped(to: cropBounds)
+        }
         return image
     }
 

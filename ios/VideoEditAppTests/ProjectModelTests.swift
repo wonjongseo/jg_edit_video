@@ -2502,6 +2502,122 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.duration, first.duration + 14.76 + last.duration, accuracy: 0.001)
     }
 
+    func testClipCropDraftPresetsAndGesturesStayInsideSource() throws {
+        let source = CGSize(width: 1920, height: 1080)
+        let original = EditClip(fileName: "crop.mov", sourceDuration: 10, start: 2, end: 8)
+        var draft = ClipCropDraft(clip: original)
+        XCTAssertEqual(draft.renderedClip(), original)
+        draft.choosePreset(.portrait, source: source)
+        let portrait = draft.region.rect(in: source)
+        XCTAssertEqual(portrait.width / portrait.height, 9.0/16, accuracy: 0.00001)
+        let resized = draft.region.resized(horizontal: 1, vertical: 1, dx: -0.1, dy: -0.2,
+                                           aspect: 9.0/16, in: source)
+        let pixels = resized.rect(in: source)
+        XCTAssertEqual(pixels.width / pixels.height, 9.0/16, accuracy: 0.00001)
+        XCTAssertEqual(resized.x, draft.region.x, accuracy: 0.00001)
+        XCTAssertEqual(resized.y, draft.region.y, accuracy: 0.00001)
+        let moved = resized.moved(dx: 5, dy: -5)
+        XCTAssertEqual(moved.x + moved.width, 1, accuracy: 0.00001)
+        XCTAssertEqual(moved.y, 0)
+        let zoomed = moved.zoomed(by: 2)
+        XCTAssertEqual(zoomed.width, moved.width/2, accuracy: 0.00001)
+        XCTAssertEqual(zoomed.height, moved.height/2, accuracy: 0.00001)
+        draft.region = zoomed
+        draft.region.straighten = 8.5
+        let committed = draft.renderedClip()
+        XCTAssertEqual(committed.start, original.start)
+        XCTAssertEqual(committed.end, original.end)
+        XCTAssertEqual(committed.duration, original.duration)
+        XCTAssertEqual(committed.id, original.id)
+        XCTAssertEqual(try JSONDecoder().decode(EditClip.self,
+                              from: JSONEncoder().encode(committed)), committed)
+        draft.reset()
+        XCTAssertEqual(draft.renderedClip(), original)
+    }
+
+    func testClipCropRotatesReflectsAndKeepsSplitBoundaries() throws {
+        var clip = EditClip(fileName: "a.mov", sourceDuration: 8, end: 4)
+        clip.crop = ClipCrop(x: 0.1, y: 0.2, width: 0.3, height: 0.4, straighten: 5)
+        let original = try XCTUnwrap(clip.crop)
+        clip.turnWithCrop(clockwise: true)
+        let turned = try XCTUnwrap(clip.crop)
+        XCTAssertEqual(turned.x, 0.4, accuracy: 0.00001)
+        XCTAssertEqual(turned.y, 0.1, accuracy: 0.00001)
+        XCTAssertEqual(turned.width, 0.4, accuracy: 0.00001)
+        XCTAssertEqual(turned.height, 0.3, accuracy: 0.00001)
+        clip.turnWithCrop(clockwise: false)
+        clip.flipWithCrop()
+        XCTAssertEqual(try XCTUnwrap(clip.crop).straighten, -5)
+        clip.flipWithCrop()
+        XCTAssertEqual(try XCTUnwrap(clip.crop).x, original.x, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(clip.crop).y, original.y, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(clip.crop).straighten, 5)
+        var next = EditClip(fileName: clip.fileName, sourceDuration: 8, start: 4, end: 8)
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([clip, next]).count, 2)
+        next.crop = clip.crop
+        next.mirrored = clip.mirrored
+        next.rotationDegrees = clip.rotationDegrees
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([clip, next]).count, 1)
+        let scale = ClipCropGeometry.straightenScale(size: CGSize(width: 1920, height: 1080), degrees: 15)
+        XCTAssertGreaterThan(scale, 1)
+        XCTAssertEqual(ClipCropGeometry.straightenScale(size: CGSize(width: 1920, height: 1080), degrees: 0), 1)
+    }
+
+    @MainActor
+    func testClipCropPausedAndVideoCompositionRenderSameVisibleRegion() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        var project = EditProject(name: "크롭 렌더 검증", clips: [], canvas: "16:9")
+        let file = library.projectFile("source.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 72)).image { ctx in
+            UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 36))
+            UIColor.green.setFill(); ctx.fill(CGRect(x: 64, y: 0, width: 64, height: 36))
+            UIColor.blue.setFill(); ctx.fill(CGRect(x: 0, y: 36, width: 64, height: 36))
+            UIColor.yellow.setFill(); ctx.fill(CGRect(x: 64, y: 36, width: 64, height: 36))
+        }
+        _ = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(image.pngData()), to: file)
+        var clip = EditClip(fileName: file.lastPathComponent, sourceDuration: 3, end: 3)
+        clip.crop = ClipCrop(x: 0.1, y: 0.1, width: 0.3, height: 0.3)
+        clip.canvasScale = 0.5
+        project.clips = [clip]
+        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
+        XCTAssertNotNil(result.videoComposition.customVideoCompositorClass)
+        let frame = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition,
+                         videoComposition: result.videoComposition, time: 1)
+        func pixel(_ frame: CGImage, x: Int, y: Int) throws -> [UInt8] {
+            let sample = try XCTUnwrap(frame.cropping(to: CGRect(x: CGFloat(x), y: CGFloat(y), width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let ctx = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                ctx.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return rgba
+        }
+        func assertCrop(_ image: CGImage) throws {
+            let center = try pixel(image, x: image.width/2, y: image.height/2)
+            XCTAssertGreaterThan(center[0], 160)
+            XCTAssertLessThan(center[1], 90)
+            XCTAssertLessThan(center[2], 90)
+            let outside = try pixel(image, x: image.width/8, y: image.height/8)
+            XCTAssertLessThan(outside[0], 45)
+            XCTAssertLessThan(outside[1], 45)
+            XCTAssertLessThan(outside[2], 45)
+        }
+        try assertCrop(frame)
+        let generator = AVAssetImageGenerator(asset: result.composition)
+        generator.videoComposition = result.videoComposition
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let (composed, _) = try await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600))
+        try assertCrop(composed)
+    }
+
     func testMainClipSpeedSliderMapsAbsoluteTouchToStableRateSteps() {
         let bounds = MainClipSpeedDraft.allowedRates
         XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: -0.1), bounds.lowerBound)
