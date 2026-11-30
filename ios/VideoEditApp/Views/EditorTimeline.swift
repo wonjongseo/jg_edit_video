@@ -275,7 +275,7 @@ extension EditorView {
                                 }.fixedSize(horizontal: true, vertical: false)
                                     .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
                             }.frame(width: width, height: mainTimelineLaneHeight, alignment: .leading).clipped()
-                                .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
+                                .contentShape(Rectangle())
                         }
                     }.id("motion-main-lane")
                     let rows = visibleStudioLanes
@@ -296,6 +296,27 @@ extension EditorView {
                         }
                     }
                 }.padding(.bottom, 4)
+                    .background(alignment: .topLeading) {
+                        TimelineHorizontalPanBridge(labelWidth: labelWidth,
+                            canBegin: { canBeginTimelineContentScrub(pps: pps) },
+                            onBegin: {
+                                guard canBeginTimelineContentScrub(pps: pps) else { return false }
+                                beginTimelineScrub()
+                                return true
+                            },
+                            onChange: { translation in
+                                guard let start = scrubStart else { return }
+                                updateSeekPosition(start - Double(translation / pps))
+                                requestScrubPreview()
+                            },
+                            onFinish: { translation, cancelled in
+                                guard let start = scrubStart else { return }
+                                finishTimelineScrub(at: cancelled ? playhead : start - Double(translation / pps))
+                            })
+                            .frame(width: 1, height: 1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
             }.scrollIndicators(.visible)
             .scrollDisabled(trackRowDrag != nil || trackDrag != nil || clipDragID != nil || trimDragClipID != nil)
             .frame(maxHeight: .infinity)
@@ -383,7 +404,7 @@ extension EditorView {
                 }
             }
             .frame(width: width, height: 40).clipped()
-            .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
+            .contentShape(Rectangle())
         }
     }
 
@@ -573,6 +594,13 @@ extension EditorView {
             })
     }
 
+    // 시간 눈금과 달리 행 영역의 가로 탐색은 네이티브 방향 판정 팬 하나가 담당합니다.
+    func canBeginTimelineContentScrub(pps: CGFloat) -> Bool {
+        pps.isFinite && pps > 0 && scrubStart == nil && !timelineScrubActive &&
+            trimDragClipID == nil && clipDragID == nil && trackDrag == nil && trackRowDrag == nil &&
+            !mainTrimGestureActive && !trackClipGestureActive && !trackRowGestureActive && !mainMoveGestureActive
+    }
+
     func scrubGesture(pps: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($timelineScrubActive) { _, active, transaction in
@@ -689,7 +717,7 @@ extension EditorView {
         let height = laneHeight(lane)
         return ZStack(alignment: .leading) {
             AppTheme.elevated.opacity(0.48)
-                .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
+                .contentShape(Rectangle())
                 .simultaneousGesture(TapGesture().onEnded { _ in clearTimelineSelection() })
             ForEach(lane.clips.filter { clip in
                 selectedTrack == clip.id || trackDrag?.id == clip.id || timelineRangeVisible(displayRange(clip), width: width, pps: pps)
@@ -788,7 +816,7 @@ extension EditorView {
             .foregroundStyle(row.color)
             .background(row.color.opacity(0.16))
             .contentShape(Rectangle())
-            .simultaneousGesture(clipMoveOrScrubGesture(row, pps: pps))
+            .simultaneousGesture(clipMoveGesture(row, pps: pps))
             .simultaneousGesture(TapGesture().onEnded { _ in
                 guard canSelectTimelineClipByTap else { return }
                 selectTrack(row)
@@ -835,7 +863,7 @@ extension EditorView {
                                             playhead >= range.start && playhead <= range.end ? range.fraction(at: playhead) : nil)
         }.frame(maxWidth: .infinity).frame(height: max(1, height))
             .contentShape(Rectangle())
-            .simultaneousGesture(clipMoveOrScrubGesture(row, pps: pps))
+            .simultaneousGesture(clipMoveGesture(row, pps: pps))
             .simultaneousGesture(SpatialTapGesture().onEnded { event in
                 guard canSelectTimelineClipByTap else { return }
                 // 이미 선택한 클립의 키프레임 표식만 탐색 예외로 처리합니다.
@@ -872,7 +900,7 @@ extension EditorView {
                     Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
                 }.padding(.horizontal, 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .simultaneousGesture(clipMoveOrScrubGesture(row, pps: pps))
+                .simultaneousGesture(clipMoveGesture(row, pps: pps))
                 .simultaneousGesture(TapGesture().onEnded { _ in
                     guard canSelectTimelineClipByTap, !overlayDraftMode else { return }
                     selectTrack(row)
@@ -979,7 +1007,7 @@ extension EditorView {
     func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat, height: CGFloat = 34) -> some View {
         RoundedRectangle(cornerRadius: 2).fill(trackDrag?.id == row.id && trackDrag?.leading == leading ? Color.red : AppTheme.accent).frame(width: 4, height: max(22, height - 12))
             .frame(width: 18, height: height).contentShape(Rectangle())
-            .highPriorityGesture(trackGesture(row, leading: leading, pps: pps))
+            .simultaneousGesture(trackGesture(row, leading: leading, pps: pps))
             .accessibilityLabel(leading ? "시작점 조절" : "종료점 조절")
     }
 
@@ -989,11 +1017,6 @@ extension EditorView {
         trackDrag == nil && !trackClipGestureActive &&
         scrubStart == nil && !timelineScrubActive &&
         trackRowDrag == nil && trimDragClipID == nil && clipDragID == nil
-    }
-
-    // 먼저 0.35초 동안 누르면 클립 전체 이동, 먼저 움직이면 기존 재생 위치 탐색으로 구분합니다.
-    func clipMoveOrScrubGesture(_ row: StudioTrack, pps: CGFloat) -> some Gesture {
-        clipMoveGesture(row, pps: pps).exclusively(before: scrubGesture(pps: pps))
     }
 
     func canMoveTrackClip(_ row: StudioTrack) -> Bool {
@@ -1058,7 +1081,7 @@ extension EditorView {
             .updating($trackClipGestureActive) { _, active, transaction in
                 active = true; transaction.disablesAnimations = true
             }.onChanged { event in
-            guard motionDraft == nil, trimDragClipID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
+            guard motionDraft == nil, trimDragClipID == nil, scrubStart == nil, clipDragID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
                   !(audioTimelineTool == .speed && selectedTrack == row.id) else { return }
             if trackDrag == nil {
                 guard abs(event.translation.width) > abs(event.translation.height) else { return }
@@ -1480,11 +1503,15 @@ extension EditorView {
                 }
         }
             .contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .simultaneousGesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .updating($mainTrimGestureActive) { _, active, transaction in
                     active = true; transaction.disablesAnimations = true
                 }.onChanged { value in
-                guard pipTrimID == nil, trackDrag == nil, let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+                guard pipTrimID == nil, trackDrag == nil, scrubStart == nil, clipDragID == nil, trackRowDrag == nil,
+                      let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+                if trimDragClipID != clip.id {
+                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                }
                 selectedClipID = clip.id
                 if trimDragClipID != clip.id {
                     pausePlayback()
