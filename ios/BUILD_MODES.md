@@ -8,8 +8,10 @@ Xcode의 상단 Scheme 메뉴에서 선택합니다. 기존 `VideoEditApp`은 De
 | VideoEditApp-DebugLite | Debug Lite | Debug Lite | Release Lite | FRAME Lite |
 | VideoEditApp-Release | Release | Debug | Release | FRAME |
 | VideoEditApp-ReleaseLite | Release Lite | Debug Lite | Release Lite | FRAME Lite |
+| VideoEditApp-DevelopmentLite | Development Lite | Debug Lite | Release Lite | FRAME Lite |
 
 - Debug: `-Onone`, 증분 컴파일, 활성 아키텍처. 일반 개발 시 Debug Lite 권장.
+- Development Lite: `-O`, 증분 컴파일, 활성 아키텍처. 최적화된 개발 실행용이며 Release 성능과 완전히 같다고 보장하지 않습니다.
 - Release: `-O`, Whole Module 최적화. 전체 최적화 성능과 내보내기 테스트에는 Release 또는 Release Lite를 사용합니다. Release 빌드 자체는 Debug보다 오래 걸릴 수 있습니다.
 - Full에는 기존 리소스와 ID/파일명이 그대로 들어 있습니다. Lite에서는 Copy Bundle Resources에서 Full 카탈로그와 GIF 폴더를 제외하고 `ResourcesLite`만 포함합니다.
 - Lite: 대표 벡터 디자인 20종(모티프 10종), GIF 5종, 음악 5곡, 효과음 10종, 추천 시스템 글꼴. 기존 도형/이모지와 사용자 가져오기 기능은 유지합니다.
@@ -53,4 +55,4 @@ Lite 샘플을 바꾸려면 `VideoEditApp/ResourcesLite`의 JSON/GIF 및 `Models
 
 ## 한계
 
-리소스 복사량을 줄여 초기 빌드·설치 부담을 줄이는 조치입니다. Swift 컴파일이 병목인 경우에는 대형 `EditorView.swift`를 기능별로 분리하는 별도 리팩터링이 필요할 수 있습니다. 전체 빌드 시간은 실제 Mac의 Timing Summary 결과로 확인해야 합니다.
+리소스 복사량을 줄여 초기 빌드·설치 부담을 줄이는 조치입니다. Swift 컴파일이 병목인 경우에는 대형 `EditorView.swift`를 기능별로 분리하는 별도 리팩터링이 필요할 수 있습니다. 전체 빌드 시간은 실제 Mac의 Timing Summary 결과로 확인해야 합니다. 구조 분리 이후 `VideoEditApp-DevelopmentLite`를 동일 기기/DerivedData에서 최초 및 수정 후 반복 빌드하고 기존 Debug Lite/Release Lite와 비교합니다. 상세 회귀 절차는 [EDITOR_ARCHITECTURE.md](EDITOR_ARCHITECTURE.md)를 참조합니다.

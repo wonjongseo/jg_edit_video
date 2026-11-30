@@ -1,0 +1,308 @@
+import SwiftUI
+import UIKit
+import AVKit
+import PhotosUI
+import Photos
+import UniformTypeIdentifiers
+import ImageIO
+import Speech
+import Translation
+import AudioToolbox
+import Vision
+
+// 화면에서 실제로 보이는 셀만 샘플 렌더링 및 반복 재생을 요청합니다.
+struct TransitionSampleThumbnail: View {
+    static let viewport = "transitionSampleViewport"
+    let entry: TransitionCatalog.Entry
+    let viewportHeight: CGFloat
+    let autoplay: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+    @State private var poster: CGImage?
+    @State private var loop: VideoEffectSampleCache.Preview?
+    @State private var failed = false
+
+    private var mode: Int { visible ? (autoplay && !reduceMotion ? 2 : 1) : 0 }
+    var body: some View {
+        ZStack {
+            AppTheme.surface
+            if mode == 2, let loop {
+                TimelineView(.animation(minimumInterval: loop.interval, paused: !visible)) { tick in
+                    if let frame = loop.frame(at: tick.date) { sample(frame) }
+                }
+            } else if let poster { sample(poster) }
+            else {
+                VStack(spacing: 4) {
+                    Image(systemName: entry.icon).font(.system(size: 20, weight: .medium))
+                    Text(failed ? "샘플 없음" : "준비 중").font(.system(size: 9))
+                }.foregroundStyle(AppTheme.secondaryText)
+            }
+        }.frame(width: 112, height: 63).clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: mode == 2 && loop != nil ? "repeat" : "play.fill")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
+                    .padding(5).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 5)).padding(3)
+            }
+            .background {
+                GeometryReader { geo in
+                    let frame = geo.frame(in: .named(Self.viewport))
+                    Color.clear.onAppear { update(frame) }
+                        .onChange(of: frame) { _, rect in update(rect) }
+                        .onChange(of: viewportHeight) { _, _ in update(frame) }
+                }
+            }
+            .task(id: mode) {
+                let request = mode
+                guard request > 0 else { return }
+                failed = false
+                do {
+                    let still = try await TransitionSampleCache.shared.preview(kind: entry.id, animated: false)
+                    try Task.checkCancellation()
+                    poster = still.frames.first
+                    if request == 2 {
+                        let frames = try await TransitionSampleCache.shared.preview(kind: entry.id, animated: true)
+                        try Task.checkCancellation(); loop = frames
+                    }
+                } catch { if !Task.isCancelled { failed = true } }
+            }
+            .onChange(of: mode) { _, request in if request != 2 { loop = nil } }
+            .onDisappear { visible = false; poster = nil; loop = nil }
+            .accessibilityHidden(true)
+    }
+
+    private func update(_ frame: CGRect) {
+        let overlap = min(frame.maxY,viewportHeight) - max(frame.minY,0)
+        visible = viewportHeight > 0 && overlap > 8
+        if !visible { poster = nil; loop = nil }
+    }
+    private func sample(_ frame: CGImage) -> some View {
+        Image(decorative: frame, scale: 1, orientation: .up).resizable().scaledToFill()
+            .frame(width: 112,height: 63).clipped()
+    }
+}
+
+struct EffectSampleThumbnail: View {
+    static let viewport = "videoEffectSampleViewport"
+    let entry: VideoEffectCatalog.Entry
+    let viewportHeight: CGFloat
+    let autoplay: Bool
+    let renderAllowed: Bool
+    let tint: Color
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isVisible = false
+    @State private var poster: CGImage?
+    @State private var loop: VideoEffectSampleCache.Preview?
+    @State private var failed = false
+
+    private var requestMode: Int {
+        guard isVisible, renderAllowed else { return 0 }
+        return entry.animated && autoplay && !reduceMotion ? 2 : 1
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 9).fill(AppTheme.surface)
+            if requestMode == 2, let loop {
+                TimelineView(.animation(minimumInterval: loop.interval, paused: !isVisible)) { tick in
+                    if let frame = loop.frame(at: tick.date) {
+                        sampleImage(frame)
+                    } else if let poster {
+                        sampleImage(poster)
+                    }
+                }
+            } else if let poster {
+                sampleImage(poster)
+            } else {
+                VStack(spacing: 4) {
+                    Image(systemName: failed ? "film" : "film.stack")
+                        .font(.system(size: 19, weight: .medium)).foregroundStyle(tint)
+                    Text(failed ? "미리보기 없음" : "샘플 준비 중").font(.system(size: 9))
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
+            }
+        }
+        .frame(width: 124, height: 70)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .overlay(alignment: .bottomTrailing) {
+            if entry.animated {
+                Image(systemName: requestMode == 2 && loop != nil ? "repeat" : "play.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(5)
+                    .background(.black.opacity(0.64), in: RoundedRectangle(cornerRadius: 5))
+                    .padding(4)
+            }
+        }
+        .background {
+            GeometryReader { proxy in
+                let frame = proxy.frame(in: .named(Self.viewport))
+                Color.clear
+                    .onAppear { updateVisibility(frame) }
+                    .onChange(of: frame) { _, rect in updateVisibility(rect) }
+                    .onChange(of: viewportHeight) { _, _ in updateVisibility(frame) }
+            }
+        }
+        .task(id: requestMode) {
+            let mode = requestMode
+            guard mode > 0 else { return }
+            failed = false
+            do {
+                let still = try await VideoEffectSampleCache.shared.preview(kind: entry.id, animated: false)
+                try Task.checkCancellation()
+                poster = still.frames.first
+                if mode == 2 {
+                    let animated = try await VideoEffectSampleCache.shared.preview(kind: entry.id, animated: true)
+                    try Task.checkCancellation()
+                    loop = animated
+                }
+            } catch is CancellationError {
+                // 카테고리 전환, 스크롤, 메인 영상 재생에 따라 자동 취소됩니다.
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true
+            }
+        }
+        .onChange(of: requestMode) { _, mode in
+            if mode != 2 { loop = nil }
+        }
+        .onDisappear {
+            isVisible = false
+            // LazyVStack이 이전 셀을 유지하더라도 프레임은 공유 캐시에서만 소유하도록 합니다.
+            poster = nil
+            loop = nil
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func updateVisibility(_ frame: CGRect) {
+        let overlap = min(frame.maxY, viewportHeight) - max(frame.minY, 0)
+        let visible = viewportHeight > 0 && overlap > 8
+        if isVisible != visible {
+            isVisible = visible
+            if !visible { loop = nil; poster = nil }
+        }
+    }
+
+    private func sampleImage(_ image: CGImage) -> some View {
+        Image(decorative: image, scale: 1, orientation: .up)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 124, height: 70)
+            .clipped()
+    }
+}
+
+struct ColorFilterThumbnail: View {
+    let key: String
+    let grade: ClipColorGrade
+    let lutURL: URL?
+    var source: ColorThumbnailSource? = nil
+    @State private var image: CGImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            AppTheme.surface
+            if let image {
+                GeometryReader { geo in
+                    Image(decorative: image, scale: 1, orientation: .up).resizable().scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height).clipped()
+                }
+            } else {
+                Image(systemName: failed ? "photo" : "camera.filters")
+                    .font(.system(size: 20)).foregroundStyle(AppTheme.secondaryText)
+            }
+        }.clipped()
+            .task(id: key + "|" + (source?.key ?? "pending")) {
+                image = nil; failed = false
+                guard let source else { return }
+                do {
+                    let value = try await ColorFilterThumbnailCache.shared.thumbnail(key: key, grade: grade, lutURL: lutURL, source: source)
+                    try Task.checkCancellation()
+                    image = value
+                } catch { if !Task.isCancelled { failed = true } }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+// 그래프의 점을 직접 드래그합니다. X는 입력 톤, Y는 출력 톤입니다.
+struct ColorCurveControl: View {
+    let values: [Double]
+    let color: Color
+    let write: (Int, Double) -> Void
+    let finish: () -> Void
+    @State private var activePoint: Int?
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width - 24), h = max(1, geo.size.height - 24)
+            ZStack {
+                Path { p in
+                    for i in 0...4 {
+                        let x = CGFloat(i) * w / 4, y = CGFloat(i) * h / 4
+                        p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: h))
+                        p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y))
+                    }
+                }.stroke(AppTheme.line, lineWidth: 0.7)
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: h)); p.addLine(to: CGPoint(x: w, y: 0))
+                }.stroke(AppTheme.secondaryText.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                Path { p in
+                    for i in 0..<5 {
+                        let point = CGPoint(x: CGFloat(i) * w / 4, y: h * (1 - CGFloat(values[i])))
+                        if i == 0 { p.move(to: point) } else { p.addLine(to: point) }
+                    }
+                }.stroke(color, lineWidth: 2)
+                ForEach(0..<5, id: \.self) { i in
+                    Circle().fill(color).frame(width: activePoint == i ? 15 : 10, height: activePoint == i ? 15 : 10)
+                        .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1) }
+                        .position(x: CGFloat(i) * w / 4, y: h * (1 - CGFloat(values[i])))
+                }
+            }.frame(width: w, height: h)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                    let index = activePoint ?? min(4, max(0, Int((value.startLocation.x / w * 4).rounded())))
+                    activePoint = index
+                    write(index, min(1, max(0, 1 - Double(value.location.y / h))))
+                }.onEnded { _ in activePoint = nil; finish() })
+                .padding(12)
+        }.frame(height: 154)
+            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+struct ColorWheelControl: View {
+    let title: String
+    let value: ColorWheelValue
+    let write: (ColorWheelValue) -> Void
+    let finish: () -> Void
+    var body: some View {
+        VStack(spacing: 5) {
+            GeometryReader { geo in
+                let d = min(geo.size.width, geo.size.height), r = max(1, d / 2)
+                let x = min(1, max(-1, value.x)), y = min(1, max(-1, value.y))
+                ZStack {
+                    Circle().fill(AngularGradient(colors: [.red, .purple, .blue, .cyan, .green, .yellow, .red], center: .center))
+                    Circle().fill(RadialGradient(colors: [.white, .white.opacity(0)], center: .center, startRadius: 0, endRadius: r))
+                    Circle().strokeBorder(.white.opacity(0.4), lineWidth: 1)
+                    Circle().strokeBorder(.white, lineWidth: 2).frame(width: 13, height: 13)
+                        .shadow(color: .black.opacity(0.8), radius: 1)
+                        .position(x: r + CGFloat(x) * r * 0.9, y: r - CGFloat(y) * r * 0.9)
+                }.frame(width: d, height: d)
+                    .contentShape(Circle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                        let dx = Double((drag.location.x - r) / (r * 0.9))
+                        let dy = Double((r - drag.location.y) / (r * 0.9))
+                        let length = max(1, hypot(dx, dy))
+                        write(ColorWheelValue(x: dx / length, y: dy / length))
+                    }.onEnded { _ in finish() })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 110)
+            Text(title).font(.system(size: 11, weight: .medium))
+            Button("초기화") { write(ColorWheelValue()); finish() }
+                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+        }.frame(maxWidth: .infinity)
+    }
+}

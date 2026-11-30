@@ -1,0 +1,161 @@
+import Foundation
+import CoreMedia
+import AVFoundation
+
+// 타임라인 이동 시 길이는 유지하고 프로젝트 범위를 벗어나지 않습니다.
+// 합성 결과가 달라질 수 있는 경계는 미리보기에서도 보존합니다.
+enum PreviewClipOptimizer {
+    static func coalesced(_ clips: [EditClip]) -> [EditClip] {
+        clips.reduce(into: []) { result, clip in
+            if let previous = result.last,
+               !(result.count > 1 && result[result.count - 2].transitionOut != nil && result[result.count - 2].transitionTarget == previous.id),
+               previous.fileName == clip.fileName,
+               previous.end == clip.start,
+               previous.speed == clip.speed,
+               previous.transitionOut == nil, clip.transitionOut == nil,
+               previous.visualEffect == nil, clip.visualEffect == nil,
+               previous.mainMotion?.isEmpty != false, clip.mainMotion?.isEmpty != false,
+               previous.additionalEffects?.isEmpty != false, clip.additionalEffects?.isEmpty != false,
+               previous.backdrop == clip.backdrop, previous.alignment == clip.alignment,
+               previous.rotationDegrees == clip.rotationDegrees, previous.mirrored == clip.mirrored, previous.crop == clip.crop,
+               previous.advancedMask == clip.advancedMask, previous.advancedChroma == clip.advancedChroma,
+               previous.automaticCutout == clip.automaticCutout,
+               previous.canvasScale == clip.canvasScale, previous.canvasFill == clip.canvasFill, previous.canvasX == clip.canvasX,
+               previous.canvasY == clip.canvasY, previous.canvasCenterX == clip.canvasCenterX,
+               previous.canvasCenterY == clip.canvasCenterY, previous.backgroundFile == clip.backgroundFile,
+               previous.originalAudioSettings == nil, clip.originalAudioSettings == nil,
+               (previous.originalAudioDetached == true) == (clip.originalAudioDetached == true),
+               previous.volume == clip.volume, previous.tintFilter == clip.tintFilter, previous.filterIntensity == clip.filterIntensity,
+               previous.lutFile == clip.lutFile, previous.lutIntensity == clip.lutIntensity, previous.rgbCurves == clip.rgbCurves, previous.hslAdjustments == clip.hslAdjustments,
+               previous.brightness == clip.brightness, previous.contrast == clip.contrast, previous.saturation == clip.saturation,
+               previous.exposure == clip.exposure, previous.warmth == clip.warmth, previous.hue == clip.hue,
+               previous.sharpness == clip.sharpness, previous.vignetteAmount == clip.vignetteAmount,
+               previous.highlights == clip.highlights, previous.shadows == clip.shadows, previous.advancedColor == clip.advancedColor,
+               previous.fadeIn != true, clip.fadeIn != true {
+                result[result.count - 1].end = clip.end
+            } else {
+                result.append(clip)
+            }
+        }
+    }
+}
+
+enum TimelineMath {
+    // 클립의 양쪽 경계를 같은 시간만큼 이동하고, 같은 행의 인접 클립 또는 프로젝트 끝을 넘지 않습니다.
+    static func movedRange(start: Double, end: Double, delta: Double, within bounds: ClosedRange<Double>) -> ClosedRange<Double> {
+        guard start.isFinite, end.isFinite, end >= start else { return bounds }
+        guard delta.isFinite, bounds.lowerBound.isFinite, bounds.upperBound.isFinite else { return start...end }
+        let length = end - start
+        let room = bounds.upperBound - bounds.lowerBound
+        guard length <= room + 0.000001 else { return start...end }
+        let lastStart = max(bounds.lowerBound, bounds.upperBound - length)
+        let moved = max(bounds.lowerBound, min(lastStart, start + delta))
+        return moved...(moved + length)
+    }
+
+    static func moved(start: Double, length: Double, delta: Double, duration: Double) -> Double {
+        min(max(0, duration - max(0, length)), max(0, start + delta))
+    }
+    static func trimmed(start: Double, end: Double, delta: Double, leading: Bool, duration: Double) -> ClosedRange<Double> {
+        let low = min(max(0, start), max(0, duration))
+        let high = min(max(low, end), max(0, duration))
+        let gap = min(0.1, high - low)
+        if leading { return min(high - gap, max(0, low + delta))...high }
+        return low...max(low + gap, min(duration, high + delta))
+    }
+}
+
+// 정규화 좌표(0...1)의 중앙을 미리보기 화면 포인트 기준으로 스냅합니다.
+// 진입/이탈 문턱을 다르게 두어 중앙 근처에서 가이드가 깜빡이지 않게 합니다.
+enum CanvasCenterSnap {
+    struct Axes: Equatable {
+        var x = false
+        var y = false
+    }
+    struct Result: Equatable {
+        var point: CGPoint
+        var axes: Axes
+    }
+
+    static func resolve(raw: CGPoint, canvas: CGSize, inset: CGPoint = .zero,
+                        previous: Axes = Axes(), enter: CGFloat = 8, release: CGFloat = 15) -> Result {
+        func axis(_ value: CGFloat, dimension: CGFloat, margin: CGFloat, latched: Bool) -> (CGFloat, Bool) {
+            guard value.isFinite, dimension.isFinite, dimension > 0 else { return (0.5, false) }
+            let safeInset = min(0.5, max(0, margin.isFinite ? margin : 0))
+            let threshold = latched ? release : enter
+            if abs(value - 0.5) * dimension <= threshold { return (0.5, true) }
+            return (min(1 - safeInset, max(safeInset, value)), false)
+        }
+        let x = axis(raw.x, dimension: canvas.width, margin: inset.x, latched: previous.x)
+        let y = axis(raw.y, dimension: canvas.height, margin: inset.y, latched: previous.y)
+        return Result(point: CGPoint(x: x.0, y: y.0), axes: Axes(x: x.1, y: y.1))
+    }
+}
+
+// 메인 영상(V1)은 이 목록에 포함하지 않습니다. 삭제된 ID는 무시하고 새 트랙은 끝에 추가합니다.
+enum TimelineTrackOrder {
+    static func resolved(stored: [String]?, available: [String]) -> [String] {
+        let valid = Set(available)
+        var seen = Set<String>()
+        return ((stored ?? []) + available).filter { valid.contains($0) && seen.insert($0).inserted }
+    }
+
+    // 연결 해제로 행 ID가 변경되어도 기존 표시 순서를 기준으로 같은 위치를 유지합니다.
+    // 다른 연결 클립이 남아 있으면 새 독립 행만 바로 아래에 삽입합니다.
+    static func detaching(_ detachedID: String, from originalID: String,
+                          keepingOriginal: Bool, in order: [String]) -> [String] {
+        guard detachedID != originalID else { return order }
+        var result = order.filter { $0 != detachedID }
+        guard let index = result.firstIndex(of: originalID) else {
+            return result + [detachedID]
+        }
+        if keepingOriginal {
+            result.insert(detachedID, at: index + 1)
+        } else {
+            result[index] = detachedID
+        }
+        return result
+    }
+
+    // 이미 연결된 원본 행이 있으면 그대로 유지합니다. 없다면 분리된 행 자리에서 되살립니다.
+    // 다른 행의 상대적인 위아래 순서를 변경하지 않습니다.
+    static func reconnecting(_ detachedID: String, to originalID: String, in order: [String]) -> [String] {
+        guard detachedID != originalID else { return order }
+        if order.contains(originalID) { return order.filter { $0 != detachedID } }
+        if order.contains(detachedID) { return order.map { $0 == detachedID ? originalID : $0 } }
+        return [originalID] + order
+    }
+
+    static func moving(_ id: String, to destination: Int, in order: [String]) -> [String] {
+        guard let source = order.firstIndex(of: id) else { return order }
+        let target = min(order.count - 1, max(0, destination))
+        guard source != target else { return order }
+        var result = order
+        result.remove(at: source)
+        result.insert(id, at: target)
+        return result
+    }
+
+    // 높이가 다른 행 사이에서도 화면상의 실제 행 중심을 기준으로 순서를 이동합니다.
+    static func targetIndex(start: Int, translation: CGFloat, rowPitches: [CGFloat]) -> Int {
+        guard !rowPitches.isEmpty else { return 0 }
+        let safeStart = min(rowPitches.count - 1, max(0, start))
+        guard translation.isFinite, rowPitches.allSatisfy({ $0.isFinite && $0 > 0 }) else { return safeStart }
+        var cursor: CGFloat = 0
+        let centers = rowPitches.map { pitch -> CGFloat in
+            let center = cursor + pitch / 2
+            cursor += pitch
+            return center
+        }
+        let target = centers[safeStart] + translation
+        return centers.indices.min(by: { abs(centers[$0] - target) < abs(centers[$1] - target) }) ?? safeStart
+    }
+
+    static func targetIndex(start: Int, translation: CGFloat, rowPitch: CGFloat, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let safeStart = min(count - 1, max(0, start))
+        guard translation.isFinite, rowPitch.isFinite, rowPitch > 0 else { return safeStart }
+        let proposed = CGFloat(safeStart) + (translation / rowPitch).rounded()
+        return Int(min(CGFloat(count - 1), max(0, proposed)))
+    }
+}

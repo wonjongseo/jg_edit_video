@@ -28,3 +28,8 @@
 - 원격 코드 확인, 패치 제공, 빌드·실기기 검증 상태를 구분한다. 다른 플랫폼 및 사용자 보류 사항, 기존 프로젝트·원본을 보호한다.
 - 패치 적용/롤백 방법, 실제 검증 결과와 남은 제약, 변경한 사양 ID 및 권장 영어 커밋명을 제공한다.
 <!-- FRAME_SPEC_MAINTENANCE_END -->
+
+## iOS 구조 및 빌드 규칙
+
+- 편집 기능은 기능별 파일/독립 View/모델/미디어 처리 계층에 배치하고 EditorView의 상태 소유권 및 Undo 의미를 유지한다.
+- 새로운 Swift 파일을 추가하면 Xcode 앱 Sources와 그룹에 등록하고 기존 5개 빌드 구성에서 확인한다. 자세한 기준은 [ios/EDITOR_ARCHITECTURE.md](ios/EDITOR_ARCHITECTURE.md)를 따른다.

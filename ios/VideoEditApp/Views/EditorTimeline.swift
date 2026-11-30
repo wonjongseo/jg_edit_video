@@ -1,0 +1,1445 @@
+import SwiftUI
+import UIKit
+import AVKit
+import PhotosUI
+import Photos
+import UniformTypeIdentifiers
+import ImageIO
+import Speech
+import Translation
+import AudioToolbox
+import Vision
+
+// 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
+extension EditorView {
+    var mediaMetadataKey: String {
+        let video = (project.videoLayers ?? []).map { $0.id.uuidString + $0.clip.fileName }
+        let audio = project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 }
+        return (video + audio).joined(separator: "|")
+    }
+
+    func loadTrackMetadata() async {
+        for layer in project.videoLayers ?? [] where pipSizes[layer.id] == nil {
+            let asset = AVURLAsset(url: library.mediaURL(for: layer.clip, projectID: project.id))
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let size = try? await track.load(.naturalSize),
+               let transform = try? await track.load(.preferredTransform), !Task.isCancelled {
+                pipSizes[layer.id] = CGRect(origin: .zero, size: size).applying(transform).standardized.size
+            }
+        }
+        let files = Set(project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 })
+        for file in files where audioDurations[file] == nil && !audioFilesWithoutSound.contains(file) {
+            let asset = AVURLAsset(url: library.projectFile(file, projectID: project.id))
+            do {
+                let tracks = try await asset.loadTracks(withMediaType: .audio)
+                guard !Task.isCancelled else { return }
+                guard let track = tracks.first else {
+                    audioFilesWithoutSound.insert(file)
+                    continue
+                }
+                let range = try await track.load(.timeRange)
+                guard !Task.isCancelled else { return }
+                guard range.start.seconds.isFinite, range.end.seconds.isFinite, range.duration.seconds.isFinite,
+                      range.duration.seconds > 0 else { continue }
+                audioSourceStarts[file] = max(0, range.start.seconds)
+                audioSourceEnds[file] = max(0, range.end.seconds)
+                audioDurations[file] = range.duration.seconds
+            } catch {
+                // 취소 또는 일시적 읽기 오류는 무음 영상으로 확정하지 않습니다.
+                if Task.isCancelled { return }
+            }
+        }
+    }
+
+    var editorAudioCues: [AudioCue] {
+        let linked = project.linkedOriginalAudioCues.filter {
+            audioSourceEnds[$0.file] != nil && audioRange($0) != nil
+        }
+        return linked + (project.cues ?? [])
+    }
+
+    func audioCue(id: UUID) -> AudioCue? {
+        editorAudioCues.first { $0.id == id }
+    }
+
+    func isLinkedOriginalTrack(_ id: TrackKind) -> Bool {
+        guard case .cue(let cueID) = id else { return false }
+        return project.isLinkedOriginalAudio(cueID)
+    }
+
+    var studioTracks: [StudioTrack] {
+        var rows: [StudioTrack] = []
+        for (index, layer) in (project.videoLayers ?? []).enumerated() {
+            rows.append(StudioTrack(id: .pip(layer.id), title: "영상 \(index + 2)", icon: "rectangle.on.rectangle",
+                                    color: AppTheme.video, start: layer.start, end: min(project.duration, layer.start + layer.clip.duration), editableEdges: true))
+        }
+        for item in project.canvasOverlays {
+            let interval = item.interval(duration: project.duration)
+            rows.append(StudioTrack(id: .overlay(item.id), title: item.label, icon: item.text == nil ? "star.fill" : "textformat",
+                                    color: item.text == nil ? AppTheme.sticker : AppTheme.text,
+                                    start: interval.lowerBound, end: interval.upperBound, editableEdges: true))
+        }
+        if let file = project.musicFile {
+            let start = project.musicStart ?? 0
+            rows.append(StudioTrack(id: .music, title: "배경 음악", icon: "music.note", color: AppTheme.audio,
+                                    start: start, end: min(project.duration, start + (audioDurations[file] ?? 0)), editableEdges: false))
+        }
+        for cue in editorAudioCues {
+            let range = audioRange(cue)
+            let start = range?.start ?? min(project.duration, max(0, cue.start))
+            rows.append(StudioTrack(id: .cue(cue.id), title: cue.label, icon: cue.kind == "original" ? "link" : cue.kind == "originalDetached" ? "link.badge.plus" : cue.kind == "music" ? "music.note" : "waveform", color: AppTheme.audio,
+                                    start: start, end: range?.end ?? start,
+                                    editableEdges: cue.kind != "original" && audioSourceEnds[cue.file] != nil && range != nil, laneID: .cue(cue.laneID)))
+        }
+        return rows
+    }
+
+    var studioLanes: [StudioLane] {
+        let tracks = studioTracks
+        let groups = Dictionary(grouping: tracks, by: { $0.rowID })
+        // 사용자 지정 순서가 없다면 원본 소리 행은 메인 영상 바로 아래에 둡니다.
+        let originalKey = TrackKind.cue(project.id).storageID
+        let stored = project.timelineTrackOrder ?? []
+        let preferred = stored.contains(originalKey) ? stored : [originalKey] + stored
+        let order = TimelineTrackOrder.resolved(stored: preferred, available: tracks.map { $0.rowID.storageID })
+        let ids = Dictionary(tracks.map { ($0.rowID.storageID, $0.rowID) }, uniquingKeysWith: { first, _ in first })
+        return order.compactMap { key in
+            guard let id = ids[key], let clips = groups[id] else { return nil }
+            return StudioLane(id: id, clips: clips.sorted { $0.start < $1.start })
+        }
+    }
+
+    var timeline: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("타임라인").font(.system(size: 12, weight: .bold))
+                if let drag = trackDrag, drag.leading == nil,
+                   let row = studioTracks.first(where: { $0.id == drag.id }) {
+                    Text(String(format: "%.2f초", displayRange(row).lowerBound))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(AppTheme.accent)
+                        .accessibilityLabel("클립 시작 위치")
+                } else {
+                    Text("\(studioLanes.count + 1)개 트랙").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                }
+                if studioLanes.count > 1 {
+                    Image(systemName: "line.3.horizontal").font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(AppTheme.secondaryText).accessibilityLabel("트랙 왼쪽 손잡이로 위아래 순서 이동")
+                }
+                Spacer(minLength: 0)
+                Button { zoomTimeline(by: 1 / 1.5) } label: { Image(systemName: "minus.magnifyingglass").frame(width: 40, height: 44) }.accessibilityLabel("타임라인 축소")
+                Button { zoomTimeline(by: 1.5) } label: { Image(systemName: "plus.magnifyingglass").frame(width: 40, height: 44) }.accessibilityLabel("타임라인 확대")
+                Button {
+                    finishMotionEditor(save:true)
+                    pausePlayback(); addingVideoLayer = false; showAddPicker = true
+                } label: {
+                    Label("영상·사진", systemImage: "plus").font(.system(size: 12, weight: .bold))
+                        .padding(.horizontal, 10).frame(height: 32)
+                        .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
+                }.disabled(importing).accessibilityLabel("메인 영상 또는 사진 추가").accessibilityIdentifier("editor.addTrack")
+            }.padding(.horizontal, 12).foregroundStyle(AppTheme.primaryText)
+            GeometryReader { proxy in
+                let labelWidth: CGFloat = 48
+                let width = max(1, proxy.size.width - labelWidth)
+                let pps = 60 * timelineZoom
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).frame(width: labelWidth)
+                        studioRuler(width: width, pps: pps)
+                    }.frame(height: 26)
+                    ZStack(alignment: .topLeading) {
+                        AnyView(timelineLanes(width: width, labelWidth: labelWidth, pps: pps))
+                        Rectangle().fill(AppTheme.accent).frame(width: 2)
+                            .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - 1 - CGFloat(timelineViewportOffset) * pps).allowsHitTesting(false)
+                    }
+                }
+                .clipped()
+                .contentShape(Rectangle())
+                .simultaneousGesture(MagnificationGesture().onChanged { scale in
+                    timelineZoom = min(6, max(0.1, lastScale * scale))
+                }.onEnded { _ in lastScale = timelineZoom })
+            }
+            HStack {
+                Text("\(playhead.timeLabel) / \(project.duration.timeLabel)").monospacedDigit()
+                Spacer()
+                Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
+            }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
+        }.padding(.top, 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+        .onChange(of: trackClipGestureActive) { _, active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !trackClipGestureActive {
+                    if pipTrimID != nil { clearTrimFrameSession() }
+                    trackDrag = nil
+                }
+            }
+        }
+        .onChange(of: mainTrimGestureActive) { _, active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !mainTrimGestureActive, trimDragClipID != nil { cancelMainTrim() }
+            }
+        }
+        .onChange(of: timelineScrubActive) { _, active in
+            guard !active else { return }
+            DispatchQueue.main.async {
+                // 시스템이 제스처를 취소해도 마지막 커서에 정확한 프레임을 준비합니다.
+                if !timelineScrubActive, scrubStart != nil { finishTimelineScrub(at: playhead) }
+            }
+        }
+        .onChange(of: trackRowGestureActive) { _, active in
+            // 시스템이 드래그를 취소하면 저장된 순서는 그대로 두고 표시만 정리합니다.
+            guard !active else { return }
+            DispatchQueue.main.async {
+                if !trackRowGestureActive { trackRowDrag = nil }
+            }
+        }
+    }
+
+    func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
+        ScrollViewReader { scrollProxy in
+            ScrollView(.vertical) {
+                VStack(spacing: trackLaneSpacing) {
+                    VStack(spacing: 0) {
+                        if project.clips.count > 1 && motionDraft == nil {
+                            transitionTimelineStrip(width: width, labelWidth: labelWidth, pps: pps)
+                        }
+                        HStack(spacing: 0) {
+                            laneLabel("V1", icon: "film.fill", color: AppTheme.video, width: labelWidth)
+                            ZStack(alignment: .leading) {
+                                AppTheme.elevated.opacity(0.6)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { clearTimelineSelection() }
+                                HStack(spacing: 0) {
+                                    ForEach(project.clips) { clip in
+                                        let tileWidth = max(1, pps * clip.duration)
+                                        clipTile(clip, timelineWidth: width, clipWidth: tileWidth)
+                                            .frame(width: tileWidth)
+                                            .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
+                                    }
+                                }.fixedSize(horizontal: true, vertical: false)
+                                    .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
+                            }.frame(width: width, height: 56, alignment: .leading).clipped()
+                                .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
+                        }
+                    }.id("motion-main-lane")
+                    let rows = studioLanes
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        HStack(spacing: 0) {
+                            trackOrderHandle(row, index: index, count: rows.count, width: labelWidth)
+                                .allowsHitTesting(motionDraft == nil)
+                            timelineRow(row, width: width, pps: pps)
+                        }
+                        .id(row.id)
+                        .background(trackRowDrag?.id == row.id ? AppTheme.accent.opacity(0.12) : .clear)
+                        .overlay {
+                            if let drag = trackRowDrag, drag.targetIndex == index, drag.startIndex != index {
+                                Rectangle().fill(AppTheme.accent).frame(height: 2)
+                                    .frame(maxHeight: .infinity, alignment: index < drag.startIndex ? .top : .bottom)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                    }
+                }.padding(.bottom, 4)
+            }.scrollIndicators(.visible)
+            .scrollDisabled(trackRowDrag != nil)
+            .task(id: motionDraft?.target) {
+                guard let target = motionDraft?.target else { return }
+                await Task.yield()
+                guard !Task.isCancelled, motionDraft?.target == target else { return }
+                switch target {
+                case .main: scrollProxy.scrollTo("motion-main-lane", anchor: .top)
+                case .overlay(let id): scrollProxy.scrollTo(TrackKind.overlay(id), anchor: .center)
+                case .pip(let id): scrollProxy.scrollTo(TrackKind.pip(id), anchor: .center)
+                }
+            }
+            .task(id: audioRevealTrackID) {
+                guard let id = audioRevealTrackID else { return }
+                await Task.yield()
+                guard !Task.isCancelled, audioRevealTrackID == id, selectedTrack == .cue(id) else { return }
+                if trackDrag == nil, let cue = audioCue(id: id) {
+                    scrollProxy.scrollTo(TrackKind.cue(cue.laneID), anchor: .bottom)
+                }
+                audioRevealTrackID = nil
+            }
+        }
+    }
+
+    // 전환은 영상 경계 바로 위의 독립된 터치 영역에 표시합니다.
+    // 축소하면 겹치는 버튼 대신 작은 경계 표시를 남겨 두고, 선택 클립 주변을 우선합니다.
+    func transitionTimelineStrip(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
+        let boundaries = TimelineTransitionBoundary.visible(in: project.clips, center: timelineCenterTime,
+                                                          width: width, pixelsPerSecond: pps)
+        let selected = selectedTrack == nil ? selectedClipID : nil
+        let buttons = TimelineTransitionBoundary.buttonIDs(boundaries, selected: selected, width: width)
+        return HStack(spacing: 0) {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(AppTheme.secondaryText)
+                .frame(width: labelWidth, height: 40)
+                .accessibilityHidden(true)
+            ZStack(alignment: .leading) {
+                Color.clear
+                ForEach(boundaries) { boundary in
+                    if buttons.contains(boundary.id) {
+                        Button {
+                            beginTransitionEditor(leftID: boundary.id, rightID: boundary.rightID)
+                        } label: {
+                            Image(systemName: TransitionCatalog.byID[boundary.kind ?? ""]?.icon ?? "arrow.left.arrow.right")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(boundary.kind == nil ? AppTheme.primaryText : AppTheme.accentForeground)
+                                .frame(width: 22, height: 22)
+                                .background(boundary.kind == nil ? AppTheme.elevated : AppTheme.accent,
+                                            in: RoundedRectangle(cornerRadius: 6))
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("클립 사이 화면 전환")
+                        .position(x: boundary.x, y: 20)
+                    } else {
+                        Capsule()
+                            .fill(boundary.kind == nil ? AppTheme.secondaryText : AppTheme.accent)
+                            .frame(width: 2, height: 7)
+                            .position(x: boundary.x, y: 36)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .frame(width: width, height: 40).clipped()
+            .contentShape(Rectangle()).simultaneousGesture(scrubGesture(pps: pps))
+        }
+    }
+
+    func selectLane(_ lane: StudioLane) {
+        if let clip = lane.clips.first(where: { $0.id == selectedTrack }) ??
+                      lane.clips.first(where: { playhead >= $0.start && playhead < $0.end }) ?? lane.clips.first {
+            selectTrack(clip)
+        }
+    }
+
+    func trackOrderHandle(_ row: StudioLane, index: Int, count: Int, width: CGFloat) -> some View {
+        let height = laneHeight(row)
+        return VStack(spacing: 0) {
+            trackOrderButton(row, index: index, count: count, width: width,
+                             height: isAudioLane(row.id) ? height - 25 : height)
+            if isAudioLane(row.id) {
+                let value = audioLaneHeights[row.id] ?? .standard
+                Button {
+                    setAudioLaneHeight(value.next, lane: row)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.up.and.down").font(.system(size: 10, weight: .semibold))
+                        Text(value.title).font(.system(size: 9, weight: .medium))
+                    }.foregroundStyle(AppTheme.accent)
+                        .frame(width: width, height: 25).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .disabled(trackRowDrag != nil || trackDrag != nil || scrubStart != nil)
+                    .accessibilityLabel("오디오 트랙 높이: \(value.title)")
+                    .accessibilityHint("탭할 때마다 작게, 기본, 크게 순환")
+                    .contextMenu {
+                        ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { option in
+                            Button {
+                                setAudioLaneHeight(option, lane: row)
+                            } label: {
+                                Label(option.title, systemImage: option == value ? "checkmark" : "arrow.up.and.down")
+                            }
+                        }
+                    }
+            }
+        }.frame(width: width, height: height)
+            .background(AppTheme.background.opacity(0.55))
+    }
+
+    func trackOrderButton(_ row: StudioLane, index: Int, count: Int, width: CGFloat, height: CGFloat) -> some View {
+        Button { selectLane(row) } label: {
+            HStack(spacing: 5) {
+                if row.id == .cue(project.id) {
+                    Text("A1").font(.system(size: 11, weight: .bold)).foregroundStyle(row.color)
+                } else {
+                    Image(systemName: row.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(row.color)
+                }
+                if count > 1 {
+                    Image(systemName: "line.3.horizontal").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(trackRowDrag?.id == row.id ? AppTheme.accent : AppTheme.secondaryText)
+                }
+            }.frame(width: width, height: height)
+                .background(AppTheme.background.opacity(0.55)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("트랙 선택 및 순서 이동: \(row.title)")
+        .accessibilityHint("손잡이를 위아래로 드래그하세요. 영상 합성 순서나 재생 시간은 변경하지 않습니다.")
+        .highPriorityGesture(trackRowOrderGesture(row))
+        .contextMenu {
+            Button { moveTrackRow(row.id, to: index - 1) } label: { Label("위로 이동", systemImage: "arrow.up") }.disabled(index == 0)
+            Button { moveTrackRow(row.id, to: index + 1) } label: { Label("아래로 이동", systemImage: "arrow.down") }.disabled(index == count - 1)
+            Button { moveTrackRow(row.id, to: 0) } label: { Label("첫 번째로 이동", systemImage: "arrow.up.to.line") }.disabled(index == 0)
+            Button { moveTrackRow(row.id, to: count - 1) } label: { Label("마지막으로 이동", systemImage: "arrow.down.to.line") }.disabled(index == count - 1)
+        }
+        .accessibilityAction(named: Text("위로 이동")) { moveTrackRow(row.id, to: index - 1) }
+        .accessibilityAction(named: Text("아래로 이동")) { moveTrackRow(row.id, to: index + 1) }
+    }
+
+    func trackRowOrderGesture(_ row: StudioLane) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .global)
+            .updating($trackRowGestureActive) { _, state, transaction in
+                state = true; transaction.disablesAnimations = true
+            }
+            .onChanged { event in
+                guard trackDrag == nil, trimDragClipID == nil, clipDragID == nil, scrubStart == nil else { return }
+                if trackRowDrag == nil {
+                    guard abs(event.translation.height) > abs(event.translation.width) else { return }
+                    let lanes = studioLanes
+                    let order = lanes.map { $0.id.storageID }
+                    guard order.count > 1, let index = order.firstIndex(of: row.id.storageID) else { return }
+                    let rowPitches = lanes.map { laneHeight($0) + trackLaneSpacing }
+                    pausePlayback(); selectLane(row)
+                    trackRowDrag = TrackRowDrag(id: row.id, order: order, rowPitches: rowPitches, startIndex: index, targetIndex: index)
+                }
+                guard let drag = trackRowDrag, drag.id == row.id else { return }
+                let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
+                                                            rowPitches: drag.rowPitches)
+                if target != drag.targetIndex {
+                    trackRowDrag?.targetIndex = target
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
+            }
+            .onEnded { event in
+                guard let drag = trackRowDrag, drag.id == row.id else { return }
+                trackRowDrag = nil
+                guard studioLanes.map({ $0.id.storageID }) == drag.order else { return }
+                let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
+                                                            rowPitches: drag.rowPitches)
+                moveTrackRow(row.id, to: target)
+            }
+    }
+
+    func moveTrackRow(_ id: TrackKind, to index: Int) {
+        let order = studioLanes.map { $0.id.storageID }
+        let changed = TimelineTrackOrder.moving(id.storageID, to: index, in: order)
+        guard changed != order else { return }
+        pausePlayback()
+        pushUndo()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            project.timelineTrackOrder = changed
+        }
+        persist()
+    }
+
+    var layerManagementMenu: some View {
+        Menu("레이어 관리") {
+            ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, layer in
+                Section("PIP \(index + 1) · \(layer.start.timeLabel)") {
+                    Button("크로마키 편집") { beginAdvancedVisual(.chroma,layer:layer) }
+                    Button("마스크 편집") { beginAdvancedVisual(.mask,layer:layer) }
+                    Button("합성 편집") { beginAdvancedVisual(.blend,layer:layer) }
+                    Button("레이어 시작으로 이동") { seek(to: layer.start) }
+                    Button("재생 헤드로 시작점 이동") {
+                        guard let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }
+                        pushUndo()
+                        project.videoLayers?[index].start = playhead
+                        persist()
+                        refreshPreview()
+                    }.disabled(playhead >= project.duration)
+                Button("PIP \(index + 1) 삭제", role: .destructive) {
+                    pushUndo()
+                    project.videoLayers?.removeAll { $0.id == layer.id }
+                    persist()
+                    refreshPreview()
+                }
+                }.disabled(layer.locked == true)
+            }
+        }.disabled(project.videoLayers?.isEmpty != false)
+    }
+
+    func zoomTimeline(by factor: CGFloat, fit: Bool = false) {
+        timelineZoom = fit ? max(0.1, min(6, 2.2 / max(0.1, project.duration))) : max(0.1, min(6, timelineZoom * factor))
+        lastScale = timelineZoom
+    }
+
+    func laneLabel(_ title: String, icon: String, color: Color, width: CGFloat) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+            if !title.isEmpty { Text(title).font(.system(size: 8, weight: .bold, design: .monospaced)) }
+        }.foregroundStyle(color).frame(width: width).frame(maxHeight: .infinity)
+            .background(AppTheme.background.opacity(0.55))
+    }
+
+    func studioRuler(width: CGFloat, pps: CGFloat) -> some View {
+        ZStack {
+            Canvas { context, size in
+                let interval: Double = pps >= 120 ? 0.5 : pps >= 60 ? 1 : pps >= 30 ? 2 : pps >= 12 ? 5 : 10
+                let low = max(0, timelineCenterTime - Double(width / 2 / pps))
+                let high = min(project.duration, timelineCenterTime + Double(width / 2 / pps))
+                let first = Int(ceil(low / interval)), last = Int(floor(high / interval))
+                guard first <= last else { return }
+                for tick in first...last {
+                    let time = Double(tick) * interval
+                    let x = width / 2 + CGFloat(time - timelineCenterTime) * pps
+                    context.fill(Path(CGRect(x: x, y: 16, width: 1, height: 8)), with: .color(AppTheme.secondaryText))
+                    context.draw(Text(interval < 1 ? String(format: "%.1fs", time) : time.timeLabel)
+                        .font(.system(size: 9, design: .monospaced)).foregroundStyle(AppTheme.secondaryText),
+                        at: CGPoint(x: x, y: 8))
+                }
+            }.allowsHitTesting(false)
+            Image(systemName: "triangle.fill").rotationEffect(.degrees(180)).font(.system(size: 10))
+                .foregroundStyle(AppTheme.accent).offset(x: -CGFloat(timelineViewportOffset) * pps, y: 8).allowsHitTesting(false)
+        }.frame(width: width).contentShape(Rectangle())
+            .gesture(scrubGesture(pps: pps))
+            .simultaneousGesture(SpatialTapGesture().onEnded { event in
+                seek(to: timelineCenterTime + Double((event.location.x - width / 2) / pps))
+            })
+    }
+
+    func scrubGesture(pps: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($timelineScrubActive) { _, active, transaction in
+                active = true; transaction.disablesAnimations = true
+            }.onChanged { value in
+            guard pps.isFinite, pps > 0, trimDragClipID == nil, clipDragID == nil,
+                  trackDrag == nil, trackRowDrag == nil else { return }
+            guard scrubStart != nil || abs(value.translation.width) > abs(value.translation.height) else { return }
+            if scrubStart == nil { beginTimelineScrub() }
+            guard let start = scrubStart else { return }
+            updateSeekPosition(start - Double(value.translation.width / pps))
+            requestScrubPreview()
+        }.onEnded { value in
+            guard let start = scrubStart else { return }
+            let target = pps.isFinite && pps > 0 ? start - Double(value.translation.width / pps) : playhead
+            finishTimelineScrub(at: target)
+        }
+    }
+
+    func clearTimelineSelection() {
+        guard canSelectTimelineClipByTap, !audioBusy else { return }
+        discardMainClipRotationDraft()
+        finishMotionEditor(save:true)
+        selectedClipID = nil; selectedTrack = nil
+        overlaySelection = nil; pipSelection = nil
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        audioFadeDraft = nil; audioRevealTrackID = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
+        activeTool = "자르기"; inspectorOpen = false
+    }
+
+    func selectMainTimelineClip(_ clip: EditClip) {
+        if motionDraft?.target == .main(clip.id) { return }
+        finishMotionEditor(save:true)
+        if selectedClipID != clip.id || selectedTrack != nil || activeTool != "자르기" || mainClipTool == nil {
+            discardMainClipRotationDraft()
+            mainClipTool = .actions; mainClipSpeedDraft = nil
+        }
+        selectedClipID = clip.id; selectedTrack = nil
+        pipSelection = nil; overlaySelection = nil
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        audioFadeDraft = nil; audioRevealTrackID = nil
+        activeTool = "자르기"; inspectorOpen = true
+    }
+
+    func selectTrack(_ row: StudioTrack) {
+        if motionDraft != nil && selectedTrack == row.id { return }
+        discardMainClipRotationDraft()
+        finishMotionEditor(save:true)
+        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
+        if selectedTrack != row.id {
+            audioTimelineTool = nil
+            audioSpeedDraft = nil
+            audioOpenedFromMore = false
+            audioFadeDraft = nil
+        }
+        selectedTrack = row.id
+        overlaySelection = nil; pipSelection = nil
+        switch row.id {
+        case .overlay(let id):
+            overlaySelection = id
+            activeTool = project.canvasOverlays.first(where: { $0.id == id })?.text == nil ? "스티커" : "텍스트"
+        case .pip(let id): pipSelection = id; activeTool = "영상 레이어"
+        case .cue, .music: activeTool = "오디오"
+        }
+        inspectorOpen = true
+    }
+
+    func displayRange(_ row: StudioTrack) -> ClosedRange<Double> {
+        let start = min(project.duration, max(0, row.start)), end = max(start, min(project.duration, row.end))
+        guard let drag = trackDrag, drag.id == row.id else { return start...end }
+        if case .cue(let id) = row.id, let cue = audioCue(id: id) {
+            guard let actual = audioRange(cue), let gap = audioLaneBounds(cue, range: actual) else { return start...end }
+            let length = actual.duration
+            if let leading = drag.leading {
+                guard let sourceEnd = audioSourceEnds[cue.file] else { return start...end }
+                let rate = max(0.25, cue.speed)
+                let minimum = min(0.05, length)
+                if leading {
+                    let earliest = max(gap.lowerBound, actual.start - (actual.sourceStart - (audioSourceStarts[cue.file] ?? 0)) / rate)
+                    let next = min(end - minimum, max(earliest, drag.start + drag.delta))
+                    return min(end, next)...end
+                } else {
+                    let latest = min(gap.upperBound, actual.start + max(0, sourceEnd - actual.sourceStart) / rate)
+                    return start...max(start, min(latest, max(start + minimum, drag.end + drag.delta)))
+                }
+            }
+            return TimelineMath.movedRange(start: drag.start, end: drag.end, delta: drag.delta, within: gap)
+        }
+        if case .pip(let id) = row.id, let layer = project.videoLayers?.first(where: { $0.id == id }), let leading = drag.leading {
+            let rate = max(0.25, layer.clip.speed)
+            let minimum = min(0.05, max(0, end - start))
+            if leading {
+                let earliest = max(0, start - (layer.clip.start - (layer.clip.sourceStart ?? 0)) / rate)
+                return min(end - minimum, max(earliest, drag.start + drag.delta))...end
+            }
+            let latest = min(project.duration, start + (layer.clip.sourceDuration - layer.clip.start) / rate)
+            return start...max(start, min(latest, max(start + minimum, drag.end + drag.delta)))
+        }
+        return drag.displayRange(duration: project.duration)
+    }
+
+    func timelineRow(_ lane: StudioLane, width: CGFloat, pps: CGFloat) -> some View {
+        let height = laneHeight(lane)
+        return ZStack(alignment: .leading) {
+            AppTheme.elevated.opacity(0.48)
+                .contentShape(Rectangle()).gesture(scrubGesture(pps: pps))
+                .simultaneousGesture(TapGesture().onEnded { _ in clearTimelineSelection() })
+            ForEach(lane.clips) { clip in
+                timelineClip(clip, width: width, pps: pps, laneHeight: height)
+                    .zIndex(trackDrag?.id == clip.id ? 2 : selectedTrack == clip.id ? 1 : 0)
+            }
+        }.frame(width: width, height: height, alignment: .leading).clipped()
+    }
+
+    // 트림 드래그 중에도 표시된 구간과 원본 시간의 대응 관계를 유지합니다.
+    func timelineAudioMedia(_ row: StudioTrack, display: ClosedRange<Double>) -> TimelineAudioMedia? {
+        let duration = display.upperBound - display.lowerBound
+        guard duration.isFinite, duration > 0 else { return nil }
+        switch row.id {
+        case .cue(let id):
+            guard let cue = audioCue(id: id), let original = audioRange(cue) else { return nil }
+            let speed = max(0.25, cue.speed)
+            let shift = trackDrag?.id == row.id && trackDrag?.leading == true ? (display.lowerBound - original.start) * speed : 0
+            let sourceStart = max(audioSourceStarts[cue.file] ?? 0, original.sourceStart + shift)
+            let range = AudioEditorRange(start: display.lowerBound, duration: duration,
+                                         sourceStart: sourceStart, sourceLength: duration * speed)
+            return TimelineAudioMedia(file: cue.file, range: range, cue: cue)
+        case .music:
+            guard let file = project.musicFile else { return nil }
+            let range = AudioEditorRange(start: display.lowerBound, duration: duration,
+                                         sourceStart: audioSourceStarts[file] ?? 0, sourceLength: duration)
+            return TimelineAudioMedia(file: file, range: range, cue: nil)
+        default:
+            return nil
+        }
+    }
+
+    func timelineAudioSlice(_ row: StudioTrack, range: ClosedRange<Double>, width: CGFloat, pps: CGFloat) -> TimelineAudioSlice? {
+        if let visible = TimelineAudioSlice.make(start: range.lowerBound, end: range.upperBound,
+                                                  center: timelineCenterTime, pixelsPerSecond: pps, viewportWidth: width) {
+            return visible
+        }
+        // 활성 드래그 도중 클립이 화면 밖으로 나가도 같은 View/제스처를 유지합니다.
+        guard trackDrag?.id == row.id else { return nil }
+        let right = range.lowerBound >= timelineCenterTime
+        return TimelineAudioSlice(x: right ? max(0, width - 1) : 0, width: 1,
+                                  startFraction: right ? 0 : 0.999, endFraction: right ? 0.001 : 1,
+                                  showsStart: false, showsEnd: false)
+    }
+
+    @ViewBuilder
+    func timelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat, laneHeight: CGFloat) -> some View {
+        let display = displayRange(row)
+        if let media = timelineAudioMedia(row, display: display) {
+            if let slice = timelineAudioSlice(row, range: display, width: width, pps: pps) {
+                audioTimelineClip(row, media: media, slice: slice, pps: pps, laneHeight: laneHeight)
+            }
+        } else {
+            standardTimelineClip(row, width: width, pps: pps)
+        }
+    }
+
+    func audioTimelineClip(_ row: StudioTrack, media: TimelineAudioMedia, slice: TimelineAudioSlice,
+                                   pps: CGFloat, laneHeight: CGFloat) -> some View {
+        let moving = trackDrag?.id == row.id && trackDrag?.leading == nil
+        let selected = selectedTrack == row.id || moving
+        let locked = isTrackLocked(row.id)
+        let muted = isTrackHidden(row.id) || media.cue?.volume == 0
+        let linked = isLinkedOriginalTrack(row.id)
+        let paired = linked && selectedTrack == nil && selectedClipID.map { row.id == .cue($0) } == true
+        let canAdjust = !linked && !locked && !(audioTimelineTool == .speed && selected)
+        let height = laneHeight - 4
+        let headerHeight = min(23, max(18, height * 0.4))
+        var displayCue = media.cue
+        if activeTool == "오디오", audioTimelineTool == .fade, selected,
+           let draft = audioFadeDraft, displayCue?.id == draft.id {
+            displayCue?.fadeInDuration = draft.incoming
+            displayCue?.fadeOutDuration = draft.outgoing
+        }
+        let annotations = TimelineAudioAnnotations(cue: displayCue, range: media.range)
+        let draggingEdge = trackDrag?.id == row.id ? trackDrag?.leading : nil
+        let leadingHandle = !moving && selected && canAdjust && row.editableEdges &&
+            ((slice.showsStart && slice.width >= 48) || draggingEdge == true)
+        let trailingHandle = !moving && selected && canAdjust && row.editableEdges &&
+            ((slice.showsEnd && slice.width >= 48) || draggingEdge == false)
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: moving ? "arrow.left.and.right" : locked ? "lock.fill" : muted ? "speaker.slash.fill" : row.icon)
+                    .font(.system(size: 10, weight: .medium))
+                Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                if slice.width > 95 {
+                    Text(String(format: "%.2f초", media.range.duration)).font(.system(size: 9, design: .monospaced))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.leading, leadingHandle ? 19 : 5)
+            .padding(.trailing, trailingHandle ? 19 : 5)
+            .frame(maxWidth: .infinity, alignment: .leading).frame(height: headerHeight)
+            .foregroundStyle(row.color)
+            .background(row.color.opacity(0.16))
+            .contentShape(Rectangle())
+            .gesture(clipMoveOrScrubGesture(row, pps: pps))
+            .simultaneousGesture(TapGesture().onEnded { _ in
+                guard canSelectTimelineClipByTap else { return }
+                selectTrack(row)
+            })
+            .accessibilityLabel(linked ? row.title : "\(row.title), 클립 이동")
+            .accessibilityHint(linked ? "탭하여 선택. 연결 해제 후 따로 이동할 수 있습니다" : "탭하여 선택, 길게 누른 후 좌우로 드래그하여 이동")
+            audioTimelineWaveform(row, media: media, slice: slice, annotations: annotations,
+                                  pps: pps, height: height - headerHeight)
+                .opacity(muted ? 0.48 : 1)
+        }
+        .frame(width: max(1, slice.width), height: height)
+        .background(row.color.opacity(moving ? 0.32 : selected ? 0.20 : 0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .leading) {
+            if leadingHandle {
+                laneHandle(row, leading: true, pps: pps, height: height)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if trailingHandle {
+                laneHandle(row, leading: false, pps: pps, height: height)
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? AppTheme.accent : paired ? AppTheme.accent.opacity(0.75) : row.color.opacity(0.5), lineWidth: moving ? 2.5 : (selected || paired) ? 2 : 1)
+                .allowsHitTesting(false)
+        }
+        .offset(x: slice.x)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityHint(linked ? "영상과 함께 이동합니다. 파형 탭으로 선택" : "길게 누르고 좌우로 드래그하여 클립 이동, 파형 탭으로 선택")
+    }
+
+    func audioTimelineWaveform(_ row: StudioTrack, media: TimelineAudioMedia, slice: TimelineAudioSlice,
+                                       annotations: TimelineAudioAnnotations, pps: CGFloat, height: CGFloat) -> some View {
+        let range = media.range
+        let fractionSpan = slice.endFraction - slice.startFraction
+        return ZStack {
+            AudioWaveformView(url: library.projectFile(media.file, projectID: project.id),
+                              sourceStart: range.sourceStart + range.sourceLength * slice.startFraction,
+                              sourceLength: range.sourceLength * fractionSpan,
+                              showsStatus: slice.width >= 110, tint: row.color.opacity(0.90), barSpacing: 2)
+            TimelineAudioAnnotationsView(annotations: annotations, slice: slice,
+                                         activeFraction: audioTimelineTool == .keyframe && selectedTrack == row.id &&
+                                            playhead >= range.start && playhead <= range.end ? range.fraction(at: playhead) : nil)
+        }.frame(maxWidth: .infinity).frame(height: max(1, height))
+            .contentShape(Rectangle())
+            .gesture(clipMoveOrScrubGesture(row, pps: pps))
+            .simultaneousGesture(SpatialTapGesture().onEnded { event in
+                guard canSelectTimelineClipByTap else { return }
+                // 이미 선택한 클립의 키프레임 표식만 탐색 예외로 처리합니다.
+                if activeTool == "오디오", audioTimelineTool == .keyframe, selectedTrack == row.id,
+                   let marker = annotations.keyframe(at: event.location, in: slice,
+                                                    size: CGSize(width: max(1, slice.width), height: max(1, height))) {
+                    seek(to: range.time(at: marker.fraction))
+                } else {
+                    selectTrack(row)
+                }
+            })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(row.title) 파형, \(range.start.timeLabel)부터 \(range.end.timeLabel)까지")
+            .accessibilityHint(isLinkedOriginalTrack(row.id) ? "탭하여 선택, 가로 드래그로 탐색. 연결 해제 후 독립 이동 가능" : "탭하여 선택, 가로 드래그로 탐색, 길게 누른 후 좌우로 이동")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                selectTrack(row)
+            }
+    }
+
+    func standardTimelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat) -> some View {
+        let range = displayRange(row)
+        let moving = trackDrag?.id == row.id && trackDrag?.leading == nil
+        let selected = selectedTrack == row.id || moving
+        let locked = isTrackLocked(row.id)
+        let canAdjust = motionDraft == nil && !locked && !(audioTimelineTool == .speed && selectedTrack == row.id)
+        let hidden = isTrackHidden(row.id)
+        let actualWidth = CGFloat(range.upperBound - range.lowerBound) * pps
+        let tileWidth = row.laneID != nil && actualWidth > 0 ? max(1, actualWidth - 1) : max(12, actualWidth)
+        return HStack(spacing: 0) {
+                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps) }
+                HStack(spacing: 4) {
+                    Image(systemName: moving ? "arrow.left.and.right" : locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon).font(.system(size: 10, weight: .medium))
+                    Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                }.padding(.horizontal, 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .gesture(clipMoveOrScrubGesture(row, pps: pps))
+                .simultaneousGesture(TapGesture().onEnded { _ in
+                    guard canSelectTimelineClipByTap else { return }
+                    selectTrack(row)
+                })
+                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps) }
+            }
+            .frame(width: tileWidth, height: 34)
+            .foregroundStyle(row.color)
+            .background(row.color.opacity(selected ? 0.33 : 0.19), in: RoundedRectangle(cornerRadius: 5))
+            .overlay {
+                RoundedRectangle(cornerRadius: 5).strokeBorder(selected ? AppTheme.accent : row.color.opacity(0.4), lineWidth: moving ? 2.5 : selected ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .top) {
+                let draft = activeMotionDraft(for: row)
+                if let draft {
+                    motionTimelineMarkers(times: draft.times.map { draft.globalTime($0) },
+                        range: range, active: true, markerY: 7)
+                } else {
+                    let interactive = motionDraft == nil && motionTarget(for:row.id) == selectedMotionTarget && selectedMotionTarget != nil
+                    motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, active: interactive, markerY: 5)
+                }
+            }
+            .offset(x: width / 2 + CGFloat(range.lowerBound - timelineCenterTime) * pps)
+            .accessibilityLabel("\(row.title), \(range.lowerBound.timeLabel)부터 \(range.upperBound.timeLabel)까지\(locked ? ", 잠김" : "")\(hidden ? ", 숨김 또는 음소거" : "")")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityHint("탭하여 선택, 길게 누른 후 좌우로 드래그하여 이동")
+    }
+
+    func activeMotionDraft(for row: StudioTrack) -> VisualMotionDraft? {
+        guard let draft = motionDraft else { return nil }
+        switch row.id {
+        case .overlay(let id): return draft.target == .overlay(id) ? draft : nil
+        case .pip(let id): return draft.target == .pip(id) ? draft : nil
+        default: return nil
+        }
+    }
+
+    // 선택한 클립의 마름모를 눌러 이동할 수 있습니다. 자동 키 모드 밖에서는 추가하지 않습니다.
+    func motionTimelineMarkers(times: [Double], range: ClosedRange<Double>,
+                                       active: Bool, markerY: CGFloat) -> some View {
+        GeometryReader { geo in
+            let duration = max(0.001,range.upperBound-range.lowerBound)
+            let inset = min(geo.size.width/2, active ? 9 : 4)
+            let visible = times.filter { $0 >= range.lowerBound-0.000001 && $0 <= range.upperBound+0.000001 }
+            if active, let first = visible.first, let last = visible.last, last > first {
+                Path { path in
+                    let left = min(geo.size.width-inset,max(inset,geo.size.width*(first-range.lowerBound)/duration))
+                    let right = min(geo.size.width-inset,max(inset,geo.size.width*(last-range.lowerBound)/duration))
+                    path.move(to:CGPoint(x:left,y:markerY+5))
+                    path.addLine(to:CGPoint(x:right,y:markerY+5))
+                }.stroke(AppTheme.accent.opacity(0.85),style:StrokeStyle(lineWidth:1.5,dash:[3,2]))
+                    .allowsHitTesting(false)
+            }
+            ForEach(visible,id: \.self) { time in
+                let x = min(geo.size.width-inset,max(inset,geo.size.width*(time-range.lowerBound)/duration))
+                if active {
+                    let selected = abs(playhead-time)<0.5/30
+                    Button {
+                        if let draft = motionDraft { motionSelectKey(draft.storageTime(time)) }
+                        else { seek(to:time) }
+                    } label: {
+                        Image(systemName:"diamond.fill")
+                            .font(.system(size:11,weight:.bold))
+                            .foregroundStyle(selected ? AppTheme.accent : .white)
+                            .shadow(color:.black.opacity(0.8),radius:1)
+                            .frame(width: min(28,geo.size.width),height:26)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .position(x:x,y:markerY+5)
+                        .accessibilityLabel(String(format:"%.2f초 키프레임",time))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                } else {
+                    Image(systemName:"diamond.fill").font(.system(size:7,weight:.bold))
+                        .foregroundStyle(.white).shadow(radius:1)
+                        .position(x:x,y:markerY).allowsHitTesting(false)
+                }
+            }
+        }.allowsHitTesting(active)
+    }
+
+    func visualTrackKeyTimes(_ row: StudioTrack) -> [Double] {
+        switch row.id {
+        case .overlay(let id):
+            guard let item = project.canvasOverlays.first(where:{$0.id == id}) else { return [] }
+            let preview = overlayForTimelinePreview(item)
+            return preview.visualTracks.times(in: preview.interval(duration: project.duration))
+        case .pip(let id):
+            guard let layer = project.videoLayers?.first(where:{$0.id == id}) else { return [] }
+            return layer.visualTracks.times(in:0...max(0,layer.clip.duration)).map { $0+layer.start }
+        default: return []
+        }
+    }
+
+    func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat, height: CGFloat = 34) -> some View {
+        RoundedRectangle(cornerRadius: 2).fill(trackDrag?.id == row.id && trackDrag?.leading == leading ? Color.red : AppTheme.accent).frame(width: 4, height: max(22, height - 12))
+            .frame(width: 18, height: height).contentShape(Rectangle())
+            .highPriorityGesture(trackGesture(row, leading: leading, pps: pps))
+            .accessibilityLabel(leading ? "시작점 조절" : "종료점 조절")
+    }
+
+    // 탭은 이동/탐색의 배타적 제스처와 독립적으로 인식합니다.
+    // 이미 드래그가 진행 중이면 탭 선택으로 편집 패널을 변경하지 않습니다.
+    var canSelectTimelineClipByTap: Bool {
+        trackDrag == nil && !trackClipGestureActive &&
+        scrubStart == nil && !timelineScrubActive &&
+        trackRowDrag == nil && trimDragClipID == nil && clipDragID == nil
+    }
+
+    // 먼저 0.35초 동안 누르면 클립 전체 이동, 먼저 움직이면 기존 재생 위치 탐색으로 구분합니다.
+    func clipMoveOrScrubGesture(_ row: StudioTrack, pps: CGFloat) -> some Gesture {
+        clipMoveGesture(row, pps: pps).exclusively(before: scrubGesture(pps: pps))
+    }
+
+    func canMoveTrackClip(_ row: StudioTrack) -> Bool {
+        guard motionDraft == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), !audioBusy,
+              row.start.isFinite, row.end.isFinite, row.end > row.start,
+              !(audioTimelineTool == .speed && selectedTrack == row.id) else { return false }
+        if case .cue(let id) = row.id {
+            guard let cue = audioCue(id: id), let range = audioRange(cue),
+                  let gap = audioLaneBounds(cue, range: range) else { return false }
+            return gap.upperBound - gap.lowerBound > range.duration + 0.000001
+        }
+        return row.end - row.start < project.duration - 0.000001
+    }
+
+    func clipMoveGesture(_ row: StudioTrack, pps: CGFloat) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+            .updating($trackClipGestureActive) { value, active, transaction in
+                if case .second(true, _) = value {
+                    active = true
+                    transaction.disablesAnimations = true
+                }
+            }
+            .onChanged { value in
+                guard case .second(true, let event) = value,
+                      pps.isFinite, pps > 0, trackRowDrag == nil, scrubStart == nil,
+                      clipDragID == nil, trimDragClipID == nil else { return }
+                if trackDrag == nil {
+                    guard canMoveTrackClip(row) else { return }
+                    // 선택 패널은 이동 중 변경하지 않아 타임라인의 크기와 제스처가 유지됩니다.
+                    pausePlayback()
+                    trackDrag = TrackDrag(id: row.id, start: row.start, end: row.end, leading: nil)
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                guard trackDrag?.id == row.id, trackDrag?.leading == nil else { return }
+                trackDrag?.delta = Double((event?.translation.width ?? 0) / pps)
+            }
+            .onEnded { value in
+                guard let drag = trackDrag, drag.id == row.id, drag.leading == nil else { return }
+                guard case .second(true, let event?) = value, pps.isFinite, pps > 0,
+                      canMoveTrackClip(row) else { trackDrag = nil; return }
+                // 클립이 이동 중 외부 작업으로 바뀌었으면 저장하지 않습니다.
+                guard let current = studioTracks.first(where: { $0.id == row.id }),
+                      abs(current.start - drag.start) < 0.000001, abs(current.end - drag.end) < 0.000001 else {
+                    trackDrag = nil
+                    return
+                }
+                trackDrag?.delta = Double(event.translation.width / pps)
+                let range = displayRange(current)
+                trackDrag = nil
+                selectTrack(current)
+                guard abs(range.lowerBound - drag.start) > 0.001 else { return }
+                applyTrackRange(current, range: range, edge: nil)
+            }
+    }
+
+    func trackGesture(_ row: StudioTrack, leading: Bool?, pps: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .global)
+            .updating($trackClipGestureActive) { _, active, transaction in
+                active = true; transaction.disablesAnimations = true
+            }.onChanged { event in
+            guard motionDraft == nil, trimDragClipID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
+                  !(audioTimelineTool == .speed && selectedTrack == row.id) else { return }
+            if trackDrag == nil {
+                guard abs(event.translation.width) > abs(event.translation.height) else { return }
+                pausePlayback(); selectTrack(row)
+                trackDrag = TrackDrag(id: row.id, start: min(project.duration, max(0, row.start)), end: min(project.duration, max(row.start, row.end)), leading: leading)
+            }
+            guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
+            trackDrag?.delta = Double(event.translation.width / pps)
+            if case .pip(let id) = row.id, let leading {
+                requestPIPTrimFrame(id: id, row: row, leading: leading)
+            }
+        }.onEnded { event in
+            guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
+            trackDrag?.delta = Double(event.translation.width / pps)
+            let range = displayRange(row)
+            let edge = trackDrag?.leading
+            trackDrag = nil
+            if pipTrimID != nil { clearTrimFrameSession(keepImage: true) }
+            guard abs(range.lowerBound - row.start) > 0.001 || abs(range.upperBound - row.end) > 0.001 else { return }
+            applyTrackRange(row, range: range, edge: edge)
+        }
+    }
+
+    func requestPIPTrimFrame(id: UUID, row: StudioTrack, leading: Bool) {
+        if pipTrimID != id {
+            clearTrimFrameSession()
+            pipTrimID = id; trimPausedBoundary = nil
+            trimPreviewImage = previewStillImage
+            cancelPreviewStill(clear: false)
+            seekGeneration = UUID()
+            pendingPreviewSeek = nil; playAfterPreviewSeek = false; isSeeking = false
+            player.currentItem?.cancelPendingSeeks()
+        }
+        let range = displayRange(row)
+        let target = leading ? range.lowerBound : max(range.lowerBound, range.upperBound - 1.0 / 30.0)
+        trimPreviewRequestedTime = target
+        guard trimPreviewTask == nil else { return }
+        trimPreviewTask = Task { @MainActor in
+            var last: Double?
+            while !Task.isCancelled, pipTrimID == id {
+                if let time = trimPreviewRequestedTime, time != last {
+                    last = time
+                    do {
+                        let generator: AVAssetImageGenerator
+                        if time >= row.start, time < row.end, let item = player.currentItem, !previewLoading {
+                            generator = AVAssetImageGenerator(asset: item.asset)
+                            generator.videoComposition = item.videoComposition
+                        } else {
+                            // 기존 합성 범위 밖으로 늘릴 때만 임시 합성을 준비합니다. 동시 작업은 하나로 제한합니다.
+                            var draft = project
+                            guard let index = draft.videoLayers?.firstIndex(where: { $0.id == id }), var layer = draft.videoLayers?[index] else { return }
+                            if leading {
+                                let delta = time - layer.start
+                                layer.clip.start = max(layer.clip.sourceStart ?? 0, layer.clip.start + delta * layer.clip.speed)
+                                layer.start = time
+                            } else {
+                                layer.clip.end = min(layer.clip.sourceDuration, max(layer.clip.start + 0.05, layer.clip.start + (time + 1.0 / 30.0 - layer.start) * layer.clip.speed))
+                            }
+                            draft.videoLayers?[index] = layer
+                            let result = try await CompositionBuilder.make(project: draft, library: library, quality: .p720, forceCustomVideoComposition: true)
+                            generator = AVAssetImageGenerator(asset: result.composition)
+                            generator.videoComposition = result.videoComposition
+                        }
+                        guard !Task.isCancelled, pipTrimID == id else { return }
+                        generator.maximumSize = CGSize(width: 640, height: 640)
+                        generator.requestedTimeToleranceBefore = .zero
+                        generator.requestedTimeToleranceAfter = .zero
+                        trimCompositionGenerator = generator
+                        let (frame, _) = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600))
+                        guard !Task.isCancelled, pipTrimID == id else { return }
+                        trimPreviewImage = UIImage(cgImage: frame); trimOverlayTime = time
+                    } catch { /* 정상 프레임을 유지하고 최종 확정 시 정밀 합성합니다. */ }
+                }
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+    }
+
+    func isTrackHidden(_ track: TrackKind) -> Bool {
+        switch track {
+        case .overlay(let id): return project.canvasOverlays.first(where: { $0.id == id })?.hidden == true
+        case .pip(let id): return project.videoLayers?.first(where: { $0.id == id })?.hidden == true
+        case .cue(let id): return audioCue(id: id)?.muted == true
+        case .music: return false
+        }
+    }
+
+    func isTrackLocked(_ track: TrackKind) -> Bool {
+        switch track {
+        case .overlay(let id): return project.canvasOverlays.first(where: { $0.id == id })?.locked == true
+        case .pip(let id): return project.videoLayers?.first(where: { $0.id == id })?.locked == true
+        case .cue(let id): return audioCue(id: id)?.locked == true
+        case .music: return false
+        }
+    }
+
+    func applyTrackRange(_ row: StudioTrack, range: ClosedRange<Double>, edge: Bool?) {
+        pushUndo()
+        switch row.id {
+        case .overlay(let id):
+            if let index = project.overlays?.firstIndex(where: { $0.id == id }),
+               let item = project.overlays?[index] {
+                project.overlays?[index] = item.applyingTimelineRange(range, movingFrom: edge == nil ? row.start : nil)
+            }
+            persist()
+        case .pip(let id):
+            if let index = project.videoLayers?.firstIndex(where: { $0.id == id }), var layer = project.videoLayers?[index] {
+                if let edge {
+                    if edge {
+                        let old = layer.clip.start
+                        let gap = min(0.05, layer.clip.end - old)
+                        layer.clip.start = min(layer.clip.end - gap, max(layer.clip.sourceStart ?? 0, old + (range.lowerBound - row.start) * layer.clip.speed))
+                        layer.start += (layer.clip.start - old) / layer.clip.speed
+                        let delta = layer.start - row.start
+                        func shifted(_ points: [MotionPoint]?) -> [MotionPoint]? {
+                            points?.map { MotionPoint(time: $0.time - delta, x: $0.x, y: $0.y, easing: $0.easing) }
+                        }
+                        layer.motion = shifted(layer.motion)
+                        layer.scaleMotion = shifted(layer.scaleMotion)
+                        layer.rotationMotion = shifted(layer.rotationMotion)
+                        layer.opacityMotion = shifted(layer.opacityMotion)
+                    } else {
+                        layer.clip.end = min(layer.clip.sourceDuration, max(layer.clip.start + 0.05, layer.clip.start + (range.upperBound - row.start) * layer.clip.speed))
+                    }
+                } else { layer.move(to: range) }
+                project.videoLayers?[index] = layer
+                if let edge { placeTrimPlayhead(start: layer.start, end: layer.start + layer.clip.duration, leading: edge) }
+            }
+            persist(); refreshPreview()
+        case .music:
+            // 이전 버전 배경음악이 영상 끝에서 잘려 있었다면 길이가 늘어나지 않게 일반 음원으로 전환합니다.
+            if edge == nil, let file = project.musicFile, let duration = audioDurations[file],
+               row.end - row.start < duration - 0.000001 {
+                let order = studioLanes.map { $0.id.storageID }
+                let cue = AudioCue(file: file, label: row.title, start: range.lowerBound,
+                                   sourceStart: audioSourceStarts[file] ?? 0, length: range.upperBound - range.lowerBound,
+                                   volume: 0.25, kind: "music")
+                project.musicFile = nil; project.musicStart = nil
+                project.cues = (project.cues ?? []) + [cue]
+                project.timelineTrackOrder = order.map { $0 == TrackKind.music.storageID ? TrackKind.cue(cue.laneID).storageID : $0 }
+                if let height = audioLaneHeights[.music] { audioLaneHeights[.cue(cue.laneID)] = height }
+                selectedTrack = .cue(cue.id)
+            } else {
+                project.musicStart = range.lowerBound
+            }
+            persist(); refreshPreview()
+        case .cue(let id):
+            if let index = project.cues?.firstIndex(where: { $0.id == id }), let cue = project.cues?[index],
+               let current = audioRange(cue) {
+                let normalized = normalizedAudioCue(cue, range: current)
+                if let edge, let sourceEnd = audioSourceEnds[cue.file] {
+                    project.cues?[index] = normalized.trimmed(to: range, leading: edge, sourceEnd: sourceEnd)
+                } else if edge == nil {
+                    project.cues?[index] = cue.moved(to: range.lowerBound, visible: current,
+                                                       sourceEnd: audioSourceEnds[cue.file],
+                                                       sourceBeginning: audioSourceStarts[cue.file] ?? 0,
+                                                       projectDuration: project.duration)
+                }
+            }
+            persist(); refreshPreview()
+        }
+    }
+
+    func pipHandles(canvas: CGSize) -> some View {
+        ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, layer in
+            if layer.hidden != true && playhead >= layer.start && playhead < layer.start + layer.clip.duration,
+               let source = pipSizes[layer.id] {
+                let size = layer.fittedSize(in: canvas, source: source)
+                let position = layer.position(index: index, in: canvas, size: size, at: playhead)
+                let shown = pipSelection == layer.id ? pipDragPosition ?? position : position
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(pipSelection == layer.id ? AppTheme.video : Color.clear, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    .frame(width: size.width * layer.scale(at: playhead) / layer.safeScale, height: size.height * layer.scale(at: playhead) / layer.safeScale)
+                    .rotationEffect(.degrees(layer.rotation(at: playhead)))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if let row = studioTracks.first(where: { $0.id == .pip(layer.id) }) { selectTrack(row) }
+                    }
+                    .gesture(DragGesture(coordinateSpace: .global).onChanged { event in
+                        guard layer.locked != true else { return }
+                        if pipDragStart == nil {
+                            pausePlayback()
+                            if let row = studioTracks.first(where: { $0.id == .pip(layer.id) }) { selectTrack(row) }
+                            pipDragStart = position
+                        }
+                        guard pipSelection == layer.id, let anchor = pipDragStart else { return }
+                        pipDragPosition = CGPoint(x: min(1, max(0, anchor.x + event.translation.width / canvas.width)),
+                                                  y: min(1, max(0, anchor.y + event.translation.height / canvas.height)))
+                    }.onEnded { _ in
+                        defer { pipDragPosition = nil; pipDragStart = nil }
+                        guard let target = pipDragPosition else { return }
+                        editLayer(layer) { value in
+                            value.x = target.x; value.y = target.y
+                            if value.motion?.isEmpty == false {
+                                value.motion = MotionPoint.offsetting(value.motion, at:playhead-value.start,
+                                    to:target, fallback:target, xRange:0...1, yRange:0...1)
+                            }
+                        }
+                    })
+                    .position(x: shown.x * canvas.width, y: shown.y * canvas.height)
+            }
+        }
+    }
+
+    func editLayer(_ layer: VideoLayer, change: (inout VideoLayer) -> Void) {
+        guard layer.locked != true else { return }
+        guard let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }), var updated = project.videoLayers?[index] else { return }
+        pushUndo(); change(&updated); project.videoLayers?[index] = updated
+        persist(); refreshPreview()
+    }
+
+    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat) -> some View {
+        let selected = selectedClipID == clip.id && selectedTrack == nil
+        let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
+        let paired = linked && selectedTrack == .cue(clip.id)
+        return ZStack {
+            ZStack(alignment: .bottomLeading) {
+                RoundedRectangle(cornerRadius: 7).fill(AppTheme.elevated)
+                ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
+                                   start: trimDragClipID == clip.id ? trimDragStart : clip.start,
+                                   end: trimDragClipID == clip.id ? trimDragEnd : clip.end)
+                Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
+            }.overlay(alignment: .topTrailing) {
+                if videoHasOriginalAudio(clip) {
+                    Image(systemName: linked ? "link" : "link.badge.plus")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(linked ? Color.white : Color.orange)
+                        .padding(4)
+                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+                        .padding(4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? AppTheme.accent : paired ? AppTheme.accent.opacity(0.75) : .clear, lineWidth: 2))
+                .gesture(
+                    LongPressGesture(minimumDuration: 0.28)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                        .onChanged { value in
+                            guard motionDraft == nil, case .second(true, let drag?) = value else { return }
+                            pausePlayback()
+                            selectedClipID = clip.id
+                            selectedTrack = nil; pipSelection = nil; overlaySelection = nil
+                            clipDragID = clip.id
+                            clipDragOffset = drag.translation
+                        }
+                        .onEnded { value in
+                            guard motionDraft == nil, case .second(true, let drag?) = value else { resetClipDrag(); return }
+                            reorderClip(clip.id, translation: drag.translation.width)
+                            discardMainClipSpeedDraft()
+                        },
+                    including: motionDraft == nil ? .all : .none
+                )
+                .simultaneousGesture(TapGesture().onEnded {
+                    guard canSelectTimelineClipByTap else { return }
+                    selectMainTimelineClip(clip)
+                })
+                .offset(clipDragID == clip.id ? clipDragOffset : .zero)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("영상 클립, 길이 \(clip.duration.timeLabel)" + (videoHasOriginalAudio(clip) ? (linked ? ", 원본 소리 연결됨" : ", 원본 소리 연결 해제됨") : ""))
+                .accessibilityHint("탭하여 선택하고 길게 눌러 순서를 변경합니다.")
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction {
+                    selectMainTimelineClip(clip)
+                }
+                .accessibilityAction(named: Text("이전 클립과 화면 전환")) {
+                    if let index = project.clips.firstIndex(where: { $0.id == clip.id }), index > 0 {
+                        beginTransitionEditor(leftID: project.clips[index - 1].id, rightID: clip.id)
+                    }
+                }
+                .accessibilityAction(named: Text("다음 클립과 화면 전환")) {
+                    if let index = project.clips.firstIndex(where: { $0.id == clip.id }), index + 1 < project.clips.count {
+                        beginTransitionEditor(leftID: clip.id, rightID: project.clips[index + 1].id)
+                    }
+                }
+        }
+        .overlay(alignment: .leading) {
+            if motionDraft == nil && (selected || trimDragClipID == clip.id) {
+                trimHandle(clip: clip, leading: true, timelineWidth: timelineWidth)
+                    .frame(width: 44, height: 56).offset(x: -22 - max(0, (44 - clipWidth) / 2))
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if motionDraft == nil && (selected || trimDragClipID == clip.id) {
+                trimHandle(clip: clip, leading: false, timelineWidth: timelineWidth)
+                    .frame(width: 44, height: 56).offset(x: 22 + max(0, (44 - clipWidth) / 2))
+            }
+        }
+        .overlay(alignment: .top) {
+            let range = clipStart(clip)...(clipStart(clip)+clip.duration)
+            if let draft = motionDraft, draft.target == .main(clip.id) {
+                motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
+                                      range:range,active:true,markerY:7)
+            } else if let tracks = clip.mainMotion {
+                let rate = min(10, max(0.25, clip.speed))
+                motionTimelineMarkers(times:tracks.times(in:clip.start...max(clip.start,clip.end)).map {
+                    range.lowerBound+($0-clip.start)/rate
+                },range:range,active:motionDraft == nil && selectedMotionTarget == .main(clip.id),markerY:7)
+            }
+        }
+    }
+
+    // 원본 방향을 적용한 프레임에 편집된 회전과 좌우 반전을 추가합니다.
+    func trimFrameImage(_ frame: CGImage, clip: EditClip) -> UIImage {
+        let image = UIImage(cgImage: frame)
+        let degrees = clip.rotationDegrees ?? 0
+        guard degrees != 0 || clip.mirrored == true || clip.crop != nil else { return image }
+        let size = CGSize(width: frame.width, height: frame.height)
+        let stage = ClipCropGeometry.stageSize(source: size, degrees: degrees)
+        let region = clip.crop?.rect(in: stage) ?? CGRect(origin: .zero, size: stage)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: region.size, format: format)
+        return renderer.image { rendererContext in
+            let context = rendererContext.cgContext
+            let transform = ClipCropGeometry.stageTransform(source: size, degrees: degrees,
+                                                             mirrored: clip.mirrored == true,
+                                                             straighten: clip.crop?.normalized.straighten ?? 0)
+                .concatenating(CGAffineTransform(translationX: -region.minX, y: -region.minY))
+            context.concatenate(transform)
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    func beginTrimPreview(for clip: EditClip) {
+        trimPreviewTask?.cancel()
+        trimPreviewGenerator?.cancelAllCGImageGeneration()
+        trimCompositionGenerator?.cancelAllCGImageGeneration()
+        trimPreviewImage = previewStillImage
+        cancelPreviewStill(clear: false)
+        seekGeneration = UUID()
+        pendingPreviewSeek = nil; playAfterPreviewSeek = false; isSeeking = false
+        player.currentItem?.cancelPendingSeeks()
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: library.mediaURL(for: clip, projectID: project.id)))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 720, height: 720)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.05, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.05, preferredTimescale: 600)
+        trimPreviewGenerator = generator
+        let originalStart = clipStart(clip)
+        let compositionGenerator = (previewLoading || previewError != nil ? nil : player.currentItem).map { item in
+            let result = AVAssetImageGenerator(asset: item.asset)
+            result.videoComposition = item.videoComposition
+            result.maximumSize = CGSize(width: 720, height: 720)
+            result.requestedTimeToleranceBefore = CMTime(seconds: 0.05, preferredTimescale: 600)
+            result.requestedTimeToleranceAfter = CMTime(seconds: 0.05, preferredTimescale: 600)
+            return result
+        }
+        trimCompositionGenerator = compositionGenerator
+        trimPreviewTask = Task { @MainActor in
+            var lastTime: Double?
+            while !Task.isCancelled {
+                if let time = trimPreviewRequestedTime, time != lastTime {
+                    lastTime = time
+                    let insideOriginal = time >= clip.start && time < clip.end
+                    let composedTime = originalStart + (time - clip.start) / min(10, max(0.25, clip.speed))
+                    if insideOriginal, let compositionGenerator,
+                       let (frame, _) = try? await compositionGenerator.image(at: CMTime(seconds: composedTime, preferredTimescale: 600)), !Task.isCancelled {
+                        if trimDragClipID == clip.id { trimPreviewImage = UIImage(cgImage: frame); if let edited = project.clips.first(where: { $0.id == clip.id }) { trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.25, edited.speed))) } }
+                    } else if let (frame, _) = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)), !Task.isCancelled {
+                        if trimDragClipID == clip.id {
+                            trimPreviewImage = trimFrameImage(frame, clip: clip)
+                            if let edited = project.clips.first(where: { $0.id == clip.id }) {
+                                trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.25, edited.speed)))
+                            }
+                        }
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(24))
+            }
+        }
+    }
+
+    func clearTrimFrameSession(keepImage: Bool = false) {
+        if keepImage, let image = trimPreviewImage {
+            previewStillImage = image; previewStillTime = playhead
+        }
+        trimPreviewTask?.cancel(); trimPreviewTask = nil
+        trimPreviewGenerator?.cancelAllCGImageGeneration(); trimPreviewGenerator = nil
+        trimCompositionGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator = nil
+        trimPreviewRequestedTime = nil; trimPreviewImage = nil; trimOverlayTime = nil
+        pipTrimID = nil; trimActiveLeading = nil; trimLimitReached = false
+    }
+
+    func cancelMainTrim() {
+        guard trimDragClipID != nil else { return }
+        if let original = trimUndoSnapshot { project.clips = original.clips }
+        trimUndoSnapshot = nil; trimDragClipID = nil
+        timelineViewportOffset = trimInitialViewportOffset
+        clearTrimFrameSession()
+    }
+
+    // 종료 경계는 논리 시간과 실제 디코드 시간을 분리합니다.
+    func placeTrimPlayhead(start: Double, end: Double, leading: Bool) {
+        timelineViewportOffset = 0
+        playhead = min(project.duration, max(0, leading ? start : end))
+        trimPausedBoundary = leading ? nil : (logical: playhead, lower: start)
+    }
+
+    func trimHandle(clip: EditClip, leading: Bool, timelineWidth: CGFloat) -> some View {
+        ZStack {
+            Color.clear
+            RoundedRectangle(cornerRadius: 6)
+                .fill(trimDragClipID == clip.id && trimActiveLeading == leading ? Color.red : AppTheme.accent)
+                .frame(width: 14, height: 48)
+                .overlay {
+                    Capsule().fill(.white).frame(width: 3, height: 18)
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.7), lineWidth: 1)
+                }
+        }
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .updating($mainTrimGestureActive) { _, active, transaction in
+                    active = true; transaction.disablesAnimations = true
+                }.onChanged { value in
+                guard pipTrimID == nil, trackDrag == nil, let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+                selectedClipID = clip.id
+                if trimDragClipID != clip.id {
+                    pausePlayback()
+                    trimDragClipID = clip.id
+                    trimActiveLeading = leading
+                    trimPausedBoundary = nil
+                    trimDragStart = project.clips[index].start
+                    trimDragEnd = project.clips[index].end
+                    trimDragSecondsPerPoint = min(10, max(0.25, clip.speed)) / Double(60 * timelineZoom)
+                    trimInitialViewportOffset = timelineViewportOffset
+                    beginTrimPreview(for: clip)
+                    trimUndoSnapshot = snapshot()
+                }
+                let delta = Double(value.translation.width) * trimDragSecondsPerPoint
+                if leading {
+                    project.clips[index].start = min(trimDragEnd - 0.1, max(project.clips[index].sourceStart ?? 0, trimDragStart + delta))
+                    // 앞부분을 줄이면 뒤 클립의 시간도 당겨지므로 화면 중심을 함께 이동합니다.
+                    timelineViewportOffset = trimInitialViewportOffset - (project.clips[index].start - trimDragStart) / max(0.25, min(10, clip.speed))
+                } else {
+                    project.clips[index].end = max(trimDragStart + 0.1, min(project.clips[index].sourceDuration, trimDragEnd + delta))
+                }
+                // 손잡이가 중앙 근처의 표시 영역을 벗어나면 타임라인을 함께 이동합니다.
+                let pps = 60 * timelineZoom
+                let edited = project.clips[index]
+                let edgeTime = clipStart(edited) + (leading ? 0 : edited.duration)
+                let edgeX = timelineWidth / 2 + CGFloat(edgeTime - timelineCenterTime) * pps
+                let margin = min(timelineWidth * 0.3, max(24, timelineWidth / 2 - 1))
+                let clampedX = min(timelineWidth - margin, max(margin, edgeX))
+                timelineViewportOffset += Double((edgeX - clampedX) / pps)
+                let hitLimit = leading ? (edited.start <= (edited.sourceStart ?? 0) + 0.0001 || edited.start >= trimDragEnd - 0.1001) : (edited.end >= edited.sourceDuration - 0.0001 || edited.end <= trimDragStart + 0.1001)
+                if hitLimit && !trimLimitReached { UISelectionFeedbackGenerator().selectionChanged() }
+                trimLimitReached = hitLimit
+                let target = leading ? edited.start : max(edited.start, edited.end - min(10, max(0.25, edited.speed)) / 30.0)
+                trimPreviewRequestedTime = target
+                // 오버레이 시간은 완료된 프레임과 함께 갱신합니다.
+            }.onEnded { _ in
+                guard trimDragClipID == clip.id else { return }
+                trimDragClipID = nil
+                discardMainClipSpeedDraft()
+                if let edited = project.clips.first(where: { $0.id == clip.id }) {
+                    if (abs(edited.start - trimDragStart) > 0.000001 || abs(edited.end - trimDragEnd) > 0.000001), let original = trimUndoSnapshot {
+                        pushUndo(original)
+                    }
+                    let originalDuration = (trimDragEnd - trimDragStart) / min(10, max(0.25, edited.speed))
+                    if leading, let index = project.clips.firstIndex(where: { $0.id == clip.id }) {
+                        let shift = (edited.start - trimDragStart) / min(10, max(0.25, edited.speed))
+                        if edited.visualEffect != nil, edited.effectStart != nil || edited.effectEnd != nil {
+                            project.clips[index].effectStart = (edited.effectStart ?? 0) - shift
+                            project.clips[index].effectEnd = (edited.effectEnd ?? originalDuration) - shift
+                        }
+                        if let effects = edited.additionalEffects {
+                            project.clips[index].additionalEffects = effects.map { effect in
+                                var value = effect; value.start -= shift; value.end -= shift; return value
+                            }
+                        }
+                    }
+                    project.shiftLayers(startingAt: clipStart(edited) + originalDuration, by: edited.duration - originalDuration)
+                }
+                trimUndoSnapshot = nil
+                if let edited = project.clips.first(where: { $0.id == clip.id }) {
+                    let start = clipStart(edited)
+                    placeTrimPlayhead(start: start, end: start + edited.duration, leading: leading)
+                }
+                clearTrimFrameSession(keepImage: true)
+                persist()
+                refreshPreview()
+            })
+            .frame(minWidth: 44, minHeight: 56)
+            .accessibilityLabel(leading ? "클립 시작 부분 자르기" : "클립 끝 부분 자르기")
+    }
+}

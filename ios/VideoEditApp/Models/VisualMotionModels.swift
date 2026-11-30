@@ -1,0 +1,384 @@
+import Foundation
+import CoreMedia
+import AVFoundation
+
+// 키프레임 채널은 독립적으로 저장합니다. 메인 영상의 시간은 원본 미디어 시간이며,
+// 오버레이/PIP는 기존 프로젝트 시간 규약을 유지합니다.
+enum VisualMotionChannel: String, CaseIterable {
+    case position, scale, rotation, opacity
+}
+
+struct VisualMotionValue: Equatable {
+    var position: CGPoint = CGPoint(x: 0.5, y: 0.5)
+    var scale: Double = 1
+    var rotation: Double = 0
+    var opacity: Double = 1
+}
+
+struct VisualMotionTracks: Codable, Equatable {
+    var position: [MotionPoint]? = nil
+    var scale: [MotionPoint]? = nil
+    var rotation: [MotionPoint]? = nil
+    var opacity: [MotionPoint]? = nil
+
+    subscript(channel: VisualMotionChannel) -> [MotionPoint]? {
+        get {
+            switch channel {
+            case .position: return position
+            case .scale: return scale
+            case .rotation: return rotation
+            case .opacity: return opacity
+            }
+        }
+        set {
+            let points = newValue?.filter { $0.time.isFinite && $0.x.isFinite && $0.y.isFinite }.sorted { $0.time < $1.time }
+            let value = points?.isEmpty == false ? points : nil
+            switch channel {
+            case .position: position = value
+            case .scale: scale = value
+            case .rotation: rotation = value
+            case .opacity: opacity = value
+            }
+        }
+    }
+
+    var isEmpty: Bool { VisualMotionChannel.allCases.allSatisfy { self[$0]?.isEmpty != false } }
+
+    func value(at time: Double, fallback: VisualMotionValue) -> VisualMotionValue {
+        let sample = MotionPoint.position(position, at: time, fallback: fallback.position)
+        let p = CGPoint(x:sample.x.isFinite ? sample.x : fallback.position.x,y:sample.y.isFinite ? sample.y : fallback.position.y)
+        func scalar(_ points: [MotionPoint]?, _ value: Double) -> Double {
+            let sample = MotionPoint.position(points, at: time, fallback: CGPoint(x:value,y:0)).x
+            return sample.isFinite ? sample : value
+        }
+        return VisualMotionValue(position:p, scale:scalar(scale,fallback.scale),
+                                 rotation:scalar(rotation,fallback.rotation), opacity:scalar(opacity,fallback.opacity))
+    }
+
+    func times(in range: ClosedRange<Double>) -> [Double] {
+        let sorted = VisualMotionChannel.allCases.flatMap { self[$0] ?? [] }.map(\.time)
+            .filter { $0.isFinite && range.contains($0) }.sorted()
+        return sorted.reduce(into: [Double]()) { result, time in
+            if result.last.map({ abs($0-time) > 0.000001 }) ?? true { result.append(time) }
+        }
+    }
+
+    mutating func set(_ channel: VisualMotionChannel, time: Double, point: CGPoint, anchor: Double, initial: CGPoint) {
+        guard time.isFinite, point.x.isFinite, point.y.isFinite else { return }
+        var points = self[channel] ?? []
+        // 빈 채널에서 중간에 첫 값을 바꾸면 앞부분의 기존 상태를 보존합니다.
+        if points.isEmpty, abs(time-anchor) > 0.000001 {
+            points.append(MotionPoint(time:anchor,x:initial.x,y:initial.y))
+        }
+        let previous = points.first { abs($0.time-time) < 0.000001 }
+        points.removeAll { abs($0.time-time) < 0.000001 }
+        points.append(MotionPoint(time:time,x:point.x,y:point.y,easing:previous?.easing ?? "linear"))
+        self[channel] = points
+    }
+
+    mutating func add(at time: Double, value: VisualMotionValue, anchor: Double, fallback: VisualMotionValue) {
+        set(.position,time:time,point:value.position,anchor:anchor,initial:fallback.position)
+        set(.scale,time:time,point:CGPoint(x:value.scale,y:0),anchor:anchor,initial:CGPoint(x:fallback.scale,y:0))
+        set(.rotation,time:time,point:CGPoint(x:value.rotation,y:0),anchor:anchor,initial:CGPoint(x:fallback.rotation,y:0))
+        set(.opacity,time:time,point:CGPoint(x:value.opacity,y:0),anchor:anchor,initial:CGPoint(x:fallback.opacity,y:0))
+    }
+
+    mutating func remove(at time: Double) {
+        for channel in VisualMotionChannel.allCases { self[channel] = self[channel]?.filter { abs($0.time-time) > 0.000001 } }
+    }
+
+    // 같은 시각의 채널만 옮깁니다. 다른 키와 충돌하면 원래 데이터를 유지합니다.
+    @discardableResult
+    mutating func move(from: Double, to: Double, in range: ClosedRange<Double>) -> Bool {
+        guard range.contains(to), !times(in:range).contains(where:{ abs($0-to) < 0.000001 && abs($0-from) > 0.000001 }) else { return false }
+        for channel in VisualMotionChannel.allCases {
+            self[channel] = self[channel]?.map { point in
+                var p = point
+                if abs(p.time-from) < 0.000001 { p.time = to }
+                return p
+            }
+        }
+        return true
+    }
+
+    mutating func setEasing(_ easing: String, at time: Double) {
+        for channel in VisualMotionChannel.allCases {
+            guard let points = self[channel] else { continue }
+            self[channel] = points.map { point in
+                var value = point
+                if abs(value.time-time) < 0.000001 { value.easing = easing }
+                return value
+            }
+        }
+    }
+
+    mutating func replacePan(start: Double, end: Double, first: VisualMotionValue, last: VisualMotionValue, in range: ClosedRange<Double>) {
+        guard end > start, range.contains(start), range.contains(end) else { return }
+        for channel in [VisualMotionChannel.position,.scale] {
+            let a = channel == .position ? first.position : CGPoint(x:first.scale,y:0)
+            let b = channel == .position ? last.position : CGPoint(x:last.scale,y:0)
+            var points = (self[channel] ?? []).filter { !range.contains($0.time) }
+            // 지정 범위 바깥쪽은 A/B 프레임을 유지합니다.
+            if start > range.lowerBound { points.append(MotionPoint(time:range.lowerBound,x:a.x,y:a.y,easing:"hold")) }
+            points.append(MotionPoint(time:start,x:a.x,y:a.y,easing:"easeInOut"))
+            points.append(MotionPoint(time:end,x:b.x,y:b.y,easing:"hold"))
+            if end < range.upperBound { points.append(MotionPoint(time:range.upperBound,x:b.x,y:b.y)) }
+            self[channel] = points
+        }
+    }
+}
+
+struct VisualPanRange: Codable, Equatable {
+    var start: Double
+    var end: Double
+}
+
+enum VisualMotionTarget: Equatable {
+    case main(UUID), pip(UUID), overlay(UUID)
+}
+
+// 일반 키프레임으로 저장되는 빠른 팬 앤 줌 프리셋입니다.
+enum VisualMotionPreset: String, CaseIterable {
+    case zoomIn, zoomOut, panLeft, panRight
+
+    var title: String {
+        switch self {
+        case .zoomIn: return "서서히 확대"
+        case .zoomOut: return "서서히 축소"
+        case .panLeft: return "왼쪽으로 이동"
+        case .panRight: return "오른쪽으로 이동"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .zoomIn: return "plus.magnifyingglass"
+        case .zoomOut: return "minus.magnifyingglass"
+        case .panLeft: return "arrow.left"
+        case .panRight: return "arrow.right"
+        }
+    }
+
+    var endpoints: (VisualMotionValue, VisualMotionValue) {
+        var first = VisualMotionValue(), last = VisualMotionValue()
+        switch self {
+        case .zoomIn: last.scale = 1.8
+        case .zoomOut: first.scale = 1.8
+        case .panLeft:
+            first.scale = 1.5; last.scale = 1.5
+            first.position.x = 0.75; last.position.x = 0.25
+        case .panRight:
+            first.scale = 1.5; last.scale = 1.5
+            first.position.x = 0.25; last.position.x = 0.75
+        }
+        return (first,last)
+    }
+}
+
+struct VisualMotionDraft: Equatable {
+    let target: VisualMotionTarget
+    let label: String
+    let timelineStart: Double
+    let duration: Double
+    let origin: Double
+    let rate: Double
+    let fallback: VisualMotionValue
+    let original: VisualMotionTracks
+    var tracks: VisualMotionTracks
+    let originalPan: VisualPanRange?
+    var panRange: VisualPanRange?
+
+    init(target: VisualMotionTarget,label: String,timelineStart: Double,duration: Double,
+         origin: Double,rate: Double,fallback: VisualMotionValue,tracks: VisualMotionTracks,panRange: VisualPanRange? = nil) {
+        self.target = target; self.label = label; self.timelineStart = timelineStart
+        self.duration = duration; self.origin = origin; self.rate = rate
+        self.fallback = fallback; self.original = tracks; self.tracks = tracks
+        self.originalPan = panRange; self.panRange = panRange
+    }
+    var storageRange: ClosedRange<Double> { origin...max(origin,origin+duration*rate) }
+    var timelineRange: ClosedRange<Double> { timelineStart...max(timelineStart,timelineStart+duration) }
+    func storageTime(_ global: Double) -> Double {
+        origin+min(duration,max(0,global-timelineStart))*rate
+    }
+    func globalTime(_ storage: Double) -> Double { timelineStart+(storage-origin)/rate }
+    var times: [Double] { tracks.times(in:storageRange) }
+    func value(at global: Double) -> VisualMotionValue { tracks.value(at:storageTime(global),fallback:fallback) }
+
+    func contains(_ global: Double) -> Bool {
+        global.isFinite && global >= timelineRange.lowerBound-0.000001 &&
+            global <= timelineRange.upperBound+0.000001
+    }
+
+    // 키는 프로젝트 시간으로 반 프레임 이내에서만 선택합니다. 범위 밖의 커서는 끝점과 혼동하지 않습니다.
+    func key(at global: Double) -> Double? {
+        guard contains(global) else { return nil }
+        let time = storageTime(global)
+        return times.min(by:{abs($0-time)<abs($1-time)}).flatMap {
+            abs($0-time)<0.5/30*rate ? $0 : nil
+        }
+    }
+
+    // 미리보기 옆 버튼은 현재 시간에만 추가/삭제합니다. 다른 시점이나 채널은 변경하지 않습니다.
+    @discardableResult
+    mutating func toggleKey(at global: Double) -> Double? {
+        guard contains(global) else { return nil }
+        panRange = nil
+        if let existing = key(at:global) {
+            tracks.remove(at:existing)
+            return nil
+        }
+        let time = storageTime(global)
+        let pose = value(at:global)
+        tracks.add(at:time,value:pose,anchor:time,fallback:pose)
+        return time
+    }
+
+    var hasChanges: Bool { tracks != original || panRange != originalPan }
+
+    var hasPositionScaleKeys: Bool {
+        [VisualMotionChannel.position,.scale].contains { channel in
+            tracks[channel]?.contains(where: { storageRange.contains($0.time) }) == true
+        }
+    }
+
+    // 선택한 유효 구간의 위치/크기만 교체하고 회전·투명도 및 잘려 보이지 않는 키는 유지합니다.
+    @discardableResult
+    mutating func applyPreset(_ preset: VisualMotionPreset) -> Bool {
+        guard case .main = target, duration > 0.02, rate.isFinite, rate > 0 else { return false }
+        let (first,last) = preset.endpoints
+        let range = storageRange
+        tracks.replacePan(start:range.lowerBound,end:range.upperBound,first:first,last:last,in:range)
+        panRange = nil
+        return true
+    }
+
+    func applying(to project: EditProject) -> EditProject {
+        guard hasChanges else { return project }
+        var result = project
+        switch target {
+        case .main(let id):
+            if let i = result.clips.firstIndex(where:{$0.id == id}) {
+                result.clips[i].mainMotion = tracks.isEmpty ? nil : tracks
+                result.clips[i].mainPanRange = tracks.isEmpty ? nil : panRange
+            }
+        case .pip(let id):
+            if let i = result.videoLayers?.firstIndex(where:{$0.id == id}) {
+                result.videoLayers?[i].visualTracks = tracks
+            }
+        case .overlay(let id):
+            var items = result.canvasOverlays
+            if let i = items.firstIndex(where:{$0.id == id}) {
+                items[i].visualTracks = tracks; result.overlays = items
+            }
+        }
+        return result
+    }
+}
+
+extension EditClip {
+    // 메인 영상은 정적 캔버스 배치 이후 모션을 적용합니다. 트림/속도/분할 후에도
+    // 같은 원본 프레임에 같은 키가 대응하도록 편집 시간을 원본 시간으로 변환합니다.
+    func visualMotion(at localTime: Double) -> VisualMotionValue {
+        let time = start + min(duration,max(0,localTime)) * min(10, max(0.25, speed))
+        return mainMotion?.value(at: time, fallback: VisualMotionValue()) ?? VisualMotionValue()
+    }
+}
+
+extension VideoLayer {
+    var visualTracks: VisualMotionTracks {
+        get { VisualMotionTracks(position:motion,scale:scaleMotion,rotation:rotationMotion,opacity:opacityMotion) }
+        set { motion = newValue.position; scaleMotion = newValue.scale; rotationMotion = newValue.rotation; opacityMotion = newValue.opacity }
+    }
+}
+extension CanvasOverlay {
+    var visualTracks: VisualMotionTracks {
+        get { VisualMotionTracks(position:motion,scale:scaleMotion,rotation:rotationMotion,opacity:opacityMotion) }
+        set { motion = newValue.position; scaleMotion = newValue.scale; rotationMotion = newValue.rotation; opacityMotion = newValue.opacity }
+    }
+}
+
+// 메인 영상의 변형은 영상 프레임 좌표에 적용합니다. SwiftUI는 y가 아래로,
+// Core Image는 y가 위로 증가하므로 여기서 한 번만 방향을 바꿉니다.
+enum MainVisualMotion {
+    static func transform(_ value: VisualMotionValue, in bounds: CGRect) -> CGAffineTransform {
+        let scale = value.scale.isFinite ? min(4,max(0.25,value.scale)) : 1
+        let x = value.position.x.isFinite ? min(2,max(-1,value.position.x)) : 0.5
+        let y = value.position.y.isFinite ? min(2,max(-1,value.position.y)) : 0.5
+        let rotation = value.rotation.isFinite ? value.rotation.truncatingRemainder(dividingBy:360) : 0
+        return CGAffineTransform(translationX:-bounds.midX,y:-bounds.midY)
+            .concatenating(CGAffineTransform(scaleX:scale,y:scale))
+            .concatenating(CGAffineTransform(rotationAngle:-rotation * .pi/180))
+            .concatenating(CGAffineTransform(translationX:bounds.midX+(x-0.5)*bounds.width,
+                                             y:bounds.midY-(y-0.5)*bounds.height))
+    }
+
+    static func panPosition(_ point: CGPoint, scale: Double) -> CGPoint {
+        let edge = min(1.5,max(0,(scale-1)/2))
+        return CGPoint(x:min(0.5+edge,max(0.5-edge,point.x)),y:min(0.5+edge,max(0.5-edge,point.y)))
+    }
+}
+
+struct MotionPoint: Codable, Equatable {
+    var time: Double
+    var x: Double
+    var y: Double
+    // 이 지점에서 다음 키프레임으로 이동할 때 적용합니다.
+    var easing: String? = nil
+
+    static func position(_ points: [MotionPoint]?, at time: Double, fallback: CGPoint) -> CGPoint {
+        guard let points, let first = points.first, let last = points.last else { return fallback }
+        if time <= first.time { return CGPoint(x: first.x, y: first.y) }
+        for (a, b) in zip(points, points.dropFirst()) where time <= b.time {
+            if time == b.time { return CGPoint(x:b.x,y:b.y) }
+            let raw = min(1, max(0, (time - a.time) / max(0.00001, b.time - a.time)))
+            let t: Double
+            switch a.easing {
+            case "easeIn": t = raw * raw
+            case "easeOut": t = 1 - (1 - raw) * (1 - raw)
+            case "easeInOut": t = raw * raw * (3 - 2 * raw)
+            case "hold": t = 0
+            default: t = raw
+            }
+            return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        }
+        return CGPoint(x: last.x, y: last.y)
+    }
+
+    // 자동 키가 꺼진 일반 편집은 경로를 평행 이동하고 키의 시간·곡선을 보존합니다.
+    static func offsetting(_ points: [MotionPoint]?, at time: Double, to value: CGPoint,
+                           fallback: CGPoint, xRange: ClosedRange<Double>? = nil,
+                           yRange: ClosedRange<Double>? = nil) -> [MotionPoint]? {
+        guard let points, !points.isEmpty, value.x.isFinite, value.y.isFinite else { return points }
+        let current = position(points,at:time,fallback:fallback)
+        let dx = Double(value.x-current.x), dy = Double(value.y-current.y)
+        func bounded(_ x: Double, _ range: ClosedRange<Double>?) -> Double {
+            guard let range else { return x }
+            return min(range.upperBound,max(range.lowerBound,x))
+        }
+        return points.map { point in
+            var updated = point
+            updated.x = bounded(point.x+dx,xRange)
+            updated.y = bounded(point.y+dy,yRange)
+            return updated
+        }
+    }
+
+    static func setting(_ points: [MotionPoint]?, time: Double, position: CGPoint) -> [MotionPoint] {
+        let existing = (points ?? []).first { abs($0.time - time) <= 1.0 / 60 }
+        var result = (points ?? []).filter { abs($0.time - time) > 1.0 / 60 }
+        result.append(MotionPoint(time: time, x: position.x, y: position.y, easing: existing?.easing))
+        return result.sorted { $0.time < $1.time }
+    }
+
+    // PIP의 키프레임은 레이어 시작을 기준으로 하므로 자른 뒤 0부터 다시 배치합니다.
+    static func slice(_ points: [MotionPoint]?, from start: Double, to end: Double) -> [MotionPoint]? {
+        guard let points, !points.isEmpty, end > start else { return points }
+        let first = position(points, at: start, fallback: .zero)
+        let last = position(points, at: end, fallback: first)
+        var result = [MotionPoint(time: 0, x: first.x, y: first.y)]
+        result += points.filter { $0.time > start && $0.time < end }
+            .map { MotionPoint(time: $0.time - start, x: $0.x, y: $0.y, easing: $0.easing) }
+        result.append(MotionPoint(time: end - start, x: last.x, y: last.y))
+        return result
+    }
+}

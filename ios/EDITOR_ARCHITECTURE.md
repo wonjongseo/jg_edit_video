@@ -1,0 +1,43 @@
+# FRAME iOS 편집기 구조 및 회귀 검증
+
+기준 커밋: df1cafdaa16525f160ba6c6142af366b262b0837. 사용자 기능이나 프로젝트 스키마를 변경하지 않는 구조 리팩터링이다.
+
+## Phase 1~4: 구조
+
+- EditorView.swift: SwiftUI 상태의 단일 소유권, 환경, 초기화, 화면 생명주기 및 메인 화면.
+- EditorTimeline / EditorTimelineLayout: 트랙, 스크럽, 스냅, 핸들, PIP, 트림.
+- EditorPreview / EditorPlayback / EditorPlaybackBar: 캔버스, 재생, 미리보기, seek.
+- EditorVideoEditing / EditorSpeedPanel: 클립 편집과 값·콜백 기반 독립 배속 패널.
+- EditorMotion / EditorTransitions / EditorEffects / EditorText / EditorStickers / EditorColor / EditorCanvas / EditorAudio: 각 도구의 편집 UI와 명령.
+- EditorSessionState / EditorBrowseState / EditorCommands / EditorPersistence: 기존 상태 타입과 탐색 상태, Undo/Redo 및 저장 경로. @State 소유권은 EditorView에 유지한다. 독립 ViewModel로의 전면 이동은 이번 변경에서 하지 않는다.
+- Models: EditClip, AudioCue, VideoLayer, Project 및 기능별 초안/수학/카탈로그/History 타입. Codable 이름·필드·기본값 유지.
+- Media: CompositionBuilder는 영상 트랙과 합성 구성을 담당하며 AudioCompositionBuilder에 음악/효과음/연결 오디오 믹스를 위임한다. FrameCompositionModels, FrameRenderPipeline, FrameCompositor, EditorPausedFrameRenderer, TransitionRenderer, VideoEffectRenderer, CanvasBackgroundRenderer는 기존 렌더 규칙을 공유한다.
+
+파일 간 기능 접근을 위해 이전 파일 전용 선언 일부를 모듈 내부 접근으로 조정했다. 공개 API, 저장 형식, 앱 Bundle ID는 변경하지 않는다.
+
+## Phase 5: 개발 빌드
+
+VideoEditApp-DevelopmentLite: Run/Analyze Development Lite(-O, incremental, ONLY_ACTIVE_ARCH), Test Debug Lite, Profile/Archive Release Lite. 기존 4개 스킴의 설정은 그대로 유지한다.
+
+Mac에서 프로젝트 루트 기준:
+```bash
+xcodebuild -project ios/VideoEditApp.xcodeproj -list
+xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite \
+  -destination 'generic/platform=iOS Simulator' -showBuildTimingSummary \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+첫 빌드 후 동일한 파일 하나를 변경하고 재빌드하여 Timing Summary 비교. 동일 기기/설정/DerivedData 조건에서 Debug Lite, Development Lite, Release Lite를 비교한다. Clean 반복 금지. 출시 및 성능 검증은 Full Release/Release Lite 사용.
+
+## Phase 6: 회귀 확인 (미실행 — Xcode 필요)
+
+1. 5개 스킴 컴파일 및 기존 ProjectModelTests 전체 실행.
+2. 기존 프로젝트 열기/저장/다시 열기 및 Undo/Redo. 원본 및 리소스 ID 유지.
+3. 영상 트림 좌우/미리보기/끝 프레임, 복제·정지 프레임·10배속 복귀.
+4. 텍스트·스티커/GIF·PIP·키프레임·효과·필터·전환·캔버스.
+5. 연결 오디오와 분리 오디오, 속도·페이드·파형·덕킹·녹음.
+6. 가로/세로 및 작은 화면, UI 상태 복원, Full/Lite 리소스 검사.
+7. 720p/1080p 내보내기 및 미리보기 비교. 이전 프로젝트로 동일 출력 비교.
+8. 실제 초기/증분 빌드 시간 기록 후 main 병합.
+
+자동 검증과 실기기 검증은 별도다. 빌드 시간 개선 폭은 실제 측정 전 확정할 수 없다.

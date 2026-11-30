@@ -1,0 +1,633 @@
+import SwiftUI
+import UIKit
+import AVKit
+import PhotosUI
+import Photos
+import UniformTypeIdentifiers
+import ImageIO
+import Speech
+import Translation
+import AudioToolbox
+import Vision
+
+// 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
+extension EditorView {
+    var motionPreviewProject: EditProject { motionDraft?.applying(to:project) ?? project }
+
+    func motionTarget(for track: TrackKind) -> VisualMotionTarget? {
+        switch track {
+        case .overlay(let id): return .overlay(id)
+        case .pip(let id): return .pip(id)
+        default: return nil
+        }
+    }
+
+    var selectedMotionTarget: VisualMotionTarget? {
+        if let selectedTrack { return motionTarget(for:selectedTrack) }
+        return selectedClip.map { .main($0.id) }
+    }
+
+    var contextualMotionDraft: VisualMotionDraft? {
+        guard transitionDraft == nil, !canvasMode, !overlayDraftMode, !audioMode, !audioBusy,
+              colorDraft == nil, effectDraft == nil, !importing, !trackingOverlay else { return nil }
+        if let draft = motionDraft { return draft }
+        guard let target = selectedMotionTarget else { return nil }
+        return makeMotionDraft(target)
+    }
+
+    func makeMotionDraft(_ target: VisualMotionTarget) -> VisualMotionDraft? {
+        switch target {
+        case .main(let id):
+            guard let clip = project.clips.first(where:{$0.id == id}), clip.duration > 0.02 else { return nil }
+            let index = project.clips.firstIndex(where:{$0.id == id}) ?? 0
+            return VisualMotionDraft(target:target,label:"영상 \(index+1)",timelineStart:clipStart(clip),duration:clip.duration,
+                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange)
+        case .pip(let id):
+            guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
+            let layer = layers[index]
+            let duration = min(layer.clip.duration,project.duration-layer.start)
+            guard layer.locked != true, layer.hidden != true, duration > 0.02, previewCanvas.width > 0,
+                  previewCanvas.height > 0, let source = pipSizes[id] else { return nil }
+            let size = layer.fittedSize(in:previewCanvas,source:source)
+            let fallback = VisualMotionValue(position:layer.defaultPosition(index:index,in:previewCanvas,size:size),
+                scale:layer.safeScale,rotation:layer.rotation ?? 0,opacity:layer.safeOpacity)
+            return VisualMotionDraft(target:target,label:"PIP 영상",timelineStart:layer.start,duration:duration,
+                origin:0,rate:1,fallback:fallback,tracks:layer.visualTracks)
+        case .overlay(let id):
+            guard let item = project.canvasOverlays.first(where:{$0.id == id}),item.locked != true,item.hidden != true else { return nil }
+            let range = item.interval(duration:project.duration)
+            guard range.upperBound-range.lowerBound > 0.02 else { return nil }
+            let fallback = VisualMotionValue(position:CGPoint(x:item.x,y:item.y),scale:item.safeScale,
+                rotation:item.safeRotation,opacity:item.safeOpacity)
+            return VisualMotionDraft(target:target,label:item.text == nil ? "스티커" : "텍스트",
+                timelineStart:range.lowerBound,duration:range.upperBound-range.lowerBound,origin:range.lowerBound,
+                rate:1,fallback:fallback,tracks:item.visualTracks)
+        }
+    }
+
+    // 현재 시간에 실제 키가 있으면 채워진 마름모, 자동 생성 활성화는 별도의 배경으로 구분합니다.
+    func contextualMotionButton(_ draft: VisualMotionDraft) -> some View {
+        let hasKey = draft.key(at:playhead) != nil
+        let active = motionDraft != nil
+        let enabled = draft.contains(playhead) && !wantsPlayback && !motionPlayAfterBuild &&
+            !previewLoading && previewError == nil && trimDragClipID == nil && trackDrag == nil &&
+            clipDragID == nil && overlayDragPosition == nil && overlayPinch == nil && overlayRotate == nil &&
+            pipDragPosition == nil
+        let gesture = LongPressGesture(minimumDuration:0.45,maximumDistance:10)
+            .exclusively(before:TapGesture())
+            .onEnded { result in
+                guard enabled else { return }
+                switch result {
+                case .first(_): openContextualMotionDetails()
+                case .second(_): toggleContextualMotionKey()
+                }
+            }
+        return VStack(spacing:2) {
+            Image(systemName:hasKey ? "diamond.fill" : "diamond")
+                .font(.system(size:20,weight:.semibold))
+            Text(!draft.contains(playhead) ? "범위 밖" : active ? "자동 키" : "키프레임")
+                .font(.system(size:9,weight:.semibold)).lineLimit(1)
+        }
+        .foregroundStyle(active || hasKey ? AppTheme.accent : AppTheme.primaryText)
+        .frame(width:54,height:44)
+        .background(active ? AppTheme.accent.opacity(0.18) : AppTheme.elevated,in:RoundedRectangle(cornerRadius:10))
+        .overlay { RoundedRectangle(cornerRadius:10).strokeBorder(active ? AppTheme.accent : AppTheme.line,lineWidth:active ? 1.5 : 1) }
+        .opacity(enabled ? 1 : 0.4)
+        .contentShape(Rectangle())
+        .gesture(gesture)
+        .disabled(!enabled)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(hasKey ? "키프레임 삭제" : "키프레임 추가")
+        .accessibilityValue(active ? "자동 키 켜짐" : "자동 키 꺼짐")
+        .accessibilityHint(enabled ? "탭하여 현재 키를 추가하거나 삭제합니다. 길게 눌러 상세 설정을 엽니다." : "일시정지하고 선택한 클립 안으로 재생 헤드를 이동하세요.")
+        .accessibilityAction { if enabled { toggleContextualMotionKey() } }
+        .accessibilityAction(named: Text("상세 설정 및 프리셋")) { if enabled { openContextualMotionDetails() } }
+        .accessibilityIdentifier("editor.contextualKeyframe")
+    }
+
+    func toggleContextualMotionKey() {
+        if motionDraft != nil {
+            if motionCurrentKey != nil { removeMotionKey() }
+            else { addMotionKey() }
+        } else {
+            beginMotionEditor(toggleKey:true)
+        }
+    }
+
+    func openContextualMotionDetails() {
+        if motionDraft != nil { motionDetailsOpen = true }
+        else { beginMotionEditor(details:true) }
+    }
+
+    // 일반 도구/헤더를 바꾸지 않고 선택된 대상만 자동 키 편집 상태로 진입합니다.
+    func beginMotionEditor(target explicit: VisualMotionTarget? = nil, toggleKey: Bool = false, details: Bool = false) {
+        guard motionDraft == nil, transitionDraft == nil, !canvasMode, !overlayDraftMode,
+              !audioMode, !audioBusy, colorDraft == nil, effectDraft == nil, !importing, !trackingOverlay,
+              let target = explicit ?? selectedMotionTarget, var draft = makeMotionDraft(target) else { return }
+        if explicit == nil {
+            guard draft.contains(playhead), !wantsPlayback, !previewLoading, previewError == nil else { return }
+        }
+        pausePlayback()
+        switch target {
+        case .main(let id):
+            selectedClipID = id; selectedTrack = nil; overlaySelection = nil; pipSelection = nil
+        case .pip(let id):
+            selectedTrack = .pip(id); pipSelection = id; overlaySelection = nil; activeTool = "영상 레이어"
+        case .overlay(let id):
+            selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = draft.label
+        }
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil; audioOpenedFromMore = false
+        motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "변형"
+        motionDetailsOpen = details; motionPresetConfirm = false; motionPendingPreset = nil
+        motionPlayAfterBuild = false
+        if explicit != nil {
+            playhead = min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,playhead))
+            timelineViewportOffset = 0
+        }
+        if toggleKey {
+            motionSelectedTime = draft.toggleKey(at:playhead)
+            if let key = motionSelectedTime { playhead = draft.globalTime(key) }
+            UISelectionFeedbackGenerator().selectionChanged()
+        } else if let key = draft.key(at:playhead) {
+            motionSelectedTime = key
+        }
+        motionDraft = draft
+        refreshPreview()
+    }
+
+    func finishMotionEditor(save: Bool, rebuild: Bool = true) {
+        guard let draft = motionDraft else { return }
+        pausePlayback(); motionPlayAfterBuild = false
+        if save, draft.hasChanges {
+            let updated = draft.applying(to:project)
+            pushUndo()
+            switch draft.target {
+            case .main(_): project.clips = updated.clips
+            case .pip(_): project.videoLayers = updated.videoLayers
+            case .overlay(_): project.overlays = updated.overlays
+            }
+            persist()
+        }
+        cancelMotionFastFrame()
+        motionDraft = nil; motionSelectedTime = nil; motionPresetConfirm = false; motionPendingPreset = nil
+        motionDetailsOpen = false
+        motionDragOrigin = nil; motionPinchBase = nil; motionSnap = .init()
+        playhead = min(project.duration,max(0,playhead))
+        if rebuild { refreshPreview() }
+    }
+
+    var motionValue: VisualMotionValue { motionDraft?.value(at:playhead) ?? VisualMotionValue() }
+    var motionScaleRange: ClosedRange<Double> {
+        switch motionDraft?.target {
+        case .main(_)?: return 0.25...4
+        case .pip(_)?: return 0.4...3
+        default: return 0.35...2
+        }
+    }
+    var motionPositionRange: ClosedRange<Double> {
+        if case .main(_)? = motionDraft?.target { return -1...2 }
+        return 0...1
+    }
+    var motionCursorInRange: Bool {
+        guard let draft = motionDraft else { return false }
+        return draft.contains(playhead)
+    }
+    var motionCanEdit: Bool {
+        motionCursorInRange && !wantsPlayback && !motionPlayAfterBuild && !previewLoading && previewError == nil
+    }
+    var motionCurrentKey: Double? {
+        guard let draft = motionDraft, motionCursorInRange else { return nil }
+        let raw = draft.storageTime(playhead)
+        if let key = motionSelectedTime, draft.times.contains(where:{abs($0-key)<0.000001}),
+           abs(key-raw)<0.000001 { return key }
+        return draft.key(at:playhead)
+    }
+    var motionCanvasOverrides: [UUID: EditClip] {
+        guard let draft = motionDraft, case .main(let id) = draft.target,
+              let clip = motionPreviewProject.clips.first(where:{$0.id == id}) else { return [:] }
+        return [id:clip]
+    }
+    var motionPIPOverrides: [UUID: VideoLayer] {
+        guard let draft = motionDraft, case .pip(let id) = draft.target,
+              let layer = motionPreviewProject.videoLayers?.first(where:{$0.id == id}) else { return [:] }
+        return [id:layer]
+    }
+
+    // 스크럽과 슬라이더는 합성 트랙을 반복 생성하지 않고 기존 디코더/프레임 캐시를 이용합니다.
+    func cancelMotionFastFrame() {
+        motionFastGeneration = UUID()
+        motionFastTask?.cancel(); motionFastTask = nil
+    }
+
+    func motionDecodeTime(_ logical: Double,item: AVPlayerItem) -> Double {
+        var target = previewDecodeTime(logical,item:item)
+        if let draft = motionDraft, abs(logical-draft.timelineRange.upperBound)<0.000001 {
+            let last = max(draft.timelineStart,draft.timelineRange.upperBound-1.0/30)
+            target = min(target,last)
+        }
+        return target
+    }
+
+    func updateMotionStill() {
+        pausePlayback(); motionPlayAfterBuild = false
+        motionFastRevision = UUID()
+        guard !previewLoading, previewError == nil else { return }
+        cancelPreviewStill(clear:false)
+        requestMotionFastFrame()
+    }
+
+    func requestMotionFastFrame() {
+        guard motionFastTask == nil,motionDraft != nil,!wantsPlayback,
+              let item = player.currentItem,let composition = item.videoComposition else { return }
+        let token = motionFastGeneration
+        motionFastTask = Task { @MainActor in
+            try? await Task.sleep(for:.milliseconds(24))
+            guard !Task.isCancelled,motionFastGeneration == token else { return }
+            let revision = motionFastRevision
+            defer {
+                if motionFastGeneration == token {
+                    motionFastTask = nil
+                    if motionFastRevision != revision { requestMotionFastFrame() }
+                }
+            }
+            let logical = playhead, time = motionDecodeTime(playhead,item:item)
+            let canvas = motionCanvasOverrides, pip = motionPIPOverrides
+            do {
+                let frame = try await EditorPausedFrameRenderer.shared.frame(asset:item.asset,
+                    videoComposition:composition,time:time,canvasOverrides:canvas,pipOverrides:pip,motionPreviewTime:logical)
+                guard !Task.isCancelled,motionFastGeneration == token,player.currentItem === item,
+                      !wantsPlayback,abs(playhead-logical)<0.000001 else { return }
+                let image = UIImage(cgImage:frame)
+                previewStillImage = image; previewStillTime = logical; previewStillError = nil
+            } catch {
+                guard !Task.isCancelled,motionFastGeneration == token,motionFastRevision == revision else { return }
+                previewStillError = error.localizedDescription
+            }
+        }
+    }
+    func motionSeek(_ global: Double, select key: Double? = nil) {
+        guard let draft = motionDraft, !motionPlayAfterBuild else { return }
+        cancelMotionFastFrame()
+        seek(to:min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,global)))
+        motionSelectedTime = key
+    }
+    func motionSelectKey(_ time: Double) {
+        guard let draft = motionDraft else { return }
+        motionSeek(draft.globalTime(time),select:time)
+    }
+    func changeMotion(_ channel: VisualMotionChannel, point: CGPoint) {
+        guard motionCanEdit,var draft = motionDraft else { return }
+        let raw = draft.storageTime(playhead)
+        let time = motionCurrentKey ?? draft.times.first(where:{abs($0-raw)<0.5/30*draft.rate}) ?? raw
+        let initial = draft.tracks.value(at:draft.storageRange.lowerBound,fallback:draft.fallback)
+        let initialPoint: CGPoint
+        switch channel {
+        case .position: initialPoint = initial.position
+        case .scale: initialPoint = CGPoint(x:initial.scale,y:0)
+        case .rotation: initialPoint = CGPoint(x:initial.rotation,y:0)
+        case .opacity: initialPoint = CGPoint(x:initial.opacity,y:0)
+        }
+        draft.tracks.set(channel,time:time,point:point,anchor:draft.storageRange.lowerBound,initial:initialPoint)
+        if channel == .position || channel == .scale { draft.panRange = nil }
+        motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
+        updateMotionStill()
+    }
+    func addMotionKey(value: VisualMotionValue? = nil) {
+        guard motionCanEdit,var draft = motionDraft else { return }
+        let raw = draft.storageTime(playhead)
+        let time = motionCurrentKey ?? draft.times.first(where:{abs($0-raw)<0.5/30*draft.rate}) ?? raw
+        let current = draft.value(at:draft.globalTime(time))
+        draft.tracks.add(at:time,value:value ?? current,anchor:time,fallback:current); draft.panRange = nil
+        motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
+        updateMotionStill(); UISelectionFeedbackGenerator().selectionChanged()
+    }
+    func removeMotionKey() {
+        guard motionCanEdit,var draft = motionDraft, let key = motionCurrentKey else { return }
+        draft.tracks.remove(at:key); draft.panRange = nil
+        motionDraft = draft; motionSelectedTime = nil; updateMotionStill()
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+    func moveMotionKey(_ global: Double) {
+        guard motionCanEdit,var draft = motionDraft,let key = motionCurrentKey else { return }
+        let time = draft.storageTime(global)
+        guard draft.tracks.move(from:key,to:time,in:draft.storageRange) else { return }
+        draft.panRange = nil
+        motionDraft = draft; motionSeek(draft.globalTime(time),select:time)
+    }
+    func setMotionEasing(_ id: String) {
+        guard motionCanEdit,var draft = motionDraft,let key = motionCurrentKey else { return }
+        draft.tracks.setEasing(id,at:key); draft.panRange = nil; motionDraft = draft; updateMotionStill()
+    }
+    func resetMotion() {
+        guard var draft = motionDraft else { return }
+        draft.panRange = nil
+        // 트림으로 숨겨진 키는 보존합니다.
+        for channel in VisualMotionChannel.allCases {
+            draft.tracks[channel] = draft.tracks[channel]?.filter { !draft.storageRange.contains($0.time) }
+        }
+        motionDraft = draft; motionSelectedTime = nil; updateMotionStill()
+    }
+
+    var motionPresetAvailable: Bool {
+        guard let draft = motionDraft, case .main = draft.target else { return false }
+        return true
+    }
+
+    func requestMotionPreset(_ preset: VisualMotionPreset) {
+        guard motionCanEdit, let draft = motionDraft, motionPresetAvailable else { return }
+        if draft.hasPositionScaleKeys {
+            motionPendingPreset = preset
+            motionPresetConfirm = true
+        } else { applyMotionPreset(preset) }
+    }
+
+    func applyMotionPreset(_ preset: VisualMotionPreset) {
+        guard motionCanEdit, var draft = motionDraft else { return }
+        guard draft.applyPreset(preset) else { return }
+        motionDraft = draft
+        motionSeek(draft.timelineRange.lowerBound,select:draft.storageRange.lowerBound)
+        updateMotionStill()
+    }
+
+    func toggleMotionPlayback() {
+        if wantsPlayback {
+            let stoppedAt = player.currentTime().seconds
+            pausePlayback()
+            if stoppedAt.isFinite && !isSeeking {
+                playhead = min(project.duration,max(0,stoppedAt))
+            }
+            updateMotionStill(); return
+        }
+        guard motionDraft != nil,!previewLoading,previewError == nil,!motionPlayAfterBuild else { return }
+        do { try configurePlaybackAudio() } catch { importError = error.localizedDescription; return }
+        if playhead >= project.duration-0.02 { playhead = 0 }
+        timelineViewportOffset = 0; motionSelectedTime = nil
+        motionPlayAfterBuild = true
+        // 재생 시에만 초안의 모든 프레임을 반영한 플레이어 합성을 준비합니다.
+        refreshPreview()
+    }
+
+    var motionPreviewGestureSurface: some View {
+        GeometryReader { geo in
+            if previewCanvas.width > 0,previewCanvas.height > 0 {
+                let scale = min(geo.size.width/previewCanvas.width,geo.size.height/previewCanvas.height)
+                let size = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
+                ZStack {
+                    Color.clear.contentShape(Rectangle())
+                    RoundedRectangle(cornerRadius:2).strokeBorder(AppTheme.accent.opacity(0.9),lineWidth:1)
+                        .allowsHitTesting(false)
+                    if let draft = motionDraft {
+                        motionTargetOutline(draft,size:size).allowsHitTesting(false)
+                    }
+                    if motionSnap.x { Rectangle().fill(.red).frame(width:1.5).allowsHitTesting(false) }
+                    if motionSnap.y { Rectangle().fill(.red).frame(height:1.5).allowsHitTesting(false) }
+                }.frame(width:size.width,height:size.height)
+                .gesture(DragGesture(minimumDistance:3).onChanged { event in
+                    guard motionCanEdit else { return }
+                    if motionDragOrigin == nil {
+                        motionDragOrigin = motionValue.position
+                    }
+                    guard let initial = motionDragOrigin else { return }
+                    let limit = motionPositionRange
+                    let raw = CGPoint(x:min(limit.upperBound,max(limit.lowerBound,initial.x+event.translation.width/size.width)),
+                                      y:min(limit.upperBound,max(limit.lowerBound,initial.y+event.translation.height/size.height)))
+                    let xThreshold: CGFloat = motionSnap.x ? 15 : 8
+                    let yThreshold: CGFloat = motionSnap.y ? 15 : 8
+                    motionSnap = CanvasCenterSnap.Axes(x:abs(raw.x-0.5)*size.width <= xThreshold,
+                                                       y:abs(raw.y-0.5)*size.height <= yThreshold)
+                    let point = CGPoint(x:motionSnap.x ? 0.5 : raw.x,y:motionSnap.y ? 0.5 : raw.y)
+                    changeMotion(.position,point:point)
+                }.onEnded { _ in motionDragOrigin = nil; motionSnap = .init() })
+                .simultaneousGesture(MagnificationGesture().onChanged { factor in
+                    guard motionCanEdit else { return }
+                    if motionPinchBase == nil { motionPinchBase = motionValue.scale }
+                    guard let base = motionPinchBase else { return }
+                    let value = min(motionScaleRange.upperBound,max(motionScaleRange.lowerBound,base*factor))
+                    changeMotion(.scale,point:CGPoint(x:value,y:0))
+                }.onEnded { _ in motionPinchBase = nil })
+                .position(x:geo.size.width/2,y:geo.size.height/2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    func motionTargetOutline(_ draft: VisualMotionDraft,size: CGSize) -> some View {
+        let value = motionValue
+        switch draft.target {
+        case .main(_):
+            EmptyView()
+        case .pip(let id):
+            if let layer = motionPreviewProject.videoLayers?.first(where:{$0.id == id}),let source = pipSizes[id] {
+                let fitted = layer.fittedSize(in:size,source:source)
+                RoundedRectangle(cornerRadius:4).strokeBorder(AppTheme.accent,style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+                    .frame(width:fitted.width*layer.scale(at:playhead)/layer.safeScale,
+                           height:fitted.height*layer.scale(at:playhead)/layer.safeScale)
+                    .rotationEffect(.degrees(value.rotation)).position(x:value.position.x*size.width,y:value.position.y*size.height)
+            }
+        case .overlay(let id):
+            if let item = motionPreviewProject.canvasOverlays.first(where:{$0.id == id}) {
+                let layout = OverlayArtwork.layout(for:item,in:size)
+                RoundedRectangle(cornerRadius:4).strokeBorder(AppTheme.accent,style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+                    .frame(width:layout.size.width*item.scale(at:playhead)/item.safeScale,
+                           height:layout.size.height*item.scale(at:playhead)/item.safeScale)
+                    .rotationEffect(.degrees(value.rotation)).position(x:value.position.x*size.width,y:value.position.y*size.height)
+            }
+        }
+    }
+
+    var motionInlinePanel: some View {
+        VStack(spacing:4) {
+            HStack(spacing:5) {
+                Image(systemName:"diamond.fill").font(.system(size:10)).foregroundStyle(AppTheme.accent)
+                VStack(alignment:.leading,spacing:2) {
+                    Text("자동 키 켜짐 · " + (motionDraft?.label ?? ""))
+                        .font(.system(size:11,weight:.bold)).foregroundStyle(AppTheme.accent).lineLimit(1)
+                    Text(!motionCursorInRange ? "선택한 클립 안으로 이동하세요" :
+                         wantsPlayback ? "일시정지 후 편집" :
+                         previewLoading ? "미리보기 준비 중…" :
+                         (motionDraft?.times.count ?? 0) == 0 ? "마름모를 누르거나 화면을 움직이세요" :
+                         "드래그·핀치로 키 자동 생성")
+                        .font(.system(size:10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                }
+                Spacer(minLength:2)
+                EditorHeaderActionButton(.cancel, label: "키프레임 변경 취소") { finishMotionEditor(save:false) }
+                EditorHeaderActionButton(.confirm, label: "키프레임 저장 및 자동 키 끄기") { finishMotionEditor(save:true) }
+            }.buttonStyle(.plain).padding(.horizontal,12)
+            HStack(spacing:4) {
+                Button { navigateMotionKey(previous:true) } label: {
+                    Image(systemName:"backward.end.fill").frame(width:36,height:34)
+                }.disabled(!hasMotionKey(previous:true) || motionPlayAfterBuild).accessibilityLabel("이전 키프레임")
+                Button { navigateMotionKey(previous:false) } label: {
+                    Image(systemName:"forward.end.fill").frame(width:36,height:34)
+                }.disabled(!hasMotionKey(previous:false) || motionPlayAfterBuild).accessibilityLabel("다음 키프레임")
+                if motionCursorInRange {
+                    Text(String(format:"%.0f%% · X %.0f Y %.0f",motionValue.scale*100,motionValue.position.x*100,motionValue.position.y*100))
+                        .font(.system(size:10,design:.monospaced)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                }
+                Spacer(minLength:0)
+                if motionPresetAvailable {
+                    Menu {
+                        Section("클립 전체에 적용") {
+                            ForEach(VisualMotionPreset.allCases,id:\.self) { preset in
+                                Button(preset.title,systemImage:preset.icon) { requestMotionPreset(preset) }
+                            }
+                        }
+                    } label: {
+                        Label("프리셋",systemImage:"sparkles").font(.system(size:11,weight:.semibold)).frame(minHeight:34)
+                    }.disabled(!motionCanEdit).accessibilityHint("선택한 클립 전체에 움직임을 적용합니다")
+                }
+                Button { motionDetailsOpen.toggle() } label: {
+                    Image(systemName:motionDetailsOpen ? "chevron.down" : "slider.horizontal.3")
+                        .font(.system(size:14,weight:.semibold)).frame(width:36,height:34)
+                        .foregroundStyle(motionDetailsOpen ? AppTheme.accent : AppTheme.primaryText)
+                }.accessibilityLabel(motionDetailsOpen ? "상세 설정 닫기" : "상세 설정 열기")
+            }.buttonStyle(.plain).padding(.horizontal,10)
+            if motionDetailsOpen {
+                HStack(spacing:5) {
+                    fxTabButton("변형",icon:"arrow.up.and.down.and.arrow.left.and.right",active:motionTab == "변형") { motionTab = "변형" }
+                    fxTabButton("곡선",icon:"chart.line.uptrend.xyaxis",active:motionTab == "곡선") { motionTab = "곡선" }
+                    fxTabButton("키 관리",icon:"diamond",active:motionTab == "키 관리") { motionTab = "키 관리" }
+                }.padding(.horizontal,8)
+                ScrollView {
+                    if motionTab == "변형" { motionTransformControls.padding(10) }
+                    else if motionTab == "곡선" { motionCurveControls.padding(10) }
+                    else { motionManageControls.padding(10) }
+                }.frame(height:135)
+            }
+        }.padding(.vertical,6).background(AppTheme.surface)
+            .alert("기존 위치·크기 키프레임을 바꿀까요?",isPresented:$motionPresetConfirm) {
+                Button("취소",role:.cancel) { motionPendingPreset = nil }
+                Button("프리셋 적용",role:.destructive) {
+                    guard let preset = motionPendingPreset else { return }
+                    motionPendingPreset = nil
+                    applyMotionPreset(preset)
+                }
+            } message: {
+                Text("선택한 클립 전체의 위치와 크기만 바꿉니다. 회전·투명도와 다른 클립은 유지됩니다.")
+            }
+    }
+
+    func hasMotionKey(previous: Bool) -> Bool {
+        guard let draft = motionDraft else { return false }
+        let time = motionCurrentKey ?? (draft.origin+(playhead-draft.timelineStart)*draft.rate)
+        return draft.times.contains { previous ? $0 < time-0.000001 : $0 > time+0.000001 }
+    }
+    func navigateMotionKey(previous: Bool) {
+        guard let draft = motionDraft else { return }
+        let time = motionCurrentKey ?? (draft.origin+(playhead-draft.timelineStart)*draft.rate)
+        let target = previous ? draft.times.last(where:{$0 < time-0.000001}) : draft.times.first(where:{$0 > time+0.000001})
+        if let target { motionSelectKey(target) }
+    }
+
+    var motionTransformControls: some View {
+        let value = motionValue
+        return VStack(spacing:10) {
+            motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100) {
+                changeMotion(.position,point:CGPoint(x:$0,y:motionValue.position.y))
+            }
+            motionSlider("세로 위치",value:value.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100) {
+                changeMotion(.position,point:CGPoint(x:motionValue.position.x,y:$0))
+            }
+            motionSlider("확대",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100) {
+                changeMotion(.scale,point:CGPoint(x:$0,y:0))
+            }
+            motionSlider("회전",value:value.rotation,range:-360...360,format:"%.0f°") {
+                changeMotion(.rotation,point:CGPoint(x:$0,y:0))
+            }
+            motionSlider("투명도",value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100) {
+                changeMotion(.opacity,point:CGPoint(x:$0,y:0))
+            }
+            HStack {
+                Button("중앙 정렬") { changeMotion(.position,point:CGPoint(x:0.5,y:0.5)) }
+                Spacer()
+                Button("현재 상태 복사") { motionCopiedValue = motionValue }
+            }.font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent).disabled(!motionCanEdit)
+        }
+    }
+
+    func motionSlider(_ label: String,value: Double,range: ClosedRange<Double>,format: String,multiplier: Double = 1,
+                              change: @escaping (Double)->Void) -> some View {
+        VStack(spacing:2) {
+            HStack {
+                Text(label).font(.system(size:12,weight:.medium))
+                Spacer()
+                Text(String(format:format,value*multiplier)).font(.system(size:12,design:.monospaced)).foregroundStyle(AppTheme.accent)
+            }
+            Slider(value:Binding(get:{ min(range.upperBound,max(range.lowerBound,value)) },set:change),in:range)
+                .tint(AppTheme.accent).disabled(!motionCanEdit).accessibilityLabel(label)
+        }
+    }
+
+    var motionCurveControls: some View {
+        let choices = [("linear","선형"),("easeIn","가속"),("easeOut","감속"),("easeInOut","부드럽게"),("hold","유지")]
+        return VStack(alignment:.leading,spacing:9) {
+            Text(motionCurrentKey == nil ? "마름모를 선택해 주세요" : "선택한 키 → 다음 키").font(.system(size:13,weight:.bold))
+            Text("이 키에서 다음 키로 이동하는 방식을 정합니다.").font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:90))],spacing:6) {
+                ForEach(choices,id:\.0) { id,title in
+                    let active = motionDraft.map { draft in
+                        let points = VisualMotionChannel.allCases.compactMap { channel in
+                            draft.tracks[channel]?.first { point in motionCurrentKey.map { abs(point.time-$0)<0.000001 } ?? false }
+                        }
+                        return !points.isEmpty && points.allSatisfy { ($0.easing ?? "linear") == id }
+                    } ?? false
+                    Button { setMotionEasing(id) } label: {
+                        VStack(spacing:4) {
+                            GeometryReader { geo in
+                                Path { path in
+                                    let w = geo.size.width,h = geo.size.height
+                                    path.move(to:CGPoint(x:3,y:h-3))
+                                    for step in 1...24 {
+                                        let t = Double(step)/24
+                                        let y = id == "easeIn" ? t*t : id == "easeOut" ? 1-(1-t)*(1-t) :
+                                            id == "easeInOut" ? t*t*(3-2*t) : id == "hold" ? (step == 24 ? 1 : 0) : t
+                                        path.addLine(to:CGPoint(x:3+(w-6)*t,y:h-3-(h-6)*y))
+                                    }
+                                }.stroke(active ? AppTheme.accent : AppTheme.secondaryText,style:StrokeStyle(lineWidth:2,lineCap:.round))
+                            }.frame(height:35)
+                            Text(title).font(.system(size:11,weight:.semibold))
+                        }.padding(8).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+                            .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(active ? AppTheme.accent : AppTheme.line,lineWidth:active ? 2 : 1) }
+                    }.buttonStyle(.plain).disabled(!motionCanEdit || motionCurrentKey == nil)
+                }
+            }
+        }
+    }
+
+    var motionManageControls: some View {
+        VStack(alignment:.leading,spacing:12) {
+            if let draft = motionDraft, let key = motionCurrentKey {
+                let global = draft.globalTime(key)
+                HStack {
+                    Text("키프레임 위치").font(.system(size:13,weight:.bold))
+                    Spacer()
+                    Text(String(format:"%.2f초",global-draft.timelineStart)).font(.system(size:12,design:.monospaced))
+                }
+                HStack(spacing:6) {
+                    ForEach([-0.5,-0.1,0.1,0.5],id:\.self) { delta in
+                        Button(String(format:"%+.1f초",delta)) {
+                            moveMotionKey(min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,global+delta)))
+                        }.buttonStyle(.bordered).tint(AppTheme.accent)
+                    }
+                }
+                Slider(value:Binding(get:{ global },set:{ moveMotionKey($0) }),in:draft.timelineRange)
+                    .tint(AppTheme.accent)
+            } else {
+                Text("마름모를 탭하면 시간을 이동할 수 있어요.").font(.system(size:12)).foregroundStyle(AppTheme.secondaryText)
+            }
+            HStack {
+                Button("복사",systemImage:"doc.on.doc") { motionCopiedValue = motionValue }.buttonStyle(.bordered)
+                Button("붙여넣기",systemImage:"doc.on.clipboard") { if let value = motionCopiedValue { addMotionKey(value:value) } }
+                    .buttonStyle(.bordered).disabled(motionCopiedValue == nil)
+            }.tint(AppTheme.accent)
+            Button("선택 범위 키프레임 초기화",systemImage:"arrow.counterclockwise") { motionResetConfirm = true }
+                .font(.system(size:12,weight:.semibold)).foregroundStyle(.red)
+                .confirmationDialog("선택 범위 키프레임을 초기화할까요?",isPresented:$motionResetConfirm,titleVisibility:.visible) {
+                    Button("초기화",role:.destructive) { resetMotion() }
+                    Button("취소",role:.cancel) {}
+                }
+        }.disabled(!motionCanEdit)
+    }
+
+    // MARK: - 화면 전환 스튜디오
+}

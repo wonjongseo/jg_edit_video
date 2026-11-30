@@ -7,7 +7,7 @@
 | 항목 | 내용 |
 |---|---|
 | 제품명 | **FRAME** (변경하지 않는다) |
-| 문서 버전 | 1.0.3 |
+| 문서 버전 | 1.0.4 |
 | 최초 작성 / 최종 갱신 | 2026-11-30 (JST) |
 | 저장소 | https://github.com/wonjongseo/jg_edit_video.git |
 | 저장 위치 | 저장소 루트 `FRAME_SPEC.md` |
@@ -618,14 +618,22 @@
 | VideoEditApp-DebugLite | Debug Lite | Release Lite | FRAME Lite |
 | VideoEditApp-Release | Release Full | Release Full | FRAME |
 | VideoEditApp-ReleaseLite | Release Lite | Release Lite | FRAME Lite |
+| VideoEditApp-DevelopmentLite | Development Lite | Release Lite | FRAME Lite |
 
 - Full은 전체 자산, Lite는 대표 벡터 20종, GIF 5종, 음악 5곡, 효과음 10종 및 추천 시스템 글꼴로 구성(현재 `ios/BUILD_MODES.md`).
 - Full/Lite는 리소스 구성만 차이. 핵심 편집 동작, 효과/필터/전환, 내보내기 기능을 임의로 제거해서 Lite를 다른 UX로 만들지 않는다. 사용자 가져오기 기능 보존.
 - 기존 자산 ID와 파일명 재할당 금지. Full/Lite가 서로 다른 Bundle ID(기준 iOS Lite `com.jongseowon.frameeditor.lite`)를 사용하여 별도 설치/데이터 영역을 가질 수 있다. Full의 기존 프로젝트를 Lite에서 열 수 있는 실제 자산 보존/대체 방식은 교환 구현 시 검증한다.
 - 전체 출시 앱은 Full Release Archive를 사용. Lite는 개발·성능 테스트용 현재 목적; 별도 상용 Lite 출시 여부 미확정. Android/Mac은 실제 필요에 맞춰 동등 build variants/schemes 도입.
 - 리소스 Copy Bundle Resources와 컴파일 시간을 분리 계측. Xcode Timing Summary 및 첫/증분 빌드 시간, 설치/앱 배포 크기 확인. 무조건 Clean Build Folder 실행하지 않는다.
-- Swift 코드 분리·스크립트 기반 카탈로그 생성/캐싱 등 실제 병목에 따라 최적화. 400종 음원 팩 통합 시 크기·시간 비교 후 중단/적용 결정.
+- Swift 코드 분리·스크립트 기반 카탈로그 생성/캐싱 등 실제 병목에 따라 최적화. Development Lite는 `-O` + 증분 컴파일 + 활성 아키텍처를 사용하며 기존 4개 설정은 보존한다. Archive/Profile은 Release Lite를 사용한다. 400종 음원 팩 통합 시 크기·시간 비교 후 중단/적용 결정.
 - 2026-11-30 사용자 Release Lite 빌드 실패(스크린샷 33 issues): 이전 복제 패치에서 MainActor 주석 배치가 잘못된 것이 확인되었다. 기존 합성 함수의 액터 격리를 복구하고 긴 타입 추론식을 분리하는 패치를 제공한다. AdvancedEditing.swift/ColorFilters.swift/ColorFilterRenderer.swift는 기존 앱 타깃 Sources에 포함됨을 확인했다. Full/Lite의 자산 구성과 Swift 언어 버전은 변경하지 않는다. 실제 오류 해소 여부는 Mac Xcode에서 재빌드 후 판정한다.
+
+### BUILD-002 — iOS 편집 구조 및 회귀 검증 (확정)
+
+- 편집 상태/Undo/프로젝트 저장은 단일 소유자로 유지하며 기능별 파일과 값 기반 독립 View로 책임을 분리한다. 기존 Codable 필드, 클립 ID, UI/UX, 리소스 ID는 변경하지 않는다.
+- 영상 합성 구성과 오디오 믹스 구성, 효과/전환/배경 렌더러, 정지 프레임 디코더를 구분한다. 동일 렌더 경로 및 기존 액터 경계를 유지한다.
+- 공통 UI 구성 요소는 독립 View를 우선한다. 새 ViewModel 도입 및 상태 세분화는 생명주기/동시성 검증 후 점진적으로 진행한다.
+- 개발 단계별 파일 구성은 `ios/EDITOR_ARCHITECTURE.md` 참고. 초기 및 증분 빌드 비교, 프로젝트 저장/재열기, Undo/Redo, 10배속·트림·PIP·텍스트·스티커·오디오·효과·필터·전환·내보내기 검증 전 병합하지 않는다.
 
 ### ASSET-001 — 콘텐츠 라이브러리 설계
 
@@ -680,7 +688,7 @@
 | SMART-001 / AI·자동화 | Δ | R | R | — | 인식 지원·기기 성능·모델·미구현 분리 |
 | DATA-001, HISTORY-001 / 호환·자동 저장·Undo/Redo | C | Δ | R | — | JSON 마이그레이션·미디어 교환 포맷 |
 | EXPORT-001 / 출력·저장·공유 | C + Δ | Δ | R | — | Android 텍스트 출력, 기기 해상도·FPS·코덱 |
-| BUILD-001 / Full·Lite Debug/Release | C + P | R | R | — | Release Lite 컴파일 실패 보고; 액터/타입 추론 수정 패치, 4개 구성 재빌드·타이밍·번들 확인 필요 |
+| BUILD-001/002 / Full·Lite Debug/Release/Development Lite 및 구조 분리 | C + P | R | R | — | Release Lite 컴파일 실패 보고; 액터/타입 추론 수정 패치, 4개 구성 재빌드·타이밍·번들 확인 필요 |
 | PROD-003, UX-008, SEC-001 / 수익화·글로벌 출시 | Δ/R | R | R | R | 가격/광고정책, 문자열/접근성, 배포 및 라이선스 |
 
 ### 13.1 원격과 별도 패치의 경계
@@ -725,7 +733,7 @@
 | QA-19 | 기본 템플릿 선택, 새 프로젝트, 편집 중 변경, 취소/Undo | 시각 카드 공유, 기존 프로젝트 보호·범위 명확 |
 | QA-20 | Undo·Redo 반복 및 새 작업, App 재실행, 효과 확정 스낵바 | 정확한 작업명, 2초 자동 제거, 최신 알림, 기존 이력 호환 |
 | QA-21 | 9:16,16:9,1:1,4:3,사용자 비율 및 전체 적용 아이콘 | 프로젝트 캔버스 vs 개별 배치 정확, 무관한 편집값 보존 |
-| QA-22 | Full/Lite Debug/Release 4개 구성 컴파일, 리소스 및 연속 증분 빌드 | Swift 컴파일 오류 없음, 허용 자산만 포함, ID 안정, 핵심 편집 parity, 실제 시간·크기 기록. 합성 준비 MainActor 경계·순수 합성 조건 테스트 및 마스크/필터/GIF/복제 미리보기·내보내기 재검증 |
+| QA-22 | Full/Lite Debug/Release 및 Development Lite 5개 구성 컴파일, 리소스 및 연속 증분 빌드 | Swift 컴파일 오류 없음, 허용 자산만 포함, ID 안정, 핵심 편집 parity, 실제 시간·크기 기록. 합성 준비 MainActor 경계·순수 합성 조건 테스트 및 마스크/필터/GIF/복제 미리보기·내보내기 재검증 |
 | QA-23 | 480p~4K,24~60 FPS 지원 설정, 내보내기 중 취소, 오류/권한 | 선택한 결과 정보 검증, MP4/음성/길이/프레임, 원본 보호 |
 | QA-24 | 온디바이스 기능 거부/미지원 언어, 오프라인, 모델 실패 | 이해 가능한 상태와 대체 경로, 편집 손실 없음 |
 | QA-25 | KO/JA/EN, 라이트/다크, VoiceOver/TalkBack, 큰 글자/Reduce Motion | 동등 명칭·접근성·가독성, 레이아웃 잘림 없음 |
@@ -839,6 +847,8 @@
 | 2026-11-30 | SPEC-001~005 | v1.0.0 통합 사양 작성, 향후 iPhone/iPad/Android/Mac 동일 UX·사양 갱신 의무 | 원격 `6aaacbf` 확인 |
 | 2026-11-30 | BUILD-001, PREVIEW-001, QA-22 | v1.0.1: iOS Release Lite 컴파일 회귀 대응. 합성 준비 MainActor 복구 및 긴 조건·오버레이 준비 분리; 기존 렌더 경로·자산·UX 유지 | 사용자 스크린샷 및 `227880c` 코드 비교, 패치 제공; 실제 빌드 재검증 필요 |
 | 2026-11-30 | EDIT-002, QA-06 | 일반 속도 10배, 프리셋 터치 영역 및 안내 개선 | iOS 작업 브랜치, Xcode·실기기·출력 검증 필요; 기타 플랫폼 요구사항 갱신 |
+
+| 2026-11-30 | BUILD-001/002, QA-22 | v1.0.4: 편집 화면·모델·영상/오디오 합성 분리, Development Lite 구성 및 회귀 절차 | 작업 브랜치 정적 분리 확인; Xcode 컴파일·실기기·시간 측정 필요 |
 
 ## 18. 근거와 미확정 사항
 

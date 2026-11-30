@@ -1,0 +1,184 @@
+import SwiftUI
+import UIKit
+import AVKit
+import PhotosUI
+import Photos
+import UniformTypeIdentifiers
+import ImageIO
+import Speech
+import Translation
+import AudioToolbox
+import Vision
+
+// 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
+extension EditorView {
+    func editOverlay(_ item: CanvasOverlay, change: (inout CanvasOverlay) -> Void) {
+        guard item.locked != true else { return }
+        var overlays = project.canvasOverlays
+        guard let index = overlays.firstIndex(where: { $0.id == item.id }) else { return }
+        pausePlayback()
+        pushUndo()
+        change(&overlays[index])
+        project.overlays = overlays
+        persist()
+    }
+
+    func editClip(_ clip: EditClip, change: (inout EditClip) -> Void) {
+        guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+        pushUndo()
+        change(&project.clips[index])
+        persist()
+        refreshPreview()
+    }
+
+    var selectedClip: EditClip? { project.clips.first { $0.id == selectedClipID } }
+
+    func updateClip(_ id: UUID, mutation: (inout EditClip) -> Void) {
+        guard let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
+        mutation(&project.clips[index]); persist()
+    }
+
+    func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, recentTemplateID: project.recentTemplateID, name: project.name) }
+    func pushUndo(_ state: EditorSnapshot? = nil) { history.append(state ?? snapshot()); if history.count > 50 { history.removeFirst() }; redoHistory.removeAll() }
+    func undo() { guard let state = history.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.historyMessage(before: state, after: current, undo: true), icon: "arrow.uturn.backward") }
+    func redo() { guard let state = redoHistory.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.historyMessage(before: current, after: state, undo: false), icon: "arrow.uturn.forward") }
+
+    func splitSelected() {
+        guard let clip = selectedClip else { return }
+        guard let local = localTime(global: playhead, clipID: clip.id), canCut(clip, margin: 0.12),
+              let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+        pushUndo(); var left = clip; left.end = local; left.transitionOut = nil; left.transitionTarget = nil; left.transitionDuration = nil; left.transitionBefore = nil; left.transitionAfter = nil; var right = clip; right.id = UUID(); right.start = local; right.fadeIn = nil
+        left.originalAudioSettings?.fadeOutDuration = nil
+        right.originalAudioSettings?.fadeInDuration = nil
+        if clip.visualEffect != nil {
+            let boundary = left.duration
+            if let range = clip.effectRange(in: 0..<boundary) { left.effectStart = range.lowerBound; left.effectEnd = range.upperBound }
+            else { left.visualEffect = nil; left.effectStart = nil; left.effectEnd = nil }
+            if let range = clip.effectRange(in: boundary..<clip.duration) { right.effectStart = range.lowerBound; right.effectEnd = range.upperBound }
+            else { right.visualEffect = nil; right.effectStart = nil; right.effectEnd = nil }
+        }
+        if let effects = clip.additionalEffects {
+            let boundary = left.duration
+            left.additionalEffects = effects.compactMap { $0.slice(0..<boundary) }
+            right.additionalEffects = effects.compactMap { $0.slice(boundary..<clip.duration) }
+        }
+        project.clips.replaceSubrange(index...index, with: [left, right])
+        selectedClipID = right.id
+        persist()
+        // 단순 분할은 재생 구간을 바꾸지 않으므로 준비된 미리보기를 계속 씁니다.
+        let incomingTransition = index > 0 && project.clips[index - 1].transitionOut != nil && project.clips[index - 1].transitionTarget == left.id
+        if previewLoading || player.currentItem == nil || clip.mainMotion?.isEmpty == false || clip.originalAudioSettings != nil || clip.fadeIn == true || clip.visualEffect != nil || clip.additionalEffects?.isEmpty == false || clip.transitionOut != nil || incomingTransition { refreshPreview() }
+    }
+
+    func clipStart(_ clip: EditClip) -> Double {
+        project.clips.prefix { $0.id != clip.id }.reduce(0) { $0 + $1.duration }
+    }
+
+    func localTime(global: Double, clipID: UUID) -> Double? {
+        guard let clip = project.clips.first(where: { $0.id == clipID }) else { return nil }
+        let elapsed = global - clipStart(clip)
+        guard elapsed >= 0, elapsed <= clip.duration else { return nil }
+        return clip.start + elapsed * clip.speed
+    }
+
+    func canCut(_ clip: EditClip, margin: Double) -> Bool {
+        guard let time = localTime(global: playhead, clipID: clip.id) else { return false }
+        return time > clip.start + margin && time < clip.end - margin
+    }
+
+    func appendAssets(_ assets: [PHAsset]) async {
+        defer { importing = false; addingVideoLayer = false }
+        do {
+            let clips = try await library.importClips(fromAssets: assets, projectID: project.id)
+            let insertionTime = project.duration
+            pushUndo()
+            if addingVideoLayer {
+                let layers = clips.map { clip -> VideoLayer in
+                    var muted = clip; muted.volume = 0
+                    return VideoLayer(clip: muted, start: min(playhead, max(0, project.duration - 0.1)))
+                }
+                project.videoLayers = (project.videoLayers ?? []) + layers
+                if let first = layers.first { pipSelection = first.id; selectedTrack = .pip(first.id) }
+            } else {
+                project.clips.append(contentsOf: clips)
+                selectedClipID = clips.first?.id
+                selectedTrack = nil; pipSelection = nil; overlaySelection = nil
+                mainClipTool = .actions; mainClipSpeedDraft = nil
+                activeTool = "자르기"; playhead = insertionTime
+            }
+            persist(); refreshPreview()
+        } catch { importError = error.localizedDescription }
+    }
+
+    func appendMedia(_ items: [PhotosPickerItem]) async {
+        defer { importing = false; addItems = []; addingVideoLayer = false }
+        do {
+            let clips = try await library.importClips(from: items, projectID: project.id)
+            let insertionTime = project.duration
+            pushUndo()
+            if addingVideoLayer {
+                let layers = clips.map { clip -> VideoLayer in
+                    var muted = clip
+                    muted.volume = 0
+                    return VideoLayer(clip: muted, start: min(playhead, max(0, project.duration - 0.1)))
+                }
+                project.videoLayers = (project.videoLayers ?? []) + layers
+                if let first = layers.first { pipSelection = first.id; selectedTrack = .pip(first.id) }
+                persist()
+                refreshPreview()
+                return
+            }
+            project.clips.append(contentsOf: clips)
+            selectedClipID = clips.first?.id
+            selectedTrack = nil; pipSelection = nil; overlaySelection = nil
+            mainClipTool = .actions; mainClipSpeedDraft = nil
+            activeTool = "자르기"
+            playhead = insertionTime
+            persist()
+            refreshPreview()
+        } catch {
+            importError = error.localizedDescription
+        }
+    }
+
+    func duplicateClip(_ clip: EditClip) {
+        var updated = project
+        guard let copy = updated.duplicateMainClip(id: clip.id) else { return }
+        pausePlayback()
+        pushUndo()
+        mainClipRotationDraft = nil
+        if mainClipTool == .rotation { mainClipTool = .actions }
+        discardMainClipSpeedDraft()
+        project = updated
+        selectedClipID = copy.id
+        selectedTrack = nil; pipSelection = nil; overlaySelection = nil
+        timelineViewportOffset = 0
+        playhead = clipStart(copy)
+        persist()
+        refreshPreview()
+    }
+
+    func removeClip(_ clip: EditClip) {
+        guard project.clips.count > 1 else { return }
+        guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+        pushUndo()
+        let removedStart = clipStart(clip)
+        project.shiftLayers(afterRemoving: removedStart..<(removedStart + clip.duration), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
+        project.clips.remove(at: index)
+        let nextIndex = min(index, project.clips.count - 1)
+        let nextClip = project.clips[nextIndex]
+        selectedClipID = nextClip.id
+        selectedTrack = nil; pipSelection = nil; overlaySelection = nil
+        timelineViewportOffset = 0
+        playhead = clipStart(nextClip)
+        persist()
+        refreshPreview()
+    }
+
+    func moveSelectedClip(direction: Int) {
+        guard let id = selectedClipID, let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
+        let destination = min(project.clips.count - 1, max(0, index + direction))
+        guard destination != index else { return }
+        pushUndo(); let clip = project.clips.remove(at: index); project.clips.insert(clip, at: destination); persist(); refreshPreview()
+    }
+}

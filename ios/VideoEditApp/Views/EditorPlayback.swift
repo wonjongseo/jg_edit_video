@@ -1,0 +1,367 @@
+import SwiftUI
+import UIKit
+import AVKit
+import PhotosUI
+import Photos
+import UniformTypeIdentifiers
+import ImageIO
+import Speech
+import Translation
+import AudioToolbox
+import Vision
+
+// 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
+extension EditorView {
+    func pausePlayback() {
+        transitionPlaybackRange = nil
+        wantsPlayback = false
+        player.pause()
+    }
+
+    func seek(by delta: Double) { seek(to: playhead + delta) }
+
+    // 커서는 디코딩 완료를 기다리지 않고 손가락 위치를 즉시 반영합니다.
+    func updateSeekPosition(_ value: Double) {
+        trimPausedBoundary = nil
+        if audioMode && auditionEntry != nil { stopAudioAudition() }
+        timelineViewportOffset = 0
+        let target = min(project.duration, max(0, value.isFinite ? value : playhead))
+        if playhead != target { playhead = target }
+        if motionDraft != nil {
+            cancelMotionFastFrame()
+            motionSelectedTime = nil; motionPlayAfterBuild = false
+            motionDragOrigin = nil; motionPinchBase = nil; motionSnap = .init()
+        }
+    }
+
+    func seek(to value: Double, immediateStill: Bool = false) {
+        if scrubStart != nil { stopTimelineScrub() }
+        pausePlayback()
+        updateSeekPosition(value)
+        guard !previewLoading, previewError == nil else { return }
+        seekPreview(immediateStill: immediateStill)
+    }
+
+    func beginTimelineScrub() {
+        scrubStart = timelineCenterTime
+        pausePlayback()
+        cancelMotionFastFrame()
+        cancelPreviewStill(clear: false)
+        // 앞서 진행하던 정밀 seek와 콜백이 드래그 중 커서를 덮어쓰지 않게 합니다.
+        seekGeneration = UUID()
+        pendingPreviewSeek = nil; playAfterPreviewSeek = false; isSeeking = false
+        player.currentItem?.cancelPendingSeeks()
+        resetScrubFrameRequests()
+    }
+
+    func resetScrubFrameRequests() {
+        let previous = scrubFrameState.generation
+        let usedDecoder = scrubFrameState.usedDecoder
+        scrubFrameState.generation = UUID()
+        scrubFrameState.task?.cancel(); scrubFrameState.task = nil
+        scrubFrameState.queue = PreviewScrubQueue()
+        scrubFrameState.usedDecoder = false
+        if usedDecoder {
+            Task { await EditorPausedFrameRenderer.shared.endScrubSession(previous) }
+        }
+    }
+
+    func stopTimelineScrub() {
+        resetScrubFrameRequests()
+        scrubStart = nil
+    }
+
+    func finishTimelineScrub(at target: Double) {
+        stopTimelineScrub()
+        // 손을 뗄 때는 원래의 정밀 seek/합성 렌더러로 최종 프레임을 요청합니다.
+        seek(to: target, immediateStill: true)
+    }
+
+    func requestScrubPreview() {
+        guard scrubStart != nil, !wantsPlayback, !previewLoading, previewError == nil,
+              let item = player.currentItem, let composition = item.videoComposition else { return }
+        scrubFrameState.queue.request(playhead)
+        guard scrubFrameState.queue.pending != nil, scrubFrameState.task == nil else { return }
+        let token = scrubFrameState.generation
+        scrubFrameState.task = Task { @MainActor in
+            defer {
+                if scrubFrameState.generation == token {
+                    scrubFrameState.task = nil
+                }
+            }
+            // 매 이벤트마다 취소하지 않습니다. 현재 작업을 완료하고 최신 대기 위치로 이동합니다.
+            while !Task.isCancelled, scrubFrameState.generation == token, scrubStart != nil,
+                  player.currentItem === item, !wantsPlayback, !previewLoading {
+                guard let logical = scrubFrameState.queue.takeNext() else { return }
+                let time = motionDecodeTime(logical, item: item)
+                let canvasOverrides = motionCanvasOverrides, pipOverrides = motionPIPOverrides
+                let motionTime = motionDraft != nil ? logical : nil
+                do {
+                    scrubFrameState.usedDecoder = true
+                    let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
+                        videoComposition: composition, time: time, canvasOverrides: canvasOverrides,
+                        pipOverrides: pipOverrides, motionPreviewTime: motionTime, quality: .scrub, scrubSession: token)
+                    guard !Task.isCancelled, scrubFrameState.generation == token, scrubStart != nil,
+                          player.currentItem === item, !wantsPlayback, !previewLoading else { return }
+                    // 이동 중에 완료된 프레임도 즉시 표시합니다. 최신 요청과 일치할 때까지 기다리면
+                    // 계속 움직이는 동안 미리보기가 멈추므로 직전에 완성된 화면을 유지합니다.
+                    previewStillImage = UIImage(cgImage: frame)
+                    previewStillTime = logical
+                    previewStillError = nil
+                    scrubFrameState.queue.finish(rendered: true)
+                } catch {
+                    guard !Task.isCancelled, scrubFrameState.generation == token, scrubStart != nil,
+                          player.currentItem === item else { return }
+                    // 일시적인 빠른 프레임 디코드 실패는 기존 정상 화면을 유지합니다.
+                    // 최종 정밀 탐색 실패만 원래 오류·재시도 UI로 전달합니다.
+                    scrubFrameState.queue.finish(rendered: false)
+                }
+            }
+        }
+    }
+
+    func seekPreview(playAfter: Bool = false, immediateStill: Bool = false) {
+        if scrubStart != nil {
+            if playAfter { stopTimelineScrub() }
+            else { requestScrubPreview(); return }
+        }
+        guard player.currentItem != nil else {
+            pendingPreviewSeek = nil; isSeeking = false; playAfterPreviewSeek = false
+            return
+        }
+        if playAfter { cancelPreviewStill(clear: false) }
+        else if let item = player.currentItem {
+            // 합성 정지 프레임은 seek 완료 콜백보다 먼저 독립적으로 요청합니다.
+            schedulePreviewStill(item: item, logicalTime: playhead, immediate: immediateStill)
+        }
+        pendingPreviewSeek = playhead
+        playAfterPreviewSeek = playAfter
+        if !isSeeking { performPendingPreviewSeek() }
+    }
+
+    // 정밀 탐색 요청도 한 번에 하나씩 처리합니다. 스크럽은 별도 디코더를 사용합니다.
+    func performPendingPreviewSeek() {
+        guard let target = pendingPreviewSeek, let item = player.currentItem else {
+            pendingPreviewSeek = nil; isSeeking = false; return
+        }
+        pendingPreviewSeek = nil
+        let token = UUID()
+        seekGeneration = token
+        isSeeking = true
+        let decodeTime = previewDecodeTime(target, item: item)
+        player.seek(to: CMTime(seconds: decodeTime, preferredTimescale: 600),
+                    toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+            Task { @MainActor in
+                guard seekGeneration == token, item === player.currentItem else { return }
+                if pendingPreviewSeek != nil {
+                    performPendingPreviewSeek()
+                    return
+                }
+                isSeeking = false
+                if playAfterPreviewSeek && wantsPlayback {
+                    if finished { player.play() } else { pausePlayback() }
+                } else if !wantsPlayback {
+                    // 이미 직접 렌더를 요청했습니다. 동일한 시점의 중복 디코딩은 피합니다.
+                    schedulePreviewStill(item: item, logicalTime: target)
+                }
+                if item.status == .failed {
+                    previewError = item.error?.localizedDescription ?? "영상 재생 준비에 실패했습니다."
+                }
+                playAfterPreviewSeek = false
+            }
+        }
+    }
+
+    func togglePlayback() {
+        trimPausedBoundary = nil
+        if motionDraft != nil { toggleMotionPlayback(); return }
+        if transitionDraft != nil { playTransitionPreview(); return }
+        if wantsPlayback || player.timeControlStatus != .paused {
+            pausePlayback()
+            let stoppedAt = player.currentTime().seconds
+            if stoppedAt.isFinite && !isSeeking { playhead = min(project.duration, max(0, stoppedAt)) }
+            if let item = player.currentItem { schedulePreviewStill(item: item, logicalTime: playhead) }
+        } else {
+            guard player.currentItem != nil, !previewLoading, previewError == nil, recorder == nil, !preparingRecording,
+                  !audioMode || !audioBusy else { return }
+            stopAudioAudition()
+            do { try configurePlaybackAudio() }
+            catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"; return }
+            timelineViewportOffset = 0
+            wantsPlayback = true
+            if playhead >= project.duration - 0.02 { playhead = 0 }
+            seekPreview(playAfter: true)
+        }
+    }
+
+    // 프로젝트 끝은 유효한 프레임의 뒤쪽 경계입니다. 커서 표시는 그대로 두고 실제 디코드만 마지막 프레임으로 맞춥니다.
+    func previewDecodeTime(_ time: Double, item: AVPlayerItem) -> Double {
+        let mediaDuration = item.duration.seconds
+        let duration = mediaDuration.isFinite && mediaDuration > 0 ? min(mediaDuration, project.duration) : project.duration
+        let frame = item.videoComposition?.frameDuration.seconds ?? 1.0 / 30.0
+        if !wantsPlayback, let edge = trimPausedBoundary, abs(time - edge.logical) < 0.000001 {
+            let safeFrame = frame.isFinite && frame > 0 ? frame : 1.0 / 30.0
+            return PreviewFrameTime.decodable(max(edge.lower, edge.logical - safeFrame), duration: duration, frameDuration: safeFrame)
+        }
+        let target = PreviewFrameTime.repeatedSourceBoundary(time, clips: project.clips, frameDuration: frame)
+        return PreviewFrameTime.decodable(target, duration: duration, frameDuration: frame)
+    }
+
+    func cancelPreviewStill(clear: Bool) {
+        previewStillGeneration = UUID()
+        previewStillTask?.cancel()
+        previewStillTask = nil
+        previewStillItem = nil
+        previewStillRequestedTime = nil
+        previewStillError = nil
+        if clear { previewStillImage = nil; previewStillTime = nil }
+    }
+
+    func schedulePreviewStill(item: AVPlayerItem, logicalTime: Double, immediate: Bool = false) {
+        guard scrubStart == nil, !wantsPlayback, motionFastTask == nil,
+              let videoComposition = item.videoComposition else { return }
+        if previewStillItem === item, let requested = previewStillRequestedTime,
+           abs(requested - logicalTime) < 0.0001,
+           previewStillTask != nil || (previewStillSuccessfulGeneration == previewStillGeneration && previewStillTime == logicalTime && previewStillImage != nil) {
+            return
+        }
+        cancelPreviewStill(clear: false)
+        let token = previewStillGeneration
+        let target = motionDecodeTime(logicalTime,item:item)
+        let canvasOverrides = motionCanvasOverrides
+        let pipOverrides = motionPIPOverrides
+        let motionPreviewTime = motionDraft != nil ? logicalTime : nil
+        previewStillItem = item
+        previewStillRequestedTime = logicalTime
+        previewStillTask = Task { @MainActor in
+            defer { if previewStillGeneration == token { previewStillTask = nil } }
+            if !immediate { try? await Task.sleep(for: .milliseconds(60)) }
+            guard !Task.isCancelled, previewStillGeneration == token,
+                  player.currentItem === item, !wantsPlayback else { return }
+            do {
+                let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
+                    videoComposition: videoComposition, time: target, canvasOverrides:canvasOverrides,pipOverrides:pipOverrides,
+                    motionPreviewTime:motionPreviewTime)
+                guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item,
+                      !wantsPlayback, abs(playhead - logicalTime) < 0.025 else { return }
+                let image = UIImage(cgImage: frame)
+                previewStillImage = image
+                previewStillTime = logicalTime
+                previewStillSuccessfulGeneration = token
+                previewStillError = nil
+            } catch {
+                guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item else { return }
+                // 기존 정상 프레임은 지우지 않습니다. 실패를 검정 화면으로 숨기지 않고 재시도를 제공합니다.
+                previewStillError = "정지 미리보기 실패: " + error.localizedDescription
+            }
+        }
+    }
+
+    func awaitPreviewItemReady(_ item: AVPlayerItem) async throws {
+        // replaceCurrentItem 직후 status가 unknown이면 정확한 seek가 취소되거나 프레임이 비어 있을 수 있습니다.
+        for _ in 0..<160 {
+            try Task.checkCancellation()
+            if item.status == .readyToPlay { return }
+            if item.status == .failed {
+                if let error = item.error { throw error }
+                throw PreviewPreparationError.itemFailed
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw PreviewPreparationError.timedOut
+    }
+
+    func refreshPreview() {
+        // 새 AVPlayerItem에 이전 합성 결과가 덮이지 않도록 세대를 폐기합니다.
+        resetScrubFrameRequests()
+        cancelMotionFastFrame()
+        if colorDraft != nil { cancelColorFastPreview() }
+        if canvasDraft != nil { cancelCanvasPreviewTasks() }
+        previewTask?.cancel()
+        cancelPreviewStill(clear: false)
+        pausePlayback()
+        seekGeneration = UUID()
+        pendingPreviewSeek = nil
+        playAfterPreviewSeek = false
+        isSeeking = false
+        player.currentItem?.cancelPendingSeeks()
+        playhead = min(playhead, project.duration)
+        if selectedClip == nil && selectedTrack == nil {
+            selectedClipID = project.clips.first(where: { playhead < clipStart($0) + $0.duration })?.id
+                ?? project.clips.last?.id
+        }
+        previewError = nil
+        guard !project.clips.isEmpty else {
+            player.replaceCurrentItem(with: nil)
+            cancelPreviewStill(clear: true)
+            previewLoading = false
+            return
+        }
+        previewLoading = true
+        var snapshot = project
+        // 편집 경계는 유지하되 연속된 원본 구간은 디코더에서 하나로 읽습니다.
+        if let draft = effectDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
+        if let draft = colorDraft {
+            snapshot.clips = draft.applying(to: snapshot.clips)
+        }
+        if let draft = canvasDraft {
+            snapshot.clips = draft.applying(to: snapshot.clips)
+            snapshot.canvas = draft.ratio
+        }
+        if let draft = transitionDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
+        if let draft = motionDraft { snapshot = draft.applying(to:snapshot) }
+        if let draft = advancedVisualDraft { snapshot = draft.applying(to:snapshot) }
+        if mainClipTool == .rotation, selectedTrack == nil, let draft = mainClipRotationDraft {
+            snapshot.clips = draft.applying(to: snapshot.clips)
+        }
+        let directEditing = colorDraft != nil || canvasDraft != nil || transitionDraft != nil || motionDraft != nil || advancedVisualDraft != nil
+        if !directEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
+        previewTask = Task { @MainActor in
+            do {
+                let result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: directEditing)
+                try Task.checkCancellation()
+                let item = AVPlayerItem(asset: result.composition)
+                previewCanvas = result.videoComposition.renderSize
+                if canvasDraft != nil { canvasPreviewRatio = snapshot.canvas }
+                item.audioMix = result.audioMix
+                item.videoComposition = result.videoComposition
+                player.replaceCurrentItem(with: item)
+                player.actionAtItemEnd = .pause
+                // player status/seek가 지연되더라도 새 효과의 정지 프레임은 바로 준비합니다.
+                schedulePreviewStill(item: item, logicalTime: playhead, immediate: true)
+                try await awaitPreviewItemReady(item)
+                try Task.checkCancellation()
+                guard player.currentItem === item else { return }
+                previewLoading = false
+                if motionDraft != nil && motionPlayAfterBuild {
+                    motionPlayAfterBuild = false
+                    wantsPlayback = true
+                    seekPreview(playAfter:true)
+                } else { seekPreview() }
+                if playerTimeObserver == nil {
+                    playerTimeObserver = player.addPeriodicTimeObserver(
+                        forInterval: CMTime(value: 1, timescale: 30), queue: .main
+                    ) { time in
+                        MainActor.assumeIsolated {
+                            guard !previewLoading, !isSeeking, time.seconds.isFinite else { return }
+                            if wantsPlayback && player.timeControlStatus == .playing {
+                                if let range = transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
+                                    playhead = range.lowerBound
+                                    seekPreview(playAfter: true)
+                                } else {
+                                    playhead = min(project.duration, max(0, time.seconds))
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                // 플레이어 준비 실패 시에도 이미 렌더한 정지 화면 또는 이전 프레임을 유지합니다.
+                motionPlayAfterBuild = false
+                previewError = error.localizedDescription
+                previewLoading = false
+            }
+        }
+    }
+}

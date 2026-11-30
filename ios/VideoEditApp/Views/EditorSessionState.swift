@@ -1,0 +1,144 @@
+import SwiftUI
+import UIKit
+import AVKit
+import PhotosUI
+import Photos
+import UniformTypeIdentifiers
+import ImageIO
+import Speech
+import Translation
+import AudioToolbox
+import Vision
+
+enum MainClipTool: String {
+    case actions = "영상 편집"
+    case speed = "속도"
+    case rotation = "회전 · 반전"
+    case order = "클립 순서"
+    case more = "더보기"
+
+    var parent: MainClipTool? {
+        switch self {
+        case .actions: return nil
+        case .order: return .more
+        case .more, .speed, .rotation: return .actions
+        }
+    }
+}
+
+// 전역 편집 화면에 들어가기 직전의 메뉴와 선택 상태를 기억합니다.
+struct EditorToolReturnRoute {
+    let activeTool: String
+    let mainTool: MainClipTool?
+    let clipID: UUID?
+    let track: TrackKind?
+    let overlayID: UUID?
+    let pipID: UUID?
+    let inspectorOpen: Bool
+}
+
+struct OriginalAudioReconnectRequest: Equatable {
+    let clipID: UUID
+    let preferredCueID: UUID?
+    let expected: AudioCue
+    let related: [AudioCue]
+    let sourceOffset: Double?
+    let requiresConfirmation: Bool
+    let message: String
+    var isRestoring: Bool { related.isEmpty }
+    var actionTitle: String { isRestoring ? "원본 소리 복원" : "재연결" }
+}
+
+enum TrackKind: Hashable {
+    case overlay(UUID), pip(UUID), cue(UUID), music
+
+    var storageID: String {
+        switch self {
+        case .overlay(let id): return "overlay:" + id.uuidString
+        case .pip(let id): return "pip:" + id.uuidString
+        case .cue(let id): return "cue:" + id.uuidString
+        case .music: return "music"
+        }
+    }
+}
+struct StudioTrack: Identifiable {
+    var id: TrackKind
+    var title: String
+    var icon: String
+    var color: Color
+    var start: Double
+    var end: Double
+    var editableEdges: Bool
+    var laneID: TrackKind? = nil
+    var rowID: TrackKind { laneID ?? id }
+}
+
+// 타임라인 행과 실제 편집 대상 클립을 구분합니다.
+struct StudioLane: Identifiable {
+    let id: TrackKind
+    let clips: [StudioTrack]
+    var title: String { clips.first?.title ?? "" }
+    var icon: String { clips.first?.icon ?? "waveform" }
+    var color: Color { clips.first?.color ?? AppTheme.audio }
+}
+enum TimelineAudioLaneHeight: Int, CaseIterable {
+    case compact, standard, expanded
+
+    var points: CGFloat {
+        switch self {
+        case .compact: return 50
+        case .standard: return 68
+        case .expanded: return 104
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .compact: return "작게"
+        case .standard: return "기본"
+        case .expanded: return "크게"
+        }
+    }
+
+    var next: Self { Self(rawValue: (rawValue + 1) % Self.allCases.count) ?? .standard }
+}
+
+struct TimelineAudioMedia {
+    let file: String
+    let range: AudioEditorRange
+    let cue: AudioCue?
+}
+
+// 세로 정렬 드래그는 시간 이동 드래그와 별개의 상태입니다.
+struct TrackRowDrag {
+    let id: TrackKind
+    let order: [String]
+    let rowPitches: [CGFloat]
+    let startIndex: Int
+    var targetIndex: Int
+}
+
+struct TrackDrag {
+    var id: TrackKind
+    var start: Double
+    var end: Double
+    var leading: Bool? = nil
+    var delta: Double = 0
+
+    // 오디오 이외의 막대와 오버레이 미리보기가 동일한 이동/트림 경계를 사용합니다.
+    func displayRange(duration: Double) -> ClosedRange<Double> {
+        if let leading {
+            return TimelineMath.trimmed(start: start, end: end, delta: delta, leading: leading, duration: duration)
+        }
+        return TimelineMath.movedRange(start: start, end: end, delta: delta, within: 0...duration)
+    }
+}
+
+// 메인 액터의 제스처/프레임 작업에서만 접근합니다.
+// 큐 자체는 표시 상태가 아니므로 SwiftUI 전체 레이아웃을 매번 무효화하지 않습니다.
+final class TimelineScrubFrameState {
+    var queue = PreviewScrubQueue()
+    var task: Task<Void, Never>?
+    var generation = UUID()
+    var usedDecoder = false
+}

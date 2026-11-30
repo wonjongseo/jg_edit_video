@@ -1,0 +1,329 @@
+import SwiftUI
+import UIKit
+import AVKit
+import PhotosUI
+import Photos
+import UniformTypeIdentifiers
+import ImageIO
+import Speech
+import Translation
+import AudioToolbox
+import Vision
+
+// 스티커 편집 패널의 크기는 화면 크기에 비례하고, 작은 화면에서는 양쪽의 최소 공간을 우선합니다.
+enum StickerPanelLayout {
+    static func fraction(_ stored: Double, available: CGFloat, landscape: Bool, translation: CGFloat = 0) -> CGFloat {
+        let fallback = landscape ? 0.55 : 0.65
+        let defaultValue = CGFloat(fallback)
+        let safe = stored.isFinite ? CGFloat(stored) : defaultValue
+        guard available.isFinite, available > 0 else { return defaultValue }
+        let minimumPanel: CGFloat = landscape ? 280 : 220
+        let minimumPreview: CGFloat = landscape ? 160 : 125
+        let minimum = min(defaultValue, max(0.4, minimumPanel / available))
+        let maximum = max(minimum, min(landscape ? 0.75 : 0.8, 1 - minimumPreview / available))
+        let base = min(maximum, max(minimum, safe))
+        let movement = translation.isFinite ? translation / available : 0
+        return min(maximum, max(minimum, base - movement))
+    }
+}
+
+// 오디오 추가 경로와 타임라인에서 선택한 트랙의 편집 도구를 분리합니다.
+enum AudioEditorTab: String, CaseIterable {
+    case home = "오디오 추가", music = "음악", effects = "효과음", record = "녹음"
+    case importFile = "가져오기", extract = "오디오 추출", favorites = "즐겨찾기"
+
+    static let sources: [Self] = [.music, .effects, .record, .importFile, .extract, .favorites]
+
+    var icon: String {
+        switch self {
+        case .home: "plus"
+        case .music: "music.note"
+        case .effects: "waveform"
+        case .record: "mic.fill"
+        case .importFile: "folder"
+        case .extract: "film"
+        case .favorites: "star"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .home: ""
+        case .music: "배경 음악 추가"
+        case .effects: "상황에 맞는 소리"
+        case .record: "내 목소리 녹음"
+        case .importFile: "기기의 음원 사용"
+        case .extract: "영상에서 소리 추출"
+        case .favorites: "저장한 음원"
+        }
+    }
+}
+
+enum AudioEditTool: String {
+    case volume = "음량", fade = "페이드", speed = "속도"
+    case voice = "음성 변조 · 소음 완화", keyframe = "구간별 음량"
+    case more = "오디오 더보기"
+}
+
+// 파형 자체는 실제 진폭을 표시하고, 페이드와 키프레임을 별도의 선/표식으로 그립니다.
+struct TimelineAudioAnnotationsView: View {
+    let annotations: TimelineAudioAnnotations
+    let slice: TimelineAudioSlice
+    var activeFraction: Double? = nil
+
+    var body: some View {
+        Canvas { context, size in
+            let start = slice.startFraction
+            let end = slice.endFraction
+            let fractionSpan = end - start
+            guard fractionSpan > 0, size.width > 0, size.height > 0 else { return }
+            let top: CGFloat = 4
+            let bottom = max(top, size.height - 4)
+            func x(_ fraction: Double) -> CGFloat {
+                size.width * CGFloat((fraction - start) / fractionSpan)
+            }
+            func y(_ level: Double) -> CGFloat {
+                bottom - CGFloat(level) * (bottom - top)
+            }
+            if annotations.fadeInFraction > 0 || annotations.fadeOutFraction > 0 {
+                let corners = [annotations.fadeInFraction, 1 - annotations.fadeOutFraction]
+                    .filter { $0 > start && $0 < end }.sorted()
+                let positions = [start] + corners + [end]
+                let line = Path { path in
+                    path.move(to: CGPoint(x: 0, y: y(annotations.fadeLevel(at: start))))
+                    for fraction in positions.dropFirst() {
+                        path.addLine(to: CGPoint(x: x(fraction), y: y(annotations.fadeLevel(at: fraction))))
+                    }
+                }
+                let shade = Path { path in
+                    path.move(to: CGPoint(x: 0, y: top))
+                    for fraction in positions {
+                        path.addLine(to: CGPoint(x: x(fraction), y: y(annotations.fadeLevel(at: fraction))))
+                    }
+                    path.addLine(to: CGPoint(x: size.width, y: top))
+                    path.closeSubpath()
+                }
+                context.fill(shade, with: .color(AppTheme.background.opacity(0.40)))
+                context.stroke(line, with: .color(AppTheme.accent), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            }
+            for marker in annotations.keyframes where marker.fraction >= start && marker.fraction <= end {
+                let center = slice.markerCenter(marker, in: size)
+                let centerX = center.x
+                let centerY = center.y
+                let radius: CGFloat = 4
+                let diamond = Path { path in
+                    path.move(to: CGPoint(x: centerX, y: centerY - radius))
+                    path.addLine(to: CGPoint(x: centerX + radius, y: centerY))
+                    path.addLine(to: CGPoint(x: centerX, y: centerY + radius))
+                    path.addLine(to: CGPoint(x: centerX - radius, y: centerY))
+                    path.closeSubpath()
+                }
+                let active = activeFraction.map { CGFloat(abs($0 - marker.fraction)) * size.width / CGFloat(fractionSpan) <= 3 } == true
+                context.fill(diamond, with: .color(active ? AppTheme.accent : Color.orange))
+                context.stroke(diamond, with: .color(AppTheme.background), lineWidth: 1)
+            }
+        }.allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// 재생 위치에 따라 실제 파형의 색상과 커서를 갱신합니다.
+struct AudioWaveformScrubber: View {
+    let url: URL
+    let sourceStart: Double
+    let sourceLength: Double
+    let progress: Double
+    var height: CGFloat = 54
+    var onScrubbingChanged: (Bool) -> Void = { _ in }
+    let seek: (Double) -> Void
+    @State private var lastSeek: TimeInterval = 0
+    @State private var dragProgress: Double?
+    @GestureState private var dragging = false
+
+    private var displayedProgress: Double {
+        let value = dragProgress ?? progress
+        return min(1, max(0, value.isFinite ? value : 0))
+    }
+
+    private func drag(to fraction: Double) {
+        if dragProgress == nil { onScrubbingChanged(true) }
+        dragProgress = fraction
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastSeek >= 0.075 else { return }
+        lastSeek = now
+        seek(fraction)
+    }
+
+    private func finish(at fraction: Double) {
+        if dragProgress == nil { onScrubbingChanged(true) }
+        seek(fraction)
+        dragProgress = nil
+        lastSeek = 0
+        onScrubbingChanged(false)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let p = displayedProgress
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 9).fill(AppTheme.background)
+                AudioWaveformView(url: url, sourceStart: sourceStart, sourceLength: sourceLength,
+                                  progress: p, showsStatus: true)
+                Rectangle().fill(AppTheme.accent).frame(width: 2)
+                    .offset(x: max(0, min(geometry.size.width - 2, geometry.size.width * p)))
+                    .allowsHitTesting(false)
+            }.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .updating($dragging) { _, active, transaction in
+                        active = true; transaction.disablesAnimations = true
+                    }
+                    .onChanged { value in
+                        guard geometry.size.width > 0 else { return }
+                        drag(to: Double(min(1, max(0, value.location.x / geometry.size.width))))
+                    }
+                    .onEnded { value in
+                        guard geometry.size.width > 0 else { return }
+                        finish(at: Double(min(1, max(0, value.location.x / geometry.size.width))))
+                    })
+        }.frame(height: height)
+            .onChange(of: dragging) { _, active in
+                guard !active else { return }
+                // 시스템이 제스처를 취소하더라도 마지막 위치를 반영하고 재생 상태를 복구합니다.
+                DispatchQueue.main.async {
+                    if !dragging, let fraction = dragProgress { finish(at: fraction) }
+                }
+            }
+            .onDisappear {
+                if dragProgress != nil {
+                    dragProgress = nil
+                    lastSeek = 0
+                    onScrubbingChanged(false)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("오디오 파형 재생 위치")
+            .accessibilityValue("\(Int(displayedProgress * 100))퍼센트")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: finish(at: min(1, displayedProgress + 0.05))
+                case .decrement: finish(at: max(0, displayedProgress - 0.05))
+                @unknown default: break
+                }
+            }
+    }
+}
+
+// 슬라이더를 움직이는 동안 수치만 갱신하고 손을 뗄 때 한 번만 프로젝트를 수정합니다.
+struct AudioValueSlider: View {
+    let title: String
+    let value: Double
+    let bounds: ClosedRange<Double>
+    let step: Double
+    let format: (Double) -> String
+    let commit: (Double) -> Void
+    @State private var draft: Double?
+    @State private var editing = false
+
+    private var displayed: Double {
+        let candidate = draft ?? value
+        return min(bounds.upperBound, max(bounds.lowerBound, candidate.isFinite ? candidate : bounds.lowerBound))
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(format(displayed)).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(AppTheme.accent)
+            }
+            Slider(value: Binding(get: { displayed }, set: { next in
+                if editing { draft = next }
+                else { commit(next) }
+            }), in: bounds, step: step, onEditingChanged: { active in
+                if active { draft = displayed; editing = true }
+                else {
+                    let next = displayed
+                    editing = false; draft = nil
+                    if abs(next - value) > 0.0001 { commit(next) }
+                }
+            }).tint(AppTheme.accent).accessibilityLabel(title)
+        }
+    }
+}
+
+// 실제 파형 위에 음량의 시작/끝 변화 구간을 표시합니다.
+struct AudioFadeSettings: View {
+    let range: AudioEditorRange
+    let fadeIn: Double
+    let fadeOut: Double
+    let preview: (Double, Double) -> Void
+    let commit: (Double, Double) -> Void
+    @State private var draftIn: Double?
+    @State private var draftOut: Double?
+    @State private var editingIn = false
+    @State private var editingOut = false
+
+    private var limit: Double { max(0.001, min(10, range.duration / 2)) }
+    private var incoming: Double { min(limit, max(0, draftIn ?? fadeIn)) }
+    private var outgoing: Double { min(limit, max(0, draftOut ?? fadeOut)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("시작 / 끝 음량 변화").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button {
+                    draftIn = nil; draftOut = nil
+                    commit(0, 0)
+                } label: {
+                    Label("초기화", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(minHeight: 36)
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+            }
+            fadeSlider(leading: true)
+            fadeSlider(leading: false)
+            Text("타임라인에서 변화를 바로 확인하세요. 손을 떼면 소리에 적용됩니다. 각 길이는 클립의 절반, 최대 10초까지 가능합니다.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+        }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func fadeSlider(leading: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(leading ? "페이드 인 · 서서히 커지기" : "페이드 아웃 · 서서히 작아지기")
+                    .font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 4)
+                Text(String(format: "%.2f초", leading ? incoming : outgoing))
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(AppTheme.accent)
+            }
+            Slider(value: Binding(
+                get: { leading ? incoming : outgoing },
+                set: { value in
+                    if leading {
+                        if editingIn { draftIn = value; preview(value, outgoing) } else { commit(value, outgoing) }
+                    } else {
+                        if editingOut { draftOut = value; preview(incoming, value) } else { commit(incoming, value) }
+                    }
+                }), in: 0...limit, onEditingChanged: { active in
+                    if leading {
+                        if active { draftIn = incoming; editingIn = true }
+                        else {
+                            let value = incoming
+                            editingIn = false; draftIn = nil
+                            commit(value, outgoing)
+                        }
+                    } else {
+                        if active { draftOut = outgoing; editingOut = true }
+                        else {
+                            let value = outgoing
+                            editingOut = false; draftOut = nil
+                            commit(incoming, value)
+                        }
+                    }
+                }).tint(AppTheme.accent)
+                .accessibilityLabel(leading ? "페이드 인" : "페이드 아웃")
+        }
+    }
+}

@@ -30,3 +30,7 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 - 날짜는 ISO-8601 UTC, 식별자는 UUID 문자열, 시간은 초 단위 실수로 직렬화합니다. Android는 플랫폼별 URI 대신 앱 프로젝트 폴더 안의 파일명을 기록합니다.
 - Android MVP도 원본을 수정하지 않고 SAF에서 가져온 미디어를 프로젝트 전용 폴더에 보관합니다. 편집 변경은 JSON에 저장합니다.
 - Media3 Transformer 버전과 지원하는 변환 효과는 Gradle 의존성/기기 코덱 조합에 종속됩니다. 빌드 및 실기기 검증 전 지원 코덱·속도를 보장한다고 표시하지 않습니다.
+
+## iOS 편집기 구조 (2026-11-30)
+
+최신 기능별 파일·상태 소유권·합성 엔진 및 빌드 구성은 [ios/EDITOR_ARCHITECTURE.md](ios/EDITOR_ARCHITECTURE.md)를 참조한다. 기존 프로젝트 데이터/UX 계약은 FRAME_SPEC.md가 우선한다.

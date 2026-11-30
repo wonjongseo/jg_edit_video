@@ -34,6 +34,65 @@
 		A0000000000000000000000A /* StillImageMovieWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* StillImageMovieWriter.swift */; };
 		A0000000000000000000000B /* ProjectModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* ProjectModelTests.swift */; };
 		A0000000000000000000000C /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* XCTest.framework */; };
+		800000000000000000000001 /* EditorMediaServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000001 /* EditorMediaServices.swift */; };
+		800000000000000000000002 /* EditorSubtitleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000002 /* EditorSubtitleViews.swift */; };
+		800000000000000000000003 /* EditorPreviewComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000003 /* EditorPreviewComponents.swift */; };
+		800000000000000000000004 /* EditorSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000004 /* EditorSessionState.swift */; };
+		800000000000000000000005 /* EditorDocumentPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000005 /* EditorDocumentPicker.swift */; };
+		800000000000000000000006 /* EditorBrowseState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000006 /* EditorBrowseState.swift */; };
+		800000000000000000000007 /* EditorFontBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000007 /* EditorFontBrowser.swift */; };
+		800000000000000000000008 /* EditorAudioComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000008 /* EditorAudioComponents.swift */; };
+		800000000000000000000009 /* EditorVideoComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000009 /* EditorVideoComponents.swift */; };
+		80000000000000000000000A /* EditorAudioSpeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000A /* EditorAudioSpeedView.swift */; };
+		80000000000000000000000B /* EditorSampleComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000B /* EditorSampleComponents.swift */; };
+		80000000000000000000000C /* EditorPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000C /* EditorPreview.swift */; };
+		80000000000000000000000D /* EditorTimelineLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000D /* EditorTimelineLayout.swift */; };
+		80000000000000000000000E /* EditorPlaybackBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000E /* EditorPlaybackBar.swift */; };
+		80000000000000000000000F /* EditorTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000F /* EditorTimeline.swift */; };
+		800000000000000000000010 /* EditorSpeedPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000010 /* EditorSpeedPanel.swift */; };
+		800000000000000000000011 /* EditorVideoEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000011 /* EditorVideoEditing.swift */; };
+		800000000000000000000012 /* EditorMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000012 /* EditorMotion.swift */; };
+		800000000000000000000013 /* EditorTransitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000013 /* EditorTransitions.swift */; };
+		800000000000000000000014 /* EditorEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000014 /* EditorEffects.swift */; };
+		800000000000000000000015 /* EditorText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000015 /* EditorText.swift */; };
+		800000000000000000000016 /* EditorStickers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000016 /* EditorStickers.swift */; };
+		800000000000000000000017 /* EditorCanvasPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000017 /* EditorCanvasPreview.swift */; };
+		800000000000000000000018 /* EditorColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000018 /* EditorColor.swift */; };
+		800000000000000000000019 /* EditorCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000019 /* EditorCanvas.swift */; };
+		80000000000000000000001A /* EditorLayerTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001A /* EditorLayerTools.swift */; };
+		80000000000000000000001B /* EditorAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001B /* EditorAudio.swift */; };
+		80000000000000000000001C /* EditorCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001C /* EditorCommands.swift */; };
+		80000000000000000000001D /* EditorPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001D /* EditorPlayback.swift */; };
+		80000000000000000000001E /* EditorPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001E /* EditorPersistence.swift */; };
+		80000000000000000000001F /* CanvasModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001F /* CanvasModels.swift */; };
+		800000000000000000000020 /* TransitionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000020 /* TransitionModels.swift */; };
+		800000000000000000000021 /* SubtitleModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000021 /* SubtitleModels.swift */; };
+		800000000000000000000022 /* OverlayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000022 /* OverlayModels.swift */; };
+		800000000000000000000023 /* StickerCatalogModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000023 /* StickerCatalogModels.swift */; };
+		800000000000000000000024 /* VideoLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000024 /* VideoLayer.swift */; };
+		800000000000000000000025 /* ColorGradeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000025 /* ColorGradeModels.swift */; };
+		800000000000000000000026 /* VideoEffectModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000026 /* VideoEffectModels.swift */; };
+		800000000000000000000027 /* ClipCropModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000027 /* ClipCropModels.swift */; };
+		800000000000000000000028 /* EditClip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000028 /* EditClip.swift */; };
+		800000000000000000000029 /* PreviewTimelineModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000029 /* PreviewTimelineModels.swift */; };
+		80000000000000000000002A /* MainClipSpeedDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000002A /* MainClipSpeedDraft.swift */; };
+		80000000000000000000002B /* VideoEffectDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000002B /* VideoEffectDraft.swift */; };
+		80000000000000000000002C /* AudioCue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000002C /* AudioCue.swift */; };
+		80000000000000000000002D /* EditorHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000002D /* EditorHistory.swift */; };
+		80000000000000000000002E /* ExportQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000002E /* ExportQuality.swift */; };
+		80000000000000000000002F /* VisualMotionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000002F /* VisualMotionModels.swift */; };
+		800000000000000000000030 /* TimelineModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000030 /* TimelineModels.swift */; };
+		800000000000000000000031 /* AudioCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000031 /* AudioCatalog.swift */; };
+		800000000000000000000032 /* AudioTimelineModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000032 /* AudioTimelineModels.swift */; };
+		800000000000000000000033 /* AudioCompositionBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000033 /* AudioCompositionBuilder.swift */; };
+		800000000000000000000034 /* CompositionErrors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000034 /* CompositionErrors.swift */; };
+		800000000000000000000035 /* FrameCompositionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000035 /* FrameCompositionModels.swift */; };
+		800000000000000000000036 /* TransitionRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000036 /* TransitionRenderer.swift */; };
+		800000000000000000000037 /* VideoEffectRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000037 /* VideoEffectRenderer.swift */; };
+		800000000000000000000038 /* CanvasBackgroundRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000038 /* CanvasBackgroundRenderer.swift */; };
+		800000000000000000000039 /* FrameRenderPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000039 /* FrameRenderPipeline.swift */; };
+		80000000000000000000003A /* EditorPausedFrameRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000003A /* EditorPausedFrameRenderer.swift */; };
+		80000000000000000000003B /* FrameCompositor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000003B /* FrameCompositor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -77,6 +136,65 @@
 		B00000000000000000000013 /* VideoEditAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VideoEditAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000014 /* ProjectModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectModelTests.swift; sourceTree = "<group>"; };
 		B00000000000000000000015 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
+		900000000000000000000001 /* EditorMediaServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMediaServices.swift; sourceTree = "<group>"; };
+		900000000000000000000002 /* EditorSubtitleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSubtitleViews.swift; sourceTree = "<group>"; };
+		900000000000000000000003 /* EditorPreviewComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPreviewComponents.swift; sourceTree = "<group>"; };
+		900000000000000000000004 /* EditorSessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSessionState.swift; sourceTree = "<group>"; };
+		900000000000000000000005 /* EditorDocumentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorDocumentPicker.swift; sourceTree = "<group>"; };
+		900000000000000000000006 /* EditorBrowseState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorBrowseState.swift; sourceTree = "<group>"; };
+		900000000000000000000007 /* EditorFontBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorFontBrowser.swift; sourceTree = "<group>"; };
+		900000000000000000000008 /* EditorAudioComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorAudioComponents.swift; sourceTree = "<group>"; };
+		900000000000000000000009 /* EditorVideoComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorVideoComponents.swift; sourceTree = "<group>"; };
+		90000000000000000000000A /* EditorAudioSpeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorAudioSpeedView.swift; sourceTree = "<group>"; };
+		90000000000000000000000B /* EditorSampleComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSampleComponents.swift; sourceTree = "<group>"; };
+		90000000000000000000000C /* EditorPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPreview.swift; sourceTree = "<group>"; };
+		90000000000000000000000D /* EditorTimelineLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTimelineLayout.swift; sourceTree = "<group>"; };
+		90000000000000000000000E /* EditorPlaybackBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPlaybackBar.swift; sourceTree = "<group>"; };
+		90000000000000000000000F /* EditorTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTimeline.swift; sourceTree = "<group>"; };
+		900000000000000000000010 /* EditorSpeedPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSpeedPanel.swift; sourceTree = "<group>"; };
+		900000000000000000000011 /* EditorVideoEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorVideoEditing.swift; sourceTree = "<group>"; };
+		900000000000000000000012 /* EditorMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMotion.swift; sourceTree = "<group>"; };
+		900000000000000000000013 /* EditorTransitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTransitions.swift; sourceTree = "<group>"; };
+		900000000000000000000014 /* EditorEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorEffects.swift; sourceTree = "<group>"; };
+		900000000000000000000015 /* EditorText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorText.swift; sourceTree = "<group>"; };
+		900000000000000000000016 /* EditorStickers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorStickers.swift; sourceTree = "<group>"; };
+		900000000000000000000017 /* EditorCanvasPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCanvasPreview.swift; sourceTree = "<group>"; };
+		900000000000000000000018 /* EditorColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorColor.swift; sourceTree = "<group>"; };
+		900000000000000000000019 /* EditorCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCanvas.swift; sourceTree = "<group>"; };
+		90000000000000000000001A /* EditorLayerTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorLayerTools.swift; sourceTree = "<group>"; };
+		90000000000000000000001B /* EditorAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorAudio.swift; sourceTree = "<group>"; };
+		90000000000000000000001C /* EditorCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCommands.swift; sourceTree = "<group>"; };
+		90000000000000000000001D /* EditorPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPlayback.swift; sourceTree = "<group>"; };
+		90000000000000000000001E /* EditorPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPersistence.swift; sourceTree = "<group>"; };
+		90000000000000000000001F /* CanvasModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasModels.swift; sourceTree = "<group>"; };
+		900000000000000000000020 /* TransitionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionModels.swift; sourceTree = "<group>"; };
+		900000000000000000000021 /* SubtitleModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleModels.swift; sourceTree = "<group>"; };
+		900000000000000000000022 /* OverlayModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayModels.swift; sourceTree = "<group>"; };
+		900000000000000000000023 /* StickerCatalogModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerCatalogModels.swift; sourceTree = "<group>"; };
+		900000000000000000000024 /* VideoLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoLayer.swift; sourceTree = "<group>"; };
+		900000000000000000000025 /* ColorGradeModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorGradeModels.swift; sourceTree = "<group>"; };
+		900000000000000000000026 /* VideoEffectModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEffectModels.swift; sourceTree = "<group>"; };
+		900000000000000000000027 /* ClipCropModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipCropModels.swift; sourceTree = "<group>"; };
+		900000000000000000000028 /* EditClip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditClip.swift; sourceTree = "<group>"; };
+		900000000000000000000029 /* PreviewTimelineModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewTimelineModels.swift; sourceTree = "<group>"; };
+		90000000000000000000002A /* MainClipSpeedDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainClipSpeedDraft.swift; sourceTree = "<group>"; };
+		90000000000000000000002B /* VideoEffectDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEffectDraft.swift; sourceTree = "<group>"; };
+		90000000000000000000002C /* AudioCue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCue.swift; sourceTree = "<group>"; };
+		90000000000000000000002D /* EditorHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorHistory.swift; sourceTree = "<group>"; };
+		90000000000000000000002E /* ExportQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportQuality.swift; sourceTree = "<group>"; };
+		90000000000000000000002F /* VisualMotionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualMotionModels.swift; sourceTree = "<group>"; };
+		900000000000000000000030 /* TimelineModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineModels.swift; sourceTree = "<group>"; };
+		900000000000000000000031 /* AudioCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCatalog.swift; sourceTree = "<group>"; };
+		900000000000000000000032 /* AudioTimelineModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTimelineModels.swift; sourceTree = "<group>"; };
+		900000000000000000000033 /* AudioCompositionBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCompositionBuilder.swift; sourceTree = "<group>"; };
+		900000000000000000000034 /* CompositionErrors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositionErrors.swift; sourceTree = "<group>"; };
+		900000000000000000000035 /* FrameCompositionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameCompositionModels.swift; sourceTree = "<group>"; };
+		900000000000000000000036 /* TransitionRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionRenderer.swift; sourceTree = "<group>"; };
+		900000000000000000000037 /* VideoEffectRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEffectRenderer.swift; sourceTree = "<group>"; };
+		900000000000000000000038 /* CanvasBackgroundRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasBackgroundRenderer.swift; sourceTree = "<group>"; };
+		900000000000000000000039 /* FrameRenderPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRenderPipeline.swift; sourceTree = "<group>"; };
+		90000000000000000000003A /* EditorPausedFrameRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPausedFrameRenderer.swift; sourceTree = "<group>"; };
+		90000000000000000000003B /* FrameCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameCompositor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -119,6 +237,15 @@
 		C00000000000000000000004 /* Media */ = {
 			isa = PBXGroup;
 			children = (
+				900000000000000000000033 /* AudioCompositionBuilder.swift */,
+				900000000000000000000034 /* CompositionErrors.swift */,
+				900000000000000000000035 /* FrameCompositionModels.swift */,
+				900000000000000000000036 /* TransitionRenderer.swift */,
+				900000000000000000000037 /* VideoEffectRenderer.swift */,
+				900000000000000000000038 /* CanvasBackgroundRenderer.swift */,
+				900000000000000000000039 /* FrameRenderPipeline.swift */,
+				90000000000000000000003A /* EditorPausedFrameRenderer.swift */,
+				90000000000000000000003B /* FrameCompositor.swift */,
 				B00000000000000000000016 /* AudioWaveform.swift */,
 				B00000000000000000000004 /* CompositionBuilder.swift */,
 				B00000000000000000000031 /* AdvancedMedia.swift */,
@@ -133,6 +260,26 @@
 		C00000000000000000000005 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				90000000000000000000001F /* CanvasModels.swift */,
+				900000000000000000000020 /* TransitionModels.swift */,
+				900000000000000000000021 /* SubtitleModels.swift */,
+				900000000000000000000022 /* OverlayModels.swift */,
+				900000000000000000000023 /* StickerCatalogModels.swift */,
+				900000000000000000000024 /* VideoLayer.swift */,
+				900000000000000000000025 /* ColorGradeModels.swift */,
+				900000000000000000000026 /* VideoEffectModels.swift */,
+				900000000000000000000027 /* ClipCropModels.swift */,
+				900000000000000000000028 /* EditClip.swift */,
+				900000000000000000000029 /* PreviewTimelineModels.swift */,
+				90000000000000000000002A /* MainClipSpeedDraft.swift */,
+				90000000000000000000002B /* VideoEffectDraft.swift */,
+				90000000000000000000002C /* AudioCue.swift */,
+				90000000000000000000002D /* EditorHistory.swift */,
+				90000000000000000000002E /* ExportQuality.swift */,
+				90000000000000000000002F /* VisualMotionModels.swift */,
+				900000000000000000000030 /* TimelineModels.swift */,
+				900000000000000000000031 /* AudioCatalog.swift */,
+				900000000000000000000032 /* AudioTimelineModels.swift */,
 				B00000000000000000000002 /* Project.swift */,
 				B00000000000000000000030 /* AdvancedEditing.swift */,
 				B00000000000000000000025 /* ColorFilters.swift */,
@@ -145,6 +292,36 @@
 		C00000000000000000000006 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				900000000000000000000001 /* EditorMediaServices.swift */,
+				900000000000000000000002 /* EditorSubtitleViews.swift */,
+				900000000000000000000003 /* EditorPreviewComponents.swift */,
+				900000000000000000000004 /* EditorSessionState.swift */,
+				900000000000000000000005 /* EditorDocumentPicker.swift */,
+				900000000000000000000006 /* EditorBrowseState.swift */,
+				900000000000000000000007 /* EditorFontBrowser.swift */,
+				900000000000000000000008 /* EditorAudioComponents.swift */,
+				900000000000000000000009 /* EditorVideoComponents.swift */,
+				90000000000000000000000A /* EditorAudioSpeedView.swift */,
+				90000000000000000000000B /* EditorSampleComponents.swift */,
+				90000000000000000000000C /* EditorPreview.swift */,
+				90000000000000000000000D /* EditorTimelineLayout.swift */,
+				90000000000000000000000E /* EditorPlaybackBar.swift */,
+				90000000000000000000000F /* EditorTimeline.swift */,
+				900000000000000000000010 /* EditorSpeedPanel.swift */,
+				900000000000000000000011 /* EditorVideoEditing.swift */,
+				900000000000000000000012 /* EditorMotion.swift */,
+				900000000000000000000013 /* EditorTransitions.swift */,
+				900000000000000000000014 /* EditorEffects.swift */,
+				900000000000000000000015 /* EditorText.swift */,
+				900000000000000000000016 /* EditorStickers.swift */,
+				900000000000000000000017 /* EditorCanvasPreview.swift */,
+				900000000000000000000018 /* EditorColor.swift */,
+				900000000000000000000019 /* EditorCanvas.swift */,
+				90000000000000000000001A /* EditorLayerTools.swift */,
+				90000000000000000000001B /* EditorAudio.swift */,
+				90000000000000000000001C /* EditorCommands.swift */,
+				90000000000000000000001D /* EditorPlayback.swift */,
+				90000000000000000000001E /* EditorPersistence.swift */,
 				B00000000000000000000006 /* Theme.swift */,
 				B00000000000000000000021 /* StickerPackArtwork.swift */,
 				B00000000000000000000007 /* HomeView.swift */,
@@ -278,6 +455,65 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				800000000000000000000001 /* EditorMediaServices.swift in Sources */,
+				800000000000000000000002 /* EditorSubtitleViews.swift in Sources */,
+				800000000000000000000003 /* EditorPreviewComponents.swift in Sources */,
+				800000000000000000000004 /* EditorSessionState.swift in Sources */,
+				800000000000000000000005 /* EditorDocumentPicker.swift in Sources */,
+				800000000000000000000006 /* EditorBrowseState.swift in Sources */,
+				800000000000000000000007 /* EditorFontBrowser.swift in Sources */,
+				800000000000000000000008 /* EditorAudioComponents.swift in Sources */,
+				800000000000000000000009 /* EditorVideoComponents.swift in Sources */,
+				80000000000000000000000A /* EditorAudioSpeedView.swift in Sources */,
+				80000000000000000000000B /* EditorSampleComponents.swift in Sources */,
+				80000000000000000000000C /* EditorPreview.swift in Sources */,
+				80000000000000000000000D /* EditorTimelineLayout.swift in Sources */,
+				80000000000000000000000E /* EditorPlaybackBar.swift in Sources */,
+				80000000000000000000000F /* EditorTimeline.swift in Sources */,
+				800000000000000000000010 /* EditorSpeedPanel.swift in Sources */,
+				800000000000000000000011 /* EditorVideoEditing.swift in Sources */,
+				800000000000000000000012 /* EditorMotion.swift in Sources */,
+				800000000000000000000013 /* EditorTransitions.swift in Sources */,
+				800000000000000000000014 /* EditorEffects.swift in Sources */,
+				800000000000000000000015 /* EditorText.swift in Sources */,
+				800000000000000000000016 /* EditorStickers.swift in Sources */,
+				800000000000000000000017 /* EditorCanvasPreview.swift in Sources */,
+				800000000000000000000018 /* EditorColor.swift in Sources */,
+				800000000000000000000019 /* EditorCanvas.swift in Sources */,
+				80000000000000000000001A /* EditorLayerTools.swift in Sources */,
+				80000000000000000000001B /* EditorAudio.swift in Sources */,
+				80000000000000000000001C /* EditorCommands.swift in Sources */,
+				80000000000000000000001D /* EditorPlayback.swift in Sources */,
+				80000000000000000000001E /* EditorPersistence.swift in Sources */,
+				80000000000000000000001F /* CanvasModels.swift in Sources */,
+				800000000000000000000020 /* TransitionModels.swift in Sources */,
+				800000000000000000000021 /* SubtitleModels.swift in Sources */,
+				800000000000000000000022 /* OverlayModels.swift in Sources */,
+				800000000000000000000023 /* StickerCatalogModels.swift in Sources */,
+				800000000000000000000024 /* VideoLayer.swift in Sources */,
+				800000000000000000000025 /* ColorGradeModels.swift in Sources */,
+				800000000000000000000026 /* VideoEffectModels.swift in Sources */,
+				800000000000000000000027 /* ClipCropModels.swift in Sources */,
+				800000000000000000000028 /* EditClip.swift in Sources */,
+				800000000000000000000029 /* PreviewTimelineModels.swift in Sources */,
+				80000000000000000000002A /* MainClipSpeedDraft.swift in Sources */,
+				80000000000000000000002B /* VideoEffectDraft.swift in Sources */,
+				80000000000000000000002C /* AudioCue.swift in Sources */,
+				80000000000000000000002D /* EditorHistory.swift in Sources */,
+				80000000000000000000002E /* ExportQuality.swift in Sources */,
+				80000000000000000000002F /* VisualMotionModels.swift in Sources */,
+				800000000000000000000030 /* TimelineModels.swift in Sources */,
+				800000000000000000000031 /* AudioCatalog.swift in Sources */,
+				800000000000000000000032 /* AudioTimelineModels.swift in Sources */,
+				800000000000000000000033 /* AudioCompositionBuilder.swift in Sources */,
+				800000000000000000000034 /* CompositionErrors.swift in Sources */,
+				800000000000000000000035 /* FrameCompositionModels.swift in Sources */,
+				800000000000000000000036 /* TransitionRenderer.swift in Sources */,
+				800000000000000000000037 /* VideoEffectRenderer.swift in Sources */,
+				800000000000000000000038 /* CanvasBackgroundRenderer.swift in Sources */,
+				800000000000000000000039 /* FrameRenderPipeline.swift in Sources */,
+				80000000000000000000003A /* EditorPausedFrameRenderer.swift in Sources */,
+				80000000000000000000003B /* FrameCompositor.swift in Sources */,
 				A0000000000000000000000D /* AudioWaveform.swift in Sources */,
 				A00000000000000000000001 /* VideoEditAppApp.swift in Sources */,
 				A00000000000000000000002 /* Project.swift in Sources */,
@@ -500,6 +736,56 @@
 			};
 			name = "Release Lite";
 		};
+		E00000000000000000000012 /* Development Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_COMPILATION_MODE = incremental;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) JG_LITE_RESOURCES";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = "Development Lite";
+		};
+		E00000000000000000000013 /* Development Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, );
+				JG_APP_DISPLAY_NAME = "FRAME Lite";
+				ENABLE_TESTABILITY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6B7JBM5DS9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Development Lite";
+		};
+		E00000000000000000000014 /* Development Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
+			};
+			name = "Development Lite";
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -510,6 +796,7 @@
 				E0000000000000000000000C /* Debug Lite */,
 				E00000000000000000000004 /* Release */,
 				E0000000000000000000000D /* Release Lite */,
+				E00000000000000000000012 /* Development Lite */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -521,6 +808,7 @@
 				E0000000000000000000000E /* Debug Lite */,
 				E00000000000000000000006 /* Release */,
 				E0000000000000000000000F /* Release Lite */,
+				E00000000000000000000013 /* Development Lite */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -532,6 +820,7 @@
 				E00000000000000000000010 /* Debug Lite */,
 				E0000000000000000000000B /* Release */,
 				E00000000000000000000011 /* Release Lite */,
+				E00000000000000000000014 /* Development Lite */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
