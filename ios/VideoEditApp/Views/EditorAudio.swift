@@ -595,8 +595,7 @@ extension EditorView {
                     VStack(spacing: 0) {
                         AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
                         playbackBar
-                        EditorSelectionTimeStrip(range: range.start...max(range.start,range.end),time: playhead,
-                            onSeek: { seek(to: $0) })
+                        standardSelectionTimeStrip(range: range.start...max(range.start,range.end))
                     }
                 } else {
                     let timelineSpace = min(expandedAudio ? 270 : 230,
@@ -616,21 +615,14 @@ extension EditorView {
 
     func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button { closeAudioDetail(cue, returningToMore: audioOpenedFromMore) } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                }.buttonStyle(.plain).accessibilityLabel(tool == .speed ? "속도 변경 취소" : "이전 오디오 편집 화면")
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tool == .more ? "오디오 편집 · 더보기" : tool.rawValue).font(.system(size: 13, weight: .semibold))
-                    Text(cue.label).font(.system(size: 11)).lineLimit(1).foregroundStyle(AppTheme.secondaryText)
-                }
-                Spacer(minLength: 0)
-                if tool != .more {
-                    EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
-                        .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
-                }
-            }.padding(.horizontal, 10)
+            EditorTrackPanelHeader(title: tool == .more ? "오디오 편집 · 더보기" : tool.rawValue,
+                subtitle: cue.label,backTitle: "뒤로",
+                back: { closeAudioDetail(cue, returningToMore: audioOpenedFromMore) }) {
+                    if tool != .more {
+                        EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
+                            .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
+                    }
+                }.padding(.horizontal, 10)
             Divider()
             ScrollView(.vertical, showsIndicators: true) {
                 audioCueControls(cue, tool: tool)
@@ -681,7 +673,7 @@ extension EditorView {
     }
 
     func audioTimelinePanel(_ cue: AudioCue) -> some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             audioTrackHeader("오디오 편집", subtitle: cue.label + " · " + originalAudioStatus(cue))
             audioQuickActions(cue)
         }.padding(.horizontal, 10).padding(.vertical, 6).background(AppTheme.background)
@@ -772,7 +764,7 @@ extension EditorView {
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    // 메뉴의 동작 대상과 현재 상태를 설명하는 독립 설정 목록입니다.
+    // 그룹별 도구와 켜짐/꺼짐 상태를 표시합니다.
     func audioMoreSettings(_ cue: AudioCue) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             audioMoreSectionTitle("선택한 오디오")
@@ -790,15 +782,15 @@ extension EditorView {
                                      icon: "plus.square.on.square") { duplicateAudioCue(cue) }
                             .disabled(cue.locked == true || audioBusy)
                     }
-                    audioMoreRow("음성 변조 · 소음 완화", subtitle: "목소리를 높이거나 낮추고 배경 잡음 줄이기",
+                    audioMoreRow("음성·소음", subtitle: "목소리를 높이거나 낮추고 배경 잡음 줄이기",
                                  icon: "mic", disclosure: true) { toggleAudioTimelineTool(.voice) }
                         .disabled(cue.locked == true || audioBusy)
                 }
-                audioMoreRow("구간별 음량 (키프레임)", subtitle: "재생 위치마다 음량을 지정해 중간 소리도 조절",
+                audioMoreRow("음량 키프레임", subtitle: "재생 위치마다 음량을 지정해 중간 소리도 조절",
                              icon: "diamond", disclosure: true) { toggleAudioTimelineTool(.keyframe) }
                     .disabled(cue.locked == true)
                 if cue.kind == "music" {
-                    audioMoreRow("목소리가 나올 때 음악 줄이기", subtitle: "내레이션이 있는 동안 선택한 배경음악을 자동으로 낮춤",
+                    audioMoreRow("음악 자동 감소", subtitle: "내레이션이 있는 동안 선택한 배경음악을 자동으로 낮춤",
                                  icon: "speaker.wave.1", status: cue.duckUnderVoice == true ? "켜짐" : "꺼짐") {
                         updateAudioCue(cue.id) { $0.duckUnderVoice = $0.duckUnderVoice != true }
                     }.disabled(cue.locked == true)
@@ -807,7 +799,7 @@ extension EditorView {
             audioMoreSectionTitle("클립 배치 · 보호")
             EditorActionGrid {
                 if cue.kind != "original" {
-                    audioMoreRow("재생 위치로 이동", subtitle: "클립의 시작점을 현재 재생 위치에 맞춤",
+                    audioMoreRow("재생 위치 이동", subtitle: "클립의 시작점을 현재 재생 위치에 맞춤",
                                  icon: "arrow.left.arrow.right") { moveAudioCueToPlayhead(cue) }
                         .disabled(cue.locked == true)
                 }
