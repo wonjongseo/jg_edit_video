@@ -620,6 +620,14 @@ private struct TrackDrag {
     var end: Double
     var leading: Bool? = nil
     var delta: Double = 0
+
+    // 오디오 이외의 막대와 오버레이 미리보기가 동일한 이동/트림 경계를 사용합니다.
+    func displayRange(duration: Double) -> ClosedRange<Double> {
+        if let leading {
+            return TimelineMath.trimmed(start: start, end: end, delta: delta, leading: leading, duration: duration)
+        }
+        return TimelineMath.movedRange(start: start, end: end, delta: delta, within: 0...duration)
+    }
 }
 
 // 글꼴 가져오기 전용 요청입니다. 파일 앱을 연 뒤 선택 대상이 바뀌어도 다른 객체에 적용하지 않습니다.
@@ -2672,6 +2680,21 @@ struct EditorView: View {
         }
     }
 
+    // 타임라인을 끄는 동안만 임시 오버레이를 렌더링합니다.
+    // 프로젝트/Undo/AVPlayer는 변경하지 않아 커서가 고정되고 손을 뗄 때 한 번만 저장됩니다.
+    private func overlayForTimelinePreview(_ item: CanvasOverlay) -> CanvasOverlay {
+        guard let drag = trackDrag, drag.id == .overlay(item.id) else { return item }
+        let original = item.interval(duration: project.duration)
+        guard abs(original.lowerBound - drag.start) < 0.000001,
+              abs(original.upperBound - drag.end) < 0.000001 else { return item }
+        let range = drag.displayRange(duration: project.duration)
+        return item.applyingTimelineRange(range, movingFrom: drag.leading == nil ? drag.start : nil)
+    }
+
+    private var previewOverlays: [CanvasOverlay] {
+        motionPreviewProject.canvasOverlays.map { overlayForTimelinePreview($0) }
+    }
+
     private var overlayPreview: some View {
         GeometryReader { proxy in
             if previewCanvas.width > 0, previewCanvas.height > 0, !previewLoading, previewError == nil {
@@ -2681,7 +2704,7 @@ struct EditorView: View {
                 ZStack(alignment: .topLeading) {
                     Color.clear
                     if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil { pipHandles(canvas: CGSize(width: width, height: height)) }
-                    ForEach(motionPreviewProject.canvasOverlays.filter {
+                    ForEach(previewOverlays.filter {
                         $0.hidden != true && ($0.interval(duration: project.duration).contains(trimOverlayTime ?? playhead) || (overlayDraftMode && editingOverlay == $0.id))
                     }) { item in
                         let storedPosition = MotionPoint.position(item.motion, at: trimOverlayTime ?? playhead, fallback: CGPoint(x: item.x, y: item.y))
@@ -2810,7 +2833,7 @@ struct EditorView: View {
                 }.frame(width: width, height: height)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
-        }.allowsHitTesting(!showFullPreview && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
+        }.allowsHitTesting(!showFullPreview && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
                            !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of: overlayMoveGestureActive) { _, active in
             guard !active else { return }
@@ -3502,10 +3525,7 @@ struct EditorView: View {
             }
             return TimelineMath.movedRange(start: drag.start, end: drag.end, delta: drag.delta, within: gap)
         }
-        if let leading = drag.leading {
-            return TimelineMath.trimmed(start: drag.start, end: drag.end, delta: drag.delta, leading: leading, duration: project.duration)
-        }
-        return TimelineMath.movedRange(start: drag.start, end: drag.end, delta: drag.delta, within: 0...project.duration)
+        return drag.displayRange(duration: project.duration)
     }
 
     private func timelineRow(_ lane: StudioLane, width: CGFloat, pps: CGFloat) -> some View {
@@ -3779,7 +3799,8 @@ struct EditorView: View {
         switch row.id {
         case .overlay(let id):
             guard let item = project.canvasOverlays.first(where:{$0.id == id}) else { return [] }
-            return item.visualTracks.times(in:item.interval(duration:project.duration))
+            let preview = overlayForTimelinePreview(item)
+            return preview.visualTracks.times(in: preview.interval(duration: project.duration))
         case .pip(let id):
             guard let layer = project.videoLayers?.first(where:{$0.id == id}) else { return [] }
             return layer.visualTracks.times(in:0...max(0,layer.clip.duration)).map { $0+layer.start }
@@ -3908,13 +3929,9 @@ struct EditorView: View {
         pushUndo()
         switch row.id {
         case .overlay(let id):
-            if let index = project.overlays?.firstIndex(where: { $0.id == id }) {
-                if edge == nil {
-                    project.overlays?[index].move(to: range, from: row.start)
-                } else {
-                    project.overlays?[index].visibleFrom = range.lowerBound
-                    project.overlays?[index].visibleUntil = range.upperBound
-                }
+            if let index = project.overlays?.firstIndex(where: { $0.id == id }),
+               let item = project.overlays?[index] {
+                project.overlays?[index] = item.applyingTimelineRange(range, movingFrom: edge == nil ? row.start : nil)
             }
             persist()
         case .pip(let id):

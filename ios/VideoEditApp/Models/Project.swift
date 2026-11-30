@@ -504,6 +504,19 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         opacityMotion = shifted(opacityMotion)
     }
 
+    // 드래그 미리보기와 최종 저장에 같은 시간 편집 규칙을 적용합니다.
+    // 원본은 변경하지 않으며 전체 이동일 때만 키프레임을 이동합니다.
+    func applyingTimelineRange(_ range: ClosedRange<Double>, movingFrom previousStart: Double?) -> CanvasOverlay {
+        var item = self
+        if let previousStart {
+            item.move(to: range, from: previousStart)
+        } else {
+            item.visibleFrom = range.lowerBound
+            item.visibleUntil = range.upperBound
+        }
+        return item
+    }
+
     func size(in canvas: CGSize) -> CGSize {
         let edge = min(canvas.width, canvas.height)
         let w = text == nil ? edge * 0.27 : min(canvas.width * 0.86, edge * 0.84)

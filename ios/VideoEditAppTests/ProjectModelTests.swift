@@ -609,6 +609,54 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(layer.motion, [point])
     }
 
+    func testTimelineOverlayDraftCrossesFixedPlayheadWithoutChangingOriginal() {
+        let playhead = 5.0
+        let duration = 12.0
+        let item = CanvasOverlay(text: "자막", x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 3)
+        let original = item.interval(duration: duration)
+        for (delta, expectedVisible) in [(0.0, false), (2.5, true), (6.0, false), (2.5, true), (-10.0, false), (20.0, false)] {
+            let range = TimelineMath.movedRange(start: original.lowerBound, end: original.upperBound,
+                                                delta: delta, within: 0...duration)
+            let preview = item.applyingTimelineRange(range, movingFrom: original.lowerBound)
+            XCTAssertEqual(preview.interval(duration: duration), range)
+            XCTAssertEqual(preview.interval(duration: duration).contains(playhead), expectedVisible)
+            XCTAssertEqual(preview.id, item.id)
+            XCTAssertEqual(preview.text, item.text)
+            XCTAssertEqual(range.upperBound - range.lowerBound, 2, accuracy: 0.000001)
+            XCTAssertGreaterThanOrEqual(range.lowerBound, 0)
+            XCTAssertLessThanOrEqual(range.upperBound, duration)
+            XCTAssertEqual(item.interval(duration: duration), 1...3)
+        }
+    }
+
+    func testTimelineOverlayDraftKeepsAllKeyframesAndGIFInSyncWithCommit() {
+        let points = [MotionPoint(time: 2, x: 0.4, y: 0.6), MotionPoint(time: 4, x: 0.8, y: 0.2)]
+        let original = CanvasOverlay(text: nil, x: 0.5, y: 0.5, motion: points,
+                                     scaleMotion: points, rotationMotion: points, opacityMotion: points,
+                                     visibleFrom: 1, visibleUntil: 5, gifFile: "sample.gif")
+        let preview = original.applyingTimelineRange(4...8, movingFrom: 1)
+        var expected = original
+        expected.move(to: 4...8, from: 1)
+        XCTAssertEqual(preview, expected)
+        XCTAssertEqual(preview.gifFile, original.gifFile)
+        XCTAssertEqual(preview.motion?.map(\.time), [5, 7])
+        XCTAssertEqual(preview.scaleMotion?.map(\.time), [5, 7])
+        XCTAssertEqual(preview.rotationMotion?.map(\.time), [5, 7])
+        XCTAssertEqual(preview.opacityMotion?.map(\.time), [5, 7])
+        XCTAssertEqual(original.motion, points)
+        XCTAssertEqual(original.interval(duration: 12), 1...5)
+
+        // 트림은 표시 범위만 바꾸고 키프레임의 절대 시간은 유지합니다.
+        let range = TimelineMath.trimmed(start: 1, end: 5, delta: -2, leading: false, duration: 12)
+        let trimmed = original.applyingTimelineRange(range, movingFrom: nil)
+        XCTAssertEqual(trimmed.interval(duration: 12), 1...3)
+        XCTAssertEqual(trimmed.motion, points)
+        XCTAssertEqual(trimmed.scaleMotion, points)
+        XCTAssertEqual(trimmed.rotationMotion, points)
+        XCTAssertEqual(trimmed.opacityMotion, points)
+        XCTAssertEqual(trimmed.gifFile, original.gifFile)
+    }
+
     func testDetachedOriginalAudioKeepsLayerPosition() {
         let original = "cue:original"
         let music = "cue:music"

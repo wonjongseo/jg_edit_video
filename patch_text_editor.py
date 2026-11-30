@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""JG Video Editor iOS 편집 헤더 체크/X 아이콘 통일.
-기준: f95c2f3 (스티커/GIF 확장).
-프로젝트 루트에서 python3 patch_editor_confirmation_icons.py 실행.
+"""JG Video Editor iOS 타임라인 오버레이 실시간 미리보기 수정.
+기준: f95c2f3 (체크 아이콘 패치와도 호환).
+프로젝트 루트에서 python3 patch_overlay_timeline_live_preview.py 실행.
 --check: 파일 변경 없이 검사 / --reverse: 이 패치만 롤백.
 """
 import argparse
@@ -13,69 +13,51 @@ import subprocess
 import sys
 import zlib
 
-SHA256 = '467379848e9dfe5a4d9c74324d3792240a7e0c1876c624867cd3eae8536a1e57'
+SHA256 = 'da8e6646c7a9f88349a6f956f4f4bb31140f9e27e3ce5834bf0c215bdb9a96a9'
 DATA = (
-    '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'
+    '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'
+    'Fq3F76PpYc2Wx/R4DH8ZHfkv5xehcg=='
 )
 
 def git(root, *args, data=None):
@@ -89,7 +71,7 @@ def fail(message, result=None):
     return 1
 
 def main():
-    parser = argparse.ArgumentParser(description="편집 헤더 체크/X 아이콘 통일")
+    parser = argparse.ArgumentParser(description="타임라인 오버레이 실시간 미리보기")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--reverse", action="store_true")
@@ -102,7 +84,7 @@ def main():
     if found.returncode:
         return fail("Git 프로젝트 루트에서 실행해 주세요.", found)
     root = Path(found.stdout.decode().strip())
-    if not (root / "ios/VideoEditApp/Views/Theme.swift").is_file():
+    if not (root / "ios/VideoEditApp/Views/EditorView.swift").is_file():
         return fail("JG Video Editor iOS 프로젝트가 아닙니다.")
     patch = zlib.decompress(base64.b64decode(DATA))
     if hashlib.sha256(patch).hexdigest() != SHA256:
@@ -114,7 +96,7 @@ def main():
         result = git(root, "apply", "--reverse", data=patch)
         if result.returncode:
             return fail("롤백 실패", result)
-        print("편집 헤더 아이콘 패치만 롤백했습니다.")
+        print("타임라인 오버레이 미리보기 패치만 롤백했습니다.")
         return 0
     if not reverse.returncode:
         print("이미 패치가 적용되어 있습니다. 파일을 변경하지 않았습니다.")
@@ -128,7 +110,7 @@ def main():
     result = git(root, "apply", data=patch)
     if result.returncode:
         return fail("패치 적용 실패", result)
-    print("편집 헤더 체크/X 아이콘 통일 완료. Xcode에서 다시 빌드하세요.")
+    print("타임라인 오버레이 실시간 미리보기 완료. Xcode에서 다시 빌드하세요.")
     return 0
 
 if __name__ == "__main__":
