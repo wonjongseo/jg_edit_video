@@ -979,12 +979,5 @@ struct EditorView: View {
     }
 
 
-    let textPalette = [
-        "FFFFFF", "FAFAFA", "E7E7E7", "B9B9B9", "808080", "414141", "1F1F1F", "000000",
-        "FF334F", "FF5E75", "C9184A", "8B1538", "FF8C42", "FFB36B",
-        "FFCD38", "FFE88A", "9ACD32", "D9F99D", "73DC82", "1D9A58",
-        "2DD4BF", "0D9488", "64D9FF", "0891B2", "58A6FF", "2563EB",
-        "1E3A8A", "7190FF", "B48BFF", "7C3AED", "5835BC", "5730BA", "A855C7", "05668D",
-        "FF8BD4", "DB2777", "F5D3BD", "D6A678", "885B42", "4B3126"
-    ]
+    var textPalette: [String] { SharedTextColorSwatches.palette }
 }
