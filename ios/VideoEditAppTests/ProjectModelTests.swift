@@ -1116,7 +1116,16 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(AudioCatalog.effects[8].title, "버튼 톡")
         XCTAssertEqual(AudioCatalog.effects[8].fileName, "frame_sfx_8.caf")
         XCTAssertEqual(AudioCatalog.effects.last?.fileName, "frame_sfx_57.caf")
+        #if JG_LITE_RESOURCES
+        XCTAssertEqual(AudioCatalog.libraryMusic.count, 5)
+        XCTAssertEqual(AudioCatalog.libraryEffects.count, 10)
+        XCTAssertEqual(AudioCatalog.libraryMusic.map(\.index), [0, 5, 10, 15, 20])
+        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "여행", search: "").count, 1)
+        #else
+        XCTAssertEqual(AudioCatalog.libraryMusic.count, 50)
+        XCTAssertEqual(AudioCatalog.libraryEffects.count, 58)
         XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "여행", search: "").count, 5)
+        #endif
         XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), ["버튼 톡"])
         XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
                        ["sfx-팝", "music-0"])
@@ -1293,7 +1302,34 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(item.stickerCatalogID, "emoji:❤️")
     }
 
+    func testBuildModePackagesOnlySelectedResources() throws {
+        let root = try XCTUnwrap(Bundle.main.resourceURL)
+        let files = FileManager.default
+        #if JG_LITE_RESOURCES
+        XCTAssertTrue(BuiltInResourceMode.isLite)
+        XCTAssertTrue(Bundle.main.bundleIdentifier?.hasSuffix(".lite") == true)
+        XCTAssertFalse(files.fileExists(atPath: root.appendingPathComponent("StickerPack.json").path))
+        XCTAssertFalse(files.fileExists(atPath: root.appendingPathComponent("BuiltInGIFs").path))
+        XCTAssertTrue(files.fileExists(atPath: root.appendingPathComponent("ResourcesLite/StickerPack.json").path))
+        XCTAssertEqual(StickerGIFLibrary.assets.count, 5)
+        #else
+        XCTAssertFalse(BuiltInResourceMode.isLite)
+        XCTAssertFalse(Bundle.main.bundleIdentifier?.hasSuffix(".lite") == true)
+        XCTAssertTrue(files.fileExists(atPath: root.appendingPathComponent("StickerPack.json").path))
+        XCTAssertTrue(files.fileExists(atPath: root.appendingPathComponent("BuiltInGIFs").path))
+        XCTAssertFalse(files.fileExists(atPath: root.appendingPathComponent("ResourcesLite").path))
+        XCTAssertEqual(StickerGIFLibrary.assets.count, 60)
+        #endif
+        XCTAssertTrue(StickerGIFLibrary.assets.allSatisfy { StickerGIFLibrary.url($0.file) != nil })
+    }
+
     func testStickerPackCountsSearchAndPersistence() throws {
+        #if JG_LITE_RESOURCES
+        XCTAssertEqual(StickerPackLibrary.motifs.count, 10)
+        XCTAssertEqual(StickerPackLibrary.designs.count, 20)
+        XCTAssertEqual(StickerPackLibrary.designs.filter(\.animated).count, 4)
+        XCTAssertEqual(Set(StickerCatalog.entries.map(\.id)).count, StickerCatalog.entries.count)
+        #else
         XCTAssertEqual(StickerPackLibrary.motifs.count, 225)
         XCTAssertEqual(StickerPackLibrary.categories.count, 30)
         XCTAssertEqual(StickerPackLibrary.designs.filter { !$0.animated }.count, 920)
@@ -1304,13 +1340,18 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(counts["감정"]?.count, 56)
         XCTAssertEqual(counts["감성"]?.count, 66)
         XCTAssertEqual(counts["가족·육아"]?.count, 27)
+        #endif
         func search(_ text: String) -> [String] {
             StickerCatalog.filtered(category: "전체", search: text, recent: [], favorites: []).map(\.id)
         }
         XCTAssertTrue(search("camera glossy").contains("pack:travel-camera.glossy"))
         XCTAssertTrue(search("飛行機").contains("pack:travel-plane.pastel"))
         XCTAssertTrue(search("고양이 파스텔").contains("pack:animal-cat.pastel"))
+        #if JG_LITE_RESOURCES
+        XCTAssertEqual(StickerCatalog.filtered(category: "움직이는", search: "", recent: [], favorites: []).count, 9)
+        #else
         XCTAssertEqual(StickerCatalog.filtered(category: "움직이는", search: "", recent: [], favorites: []).count, 210)
+        #endif
         let choice = try XCTUnwrap(StickerCatalog.entries.first { $0.id == "pack:animal-cat.motion" })
         var item = CanvasOverlay(text: nil, x: 0.22, y: 0.64, visibleFrom: 2, visibleUntil: 7, gifFile: "old.gif")
         item.animationIn = "fade"; item.animationOut = "pop"
@@ -1339,10 +1380,16 @@ final class ProjectModelTests: XCTestCase {
 
     @MainActor
     func testBuiltInGIFCatalogFramesAndProjectCompatibility() throws {
-        XCTAssertEqual(StickerGIFLibrary.assets.count, 60)
         let gifs = StickerCatalog.filtered(category: "GIF", search: "", recent: [], favorites: [])
+        #if JG_LITE_RESOURCES
+        XCTAssertEqual(StickerGIFLibrary.assets.count, 5)
+        XCTAssertEqual(gifs.count, 5)
+        XCTAssertEqual(StickerCatalog.filtered(category: "신규", search: "", recent: [], favorites: []).count, 7)
+        #else
+        XCTAssertEqual(StickerGIFLibrary.assets.count, 60)
         XCTAssertEqual(gifs.count, 60)
         XCTAssertEqual(StickerCatalog.filtered(category: "신규", search: "", recent: [], favorites: []).count, 360)
+        #endif
         XCTAssertTrue(gifs.allSatisfy { $0.isGIF && $0.animated })
         XCTAssertTrue(StickerCatalog.filtered(category: "GIF", search: "우주", recent: [], favorites: []).contains { $0.title == "로켓" })
         // 기존 벡터/이모지 ID 및 가져온 파일 사용법은 변경하지 않습니다.

@@ -71,13 +71,26 @@ struct StickerPackDesign {
     }
 }
 
+// Xcode 빌드 설정에 따라 리소스 폴더 전체를 교체합니다.
+enum BuiltInResourceMode {
+    #if JG_LITE_RESOURCES
+    static let isLite = true
+    static let stickerDirectory: String? = "ResourcesLite"
+    static let gifDirectory = "ResourcesLite/BuiltInGIFs"
+    #else
+    static let isLite = false
+    static let stickerDirectory: String? = nil
+    static let gifDirectory = "BuiltInGIFs"
+    #endif
+}
+
 // Swift 코드/프로젝트 JSON에는 안정적인 디자인 ID만 저장합니다. 그림은 앱에 포함합니다.
 enum StickerPackLibrary {
     static let categories = ["감정", "브이로그", "말풍선", "포인트", "여행", "음식", "감성", "동물", "기념일", "크리에이터",
                              "날씨", "자연", "운동", "음악", "공부", "비즈니스", "뷰티", "게임·테크", "가족·육아", "생활 소품",
                              "편집 표시", "필름·카메라", "디저트", "바다·여름", "우주", "레트로", "행운", "교통", "반려동물", "겨울"]
     static let motifs: [StickerPackMotif] = {
-        guard let url = Bundle.main.url(forResource: "StickerPack", withExtension: "json"),
+        guard let url = Bundle.main.url(forResource: "StickerPack", withExtension: "json", subdirectory: BuiltInResourceMode.stickerDirectory),
               let data = try? Data(contentsOf: url),
               let result = try? JSONDecoder().decode([StickerPackMotif].self, from: data) else {
             assertionFailure("스티커 팩 리소스를 불러오지 못했습니다.")
@@ -86,13 +99,44 @@ enum StickerPackLibrary {
         return result
     }()
     // 기본 디자인을 먼저 보여주고 동일 모티프의 다른 스타일이 연속으로 나열되지 않게 합니다.
-    static let designs: [StickerPackDesign] = StickerPackStyle.allCases.flatMap { style in
-        motifs.compactMap { motif -> StickerPackDesign? in
-            if style == .paper && !["감정", "말풍선"].contains(motif.category) { return nil }
-            if style == .motion && motif.motion == nil { return nil }
-            return StickerPackDesign(motif: motif, style: style)
+    static let designs: [StickerPackDesign] = {
+        #if JG_LITE_RESOURCES
+        // 대표 스타일 20종: 원본 ID를 유지하고 색상·테두리·움직임도 테스트할 수 있습니다.
+        let allowedIDs: Set<String> = [
+            "reaction-smile.pastel",
+            "reaction-smile.line",
+            "reaction-smile.glossy",
+            "reaction-smile.retro",
+            "reaction-smile.paper",
+            "animal-cat.pastel",
+            "animal-cat.motion",
+            "travel-camera.pastel",
+            "travel-camera.glossy",
+            "travel-plane.pastel",
+            "extra2-focus.pastel",
+            "extra2-focus.motion",
+            "accent-sparkle.pastel",
+            "accent-sparkle.motion",
+            "reaction-love.pastel",
+            "reaction-love.motion",
+            "comic-wow.pastel",
+            "comic-wow.paper",
+            "food-coffee.pastel",
+            "weather-sun.pastel",
+        ]
+        #endif
+        return StickerPackStyle.allCases.flatMap { style in
+            motifs.compactMap { motif -> StickerPackDesign? in
+                if style == .paper && !["감정", "말풍선"].contains(motif.category) { return nil }
+                if style == .motion && motif.motion == nil { return nil }
+                let design = StickerPackDesign(motif: motif, style: style)
+                #if JG_LITE_RESOURCES
+                guard allowedIDs.contains(design.id) else { return nil }
+                #endif
+                return design
+            }
         }
-    }
+    }()
     private static let byID = Dictionary(uniqueKeysWithValues: designs.map { ($0.id, $0) })
     static let entries = designs.map(\.entry)
 
@@ -168,7 +212,7 @@ struct StickerGIFAsset: Decodable {
 
 enum StickerGIFLibrary {
     static let assets: [StickerGIFAsset] = {
-        guard let url = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "BuiltInGIFs"),
+        guard let url = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: BuiltInResourceMode.gifDirectory),
               let data = try? Data(contentsOf: url),
               let result = try? JSONDecoder().decode([StickerGIFAsset].self, from: data) else { return [] }
         // 파일명과 ID는 안전한 앱 리소스만 허용합니다.
@@ -187,7 +231,7 @@ enum StickerGIFLibrary {
     }
     static func url(_ file: String) -> URL? {
         guard asset(file) != nil else { return nil }
-        return Bundle.main.url(forResource: String(file.dropLast(4)), withExtension: "gif", subdirectory: "BuiltInGIFs")
+        return Bundle.main.url(forResource: String(file.dropLast(4)), withExtension: "gif", subdirectory: BuiltInResourceMode.gifDirectory)
     }
 
     // 그리드에서는 대표 프레임 한 장만 캐싱해 동시 GIF 디코딩으로 인한 스크롤 지연을 줄입니다.

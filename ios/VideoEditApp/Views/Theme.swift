@@ -48,6 +48,9 @@ enum ProjectFont {
     private static let supportedExtensions: Set<String> = ["ttf", "otf"]
     // 사용자 글꼴 등록 전에 시스템 목록을 한 번 읽습니다.
     @MainActor static let systemChoices: [TextFontChoice] = {
+        #if JG_LITE_RESOURCES
+        return Array(recommendedChoices.dropFirst())
+        #else
         var seen = Set<String>()
         return UIFont.familyNames.sorted { $0.localizedCompare($1) == .orderedAscending }.flatMap { family in
             UIFont.fontNames(forFamilyName: family).sorted().compactMap { name -> TextFontChoice? in
@@ -55,6 +58,7 @@ enum ProjectFont {
                 return TextFontChoice(title: name.replacingOccurrences(of: "-", with: " "), name: name, file: nil)
             }
         }
+        #endif
     }()
 
     @MainActor static let recommendedChoices: [TextFontChoice] = {

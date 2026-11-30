@@ -1,0 +1,56 @@
+# iOS 빌드 모드
+
+Xcode의 상단 Scheme 메뉴에서 선택합니다. 기존 `VideoEditApp`은 Debug Full로 그대로 유지합니다.
+
+| Scheme | Run | Test | Profile / Archive | 앱 표시 이름 |
+| --- | --- | --- | --- | --- |
+| VideoEditApp | Debug | Debug | Release | FRAME |
+| VideoEditApp-DebugLite | Debug Lite | Debug Lite | Release Lite | FRAME Lite |
+| VideoEditApp-Release | Release | Debug | Release | FRAME |
+| VideoEditApp-ReleaseLite | Release Lite | Debug Lite | Release Lite | FRAME Lite |
+
+- Debug: `-Onone`, 증분 컴파일, 활성 아키텍처. 일반 개발 시 Debug Lite 권장.
+- Release: `-O`, Whole Module 최적화. 전체 최적화 성능과 내보내기 테스트에는 Release 또는 Release Lite를 사용합니다. Release 빌드 자체는 Debug보다 오래 걸릴 수 있습니다.
+- Full에는 기존 리소스와 ID/파일명이 그대로 들어 있습니다. Lite에서는 Copy Bundle Resources에서 Full 카탈로그와 GIF 폴더를 제외하고 `ResourcesLite`만 포함합니다.
+- Lite: 대표 벡터 디자인 20종(모티프 10종), GIF 5종, 음악 5곡, 효과음 10종, 추천 시스템 글꼴. 기존 도형/이모지와 사용자 가져오기 기능은 유지합니다.
+- 기존 합성 음원은 앱 실행 중 필요할 때 만들어집니다. 파일을 미리 번들링하지 않으므로 Lite에서는 제공 목록만 줄이고 원본 인덱스/저장 파일 호환성은 유지합니다. 추후 별도 대용량 음원 팩을 통합할 때에는 해당 번들 폴더도 Full/Lite 설정에 추가해야 합니다.
+- 효과/필터/전환/영상 편집/내보내기 등 다른 기능은 변경하지 않습니다.
+- Lite는 기존 앱에 덮어쓰지 않도록 Bundle ID가 `com.jongseowon.frameeditor.lite`이고 이름은 FRAME Lite입니다. Debug Lite ↔ Release Lite는 동일한 앱 데이터, Full ↔ Lite는 별도 앱 데이터입니다. 최초 실기기 빌드 시 자동 서명이 새 Bundle ID를 등록해야 할 수 있습니다.
+- 기존 앱의 App Store 업로드는 반드시 **VideoEditApp-Release** 또는 기존 **VideoEditApp** 스킴의 Archive를 이용합니다. Lite를 Archive하면 별도 Bundle ID의 경량 앱이 생성되며, 기존 배포 앱을 대체하지 않습니다.
+
+## 빌드 속도 비교
+
+Xcode에서 **Product > Perform Action > Build With Timing Summary**를 실행해 각 Phase 시간을 비교합니다. 최초 빌드(설치된 DerivedData가 없는 경우)와 이후 동일 스킴 빌드 시간을 각각 비교합니다. 매번 Clean을 실행하지 마세요.
+
+프로젝트 루트에서 CLI로 측정할 수도 있습니다.
+
+```bash
+xcodebuild -project ios/VideoEditApp.xcodeproj \
+  -scheme VideoEditApp-DebugLite \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath /tmp/jg-build-lite \
+  -showBuildTimingSummary CODE_SIGNING_ALLOWED=NO build
+```
+
+Full 비교는 같은 방식으로 `-scheme VideoEditApp -derivedDataPath /tmp/jg-build-full`를 사용합니다. 각각 두 번 실행하면 첫 빌드와 증분 빌드를 비교할 수 있습니다. Release 성능 비교 시에는 `VideoEditApp-Release`, `VideoEditApp-ReleaseLite`를 사용합니다.
+
+## 리소스 검증
+
+```bash
+python3 ios/scripts/verify_build_resources.py
+python3 ios/scripts/verify_build_resources.py --mode lite \
+  --app "/tmp/jg-build-lite/Build/Products/Debug Lite-iphonesimulator/VideoEditApp.app"
+```
+
+Full은 `--mode full`과 Full .app 경로를 사용합니다. 같은 DerivedData 안의 기존 산출물 때문에 오래된 리소스가 남아 있는 경우 한 번 Clean Build Folder 후 다시 빌드합니다.
+
+Xcode에서 기존 스킴과 Debug Lite 스킴 각각 Product > Test를 실행하면 카탈로그, 파일 접근, 디자인 렌더링, 앱 번들에 선택한 리소스만 포함되었는지 검증합니다. 기존 Full 테스트는 유지됩니다.
+
+## 리소스 추가
+
+기존 `VideoEditApp/StickerPack.json`, `VideoEditApp/BuiltInGIFs`에 Full 리소스를 추가하세요.
+Lite 샘플을 바꾸려면 `VideoEditApp/ResourcesLite`의 JSON/GIF 및 `Models/StickerPack.swift`의 `allowedIDs`를 맞추고 검증 스크립트를 실행하세요. ID/파일명을 새로 부여하지 않습니다.
+
+## 한계
+
+리소스 복사량을 줄여 초기 빌드·설치 부담을 줄이는 조치입니다. Swift 컴파일이 병목인 경우에는 대형 `EditorView.swift`를 기능별로 분리하는 별도 리팩터링이 필요할 수 있습니다. 전체 빌드 시간은 실제 Mac의 Timing Summary 결과로 확인해야 합니다.

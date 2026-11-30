@@ -578,7 +578,16 @@ struct StickerCatalogEntry: Identifiable, Equatable {
 }
 
 enum StickerCatalog {
-    static let categories = ["인기", "신규", "전체", "최근", "즐겨찾기", "GIF", "움직이는", "도형"] + StickerPackLibrary.categories + ["일상"]
+    static let categories: [String] = {
+        let tabs = ["인기", "신규", "전체", "최근", "즐겨찾기", "GIF", "움직이는", "도형"]
+        let groups = StickerPackLibrary.categories + ["일상"]
+        #if JG_LITE_RESOURCES
+        let available = Set(entries.map(\.category))
+        return tabs + groups.filter { available.contains($0) }
+        #else
+        return tabs + groups
+        #endif
+    }()
     static let popular = StickerGIFLibrary.featured + StickerPackLibrary.featured + ["emoji:❤️", "emoji:✨", "emoji:🔥", "emoji:😂", "emoji:🎉", "emoji:👍", "emoji:🌈", "shape:arrow", "shape:bubble", "sparkle"]
 
     private static func emojis(_ category: String, _ values: [(String, String, String)]) -> [StickerCatalogEntry] {
@@ -2808,7 +2817,7 @@ struct AudioCatalogEntry: Identifiable, Equatable, Sendable {
 }
 
 enum AudioCatalog {
-    static let musicCategories: [(String, [String])] =
+    private static let fullMusicCategories: [(String, [String])] =
         [("밝은", ["햇살 산책", "가벼운 발걸음", "반짝이는 하루", "맑은 아침", "행복한 순간"]),
          ("편안한", ["작은 카페", "느린 구름", "고요한 밤", "따뜻한 오후", "포근한 휴식"]),
          ("활기찬", ["오늘의 순간", "도시의 오후", "신나는 여행", "달려가는 길", "에너지 업"]),
@@ -2820,7 +2829,7 @@ enum AudioCatalog {
          ("신나는", ["댄스 타임", "반짝이는 밤", "즐거운 축제", "리듬을 따라", "기분 좋은 출발"]),
          ("몽환적인", ["꿈의 조각", "달빛 여행", "푸른 새벽", "별들의 춤", "구름 너머"])]
 
-    static let soundCategories: [(String, [String])] =
+    private static let fullSoundCategories: [(String, [String])] =
         [("기본", ["팝","차임","클릭","스윕","띵","통통","알림","카운트"]),
          ("클릭", ["버튼 톡", "메뉴 선택", "토글 켜기", "토글 끄기", "확인 클릭"]),
          ("종소리", ["맑은 종", "작은 종", "유리 종", "반짝 차임", "두 번 울림"]),
@@ -2839,14 +2848,34 @@ enum AudioCatalog {
             AudioCatalogEntry(kind: kind, index: index, title: value.0, category: value.1)
         }
     }
-    static let music = entries(musicCategories, kind: .music)
-    static let effects = entries(soundCategories, kind: .effect)
+    static let music = entries(fullMusicCategories, kind: .music)
+    static let effects = entries(fullSoundCategories, kind: .effect)
     static let all = music + effects
+
+    // 합성 음원의 원본 번호를 재할당하지 않습니다. Lite에서는 탐색 목록만 줄입니다.
+    #if JG_LITE_RESOURCES
+    static let libraryMusic = music.filter { [0, 5, 10, 15, 20].contains($0.index) }
+    static let libraryEffects = effects.filter { [0, 1, 2, 3, 8, 13, 18, 23, 28, 33].contains($0.index) }
+    #else
+    static let libraryMusic = music
+    static let libraryEffects = effects
+    #endif
+    private static let libraryEntries = libraryMusic + libraryEffects
+
+    private static func visibleCategories(_ categories: [(String, [String])], entries: [AudioCatalogEntry]) -> [(String, [String])] {
+        categories.compactMap { category, _ in
+            let titles = entries.filter { $0.category == category }.map(\.title)
+            return titles.isEmpty ? nil : (category, titles)
+        }
+    }
+    static let musicCategories = visibleCategories(fullMusicCategories, entries: libraryMusic)
+    static let soundCategories = visibleCategories(fullSoundCategories, entries: libraryEffects)
+
     static func filtered(kind: AudioCatalogEntry.Kind?, category: String, search: String, ids: [String]? = nil) -> [AudioCatalogEntry] {
         let source = ids.map { ordered -> [AudioCatalogEntry] in
             var seen = Set<String>()
-            return ordered.filter { seen.insert($0).inserted }.compactMap { id in all.first { $0.id == id } }
-        } ?? all
+            return ordered.filter { seen.insert($0).inserted }.compactMap { id in libraryEntries.first { $0.id == id } }
+        } ?? libraryEntries
         return source.filter { (kind == nil || $0.kind == kind) && (category == "전체" || $0.category == category) && $0.matches(search) }
     }
 }

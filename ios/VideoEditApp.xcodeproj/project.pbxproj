@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A00000000000000000000034 /* ResourcesLite in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000034 /* ResourcesLite */; };
 		A00000000000000000000032 /* AdvancedEditorPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000032 /* AdvancedEditorPanels.swift */; };
 		A00000000000000000000031 /* AdvancedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000031 /* AdvancedMedia.swift */; };
 		A00000000000000000000030 /* AdvancedEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000030 /* AdvancedEditing.swift */; };
@@ -46,6 +47,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B00000000000000000000034 /* ResourcesLite */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ResourcesLite; sourceTree = "<group>"; };
 		B00000000000000000000032 /* AdvancedEditorPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedEditorPanels.swift; sourceTree = "<group>"; };
 		B00000000000000000000031 /* AdvancedMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedMedia.swift; sourceTree = "<group>"; };
 		B00000000000000000000030 /* AdvancedEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedEditing.swift; sourceTree = "<group>"; };
@@ -98,6 +100,7 @@
 				ABCDEF000000000000000002,
 				B00000000000000000000022 /* StickerPack.json */,
 				B00000000000000000000033 /* BuiltInGIFs */,
+				B00000000000000000000034 /* ResourcesLite */,
 				B00000000000000000000024 /* EffectSample.mp4 */,
 				B00000000000000000000029 /* TransitionSampleB.mp4 */,
 			);
@@ -246,6 +249,7 @@
 				ABCDEF000000000000000001,
 				A00000000000000000000022 /* StickerPack.json in Resources */,
 				A00000000000000000000033 /* BuiltInGIFs in Resources */,
+				A00000000000000000000034 /* ResourcesLite in Resources */,
 				A00000000000000000000024 /* EffectSample.mp4 in Resources */,
 				A00000000000000000000029 /* TransitionSampleB.mp4 in Resources */,
 			);
@@ -302,6 +306,10 @@
 		E00000000000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_COMPILATION_MODE = incremental;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -313,6 +321,8 @@
 		E00000000000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_COMPILATION_MODE = wholemodule;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -324,6 +334,8 @@
 		E00000000000000000000005 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );
+				JG_APP_DISPLAY_NAME = FRAME;
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
@@ -343,6 +355,8 @@
 		E00000000000000000000006 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );
+				JG_APP_DISPLAY_NAME = FRAME;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
@@ -387,6 +401,105 @@
 			};
 			name = Release;
 		};
+		E0000000000000000000000C /* Debug Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_COMPILATION_MODE = incremental;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG JG_LITE_RESOURCES";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = "Debug Lite";
+		};
+		E0000000000000000000000D /* Release Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) JG_LITE_RESOURCES";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = "Release Lite";
+		};
+		E0000000000000000000000E /* Debug Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, );
+				JG_APP_DISPLAY_NAME = "FRAME Lite";
+				ENABLE_TESTABILITY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6B7JBM5DS9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = "Debug Lite";
+		};
+		E0000000000000000000000F /* Release Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, );
+				JG_APP_DISPLAY_NAME = "FRAME Lite";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6B7JBM5DS9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Release Lite";
+		};
+		E00000000000000000000010 /* Debug Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
+			};
+			name = "Debug Lite";
+		};
+		E00000000000000000000011 /* Release Lite */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
+			};
+			name = "Release Lite";
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -394,7 +507,9 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				E00000000000000000000003 /* Debug */,
+				E0000000000000000000000C /* Debug Lite */,
 				E00000000000000000000004 /* Release */,
+				E0000000000000000000000D /* Release Lite */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -403,7 +518,9 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				E00000000000000000000005 /* Debug */,
+				E0000000000000000000000E /* Debug Lite */,
 				E00000000000000000000006 /* Release */,
+				E0000000000000000000000F /* Release Lite */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -412,7 +529,9 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				E0000000000000000000000A /* Debug */,
+				E00000000000000000000010 /* Debug Lite */,
 				E0000000000000000000000B /* Release */,
+				E00000000000000000000011 /* Release Lite */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
