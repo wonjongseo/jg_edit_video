@@ -710,6 +710,95 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.cues, [detached])
     }
 
+    func testReconnectOriginalAudioRestoresVideoTimingAndCompatibleSettings() throws {
+        let first = EditClip(fileName: "a.mov", sourceDuration: 4, end: 4)
+        let clip = EditClip(fileName: "b.mov", sourceDuration: 12, start: 2, end: 8, speed: 2)
+        let music = AudioCue(file: "music.m4a", label: "음악", start: 0, kind: "music")
+        var project = EditProject(name: "연결", clips: [first, clip], cues: [music])
+        var detached = try XCTUnwrap(project.audioCue(id: clip.id))
+        detached.file = "extracted.m4a"
+        detached.kind = "originalDetached"; detached.trackID = clip.id
+        detached.originalAudioSourceOffset = -1
+        detached.start = 1; detached.sourceStart = 1
+        detached.length = 3; detached.speed = 1
+        detached.volume = 0.4; detached.fadeInDuration = 0.2; detached.fadeOutDuration = 0.3
+        detached.muted = true
+        detached.volumePoints = [AudioVolumePoint(sourceTime: 2, value: 0.6)]
+        XCTAssertTrue(project.disconnectOriginalAudio(id: clip.id, replacement: detached))
+        XCTAssertEqual(project.detachedOriginalOwner(for: detached), clip.id)
+        project.clips.swapAt(0, 1)
+        let detachedState = project
+        XCTAssertTrue(project.reconnectOriginalAudio(id: clip.id, preferredCueID: detached.id))
+        XCTAssertEqual(project.cues, [music])
+        XCTAssertTrue(project.isLinkedOriginalAudio(clip.id))
+        let linked = try XCTUnwrap(project.audioCue(id: clip.id))
+        XCTAssertEqual(linked.file, clip.fileName)
+        XCTAssertEqual(linked.start, 0)
+        XCTAssertEqual(linked.sourceStart, 2)
+        XCTAssertEqual(linked.length, 6)
+        XCTAssertEqual(linked.speed, 2)
+        XCTAssertEqual(linked.laneID, project.id)
+        XCTAssertEqual(linked.volume, 0.4)
+        XCTAssertEqual(linked.fadeInDuration, 0.2)
+        XCTAssertEqual(linked.fadeOutDuration, 0.3)
+        XCTAssertEqual(linked.muted, true)
+        XCTAssertEqual(linked.volumePoints, [AudioVolumePoint(sourceTime: 3, value: 0.6)])
+        XCTAssertFalse(project.reconnectOriginalAudio(id: clip.id))
+        // 이전 스냅샷은 독립 파일을 그대로 참조하고, 저장한 결과는 연결된 원본을 참조합니다.
+        let restored = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(restored.audioCue(id: clip.id), linked)
+        XCTAssertEqual(detachedState.detachedOriginalAudio(for: clip.id), [detached])
+    }
+
+    func testReconnectOriginalAudioUsesLaneIdentityForSplitAndLegacyCues() throws {
+        let clip = EditClip(fileName: "video.mov", sourceDuration: 10, end: 10)
+        let other = EditClip(fileName: "other.mov", sourceDuration: 5, end: 5)
+        var project = EditProject(name: "분할", clips: [clip, other])
+        var detached = try XCTUnwrap(project.audioCue(id: clip.id))
+        detached.kind = "originalDetached"; detached.trackID = clip.id; detached.file = "extracted.m4a"
+        detached.volume = 0.2
+        XCTAssertTrue(project.disconnectOriginalAudio(id: clip.id, replacement: detached))
+        var (left, right) = try XCTUnwrap(detached.split(at: 4, sourceEnd: 10))
+        left.volume = 0.3
+        right.volume = 0.7; right.volumePoints = [AudioVolumePoint(sourceTime: 5, value: 0.5)]
+        let unrelated = AudioCue(file: "extracted.m4a", label: "다른 오디오", start: 0, kind: "music")
+        var foreign = try XCTUnwrap(project.audioCue(id: other.id))
+        foreign.kind = "originalDetached"; foreign.file = "other.m4a"; foreign.trackID = other.id
+        XCTAssertTrue(project.disconnectOriginalAudio(id: other.id, replacement: foreign))
+        project.cues = [left, unrelated, right, foreign]
+        XCTAssertEqual(project.detachedOriginalOwner(for: right), clip.id)
+        XCTAssertNil(project.detachedOriginalOwner(for: unrelated))
+        XCTAssertFalse(project.reconnectOriginalAudio(id: clip.id, preferredCueID: foreign.id))
+        project.cues?[0].locked = true
+        XCTAssertFalse(project.reconnectOriginalAudio(id: clip.id, preferredCueID: right.id))
+        project.cues?[0].locked = nil
+        XCTAssertTrue(project.reconnectOriginalAudio(id: clip.id, preferredCueID: right.id, sourceOffset: -1))
+        XCTAssertEqual(project.cues, [unrelated, foreign])
+        XCTAssertEqual(project.audioCue(id: clip.id)?.volume, 0.7)
+        XCTAssertEqual(project.audioCue(id: clip.id)?.volumePoints, [AudioVolumePoint(sourceTime: 6, value: 0.5)])
+        XCTAssertFalse(project.isLinkedOriginalAudio(other.id))
+    }
+
+    func testRestoreDeletedOriginalAudioAndKeepIndependentClips() throws {
+        var clip = EditClip(fileName: "video.mov", sourceDuration: 5, end: 5)
+        clip.volume = 0.5
+        let music = AudioCue(file: "music.m4a", label: "배경 음악", start: 0, kind: "music")
+        var project = EditProject(name: "복원", clips: [clip], cues: [music])
+        XCTAssertTrue(project.disconnectOriginalAudio(id: clip.id))
+        XCTAssertTrue(project.detachedOriginalAudio(for: clip.id).isEmpty)
+        XCTAssertTrue(project.reconnectOriginalAudio(id: clip.id))
+        XCTAssertEqual(project.cues, [music])
+        XCTAssertEqual(project.audioCue(id: clip.id)?.volume, 0.5)
+        XCTAssertTrue(project.isLinkedOriginalAudio(clip.id))
+    }
+
+    func testReconnectOriginalAudioKeepsOtherLaneOrder() {
+        let original = "cue:original", detached = "cue:detached", music = "cue:music", text = "overlay:text"
+        XCTAssertEqual(TimelineTrackOrder.reconnecting(detached, to: original, in: [music, detached, text]), [music, original, text])
+        XCTAssertEqual(TimelineTrackOrder.reconnecting(detached, to: original, in: [music, original, text, detached]), [music, original, text])
+        XCTAssertEqual(TimelineTrackOrder.reconnecting(detached, to: original, in: [music, text]), [original, music, text])
+    }
+
     func testPreviewOptimizerKeepsLinkedAudioFadeAndDetachBoundaries() throws {
         var first = EditClip(fileName: "source.mov", sourceDuration: 8, end: 4)
         var second = EditClip(fileName: "source.mov", sourceDuration: 8, start: 4, end: 8)
@@ -782,9 +871,16 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(project.disconnectOriginalAudio(id: clip.id, replacement: cue))
         let detached = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
         XCTAssertEqual(audibleTrackCount(detached), 1)
-        project.cues = []
+        XCTAssertTrue(project.reconnectOriginalAudio(id: clip.id, preferredCueID: cue.id))
+        let reconnected = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        XCTAssertEqual(audibleTrackCount(reconnected), 1)
+        XCTAssertTrue(project.cues?.isEmpty == true)
+        XCTAssertTrue(project.disconnectOriginalAudio(id: clip.id))
         let deleted = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
         XCTAssertEqual(audibleTrackCount(deleted), 0)
+        XCTAssertTrue(project.reconnectOriginalAudio(id: clip.id))
+        let restored = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        XCTAssertEqual(audibleTrackCount(restored), 1)
     }
 
     func testCanvasCenterSnapIndependentAxesAndHysteresis() {

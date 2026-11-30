@@ -525,6 +525,18 @@ private struct EditingPreviewSizeKey: PreferenceKey {
     }
 }
 
+private struct OriginalAudioReconnectRequest: Equatable {
+    let clipID: UUID
+    let preferredCueID: UUID?
+    let expected: AudioCue
+    let related: [AudioCue]
+    let sourceOffset: Double?
+    let requiresConfirmation: Bool
+    let message: String
+    var isRestoring: Bool { related.isEmpty }
+    var actionTitle: String { isRestoring ? "원본 소리 복원" : "재연결" }
+}
+
 private enum TrackKind: Hashable {
     case overlay(UUID), pip(UUID), cue(UUID), music
 
@@ -1622,6 +1634,9 @@ struct EditorView: View {
     @State private var audioSpeedDraft: AudioSpeedDraft?
     @State private var audioOpenedFromMore = false
     @State private var audioEditMessage: String?
+    @State private var audioReconnectRequest: OriginalAudioReconnectRequest?
+    @State private var showAudioReconnectConfirmation = false
+    @State private var audioLinkError: String?
     @State private var audioRevealTrackID: UUID?
     @State private var audioFadeDraft: (id: UUID, incoming: Double, outgoing: Double)?
     @State private var audioSearch = ""
@@ -1856,8 +1871,29 @@ struct EditorView: View {
         }
     }
 
-    private var editorMediaContent: some View {
+    private var editorAudioLinkContent: some View {
         editorDocumentContent
+        .background {
+            Color.clear.frame(width: 1, height: 1)
+                .alert("원본 오디오 연결", isPresented: $showAudioReconnectConfirmation, presenting: audioReconnectRequest) { request in
+                    Button("취소", role: .cancel) { audioReconnectRequest = nil }
+                    Button(request.actionTitle) { completeOriginalAudioReconnect(request) }
+                } message: { request in
+                    Text(request.message)
+                }
+        }
+        .background {
+            Color.clear.frame(width: 1, height: 1)
+                .alert("원본 오디오", isPresented: Binding(
+                    get: { audioLinkError != nil }, set: { if !$0 { audioLinkError = nil } }
+                )) {
+                    Button("확인", role: .cancel) { audioLinkError = nil }
+                } message: { Text(audioLinkError ?? "") }
+        }
+    }
+
+    private var editorMediaContent: some View {
+        editorAudioLinkContent
         .sheet(isPresented: $showAddPicker) {
             MediaSelectionView { assets in
                 guard !assets.isEmpty, !importing else { return }
@@ -2618,7 +2654,7 @@ struct EditorView: View {
         for cue in editorAudioCues {
             let range = audioRange(cue)
             let start = range?.start ?? min(project.duration, max(0, cue.start))
-            rows.append(StudioTrack(id: .cue(cue.id), title: cue.label, icon: cue.kind == "original" ? "link" : cue.kind == "music" ? "music.note" : "waveform", color: AppTheme.audio,
+            rows.append(StudioTrack(id: .cue(cue.id), title: cue.label, icon: cue.kind == "original" ? "link" : cue.kind == "originalDetached" ? "link.badge.plus" : cue.kind == "music" ? "music.note" : "waveform", color: AppTheme.audio,
                                     start: start, end: range?.end ?? start,
                                     editableEdges: cue.kind != "original" && audioSourceEnds[cue.file] != nil && range != nil, laneID: .cue(cue.laneID)))
         }
@@ -3136,6 +3172,7 @@ struct EditorView: View {
         let locked = isTrackLocked(row.id)
         let muted = isTrackHidden(row.id) || media.cue?.volume == 0
         let linked = isLinkedOriginalTrack(row.id)
+        let paired = linked && selectedTrack == nil && selectedClipID.map { row.id == .cue($0) } == true
         let canAdjust = !linked && !locked && !(audioTimelineTool == .speed && selected)
         let height = laneHeight - 4
         let headerHeight = min(23, max(18, height * 0.4))
@@ -3193,7 +3230,7 @@ struct EditorView: View {
             }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? AppTheme.accent : row.color.opacity(0.5), lineWidth: moving ? 2.5 : selected ? 2 : 1)
+            RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? AppTheme.accent : paired ? AppTheme.accent.opacity(0.75) : row.color.opacity(0.5), lineWidth: moving ? 2.5 : (selected || paired) ? 2 : 1)
                 .allowsHitTesting(false)
         }
         .offset(x: slice.x)
@@ -3583,6 +3620,8 @@ struct EditorView: View {
 
     private func clipTile(_ clip: EditClip, timelineWidth: CGFloat) -> some View {
         let selected = selectedClipID == clip.id && selectedTrack == nil
+        let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
+        let paired = linked && selectedTrack == .cue(clip.id)
         return ZStack {
             ZStack(alignment: .bottomLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(AppTheme.elevated)
@@ -3590,7 +3629,19 @@ struct EditorView: View {
                                    start: trimDragClipID == clip.id ? trimDragStart : clip.start,
                                    end: trimDragClipID == clip.id ? trimDragEnd : clip.end)
                 Text(clip.duration.timeLabel).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
-            }.overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? AppTheme.accent : .clear, lineWidth: 2))
+            }.overlay(alignment: .topTrailing) {
+                if videoHasOriginalAudio(clip) {
+                    Image(systemName: linked ? "link" : "link.badge.plus")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(linked ? Color.white : Color.orange)
+                        .padding(4)
+                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+                        .padding(4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? AppTheme.accent : paired ? AppTheme.accent.opacity(0.75) : .clear, lineWidth: 2))
                 .gesture(
                     LongPressGesture(minimumDuration: 0.28)
                         .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
@@ -3614,7 +3665,7 @@ struct EditorView: View {
                 })
                 .offset(clipDragID == clip.id ? clipDragOffset : .zero)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("영상 클립, 길이 \(clip.duration.timeLabel)")
+                .accessibilityLabel("영상 클립, 길이 \(clip.duration.timeLabel)" + (videoHasOriginalAudio(clip) ? (linked ? ", 원본 소리 연결됨" : ", 원본 소리 연결 해제됨") : ""))
                 .accessibilityHint("탭하여 선택하고 길게 눌러 순서를 변경합니다.")
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction {
@@ -3844,6 +3895,9 @@ struct EditorView: View {
                 AnyView(HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 10) {
+                    if videoHasOriginalAudio(clip) {
+                        originalAudioVideoButton(clip)
+                    }
                     Button { splitSelected() } label: { Label("분할", systemImage: "scissors") }
                         .disabled(!canCut(clip, margin: 0.12)).opacity(canCut(clip, margin: 0.12) ? 1 : 0.45)
                     Button(role: .destructive) { removeClip(clip) } label: { Label("삭제", systemImage: "trash") }
@@ -9630,20 +9684,9 @@ struct EditorView: View {
 
     private func audioTimelinePanel(_ cue: AudioCue) -> some View {
         VStack(spacing: 4) {
-            audioTrackHeader(cue.label, subtitle: cue.locked == true ? "잠김" : cue.muted == true ? "음소거" : cue.kind == "original" ? "영상과 연결됨" : "오디오 클립")
-            if cue.kind == "original" {
-                HStack(spacing: 8) {
-                    Label("영상과 함께 이동·분할됩니다", systemImage: "link")
-                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                    Spacer(minLength: 0)
-                    Button(audioExtracting ? "분리 중…" : "연결 해제") { detachOriginalAudio(cue) }
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(AppTheme.accent)
-                        .disabled(cue.locked == true || audioBusy)
-                }.padding(.horizontal, 12)
-            }
+            audioTrackHeader(cue.label, subtitle: originalAudioStatus(cue))
             Text(cue.locked == true ? "더보기에서 잠금을 해제할 수 있어요."
-                 : cue.kind == "original" ? "위치·길이·속도는 연결 해제 후 따로 편집할 수 있어요."
+                 : cue.kind == "original" ? "영상과 함께 이동 · 분할 · 속도 변경"
                  : "클립 꾹 누르고 좌우: 위치 이동 · 양끝 손잡이: 길이 조절")
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
@@ -9713,9 +9756,17 @@ struct EditorView: View {
             audioQuickButton("속도", icon: "speedometer", selected: audioTimelineTool == .speed) {
                 toggleAudioTimelineTool(.speed)
             }.disabled(linked || locked || audioBusy)
-            audioQuickButton("복제", icon: "plus.square.on.square") { duplicateAudioCue(cue) }
-                .disabled(linked || locked || audioBusy)
-                .accessibilityHint("같은 트랙의 비어 있는 뒤쪽 구간에 복제합니다.")
+            if linked {
+                audioQuickButton("연결 해제", icon: "link", selected: true) { detachOriginalAudio(cue) }
+                    .disabled(locked || audioBusy)
+            } else if let owner = project.detachedOriginalOwner(for: cue) {
+                audioQuickButton("재연결", icon: "link.badge.plus") { requestOriginalAudioReconnect(clipID: owner, preferredCueID: cue.id) }
+                    .disabled(locked || audioBusy || project.detachedOriginalAudio(for: owner).contains(where: { $0.locked == true }))
+            } else {
+                audioQuickButton("복제", icon: "plus.square.on.square") { duplicateAudioCue(cue) }
+                    .disabled(locked || audioBusy)
+                    .accessibilityHint("같은 트랙의 비어 있는 뒤쪽 구간에 복제합니다.")
+            }
             audioQuickButton("삭제", icon: "trash", destructive: true) { deleteAudioCue(cue) }
                 .disabled(locked || audioBusy)
             audioQuickButton("더보기", icon: "ellipsis") { toggleAudioTimelineTool(.more) }
@@ -9751,6 +9802,16 @@ struct EditorView: View {
                                  icon: "link") { detachOriginalAudio(cue) }
                         .disabled(cue.locked == true || audioBusy)
                 } else {
+                    if let owner = project.detachedOriginalOwner(for: cue) {
+                        audioMoreRow("재연결", subtitle: "원래 영상으로 돌아가 영상과 함께 편집",
+                                     icon: "link.badge.plus") { requestOriginalAudioReconnect(clipID: owner, preferredCueID: cue.id) }
+                            .disabled(cue.locked == true || audioBusy || project.detachedOriginalAudio(for: owner).contains(where: { $0.locked == true }))
+                        Divider()
+                        audioMoreRow("복제", subtitle: "같은 트랙 뒤의 빈 구간에 오디오 복제",
+                                     icon: "plus.square.on.square") { duplicateAudioCue(cue) }
+                            .disabled(cue.locked == true || audioBusy)
+                        Divider()
+                    }
                     audioMoreRow("음성 변조 · 소음 완화", subtitle: "목소리를 높이거나 낮추고 배경 잡음 줄이기",
                                  icon: "mic", disclosure: true) { toggleAudioTimelineTool(.voice) }
                         .disabled(cue.locked == true || audioBusy)
@@ -10172,6 +10233,145 @@ struct EditorView: View {
         }
     }
 
+    private func videoHasOriginalAudio(_ clip: EditClip) -> Bool {
+        guard let end = audioSourceEnds[clip.fileName] else { return false }
+        return end > clip.start && (audioSourceStarts[clip.fileName] ?? 0) < clip.end
+    }
+
+    private func originalAudioStatus(_ cue: AudioCue) -> String {
+        let state: String
+        if cue.kind == "original" { state = "영상과 연결됨" }
+        else if cue.kind == "originalDetached" {
+            state = project.detachedOriginalOwner(for: cue) == nil ? "분리된 원본 오디오" : "영상 연결 해제됨"
+        } else { state = "오디오 클립" }
+        if cue.locked == true { return state + " · 잠김" }
+        if cue.muted == true { return state + " · 음소거" }
+        return state
+    }
+
+    @ViewBuilder
+    private func originalAudioVideoButton(_ clip: EditClip) -> some View {
+        if clip.originalAudioDetached == true {
+            let related = project.detachedOriginalAudio(for: clip.id)
+            Button {
+                requestOriginalAudioReconnect(clipID: clip.id)
+            } label: {
+                Label(related.isEmpty ? "원본 소리 복원" : "재연결", systemImage: "link.badge.plus")
+            }.disabled(audioBusy || related.contains(where: { $0.locked == true }))
+                .accessibilityIdentifier("editor.video.reconnectOriginal")
+        } else if let cue = audioCue(id: clip.id) {
+            Button {
+                detachOriginalAudio(cue)
+            } label: {
+                Label(audioExtracting ? "분리 중…" : "연결 해제", systemImage: "link")
+            }.disabled(audioBusy || cue.locked == true)
+                .accessibilityIdentifier("editor.video.detachOriginal")
+        }
+    }
+
+    private func makeOriginalAudioReconnectRequest(clipID: UUID, preferredCueID: UUID?) -> OriginalAudioReconnectRequest? {
+        guard project.clips.contains(where: { $0.id == clipID && $0.originalAudioDetached == true }),
+              let expected = project.originalAudioCandidate(id: clipID),
+              audioSourceEnds[expected.file] != nil,
+              let targetRange = audioRange(expected) else { return nil }
+        let related = project.detachedOriginalAudio(for: clipID)
+        guard !related.contains(where: { $0.locked == true }) else { return nil }
+        let chosen: AudioCue?
+        if let preferredCueID {
+            guard let audio = related.first(where: { $0.id == preferredCueID }) else { return nil }
+            chosen = audio
+        } else {
+            chosen = related.first(where: { $0.id == clipID }) ?? related.first
+        }
+        guard let chosen else {
+            return OriginalAudioReconnectRequest(clipID: clipID, preferredCueID: nil, expected: expected, related: [],
+                sourceOffset: nil, requiresConfirmation: true,
+                message: "선택한 영상의 원본 소리를 다시 활성화합니다. 기존 독립 오디오나 배경 음악은 유지되며, 재생 구간이 겹치면 함께 들릴 수 있습니다.")
+        }
+        let offset: Double?
+        if let stored = chosen.originalAudioSourceOffset, stored.isFinite { offset = stored }
+        else if let extractedStart = audioSourceStarts[chosen.file], let originalStart = audioSourceStarts[expected.file] {
+            offset = extractedStart - originalStart
+        } else { offset = nil }
+
+        let timingMatches: Bool
+        if audioSourceEnds[chosen.file] != nil, let offset, let actual = audioRange(chosen) {
+            // AAC 추출 과정의 수 밀리초 차이는 실제 시간 편집으로 보지 않습니다.
+            let tolerance = 0.035
+            timingMatches = abs(actual.start - targetRange.start) <= tolerance &&
+                abs(actual.sourceStart - offset - targetRange.sourceStart) <= tolerance &&
+                abs(actual.sourceLength - targetRange.sourceLength) <= tolerance &&
+                abs(chosen.speed - expected.speed) <= 0.000001
+        } else { timingMatches = false }
+        let hasProcessing = related.contains {
+            $0.pitchOriginalFile != nil || ($0.pitchSemitones ?? 0) != 0 ||
+            ($0.noiseReduction ?? 0) != 0 || $0.duckUnderVoice == true
+        }
+        var warnings = ["오디오의 위치·길이·속도가 현재 영상에 맞춰집니다."]
+        if related.count > 1 {
+            warnings.append("분리된 오디오 \(related.count)개가 하나의 원본 소리로 바뀝니다. 기준 조각의 음량·페이드 설정만 유지됩니다.")
+        } else {
+            warnings.append("음량과 페이드는 유지합니다.")
+        }
+        if hasProcessing { warnings.append("음성 변조·소음 완화 등 원본 연결에서 지원하지 않는 설정은 해제됩니다.") }
+        if offset == nil && chosen.volumePoints?.isEmpty == false { warnings.append("이전 음원의 시간축을 확인할 수 없어 일부 음량 키프레임은 유지할 수 없습니다.") }
+        return OriginalAudioReconnectRequest(clipID: clipID, preferredCueID: chosen.id, expected: expected, related: related,
+            sourceOffset: offset, requiresConfirmation: related.count > 1 || !timingMatches || hasProcessing,
+            message: warnings.joined(separator: "\n\n"))
+    }
+
+    private func requestOriginalAudioReconnect(clipID: UUID, preferredCueID: UUID? = nil) {
+        guard !audioBusy else { return }
+        guard let request = makeOriginalAudioReconnectRequest(clipID: clipID, preferredCueID: preferredCueID) else {
+            audioLinkError = "원본 영상이나 오디오 구간을 확인할 수 없어요. 잠긴 오디오가 있다면 먼저 잠금을 해제해 주세요."
+            return
+        }
+        pausePlayback(); stopAudioAudition()
+        if request.requiresConfirmation {
+            audioReconnectRequest = request
+            showAudioReconnectConfirmation = true
+        } else {
+            completeOriginalAudioReconnect(request)
+        }
+    }
+
+    private func selectOriginalAudioWithoutSeeking(_ id: UUID) {
+        selectedTrack = .cue(id)
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false; audioFadeDraft = nil
+        audioRevealTrackID = id
+        overlaySelection = nil; pipSelection = nil
+        activeTool = "오디오"; inspectorOpen = true
+    }
+
+    private func completeOriginalAudioReconnect(_ request: OriginalAudioReconnectRequest) {
+        audioReconnectRequest = nil
+        showAudioReconnectConfirmation = false
+        guard !audioBusy,
+              makeOriginalAudioReconnectRequest(clipID: request.clipID, preferredCueID: request.preferredCueID) == request else {
+            audioLinkError = "오디오 상태가 변경되었어요. 다시 선택해 주세요."
+            return
+        }
+        let previousOrder = studioLanes.map { $0.id.storageID }
+        let originalLane = TrackKind.cue(project.id)
+        let detachedLane = TrackKind.cue(request.clipID)
+        let selectedRelated = request.related.contains { selectedTrack == .cue($0.id) }
+        var updated = project
+        guard updated.reconnectOriginalAudio(id: request.clipID, preferredCueID: request.preferredCueID,
+                                             sourceOffset: request.sourceOffset) else {
+            audioLinkError = "원본 오디오를 재연결하지 못했어요."
+            return
+        }
+        updated.timelineTrackOrder = TimelineTrackOrder.reconnecting(detachedLane.storageID,
+            to: originalLane.storageID, in: previousOrder)
+        pausePlayback(); stopAudioAudition(); pushUndo()
+        project = updated
+        if !previousOrder.contains(originalLane.storageID), let height = audioLaneHeights[detachedLane] {
+            audioLaneHeights[originalLane] = height
+        }
+        if selectedRelated { selectOriginalAudioWithoutSeeking(request.clipID) }
+        persist(); refreshPreview()
+    }
+
     private func detachOriginalAudio(_ cue: AudioCue) {
         guard !audioBusy, cue.locked != true, project.isLinkedOriginalAudio(cue.id),
               let visibleRange = audioRange(cue) else { return }
@@ -10219,6 +10419,7 @@ struct EditorView: View {
                 detached.label = cue.label + " · 분리됨"
                 detached.kind = "originalDetached"
                 detached.trackID = cue.id
+                detached.originalAudioSourceOffset = offset
                 detached.sourceStart = max(0, visibleRange.sourceStart + offset)
                 detached.length = min(visibleRange.sourceLength, max(0, exportedRange.end.seconds - detached.sourceStart))
                 guard (detached.length ?? 0) > 0 else { throw ProjectError.cannotReadSelectedMedia }
@@ -10243,7 +10444,8 @@ struct EditorView: View {
                 audioSourceStarts[name] = max(0, exportedRange.start.seconds)
                 audioSourceEnds[name] = max(0, exportedRange.end.seconds)
                 audioDurations[name] = exportedRange.duration.seconds
-                if selectedTrack == .cue(cue.id) { selectAddedAudio(detached) }
+                // 분리/재연결은 선택 상태만 바꾸고 재생 커서 또는 가로 스크롤은 이동시키지 않습니다.
+                if selectedTrack == .cue(cue.id) { selectOriginalAudioWithoutSeeking(cue.id) }
                 persist(); refreshPreview()
             } catch {
                 try? FileManager.default.removeItem(at: destination)

@@ -1412,6 +1412,9 @@ struct AudioCue: Identifiable, Codable, Equatable {
 
     // 기존 프로젝트에서는 클립 ID 자체가 트랙 ID입니다.
     var trackID: UUID? = nil
+    // 분리 음원의 시간축에서 원본 영상 시간축으로 되돌릴 때 사용하는 오프셋입니다.
+    // 이전 버전의 분리 음원은 nil이며, 실제 오디오 메타데이터에서 추정합니다.
+    var originalAudioSourceOffset: Double? = nil
     var laneID: UUID { trackID ?? id }
 
     func volumeMultiplier(at sourceTime: Double) -> Double {
@@ -1594,6 +1597,69 @@ struct EditProject: Identifiable, Codable, Hashable {
               cues?.contains(where: { $0.id == id }) != true else { return false }
         clips[index].originalAudioDetached = true
         if let replacement { cues = (cues ?? []) + [replacement] }
+        return true
+    }
+
+    // 분리/분할/복제된 오디오의 행 ID는 원래 메인 영상의 클립 ID입니다.
+    func detachedOriginalAudio(for clipID: UUID) -> [AudioCue] {
+        (cues ?? []).filter { $0.kind == "originalDetached" && $0.laneID == clipID }
+            .sorted { lhs, rhs in
+                lhs.start == rhs.start ? lhs.id.uuidString < rhs.id.uuidString : lhs.start < rhs.start
+            }
+    }
+
+    func detachedOriginalOwner(for cue: AudioCue) -> UUID? {
+        guard cue.kind == "originalDetached",
+              clips.contains(where: { $0.id == cue.laneID && $0.originalAudioDetached == true }),
+              cues?.contains(where: { $0.id == cue.id && $0.kind == "originalDetached" && $0.laneID == cue.laneID }) == true else { return nil }
+        return cue.laneID
+    }
+
+    // 분리 여부와 관계없이 현재 영상의 시간/속도에 맞는 원본 소리 후보를 만듭니다.
+    func originalAudioCandidate(id clipID: UUID) -> AudioCue? {
+        guard let index = clips.firstIndex(where: { $0.id == clipID }) else { return nil }
+        var clip = clips[index]
+        clip.originalAudioDetached = nil
+        let start = clips.prefix(index).reduce(0.0) { $0 + $1.duration }
+        return clip.linkedOriginalCue(at: start, laneID: id, label: "영상 \(index + 1) · 원본 소리")
+    }
+
+    // 사용자 확인 후 독립 오디오를 한 번에 원본 영상에 연결합니다.
+    // 파일은 삭제하지 않아 Undo/Redo에서 다시 참조할 수 있습니다.
+    @discardableResult
+    mutating func reconnectOriginalAudio(id clipID: UUID, preferredCueID: UUID? = nil,
+                                         sourceOffset: Double? = nil) -> Bool {
+        guard let index = clips.firstIndex(where: { $0.id == clipID && $0.originalAudioDetached == true }),
+              originalAudioCandidate(id: clipID) != nil else { return false }
+        let related = detachedOriginalAudio(for: clipID)
+        let ids = Set(related.map(\.id))
+        guard !related.contains(where: { $0.locked == true }),
+              cues?.contains(where: { $0.id == clipID && !ids.contains($0.id) }) != true else { return false }
+        let preferred: AudioCue?
+        if let preferredCueID {
+            guard let cue = related.first(where: { $0.id == preferredCueID }) else { return false }
+            preferred = cue
+        } else {
+            preferred = related.first(where: { $0.id == clipID }) ?? related.first
+        }
+        if var cue = preferred {
+            // 음량·페이드·음소거는 유지하며, 음량 키프레임은 원본 좌표로 변환합니다.
+            // 좌표를 알 수 없는 이전 음원의 키프레임은 임의 위치에 적용하지 않습니다.
+            if let offset = cue.originalAudioSourceOffset ?? sourceOffset, offset.isFinite {
+                cue.volumePoints = cue.volumePoints?.compactMap { point in
+                    let time = point.sourceTime - offset
+                    guard time.isFinite else { return nil }
+                    return AudioVolumePoint(sourceTime: time, value: point.value)
+                }
+            } else {
+                cue.volumePoints = nil
+            }
+            clips[index].volume = cue.volume
+            let settings = LinkedOriginalAudioSettings(cue: cue)
+            clips[index].originalAudioSettings = settings.isEmpty ? nil : settings
+        }
+        clips[index].originalAudioDetached = nil
+        if !ids.isEmpty { cues?.removeAll { ids.contains($0.id) } }
         return true
     }
 
@@ -2340,6 +2406,15 @@ enum TimelineTrackOrder {
             result[index] = detachedID
         }
         return result
+    }
+
+    // 이미 연결된 원본 행이 있으면 그대로 유지합니다. 없다면 분리된 행 자리에서 되살립니다.
+    // 다른 행의 상대적인 위아래 순서를 변경하지 않습니다.
+    static func reconnecting(_ detachedID: String, to originalID: String, in order: [String]) -> [String] {
+        guard detachedID != originalID else { return order }
+        if order.contains(originalID) { return order.filter { $0 != detachedID } }
+        if order.contains(detachedID) { return order.map { $0 == detachedID ? originalID : $0 } }
+        return [originalID] + order
     }
 
     static func moving(_ id: String, to destination: Int, in order: [String]) -> [String] {
