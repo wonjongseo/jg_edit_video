@@ -403,6 +403,16 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(legacy.visualMotion(at:2),fallback)
     }
 
+    func testCommonEditorGridFitsNormalPanelAndPreservesActionSlots() {
+        XCTAssertEqual(EditorActionLayout.columns,4)
+        XCTAssertEqual(EditorActionLayout.standardGridHeight,97)
+        XCTAssertEqual(EditorActionLayout.copyIndex,4)
+        XCTAssertEqual(EditorActionLayout.deleteIndex,6)
+        XCTAssertEqual(EditorActionLayout.moreIndex,7)
+        let panel = EditorStandardPanelLayout.toolHeight(available: 800)
+        XCTAssertLessThanOrEqual(44+6+EditorActionLayout.standardGridHeight+12,panel)
+    }
+
     func testStandardToolPanelAndTimelineGeometryRemainBounded() {
         XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 800),160)
         XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 400),120)
