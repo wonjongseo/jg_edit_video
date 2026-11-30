@@ -333,3 +333,140 @@ struct TimelineMainSegment: Identifiable {
     let start: Double
     var id: UUID { clip.id }
 }
+
+
+// iOS 17에서도 UIKit의 방향 판정을 사용합니다.
+// SwiftUI 행마다 DragGesture를 붙이면 세로 팬이 인식되기 전에 자식 제스처가 터치를 가져갈 수 있습니다.
+struct TimelineHorizontalPanBridge: UIViewRepresentable {
+    let labelWidth: CGFloat
+    let canBegin: () -> Bool
+    let onBegin: () -> Bool
+    let onChange: (CGFloat) -> Void
+    let onFinish: (CGFloat, Bool) -> Void
+
+    final class Probe: UIView {
+        var onAttach: ((Probe) -> Void)?
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            onAttach?(self)
+        }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onAttach?(self)
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onAttach?(self)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var configuration: TimelineHorizontalPanBridge
+        weak var scrollView: UIScrollView?
+        private var started = false
+        private var lastTranslation: CGFloat = 0
+        private lazy var pan: UIPanGestureRecognizer = {
+            let value = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            value.minimumNumberOfTouches = 1
+            value.maximumNumberOfTouches = 1
+            value.cancelsTouchesInView = true
+            value.delegate = self
+            return value
+        }()
+
+        init(_ configuration: TimelineHorizontalPanBridge) {
+            self.configuration = configuration
+        }
+
+        func attach(from probe: Probe) {
+            guard probe.window != nil else { return }
+            var ancestor = probe.superview
+            while let view = ancestor {
+                if let scroll = view as? UIScrollView {
+                    guard scrollView !== scroll else { return }
+                    detach()
+                    scrollView = scroll
+                    scroll.addGestureRecognizer(pan)
+                    // 세로 스크롤은 가로 전용 팬의 방향 판정이 실패하면 네이티브 관성으로 실행됩니다.
+                    scroll.panGestureRecognizer.require(toFail: pan)
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+
+        func detach() {
+            scrollView?.removeGestureRecognizer(pan)
+            scrollView = nil
+            started = false
+            lastTranslation = 0
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let scrollView else { return false }
+            let x = touch.location(in: scrollView).x - scrollView.bounds.minX
+            // 헤더에서는 탭과 행 이동만 처리합니다. 세로 스크롤은 허용합니다.
+            return x >= configuration.labelWidth && x <= scrollView.bounds.width
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let scrollView, configuration.canBegin() else { return false }
+            let velocity = pan.velocity(in: scrollView)
+            let translation = pan.translation(in: scrollView)
+            let direction = velocity == .zero ? translation : velocity
+            return TimelineWorkspaceMath.prefersHorizontalPan(dx: direction.x, dy: direction.y)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // 세로 스크롤과는 배타적으로, 별도 길게 누르기/트림 인식기와는 상태 검사로 조정합니다.
+            otherGestureRecognizer !== scrollView?.panGestureRecognizer
+        }
+
+        @objc private func handle(_ recognizer: UIPanGestureRecognizer) {
+            guard let scrollView else { return }
+            let translation = recognizer.translation(in: scrollView).x
+            switch recognizer.state {
+            case .began:
+                started = configuration.onBegin()
+                lastTranslation = translation
+                if started { configuration.onChange(translation) }
+            case .changed:
+                guard started else { return }
+                lastTranslation = translation
+                configuration.onChange(translation)
+            case .ended, .cancelled, .failed:
+                guard started else { return }
+                started = false
+                let cancelled = recognizer.state != .ended
+                configuration.onFinish(cancelled ? lastTranslation : translation, cancelled)
+                lastTranslation = 0
+            default: break
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        let coordinator = context.coordinator
+        view.onAttach = { [weak coordinator] probe in coordinator?.attach(from: probe) }
+        return view
+    }
+
+    func updateUIView(_ uiView: Probe, context: Context) {
+        context.coordinator.configuration = self
+        let coordinator = context.coordinator
+        // SwiftUI가 스크롤 뷰의 호스팅 계층을 구성한 이후에도 다시 연결을 확인합니다.
+        DispatchQueue.main.async { [weak coordinator, weak uiView] in
+            if let uiView { coordinator?.attach(from: uiView) }
+        }
+    }
+
+    static func dismantleUIView(_ uiView: Probe, coordinator: Coordinator) {
+        uiView.onAttach = nil
+        coordinator.detach()
+    }
+}
