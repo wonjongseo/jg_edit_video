@@ -33,6 +33,23 @@ final class ProjectModelTests: XCTestCase {
                        SubtitleTranslationLanguageSettings(sourceLanguage: "", targetLanguage: ""))
     }
 
+    func testTranslationStyleArbitraryScaleAndColorPreservesOriginal() throws {
+        var caption = CanvasOverlay(text: "원본", x: 0.5, y: 0.8, visibleFrom: 0, visibleUntil: 2)
+        caption.scale = 1
+        caption.textColor = "FFFFFF"
+        let options = SubtitleTranslationOptions(keepOriginal: true, verticalOffset: -0.12,
+            scaleMultiplier: 1.35, color: "12ABEF", language: "en")
+        let result = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [caption],
+            translated: ["Original"], to: [caption], options: options))
+        XCTAssertEqual(result.first, caption)
+        XCTAssertEqual(try XCTUnwrap(result.last).safeScale, 1.35, accuracy: 0.001)
+        XCTAssertEqual(result.last?.textColor, "12ABEF")
+        let unchanged = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [caption],
+            translated: ["Original"], to: [caption], options: SubtitleTranslationOptions(language: "en")))
+        XCTAssertEqual(unchanged.last?.scale, caption.scale)
+        XCTAssertEqual(unchanged.last?.textColor, caption.textColor)
+    }
+
     func testRepeatedTranslationAttemptsHaveIndependentIdentities() {
         let settings = SubtitleTranslationLanguageSettings(sourceLanguage: "ko", targetLanguage: "ja")
         let first = SubtitleTranslationAttempt(languages: settings)
