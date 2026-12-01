@@ -362,7 +362,7 @@ struct MediaSelectionView: View {
     @State private var authorization: PHAuthorizationStatus = .notDetermined
     @State private var assets: [PHAsset] = []
     @State private var selected: [PHAsset] = []
-    @State private var filter = "전체"
+    @State private var filter = "동영상"
     @State private var albums: [PHAssetCollection] = []
     @State private var albumID: String? = nil
     @State private var previewAsset: MediaPreviewSelection?
@@ -578,7 +578,8 @@ private struct MediaAssetPreviewView: View {
     @Environment(\.dismiss) private var dismiss
     let asset: PHAsset
     let onToggle: () -> Void
-    @State private var selected: Bool
+    let selected: Bool
+    @State private var closing = false
     @State private var image: UIImage?
     @State private var player: AVPlayer?
     @State private var requestID: PHImageRequestID?
@@ -588,16 +589,16 @@ private struct MediaAssetPreviewView: View {
 
     init(asset: PHAsset, selected: Bool, onToggle: @escaping () -> Void) {
         self.asset = asset; self.onToggle = onToggle
-        _selected = State(initialValue: selected)
+        self.selected = selected
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 EditorWorkspaceHeader(title: "미디어 미리보기", subtitle: asset.mediaType == .video ? asset.duration.timeLabel : "사진") {
-                    EditorHeaderActionButton(.cancel, label: "미리보기 닫기") { dismiss() }
+                    EditorHeaderActionButton(.cancel, label: "미리보기 닫기") { close(select: false) }
                 } trailing: {
-                    EditorHeaderActionButton(.confirm, label: "미리보기 완료") { dismiss() }
+                    Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
                 }
                 ZStack {
                     Color.black
@@ -612,15 +613,23 @@ private struct MediaAssetPreviewView: View {
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Button {
-                    selected.toggle(); onToggle()
+                    close(select: true)
                 } label: {
                     Label(selected ? "선택 해제" : "선택", systemImage: selected ? "checkmark.circle.fill" : "circle")
                         .frame(maxWidth: .infinity, minHeight: 44)
-                }.buttonStyle(.borderedProminent).padding()
+                }.buttonStyle(.borderedProminent).padding().disabled(closing)
             }.navigationBarHidden(true)
         }
-        .onAppear { load() }
+        .onAppear { if !closing { load() } }
         .onDisappear { cancel() }
+    }
+
+    private func close(select: Bool) {
+        guard !closing else { return }
+        closing = true
+        cancel()
+        if select { onToggle() }
+        dismiss()
     }
 
     private func cancel() {
@@ -639,7 +648,11 @@ private struct MediaAssetPreviewView: View {
                 DispatchQueue.main.async {
                     guard token == generation else { return }
                     loading = false
-                    if let item { player = AVPlayer(playerItem: item) }
+                    if let item {
+                        let previewPlayer = AVPlayer(playerItem: item)
+                        player = previewPlayer
+                        previewPlayer.play()
+                    }
                     else { error = (info?[PHImageErrorKey] as? Error)?.localizedDescription ?? "영상을 불러오지 못했습니다. iCloud 연결을 확인하세요." }
                 }
             }

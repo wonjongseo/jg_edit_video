@@ -13,12 +13,11 @@ import Vision
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     var playbackBar: some View {
-        playbackControls(precision: audioTimelineTool == .keyframe)
+        playbackControls()
     }
 
-    // 일반 편집에서 자주 쓰는 시간, 재생, 조건부 키프레임만 노출합니다.
-    // 프레임 단위 탐색은 정밀 편집에서 유지합니다.
-    func playbackControls(precision: Bool = false, showKeyframe: Bool = true, extraDisabled: Bool = false) -> some View {
+    // 이전/다음 프레임 및 재생/일시정지. 별도 처음으로 이동 버튼은 표시하지 않습니다.
+    func playbackControls(precision: Bool = true, showKeyframe: Bool = true, extraDisabled: Bool = false) -> some View {
         let contextual = showKeyframe && !showFullPreview && advancedVisualDraft == nil && !textMode ? contextualMotionDraft : nil
         let audioKeyframeEntry = showKeyframe && !showFullPreview && !audioMode && !textMode && motionDraft == nil && audioTimelineTool == nil && selectedAudioCue?.locked != true ? selectedAudioCue : nil
         return HStack(spacing: 4) {
@@ -32,7 +31,8 @@ extension EditorView {
             if precision {
                 Button { seek(by: -1.0 / 30.0) } label: {
                     Image(systemName: "backward.frame.fill").frame(width: 44, height: 44)
-                }.accessibilityLabel("이전 프레임")
+                }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
+                    .accessibilityLabel("이전 프레임")
             }
             Button { togglePlayback() } label: {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
@@ -44,7 +44,8 @@ extension EditorView {
             if precision {
                 Button { seek(by: 1.0 / 30.0) } label: {
                     Image(systemName: "forward.frame.fill").frame(width: 44, height: 44)
-                }.accessibilityLabel("다음 프레임")
+                }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
+                    .accessibilityLabel("다음 프레임")
             }
             Group {
                 if let contextual { contextualMotionButton(contextual) }
