@@ -120,9 +120,9 @@ extension EditorView {
     @ViewBuilder
     func audioEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        EditorResizableSplit(size: size, storedFraction: landscape ? audioLandscapePanelFraction : audioPortraitPanelFraction,
-            defaultFraction: landscape ? 0.55 : 0.65, label: "오디오 편집 패널 크기",
-            save: { setAudioPanelFraction($0, landscape: landscape) },
+        EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: "오디오 편집 패널 크기",
+            save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: AnyView(audioVideoPreview), panel: AnyView(audioModePanel))
     }
 
@@ -789,6 +789,8 @@ extension EditorView {
         VStack(alignment: .leading, spacing: 12) {
             audioMoreSectionTitle("선택한 오디오")
             EditorActionGrid {
+                audioQuickButton("키프레임 편집", icon: "diamond") { toggleAudioTimelineTool(.keyframe) }
+                    .disabled(cue.locked == true || audioBusy || audioRange(cue) == nil)
                 if cue.kind == "original" {
                     audioMoreRow(audioExtracting ? "분리 중…" : "연결 해제", subtitle: "원본 소리를 별도 오디오로 만들어 이동·속도·음성 변조 편집",
                                  icon: "link") { detachOriginalAudio(cue) }
