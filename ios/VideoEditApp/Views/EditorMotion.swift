@@ -65,10 +65,9 @@ extension EditorView {
         }
     }
 
-    // 일반 화면에서는 진입만 하고, 키프레임 편집 화면 안에서는 현재 키를 추가/삭제합니다.
+    // 일반 화면에서는 키를 즉시 추가하고, 상세 화면 안에서만 삭제합니다.
     func addGeneralVisualKeyframe() {
-        guard motionDraft == nil, !previewLoading, previewError == nil, !audioBusy,
-              trimDragClipID == nil, trackDrag == nil, clipDragID == nil,
+        guard !workspaceKeyframeBlocked, motionDraft == nil,
               var draft = contextualMotionDraft else { return }
         pausePlayback()
         guard draft.addKeyIfMissing(at: playhead, frameDuration: motionFrameDuration) else { return }
