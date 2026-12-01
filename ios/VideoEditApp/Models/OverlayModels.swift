@@ -111,6 +111,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var scaleMotion: [MotionPoint]? = nil
     var rotationMotion: [MotionPoint]? = nil
     var opacityMotion: [MotionPoint]? = nil
+    var motionExtras: VisualMotionTracks? = nil
     // Optional for backward-compatible decoding. This is a timeline row, not a compositing layer.
     var textTrackID: UUID? = nil
     var visibleFrom: Double? = nil
@@ -200,7 +201,9 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     func opacity(at time: Double) -> Double { min(1, max(0, MotionPoint.position(opacityMotion, at: time, fallback: CGPoint(x: safeOpacity, y: 0)).x)) }
     // 일반 편집에서는 기존 움직임 전체를 조정하고 새로운 키는 생성하지 않습니다.
     mutating func setStaticPosition(_ value: CGPoint, at time: Double) {
-        motion = MotionPoint.offsetting(motion,at:time,to:value,fallback:CGPoint(x:x,y:y),xRange:0...1,yRange:0...1)
+        var tracks = visualTracks
+        tracks.offsetPosition(at: time, to: value, fallback: CGPoint(x:x,y:y), range: 0...1)
+        visualTracks = tracks
         x = value.x; y = value.y
     }
     mutating func setScale(_ value: Double, at time: Double) {
@@ -233,10 +236,9 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
                 return value
             }
         }
-        motion = shifted(motion)
-        scaleMotion = shifted(scaleMotion)
-        rotationMotion = shifted(rotationMotion)
-        opacityMotion = shifted(opacityMotion)
+        var tracks = visualTracks
+        tracks.shiftTimes(by: delta)
+        visualTracks = tracks
     }
 
     // 드래그 미리보기와 최종 저장에 같은 시간 편집 규칙을 적용합니다.
