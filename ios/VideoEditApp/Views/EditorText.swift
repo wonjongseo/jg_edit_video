@@ -80,17 +80,11 @@ extension EditorView {
 
     func textModePanel(scrollOptions: Bool = false) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            EditorWorkspaceHeader(title: "텍스트 및 자막 편집", subtitle: "실시간 미리보기") {
                 EditorHeaderActionButton(.cancel, label: "텍스트 편집 취소") { finishTextMode(save: false) }
-                Spacer(minLength: 0)
-                VStack(spacing: 2) {
-                    Text("텍스트 및 자막 편집").font(.system(size: 13, weight: .semibold))
-                    Text("실시간 미리보기").font(.system(size: 10))
-                        .foregroundStyle(AppTheme.secondaryText)
-                }
-                Spacer(minLength: 0)
+            } trailing: {
                 EditorHeaderActionButton(.confirm, label: "텍스트 편집 완료") { finishTextMode(save: true) }
-            }.padding(.horizontal, 10).padding(.vertical, 4)
+            }
             Divider()
             // 기능 이름을 표시하고 취소·완료를 스크롤 영역 밖에 배치합니다.
             ScrollView(.horizontal, showsIndicators: false) {
