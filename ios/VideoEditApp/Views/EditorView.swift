@@ -41,6 +41,8 @@ struct EditorView: View {
     @State var trackRowDrag: TrackRowDrag?
     @State var trackRowGestureID: TrackKind?
     @State var timelineHeaderFrames: [TrackKind: CGRect] = [:]
+    @State var timelineHeldClip: TimelineHeldClip?
+    @State var timelineTextDropRow: TrackKind?
     var trackRowGestureActive: Bool { trackRowGestureID != nil }
     @State var timelineDensity: TimelineAudioLaneHeight = .standard
     @State var timelineCollapsedGroups: Set<TimelineLaneGroup> = []
@@ -409,7 +411,10 @@ struct EditorView: View {
     @State var trimDragSecondsPerPoint: Double = 0
     @State var timelineViewportOffset: Double = 0
     @State var trimInitialViewportOffset: Double = 0
-    var timelineCenterTime: Double { playhead + timelineViewportOffset }
+    var timelineCenterTime: Double {
+        TimelineZoomLayout.center(playhead: playhead, offset: timelineViewportOffset,
+            duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom)
+    }
     @AppStorage("editorToolMode") var editorToolMode = "pro"
     @State var lastScale: CGFloat = 1
     @State var timelineZoom: CGFloat = 1
@@ -967,6 +972,8 @@ struct EditorView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(library.indexSaveFailed || library.historySaveFailed ? Color.red : AppTheme.secondaryText)
             }.frame(maxWidth: .infinity, alignment: .leading)
+            workspaceHistoryButtons(buttonWidth: 44)
+                .fixedSize(horizontal: true, vertical: false)
             Menu {
                 Picker("편집 도구", selection: $editorToolMode) {
                     Label("간편", systemImage: "sparkles").tag("easy")
