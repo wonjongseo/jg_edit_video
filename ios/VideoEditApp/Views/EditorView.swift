@@ -115,6 +115,8 @@ struct EditorView: View {
     @State var motionClipboard: MotionKeyClipboard?
     @State var motionBezier = [0.25, 0.1, 0.75, 0.9]
     @State var motionGraphSpeed = false
+    @State var motionTimeScale = 1.0
+    @State var motionLoopSelection = false
     @State var motionPathVisible = false
     @State var motionManageMessage: String?
     @State var motionPresetName = ""
