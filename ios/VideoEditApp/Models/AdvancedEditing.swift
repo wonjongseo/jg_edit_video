@@ -669,9 +669,9 @@ enum DerivedClipEdit {
         result.transitionBefore = nil; result.transitionAfter = nil; result.mainPanRange = nil
         if let tracks = clip.mainMotion {
             var staticTracks = VisualMotionTracks()
-            let value = tracks.value(at:source,fallback:VisualMotionValue(colorValues: clip.motionColorFallback))
+            let value = tracks.value(at:source,fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback))
             staticTracks.add(at:0,value:value,anchor:0,fallback:value)
-            for channel in VisualMotionChannel.colorChannels where tracks[channel]?.isEmpty == false {
+            for channel in VisualMotionChannel.colorChannels + VisualMotionChannel.propertyChannels where tracks[channel]?.isEmpty == false {
                 let point = channel.point(value)
                 staticTracks.set(channel, time: 0, point: point, anchor: 0, initial: point)
             }
