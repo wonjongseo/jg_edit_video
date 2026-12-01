@@ -292,6 +292,32 @@ extension EditorView {
         throw PreviewPreparationError.timedOut
     }
 
+    func preparePreviewProxies() {
+        guard advancedTask == nil, previewProxiesEnabled else { return }
+        pausePlayback()
+        previewTask?.cancel()
+        cancelPreviewStill(clear: true)
+        player.replaceCurrentItem(with: nil)
+        let urls = Set((project.clips + (project.videoLayers ?? []).map(\.clip))
+            .map { library.mediaURL(for: $0, projectID: project.id) }).sorted { $0.path < $1.path }
+        advancedProcessing = "프록시 미리보기"
+        advancedProgress = 0
+        advancedTask = Task { @MainActor in
+            var prepared = 0
+            defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil }
+            for (index, url) in urls.enumerated() {
+                if Task.isCancelled { break }
+                if (try? await PreviewProxyCache.prepare(url)) == true { prepared += 1 }
+                advancedProgress = Double(index + 1) / Double(max(1, urls.count))
+            }
+            // 취소해도 사용 가능한 원본/완성 프록시로 재생할 수 있습니다.
+            if !Task.isCancelled {
+                showEditorSnackbar("프록시 \(prepared)개 준비 · 나머지는 원본 사용", icon: "film")
+            }
+            refreshPreview()
+        }
+    }
+
     func refreshPreview() {
         // 새 AVPlayerItem에 이전 합성 결과가 덮이지 않도록 세대를 폐기합니다.
         resetScrubFrameRequests()
@@ -343,7 +369,17 @@ extension EditorView {
         if !directEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
         previewTask = Task { @MainActor in
             do {
-                let result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: directEditing)
+                let result: CompositionResult
+                if previewProxiesEnabled && !directEditing {
+                    do {
+                        result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, usePreviewProxies: true)
+                    } catch {
+                        try Task.checkCancellation()
+                        result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720)
+                    }
+                } else {
+                    result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: directEditing)
+                }
                 try Task.checkCancellation()
                 let item = AVPlayerItem(asset: result.composition)
                 previewCanvas = result.videoComposition.renderSize
