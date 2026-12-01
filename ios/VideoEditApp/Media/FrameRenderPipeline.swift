@@ -134,7 +134,23 @@ enum FrameRenderPipeline {
             let box = image.extent
             let normalized = CGPoint(x: box.midX / bounds.width, y: 1 - box.midY / bounds.height)
             let transformTime = pipOverrides[pip.id] != nil ? (motionPreviewTime ?? time) : time
-            let pos = MotionPoint.position(pip.motion, at: transformTime - pip.start, fallback: normalized)
+            // The original plane already includes the original static scale.
+            let scale = pip.scale(at: transformTime) / originalPIP.safeScale
+            var fallback = normalized
+            if pipOverrides[pip.id] != nil {
+                let staticRatio = pip.safeScale / originalPIP.safeScale
+                if let slot = pip.layoutIndex {
+                    let slot = max(0, slot)
+                    fallback = CGPoint(x: 0.04 + Double(slot % 3) * 0.315 + Double(box.width) * staticRatio / Double(bounds.width) / 2,
+                                       y: 0.04 + Double((slot / 3) % 3) * 0.29 + Double(box.height) * staticRatio / Double(bounds.height) / 2)
+                } else {
+                    fallback.x += CGFloat(Double(box.width) * (staticRatio - 1) / Double(bounds.width) / 2)
+                    fallback.y += CGFloat(Double(box.height) * (staticRatio - 1) / Double(bounds.height) / 2)
+                }
+                fallback.x = pip.x.map { CGFloat($0) } ?? fallback.x
+                fallback.y = pip.y.map { CGFloat($0) } ?? fallback.y
+            }
+            let pos = MotionPoint.position(pip.motion, at: transformTime - pip.start, fallback: fallback)
             if let sourceMask = plane.maskImage, box.width > 0, box.height > 0 {
                 let maskBox: CGRect
                 if pip.maskShape == nil && pip.circleMask == true {
@@ -146,7 +162,6 @@ enum FrameRenderPipeline {
                 image = image.applyingFilter("CIBlendWithMask", parameters: [kCIInputMaskImageKey: mask, kCIInputBackgroundImageKey: CIImage.empty()]).cropped(to: box)
             }
             let angle = -pip.rotation(at: transformTime) * .pi / 180
-            let scale = pip.scale(at: transformTime) / pip.safeScale
             image = image.transformed(by: CGAffineTransform(translationX: -box.midX, y: -box.midY)
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(rotationAngle: angle))

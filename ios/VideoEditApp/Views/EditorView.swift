@@ -367,6 +367,7 @@ struct EditorView: View {
     @State var advancedVisualTab: AdvancedVisualTab = .mask
     @State var advancedVisualReturn: (time: Double, offset: Double)?
     @State var advancedVisualRefresh: Task<Void, Never>?
+    @State var advancedVisualPlayAfterBuild = false
     @State var advancedTimeRequest: AdvancedTimeRequest?
     @State var showEditingTemplates = false
     @State var advancedProcessing: String?

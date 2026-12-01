@@ -27,6 +27,7 @@ extension EditorView {
         timelineViewportOffset = 0
         let target = min(project.duration, max(0, value.isFinite ? value : playhead))
         if playhead != target { playhead = target }
+        if advancedVisualUsesFastPreview { cancelMotionFastFrame() }
         if motionDraft != nil {
             cancelMotionFastFrame()
             motionSelectedTime = nil; motionPlayAfterBuild = false
@@ -95,7 +96,7 @@ extension EditorView {
                 guard let logical = scrubFrameState.queue.takeNext() else { return }
                 let time = motionDecodeTime(logical, item: item)
                 let canvasOverrides = motionCanvasOverrides, pipOverrides = motionPIPOverrides
-                let motionTime = motionDraft != nil ? logical : nil
+                let motionTime = (motionDraft != nil || advancedVisualUsesFastPreview) ? logical : nil
                 do {
                     scrubFrameState.usedDecoder = true
                     let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
@@ -188,8 +189,14 @@ extension EditorView {
             do { try configurePlaybackAudio() }
             catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"; return }
             timelineViewportOffset = 0
-            wantsPlayback = true
             if playhead >= project.duration - 0.02 { playhead = 0 }
+            if advancedVisualDraft != nil {
+                advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
+                advancedVisualPlayAfterBuild = true
+                refreshPreview()
+                return
+            }
+            wantsPlayback = true
             seekPreview(playAfter: true)
         }
     }
@@ -230,7 +237,7 @@ extension EditorView {
         let target = motionDecodeTime(logicalTime,item:item)
         let canvasOverrides = motionCanvasOverrides
         let pipOverrides = motionPIPOverrides
-        let motionPreviewTime = motionDraft != nil ? logicalTime : nil
+        let motionPreviewTime = (motionDraft != nil || advancedVisualUsesFastPreview) ? logicalTime : nil
         previewStillItem = item
         previewStillRequestedTime = logicalTime
         previewStillTask = Task { @MainActor in
@@ -340,6 +347,15 @@ extension EditorView {
                     motionPlayAfterBuild = false
                     wantsPlayback = true
                     seekPreview(playAfter:true)
+                } else if advancedVisualDraft != nil && advancedVisualPlayAfterBuild {
+                    advancedVisualPlayAfterBuild = false
+                    wantsPlayback = true
+                    seekPreview(playAfter: true)
+                } else if advancedVisualUsesFastPreview {
+                    // Include input that arrived while the composition was being prepared.
+                    cancelPreviewStill(clear: false)
+                    seekPreview()
+                    updateMotionStill()
                 } else { seekPreview() }
                 if playerTimeObserver == nil {
                     playerTimeObserver = player.addPeriodicTimeObserver(
@@ -362,6 +378,7 @@ extension EditorView {
                 guard !Task.isCancelled else { return }
                 // 플레이어 준비 실패 시에도 이미 렌더한 정지 화면 또는 이전 프레임을 유지합니다.
                 motionPlayAfterBuild = false
+                advancedVisualPlayAfterBuild = false
                 let detail = error as NSError
                 previewError = error.localizedDescription + "\n(" + detail.domain + " " + String(detail.code) + ")"
                 previewLoading = false

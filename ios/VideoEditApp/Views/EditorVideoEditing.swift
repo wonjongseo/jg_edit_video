@@ -489,6 +489,23 @@ extension EditorView {
         refreshPreview()
     }
 
+    // Reuse the keyframe editor's cached-source renderer for inexpensive visual changes.
+    var advancedVisualUsesFastPreview: Bool {
+        guard advancedVisualDraft?.originalLayer != nil else { return false }
+        switch advancedVisualTab {
+        case .scale, .rotation, .position, .opacity, .blend: return true
+        default: return false
+        }
+    }
+
+    var advancedVisualPIPOverrides: [UUID: VideoLayer] {
+        guard advancedVisualUsesFastPreview, var layer = advancedVisualDraft?.layer else { return [:] }
+        if layer.layoutIndex == nil {
+            layer.layoutIndex = project.videoLayers?.firstIndex(where: { $0.id == layer.id })
+        }
+        return [layer.id: layer]
+    }
+
     func advancedVisualControls(_ draft: AdvancedVisualDraft) -> some View {
         let start = draft.layer?.start ?? clipStart(draft.original)
         let duration = draft.clip.duration
@@ -500,12 +517,18 @@ extension EditorView {
     func updateAdvancedVisualDraft(_ updated: AdvancedVisualDraft) {
         guard let previous = advancedVisualDraft, previous != updated else { return }
         advancedVisualDraft = updated
+        advancedVisualPlayAfterBuild = false
         pausePlayback()
-        advancedVisualRefresh?.cancel()
-        advancedVisualRefresh = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(120))
-            guard !Task.isCancelled, advancedVisualDraft != nil else { return }
-            refreshPreview()
+        advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
+        if advancedVisualUsesFastPreview {
+            updateMotionStill()
+        } else {
+            // Masks, chroma keys and retiming still require rebuilding cached composition data.
+            advancedVisualRefresh = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled, advancedVisualDraft != nil else { return }
+                refreshPreview()
+            }
         }
     }
 
@@ -527,6 +550,8 @@ extension EditorView {
     func finishAdvancedVisual(save: Bool) {
         guard let draft = advancedVisualDraft else { return }
         advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
+        advancedVisualPlayAfterBuild = false
+        cancelMotionFastFrame()
         mainDetailExpanded = false
         pausePlayback()
         if save {

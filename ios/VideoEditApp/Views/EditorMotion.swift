@@ -222,6 +222,7 @@ extension EditorView {
         return [id:clip]
     }
     var motionPIPOverrides: [UUID: VideoLayer] {
+        if advancedVisualUsesFastPreview { return advancedVisualPIPOverrides }
         guard let draft = motionDraft, case .pip(let id) = draft.target,
               let layer = motionPreviewProject.videoLayers?.first(where:{$0.id == id}) else { return [:] }
         return [id:layer]
@@ -251,7 +252,7 @@ extension EditorView {
     }
 
     func requestMotionFastFrame() {
-        guard motionFastTask == nil,motionDraft != nil,!wantsPlayback,
+        guard motionFastTask == nil, (motionDraft != nil || advancedVisualUsesFastPreview), !wantsPlayback,
               let item = player.currentItem,let composition = item.videoComposition else { return }
         let token = motionFastGeneration
         motionFastTask = Task { @MainActor in
@@ -270,7 +271,8 @@ extension EditorView {
                 let frame = try await EditorPausedFrameRenderer.shared.frame(asset:item.asset,
                     videoComposition:composition,time:time,canvasOverrides:canvas,pipOverrides:pip,motionPreviewTime:logical)
                 guard !Task.isCancelled,motionFastGeneration == token,player.currentItem === item,
-                      !wantsPlayback,motionFastRevision == revision,abs(playhead-logical)<0.000001 else { return }
+                      !wantsPlayback, (motionFastRevision == revision || advancedVisualUsesFastPreview),
+                      abs(playhead-logical)<0.000001 else { return }
                 let image = UIImage(cgImage:frame)
                 previewStillImage = image; previewStillTime = logical; previewStillError = nil
             } catch {

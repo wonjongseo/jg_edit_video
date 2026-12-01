@@ -77,7 +77,7 @@ extension EditorView {
                     .padding(7).foregroundStyle(.white).background(.black.opacity(0.6), in: Capsule())
                 Spacer(minLength: 4)
                 if colorDraft != nil { colorPreviewCompareControls }
-            }; Spacer(); HStack { Spacer(); Button { finishMotionEditor(save:true); showFullPreview = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: Circle()) }.disabled(audioMode && (recorder != nil || audioBusy)).accessibilityLabel("전체 화면 미리보기") } }.padding(12)
+            }; Spacer(); HStack { Spacer(); Button { finishMotionEditor(save:true); showFullPreview = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: Circle()) }.disabled(advancedVisualDraft != nil || (audioMode && (recorder != nil || audioBusy))).accessibilityLabel("전체 화면 미리보기") } }.padding(12)
         }.clipped().accessibilityIdentifier("editor.preview")
     }
 
