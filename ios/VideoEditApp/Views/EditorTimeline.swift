@@ -112,8 +112,9 @@ extension EditorView {
 
     var timeline: some View { timelineContent(compact: false) }
 
-    func timelineContent(compact: Bool) -> some View {
+    func timelineContent(compact: Bool, streamlined: Bool = false) -> some View {
         VStack(spacing: 0) {
+            if !streamlined {
             HStack(spacing: 4) {
                 if !compact { Text("타임라인").lineLimit(1).font(.system(size: 12, weight: .bold)) }
                 if let drag = trackDrag, drag.leading == nil,
@@ -156,7 +157,7 @@ extension EditorView {
                 Button { zoomTimeline(by: 1.5) } label: { Image(systemName: "plus.magnifyingglass").frame(width: 40, height: 44) }.accessibilityLabel("타임라인 확대")
                 Button {
                     finishMotionEditor(save:true)
-                    pausePlayback(); addingVideoLayer = false; showAddPicker = true
+                    openMainMediaPicker()
                 } label: {
                     Group {
                         if compact { Image(systemName: "plus").frame(width: 32, height: 32) }
@@ -167,8 +168,9 @@ extension EditorView {
                 }.disabled(importing).accessibilityLabel("메인 영상 또는 사진 추가").accessibilityIdentifier("editor.addTrack")
             }.padding(.horizontal, 8).foregroundStyle(AppTheme.primaryText)
                 .frame(height: compact ? EditorAdaptiveLayout.compactTimelineHeaderHeight : 44)
+            }
             GeometryReader { proxy in
-                let rulerHeight: CGFloat = compact ? EditorAdaptiveLayout.compactTimelineRulerHeight : 26
+                let rulerHeight: CGFloat = compact || streamlined ? EditorAdaptiveLayout.compactTimelineRulerHeight : 26
                 let labelWidth: CGFloat = compact ? 78 : 94
                 let width = max(1, proxy.size.width - labelWidth)
                 let pps = 60 * timelineZoom
@@ -197,7 +199,7 @@ extension EditorView {
                     timelineZoom = min(6, max(0.1, lastScale * scale))
                 }.onEnded { _ in lastScale = timelineZoom })
             }
-            if !compact {
+            if !compact && !streamlined {
                 HStack {
                     Text("\(playhead.timeLabel) / \(project.duration.timeLabel)").monospacedDigit()
                     Spacer()
@@ -259,6 +261,39 @@ extension EditorView {
         }
     }
 
+    var timelineSettingsMenu: some View {
+        Menu {
+            Section("트랙 \(visibleStudioLanes.count + 1)/\(studioLanes.count + 1)") {
+                Button { pausePlayback(); showTimelineManager = true } label: {
+                    Label("트랙 관리", systemImage: "list.bullet")
+                }
+                Button { toggleTimelineFocus() } label: {
+                    Label(timelineFocused ? "기본 화면" : "타임라인 확대", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
+                    Button { setTimelineDensity(value) } label: {
+                        Label(value.title, systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
+                    }
+                }
+            }
+            Section("시간축") {
+                Button { zoomTimeline(by: 1 / 1.5) } label: { Label("축소", systemImage: "minus.magnifyingglass") }
+                Button { zoomTimeline(by: 1.5) } label: { Label("확대", systemImage: "plus.magnifyingglass") }
+                Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right") }
+            }
+            Section("그룹 표시") {
+                ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
+                    Button { toggleTimelineGroup(group) } label: {
+                        Label(group.rawValue, systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "slider.horizontal.3").font(.system(size: 15, weight: .semibold))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("타임라인 설정 및 트랙 관리")
+    }
+
     func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical) {
@@ -285,6 +320,21 @@ extension EditorView {
                                         } else {
                                             Color.clear.frame(width: tileWidth)
                                         }
+                                    }
+                                    if motionDraft == nil {
+                                        Button { openMainMediaPicker() } label: {
+                                            VStack(spacing: 2) {
+                                                Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
+                                                Text("추가").font(.system(size: 10, weight: .medium))
+                                            }.foregroundStyle(AppTheme.secondaryText)
+                                                .frame(width: 58, height: mainTimelineLaneHeight)
+                                                .background(AppTheme.elevated)
+                                                .overlay(RoundedRectangle(cornerRadius: 5)
+                                                    .strokeBorder(AppTheme.secondaryText.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                                                .contentShape(Rectangle())
+                                        }.buttonStyle(.plain).disabled(importing || audioBusy)
+                                            .accessibilityLabel("마지막 영상 뒤에 영상 또는 사진 추가")
+                                            .accessibilityIdentifier("editor.appendMedia")
                                     }
                                 }.fixedSize(horizontal: true, vertical: false)
                                     .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
@@ -422,6 +472,12 @@ extension EditorView {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("클립 사이 화면 전환")
+                        .contextMenu {
+                            Button { openMainMediaPicker(before: boundary.rightID) } label: {
+                                Label("이 사이에 영상·사진 삽입", systemImage: "plus.rectangle")
+                            }
+                        }
+                        .accessibilityAction(named: Text("영상·사진 삽입")) { openMainMediaPicker(before: boundary.rightID) }
                         .position(x: boundary.x, y: 20)
                     } else {
                         Capsule()
@@ -615,6 +671,8 @@ extension EditorView {
         HStack(spacing: 0) {
             laneLabel(timelineTrackName("main", fallback: "메인 영상"), icon: "film.fill", color: AppTheme.video, width: width - 28)
             Menu {
+                Button { openMainMediaPickerAtPlayhead() } label: { Label("현재 위치의 클립 경계에 미디어 추가", systemImage: "plus.rectangle") }
+                Button { openMainMediaPicker() } label: { Label("끝에 미디어 추가", systemImage: "plus") }
                 Button { renameTimelineTrack("main", fallback: "메인 영상") } label: { Label("이름 변경", systemImage: "pencil") }
                 if let clip = selectedClip {
                     Button { duplicateClip(clip) } label: { Label("선택 영상 복제", systemImage: "plus.square.on.square") }
