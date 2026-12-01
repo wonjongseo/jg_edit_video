@@ -150,6 +150,8 @@ struct EditorView: View {
     @AppStorage("transitionSampleAutoplay") var transitionSampleAutoplay = true
     @AppStorage("transitionPortraitFraction") var transitionPortraitFraction = 0.65
     @AppStorage("transitionLandscapeFraction") var transitionLandscapeFraction = 0.65
+    @AppStorage("editor.sharedDetailPortraitFraction") var sharedDetailPortraitFraction = 0.65
+    @AppStorage("editor.sharedDetailLandscapeFraction") var sharedDetailLandscapeFraction = 0.55
     @AppStorage("textPortraitPanelFraction") var textPortraitPanelFraction = 0.65
     @AppStorage("textLandscapePanelFraction") var textLandscapePanelFraction = 0.43
     @State var selectedClipID: UUID?
@@ -825,6 +827,8 @@ struct EditorView: View {
                     AnyView(transitionEditorLayout(size: geometry.size))
                 } else if canvasMode {
                     AnyView(canvasEditorLayout(size: geometry.size))
+                } else if textMode {
+                    textEditorLayout(size: geometry.size)
                 } else if stickerMode {
                     stickerEditorLayout(size: geometry.size)
                 } else if effectDraft != nil || colorDraft != nil {
