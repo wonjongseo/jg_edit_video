@@ -718,7 +718,6 @@ extension EditorView {
     }
 
     var toolNavigation: some View {
-            ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(visibleTools, id: \.1) { icon, title in
@@ -738,10 +737,11 @@ extension EditorView {
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }.padding(.horizontal, 12).padding(.vertical, 3)
-                }
-                .onChange(of: activeTool) { _, value in proxy.scrollTo(value, anchor: .center) }
-                .onChange(of: editorToolMode) { _, _ in proxy.scrollTo(activeTool, anchor: .center) }
-            }
+                    .background {
+                        EditorToolScrollMemoryBridge(memory: browseMemory, mode: editorToolMode)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }.id(editorToolMode)
     }
 
     // MARK: - 타임라인 키프레임 편집
