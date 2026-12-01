@@ -277,6 +277,7 @@ extension EditorView {
                 }
             }
             Section("시간축") {
+                Text("현재 \(playhead.timeLabel) / 전체 \(project.duration.timeLabel)")
                 Button { zoomTimeline(by: 1 / 1.5) } label: { Label("축소", systemImage: "minus.magnifyingglass") }
                 Button { zoomTimeline(by: 1.5) } label: { Label("확대", systemImage: "plus.magnifyingglass") }
                 Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right") }
@@ -299,9 +300,6 @@ extension EditorView {
             ScrollView(.vertical) {
                 LazyVStack(spacing: trackLaneSpacing) {
                     VStack(spacing: 0) {
-                        if !project.clips.isEmpty && motionDraft == nil {
-                            mediaBoundaryStrip(width: width, labelWidth: labelWidth, pps: pps)
-                        }
                         HStack(spacing: 0) {
                             mainTrackHeader(width: labelWidth)
                             ZStack(alignment: .leading) {
@@ -323,6 +321,11 @@ extension EditorView {
                                     }
                                 }.fixedSize(horizontal: true, vertical: false)
                                     .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
+                                if motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
+                                    trackDrag == nil && trackRowDrag == nil && !mainTrimGestureActive && !mainMoveGestureActive {
+                                    mediaBoundaryOverlay(width: width, pps: pps)
+                                        .zIndex(10)
+                                }
                             }.frame(width: width, height: mainTimelineLaneHeight, alignment: .leading).clipped()
                                 .contentShape(Rectangle())
                         }
@@ -426,9 +429,9 @@ extension EditorView {
         }
     }
 
-    // 전환은 영상 경계 바로 위의 독립된 터치 영역에 표시합니다.
-    // 축소하면 겹치는 버튼 대신 작은 경계 표시를 남겨 두고, 선택 클립 주변을 우선합니다.
-    func mediaBoundaryIcon(active: Bool, count: Int = 1) -> some View {
+    // 실제 메인 클립 경계의 세로 중앙에 표시합니다. 시간축 간격을 추가하지 않습니다.
+    // 선택된 클립의 트림 손잡이는 중앙 아이콘 주변에서 계속 조작할 수 있습니다.
+    func mediaBoundaryIcon(active: Bool, count: Int = 1, trimAdjacent: Bool = false) -> some View {
         ZStack(alignment: .topTrailing) {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .semibold))
@@ -441,7 +444,8 @@ extension EditorView {
                     .padding(2).background(AppTheme.surface, in: Capsule())
                     .offset(x: 6, y: -5)
             }
-        }.frame(width: 40, height: 40).contentShape(Rectangle())
+        }.frame(width: trimAdjacent ? 26 : 40, height: trimAdjacent ? 26 : min(40, mainTimelineLaneHeight))
+            .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -456,43 +460,44 @@ extension EditorView {
         }
     }
 
-    func mediaBoundaryStrip(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
+    func mediaBoundaryOverlay(width: CGFloat, pps: CGFloat) -> some View {
         let groups = TimelineMediaBoundary.groups(in: project.clips, center: timelineCenterTime,
                                                   width: width, pixelsPerSecond: pps)
-        return HStack(spacing: 0) {
-            Color.clear.frame(width: labelWidth, height: 40).accessibilityHidden(true)
-            ZStack(alignment: .leading) {
-                Color.clear
-                ForEach(groups) { group in
-                    Group {
-                        if group.boundaries.count == 1, let boundary = group.boundaries.first, !boundary.isInterior {
-                            Button { openMainMediaPicker(before: boundary.rightID) } label: {
-                                mediaBoundaryIcon(active: false)
-                            }.buttonStyle(.plain)
-                                .accessibilityLabel(boundary.title + " 미디어 추가")
-                                .accessibilityIdentifier(boundary.leftID == nil ? "editor.prependMedia" : "editor.appendMedia")
-                        } else {
-                            Menu {
-                                if group.boundaries.count == 1, let boundary = group.boundaries.first {
-                                    mediaBoundaryActions(boundary)
-                                } else {
-                                    ForEach(group.boundaries) { boundary in
-                                        Section(boundary.title) { mediaBoundaryActions(boundary) }
-                                    }
+        return ZStack(alignment: .topLeading) {
+            Color.clear.allowsHitTesting(false)
+            ForEach(groups) { group in
+                let trimAdjacent = selectedTrack == nil && selectedClipID != nil &&
+                    group.boundaries.contains { boundary in
+                        boundary.leftID == selectedClipID || boundary.rightID == selectedClipID
+                    }
+                Group {
+                    if group.boundaries.count == 1, let boundary = group.boundaries.first, !boundary.isInterior {
+                        Button { openMainMediaPicker(before: boundary.rightID) } label: {
+                            mediaBoundaryIcon(active: false, trimAdjacent: trimAdjacent)
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel(boundary.title + " 미디어 추가")
+                            .accessibilityIdentifier(boundary.leftID == nil ? "editor.prependMedia" : "editor.appendMedia")
+                    } else {
+                        Menu {
+                            if group.boundaries.count == 1, let boundary = group.boundaries.first {
+                                mediaBoundaryActions(boundary)
+                            } else {
+                                ForEach(group.boundaries) { boundary in
+                                    Section(boundary.title) { mediaBoundaryActions(boundary) }
                                 }
-                            } label: {
-                                mediaBoundaryIcon(active: group.boundaries.contains(where: { $0.hasTransition }),
-                                                  count: group.boundaries.count)
-                            }.buttonStyle(.plain)
-                                .accessibilityLabel(group.boundaries.count == 1 ? "클립 경계 작업" : "클립 경계 \(group.boundaries.count)개 작업")
-                                .accessibilityIdentifier("editor.mediaBoundary.\(group.id)")
-                        }
-                    }.disabled(importing || audioBusy || trimDragClipID != nil || clipDragID != nil || trackDrag != nil)
-                        .position(x: group.x, y: 20)
-                }
-            }.frame(width: width, height: 40).clipped()
-                .contentShape(Rectangle())
-        }
+                            }
+                        } label: {
+                            mediaBoundaryIcon(active: group.boundaries.contains(where: { $0.hasTransition }),
+                                              count: group.boundaries.count, trimAdjacent: trimAdjacent)
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel(group.boundaries.count == 1 ? "클립 경계 작업" : "클립 경계 \(group.boundaries.count)개 작업")
+                            .accessibilityIdentifier("editor.mediaBoundary.\(group.id)")
+                    }
+                }.disabled(importing || audioBusy)
+                    .position(x: group.x, y: mainTimelineLaneHeight / 2)
+            }
+        }.frame(width: width, height: mainTimelineLaneHeight)
+            .clipped()
     }
 
     func selectLane(_ lane: StudioLane) {
