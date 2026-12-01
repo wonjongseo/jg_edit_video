@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreImage
 import UIKit
+import CryptoKit
 
 
 struct CompositionResult {
@@ -107,7 +108,7 @@ enum CompositionBuilder {
     // 프로젝트 라이브러리와 UIKit 글꼴/오버레이 준비는 메인 액터에서 수행합니다.
     // 실제 프레임 합성은 FrameCompositor / EditorPausedFrameRenderer의 기존 경로에 남깁니다.
     @MainActor
-    static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false) async throws -> CompositionResult {
+    static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false, usePreviewProxies: Bool = false) async throws -> CompositionResult {
         try Task.checkCancellation()
         guard [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
         let usableClips = try validatedClips(project.clips)
@@ -197,9 +198,12 @@ enum CompositionBuilder {
                 throw CompositionError.missingMedia(clip.fileName)
             }
 
-            let source = try await metadata(url, file: clip.fileName)
-            let asset = source.asset
-            let tracks = source.tracks
+            let original = try await metadata(url, file: clip.fileName)
+            let proxyURL = usePreviewProxies ? await PreviewProxyCache.cachedURL(for: url, source: original.video) : nil
+            let videoURL = proxyURL ?? url
+            let source = (proxyURL == nil ? nil : try? await metadata(videoURL, file: clip.fileName)) ?? original
+            let renderURL = source.video === original.video ? url : videoURL
+            let tracks = original.tracks // 오디오는 항상 원본을 사용합니다.
             let sourceVideo = source.video
 
             let videoTimeRange = source.range
@@ -271,7 +275,7 @@ enum CompositionBuilder {
             let rgbCurveData: Data? = clip.rgbCurves?.cube()
             let hslData: Data? = clip.hslAdjustments?.cube()
             let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip,
-                                   start: cursor.seconds, sourceURL: url, sourceRange: sourceRange, sourceSize: naturalSize,
+                                   start: cursor.seconds, sourceURL: renderURL, sourceRange: sourceRange, sourceSize: naturalSize,
                                    chromaData: chromaData, maskImage: maskImage, cropPlacement: cropPlacement,
                                    backgroundImage: backgroundImage, lut: lut, rgbCurveData: rgbCurveData, hslData: hslData)
             planes[videoTrack.trackID, default: []].append(plane)
@@ -340,8 +344,13 @@ enum CompositionBuilder {
             guard start < cursor else { continue }
             let layerURL = library.mediaURL(for: layer.clip, projectID: project.id)
             guard FileManager.default.fileExists(atPath: layerURL.path) else { throw CompositionError.missingMedia(layer.clip.fileName) }
-            let asset = AVURLAsset(url: layerURL)
-            guard let source = try await asset.loadTracks(withMediaType: .video).first else { throw CompositionError.noVideoTrack(layer.clip.fileName) }
+            let original = try await metadata(layerURL, file: layer.clip.fileName)
+            let proxyURL = usePreviewProxies ? await PreviewProxyCache.cachedURL(for: layerURL, source: original.video) : nil
+            let videoURL = proxyURL ?? layerURL
+            let video = (proxyURL == nil ? nil : try? await metadata(videoURL, file: layer.clip.fileName)) ?? original
+            let source = video.video
+            let renderURL = source === original.video ? layerURL : videoURL
+            let asset = original.asset
             guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ExportError.cannotCreateTrack }
             let available = try await source.load(.timeRange)
             let requestedStart = CMTime(seconds: layer.clip.start, preferredTimescale: 600)
@@ -403,7 +412,7 @@ enum CompositionBuilder {
             let chromaData: Data? = layer.clip.advancedChroma?.cube() ?? (layer.greenScreen == true ? layer.chromaCube() : nil)
             let maskImage: CIImage? = LayerMask.make(for: layer)
             let plane = FramePlane(track: track.trackID, transform: placement, clip: layer.clip,
-                                   start: start.seconds, sourceURL: layerURL, sourceRange: sourceRange,
+                                   start: start.seconds, sourceURL: renderURL, sourceRange: sourceRange,
                                    sourceSize: naturalSize, pip: layer, chromaData: chromaData, maskImage: maskImage,
                                    cropPlacement: crop == nil ? nil : CGRect(x: x, y: y, width: fitted.width, height: fitted.height))
             planes[track.trackID] = [plane]
@@ -533,5 +542,102 @@ enum CompositionBuilder {
 
     private static func evenDimension(_ value: CGFloat) -> CGFloat {
         max(2, CGFloat(Int(value.rounded()) & ~1))
+    }
+}
+
+
+// 재생용 프록시는 원본과 독립된 재생 가능 캐시이며 프로젝트나 Undo에 기록하지 않습니다.
+// 원본 타임라인과 영상 방향을 검증할 수 없으면 자동으로 원본을 사용합니다.
+@MainActor
+enum PreviewProxyCache {
+    static let byteLimit = 1_073_741_824
+
+    private static func directory() throws -> URL {
+        let dir = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: true)
+            .appendingPathComponent("FRAME-PreviewProxy-v1", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private static func key(_ url: URL) throws -> String {
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let input = url.standardizedFileURL.path + "|" + String(values.fileSize ?? 0) + "|" +
+            String(values.contentModificationDate?.timeIntervalSince1970 ?? 0)
+        return SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func dimensions(_ track: AVAssetTrack) async throws -> CGSize {
+        let size = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        return CGRect(origin: .zero, size: size).applying(transform).standardized.size
+    }
+
+    private static func validated(_ proxy: URL, source: AVAssetTrack) async throws -> Bool {
+        let asset = AVURLAsset(url: proxy)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { return false }
+        let a = try await source.load(.timeRange), b = try await track.load(.timeRange)
+        let size = try await dimensions(source), small = try await dimensions(track)
+        let fps = try await source.load(.nominalFrameRate), proxyFPS = try await track.load(.nominalFrameRate)
+        guard size.width > 0, size.height > 0, small.width > 0, small.height > 0,
+              abs(size.width / size.height - small.width / small.height) < 0.015,
+              max(small.width, small.height) < max(size.width, size.height),
+              abs(a.start.seconds - b.start.seconds) < 0.002,
+              abs(a.end.seconds - b.end.seconds) < 0.02,
+              fps.isFinite, proxyFPS.isFinite, abs(fps-proxyFPS) < 0.5 else { return false }
+        return true
+    }
+
+    static func cachedURL(for original: URL, source: AVAssetTrack) async -> URL? {
+        guard let dir = try? directory(), let key = try? key(original) else { return nil }
+        let url = dir.appendingPathComponent(key).appendingPathExtension("mp4")
+        guard FileManager.default.fileExists(atPath: url.path),
+              (try? await validated(url, source: source)) == true else { return nil }
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+        return url
+    }
+
+    static func prepare(_ original: URL) async throws -> Bool {
+        try Task.checkCancellation()
+        let asset = AVURLAsset(url: original)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { return false }
+        let size = try await dimensions(track)
+        guard max(size.width, size.height) >= 1920 else { return false }
+        // HDR 및 비표준 원본은 프록시 색/시간의 동등성을 보장할 수 없어 원본을 사용합니다.
+        let formats = try await track.load(.formatDescriptions)
+        for description in formats {
+            if let transfer = CMFormatDescriptionGetExtension(description, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String,
+               transfer.contains("2084") || transfer.contains("HLG") || transfer.contains("2100") { return false }
+        }
+        if await cachedURL(for: original, source: track) != nil { return true }
+        let dir = try directory()
+        let final = dir.appendingPathComponent(try key(original)).appendingPathExtension("mp4")
+        let temporary = dir.appendingPathComponent("building-" + UUID().uuidString).appendingPathExtension("mp4")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset960x540),
+              exporter.supportedFileTypes.contains(.mp4) else { return false }
+        exporter.outputURL = temporary
+        exporter.outputFileType = .mp4
+        exporter.shouldOptimizeForNetworkUse = true
+        await exporter.export()
+        try Task.checkCancellation()
+        guard exporter.status == .completed, try await validated(temporary, source: track) else { return false }
+        let manager = FileManager.default
+        let sizeBytes = (try? temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard sizeBytes > 0, sizeBytes <= byteLimit else { return false }
+        // 기존 플레이어에서 읽는 캐시를 삭제하지 않도록 생성 작업은 사용자 명시 요청에서만 수행합니다.
+        let entries = try manager.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])
+            .filter { !$0.lastPathComponent.hasPrefix("building-") && $0 != final }
+            .compactMap { url -> (URL, Int, Date)? in
+                guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
+                return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+            }.sorted { $0.2 < $1.2 }
+        var total = sizeBytes + entries.reduce(0) { $0 + $1.1 }
+        for entry in entries where total > byteLimit {
+            try manager.removeItem(at: entry.0); total -= entry.1
+        }
+        if manager.fileExists(atPath: final.path) { try manager.removeItem(at: final) }
+        try manager.moveItem(at: temporary, to: final)
+        return true
     }
 }
