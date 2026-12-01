@@ -469,6 +469,29 @@ struct EditProject: Identifiable, Codable, Hashable {
         return true
     }
 
+    // 존재하지 않는 타임라인 행은 드롭 확정 시에만 생성합니다.
+    // 행 순서 변경과 객체의 합성 순서는 독립적이며 하나의 Undo로 복원됩니다.
+    mutating func insertTextTimelineRow(id: UUID, before: String?, orderedRows: [String]) -> Bool {
+        let rows = textTimelineRows
+        guard let source = rows[id] else { return false }
+        let sourceKey = "overlay:" + source.uuidString
+        guard orderedRows.contains(sourceKey), before == nil || orderedRows.contains(before!) else { return false }
+        // 원래 한 개뿐인 행의 바로 앞/뒤로 옮기는 것은 실질적인 변화가 아닙니다.
+        if rows.values.filter({ $0 == source }).count == 1,
+           let index = orderedRows.firstIndex(of: sourceKey) {
+            let following = index + 1 < orderedRows.count ? orderedRows[index + 1] : nil
+            if before == sourceKey || before == following { return false }
+        }
+        let newID = UUID()
+        guard moveTextOverlay(id: id, toRow: newID) else { return false }
+        var order = orderedRows
+        let insertion = before.flatMap { order.firstIndex(of: $0) } ?? order.endIndex
+        order.insert("overlay:" + newID.uuidString, at: insertion)
+        if !textTimelineRows.values.contains(source) { order.removeAll { $0 == sourceKey } }
+        timelineTrackOrder = order
+        return true
+    }
+
     var duration: Double { clips.reduce(0) { $0 + $1.duration } }
     static func == (lhs: EditProject, rhs: EditProject) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
