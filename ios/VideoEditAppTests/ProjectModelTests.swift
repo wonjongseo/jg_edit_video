@@ -4491,10 +4491,73 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.clips, after)
         var complex = EditProject(name: "complex", clips: [clip])
         complex.overlays = [CanvasOverlay(text: "keep", x: 0.5, y: 0.5)]
-        XCTAssertFalse(complex.applySmartClipEdit(plan))
-        XCTAssertEqual(complex.clips, [clip])
+        XCTAssertTrue(complex.applySmartClipEdit(plan))
+        XCTAssertEqual(complex.clips.count, 2)
+        XCTAssertEqual(complex.canvasOverlays.count, 2)
+        XCTAssertEqual(complex.duration, 3 - plan.removedDuration, accuracy: 0.001)
         XCTAssertNil(AudioWaveform(start: 0, duration: 10, peaks: Array(repeating: 0, count: 1000))
             .smartEditRanges(clipStart: 2, clipEnd: 8, speed: 2, mode: .silence))
+    }
+
+    func testExtendedSmartRipplePreservesUnrelatedAndLockedLayers() throws {
+        let clip = EditClip(fileName: "a.mp4", sourceDuration: 10, end: 10)
+        var project = EditProject(name: "ripple", clips: [clip])
+        var before = CanvasOverlay(text: "before", x: 0.5, y: 0.5)
+        before.visibleFrom = 0; before.visibleUntil = 2
+        var after = CanvasOverlay(text: "after", x: 0.5, y: 0.5)
+        after.visibleFrom = 7; after.visibleUntil = 9
+        var locked = CanvasOverlay(text: "locked", x: 0.5, y: 0.5)
+        locked.visibleFrom = 3; locked.visibleUntil = 7; locked.locked = true
+        project.overlays = [before, after, locked]
+        let audio = AudioCue(file: "a.caf", label: "voice", start: 1, sourceStart: 2, length: 8)
+        project.cues = [audio]
+        let plan = SmartClipEditPlan(original: clip, mode: .silence, ranges: [0..<3, 5..<10])
+        XCTAssertTrue(project.applySmartClipEdit(plan))
+        XCTAssertEqual(project.duration, 8, accuracy: 0.001)
+        XCTAssertEqual(project.canvasOverlays[0], before)
+        XCTAssertEqual(project.canvasOverlays[1].visibleFrom ?? -1, 5, accuracy: 0.001)
+        XCTAssertEqual(project.canvasOverlays[2], locked)
+        let pieces = try XCTUnwrap(project.cues)
+        XCTAssertEqual(pieces.count, 2)
+        XCTAssertEqual(pieces[1].start, 3, accuracy: 0.001)
+        XCTAssertEqual(pieces[1].sourceStart, 6, accuracy: 0.001)
+        XCTAssertEqual(pieces[0].laneID, pieces[1].laneID)
+    }
+
+    func testExtendedMotionAndAudioBalanceRoundTrip() throws {
+        var item = CanvasOverlay(text: "motion", x: 0.5, y: 0.5)
+        var tracks = item.visualTracks
+        tracks[.scaleX] = [MotionPoint(time: 0, x: 1, y: 0), MotionPoint(time: 2, x: 3, y: 0)]
+        tracks[.anchorY] = [MotionPoint(time: 0, x: 0.25, y: 0)]
+        tracks[.textFillOpacity] = [MotionPoint(time: 0, x: 0.5, y: 0)]
+        item.visualTracks = tracks
+        let restored = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(restored.visualTracks, tracks)
+        let value = restored.motionValue(at: 1)
+        XCTAssertEqual(value.axisScale.width, 2, accuracy: 0.001)
+        XCTAssertEqual(value.anchor.y, 0.25, accuracy: 0.001)
+        XCTAssertEqual(value.scalar(.textFillOpacity), 0.5, accuracy: 0.001)
+        var audio = AudioCue(file: "voice.caf", label: "voice", start: 0)
+        audio.setBalancePoint(at: 0, value: -1)
+        audio.setBalancePoint(at: 2, value: 1)
+        let decoded = try JSONDecoder().decode(AudioCue.self, from: JSONEncoder().encode(audio))
+        XCTAssertEqual(decoded.balance(at: 1), 0, accuracy: 0.001)
+        let gains = AudioBalancePoint.gains(-0.5)
+        XCTAssertEqual(gains.0, 1, accuracy: 0.001)
+        XCTAssertEqual(gains.1, 0.5, accuracy: 0.001)
+    }
+
+    func testPeriodicBeatAndShortCaptionCandidates() throws {
+        var peaks = [Float](repeating: 0.01, count: 1000)
+        for i in stride(from: 25, to: 1000, by: 50) { peaks[i] = 0.85 }
+        let wave = AudioWaveform(start: 0, duration: 10, peaks: peaks)
+        let ranges = try XCTUnwrap(wave.smartEditRanges(clipStart: 0, clipEnd: 10, speed: 1, mode: .beats))
+        XCTAssertGreaterThan(ranges.count, 5)
+        XCTAssertEqual(ranges.first?.lowerBound ?? -1, 0, accuracy: 0.001)
+        XCTAssertEqual(ranges.last?.upperBound ?? -1, 10, accuracy: 0.001)
+        let cues = CaptionRecognitionPolicy.cues(segments: [("하나", 0, 0.4), ("둘", 0.5, 0.4)],
+            sourceStart: 0, sourceEnd: 2, clipStart: 0, clipDuration: 2, speed: 1, cursor: 0, locale: "ko-KR", shortSegments: true)
+        XCTAssertEqual(cues.map(\.text), ["하나", "둘"])
     }
 
     func testSmartTransientSplitKeepsDurationAndRejectsInvalidPlan() throws {
