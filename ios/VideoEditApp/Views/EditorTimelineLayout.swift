@@ -682,8 +682,8 @@ struct EditorWorkspaceResizeHandle: View {
 // clips. Unlike a SwiftUI sequenced DragGesture/context menu it has no drag
 // recognizer competing with a normal swipe before the hold is recognized.
 struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
-    let canBegin: () -> Bool
-    let onBegin: () -> Void
+    let canBegin: (CGPoint) -> Bool
+    let onBegin: (CGPoint) -> Bool
     let onChange: (CGPoint) -> Void
     let onFinish: (CGPoint, Bool) -> Void
 
@@ -692,20 +692,19 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             abs(translation.y) >= 6 && abs(translation.y) > abs(translation.x)
     }
 
+    static func edgeStep(y: CGFloat, height: CGFloat) -> CGFloat {
+        guard y.isFinite, height.isFinite, height > 0 else { return 0 }
+        let band = min(48, height / 3)
+        if y < band { return -min(8, max(0, (band-y)/band*8)) }
+        if y > height-band { return min(8, max(0, (y-height+band)/band*8)) }
+        return 0
+    }
+
     final class Probe: UIView {
         var onAttach: ((Probe) -> Void)?
-        override func didMoveToSuperview() {
-            super.didMoveToSuperview()
-            onAttach?(self)
-        }
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            onAttach?(self)
-        }
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            onAttach?(self)
-        }
+        override func didMoveToSuperview() { super.didMoveToSuperview(); onAttach?(self) }
+        override func didMoveToWindow() { super.didMoveToWindow(); onAttach?(self) }
+        override func layoutSubviews() { super.layoutSubviews(); onAttach?(self) }
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -714,6 +713,10 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
         weak var scrollView: UIScrollView?
         private var started = false
         private var anchor = CGPoint.zero
+        private var startOffset: CGFloat = 0
+        private var latest = CGPoint.zero
+        private var panWasEnabled = true
+        private var displayLink: CADisplayLink?
         private lazy var hold: UILongPressGestureRecognizer = {
             let value = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
             value.minimumPressDuration = 0.30
@@ -724,9 +727,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             return value
         }()
 
-        init(_ configuration: TimelineTrackHeaderHoldBridge) {
-            self.configuration = configuration
-        }
+        init(_ configuration: TimelineTrackHeaderHoldBridge) { self.configuration = configuration }
 
         func attach(from probe: Probe) {
             guard probe.window != nil else { detach(); return }
@@ -735,12 +736,8 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             while let view = ancestor {
                 if let scroll = view as? UIScrollView {
                     guard scrollView !== scroll else { return }
-                    detach()
-                    self.probe = probe
-                    scrollView = scroll
+                    detach(); self.probe = probe; scrollView = scroll
                     scroll.addGestureRecognizer(hold)
-                    // Do NOT require the scroll pan to wait for the hold.
-                    // Movement before 300 ms should immediately remain native scrolling.
                     return
                 }
                 ancestor = view.superview
@@ -748,67 +745,84 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
         }
 
         func detach() {
-            let wasStarted = started
-            started = false
+            if started { finish(cancelled: true) }
+            displayLink?.invalidate(); displayLink = nil
             scrollView?.removeGestureRecognizer(hold)
-            scrollView = nil
-            probe = nil
-            if wasStarted {
-                let finish = configuration.onFinish
-                DispatchQueue.main.async { finish(.zero, true) }
-            }
+            scrollView = nil; probe = nil
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard let probe, let scrollView, probe.window != nil,
-                  configuration.canBegin() else { return false }
-            let point = touch.location(in: scrollView)
-            return scrollView.bounds.contains(point) &&
-                probe.bounds.contains(probe.convert(point, from: scrollView))
+                  scrollView.bounds.contains(touch.location(in: scrollView)) else { return false }
+            return configuration.canBegin(touch.location(in: probe))
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let scrollView, configuration.canBegin() else { return false }
+            guard let scrollView, let probe else { return false }
             let pan = scrollView.panGestureRecognizer.state
-            return pan != .began && pan != .changed
+            return pan != .began && pan != .changed && configuration.canBegin(hold.location(in: probe))
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            false
+            otherGestureRecognizer === scrollView?.panGestureRecognizer
+        }
+
+        private var translation: CGPoint {
+            CGPoint(x: latest.x-anchor.x, y: latest.y-anchor.y + (scrollView?.contentOffset.y ?? startOffset)-startOffset)
+        }
+
+        @objc private func tick(_ link: CADisplayLink) {
+            guard started, let scroll = scrollView else { return }
+            let y = scroll.convert(latest, from: nil).y - scroll.bounds.minY
+            let step = TimelineTrackHeaderHoldBridge.edgeStep(y: y, height: scroll.bounds.height) * CGFloat(link.duration * 60)
+            let low = -scroll.adjustedContentInset.top
+            let high = max(low, scroll.contentSize.height-scroll.bounds.height+scroll.adjustedContentInset.bottom)
+            let next = min(high, max(low, scroll.contentOffset.y + step))
+            if abs(next-scroll.contentOffset.y) > 0.01 {
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: next), animated: false)
+                configuration.onChange(translation)
+            }
+        }
+
+        private func finish(cancelled: Bool) {
+            guard started else { return }
+            let delta = translation
+            started = false
+            displayLink?.invalidate(); displayLink = nil
+            scrollView?.panGestureRecognizer.isEnabled = panWasEnabled
+            configuration.onFinish(delta, cancelled)
         }
 
         @objc private func handle(_ recognizer: UILongPressGestureRecognizer) {
-            let location = recognizer.location(in: nil)
+            latest = recognizer.location(in: nil)
             switch recognizer.state {
             case .began:
-                guard configuration.canBegin() else { return }
-                started = true
-                anchor = location
-                configuration.onBegin()
+                guard let probe, let scroll = scrollView,
+                      configuration.onBegin(recognizer.location(in: probe)) else { return }
+                started = true; anchor = latest; startOffset = scroll.contentOffset.y
+                // Disable only the native pan while the hold owns the touch, not
+                // the entire scroll view (which cancels its attached recognizers).
+                panWasEnabled = scroll.panGestureRecognizer.isEnabled
+                scroll.panGestureRecognizer.isEnabled = false
+                let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+                link.add(to: .main, forMode: .common); displayLink = link
             case .changed:
-                guard started else { return }
-                configuration.onChange(CGPoint(x: location.x - anchor.x, y: location.y - anchor.y))
+                if started { configuration.onChange(translation) }
             case .ended, .cancelled, .failed:
-                guard started else { return }
-                started = false
-                configuration.onFinish(CGPoint(x: location.x - anchor.x, y: location.y - anchor.y),
-                                       recognizer.state != .ended)
+                finish(cancelled: recognizer.state != .ended)
             default: break
             }
         }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
-
     func makeUIView(context: Context) -> Probe {
-        let view = Probe()
-        view.isUserInteractionEnabled = false
+        let view = Probe(); view.isUserInteractionEnabled = false
         let coordinator = context.coordinator
         view.onAttach = { [weak coordinator] probe in coordinator?.attach(from: probe) }
         return view
     }
-
     func updateUIView(_ uiView: Probe, context: Context) {
         context.coordinator.configuration = self
         let coordinator = context.coordinator
@@ -816,9 +830,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             if let uiView { coordinator?.attach(from: uiView) }
         }
     }
-
     static func dismantleUIView(_ uiView: Probe, coordinator: Coordinator) {
-        uiView.onAttach = nil
-        coordinator.detach()
+        uiView.onAttach = nil; coordinator.detach()
     }
 }

@@ -459,17 +459,10 @@ extension EditorView {
                 contextualOptionButton(.opacity, icon: "circle.lefthalf.filled").disabled(item.locked == true)
             }
             }.id("motion")
-            EditorActionSection(title: "배치 및 보호") {
-            contextualOptionButton(.timing, icon: "clock").disabled(item.locked == true)
-            overlayOrderButton(item)
-            mainClipAction(item.hidden == true ? "표시" : "숨기기", icon: item.hidden == true ? "eye" : "eye.slash") {
-                editOverlay(item) { $0.hidden = $0.hidden != true }
-            }.disabled(item.locked == true)
-            mainClipAction(item.locked == true ? "잠금 해제" : "잠금", icon: item.locked == true ? "lock.open" : "lock") {
-                guard let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
-                pushUndo(); project.overlays?[index].locked = item.locked != true; persist()
-            }
-            }.id("protect")
+            EditorActionSection(title: "배치") {
+                contextualOptionButton(.timing, icon: "clock").disabled(item.locked == true)
+                overlayOrderButton(item)
+            }.id("placement")
         }.scrollTargetLayout().padding(.bottom, 2)
     }
 
@@ -528,18 +521,11 @@ extension EditorView {
                 contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
                     .disabled(layer.locked == true || layer.hidden == true || trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
             }.id("layer")
-            EditorActionSection(title: "배치 및 보호") {
-            mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {
-                pushUndo(); project.videoLayers = (project.videoLayers ?? []).filter { $0.id != layer.id } + [layer]; persist(); refreshPreview()
-            }.disabled(layer.locked == true)
-            mainClipAction(layer.hidden == true ? "표시" : "숨기기", icon: layer.hidden == true ? "eye" : "eye.slash") {
-                editLayer(layer) { $0.hidden = $0.hidden != true }
-            }.disabled(layer.locked == true)
-            mainClipAction(layer.locked == true ? "잠금 해제" : "잠금", icon: layer.locked == true ? "lock.open" : "lock") {
-                guard let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }
-                pushUndo(); project.videoLayers?[index].locked = layer.locked != true; persist()
-            }
-            }.id("protect")
+            EditorActionSection(title: "합성 순서") {
+                mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {
+                    pushUndo(); project.videoLayers = (project.videoLayers ?? []).filter { $0.id != layer.id } + [layer]; persist(); refreshPreview()
+                }.disabled(layer.locked == true)
+            }.id("stack")
             EditorActionSection(title: "레이어 관리") {
             mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
                 pausePlayback(); addingVideoLayer = true; showAddPicker = true

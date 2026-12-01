@@ -157,7 +157,7 @@ extension EditorView {
                 }.disabled(importing).accessibilityLabel("메인 영상 또는 사진 추가").accessibilityIdentifier("editor.addTrack")
             }.padding(.horizontal, 8).foregroundStyle(AppTheme.primaryText)
             GeometryReader { proxy in
-                let labelWidth: CGFloat = 76
+                let labelWidth: CGFloat = 94
                 let width = max(1, proxy.size.width - labelWidth)
                 let pps = 60 * timelineZoom
                 VStack(spacing: 0) {
@@ -191,6 +191,12 @@ extension EditorView {
                 Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
             }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }.padding(.top, 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+        .alert("트랙 이름 변경", isPresented: Binding(get: { timelineRenameID != nil && !showTimelineManager },
+            set: { if !$0 && !showTimelineManager { timelineRenameID = nil } })) {
+            TextField("트랙 이름", text: $timelineRenameDraft)
+            Button("취소", role: .cancel) { timelineRenameID = nil }
+            Button("저장") { saveTimelineTrackName(); timelineRenameID = nil }
+        } message: { Text("빈 이름을 저장하면 기본 이름으로 돌아갑니다.") }
         .task(id: timelineMovingID) {
             guard let id = timelineMovingID else { return }
             while !Task.isCancelled, timelineMovingID == id {
@@ -248,7 +254,7 @@ extension EditorView {
                             transitionTimelineStrip(width: width, labelWidth: labelWidth, pps: pps)
                         }
                         HStack(spacing: 0) {
-                            laneLabel(timelineTrackName("main", fallback: "메인 영상"), icon: "film.fill", color: AppTheme.video, width: labelWidth)
+                            mainTrackHeader(width: labelWidth)
                             ZStack(alignment: .leading) {
                                 AppTheme.elevated.opacity(0.6)
                                     .contentShape(Rectangle())
@@ -290,6 +296,17 @@ extension EditorView {
                         }
                     }
                 }.padding(.bottom, 4)
+                    .background {
+                        TimelineTrackHeaderHoldBridge(
+                            canBegin: { point in trackHeaderRow(at: point, labelWidth: labelWidth) != nil && canBeginTrackHeaderReorder },
+                            onBegin: { point in
+                                guard let row = trackHeaderRow(at: point, labelWidth: labelWidth) else { return false }
+                                return beginTrackHeaderReorder(row)
+                            },
+                            onChange: { updateTrackHeaderReorder(translation: $0) },
+                            onFinish: { finishTrackHeaderReorder(translation: $0, cancelled: $1) })
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
                     .background(alignment: .topLeading) {
                         TimelineHorizontalPanBridge(labelWidth: labelWidth,
                             canBegin: { canBeginTimelineContentScrub(pps: pps) },
@@ -312,7 +329,7 @@ extension EditorView {
                             .accessibilityHidden(true)
                     }
             }.scrollIndicators(.visible)
-            .scrollDisabled(trackRowDrag != nil || trackDrag != nil || clipDragID != nil || trimDragClipID != nil)
+            .scrollDisabled(trackDrag != nil || clipDragID != nil || trimDragClipID != nil)
             .frame(maxHeight: .infinity)
             .onChange(of: studioLanes.map(\.id), initial: true) { _, next in
                 let old = timelineKnownLaneIDs
@@ -447,88 +464,147 @@ extension EditorView {
     }
 
     func trackOrderButton(_ row: StudioLane, index: Int, count: Int, width: CGFloat, height: CGFloat) -> some View {
-        Button { selectLane(row) } label: {
-            VStack(spacing: 2) {
-                HStack(spacing: 5) {
-                if row.id == .cue(project.id) {
-                    Text("A1").font(.system(size: 11, weight: .bold)).foregroundStyle(row.color)
-                } else {
-                    Image(systemName: row.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(row.color)
-                }
-                if count > 1 {
-                    Image(systemName: "line.3.horizontal").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(trackRowDrag?.id == row.id ? AppTheme.accent : AppTheme.secondaryText)
-                }
-                }
-                Text(timelineTrackName(row.id.storageID, fallback: row.title))
-                    .font(.system(size: 9, weight: .medium)).lineLimit(1).padding(.horizontal, 3)
-            }.frame(width: width, height: height)
-                .background(AppTheme.background.opacity(0.55)).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("트랙 선택 및 순서 이동: \(row.title)")
-        .accessibilityHint("위아래로 쓸어 스크롤하고, 길게 누른 뒤 드래그하여 순서를 바꿉니다. 영상 합성 순서나 재생 시간은 변경하지 않습니다.")
-        .background {
-            TimelineTrackHeaderHoldBridge(
-                canBegin: {
-                    motionDraft == nil && advancedVisualDraft == nil &&
-                    timelineCollapsedGroups.isEmpty && studioLanes.count > 1 &&
-                    trackRowGestureID == nil && trackRowDrag == nil &&
-                    trackDrag == nil && trimDragClipID == nil && clipDragID == nil &&
-                    scrubStart == nil && !timelineScrubActive
-                },
-                onBegin: {
-                    trackRowGestureID = row.id
-                },
-                onChange: { translation in
-                    updateTrackHeaderReorder(row, translation: translation)
-                },
-                onFinish: { translation, cancelled in
-                    finishTrackHeaderReorder(row, translation: translation, cancelled: cancelled)
-                })
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .accessibilityAction(named: Text("위로 이동")) { moveTrackRow(row.id, to: index - 1) }
-        .accessibilityAction(named: Text("아래로 이동")) { moveTrackRow(row.id, to: index + 1) }
-        .accessibilityAction(named: Text("첫 번째로 이동")) { moveTrackRow(row.id, to: 0) }
-        .accessibilityAction(named: Text("마지막으로 이동")) { moveTrackRow(row.id, to: count - 1) }
+        let locked = row.clips.contains { isTrackLocked($0.id) }
+        let hidden = row.clips.contains { isTrackHidden($0.id) }
+        return HStack(spacing: 0) {
+            Button { selectLane(row) } label: {
+                VStack(spacing: 2) {
+                    HStack(spacing: 3) {
+                        Image(systemName: row.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(row.color)
+                        if locked { Image(systemName: "lock.fill").font(.system(size: 9)) }
+                        if hidden { Image(systemName: isAudioLane(row.id) ? "speaker.slash" : "eye.slash").font(.system(size: 9)) }
+                        if count > 1 { Image(systemName: "line.3.horizontal").font(.system(size: 10)) }
+                    }.foregroundStyle(AppTheme.secondaryText)
+                    Text(timelineTrackName(row.id.storageID, fallback: row.title))
+                        .font(.system(size: 9, weight: .medium)).lineLimit(1)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel("트랙 선택: \(row.title)")
+                .accessibilityHint("세로 스와이프는 스크롤, 길게 누른 후 이동은 순서 변경")
+            Menu {
+                trackHeaderMenu(row, index: index, count: count)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 28, height: height).contentShape(Rectangle())
+            }.accessibilityLabel(row.title + " 트랙 관리")
+                .disabled(trackRowGestureActive)
+        }.frame(width: width, height: height)
+            .background(AppTheme.background.opacity(0.55))
+            .accessibilityAction(named: Text("위로 이동")) { moveTrackRow(row.id, to: index - 1) }
+            .accessibilityAction(named: Text("아래로 이동")) { moveTrackRow(row.id, to: index + 1) }
     }
 
-    func updateTrackHeaderReorder(_ row: StudioLane, translation: CGPoint) {
-        guard trackRowGestureID == row.id, motionDraft == nil, advancedVisualDraft == nil,
-              timelineCollapsedGroups.isEmpty, trackDrag == nil,
-              trimDragClipID == nil, clipDragID == nil, scrubStart == nil else { return }
-        if trackRowDrag == nil {
-            guard TimelineTrackHeaderHoldBridge.canStartReorder(translation) else { return }
-            let lanes = studioLanes
-            let order = lanes.map { $0.id.storageID }
-            guard order.count > 1, let index = order.firstIndex(of: row.id.storageID) else { return }
-            let rowPitches = lanes.map { laneHeight($0) + trackLaneSpacing }
-            pausePlayback(); selectLane(row)
-            trackRowDrag = TrackRowDrag(id: row.id, order: order, rowPitches: rowPitches,
-                                        startIndex: index, targetIndex: index)
+    var canBeginTrackHeaderReorder: Bool {
+        motionDraft == nil && advancedVisualDraft == nil && !overlayDraftMode &&
+        visibleStudioLanes.count > 1 && trackRowGestureID == nil && trackRowDrag == nil &&
+        trackDrag == nil && trimDragClipID == nil && clipDragID == nil &&
+        scrubStart == nil && !timelineScrubActive
+    }
+
+    func trackHeaderRow(at point: CGPoint, labelWidth: CGFloat) -> StudioLane? {
+        guard point.x >= 0, point.x < labelWidth - 28, point.y.isFinite else { return nil }
+        var top = mainTimelineLaneHeight + trackLaneSpacing + (project.clips.count > 1 && motionDraft == nil ? 40 : 0)
+        for lane in visibleStudioLanes {
+            let height = laneHeight(lane)
+            let headerHeight = isAudioLane(lane.id) ? height - 25 : height
+            if point.y >= top && point.y < top + headerHeight { return lane }
+            top += height + trackLaneSpacing
         }
-        guard let drag = trackRowDrag, drag.id == row.id else { return }
-        let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: translation.y,
-                                                    rowPitches: drag.rowPitches)
+        return nil
+    }
+
+    func beginTrackHeaderReorder(_ row: StudioLane) -> Bool {
+        guard canBeginTrackHeaderReorder else { return false }
+        let lanes = visibleStudioLanes
+        let order = lanes.map { $0.id.storageID }
+        guard let index = lanes.firstIndex(where: { $0.id == row.id }) else { return false }
+        pausePlayback()
+        trackRowGestureID = row.id
+        trackRowDrag = TrackRowDrag(id: row.id, order: order,
+            rowPitches: lanes.map { laneHeight($0) + trackLaneSpacing }, startIndex: index, targetIndex: index)
+        UISelectionFeedbackGenerator().selectionChanged()
+        return true
+    }
+
+    func updateTrackHeaderReorder(translation: CGPoint) {
+        guard let drag = trackRowDrag, trackRowGestureID == drag.id,
+              visibleStudioLanes.map({ $0.id.storageID }) == drag.order else { return }
+        let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: translation.y, rowPitches: drag.rowPitches)
         if target != drag.targetIndex {
             trackRowDrag?.targetIndex = target
             UISelectionFeedbackGenerator().selectionChanged()
         }
     }
 
-    func finishTrackHeaderReorder(_ row: StudioLane, translation: CGPoint, cancelled: Bool) {
-        guard trackRowGestureID == row.id else { return }
+    func finishTrackHeaderReorder(translation: CGPoint, cancelled: Bool) {
         let drag = trackRowDrag
-        trackRowGestureID = nil
-        trackRowDrag = nil
-        guard !cancelled, let drag, drag.id == row.id,
-              timelineCollapsedGroups.isEmpty,
-              studioLanes.map({ $0.id.storageID }) == drag.order else { return }
-        let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: translation.y,
-                                                    rowPitches: drag.rowPitches)
-        moveTrackRow(row.id, to: target)
+        trackRowGestureID = nil; trackRowDrag = nil
+        guard !cancelled, let drag,
+              visibleStudioLanes.map({ $0.id.storageID }) == drag.order else { return }
+        let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: translation.y, rowPitches: drag.rowPitches)
+        guard target != drag.startIndex, drag.order.indices.contains(target),
+              let index = studioLanes.firstIndex(where: { $0.id.storageID == drag.order[target] }) else { return }
+        moveTrackRow(drag.id, to: index)
+    }
+
+    @ViewBuilder
+    func trackHeaderMenu(_ row: StudioLane, index: Int, count: Int) -> some View {
+        Button { renameTimelineTrack(row.id.storageID, fallback: row.title) } label: { Label("이름 변경", systemImage: "pencil") }
+        if row.clips.count == 1, let clip = row.clips.first {
+            trackClipManagementMenu(clip)
+        } else {
+            // Audio lanes may contain several distinct clips. Make the scope explicit.
+            ForEach(row.clips) { clip in
+                Menu(clip.title + " · " + clip.start.timeLabel) { trackClipManagementMenu(clip) }
+            }
+        }
+        Section("타임라인 순서") {
+            Button { moveTrackRow(row.id, to: index - 1) } label: { Label("위로 이동", systemImage: "arrow.up") }.disabled(index == 0)
+            Button { moveTrackRow(row.id, to: index + 1) } label: { Label("아래로 이동", systemImage: "arrow.down") }.disabled(index >= count - 1)
+            Button { moveTrackRow(row.id, to: 0) } label: { Label("첫 번째로 이동", systemImage: "arrow.up.to.line") }.disabled(index == 0)
+            Button { moveTrackRow(row.id, to: count - 1) } label: { Label("마지막으로 이동", systemImage: "arrow.down.to.line") }.disabled(index >= count - 1)
+        }
+    }
+
+    @ViewBuilder
+    func trackClipManagementMenu(_ row: StudioTrack) -> some View {
+        let locked = isTrackLocked(row.id)
+        let hidden = isTrackHidden(row.id)
+        if row.id == .music {
+            Button(role: .destructive) {
+                pushUndo(); project.musicFile = nil; project.musicStart = nil
+                if selectedTrack == .music { clearTimelineSelection() }
+                persist(); refreshPreview()
+            } label: { Label("삭제", systemImage: "trash") }
+        } else {
+            Button { toggleManagedTrackLock(row.id) } label: { Label(locked ? "잠금 해제" : "잠금", systemImage: locked ? "lock.open" : "lock") }
+            Button { toggleManagedTrackVisibility(row.id) } label: {
+                Label(isAudioLane(row.id) ? (hidden ? "음소거 해제" : "음소거") : (hidden ? "표시" : "숨기기"),
+                      systemImage: isAudioLane(row.id) ? (hidden ? "speaker.wave.2" : "speaker.slash") : (hidden ? "eye" : "eye.slash"))
+            }.disabled(locked)
+            if !isLinkedOriginalTrack(row.id) {
+                Button { duplicateManagedTrack(row.id) } label: { Label("복제", systemImage: "plus.square.on.square") }.disabled(locked)
+                Button(role: .destructive) { deleteManagedTrack(row.id) } label: { Label("삭제", systemImage: "trash") }.disabled(locked)
+            }
+        }
+    }
+
+    func mainTrackHeader(width: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            laneLabel(timelineTrackName("main", fallback: "메인 영상"), icon: "film.fill", color: AppTheme.video, width: width - 28)
+            Menu {
+                Button { renameTimelineTrack("main", fallback: "메인 영상") } label: { Label("이름 변경", systemImage: "pencil") }
+                if let clip = selectedClip {
+                    Button { duplicateClip(clip) } label: { Label("선택 영상 복제", systemImage: "plus.square.on.square") }
+                    Button(role: .destructive) { removeClip(clip) } label: { Label("선택 영상 삭제", systemImage: "trash") }
+                        .disabled(project.clips.count <= 1)
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 28, height: mainTimelineLaneHeight)
+            }.accessibilityLabel("메인 영상 트랙 관리")
+        }.frame(width: width, height: mainTimelineLaneHeight)
+            .background(AppTheme.background.opacity(0.55))
     }
 
     func moveTrackRow(_ id: TrackKind, to index: Int) {

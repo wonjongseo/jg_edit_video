@@ -814,23 +814,14 @@ extension EditorView {
                     }.disabled(cue.locked == true)
                 }
             }
-            audioMoreSectionTitle("클립 배치 · 보호")
+            audioMoreSectionTitle("클립 배치")
             EditorActionGrid {
                 if cue.kind != "original" {
                     audioMoreRow("재생 위치 이동", subtitle: "클립의 시작점을 현재 재생 위치에 맞춤",
                                  icon: "arrow.left.arrow.right") { moveAudioCueToPlayhead(cue) }
                         .disabled(cue.locked == true)
                 }
-                audioMoreRow("음소거", subtitle: "클립을 삭제하지 않고 소리만 끄기",
-                             icon: cue.muted == true ? "speaker.slash" : "speaker.wave.2",
-                             status: cue.muted == true ? "켜짐" : "꺼짐") {
-                    updateAudioCue(cue.id) { $0.muted = $0.muted != true }
-                }.disabled(cue.locked == true)
-                audioMoreRow("클립 잠금", subtitle: "실수로 이동, 분할, 삭제하거나 수정하지 못하도록 보호",
-                             icon: cue.locked == true ? "lock.fill" : "lock.open",
-                             status: cue.locked == true ? "잠김" : "해제") {
-                    updateAudioCue(cue.id, allowLocked: true, refresh: false) { $0.locked = $0.locked != true }
-                }
+                // Mute and lock are managed from the timeline header menu.
             }
         }
     }
