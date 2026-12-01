@@ -41,7 +41,7 @@ extension EditorView {
             guard let clip = project.clips.first(where:{$0.id == id}), clip.duration > 0.02 else { return nil }
             let index = project.clips.firstIndex(where:{$0.id == id}) ?? 0
             return VisualMotionDraft(target:target,label:"영상 \(index+1)",timelineStart:clipStart(clip),duration:clip.duration,
-                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionColorFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange)
+                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange)
         case .pip(let id):
             guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
             let layer = layers[index]
@@ -50,7 +50,7 @@ extension EditorView {
                   previewCanvas.height > 0, let source = pipSizes[id] else { return nil }
             let size = layer.fittedSize(in:previewCanvas,source:source)
             let fallback = VisualMotionValue(position:layer.defaultPosition(index:index,in:previewCanvas,size:size),
-                scale:layer.safeScale,rotation:layer.rotation ?? 0,opacity:layer.safeOpacity)
+                scale:layer.safeScale,rotation:layer.rotation ?? 0,opacity:layer.safeOpacity,colorValues:layer.motionPropertyFallback)
             return VisualMotionDraft(target:target,label:"PIP 영상",timelineStart:layer.start,duration:duration,
                 origin:0,rate:1,fallback:fallback,tracks:layer.visualTracks)
         case .overlay(let id):
@@ -58,7 +58,7 @@ extension EditorView {
             let range = item.interval(duration:project.duration)
             guard range.upperBound-range.lowerBound > 0.02 else { return nil }
             let fallback = VisualMotionValue(position:CGPoint(x:item.x,y:item.y),scale:item.safeScale,
-                rotation:item.safeRotation,opacity:item.safeOpacity)
+                rotation:item.safeRotation,opacity:item.safeOpacity,colorValues:item.motionPropertyFallback)
             return VisualMotionDraft(target:target,label:item.text == nil ? "스티커" : "텍스트",
                 timelineStart:range.lowerBound,duration:range.upperBound-range.lowerBound,origin:range.lowerBound,
                 rate:1,fallback:fallback,tracks:item.visualTracks)
@@ -195,15 +195,28 @@ extension EditorView {
 
     var motionAllowedChannels: [VisualMotionChannel] {
         guard let draft = motionDraft else { return VisualMotionChannel.transformChannels }
-        if case .main(let id) = draft.target {
-            let clip = project.clips.first { $0.id == id }
-            let transforms: [VisualMotionChannel] = draft.tracks.hasIndependentPosition
-                ? [.positionX, .positionY, .scale, .rotation, .opacity] : VisualMotionChannel.transformChannels
-            return transforms + VisualMotionChannel.colorChannels.filter {
-                $0 != .filterIntensity || clip?.tintFilter != nil
-            }
+        var channels: [VisualMotionChannel] = draft.tracks.hasIndependentPosition
+            ? [.positionX,.positionY,.scale,.rotation,.opacity] : VisualMotionChannel.transformChannels
+        channels += VisualMotionChannel.extraTransformChannels
+        let clip: EditClip?
+        switch draft.target {
+        case .main(let id): clip = project.clips.first { $0.id == id }
+        case .pip(let id): clip = project.videoLayers?.first(where: { $0.id == id })?.clip
+        case .overlay(let id):
+            if project.canvasOverlays.first(where: { $0.id == id })?.text != nil { channels += VisualMotionChannel.textPropertyChannels }
+            return channels
         }
-        return VisualMotionChannel.transformChannels
+        channels += VisualMotionChannel.colorChannels.filter { $0 != .filterIntensity || clip?.tintFilter != nil }
+        if clip?.allEffects.isEmpty == false { channels.append(.effectIntensity) }
+        var mask = clip?.advancedMask?.shape != nil && clip?.advancedMask?.shape != "none"
+        var chroma = clip?.advancedChroma != nil
+        if case .pip(let id) = draft.target, let layer = project.videoLayers?.first(where: { $0.id == id }) {
+            mask = mask || layer.circleMask == true || (layer.maskShape != nil && layer.maskShape != "none")
+            chroma = chroma || layer.greenScreen == true
+        }
+        if mask { channels += VisualMotionChannel.maskChannels }
+        if chroma { channels.append(.chromaStrength) }
+        return channels
     }
 
     var motionValue: VisualMotionValue { motionDraft?.value(at:playhead) ?? VisualMotionValue() }
@@ -357,7 +370,7 @@ extension EditorView {
         motionSeek(draft.globalTime(time),select:time)
     }
     func separateMainMotionAxes() {
-        guard motionCanEdit, var draft = motionDraft, case .main = draft.target else { return }
+        guard motionCanEdit, var draft = motionDraft else { return }
         guard draft.tracks.separatePositionAxes(at: draft.storageRange.lowerBound, fallback: draft.fallback.position) else {
             motionManageMessage = "공간 곡률이 있는 기존 경로는 X/Y 독립 변환 시 결과가 달라질 수 있어 유지합니다."
             return
@@ -394,7 +407,7 @@ extension EditorView {
         let time = existing ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
         let initial = draft.tracks.value(at:draft.storageRange.lowerBound,fallback:draft.fallback)
         draft.tracks.set(channel,time:time,point:point,anchor:draft.storageRange.lowerBound,initial:channel.point(initial))
-        if [.position, .positionX, .positionY, .scale].contains(channel) { draft.panRange = nil }
+        if ([.position, .positionX, .positionY, .scale] + VisualMotionChannel.extraTransformChannels).contains(channel) { draft.panRange = nil }
         motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
         motionManageMessage = nil
         updateMotionStill()
@@ -535,17 +548,19 @@ extension EditorView {
             if let layer = motionPreviewProject.videoLayers?.first(where:{$0.id == id}),let source = pipSizes[id] {
                 let fitted = layer.fittedSize(in:size,source:source)
                 PreviewSelectionCorners()
-                    .frame(width:fitted.width*layer.scale(at:playhead)/layer.safeScale,
-                           height:fitted.height*layer.scale(at:playhead)/layer.safeScale)
-                    .rotationEffect(.degrees(value.rotation)).position(x:value.position.x*size.width,y:value.position.y*size.height)
+                    .frame(width:fitted.width, height:fitted.height)
+                    .scaleEffect(x:value.scale/layer.safeScale*value.axisScale.width, y:value.scale/layer.safeScale*value.axisScale.height,
+                                 anchor: UnitPoint(x:value.anchor.x,y:value.anchor.y))
+                    .rotationEffect(.degrees(value.rotation), anchor: UnitPoint(x:value.anchor.x,y:value.anchor.y)).position(x:value.position.x*size.width,y:value.position.y*size.height)
             }
         case .overlay(let id):
             if let item = motionPreviewProject.canvasOverlays.first(where:{$0.id == id}) {
                 let layout = OverlayArtwork.layout(for:item,in:size)
                 PreviewSelectionCorners()
-                    .frame(width:layout.size.width*item.scale(at:playhead)/item.safeScale,
-                           height:layout.size.height*item.scale(at:playhead)/item.safeScale)
-                    .rotationEffect(.degrees(value.rotation)).position(x:value.position.x*size.width,y:value.position.y*size.height)
+                    .frame(width:layout.size.width, height:layout.size.height)
+                    .scaleEffect(x:value.scale/item.safeScale*value.axisScale.width, y:value.scale/item.safeScale*value.axisScale.height,
+                                 anchor: UnitPoint(x:value.anchor.x,y:value.anchor.y))
+                    .rotationEffect(.degrees(value.rotation), anchor: UnitPoint(x:value.anchor.x,y:value.anchor.y)).position(x:value.position.x*size.width,y:value.position.y*size.height)
             }
         }
     }
@@ -679,7 +694,7 @@ extension EditorView {
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
-            if let draft = motionDraft, case .main = draft.target, !draft.tracks.hasIndependentPosition {
+            if let draft = motionDraft, !draft.tracks.hasIndependentPosition {
                 Button("X/Y 독립 키프레임 사용", systemImage: "arrow.left.and.right") {
                     separateMainMotionAxes()
                 }.buttonStyle(.bordered).disabled(!motionCanEdit)
@@ -707,6 +722,22 @@ extension EditorView {
             }
             motionSlider("불투명도",value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100,channel:.opacity) {
                 changeMotion(.opacity,point:CGPoint(x:$0,y:0))
+            }
+            Divider()
+            Text("가로·세로 배율 및 앵커").font(.system(size:13,weight:.bold))
+            ForEach(VisualMotionChannel.extraTransformChannels, id: \.self) { channel in
+                motionSlider(channel.title,value:value.scalar(channel),range:channel.scalarRange,format:"%.0f%%",multiplier:100,channel:channel) {
+                    changeMotion(channel,point:CGPoint(x:$0,y:0))
+                }
+            }
+            if motionAllowedChannels.contains(where: { VisualMotionChannel.clipPropertyChannels.contains($0) || VisualMotionChannel.textPropertyChannels.contains($0) }) {
+                Divider()
+                Text("세부 속성").font(.system(size:13,weight:.bold))
+                ForEach(motionAllowedChannels.filter { VisualMotionChannel.clipPropertyChannels.contains($0) || VisualMotionChannel.textPropertyChannels.contains($0) }, id: \.self) { channel in
+                    motionSlider(channel.title,value:value.scalar(channel),range:channel.scalarRange,format:"%.2f",channel:channel) {
+                        changeMotion(channel,point:CGPoint(x:$0,y:0))
+                    }
+                }
             }
             if motionAllowedChannels.contains(where: { $0.isColor }) {
                 Divider()
