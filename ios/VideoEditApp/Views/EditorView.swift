@@ -393,6 +393,7 @@ struct EditorView: View {
     @State var advancedProcessing: String?
     @State var advancedProgress: Double?
     @State var advancedTask: Task<Void, Never>?
+    @AppStorage("editor.previewProxiesEnabled") var previewProxiesEnabled = false
     @State var advancedError: String?
     @State var playerTimeObserver: Any?
     @State var clipDragID: UUID?
@@ -999,6 +1000,18 @@ struct EditorView: View {
                 Picker("편집 모드", selection: $editorToolMode) {
                     Label("간편", systemImage: "sparkles").tag("easy")
                     Label("PRO", systemImage: "slider.horizontal.3").tag("pro")
+                }
+                Button {
+                    previewProxiesEnabled.toggle()
+                    if previewProxiesEnabled { preparePreviewProxies() }
+                    else { refreshPreview() }
+                } label: {
+                    Label(previewProxiesEnabled ? "원본으로 미리보기" : "프록시 미리보기 준비", systemImage: "film")
+                }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
+                if previewProxiesEnabled {
+                    Button { preparePreviewProxies() } label: {
+                        Label("프록시 새로 준비", systemImage: "arrow.clockwise")
+                    }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
                 }
                 Button {
                     pausePlayback(); showEditingTemplates = true
