@@ -1622,7 +1622,8 @@ extension EditorView {
             if layer.hidden != true && playhead >= layer.start && playhead < layer.start + layer.clip.duration,
                let source = pipSizes[layer.id] {
                 let size = layer.fittedSize(in: canvas, source: source)
-                let position = layer.position(index: index, in: canvas, size: size, at: playhead)
+                let pose = layer.motionValue(at: playhead, position: layer.defaultPosition(index:index,in:canvas,size:size))
+                let position = pose.position
                 let shown = pipSelection == layer.id ? pipDragPosition ?? position : position
                 Color.clear
                     .overlay {
@@ -1630,8 +1631,11 @@ extension EditorView {
                             PreviewSelectionCorners(color: AppTheme.video)
                         }
                     }
-                    .frame(width: size.width * layer.scale(at: playhead) / layer.safeScale, height: size.height * layer.scale(at: playhead) / layer.safeScale)
-                    .rotationEffect(.degrees(layer.rotation(at: playhead)))
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(x: layer.scale(at: playhead) / layer.safeScale * pose.axisScale.width,
+                                 y: layer.scale(at: playhead) / layer.safeScale * pose.axisScale.height,
+                                 anchor: UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
+                    .rotationEffect(.degrees(layer.rotation(at: playhead)), anchor: UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if let row = studioTracks.first(where: { $0.id == .pip(layer.id) }) { selectTrack(row) }
@@ -1650,11 +1654,7 @@ extension EditorView {
                         defer { pipDragPosition = nil; pipDragStart = nil }
                         guard let target = pipDragPosition else { return }
                         editLayer(layer) { value in
-                            value.x = target.x; value.y = target.y
-                            if value.motion?.isEmpty == false {
-                                value.motion = MotionPoint.offsetting(value.motion, at:playhead-value.start,
-                                    to:target, fallback:target, xRange:0...1, yRange:0...1)
-                            }
+                            value.setMotionPosition(target, at: playhead, fallback: position)
                         }
                     })
                     .position(x: shown.x * canvas.width, y: shown.y * canvas.height)
