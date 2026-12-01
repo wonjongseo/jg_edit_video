@@ -199,10 +199,13 @@ enum CompositionBuilder {
             }
 
             let original = try await metadata(url, file: clip.fileName)
-            let proxyURL = usePreviewProxies ? await PreviewProxyCache.cachedURL(for: url, source: original.video) : nil
-            let videoURL = proxyURL ?? url
-            let source = (proxyURL == nil ? nil : try? await metadata(videoURL, file: clip.fileName)) ?? original
-            let renderURL = source.video === original.video ? url : videoURL
+            var source = original
+            var renderURL = url
+            if usePreviewProxies, !includeOverlays,
+               let proxyURL = await PreviewProxyCache.cachedURL(for: url, source: original.video),
+               let proxy = try? await metadata(proxyURL, file: clip.fileName) {
+                source = proxy; renderURL = proxyURL
+            }
             let tracks = original.tracks // 오디오는 항상 원본을 사용합니다.
             let sourceVideo = source.video
 
@@ -345,11 +348,14 @@ enum CompositionBuilder {
             let layerURL = library.mediaURL(for: layer.clip, projectID: project.id)
             guard FileManager.default.fileExists(atPath: layerURL.path) else { throw CompositionError.missingMedia(layer.clip.fileName) }
             let original = try await metadata(layerURL, file: layer.clip.fileName)
-            let proxyURL = usePreviewProxies ? await PreviewProxyCache.cachedURL(for: layerURL, source: original.video) : nil
-            let videoURL = proxyURL ?? layerURL
-            let video = (proxyURL == nil ? nil : try? await metadata(videoURL, file: layer.clip.fileName)) ?? original
+            var video = original
+            var renderURL = layerURL
+            if usePreviewProxies, !includeOverlays,
+               let proxyURL = await PreviewProxyCache.cachedURL(for: layerURL, source: original.video),
+               let proxy = try? await metadata(proxyURL, file: layer.clip.fileName) {
+                video = proxy; renderURL = proxyURL
+            }
             let source = video.video
-            let renderURL = source === original.video ? layerURL : videoURL
             let asset = original.asset
             guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ExportError.cannotCreateTrack }
             let available = try await source.load(.timeRange)
