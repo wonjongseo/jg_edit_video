@@ -43,6 +43,7 @@ struct EditorBrowseMemory {
     private final class AnchorStore {
         var anchors: [EditorBrowseKey: String] = [:]
         var recentKeys: [EditorBrowseKey] = []
+        var toolOffsets: [String: CGFloat] = [:]
     }
     private let positions = AnchorStore()
     static let maxContexts = 128
@@ -65,6 +66,21 @@ struct EditorBrowseMemory {
             let oldest = positions.recentKeys.removeFirst()
             positions.anchors.removeValue(forKey: oldest)
         }
+    }
+
+    // 전체 도구는 항목 ID가 아니라 가로 스크롤의 실제 좌표를 기억합니다.
+    func toolOffset(for mode: String) -> CGFloat {
+        positions.toolOffsets[mode] ?? 0
+    }
+
+    func rememberToolOffset(_ value: CGFloat, for mode: String) {
+        guard value.isFinite, value >= 0 else { return }
+        positions.toolOffsets[mode] = value
+    }
+
+    static func clampedToolOffset(_ value: CGFloat, maximum: CGFloat) -> CGFloat {
+        guard value.isFinite, maximum.isFinite else { return 0 }
+        return min(max(0, maximum), max(0, value))
     }
 
     static func validEffectSelection(selected: UUID?, browsing: UUID?, available: [UUID]) -> UUID? {
@@ -121,5 +137,125 @@ struct EditorLocalBrowsePosition: ViewModifier {
             .onChange(of: resizing) { _, active in
                 if !active { memory.remember(position, for: key, validIDs: validIDs) }
             }
+    }
+}
+
+
+// SwiftUI iOS 17에서도 부분적으로 보이는 버튼까지 같은 위치에 복원합니다.
+// UIScrollView의 실제 사용자 스크롤만 저장하며 뷰 제거/초기 레이아웃의 0은 무시합니다.
+struct EditorToolScrollMemoryBridge: UIViewRepresentable {
+    let memory: EditorBrowseMemory
+    let mode: String
+
+    final class Probe: UIView {
+        var onLayout: (() -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onLayout?()
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onLayout?()
+        }
+    }
+
+    final class Coordinator {
+        var configuration: EditorToolScrollMemoryBridge
+        weak var probe: Probe?
+        weak var scroll: UIScrollView?
+        var offsetObservation: NSKeyValueObservation?
+        var sizeObservation: NSKeyValueObservation?
+        var restored = false
+        var queued = false
+        var detached = false
+
+        init(_ configuration: EditorToolScrollMemoryBridge) {
+            self.configuration = configuration
+        }
+
+        func scheduleRestore() {
+            guard !queued, !detached else { return }
+            queued = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.queued = false
+                self.attachAndRestore()
+            }
+        }
+
+        func attachAndRestore() {
+            guard !detached, let probe, probe.window != nil else { return }
+            var ancestor = probe.superview
+            var target: UIScrollView?
+            while let view = ancestor {
+                if let candidate = view as? UIScrollView {
+                    target = candidate
+                    break
+                }
+                ancestor = view.superview
+            }
+            guard let target else { return }
+            if scroll !== target {
+                offsetObservation = nil
+                sizeObservation = nil
+                scroll = target
+                restored = false
+                offsetObservation = target.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+                    // UIKit의 스크롤 및 레이아웃 갱신은 메인 스레드에서 발생합니다.
+                    self?.recordUserOffset()
+                }
+                sizeObservation = target.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
+                    if self?.restored == false { self?.scheduleRestore() }
+                }
+            }
+            guard !restored, target.bounds.width > 0, target.contentSize.width > 0,
+                  probe.bounds.width > 0,
+                  target.contentSize.width + 1 >= probe.bounds.width else { return }
+            let inset = target.adjustedContentInset
+            let maximum = target.contentSize.width + inset.left + inset.right - target.bounds.width
+            let value = EditorBrowseMemory.clampedToolOffset(configuration.memory.toolOffset(for: configuration.mode), maximum: maximum)
+            // 복원 자체는 사용자 스크롤로 기록하지 않습니다.
+            target.setContentOffset(CGPoint(x: value - inset.left, y: target.contentOffset.y), animated: false)
+            restored = true
+        }
+
+        func recordUserOffset() {
+            guard !detached, restored, probe?.window != nil, let scroll,
+                  scroll.isTracking || scroll.isDragging || scroll.isDecelerating else { return }
+            let inset = scroll.adjustedContentInset
+            let maximum = scroll.contentSize.width + inset.left + inset.right - scroll.bounds.width
+            let value = EditorBrowseMemory.clampedToolOffset(scroll.contentOffset.x + inset.left, maximum: maximum)
+            configuration.memory.rememberToolOffset(value, for: configuration.mode)
+        }
+
+        func detach() {
+            detached = true
+            probe?.onLayout = nil
+            offsetObservation = nil
+            sizeObservation = nil
+            scroll = nil
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe(frame: .zero)
+        probe.isUserInteractionEnabled = false
+        probe.backgroundColor = .clear
+        let coordinator = context.coordinator
+        coordinator.probe = probe
+        probe.onLayout = { [weak coordinator] in coordinator?.scheduleRestore() }
+        coordinator.scheduleRestore()
+        return probe
+    }
+
+    func updateUIView(_ uiView: Probe, context: Context) {
+        context.coordinator.configuration = self
+        context.coordinator.scheduleRestore()
+    }
+
+    static func dismantleUIView(_ uiView: Probe, coordinator: Coordinator) {
+        coordinator.detach()
     }
 }
