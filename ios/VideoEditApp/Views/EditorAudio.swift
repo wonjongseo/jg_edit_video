@@ -694,10 +694,10 @@ extension EditorView {
     }
 
     func audioTimelinePanel(_ cue: AudioCue) -> some View {
-        VStack(spacing: 2) {
-            audioTrackHeader("오디오 편집", subtitle: cue.label + " · " + originalAudioStatus(cue))
+        EditorSingleRowActions(back: leaveAudioTrackSelection) {
+            audioQuickButton("추가", icon: "plus") { beginAudioMode() }.disabled(audioBusy)
             audioQuickActions(cue)
-        }.padding(.horizontal, 10).padding(.vertical, 2).background(AppTheme.background)
+        }.background(AppTheme.background)
         .accessibilityHint(cue.locked == true ? "더보기에서 잠금을 해제할 수 있어요."
             : cue.kind == "original" ? "영상과 함께 이동 · 분할 · 속도 변경"
             : "클립 꾹 누르고 좌우: 위치 이동 · 양끝 손잡이: 길이 조절")
@@ -746,7 +746,7 @@ extension EditorView {
     func audioQuickActions(_ cue: AudioCue) -> some View {
         let locked = cue.locked == true
         let linked = project.isLinkedOriginalAudio(cue.id)
-        return EditorActionGrid {
+        return HStack(spacing: EditorActionLayout.spacing) {
             audioQuickButton("분할", icon: "scissors") { splitAudioCue(cue) }
                 .disabled(linked || locked || audioBusy || !canSplitAudio(cue))
                 .accessibilityHint(linked ? "영상과 연결된 원본 소리는 영상에서 분할하세요." : "재생 위치가 오디오 트랙 안에 있을 때 분할할 수 있습니다.")
