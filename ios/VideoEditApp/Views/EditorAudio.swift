@@ -1138,7 +1138,7 @@ extension EditorView {
                     mainClipAction("다음",icon:"forward.end.fill") {
                         if let next { seek(to:range.time(at:(next.sourceTime-range.sourceStart)/range.sourceLength)) }
                     }.disabled(next == nil)
-                }
+                }.padding(.top, 8)
                 Toggle("키프레임 자동 추가", isOn:$audioKeyframeAutoAdd).tint(AppTheme.accent)
                 AudioValueSlider(title:"구간 음량",value:value,bounds:0...1,step:0.01,format:{ "\(Int(($0*100).rounded()))%" }) { next in
                     editAudioKeyframeDraft(cue) { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:next) }

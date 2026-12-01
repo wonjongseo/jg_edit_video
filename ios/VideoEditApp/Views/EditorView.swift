@@ -609,7 +609,7 @@ struct EditorView: View {
                 guard cues.allSatisfy({ $0.start >= 0 && $0.end <= project.duration + 0.001 }) else { throw SubtitleError.outsideProject }
                 pausePlayback(); pushUndo()
                 let overlays = cues.map { cue in
-                    CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: min(project.duration, cue.end), subtitleRole: "caption")
+                    initializeTextBox(CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: min(project.duration, cue.end), subtitleRole: "caption"))
                 }
                 project.overlays = project.canvasOverlays + overlays
                 if let first = overlays.first { overlaySelection = first.id; selectedTrack = .overlay(first.id) }
@@ -704,8 +704,8 @@ struct EditorView: View {
                     overlays[index].text = title
                 } else {
                     let start = min(playhead, max(0, project.duration - 0.1))
-                    let item = CanvasOverlay(text: title, x: 0.5, y: 0.65 + Double(overlays.count % 4) * 0.07,
-                                             visibleFrom: start, visibleUntil: min(project.duration, start + 3))
+                    let item = initializeTextBox(CanvasOverlay(text: title, x: 0.5, y: 0.65 + Double(overlays.count % 4) * 0.07,
+                                             visibleFrom: start, visibleUntil: min(project.duration, start + 3)))
                     overlays.append(item)
                     overlaySelection = item.id
                     selectedTrack = .overlay(item.id)

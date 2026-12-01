@@ -152,7 +152,9 @@ extension EditorView {
                         .opacity(item.opacity(at: animationTime))
                         .overlay {
                             if showsSelection {
-                                RoundedRectangle(cornerRadius: 5).strokeBorder(AppTheme.accent, lineWidth: 1.5)
+                                // 편집 선택 가이드는 출력되는 배경 테두리와 구분합니다.
+                                RoundedRectangle(cornerRadius: 5)
+                                    .strokeBorder(AppTheme.accent, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                                     .allowsHitTesting(false)
                             }
                         }

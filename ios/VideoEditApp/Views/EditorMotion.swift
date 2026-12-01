@@ -589,7 +589,7 @@ extension EditorView {
                 Image(systemName: "forward.frame.fill").frame(width: 36,height: 40)
             }.disabled(motionPlayAfterBuild || wantsPlayback)
             if let draft = motionDraft { contextualMotionButton(draft) }
-        }.padding(.horizontal,8).buttonStyle(.plain).background(AppTheme.surface)
+        }.padding(.horizontal,8).padding(.top, 8).buttonStyle(.plain).background(AppTheme.surface)
     }
 
     var motionDetailPanel: some View {

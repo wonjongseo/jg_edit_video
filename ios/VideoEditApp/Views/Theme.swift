@@ -425,6 +425,19 @@ enum OverlayArtwork {
         return layout
     }
 
+    @MainActor
+    static func fixedTextBox(_ item: CanvasOverlay, in canvas: CGSize) -> CanvasOverlay {
+        guard item.text != nil, canvas.width > 0, canvas.height > 0 else { return item }
+        var result = item
+        // 현재 렌더러로 먼저 측정하므로 자동→고정 변경 시 영역이 갑자기 커지지 않습니다.
+        let measured = layout(for: item, in: canvas)
+        let scale = max(0.001, item.safeScale)
+        result.textBoxWidth = TextDesign.bound(Double(measured.size.width / canvas.width / scale), 0.15...1, fallback: 0.84)
+        result.textBoxHeight = TextDesign.bound(Double(measured.size.height / canvas.height / scale), 0.05...1, fallback: 0.15)
+        result.textDesign?.autoWidth = false
+        return result
+    }
+
     // 저장 형식은 기존과 동일한 RRGGBB 문자열입니다. 투명도는 독립적으로 저장합니다.
     static func normalizedHex(_ input: String) -> String? {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -798,11 +811,11 @@ enum AdvancedTextArtwork {
         let stroke = item.outline == true ? (bound(d.outlineWidth, 0...20) +
             (d.secondOutline ? bound(d.secondOutlineWidth, 0...20) : 0)) * font / 100 : 0
         let shadow = item.textShadow == true ? (bound(d.shadowDistance, 0...1.5) + 2 * bound(d.shadowBlur, 0...1)) * font : 0
-        let border = bound(d.borderWidth, 0...0.5) * font / 2
+        // 배경 테두리는 내부 스트로크이므로 텍스트 측정에 포함하지 않습니다.
         let tilt = abs(bound(d.glyphTilt ?? 0, -45...45)) / 45 * font * 0.5
         return Metrics(top: bound(d.paddingTop, 0...3) * font, bottom: bound(d.paddingBottom, 0...3) * font,
             left: bound(d.paddingLeft, 0...3) * font, right: bound(d.paddingRight, 0...3) * font,
-            arc: arc, effect: max(stroke, shadow, border, tilt))
+            arc: arc, effect: max(stroke, shadow, tilt))
     }
 
     private static func font(_ item: CanvasOverlay, _ d: TextDesign, _ size: CGFloat) -> UIFont {
@@ -981,7 +994,7 @@ enum AdvancedTextArtwork {
         let edge = bound(d.borderWidth, 0...0.5) * size
         let radius = bound(d.corner, 0...3) * size
         func rounded(_ area: CGRect) -> UIBezierPath {
-            let safe = area.intersection(rect).insetBy(dx: edge/2, dy: edge/2)
+            let safe = area.intersection(rect)
             guard !safe.isNull, safe.width > 0, safe.height > 0 else { return UIBezierPath() }
             return UIBezierPath(roundedRect: safe, cornerRadius: min(radius, min(safe.width, safe.height)/2))
         }
@@ -1014,8 +1027,18 @@ enum AdvancedTextArtwork {
             } else { background.setFill(); backdrop.fill() }
         }
         if edge > 0 {
-            (OverlayArtwork.color(hex: d.borderColor, alpha: bound(d.borderOpacity, 0...1, fallback: 1)) ?? .white).setStroke()
-            backdrop.lineWidth = edge; backdrop.stroke()
+            // 배경과 동일한 외곽 경로를 클리핑하고 안쪽 절반만 남깁니다.
+            // 둥글기·배경 영역·배경 크기는 두께에 관계없이 동일합니다.
+            context.saveGState()
+            context.addPath(backdrop.cgPath)
+            context.clip()
+            let color = OverlayArtwork.color(hex: d.borderColor, alpha: bound(d.borderOpacity, 0...1, fallback: 1)) ?? .white
+            context.setStrokeColor(color.cgColor)
+            context.setLineWidth(edge * 2)
+            context.setLineJoin(.round)
+            context.addPath(backdrop.cgPath)
+            context.strokePath()
+            context.restoreGState()
         }
         let outline = item.outline == true ? bound(d.outlineWidth, 0...20) : 0
         let outlineColor = OverlayArtwork.color(hex: d.outlineColor, alpha: bound(d.outlineOpacity, 0...1, fallback: 1)) ?? .black

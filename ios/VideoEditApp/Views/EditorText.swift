@@ -33,6 +33,15 @@ enum SharedTextTool: String, CaseIterable, Identifiable {
 }
 
 extension EditorView {
+    // 새 텍스트/자막만 실제 캔버스에서 측정한 고정 상자 크기로 시작합니다.
+    // 기존 프로젝트 및 명시적으로 자동 맞춤을 선택한 항목은 변경하지 않습니다.
+    func initializeTextBox(_ item: CanvasOverlay) -> CanvasOverlay {
+        let ratio = CGFloat(CanvasAspectRatio.value(project.canvas) ?? 1)
+        let canvas = previewCanvas.width > 0 && previewCanvas.height > 0
+            ? previewCanvas : CGSize(width: 1080 * ratio, height: 1080)
+        return OverlayArtwork.fixedTextBox(item, in: canvas)
+    }
+
     func beginTextMode(_ existing: CanvasOverlay?, tab: String = "입력") {
         guard project.duration > 0, !overlayDraftMode, existing?.locked != true, existing?.hidden != true else { return }
         pausePlayback()
@@ -42,7 +51,7 @@ extension EditorView {
         textModeHistory = history
         textModeRedo = redoHistory
         let start = min(playhead, max(0, project.duration - 0.1))
-        let item = existing ?? CanvasOverlay(text: "", x: 0.5, y: 0.5, visibleFrom: start, visibleUntil: min(project.duration, start + 3))
+        let item = existing ?? initializeTextBox(CanvasOverlay(text: "", x: 0.5, y: 0.5, visibleFrom: start, visibleUntil: min(project.duration, start + 3)))
         if existing == nil { project.overlays = project.canvasOverlays + [item] }
         editingOverlay = item.id
         overlaySelection = item.id
@@ -680,7 +689,9 @@ extension EditorView {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             Divider()
             Text("배경 테두리").font(.system(size: 12, weight: .semibold))
-            designValue("두께", d, \.borderWidth, 0...0.5)
+            designValue("두께 · 글자 크기 기준", d, \.borderWidth, 0...0.5, step: 0.005, multiplier: 100, format: "%.1f%%")
+            Text("테두리는 배경 안쪽으로 그려지며 글자 크기와 배경 크기는 유지됩니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             if d.borderWidth > 0 {
                 designColor("테두리 색상", d, \.borderColor, fallback: "FFFFFF")
                 designValue("테두리 불투명도", d, \.borderOpacity, 0...1)
@@ -726,16 +737,23 @@ extension EditorView {
 
     func textBoxDesignPanel(_ item: CanvasOverlay) -> some View {
         let d = item.textDesign ?? TextDesign()
+        let measured = initializeTextBox(item)
         return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             designChoice("너비", [("자동 맞춤", "auto"), ("사용자 지정", "fixed")], value: d.autoWidth ? "auto" : "fixed") {
-                value in updateTextDesign { $0.autoWidth = value == "auto" }
+                value in
+                updateTextDraft { target in
+                    var design = target.textDesign ?? TextDesign()
+                    design.autoWidth = value == "auto"
+                    target.textDesign = design
+                    if value == "fixed" { target.textBoxWidth = measured.textBoxWidth }
+                }
             }
             if !d.autoWidth {
-                textDesignSlider("상자 너비 · 캔버스 기준", value: item.textBoxWidth ?? 0.84, range: 0.15...1,
+                textDesignSlider("상자 너비 · 캔버스 기준", value: item.textBoxWidth ?? measured.textBoxWidth ?? 0.84, range: 0.15...1,
                                  multiplier: 100) { value in updateTextDraft { $0.textBoxWidth = value } }
             }
             designChoice("높이", [("자동 맞춤", "auto"), ("사용자 지정", "fixed")], value: item.textBoxHeight == nil ? "auto" : "fixed") {
-                value in updateTextDraft { $0.textBoxHeight = value == "auto" ? nil : ($0.textBoxHeight ?? 0.25) }
+                value in updateTextDraft { $0.textBoxHeight = value == "auto" ? nil : measured.textBoxHeight }
             }
             if let height = item.textBoxHeight {
                 textDesignSlider("상자 높이 · 캔버스 기준", value: height, range: 0.05...1,
@@ -747,7 +765,11 @@ extension EditorView {
             Text("고정 영역에 넘치는 내용은 글자 크기를 자동으로 줄여 표시합니다. 직접 입력한 줄바꿈은 유지됩니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             designReset {
-                updateTextDraft { $0.textBoxWidth = nil; $0.textBoxHeight = nil; $0.textDesign?.autoWidth = false; $0.textDesign?.wrapping = "word" }
+                updateTextDraft { target in
+                    target.textBoxWidth = nil; target.textBoxHeight = nil
+                    target.textDesign?.autoWidth = false; target.textDesign?.wrapping = "word"
+                    target = initializeTextBox(target)
+                }
             }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }

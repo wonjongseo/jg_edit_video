@@ -157,8 +157,12 @@ extension EditorView {
         guard let overlays = SubtitleTranslationPolicy.applying(original: original, translated: translated,
                 to: project.canvasOverlays, options: options) else { return false }
         guard overlays != project.canvasOverlays else { return true }
+        let existingIDs = Set(project.canvasOverlays.map(\.id))
         pausePlayback(); pushUndo()
-        project.overlays = overlays
+        project.overlays = overlays.map { item in
+            guard !existingIDs.contains(item.id), item.textBoxWidth == nil || item.textBoxHeight == nil else { return item }
+            return initializeTextBox(item)
+        }
         persist(); refreshPreview()
         showEditorSnackbar("자막 \(translated.count)개 번역 적용", icon: "character.bubble")
         return true
@@ -177,8 +181,8 @@ extension EditorView {
                 guard !cues.isEmpty else { throw CaptionRecognitionError.noSpeech }
                 pushUndo()
                 let captions = cues.map { cue in
-                    CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
-                                  subtitleRole: "caption", subtitleLanguage: locale)
+                    initializeTextBox(CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
+                                  subtitleRole: "caption", subtitleLanguage: locale))
                 }
                 project.overlays = project.canvasOverlays + captions
                 persist(); refreshPreview()
