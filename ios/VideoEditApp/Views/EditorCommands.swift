@@ -47,6 +47,7 @@ extension EditorView {
         guard let clip = selectedClip else { return }
         guard let local = localTime(global: playhead, clipID: clip.id), canCut(clip, margin: 0.12),
               let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+        // 실제 배속 제한을 적용한 원본 시간으로 계산하며, 두 조각의 ID/효과/전환 정책은 기존 규약을 유지합니다.
         pushUndo(); var left = clip; left.end = local; left.transitionOut = nil; left.transitionTarget = nil; left.transitionDuration = nil; left.transitionBefore = nil; left.transitionAfter = nil; var right = clip; right.id = UUID(); right.start = local; right.fadeIn = nil
         left.originalAudioSettings?.fadeOutDuration = nil
         right.originalAudioSettings?.fadeInDuration = nil
@@ -78,7 +79,7 @@ extension EditorView {
         guard let clip = project.clips.first(where: { $0.id == clipID }) else { return nil }
         let elapsed = global - clipStart(clip)
         guard elapsed >= 0, elapsed <= clip.duration else { return nil }
-        return clip.start + elapsed * clip.speed
+        return clip.start + elapsed * min(10, max(0.25, clip.speed))
     }
 
     func canCut(_ clip: EditClip, margin: Double) -> Bool {
