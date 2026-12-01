@@ -411,6 +411,9 @@ extension EditorView {
                 mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
             }.id("color")
             EditorActionSection(title: "시간 및 움직임") {
+                mainClipAction("키프레임 편집", icon: "diamond") {
+                    if let clip = selectedClip { beginMotionEditor(target: .main(clip.id)) }
+                }.disabled(selectedClip == nil)
                 mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
                 mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
                 mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
