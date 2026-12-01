@@ -185,7 +185,9 @@ extension EditorView {
                                         if overlayBoxDrag?.id != item.id {
                                             pausePlayback()
                                             let defaultWidth = min(width * 0.86, min(width, height) * 0.84) / width
-                                            let initialWidth = item.textBoxWidth ?? defaultWidth
+                                            let initialWidth = item.textDesign?.autoWidth == true
+                                                ? Double(size.width / width / item.safeScale)
+                                                : item.textBoxWidth ?? defaultWidth
                                             let initialHeight = item.textBoxHeight ?? Double(size.height / height / item.safeScale)
                                             overlayBoxDrag = (item.id, initialWidth, initialWidth, initialHeight, initialHeight, false, false)
                                         }
@@ -201,7 +203,10 @@ extension EditorView {
                                               drag.changedWidth || drag.changedHeight,
                                               let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
                                         if !overlayDraftMode { pushUndo() }
-                                        if drag.changedWidth { project.overlays?[index].textBoxWidth = drag.width }
+                                        if drag.changedWidth {
+                                            project.overlays?[index].textBoxWidth = drag.width
+                                            project.overlays?[index].textDesign?.autoWidth = false
+                                        }
                                         if drag.changedHeight { project.overlays?[index].textBoxHeight = drag.height }
                                         if !overlayDraftMode { persist() }
                                     })
@@ -346,7 +351,7 @@ extension EditorView {
     func itemWithPreviewBox(_ item: CanvasOverlay) -> CanvasOverlay {
         guard let drag = overlayBoxDrag, drag.id == item.id else { return item }
         var value = item
-        if drag.changedWidth { value.textBoxWidth = drag.width }
+        if drag.changedWidth { value.textBoxWidth = drag.width; value.textDesign?.autoWidth = false }
         if drag.changedHeight { value.textBoxHeight = drag.height }
         return value
     }

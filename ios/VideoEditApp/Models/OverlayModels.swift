@@ -2,6 +2,101 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+// All geometry is relative to font size or canvas fractions, never device points.
+// A nil design preserves the original renderer and existing project appearance.
+struct TextDesign: Codable, Hashable {
+    var paddingTop: Double = 0.22
+    var paddingBottom: Double = 0.22
+    var paddingLeft: Double = 0.5
+    var paddingRight: Double = 0.5
+    var corner: Double = 0.35
+    var backgroundRegion: String = "box" // box, tight, lines
+    var borderColor: String = "FFFFFF"
+    var borderWidth: Double = 0
+    var borderOpacity: Double = 1
+    var autoWidth: Bool = false
+    var wrapping: String = "word" // word, character, none
+    var verticalAlignment: String = "center"
+    var fontScale: Double = 1
+    var weight: String = "original"
+    var fillOpacity: Double = 1
+    var strike: Bool = false
+    var outlineColor: String = "000000"
+    var outlineWidth: Double = 3 // attributed string stroke percent
+    var outlineOpacity: Double = 1
+    var secondOutline: Bool = false
+    var secondOutlineColor: String = "FFFFFF"
+    var secondOutlineWidth: Double = 4
+    var shadowColor: String = "000000"
+    var shadowOpacity: Double = 0.8
+    var shadowDistance: Double = 0.1
+    var shadowDirection: Double = 53
+    var shadowBlur: Double = 0.12
+    var textGradient: Bool = false
+    var textGradientEnd: String = "FFB36B"
+    var textGradientAngle: Double = 0
+    var backgroundGradient: Bool = false
+    var backgroundGradientEnd: String = "7C4DFF"
+    var backgroundGradientAngle: Double = 0
+    var curvature: Double = 0
+
+    static func bound(_ value: Double, _ range: ClosedRange<Double>, fallback: Double = 0) -> Double {
+        min(range.upperBound, max(range.lowerBound, value.isFinite ? value : fallback))
+    }
+
+    var hasCurvature: Bool { abs(Self.bound(curvature, -1...1)) > 0.001 }
+}
+
+struct UserTextStylePreset: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var source: CanvasOverlay
+    var projectID: UUID
+
+    init(name: String, source: CanvasOverlay, projectID: UUID) {
+        self.name = name
+        self.projectID = projectID
+        var sample = CanvasOverlay(text: "Aa", x: 0.5, y: 0.5)
+        sample.applyTextStyle(from: source)
+        sample.textBoxWidth = source.textBoxWidth
+        sample.textBoxHeight = source.textBoxHeight
+        self.source = sample
+    }
+
+    func style(for targetProject: UUID) -> CanvasOverlay {
+        var result = source
+        // Imported font files live in the source project. Do not reference missing files.
+        if targetProject != projectID, result.fontFile != nil {
+            result.fontName = nil; result.fontFile = nil
+        }
+        return result
+    }
+}
+
+enum TextStyleBatchPolicy {
+    static func captions(in overlays: [CanvasOverlay], excluding id: UUID) -> [CanvasOverlay] {
+        overlays.filter {
+            $0.id != id && $0.text != nil && $0.locked != true && $0.hidden != true &&
+            ($0.subtitleRole == "caption" || $0.subtitleRole == "translation")
+        }
+    }
+
+    static func applying(source: CanvasOverlay, selected: Set<UUID>, to overlays: [CanvasOverlay],
+                         captionsOnly: Bool = true) -> [CanvasOverlay] {
+        overlays.map { item in
+            guard item.id != source.id, selected.contains(item.id), item.text != nil,
+                  item.locked != true, item.hidden != true,
+                  !captionsOnly || item.subtitleRole == "caption" || item.subtitleRole == "translation" else { return item }
+            var result = item
+            result.applyTextStyle(from: source)
+            // Copy the text-box configuration, not position, timing, identity or motion keys.
+            result.textBoxWidth = source.textBoxWidth
+            result.textBoxHeight = source.textBoxHeight
+            return result
+        }
+    }
+}
+
 struct CanvasOverlay: Codable, Identifiable, Equatable {
     var id = UUID()
     var text: String?
@@ -49,6 +144,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var isItalic: Bool? = nil
     var isUnderlined: Bool? = nil
     var outline: Bool? = nil
+    var textDesign: TextDesign? = nil
     var animationIn: String? = nil
     var animationOut: String? = nil
     var animationLoop: String? = nil
@@ -66,6 +162,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         letterSpacing = source.letterSpacing; lineSpacing = source.lineSpacing
         textShadow = source.textShadow; textBackground = source.textBackground; textBackgroundOpacity = source.textBackgroundOpacity
         isItalic = source.isItalic; isUnderlined = source.isUnderlined; outline = source.outline
+        textDesign = source.textDesign
     }
 
     var safeScale: Double { min(2, max(0.35, scale ?? 1)) }

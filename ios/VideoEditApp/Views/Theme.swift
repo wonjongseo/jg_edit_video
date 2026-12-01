@@ -328,6 +328,9 @@ enum OverlayArtwork {
         let scale: Double
         let boxWidth: Double?
         let boxHeight: Double?
+        let design: TextDesign?
+        let outline: Bool
+        let shadow: Bool
         let canvasWidth: CGFloat
         let canvasHeight: CGFloat
     }
@@ -357,7 +360,7 @@ enum OverlayArtwork {
             item.textBackground, item.textBackgroundOpacity.map { String($0) }, String(item.isItalic ?? false),
             String(item.isUnderlined ?? false), String(item.outline ?? false),
             String(item.textShadow ?? false), String(item.letterSpacing ?? 0),
-            String(item.lineSpacing ?? 0), String(Double(size.width)),
+            String(item.lineSpacing ?? 0), item.textDesign.map { String(reflecting: $0) }, String(Double(size.width)),
             String(Double(size.height)), fontSize.map { String(Double($0)) }
         ]
         let key = String(reflecting: fields) as NSString
@@ -375,8 +378,16 @@ enum OverlayArtwork {
         guard edge > 0, canvas.width > 0, canvas.height > 0 else { return Layout(size: .zero, fontSize: nil) }
         let key = LayoutKey(text: text, fontName: item.fontName, style: item.style, italic: item.isItalic == true,
                             letterSpacing: item.letterSpacing ?? 0, lineSpacing: item.lineSpacing ?? 0,
-                            scale: item.safeScale, boxWidth: item.textBoxWidth, boxHeight: item.textBoxHeight, canvasWidth: canvas.width, canvasHeight: canvas.height)
+                            scale: item.safeScale, boxWidth: item.textBoxWidth, boxHeight: item.textBoxHeight,
+                            design: item.textDesign, outline: item.outline == true, shadow: item.textShadow == true,
+                            canvasWidth: canvas.width, canvasHeight: canvas.height)
         if let cached = layoutCache[key] { return cached }
+        if let design = item.textDesign {
+            let layout = AdvancedTextArtwork.layout(item, design: design, canvas: canvas)
+            if layoutCache.count >= 256 { layoutCache.removeAll(keepingCapacity: true) }
+            layoutCache[key] = layout
+            return layout
+        }
         let defaultWidth = min(canvas.width * 0.86, edge * 0.84)
         let baseWidth = item.textBoxWidth.map { min(1, max(0.15, $0)) * canvas.width } ?? defaultWidth
         let width = min(canvas.width * 0.96, max(1, baseWidth * item.safeScale))
@@ -467,6 +478,11 @@ enum OverlayArtwork {
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             let rect = CGRect(origin: .zero, size: size)
             if let value = item.text {
+                if let design = item.textDesign {
+                    AdvancedTextArtwork.draw(item, design: design, rect: rect,
+                        fontSize: suppliedFontSize ?? min(size.height * 0.43, size.width * 0.14), context: context.cgContext)
+                    return
+                }
                 let foreground = textForegroundColor(for: item)
                 let background = textBackgroundColor(for: item)
                 let weight: UIFont.Weight = item.style == "clean" ? .semibold : item.style == "cinema" ? .regular : .bold
@@ -722,4 +738,251 @@ enum EditorInlinePanelMetrics {
     static let buttonSpacing: CGFloat = 8
     static let groupSpacing: CGFloat = 20
     static let touchHeight: CGFloat = 44
+}
+
+
+// TextKit owns shaping, fallback fonts, bidirectional layout and explicit line breaks.
+// The same measured text geometry is used by both preview and export.
+@MainActor
+enum AdvancedTextArtwork {
+    private struct Metrics {
+        let top: CGFloat
+        let bottom: CGFloat
+        let left: CGFloat
+        let right: CGFloat
+        let arc: CGFloat
+        let effect: CGFloat
+        var horizontal: CGFloat { left + right + 2 * effect }
+        var vertical: CGFloat { top + bottom + 2 * effect + 2 * arc }
+    }
+
+    private struct Line {
+        let rect: CGRect
+        let glyphs: NSRange
+    }
+
+    private final class TextLayout {
+        let storage: NSTextStorage
+        let manager = NSLayoutManager()
+        let container: NSTextContainer
+        let glyphs: NSRange
+        let used: CGRect
+        let lines: [Line]
+
+        init(_ string: NSAttributedString, width: CGFloat, wrapping: String) {
+            storage = NSTextStorage(attributedString: string)
+            container = NSTextContainer(size: CGSize(width: max(1, width), height: 100000))
+            container.lineFragmentPadding = 0
+            container.lineBreakMode = wrapping == "character" ? .byCharWrapping : wrapping == "none" ? .byClipping : .byWordWrapping
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            manager.ensureLayout(for: container)
+            glyphs = manager.glyphRange(for: container)
+            used = manager.usedRect(for: container)
+            var rows: [Line] = []
+            manager.enumerateLineFragments(forGlyphRange: glyphs) { _, rect, _, range, _ in
+                if range.length > 0 && rect.width > 0 { rows.append(Line(rect: rect, glyphs: range)) }
+            }
+            lines = rows
+        }
+    }
+
+    private static func bound(_ v: Double, _ range: ClosedRange<Double>, fallback: Double = 0) -> CGFloat {
+        CGFloat(TextDesign.bound(v, range, fallback: fallback))
+    }
+
+    private static func metrics(_ item: CanvasOverlay, _ d: TextDesign, _ font: CGFloat) -> Metrics {
+        let arc = abs(bound(d.curvature, -1...1)) * font * 1.25
+        let stroke = item.outline == true ? (bound(d.outlineWidth, 0...20) +
+            (d.secondOutline ? bound(d.secondOutlineWidth, 0...20) : 0)) * font / 100 : 0
+        let shadow = item.textShadow == true ? (bound(d.shadowDistance, 0...1.5) + 2 * bound(d.shadowBlur, 0...1)) * font : 0
+        let border = bound(d.borderWidth, 0...0.5) * font / 2
+        return Metrics(top: bound(d.paddingTop, 0...3) * font, bottom: bound(d.paddingBottom, 0...3) * font,
+            left: bound(d.paddingLeft, 0...3) * font, right: bound(d.paddingRight, 0...3) * font,
+            arc: arc, effect: max(stroke, shadow, border))
+    }
+
+    private static func font(_ item: CanvasOverlay, _ d: TextDesign, _ size: CGFloat) -> UIFont {
+        let original: UIFont.Weight = item.style == "clean" ? .semibold : item.style == "cinema" ? .regular : .bold
+        let weight: UIFont.Weight = d.weight == "regular" ? .regular : d.weight == "medium" ? .medium :
+            d.weight == "bold" ? .bold : d.weight == "heavy" ? .heavy : original
+        let base = item.fontName.flatMap { UIFont(name: $0, size: size) } ?? UIFont.systemFont(ofSize: size, weight: weight)
+        var traits = base.fontDescriptor.symbolicTraits
+        if item.isItalic == true { traits.insert(.traitItalic) }
+        if item.fontName != nil && (d.weight == "bold" || d.weight == "heavy") { traits.insert(.traitBold) }
+        if let descriptor = base.fontDescriptor.withSymbolicTraits(traits) { return UIFont(descriptor: descriptor, size: size) }
+        return base
+    }
+
+    private static func string(_ item: CanvasOverlay, _ d: TextDesign, _ size: CGFloat, fill: UIColor,
+                               stroke: UIColor? = nil, strokeWidth: CGFloat = 0, shadow: Bool = false) -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.alignment = item.textAlignment == "left" ? .left : item.textAlignment == "right" ? .right : .center
+        para.lineBreakMode = d.wrapping == "character" ? .byCharWrapping : d.wrapping == "none" ? .byClipping : .byWordWrapping
+        para.lineSpacing = bound(item.lineSpacing ?? 0, 0...30) * size / 20 + 2 * metrics(item, d, size).arc
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: font(item, d, size), .foregroundColor: fill, .paragraphStyle: para,
+            .kern: bound(item.letterSpacing ?? 0, -10...30) * size / 20
+        ]
+        if item.isUnderlined == true { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        if d.strike { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        if let stroke, strokeWidth > 0 { attrs[.strokeColor] = stroke; attrs[.strokeWidth] = -Double(strokeWidth) }
+        if shadow && item.textShadow == true {
+            let value = NSShadow()
+            let distance = bound(d.shadowDistance, 0...1.5) * size
+            let angle = bound(d.shadowDirection, -360...360) * .pi / 180
+            value.shadowColor = OverlayArtwork.color(hex: d.shadowColor, alpha: bound(d.shadowOpacity, 0...1)) ?? UIColor.black
+            value.shadowBlurRadius = bound(d.shadowBlur, 0...1) * size
+            value.shadowOffset = CGSize(width: cos(angle) * distance, height: sin(angle) * distance)
+            attrs[.shadow] = value
+        }
+        let text = item.text ?? ""
+        return NSAttributedString(string: text.isEmpty ? " " : text, attributes: attrs)
+    }
+
+    private static func naturalWidth(_ string: NSAttributedString) -> CGFloat {
+        ceil(string.boundingRect(with: CGSize(width: 100000, height: 100000),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).width)
+    }
+
+    static func layout(_ item: CanvasOverlay, design d: TextDesign, canvas: CGSize) -> OverlayArtwork.Layout {
+        let edge = min(canvas.width, canvas.height)
+        let maxWidth = max(1, canvas.width * 0.96), maxHeight = max(1, canvas.height * 0.96)
+        let defaultWidth = min(canvas.width * 0.86, edge * 0.84)
+        let fixedWidth = min(maxWidth, max(1, (item.textBoxWidth.map { bound($0, 0.15...1) * canvas.width } ?? defaultWidth) * item.safeScale))
+        let manualHeight = item.textBoxHeight.map { min(maxHeight, max(1, bound($0, 0.05...1) * canvas.height * item.safeScale)) }
+        let availableHeight = manualHeight ?? maxHeight
+        let desired = max(0.2, edge * 0.0688 * item.safeScale * bound(d.fontScale, 0.25...3, fallback: 1))
+        func measure(_ size: CGFloat) -> (width: CGFloat, height: CGFloat, fits: Bool) {
+            let metrics = metrics(item, d, size)
+            let text = string(item, d, size, fill: .white)
+            let natural = naturalWidth(text)
+            let width = d.autoWidth ? min(maxWidth, max(1, natural + metrics.horizontal)) : fixedWidth
+            let innerWidth = max(1, width - metrics.horizontal)
+            let block = TextLayout(text, width: innerWidth, wrapping: d.wrapping)
+            let h = max(size, block.used.height) + metrics.vertical
+            return (width, h, h <= availableHeight && metrics.horizontal < width &&
+                (d.wrapping != "none" || natural <= innerWidth + 0.5))
+        }
+        var size = desired
+        if !measure(size).fits {
+            var low: CGFloat = 0.1, high = size
+            for _ in 0..<15 {
+                let mid = (low + high) / 2
+                if measure(mid).fits { low = mid } else { high = mid }
+            }
+            size = low
+        }
+        let final = measure(size)
+        return OverlayArtwork.Layout(size: CGSize(width: final.width, height: manualHeight ?? min(maxHeight, max(1, final.height))), fontSize: size)
+    }
+
+    private static func gradient(_ context: CGContext, rect: CGRect, from: UIColor, to: UIColor, angle: Double) {
+        guard let colors = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [from.cgColor, to.cgColor] as CFArray,
+                                     locations: [0, 1]) else { return }
+        let a = bound(angle, -360...360) * .pi / 180
+        let dx = cos(a), dy = sin(a)
+        let distance = (abs(dx) * rect.width + abs(dy) * rect.height) / 2
+        context.drawLinearGradient(colors, start: CGPoint(x: rect.midX - dx * distance, y: rect.midY - dy * distance),
+            end: CGPoint(x: rect.midX + dx * distance, y: rect.midY + dy * distance),
+            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    }
+
+    private static func drawGlyphs(_ block: TextLayout, at origin: CGPoint, curvature: CGFloat,
+                                   arc: CGFloat, context: CGContext) {
+        guard abs(curvature) > 0.001 else { block.manager.drawGlyphs(forGlyphRange: block.glyphs, at: origin); return }
+        // Bend each shaped line along a quadratic arc. Glyphs retain TextKit's
+        // original shaping/kerning and are rotated along the tangent.
+        for line in block.lines {
+            let width = max(1, line.rect.width)
+            for index in line.glyphs.location..<NSMaxRange(line.glyphs) {
+                let range = NSRange(location: index, length: 1)
+                let glyph = block.manager.boundingRect(forGlyphRange: range, in: block.container)
+                let x = glyph.midX
+                let u = min(1, max(-1, (x - line.rect.midX) * 2 / width))
+                let displacement = curvature.sign == .minus ? arc * (1 - u*u) : -arc * (1 - u*u)
+                let slope = (curvature.sign == .minus ? -1.0 : 1.0) * 4 * arc * u / width
+                let pivot = CGPoint(x: origin.x + x, y: origin.y + line.rect.midY)
+                context.saveGState()
+                context.translateBy(x: pivot.x, y: pivot.y + displacement)
+                context.rotate(by: atan(slope))
+                context.translateBy(x: -pivot.x, y: -pivot.y)
+                block.manager.drawGlyphs(forGlyphRange: range, at: origin)
+                context.restoreGState()
+            }
+        }
+    }
+
+    static func draw(_ item: CanvasOverlay, design d: TextDesign, rect: CGRect, fontSize size: CGFloat, context: CGContext) {
+        let m = metrics(item, d, size)
+        let width = max(1, rect.width - m.horizontal)
+        let foreground = OverlayArtwork.textForegroundColor(for: item).withAlphaComponent(bound(d.fillOpacity, 0...1, fallback: 1))
+        let background = OverlayArtwork.textBackgroundColor(for: item)
+        let plain = TextLayout(string(item, d, size, fill: foreground), width: width, wrapping: d.wrapping)
+        let available = max(0, rect.height - m.vertical)
+        let blockHeight = plain.used.height
+        let extra = max(0, available - blockHeight)
+        let offset = d.verticalAlignment == "top" ? 0 : d.verticalAlignment == "bottom" ? extra : extra / 2
+        let origin = CGPoint(x: m.left + m.effect, y: m.top + m.effect + m.arc + offset)
+        let curve = bound(d.curvature, -1...1)
+        let edge = bound(d.borderWidth, 0...0.5) * size
+        let radius = bound(d.corner, 0...3) * size
+        func rounded(_ area: CGRect) -> UIBezierPath {
+            let safe = area.intersection(rect).insetBy(dx: edge/2, dy: edge/2)
+            guard !safe.isNull, safe.width > 0, safe.height > 0 else { return UIBezierPath() }
+            return UIBezierPath(roundedRect: safe, cornerRadius: min(radius, min(safe.width, safe.height)/2))
+        }
+        func expanded(_ line: CGRect) -> CGRect {
+            CGRect(x: line.minX + origin.x - m.left, y: line.minY + origin.y - m.top - m.arc,
+                   width: line.width + m.left + m.right,
+                   height: line.height + m.top + m.bottom + 2*m.arc)
+        }
+        let regions: [CGRect]
+        if d.backgroundRegion == "lines" {
+            regions = plain.lines.map { expanded($0.rect) }
+        } else if d.backgroundRegion == "tight", !plain.lines.isEmpty {
+            let union = plain.lines.reduce(CGRect.null) { $0.union($1.rect) }
+            regions = [expanded(union)]
+        } else { regions = [rect] }
+        let backdrop = UIBezierPath()
+        for region in regions { backdrop.append(rounded(region)) }
+        if background.cgColor.alpha > 0 {
+            if d.backgroundGradient {
+                context.saveGState(); context.addPath(backdrop.cgPath); context.clip()
+                gradient(context, rect: rect, from: background,
+                    to: OverlayArtwork.color(hex: d.backgroundGradientEnd, alpha: background.cgColor.alpha) ?? background,
+                    angle: d.backgroundGradientAngle)
+                context.restoreGState()
+            } else { background.setFill(); backdrop.fill() }
+        }
+        if edge > 0 {
+            (OverlayArtwork.color(hex: d.borderColor, alpha: bound(d.borderOpacity, 0...1, fallback: 1)) ?? .white).setStroke()
+            backdrop.lineWidth = edge; backdrop.stroke()
+        }
+        let outline = item.outline == true ? bound(d.outlineWidth, 0...20) : 0
+        let outlineColor = OverlayArtwork.color(hex: d.outlineColor, alpha: bound(d.outlineOpacity, 0...1, fallback: 1)) ?? .black
+        if outline > 0 && d.secondOutline {
+            let second = OverlayArtwork.color(hex: d.secondOutlineColor) ?? .white
+            let outer = TextLayout(string(item, d, size, fill: foreground, stroke: second,
+                strokeWidth: outline + bound(d.secondOutlineWidth, 0...20), shadow: true), width: width, wrapping: d.wrapping)
+            drawGlyphs(outer, at: origin, curvature: curve, arc: m.arc, context: context)
+        }
+        let main = TextLayout(string(item, d, size, fill: foreground, stroke: outline > 0 ? outlineColor : nil,
+            strokeWidth: outline, shadow: !(outline > 0 && d.secondOutline)), width: width, wrapping: d.wrapping)
+        drawGlyphs(main, at: origin, curvature: curve, arc: m.arc, context: context)
+        if d.textGradient && foreground.cgColor.alpha > 0 {
+            // An isolated alpha mask prevents the gradient from tinting the background.
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
+            let mask = UIGraphicsImageRenderer(size: rect.size, format: format).image { renderer in
+                let white = TextLayout(string(item, d, size, fill: UIColor.white.withAlphaComponent(foreground.cgColor.alpha)),
+                                       width: width, wrapping: d.wrapping)
+                drawGlyphs(white, at: origin, curvature: curve, arc: m.arc, context: renderer.cgContext)
+                renderer.cgContext.setBlendMode(.sourceIn)
+                gradient(renderer.cgContext, rect: rect, from: foreground.withAlphaComponent(1),
+                         to: OverlayArtwork.color(hex: d.textGradientEnd) ?? foreground.withAlphaComponent(1),
+                         angle: d.textGradientAngle)
+            }
+            mask.draw(in: rect)
+        }
+    }
 }
