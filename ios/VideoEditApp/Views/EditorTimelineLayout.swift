@@ -507,7 +507,7 @@ struct TimelineMainSegment: Identifiable {
 struct TimelineHorizontalPanBridge: UIViewRepresentable {
     let labelWidth: CGFloat
     let canBegin: () -> Bool
-    let onBegin: () -> Bool
+    let onBegin: (CGPoint) -> Bool
     let onChange: (CGFloat) -> Void
     let onFinish: (CGFloat, Bool) -> Void
 
@@ -530,6 +530,8 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var configuration: TimelineHorizontalPanBridge
         weak var scrollView: UIScrollView?
+        weak var probe: Probe?
+        private var initialPoint = CGPoint.zero
         private var started = false
         private var lastTranslation: CGFloat = 0
         private lazy var pan: UIPanGestureRecognizer = {
@@ -547,11 +549,13 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
 
         func attach(from probe: Probe) {
             guard probe.window != nil else { detach(); return }
+            self.probe = probe
             var ancestor = probe.superview
             while let view = ancestor {
                 if let scroll = view as? UIScrollView {
                     guard scrollView !== scroll else { return }
                     detach()
+                    self.probe = probe
                     scrollView = scroll
                     scroll.addGestureRecognizer(pan)
                     // Rotation must not leave a failure dependency on a detached recognizer.
@@ -573,7 +577,8 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let scrollView else { return false }
+            guard let scrollView, let probe else { return false }
+            initialPoint = touch.location(in: probe)
             let x = touch.location(in: scrollView).x - scrollView.bounds.minX
             // 헤더에서는 탭과 행 이동만 처리합니다. 세로 스크롤은 허용합니다.
             return x >= configuration.labelWidth && x <= scrollView.bounds.width
@@ -598,7 +603,7 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
             let translation = recognizer.translation(in: scrollView).x
             switch recognizer.state {
             case .began:
-                started = configuration.onBegin()
+                started = configuration.onBegin(initialPoint)
                 lastTranslation = translation
                 if started { configuration.onChange(translation) }
             case .changed:
