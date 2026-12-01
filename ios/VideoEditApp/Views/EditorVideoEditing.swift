@@ -275,7 +275,7 @@ extension EditorView {
     }
 
     func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
-        HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
+        HStack(spacing: EditorToolbarMetrics.spacing) {
             ForEach(SharedVideoTool.allCases) { tool in
                 mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete) {
                     performSharedVideoTool(tool, clip: clip, layer: layer)
@@ -844,18 +844,13 @@ extension EditorView {
 
     var toolNavigation: some View {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: EditorToolbarMetrics.spacing) {
                         ForEach(visibleTools, id: \.1) { icon, title in
                             Button {
                                 if activeTool == "오디오" && title != activeTool { finishRecording() }
                                 chooseTool(title)
                             } label: {
-                                VStack(spacing: 3) {
-                                    Image(systemName: icon).font(.system(size: 15, weight: .semibold))
-                                    Text(title == "자르기" ? "편집" : title).font(.system(size: 9, weight: .medium)).lineLimit(1)
-                                }.foregroundStyle(AppTheme.secondaryText)
-                                    .frame(minWidth: 56, minHeight: 44)
-                                    .contentShape(Rectangle())
+                                EditorActionTile(title: title == "자르기" ? "편집" : title, icon: icon, toolbar: true)
                             }.buttonStyle(.plain).id(title)
                                 .accessibilityLabel(title == "자르기" ? "영상 편집" : title)
                         }
