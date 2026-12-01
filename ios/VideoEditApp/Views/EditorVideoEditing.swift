@@ -57,7 +57,7 @@ extension EditorView {
 
     // 타임라인에서 메인 클립을 탭하면 전용 메뉴로 전환하고 전체 도구로 돌아갈 수 있습니다.
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 3) {
             mainClipPanelHeader(clip, tool: tool)
             Group {
                 switch tool {
@@ -82,7 +82,7 @@ extension EditorView {
             // 완료/뒤로 탭 순간에 패널 높이가 바뀌어 다른 컨트롤을 누르는 일을 방지합니다.
             .frame(minHeight: 97, alignment: .top)
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .padding(.horizontal, 10).padding(.vertical, 3)
         .frame(maxWidth: .infinity)
         .background(AppTheme.background)
         .contentShape(Rectangle())
@@ -637,7 +637,7 @@ extension EditorView {
                 if inspectorOpen {
                     ScrollView(.horizontal, showsIndicators: false) {
                         AnyView(inspectorActions)
-                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .padding(.horizontal, 12).padding(.vertical, 3)
                             .fixedSize(horizontal: true, vertical: false)
                     }.font(.system(size: 12, weight: .medium)).frame(height: 48)
                 }
