@@ -399,12 +399,11 @@ extension EditorView {
     }
 
     var colorModeHeader: some View {
-        HStack(spacing: 6) {
+        EditorWorkspaceHeader(title: "필터 및 보정") {
             EditorHeaderActionButton(.cancel, label: "필터 편집 취소") { finishColorMode(keep: false) }
-            Text("필터 및 보정").font(.system(size: 15, weight: .bold))
-            Spacer(minLength: 0)
+        } trailing: {
             EditorHeaderActionButton(.confirm, label: "필터 편집 완료") { finishColorMode(keep: true) }
-        }.buttonStyle(.plain).padding(.horizontal, 8).background(AppTheme.surface)
+        }
     }
 
     func resetColorSearch() {
