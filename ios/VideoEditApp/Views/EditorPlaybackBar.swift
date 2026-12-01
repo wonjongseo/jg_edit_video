@@ -98,8 +98,35 @@ extension EditorView {
 
     @ViewBuilder
     var generalToolbarKeyframeControl: some View {
-        if hasContextualKeyframeControl {
-            contextualKeyframeControl
+        if let draft = contextualMotionDraft {
+            let hasKey = draft.key(at: playhead, frameDuration: motionFrameDuration) != nil
+            Button { addGeneralVisualKeyframe() } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: hasKey ? "diamond.fill" : "diamond").font(.system(size: 17, weight: .semibold))
+                    Text("키프레임").font(.system(size: 9, weight: .semibold))
+                }.foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
+                    .frame(width: 54, height: 44)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain)
+                .disabled(hasKey || !draft.contains(playhead) || draft.panRange != nil || previewLoading || previewError != nil || audioBusy)
+                .accessibilityLabel(hasKey ? "현재 위치에 키프레임 있음" : "키프레임 추가")
+                .accessibilityHint("마름모를 탭하거나 더보기에서 상세 편집")
+        } else if let cue = selectedAudioCue, cue.locked != true, let range = audioRange(cue) {
+            let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
+            let hasKey = (cue.volumePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 }
+            Button {
+                pausePlayback()
+                updateAudioCue(cue.id) { $0.setVolumePoint(at: sourceTime, value: $0.volumeMultiplier(at: sourceTime)) }
+            } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: hasKey ? "diamond.fill" : "diamond").font(.system(size: 17, weight: .semibold))
+                    Text("키프레임").font(.system(size: 9, weight: .semibold))
+                }.foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
+                    .frame(width: 54, height: 44)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain)
+                .disabled(hasKey || playhead < range.start || playhead > range.end || audioBusy || previewLoading || previewError != nil)
+                .accessibilityLabel(hasKey ? "현재 위치에 음량 키프레임 있음" : "음량 키프레임 추가")
         } else {
             Button {} label: {
                 VStack(spacing: 2) {
