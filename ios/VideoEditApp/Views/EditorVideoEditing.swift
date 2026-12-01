@@ -426,10 +426,9 @@ extension EditorView {
 
     func advancedVisualLayout(draft: AdvancedVisualDraft, size: CGSize) -> some View {
         let controls = AdvancedVisualControls(draft:Binding(get:{ advancedVisualDraft ?? draft },set:{ advancedVisualDraft=$0 }),
-                                              tab:$advancedVisualTab)
+                                              tab:$advancedVisualTab, time: playhead)
         return VStack(spacing:0) {
-            EditorWorkspaceHeader(title: draft.layer == nil ? "영상 고급 편집" : "영상 레이어 합성",
-                                  subtitle: "미리보기 · 체크 버튼으로 확정") {
+            EditorWorkspaceHeader(title: draft.layer == nil ? "영상 고급 편집" : "영상 레이어 · " + advancedVisualTab.rawValue) {
                 EditorHeaderActionButton(.cancel, label: "고급 영상 편집 취소") { finishAdvancedVisual(save:false) }
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: "고급 영상 편집 완료") { finishAdvancedVisual(save:true) }
@@ -446,7 +445,13 @@ extension EditorView {
                         AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity).allowsHitTesting(false)
                         advancedVisualPlayback
                     }), panel: AnyView(VStack(spacing: 0) {
-                        ScrollView { controls }.scrollIndicators(.visible)
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                Color.clear.frame(height: 0).id("advanced.top")
+                                controls
+                            }.scrollIndicators(.visible)
+                                .onChange(of: advancedVisualTab) { _, _ in proxy.scrollTo("advanced.top", anchor: .top) }
+                        }
                         advancedVisualScopeFooter(draft)
                     }.background(AppTheme.surface)))
             }

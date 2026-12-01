@@ -73,6 +73,8 @@ struct EditorView: View {
     @State var audioFilesWithoutSound: Set<String> = []
     @State var inspectorOpen = true
     @State var contextualMoreTrack: TrackKind?
+    @State var contextualOption: ContextualLayerOption?
+    @State var showLayerManagementPanel = false
     @State var hslBand = 0
     @State var curveChannel = "red"
     @State var trackingOverlay = false
@@ -818,6 +820,17 @@ struct EditorView: View {
                     AnyView(textEditorLayout(size: geometry.size))
                 } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: geometry.size))
+                } else if showLayerManagementPanel {
+                    AnyView(contextualDetailLayout(size: geometry.size, range: 0...max(0, project.duration),
+                        panel: AnyView(layerManagementPanel)))
+                } else if let option = contextualOption, let item = selectedInspectorOverlay {
+                    AnyView(contextualDetailLayout(size: geometry.size, range: item.interval(duration: project.duration),
+                        panel: AnyView(contextualOptionsPanel(option, item: item))))
+                } else if let option = contextualOption, let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
+                          selectedTrack == .pip(layer.id) {
+                    AnyView(contextualDetailLayout(size: geometry.size,
+                        range: layer.start...max(layer.start, min(project.duration, layer.start + layer.clip.duration)),
+                        panel: AnyView(contextualOptionsPanel(option, layer: layer))))
                 } else if motionDraft == nil, let item = selectedInspectorOverlay,
                           contextualMoreTrack == .overlay(item.id) {
                     AnyView(contextualDetailLayout(size: geometry.size,range: item.interval(duration: project.duration),
@@ -880,6 +893,7 @@ struct EditorView: View {
             }
             .onChange(of: mainClipTool) { _, _ in mainDetailExpanded = false }
             .onChange(of: selectedClipID) { _, _ in mainDetailExpanded = false }
+            .onChange(of: selectedTrack) { _, _ in contextualOption = nil }
             .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
                 let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }

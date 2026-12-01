@@ -530,29 +530,41 @@ extension EditorView {
     }
 
     var layerManagementMenu: some View {
-        Menu("레이어 관리") {
-            ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, layer in
-                Section("PIP \(index + 1) · \(layer.start.timeLabel)") {
-                    Button("크로마키 편집") { beginAdvancedVisual(.chroma,layer:layer) }
-                    Button("마스크 편집") { beginAdvancedVisual(.mask,layer:layer) }
-                    Button("합성 편집") { beginAdvancedVisual(.blend,layer:layer) }
-                    Button("레이어 시작으로 이동") { seek(to: layer.start) }
-                    Button("재생 헤드로 시작점 이동") {
-                        guard let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }
-                        pushUndo()
-                        project.videoLayers?[index].start = playhead
-                        persist()
-                        refreshPreview()
-                    }.disabled(playhead >= project.duration)
-                Button("PIP \(index + 1) 삭제", role: .destructive) {
-                    pushUndo()
-                    project.videoLayers?.removeAll { $0.id == layer.id }
-                    persist()
-                    refreshPreview()
-                }
-                }.disabled(layer.locked == true)
-            }
+        mainClipAction("레이어 관리", icon: "square.3.layers.3d") {
+            pausePlayback(); showLayerManagementPanel = true
         }.disabled(project.videoLayers?.isEmpty != false)
+    }
+
+    var layerManagementPanel: some View {
+        VStack(spacing: 0) {
+            EditorWorkspaceHeader(title: "레이어 관리") {
+                EditorBackButton(label: "뒤로") { showLayerManagementPanel = false }
+            } trailing: { EmptyView() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, layer in
+                        EditorActionSection(title: "PIP \(index + 1) · \(layer.start.timeLabel)") {
+                            pipAdjustmentButton(.chroma, icon: "eyedropper", layer: layer)
+                            pipAdjustmentButton(.mask, icon: "circle.dashed", layer: layer)
+                            pipAdjustmentButton(.blend, icon: "square.on.square", layer: layer)
+                            mainClipAction("시작으로 이동", icon: "backward.end") { seek(to: layer.start) }
+                            mainClipAction("재생 헤드로 이동", icon: "arrow.right.to.line") {
+                                guard let i = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }
+                                pushUndo(); project.videoLayers?[i].start = playhead; persist(); refreshPreview()
+                            }.disabled(playhead >= project.duration)
+                            mainClipAction("삭제", icon: "trash", destructive: true) {
+                                guard layer.locked != true else { return }
+                                pushUndo(); project.videoLayers?.removeAll { $0.id == layer.id }
+                                if pipSelection == layer.id {
+                                    pipSelection = nil; selectedTrack = nil; contextualMoreTrack = nil
+                                }
+                                persist(); refreshPreview()
+                            }
+                        }.disabled(layer.locked == true)
+                    }
+                }.padding(10)
+            }.scrollIndicators(.visible)
+        }.background(AppTheme.background)
     }
 
     func zoomTimeline(by factor: CGFloat, fit: Bool = false) {

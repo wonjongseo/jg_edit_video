@@ -172,7 +172,14 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
 
 enum AdvancedVisualTab: String, CaseIterable, Identifiable {
     case mask = "마스크", chroma = "크로마키", cutout = "배경 제거", blend = "합성", animation = "애니메이션"
+    case scale = "크기", rotation = "회전", position = "위치", opacity = "불투명도", volume = "음량", speed = "속도"
     var id: String { rawValue }
+    var layerOnly: Bool {
+        switch self {
+        case .blend, .scale, .rotation, .position, .opacity, .volume, .speed: return true
+        default: return false
+        }
+    }
 }
 
 struct AdvancedVisualDraft: Equatable {
@@ -182,6 +189,7 @@ struct AdvancedVisualDraft: Equatable {
     var layer: VideoLayer?
     let layerBasePosition: CGPoint
     var allClips = false
+    var allLayerVolumes = false
     private var animationPreset: ClipAnimationPreset?
     private var animationSeconds: Double = 0
     init(clip: EditClip, layer: VideoLayer? = nil, layerBasePosition: CGPoint = CGPoint(x:0.5,y:0.5)) {
@@ -228,12 +236,36 @@ struct AdvancedVisualDraft: Equatable {
             clip.mainPanRange = nil
         }
     }
+    // 배속 변경 시 기존 레이어 키프레임의 상대 시간을 함께 조정합니다.
+    mutating func setLayerSpeed(_ value: Double) {
+        guard var layer else { return }
+        let next = min(2, max(0.25, value))
+        guard next != clip.speed else { return }
+        let ratio = min(10, max(0.25, clip.speed)) / next
+        var tracks = layer.visualTracks
+        for channel in VisualMotionChannel.allCases {
+            tracks[channel] = tracks[channel]?.map { point in
+                var point = point; point.time *= ratio; return point
+            }
+        }
+        layer.visualTracks = tracks
+        clip.speed = next
+        layer.clip = clip
+        self.layer = layer
+    }
+
     func applying(to project: EditProject) -> EditProject {
         var result = project
         if let originalLayer, var layer,
            let index = project.videoLayers?.firstIndex(where:{ $0 == originalLayer }) {
             layer.clip = clip
             result.videoLayers?[index] = layer
+            if allLayerVolumes, var layers = result.videoLayers {
+                for i in layers.indices where layers[i].locked != true {
+                    layers[i].clip.volume = clip.volume
+                }
+                result.videoLayers = layers
+            }
         } else if originalLayer == nil, let index = result.clips.firstIndex(of:original) {
             result.clips[index] = clip
             if allClips {

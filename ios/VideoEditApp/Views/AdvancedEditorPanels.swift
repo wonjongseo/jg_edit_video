@@ -2,9 +2,36 @@ import SwiftUI
 import UIKit
 import AVKit
 
+// 수치 조절 패널 공통 컨트롤: 동일한 값 표시, 색상, 간격, 터치 영역을 사용합니다.
+struct EditorLayerValueSlider: View {
+    let title: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let format: String
+    var multiplier: Double = 1
+    let change: (Double) -> Void
+
+    var body: some View {
+        VStack(spacing: 3) {
+            HStack {
+                Text(title).font(.system(size: 13, weight: .medium))
+                Spacer()
+                Text(String(format: format, value * multiplier))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(AppTheme.accent)
+            }
+            Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, value)) }, set: change),
+                   in: range, step: step)
+                .tint(AppTheme.accent).frame(minHeight: 44).accessibilityLabel(title)
+        }
+    }
+}
+
 struct AdvancedVisualControls: View {
     @Binding var draft: AdvancedVisualDraft
     @Binding var tab: AdvancedVisualTab
+    var time: Double = 0
     @State private var animation: ClipAnimationPreset?
     @State private var animationDuration = 0.8
 
@@ -12,7 +39,7 @@ struct AdvancedVisualControls: View {
         VStack(alignment:.leading,spacing:12) {
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:6) {
-                    ForEach(AdvancedVisualTab.allCases.filter { $0 != .blend || draft.layer != nil }) { item in
+                    ForEach(AdvancedVisualTab.allCases.filter { !$0.layerOnly || draft.layer != nil }) { item in
                         Button { tab = item } label:{
                             Text(item.rawValue).font(.system(size:12,weight:.semibold)).padding(.horizontal,12).frame(height:36)
                                 .foregroundStyle(tab == item ? AppTheme.accentForeground : AppTheme.primaryText)
@@ -27,8 +54,118 @@ struct AdvancedVisualControls: View {
             case .cutout: cutoutControls
             case .blend: blendControls
             case .animation: animationControls
+            case .scale, .rotation, .position, .opacity, .volume, .speed: layerAdjustmentControls
             }
         }.padding(12).foregroundStyle(AppTheme.primaryText)
+    }
+
+    // 영상 레이어의 수치 조절은 마스크/합성과 같은 편집 워크스페이스를 사용합니다.
+    @ViewBuilder
+    private var layerAdjustmentControls: some View {
+        if let layer = draft.layer {
+            VStack(alignment: .leading, spacing: 12) {
+                switch tab {
+                case .scale:
+                    layerSlider("크기", value: layer.scale(at: time), range: 0.4...3, step: 0.01, format: "%.0f%%", multiplier: 100) { value in
+                        draft.layer?.setScale(value, at: time)
+                    }
+                    layerPresets([0.5, 1, 1.5, 2, 3], value: layer.scale(at: time), format: "%.0f%%", multiplier: 100) {
+                        draft.layer?.setScale($0, at: time)
+                    }
+                    resetButton { draft.layer?.setScale(1, at: time) }
+                case .rotation:
+                    let rotation = layer.rotation(at: time)
+                    let original = draft.originalLayer?.rotation(at: time) ?? 0
+                    let range = min(-360.0, original - 180)...max(360.0, original + 180)
+                    layerSlider("회전", value: rotation, range: range, step: 1, format: "%.0f°") {
+                        draft.layer?.setRotation($0, at: time)
+                    }
+                    HStack {
+                        Button("−15°") { draft.layer?.setRotation(max(range.lowerBound, rotation - 15), at: time) }
+                        Spacer()
+                        Button("+15°") { draft.layer?.setRotation(min(range.upperBound, rotation + 15), at: time) }
+                    }.buttonStyle(.bordered)
+                    resetButton { draft.layer?.setRotation(0, at: time) }
+                case .position:
+                    let point = MotionPoint.position(layer.motion, at: time - layer.start,
+                        fallback: CGPoint(x: layer.x ?? draft.layerBasePosition.x, y: layer.y ?? draft.layerBasePosition.y))
+                    layerSlider("가로 위치", value: Double(point.x), range: 0...1, step: 0.005, format: "%.0f%%", multiplier: 100) {
+                        updatePosition(CGPoint(x: $0, y: point.y))
+                    }
+                    layerSlider("세로 위치", value: Double(point.y), range: 0...1, step: 0.005, format: "%.0f%%", multiplier: 100) {
+                        updatePosition(CGPoint(x: point.x, y: $0))
+                    }
+                    Button("중앙 정렬") { updatePosition(CGPoint(x: 0.5, y: 0.5)) }.buttonStyle(.bordered)
+                    resetButton { draft.layer?.x = nil; draft.layer?.y = nil; draft.layer?.motion = nil }
+                case .opacity:
+                    layerSlider("불투명도", value: layer.opacity(at: time), range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
+                        draft.layer?.setOpacity($0, at: time)
+                    }
+                    layerPresets([0.25, 0.5, 0.75, 1], value: layer.opacity(at: time), format: "%.0f%%", multiplier: 100) {
+                        draft.layer?.setOpacity($0, at: time)
+                    }
+                    resetButton { draft.layer?.setOpacity(1, at: time) }
+                case .volume:
+                    layerSlider("음량", value: Double(draft.clip.volume), range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
+                        draft.clip.volume = Float($0)
+                    }
+                    layerPresets([0, 0.25, 0.5, 1], value: Double(draft.clip.volume), format: "%.0f%%", multiplier: 100) {
+                        draft.clip.volume = Float($0)
+                    }
+                    AllClipsScopeButton(isOn: draft.allLayerVolumes, title: "모든 영상 레이어에 적용") {
+                        draft.allLayerVolumes.toggle()
+                    }
+                    resetButton { draft.clip.volume = 1 }
+                case .speed:
+                    layerSlider("속도", value: draft.clip.speed, range: 0.25...2, step: 0.05, format: "%.2f×") {
+                        draft.setLayerSpeed($0)
+                    }
+                    layerPresets([0.5, 1, 1.5, 2], value: draft.clip.speed, format: "%.1f×") {
+                        draft.setLayerSpeed($0)
+                    }
+                    resetButton { draft.setLayerSpeed(1) }
+                default:
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    private func updatePosition(_ value: CGPoint) {
+        guard var layer = draft.layer else { return }
+        let fallback = CGPoint(x: layer.x ?? draft.layerBasePosition.x, y: layer.y ?? draft.layerBasePosition.y)
+        layer.motion = MotionPoint.offsetting(layer.motion, at: time - layer.start, to: value,
+                                             fallback: fallback, xRange: 0...1, yRange: 0...1)
+        layer.x = Double(value.x); layer.y = Double(value.y)
+        draft.layer = layer
+    }
+
+    private func layerSlider(_ title: String, value: Double, range: ClosedRange<Double>, step: Double,
+                             format: String, multiplier: Double = 1, change: @escaping (Double) -> Void) -> some View {
+        EditorLayerValueSlider(title: title, value: value, range: range, step: step,
+                               format: format, multiplier: multiplier, change: change)
+    }
+
+    private func layerPresets(_ values: [Double], value: Double, format: String, multiplier: Double = 1,
+                              change: @escaping (Double) -> Void) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 6)], spacing: 6) {
+            ForEach(values, id: \.self) { preset in
+                let active = abs(value - preset) < 0.005
+                Button { change(preset) } label: {
+                    Text(String(format: format, preset * multiplier))
+                        .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(active ? AppTheme.accentForeground : AppTheme.primaryText)
+                        .background(active ? AppTheme.accent : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+    }
+
+    private func resetButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label("초기화", systemImage: "arrow.counterclockwise").frame(minHeight: 44) }
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
+            .buttonStyle(.plain)
     }
 
     private var maskControls: some View {
@@ -145,16 +282,9 @@ struct AdvancedVisualControls: View {
         }
     }
 
-    private func valueSlider(_ title:String,value:Binding<Double>,range:ClosedRange<Double>) -> some View {
-        VStack(spacing:3) {
-            HStack {
-                Text(title).font(.system(size:12,weight:.medium))
-                Spacer()
-                Text(String(format:"%.0f%%",value.wrappedValue*100))
-                    .font(.system(size:12,weight:.semibold,design:.monospaced)).foregroundStyle(AppTheme.accent)
-            }
-            Slider(value:value,in:range,step:0.005).tint(AppTheme.accent)
-        }
+    private func valueSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        EditorLayerValueSlider(title: title, value: value.wrappedValue, range: range, step: 0.005,
+                               format: "%.0f%%", multiplier: 100) { value.wrappedValue = $0 }
     }
 
     private func choice(_ title:String,icon:String,selected:Bool,action:@escaping ()->Void) -> some View {
