@@ -385,6 +385,7 @@ struct EditorView: View {
     @State var advancedVisualRefresh: Task<Void, Never>?
     @State var advancedVisualPlayAfterBuild = false
     @State var advancedTimeRequest: AdvancedTimeRequest?
+    @State var smartEditPlan: SmartClipEditPlan?
     @State var showEditingTemplates = false
     @State var advancedProcessing: String?
     @State var advancedProgress: Double?
@@ -545,6 +546,7 @@ struct EditorView: View {
             finishMotionEditor(save:true, rebuild:false)
             advancedVisualRefresh?.cancel()
             advancedTask?.cancel()
+            smartEditPlan = nil
             effectRefreshTask?.cancel()
             transitionRefreshTask?.cancel(); transitionRefreshTask = nil
             motionPlayAfterBuild = false; cancelMotionFastFrame()
@@ -672,6 +674,16 @@ struct EditorView: View {
                 importing = true
                 Task { await appendAssets(assets) }
             }
+        }
+        .background {
+            Color.clear.frame(width: 1, height: 1)
+                .alert(smartEditPlan?.mode.rawValue ?? "자동 편집",
+                       isPresented: Binding(get: { smartEditPlan != nil }, set: { if !$0 { smartEditPlan = nil } })) {
+                    Button("적용") { confirmSmartClipEdit() }
+                    Button("취소", role: .cancel) { smartEditPlan = nil }
+                } message: {
+                    Text(smartEditPlan?.summary ?? "")
+                }
         }
         .sheet(item: $advancedTimeRequest) { request in
             AdvancedTimePanel(request: request) { choice in
