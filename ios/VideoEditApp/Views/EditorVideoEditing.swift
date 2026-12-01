@@ -821,7 +821,7 @@ extension EditorView {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(visibleTools, id: \.1) { icon, title in
-                            let selected = title == "경계선" ? showCanvasBoundary : activeTool == title
+                            let selected = activeTool == title
                             Button {
                                 if activeTool == "오디오" && title != activeTool { finishRecording() }
                                 chooseTool(title)
