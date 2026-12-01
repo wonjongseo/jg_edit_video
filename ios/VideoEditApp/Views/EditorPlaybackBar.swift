@@ -130,7 +130,8 @@ extension EditorView {
         } else if let cue = selectedAudioCue, cue.locked != true, let range = audioRange(cue) {
             let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
             let hasKey = playhead >= range.start && playhead <= range.end &&
-                (cue.volumePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 }
+                ((cue.volumePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 } ||
+                 (cue.balancePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 })
             let canOpen = !workspaceKeyframeBlocked
             workspaceKeyframeButton(hasKey: hasKey,
                 canAdd: canOpen && !hasKey && playhead >= range.start && playhead <= range.end,
