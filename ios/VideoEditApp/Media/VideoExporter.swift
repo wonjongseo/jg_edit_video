@@ -17,6 +17,7 @@ final class VideoExporter: ObservableObject {
 
     func export(project: EditProject, library: ProjectLibrary, quality: ExportQuality, frameRate: Int = 30) async throws -> URL {
         try Task.checkCancellation()
+        guard !isExporting else { throw ExportError.exportFailed }
         cancellationRequested = false
         isExporting = true; progress = 0
         defer { isExporting = false; session = nil }
@@ -44,6 +45,10 @@ final class VideoExporter: ObservableObject {
         }
         await exporter.export()
         polling.cancel()
+        if cancellationRequested || Task.isCancelled {
+            try? FileManager.default.removeItem(at: output)
+            throw CancellationError()
+        }
         guard exporter.status == .completed else {
             try? FileManager.default.removeItem(at: output)
             if exporter.status == .cancelled { throw CancellationError() }
@@ -58,6 +63,7 @@ final class VideoExporter: ObservableObject {
             let expected = result.videoComposition.renderSize
             let outputFPS = try await track.load(.nominalFrameRate)
             try Task.checkCancellation()
+            guard !cancellationRequested else { throw CancellationError() }
             guard abs(dimensions.width - expected.width) <= 2, abs(dimensions.height - expected.height) <= 2,
                   outputFPS.isFinite, abs(Double(outputFPS) - Double(frameRate)) <= 0.5 else {
                 throw ExportError.outputSettingsMismatch
