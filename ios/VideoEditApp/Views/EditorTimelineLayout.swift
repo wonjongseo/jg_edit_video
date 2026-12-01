@@ -468,9 +468,9 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
 // 선택한 트랙과 도구는 일반 편집 화면의 크기를 결정하지 않습니다.
 enum EditorStandardPanelLayout {
     static func toolHeight(available: CGFloat) -> CGFloat {
-        guard available.isFinite, available > 0 else { return 160 }
+        guard available.isFinite, available > 0 else { return 150 }
         // 일반 크기에서는 영상의 두 줄 도구를 표시하고, 작은 화면에서는 내부 스크롤을 사용합니다.
-        return min(160, max(76, available * 0.30))
+        return min(150, max(76, available * 0.30))
     }
 
     static func timelineHeight(available: CGFloat, hasAdditionalTracks: Bool, hasAudioTracks: Bool,
