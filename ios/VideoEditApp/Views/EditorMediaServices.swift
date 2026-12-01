@@ -68,17 +68,19 @@ enum CaptionRecognitionPolicy {
 
     static func cues(segments: [(String, Double, Double)], sourceStart: Double, sourceEnd: Double,
                      clipStart: Double, clipDuration: Double, speed: Double, cursor: Double,
-                     locale: String) -> [SubtitleCue] {
+                     locale: String, shortSegments: Bool = false) -> [SubtitleCue] {
         let rate = min(10, max(0.25, speed))
         let chunkEnd = min(cursor + clipDuration, cursor + (sourceEnd - clipStart) / rate)
         var output: [SubtitleCue] = []
-        for (raw, time, duration) in segments {
+        for (raw, time, duration) in segments.sorted(by: { $0.1 < $1.1 }) {
             let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard time.isFinite, duration.isFinite, time >= 0, !text.isEmpty else { continue }
-            let start = cursor + (sourceStart - clipStart + time) / rate
+            let start = max(cursor, cursor + (sourceStart - clipStart + time) / rate)
             let end = min(chunkEnd, start + max(0.1, duration / rate))
             guard start.isFinite, end.isFinite, end > start else { continue }
-            if let last = output.last, start >= last.start, start - last.end <= 0.6, end - last.start <= 4 {
+            if !shortSegments, let last = output.last, start >= last.start, start - last.end <= 0.45,
+               end - last.start <= 4, last.text.count + text.count <= (locale.hasPrefix("ja") ? 32 : 64),
+               ![".", "!", "?", "。", "！", "？"].contains(where: { last.text.hasSuffix($0) }) {
                 output[output.count - 1] = SubtitleCue(start: last.start, end: max(last.end, end),
                     text: last.text + (locale.hasPrefix("ja") ? "" : " ") + text)
             } else {
@@ -187,7 +189,8 @@ enum CaptionAudioConditioner {
 
 @MainActor
 enum OnDeviceCaptions {
-    static func transcribe(clips: [EditClip], projectID: UUID, library: ProjectLibrary, locale: String) async throws -> [SubtitleCue] {
+    static func transcribe(clips: [EditClip], projectID: UUID, library: ProjectLibrary, locale: String,
+                           sourceURL: URL? = nil, shortSegments: Bool = false) async throws -> [SubtitleCue] {
         let permission = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
@@ -222,7 +225,7 @@ enum OnDeviceCaptions {
         var hasAudio = false
         for clip in clips {
             try Task.checkCancellation()
-            let asset = AVURLAsset(url: library.mediaURL(for: clip, projectID: projectID))
+            let asset = AVURLAsset(url: sourceURL ?? library.mediaURL(for: clip, projectID: projectID))
             guard let source = try await asset.loadTracks(withMediaType: .audio).first else {
                 cursor += clip.duration
                 continue
@@ -237,11 +240,11 @@ enum OnDeviceCaptions {
                 let b = CMTimeMinimum(available.end, CMTime(seconds: chunk.upperBound, preferredTimescale: 600))
                 guard a < b else { continue }
                 hasAudio = true
-                let segments = try await transcribeChunk(source: source, range: CMTimeRange(start: a, end: b), recognizer: recognizer, modernLocale: modernLocale)
+                let segments = try await transcribeChunk(source: source, range: CMTimeRange(start: a, end: b), recognizer: recognizer, modernLocale: modernLocale, shortSegments: shortSegments)
                 try Task.checkCancellation()
                 output.append(contentsOf: CaptionRecognitionPolicy.cues(segments: segments,
                     sourceStart: a.seconds, sourceEnd: b.seconds, clipStart: clip.start,
-                    clipDuration: clip.duration, speed: clip.speed, cursor: cursor, locale: locale))
+                    clipDuration: clip.duration, speed: clip.speed, cursor: cursor, locale: locale, shortSegments: shortSegments))
             }
             cursor += clip.duration
         }
@@ -250,8 +253,31 @@ enum OnDeviceCaptions {
         return output
     }
 
+    // 최종 타임라인의 오디오 믹스를 추출하므로 내레이션/PIP/배속/음량이 반영됩니다.
+    static func transcribeMix(project: EditProject, library: ProjectLibrary, locale: String,
+                              shortSegments: Bool) async throws -> [SubtitleCue] {
+        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
+        try Task.checkCancellation()
+        guard let exporter = AVAssetExportSession(asset: result.composition, presetName: AVAssetExportPresetAppleM4A),
+              exporter.supportedFileTypes.contains(.m4a) else { throw CaptionRecognitionError.audioExport }
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("caption_mix_\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        exporter.outputURL = temporary; exporter.outputFileType = .m4a
+        exporter.audioMix = result.audioMix
+        exporter.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: project.duration, preferredTimescale: 600))
+        await exporter.export()
+        try Task.checkCancellation()
+        guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
+        let asset = AVURLAsset(url: temporary)
+        let length = min(project.duration, try await asset.load(.duration).seconds)
+        guard length.isFinite, length > 0.02 else { throw CaptionRecognitionError.noAudio }
+        let clip = EditClip(fileName: temporary.lastPathComponent, sourceDuration: length, end: length)
+        return try await transcribe(clips: [clip], projectID: project.id, library: library,
+                                    locale: locale, sourceURL: temporary, shortSegments: shortSegments)
+    }
+
     private static func transcribeChunk(source: AVAssetTrack, range: CMTimeRange,
-                                        recognizer: SFSpeechRecognizer?, modernLocale: Locale?) async throws -> [(String, Double, Double)] {
+                                        recognizer: SFSpeechRecognizer?, modernLocale: Locale?, shortSegments: Bool = false) async throws -> [(String, Double, Double)] {
         let composition = AVMutableComposition()
         guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw CaptionRecognitionError.audioExport
@@ -290,6 +316,18 @@ enum OnDeviceCaptions {
         let candidates = usable ? [cleaned, temporary] : [temporary]
         var lastError: Error?
         var completedAttempt = false
+        // 짧은 자막은 실제 음성 구간을 우선합니다. 단어 시간 추정으로 가짜 타임스탬프를 만들지 않습니다.
+        if shortSegments, let recognizer {
+            for url in candidates {
+                do {
+                    let result = try await recognizeLegacy(url: url, recognizer: recognizer)
+                    try Task.checkCancellation()
+                    if !result.isEmpty { return result }
+                    completedAttempt = true
+                } catch is CancellationError { throw CancellationError() }
+                catch { lastError = error }
+            }
+        }
         #if compiler(>=6.2)
         if #available(iOS 26.0, *), let modernLocale {
             for url in candidates {
