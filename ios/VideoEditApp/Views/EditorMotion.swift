@@ -533,8 +533,46 @@ extension EditorView {
                     let value = min(motionScaleRange.upperBound,max(motionScaleRange.lowerBound,base*factor))
                     changeMotion(.scale,point:CGPoint(x:value,y:0))
                 }.onEnded { _ in motionPinchBase = nil })
+                .overlay {
+                    if motionPathVisible, !wantsPlayback, let draft = motionDraft {
+                        motionSpatialHandleOverlay(draft,size:size)
+                    }
+                }
                 .position(x:geo.size.width/2,y:geo.size.height/2)
             }
+        }
+    }
+
+    @ViewBuilder
+    func motionSpatialHandleOverlay(_ draft: VisualMotionDraft,size: CGSize) -> some View {
+        if !draft.tracks.hasIndependentPosition,
+           let key = draft.key(at:playhead,frameDuration:motionFrameDuration,channel:.position),
+           let points = draft.tracks.position,
+           let index = points.firstIndex(where:{abs($0.time-key)<0.000001}),index+1<points.count {
+            let a=points[index],b=points[index+1]
+            let controls=MotionInterpolation.spatialControls(from:a,to:b)
+            let pixels = controls.map { CGPoint(x:$0.x*size.width,y:$0.y*size.height) }
+            ZStack(alignment:.topLeading) {
+                Path { path in
+                    path.move(to:CGPoint(x:a.x*size.width,y:a.y*size.height)); path.addLine(to:pixels[0])
+                    path.move(to:CGPoint(x:b.x*size.width,y:b.y*size.height)); path.addLine(to:pixels[1])
+                }.stroke(AppTheme.accent,style:StrokeStyle(lineWidth:1,dash:[3,3])).allowsHitTesting(false)
+                ForEach(0..<2,id:\.self) { i in
+                    Circle().fill(AppTheme.accent).frame(width:14,height:14)
+                        .padding(12).contentShape(Rectangle()).position(pixels[i])
+                        .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("motionSpatialPath")).onChanged { event in
+                            guard motionCanEdit,var updated=motionDraft,
+                                  let pair=MotionInterpolation.spatialCoefficients(CGPoint(x:event.location.x/size.width,y:event.location.y/size.height),from:a,to:b) else { return }
+                            let previous=updated.tracks.position?.first(where:{abs($0.time-key)<0.000001}) ?? a
+                            let bend=MotionInterpolation.parts(previous.easing).spatial
+                            var h=MotionInterpolation.handles(previous.easing) ?? [1.0/3,2*bend/3,2.0/3,2*bend/3]
+                            h[i*2]=pair.0; h[i*2+1]=pair.1
+                            updated.tracks.setSpatialHandles(at:key,handles:h); updated.panRange=nil
+                            motionDraft=updated; updateMotionStill()
+                        })
+                        .accessibilityLabel(i == 0 ? "이동 경로 첫 핸들" : "이동 경로 두 번째 핸들")
+                }
+            }.coordinateSpace(name:"motionSpatialPath").frame(width:size.width,height:size.height)
         }
     }
 
