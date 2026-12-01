@@ -170,7 +170,11 @@ struct TimelineAudioAnnotations {
         let fades = cue?.fadeDurations(for: range.duration) ?? (0, 0)
         fadeInFraction = range.duration > 0 ? fades.0 / range.duration : 0
         fadeOutFraction = range.duration > 0 ? fades.1 / range.duration : 0
-        keyframes = (cue?.volumePoints ?? []).compactMap { point -> TimelineAudioMarker? in
+        let volumeKeys = cue?.volumePoints ?? []
+        let balanceKeys = (cue?.balancePoints ?? []).filter { balance in
+            !volumeKeys.contains { abs($0.sourceTime - balance.sourceTime) < 0.000001 }
+        }.map { AudioVolumePoint(sourceTime: $0.sourceTime, value: ($0.value + 1) / 2) }
+        keyframes = (volumeKeys + balanceKeys).compactMap { point -> TimelineAudioMarker? in
             guard range.sourceLength > 0, point.sourceTime.isFinite, point.value.isFinite else { return nil }
             let fraction = (point.sourceTime - range.sourceStart) / range.sourceLength
             guard fraction >= -AudioLaneLayout.tolerance, fraction <= 1 + AudioLaneLayout.tolerance else { return nil }
