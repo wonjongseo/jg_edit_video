@@ -535,7 +535,22 @@ enum CompositionBuilder {
             if let name = item.gifFile, frames.count != sourceFrames.count {
                 throw CompositionError.missingMedia(name)
             }
-            artwork.append(FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames))
+            var variants: [CIImage] = []
+            let tracks = item.visualTracks
+            if item.text != nil, VisualMotionChannel.textPropertyChannels.contains(where: { tracks[$0]?.isEmpty == false }) {
+                // 네 개의 끝점만 미리 그립니다. 렌더링 스레드에서 UIKit을 호출하지 않습니다.
+                for background in [0.0, 1.0] {
+                    for fill in [0.0, 1.0] {
+                        var variant = item
+                        if tracks[.textBackgroundOpacity]?.isEmpty == false { variant.textBackgroundOpacity = background }
+                        if tracks[.textFillOpacity]?.isEmpty == false { variant.animatedFillOpacity = fill }
+                        let rendered = OverlayArtwork.image(for: variant, size: layout.size, fontSize: layout.fontSize)
+                        guard let cg = rendered.cgImage else { throw ExportError.exportFailed }
+                        variants.append(CIImage(cgImage: cg))
+                    }
+                }
+            }
+            artwork.append(FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames, opacityVariants: variants))
         }
         return artwork
     }
