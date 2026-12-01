@@ -39,13 +39,13 @@ extension EditorView {
         EditorWorkspaceHeights.streamlined(available: height, landscape: false, quick: usesSingleRowTools,
             previewFraction: timelineFocused ? 0 : workspacePreviewFraction,
             workFraction: timelineFocused ? 0 : workspaceWorkFraction,
-            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: project.clips.count > 1 && motionDraft == nil)
+            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: !project.clips.isEmpty && motionDraft == nil)
     }
 
     func workspaceLandscapeBase(height: CGFloat) -> EditorWorkspaceHeights {
         EditorWorkspaceHeights.streamlined(available: height, landscape: true, quick: usesSingleRowTools,
             previewFraction: 0, workFraction: timelineFocused ? 0 : workspaceLandscapeWorkFraction,
-            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: project.clips.count > 1 && motionDraft == nil)
+            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: !project.clips.isEmpty && motionDraft == nil)
     }
 
     // 같은 뷰의 정체성을 유지하고 축/배치만 전환합니다. 프로젝트와 초안은 EditorView가 소유합니다.
@@ -82,7 +82,7 @@ extension EditorView {
 
                     VStack(spacing: 0) {
                         if !typing {
-                            playbackControls(compact: landscape, showTimelineSettings: true)
+                            playbackControls(showKeyframe: !usesSingleRowTools, compact: landscape, showTimelineSettings: true)
                                 .frame(height: transport).clipped()
                         }
                         standardToolPanel(height: typing ? (landscape ? height : height - previewHeight) : heights.work)
@@ -747,7 +747,7 @@ struct EditorWorkspaceHeights: Equatable {
         let row = EditorAdaptiveLayout.compactTimelineRulerHeight + EditorAdaptiveLayout.compactTimelineTopPadding + lane
         let minTimeline = min(total, row)
         let remaining = max(0, total - minTimeline)
-        let minWork = min(quick ? 58 : 100, remaining)
+        let minWork = min(quick ? 52 : 100, remaining)
         let minPreview: CGFloat = landscape ? 0 : min(116, max(0, remaining - minWork))
         let targetTimeline = min(max(0, total - minWork - minPreview), minTimeline + (hasTransitions ? 40 : 0))
         let workRatio = workFraction.isFinite ? min(1, max(0, workFraction)) : 0.25
