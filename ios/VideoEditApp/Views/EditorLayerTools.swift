@@ -199,9 +199,18 @@ extension EditorView {
 
     // MARK: - 선택 항목 전용 메뉴
 
+    @ViewBuilder
     func contextualPanelHeader(_ title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
-        EditorTrackPanelHeader(title: title, subtitle: detail, backTitle: more ? "뒤로" : "전체 도구", back: back) {
-            EmptyView()
+        if more {
+            EditorWorkspaceHeader(title: title, subtitle: detail) {
+                EditorBackButton(label: "뒤로", action: back)
+            } trailing: {
+                EmptyView()
+            }
+        } else {
+            EditorTrackPanelHeader(title: title, subtitle: detail, back: back) {
+                EmptyView()
+            }
         }
     }
 
