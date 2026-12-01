@@ -407,6 +407,12 @@ extension EditorView {
                 mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
                 mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
             }.id("time")
+            EditorActionSection(title: "자동 편집") {
+                mainClipAction("무음 구간 제거", icon: "waveform.slash") { beginSmartClipEdit(.silence) }
+                    .disabled(selectedClip == nil)
+                mainClipAction("소리 기준 분할", icon: "waveform.path") { beginSmartClipEdit(.transients) }
+                    .disabled(selectedClip == nil)
+            }.id("smart")
             EditorActionSection(title: "메인 영상 관리") {
                 mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
                 mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
@@ -417,6 +423,60 @@ extension EditorView {
             }.id("other")
         }.scrollTargetLayout().disabled(audioBusy)
             .accessibilityIdentifier("editor.mainClip.more.tools")
+    }
+
+    func beginSmartClipEdit(_ mode: SmartClipEditMode) {
+        guard !audioBusy, selectedTrack == nil, let clip = selectedClip else { return }
+        guard project.supportsSmartClipEdit(clip, mode: mode) else {
+            advancedError = "현재 자동 편집은 원본 소리가 연결된 영상과 화면 전환 없는 프로젝트를 지원합니다. 무음 제거는 다른 레이어가 없는 프로젝트에서 사용할 수 있습니다."
+            return
+        }
+        pausePlayback()
+        smartEditPlan = nil
+        advancedProcessing = mode.rawValue
+        advancedProgress = nil
+        let url = library.mediaURL(for: clip, projectID: project.id)
+        advancedTask = Task { @MainActor in
+            defer { advancedProcessing = nil; advancedProgress = nil; advancedTask = nil }
+            do {
+                let waveform = try await AudioWaveform.read(url: url)
+                try Task.checkCancellation()
+                guard project.supportsSmartClipEdit(clip, mode: mode),
+                      let ranges = waveform.smartEditRanges(clipStart: clip.start, clipEnd: clip.end,
+                          speed: min(10, max(0.25, clip.speed)), mode: mode) else {
+                    advancedError = "분석 가능한 음성이 없거나 안전한 자동 편집 범위를 찾지 못했습니다."
+                    return
+                }
+                let plan = SmartClipEditPlan(original: clip, mode: mode, ranges: ranges)
+                var check = project
+                guard check.applySmartClipEdit(plan) else {
+                    advancedError = "편집할 후보 구간을 찾지 못했습니다."
+                    return
+                }
+                smartEditPlan = plan
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { advancedError = error.localizedDescription }
+            }
+        }
+    }
+
+    func confirmSmartClipEdit() {
+        guard let plan = smartEditPlan else { return }
+        smartEditPlan = nil
+        var updated = project
+        guard updated.applySmartClipEdit(plan) else {
+            advancedError = "프로젝트가 변경되었습니다. 다시 분석해 주세요."
+            return
+        }
+        pausePlayback()
+        pushUndo()
+        project = updated
+        returnToMainClipMenu(clipID: plan.original.id, menu: .more)
+        if let clip = selectedClip { playhead = clipStart(clip) }
+        timelineViewportOffset = 0
+        persist(); refreshPreview()
     }
 
     func beginAdvancedTime(_ action: AdvancedTimeAction) {
@@ -507,7 +567,7 @@ extension EditorView {
                 Text("\(Int(advancedProgress*100))%").monospacedDigit().font(.title3)
             } else { ProgressView().tint(AppTheme.accent) }
             Text((advancedProcessing ?? "편집")+" 처리 중").font(.headline)
-            Text("원본을 보존하고 새 영상 파일을 만드는 중입니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            Text("원본을 보존하며 편집 데이터를 준비하고 있습니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
             Button("취소") { advancedTask?.cancel() }.buttonStyle(.bordered)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).background(AppTheme.background)
     }
