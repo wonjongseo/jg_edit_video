@@ -638,6 +638,9 @@ enum DerivedClipEdit {
         result.originalAudioSettings?.volumePoints = original.originalAudioSettings?.volumePoints?.map {
             AudioVolumePoint(sourceTime:mapped($0.sourceTime),value:$0.value)
         }.sorted { $0.sourceTime < $1.sourceTime }
+        result.originalAudioSettings?.balancePoints = original.originalAudioSettings?.balancePoints?.map {
+            AudioBalancePoint(sourceTime:mapped($0.sourceTime),value:$0.value)
+        }.sorted { $0.sourceTime < $1.sourceTime }
         if silent { result.originalAudioDetached = true; result.originalAudioSettings = nil; result.volume = 0 }
         return result
     }
