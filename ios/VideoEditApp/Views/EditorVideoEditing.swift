@@ -93,6 +93,22 @@ extension EditorView {
         }
     }
 
+    // 전체 도구에서만 고정 키프레임을 표시합니다. 다른 기본 메뉴는 가로 공간을 모두 사용합니다.
+    var showsGeneralToolbarKeyframe: Bool {
+        guard usesSingleRowTools, case .navigation = standardToolRoute else { return false }
+        return !hasContextualInspectorActions
+    }
+
+    func returnToGeneralToolsKeepingSelection() {
+        guard !audioBusy else { return }
+        discardMainClipRotationDraft()
+        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
+        contextualMoreTrack = nil; contextualOption = nil
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
+        audioOpenedFromMore = false; audioRevealTrackID = nil
+        activeTool = "자르기"; inspectorOpen = false
+    }
+
     // 단일 행은 고정 높이, 실제 설정 및 더보기는 기존 상세 편집 패널을 유지합니다.
     func standardToolPanel(height: CGFloat) -> some View {
         return Group {
@@ -134,8 +150,8 @@ extension EditorView {
             } else if usesSingleRowTools {
                 HStack(spacing: 2) {
                     toolPanel.frame(maxWidth: .infinity)
-                    if hasContextualKeyframeControl {
-                        contextualKeyframeControl.padding(.trailing, 4)
+                    if showsGeneralToolbarKeyframe {
+                        generalToolbarKeyframeControl.padding(.trailing, 4)
                     }
                 }
             } else {
