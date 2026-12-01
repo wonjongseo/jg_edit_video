@@ -112,7 +112,7 @@ extension EditorView {
     var audioVideoPreview: some View {
         VStack(spacing: 0) {
             AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
-            playbackBar
+            effectPreviewTransport
                 .disabled(recorder != nil || audioBusy)
         }
     }
@@ -572,12 +572,9 @@ extension EditorView {
     func audioSettingsLayout(size: CGSize, panel: AnyView) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         return EditorResizableSplit(size: size,
-            storedFraction: landscape ? audioDetailLandscapePanelFraction : audioDetailPortraitPanelFraction,
-            defaultFraction: landscape ? 0.55 : 0.57,label: "오디오 상세 편집 영역",
-            save: { fraction in
-                if landscape { audioDetailLandscapePanelFraction = Double(fraction) }
-                else { audioDetailPortraitPanelFraction = Double(fraction) }
-            }, preview: AnyView(GeometryReader { geometry in
+            storedFraction: sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: "오디오 상세 편집 영역",
+            save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(GeometryReader { geometry in
                 let expandedAudio = studioLanes.contains { lane in
                     isAudioLane(lane.id) && laneHeight(lane) >= TimelineAudioLaneHeight.expanded.points &&
                         lane.clips.contains(where: { $0.id == selectedTrack })
