@@ -20,14 +20,19 @@ extension EditorView {
     func playbackControls(precision: Bool = true, showKeyframe: Bool = true, extraDisabled: Bool = false, compact: Bool = false, showTimelineSettings: Bool = false) -> some View {
         let contextual = showKeyframe && !showFullPreview && advancedVisualDraft == nil && !textMode ? contextualMotionDraft : nil
         let audioKeyframeEntry = showKeyframe && !showFullPreview && !audioMode && !textMode && motionDraft == nil && audioTimelineTool == nil && selectedAudioCue?.locked != true ? selectedAudioCue : nil
+        let movingStart: Double? = {
+            guard showTimelineSettings, let drag = trackDrag, drag.leading == nil,
+                  let row = studioTracks.first(where: { $0.id == drag.id }) else { return nil }
+            return displayRange(row).lowerBound
+        }()
         return HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(playhead.timeLabel).font(.system(size: 13, weight: .semibold, design: .monospaced))
+                Text(movingStart?.timeLabel ?? playhead.timeLabel).font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(AppTheme.primaryText)
                 Text("/ " + project.duration.timeLabel).font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(AppTheme.secondaryText)
             }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("현재 \(playhead.timeLabel), 전체 \(project.duration.timeLabel)")
+                .accessibilityLabel(movingStart == nil ? "현재 \(playhead.timeLabel), 전체 \(project.duration.timeLabel)" : "클립 시작 위치 \(movingStart?.timeLabel ?? playhead.timeLabel)")
             if precision {
                 Button { seek(by: -1.0 / 30.0) } label: {
                     Image(systemName: "backward.frame.fill").frame(width: 44, height: 44)
