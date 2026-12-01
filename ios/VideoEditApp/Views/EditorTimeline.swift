@@ -110,10 +110,12 @@ extension EditorView {
         }
     }
 
-    var timeline: some View {
+    var timeline: some View { timelineContent(compact: false) }
+
+    func timelineContent(compact: Bool) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Text("타임라인").lineLimit(1).font(.system(size: 12, weight: .bold))
+                if !compact { Text("타임라인").lineLimit(1).font(.system(size: 12, weight: .bold)) }
                 if let drag = trackDrag, drag.leading == nil,
                    let row = studioTracks.first(where: { $0.id == drag.id }) {
                     Text(String(format: "%.2f초", displayRange(row).lowerBound))
@@ -133,6 +135,11 @@ extension EditorView {
                     Button { toggleTimelineFocus() } label: {
                         Label(timelineFocused ? "기본 화면" : "타임라인 확대", systemImage: "arrow.up.left.and.arrow.down.right")
                     }
+                    if compact {
+                        Button { zoomTimeline(by: 1, fit: true) } label: {
+                            Label("전체 보기", systemImage: "arrow.left.and.right")
+                        }
+                    }
                     Button { pausePlayback(); showTimelineManager = true } label: {
                         Label("트랙 관리", systemImage: "list.bullet")
                     }
@@ -151,23 +158,28 @@ extension EditorView {
                     finishMotionEditor(save:true)
                     pausePlayback(); addingVideoLayer = false; showAddPicker = true
                 } label: {
-                    Label("영상·사진", systemImage: "plus").font(.system(size: 12, weight: .bold))
-                        .padding(.horizontal, 10).frame(height: 32)
+                    Group {
+                        if compact { Image(systemName: "plus").frame(width: 32, height: 32) }
+                        else { Label("영상·사진", systemImage: "plus").padding(.horizontal, 10).frame(height: 32) }
+                    }.font(.system(size: 12, weight: .bold))
                         .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }.disabled(importing).accessibilityLabel("메인 영상 또는 사진 추가").accessibilityIdentifier("editor.addTrack")
             }.padding(.horizontal, 8).foregroundStyle(AppTheme.primaryText)
+                .frame(height: compact ? EditorAdaptiveLayout.compactTimelineHeaderHeight : 44)
             GeometryReader { proxy in
-                let labelWidth: CGFloat = 94
+                let rulerHeight: CGFloat = compact ? EditorAdaptiveLayout.compactTimelineRulerHeight : 26
+                let labelWidth: CGFloat = compact ? 78 : 94
                 let width = max(1, proxy.size.width - labelWidth)
                 let pps = 60 * timelineZoom
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).frame(width: labelWidth)
                         studioRuler(width: width, pps: pps)
-                    }.frame(height: 26)
+                    }.frame(height: rulerHeight)
                     ZStack(alignment: .topLeading) {
                         AnyView(timelineLanes(width: width, labelWidth: labelWidth, pps: pps))
-                            .frame(height: max(1, proxy.size.height - 26))
+                            .frame(height: max(0, proxy.size.height - rulerHeight))
                             .background(GeometryReader { geometry in
                                 Color.clear
                                     .onAppear { updateTimelineViewport(geometry.frame(in: .global), labelWidth: labelWidth) }
@@ -185,12 +197,14 @@ extension EditorView {
                     timelineZoom = min(6, max(0.1, lastScale * scale))
                 }.onEnded { _ in lastScale = timelineZoom })
             }
-            HStack {
-                Text("\(playhead.timeLabel) / \(project.duration.timeLabel)").monospacedDigit()
-                Spacer()
-                Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
-            }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
-        }.padding(.top, 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+            if !compact {
+                HStack {
+                    Text("\(playhead.timeLabel) / \(project.duration.timeLabel)").monospacedDigit()
+                    Spacer()
+                    Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
+                }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
+            }
+        }.padding(.top, compact ? EditorAdaptiveLayout.compactTimelineTopPadding : 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
         .alert("트랙 이름 변경", isPresented: Binding(get: { timelineRenameID != nil && !showTimelineManager },
             set: { if !$0 && !showTimelineManager { timelineRenameID = nil } })) {
             TextField("트랙 이름", text: $timelineRenameDraft)
