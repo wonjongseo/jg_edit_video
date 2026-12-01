@@ -641,7 +641,7 @@ struct EditorSingleRowActions<Content: View>: View {
                     .environment(\.editorSingleRowActions, true)
                     .padding(.trailing, 8)
             }
-        }.padding(.leading, 4).frame(height: 58)
+        }.padding(.leading, 4).frame(height: 52)
             .background(AppTheme.background)
     }
 }
@@ -657,8 +657,8 @@ struct EditorActionTile: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-            Text(title).font(.system(size: 10, weight: .medium))
+            Image(systemName: icon).font(.system(size: singleRow ? 15 : 17, weight: .semibold))
+            Text(title).font(.system(size: singleRow ? 9 : 10, weight: .medium))
                 .lineLimit(status == nil ? 1 : 2).minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
             if let status {
@@ -667,9 +667,9 @@ struct EditorActionTile: View {
             }
         }
         .foregroundStyle(destructive ? Color.red : emphasized ? AppTheme.accent : AppTheme.primaryText)
-        .frame(width: singleRow ? 76 : nil)
+        .frame(width: singleRow ? 64 : nil)
         .frame(maxWidth: singleRow ? nil : .infinity)
-        .frame(height: singleRow || status == nil ? EditorActionLayout.tileHeight : 66)
+        .frame(height: singleRow ? 44 : (status == nil ? EditorActionLayout.tileHeight : 66))
         .background(emphasized ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                     in: RoundedRectangle(cornerRadius: 10))
         .opacity(enabled ? 1 : 0.4)
