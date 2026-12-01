@@ -4424,6 +4424,58 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(CompositionBuilder.requiresAlternatingMainVideoTracks([first, contiguous]))
     }
 
+    func testTextDuplicatePreservesPoseAndMovesKeysIntoSameRow() throws {
+        let clip = EditClip(fileName: "a.mp4", sourceDuration: 12, end: 12)
+        var original = CanvasOverlay(text: "hello", x: 0.23, y: 0.72,
+                                     visibleFrom: 1, visibleUntil: 3)
+        original.motion = [MotionPoint(time: 1.5, x: 0.3, y: 0.6, easing: "linear")]
+        original.scaleMotion = [MotionPoint(time: 2, x: 1.2, y: 0)]
+        original.rotation = 15
+        var project = EditProject(name: "text rows", clips: [clip], overlays: [original])
+        let duplicate = try XCTUnwrap(project.duplicateTextOverlay(id: original.id))
+        XCTAssertNotEqual(duplicate.id, original.id)
+        XCTAssertEqual(duplicate.x, original.x)
+        XCTAssertEqual(duplicate.y, original.y)
+        XCTAssertEqual(duplicate.rotation, original.rotation)
+        XCTAssertEqual(duplicate.interval(duration: 12), 3...5)
+        XCTAssertEqual(duplicate.motion?.first?.time, 3.5)
+        XCTAssertEqual(duplicate.scaleMotion?.first?.time, 4)
+        XCTAssertEqual(project.textTimelineRows[duplicate.id], project.textTimelineRows[original.id])
+        let sameTime = try XCTUnwrap(project.duplicateTextOverlay(id: original.id, sameTime: true))
+        XCTAssertEqual(sameTime.interval(duration: 12), 1...3)
+        XCTAssertEqual(sameTime.motion, original.motion)
+        XCTAssertNotEqual(project.textTimelineRows[sameTime.id], project.textTimelineRows[original.id])
+        XCTAssertFalse(project.moveTextOverlay(id: sameTime.id, toRow: project.textTimelineRows[original.id]))
+        XCTAssertTrue(project.moveTextOverlay(id: duplicate.id, toRow: nil))
+        XCTAssertNotEqual(project.textTimelineRows[duplicate.id], project.textTimelineRows[original.id])
+        let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(decoded.textTimelineRows, project.textTimelineRows)
+        XCTAssertEqual(decoded.canvasOverlays, project.canvasOverlays)
+    }
+
+    func testTextDuplicateAtProjectEndDoesNotExtendOrOverlapRow() throws {
+        let clip = EditClip(fileName: "a.mp4", sourceDuration: 4, end: 4)
+        let original = CanvasOverlay(text: "end", x: 0.5, y: 0.5, visibleFrom: 3, visibleUntil: 4)
+        var project = EditProject(name: "end", clips: [clip], overlays: [original])
+        let copy = try XCTUnwrap(project.duplicateTextOverlay(id: original.id))
+        XCTAssertEqual(copy.interval(duration: 4), 3...4)
+        XCTAssertNotEqual(project.textTimelineRows[copy.id], project.textTimelineRows[original.id])
+        XCTAssertEqual(project.duration, 4)
+    }
+
+    func testQuickKeyAdditionDoesNotDeleteExistingKey() {
+        let target = VisualMotionTarget.main(UUID())
+        var draft = VisualMotionDraft(target: target, label: "video", timelineStart: 0, duration: 4,
+            origin: 0, rate: 1, fallback: VisualMotionValue(), tracks: VisualMotionTracks())
+        XCTAssertTrue(draft.addKeyIfMissing(at: 1))
+        let saved = draft.tracks
+        XCTAssertFalse(draft.addKeyIfMissing(at: 1))
+        XCTAssertEqual(draft.tracks, saved)
+        XCTAssertFalse(draft.addKeyIfMissing(at: 5))
+        XCTAssertTrue(draft.addKeyIfMissing(at: 2))
+        XCTAssertEqual(draft.times.count, 2)
+    }
+
     func testCenteredTransportKeepsPlaybackAtExactCenter() {
         for precision in [false, true] {
             for width: CGFloat in [0, 80, 132, 240, 282, 308, 320, 440, 768] {
