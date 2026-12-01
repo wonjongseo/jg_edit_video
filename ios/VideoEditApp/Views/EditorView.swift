@@ -43,7 +43,7 @@ struct EditorView: View {
     @State var timelineHeaderFrames: [TrackKind: CGRect] = [:]
     @State var timelineHeldClip: TimelineHeldClip?
     @State var timelinePanTrim: TimelinePanTrim?
-    @State var timelineTextDropRow: TrackKind?
+    @State var timelineTextDropTarget: TimelineTextDropTarget?
     var trackRowGestureActive: Bool { trackRowGestureID != nil }
     @State var timelineDensity: TimelineAudioLaneHeight = .standard
     @State var timelineCollapsedGroups: Set<TimelineLaneGroup> = []
@@ -493,7 +493,7 @@ struct EditorView: View {
                 trackRowGestureID = nil
                 trackRowDrag = nil
                 trackDrag = nil
-                timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropRow = nil
+                timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropTarget = nil
                 resetClipDrag(); resetTimelineMoveEdge()
                 stopAudioAudition()
                 pausePlayback(); finishRecording()
@@ -533,7 +533,7 @@ struct EditorView: View {
             trackRowGestureID = nil
             trackRowDrag = nil
             trackDrag = nil
-            timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropRow = nil
+            timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropTarget = nil
             resetClipDrag(); resetTimelineMoveEdge()
             if scrubStart != nil {
                 if showFullPreview { finishTimelineScrub(at: playhead) }
@@ -981,23 +981,25 @@ struct EditorView: View {
             workspaceHistoryButtons(buttonWidth: 44)
                 .fixedSize(horizontal: true, vertical: false)
             Menu {
-                Picker("편집 도구", selection: $editorToolMode) {
+                Picker("편집 모드", selection: $editorToolMode) {
                     Label("간편", systemImage: "sparkles").tag("easy")
-                    Label("프로", systemImage: "slider.horizontal.3").tag("pro")
+                    Label("PRO", systemImage: "slider.horizontal.3").tag("pro")
                 }
+                Button {
+                    pausePlayback(); showEditingTemplates = true
+                } label: {
+                    Label("프로젝트 템플릿", systemImage: "rectangle.stack")
+                }.disabled(audioBusy || importing || project.clips.isEmpty || motionDraft != nil ||
+                           mainClipTool == .speed || mainClipTool == .rotation)
+                    .accessibilityIdentifier("editor.templates")
             } label: {
-                Text(editorToolMode == "easy" ? "간편" : "PRO")
-                    .font(.system(size: 10, weight: .bold)).foregroundStyle(AppTheme.accent)
-                    .frame(minWidth: 42, minHeight: 44).background(AppTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-            }.accessibilityLabel("편집 도구 모드").accessibilityValue(editorToolMode == "easy" ? "간편" : "프로")
-            Button {
-                pausePlayback(); showEditingTemplates = true
-            } label: {
-                Image(systemName: "rectangle.stack").font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(AppTheme.accent).frame(width: 44, height: 44)
-            }.disabled(audioBusy || importing || project.clips.isEmpty || motionDraft != nil ||
-                       mainClipTool == .speed || mainClipTool == .rotation)
-                .accessibilityLabel("프로젝트 템플릿").accessibilityIdentifier("editor.templates")
+                Image(systemName: "ellipsis")
+                    .rotationEffect(.degrees(90))
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("프로젝트 더보기")
+                .accessibilityValue(editorToolMode == "easy" ? "간편" : "PRO")
+                .accessibilityIdentifier("editor.projectMenu")
             Button { finishMotionEditor(save:true); pausePlayback(); showExport = true } label: {
                 Group {
                     if horizontalSizeClass == .compact {
