@@ -684,10 +684,10 @@ extension EditorView {
     }
 
     func audioTimelinePanel(_ cue: AudioCue) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 2) {
             audioTrackHeader("오디오 편집", subtitle: cue.label + " · " + originalAudioStatus(cue))
             audioQuickActions(cue)
-        }.padding(.horizontal, 10).padding(.vertical, 3).background(AppTheme.background)
+        }.padding(.horizontal, 10).padding(.vertical, 2).background(AppTheme.background)
         .accessibilityHint(cue.locked == true ? "더보기에서 잠금을 해제할 수 있어요."
             : cue.kind == "original" ? "영상과 함께 이동 · 분할 · 속도 변경"
             : "클립 꾹 누르고 좌우: 위치 이동 · 양끝 손잡이: 길이 조절")
