@@ -4424,6 +4424,32 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(CompositionBuilder.requiresAlternatingMainVideoTracks([first, contiguous]))
     }
 
+    func testCenteredTransportKeepsPlaybackAtExactCenter() {
+        for precision in [false, true] {
+            for width: CGFloat in [0, 80, 132, 240, 282, 308, 320, 440, 768] {
+                let layout = EditorCenteredTransportLayout(width: width, precision: precision)
+                XCTAssertEqual(layout.centerWidth + 2 * layout.sideWidth, width, accuracy: 0.001)
+                XCTAssertEqual(layout.sideWidth + layout.centerWidth / 2, width / 2, accuracy: 0.001)
+                XCTAssertLessThanOrEqual(layout.historyButtonWidth * 2, layout.sideWidth + 0.001)
+                if width >= 308 {
+                    XCTAssertEqual(layout.historyButtonWidth, 44, accuracy: 0.001)
+                    XCTAssertEqual(layout.transportButtonWidth, 44, accuracy: 0.001)
+                }
+            }
+        }
+    }
+
+    func testInlineBoundariesDoNotReserveAnExtraTimelineRow() {
+        for landscape in [false, true] {
+            let withStrip = EditorWorkspaceHeights.streamlined(available: 440, landscape: landscape, quick: true,
+                previewFraction: 0.4, workFraction: 0.25, mainLaneHeight: 56, hasTransitions: true)
+            let inline = EditorWorkspaceHeights.streamlined(available: 440, landscape: landscape, quick: true,
+                previewFraction: 0.4, workFraction: 0.25, mainLaneHeight: 56, hasTransitions: false)
+            XCTAssertEqual(withStrip.minTimeline - inline.minTimeline, 40, accuracy: 0.001)
+            XCTAssertEqual(inline.work, 52, accuracy: 0.001)
+        }
+    }
+
     func testMediaBoundaryGroupsKeepEndpointsAndTransitionsAccessible() {
         var first = EditClip(fileName: "a.mp4", sourceDuration: 1, end: 1)
         let second = EditClip(fileName: "b.mp4", sourceDuration: 1, end: 1)
