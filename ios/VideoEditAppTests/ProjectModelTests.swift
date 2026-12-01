@@ -4350,6 +4350,52 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(CompositionBuilder.requiresCustomClipRendering(emptyEffects))
     }
 
+    func testMainMediaInsertionKeepsOrderAndMovesFollowingLayers() throws {
+        var first = EditClip(fileName: "a.mp4", sourceDuration: 3, end: 3)
+        let second = EditClip(fileName: "b.mp4", sourceDuration: 4, end: 4)
+        let inserted = EditClip(fileName: "new.mp4", sourceDuration: 2, end: 2)
+        first.transitionOut = "dissolve"
+        first.transitionTarget = second.id
+        first.transitionBefore = 0.2; first.transitionAfter = 0.3
+        var project = EditProject(name: "insert", clips: [first, second])
+        project.cues = [AudioCue(file: "music.m4a", label: "music", start: 3)]
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 0), 0)
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 1), 1)
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 3), 1)
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 7), 2)
+        XCTAssertNil(project.insertMainMedia([inserted], before: UUID()))
+        XCTAssertEqual(project.clips.count, 2)
+        let boundary = try XCTUnwrap(project.insertMainMedia([inserted], before: second.id))
+        XCTAssertEqual(boundary, 3, accuracy: 0.001)
+        XCTAssertEqual(project.clips.map(\.id), [first.id, inserted.id, second.id])
+        XCTAssertNil(project.clips[0].transitionOut)
+        XCTAssertEqual(project.clips[1].transitionTarget, second.id)
+        XCTAssertEqual(project.cues?.first?.start, 5)
+        XCTAssertEqual(project.duration, 9, accuracy: 0.001)
+    }
+
+    func testStreamlinedWorkspaceKeepsOneToolRowAndTrackSpace() {
+        for height: CGFloat in [0, 100, 180, 260, 400, 720] {
+            for landscape in [false, true] {
+                for quick in [false, true] {
+                    for transitions in [false, true] {
+                        let base = EditorWorkspaceHeights.streamlined(available: height, landscape: landscape,
+                            quick: quick, previewFraction: 0.4, workFraction: 0.28,
+                            mainLaneHeight: 56, hasTransitions: transitions)
+                        for delta: CGFloat in [-10000, 0, 10000] {
+                            let value = base.movingUpper(by: delta).movingLower(by: quick ? 0 : delta)
+                            XCTAssertEqual(value.preview + value.work + value.timeline, value.total, accuracy: 0.001)
+                            XCTAssertGreaterThanOrEqual(value.timeline + 0.001, value.minTimeline)
+                            XCTAssertGreaterThanOrEqual(value.preview + 0.001, value.minPreview)
+                            XCTAssertGreaterThanOrEqual(value.work + 0.001, value.minWork)
+                            if quick && value.total >= 139 { XCTAssertEqual(value.work, 58, accuracy: 0.001) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testDuplicateMaintainsActualTransitionBoundaryAndUniqueEffects() throws {
         var first = EditClip(fileName: "a.mp4", sourceDuration: 5, start: 1, end: 4)
         let second = EditClip(fileName: "b.mp4", sourceDuration: 3, end: 3)
