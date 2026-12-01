@@ -44,7 +44,7 @@ extension EditorView {
     }
 
     func beginTimelineScrub() {
-        scrubStart = timelineCenterTime
+        scrubStart = TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
         pausePlayback()
         cancelMotionFastFrame()
         cancelPreviewStill(clear: false)
