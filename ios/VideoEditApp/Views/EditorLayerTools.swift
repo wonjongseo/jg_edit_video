@@ -171,18 +171,28 @@ extension EditorView {
     func generateCaptions(locale: String, translateAfter: Bool = false) {
         guard !generatingCaptions else { return }
         pausePlayback(); generatingCaptions = true; captionError = nil
-        let clips = project.clips
-        let projectID = project.id
-        Task {
-            defer { generatingCaptions = false }
+        let snapshot = project
+        let mixed = captionUseMixedAudio, short = captionShortSegments
+        captionRecognitionTask = Task {
+            defer { generatingCaptions = false; captionRecognitionTask = nil }
             do {
-                let cues = try await OnDeviceCaptions.transcribe(clips: clips, projectID: projectID, library: library, locale: locale)
-                guard project.id == projectID, project.clips == clips else { throw CaptionRecognitionError.projectChanged }
+                let cues: [SubtitleCue]
+                if mixed {
+                    cues = try await OnDeviceCaptions.transcribeMix(project: snapshot, library: library, locale: locale, shortSegments: short)
+                } else {
+                    cues = try await OnDeviceCaptions.transcribe(clips: snapshot.clips, projectID: snapshot.id, library: library, locale: locale, shortSegments: short)
+                }
+                try Task.checkCancellation()
+                guard project == snapshot else { throw CaptionRecognitionError.projectChanged }
                 guard !cues.isEmpty else { throw CaptionRecognitionError.noSpeech }
                 pushUndo()
-                let captions = cues.map { cue in
-                    initializeTextBox(CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
-                                  subtitleRole: "caption", subtitleLanguage: locale))
+                let lane = UUID()
+                let captions = cues.map { cue -> CanvasOverlay in
+                    var item = CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
+                                             subtitleRole: "caption", subtitleLanguage: locale)
+                    item.textTrackID = lane
+                    if short { item.textColor = "#FFDF5D" }
+                    return initializeTextBox(item)
                 }
                 project.overlays = project.canvasOverlays + captions
                 persist(); refreshPreview()
