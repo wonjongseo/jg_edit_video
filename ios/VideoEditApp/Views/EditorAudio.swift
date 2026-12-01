@@ -743,7 +743,7 @@ extension EditorView {
     func audioQuickActions(_ cue: AudioCue) -> some View {
         let locked = cue.locked == true
         let linked = project.isLinkedOriginalAudio(cue.id)
-        return HStack(spacing: EditorActionLayout.spacing) {
+        return HStack(spacing: EditorToolbarMetrics.spacing) {
             audioQuickButton("분할", icon: "scissors") { splitAudioCue(cue) }
                 .disabled(linked || locked || audioBusy || !canSplitAudio(cue))
                 .accessibilityHint(linked ? "영상과 연결된 원본 소리는 영상에서 분할하세요." : "재생 위치가 오디오 트랙 안에 있을 때 분할할 수 있습니다.")
