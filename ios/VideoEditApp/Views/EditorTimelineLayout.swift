@@ -38,7 +38,8 @@ extension EditorView {
         EditorStandardPanelLayout.timelineHeight(available: availableHeight,
             hasAdditionalTracks: !studioLanes.isEmpty,
             hasAudioTracks: studioLanes.contains { isAudioLane($0.id) },
-            storedHeight: userTimelineHeight, focused: timelineFocused, translation: translation)
+            storedHeight: userTimelineHeight, focused: timelineFocused, translation: translation,
+            mode: standardToolPanelMode)
     }
 
     func timelineResizeGesture(availableHeight: CGFloat) -> some Gesture {
@@ -467,18 +468,30 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
 
 // 선택한 트랙과 도구는 일반 편집 화면의 크기를 결정하지 않습니다.
 enum EditorStandardPanelLayout {
-    static func toolHeight(available: CGFloat) -> CGFloat {
-        guard available.isFinite, available > 0 else { return 150 }
-        // 일반 크기에서는 영상의 두 줄 도구를 표시하고, 작은 화면에서는 내부 스크롤을 사용합니다.
-        return min(150, max(76, available * 0.30))
+    enum Mode: Equatable {
+        case navigation, inspectorCollapsed, inspectorExpanded, trackEditing
+    }
+
+    static func toolHeight(available: CGFloat, mode: Mode = .trackEditing) -> CGFloat {
+        let target: CGFloat
+        switch mode {
+        case .navigation: target = 58
+        case .inspectorCollapsed: target = 88
+        case .inspectorExpanded: target = 136
+        case .trackEditing: target = 145
+        }
+        guard available.isFinite, available > 0 else { return target }
+        // 작은 화면에서만 높이를 제한하고 넘치는 도구는 내부 스크롤로 제공합니다.
+        return min(target, max(76, available * 0.30))
     }
 
     static func timelineHeight(available: CGFloat, hasAdditionalTracks: Bool, hasAudioTracks: Bool,
-                               storedHeight: CGFloat?, focused: Bool, translation: CGFloat = 0) -> CGFloat {
+                               storedHeight: CGFloat?, focused: Bool, translation: CGFloat = 0,
+                               mode: Mode = .trackEditing) -> CGFloat {
         guard available.isFinite, available > 0 else { return 0 }
         let minimum = min(available * 0.28, hasAdditionalTracks ? 196 : 158)
         // 도구 패널과 상단/재생 컨트롤 및 최소 미리보기 공간을 남깁니다.
-        let remaining = max(minimum, available - toolHeight(available: available) - 168)
+        let remaining = max(minimum, available - toolHeight(available: available, mode: mode) - 168)
         let maximum = max(minimum, min(remaining, available * (focused ? 0.72 : 0.60)))
         let preferred = available * (hasAudioTracks ? 0.40 : 0.36)
         let fallback = min(maximum, max(minimum, preferred))
