@@ -19,6 +19,7 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var fadeOutDuration: Double? = nil
     var kind: String? = nil
     var volumePoints: [AudioVolumePoint]? = nil
+    var balancePoints: [AudioBalancePoint]? = nil
     var muted: Bool? = nil
     var locked: Bool? = nil
 
@@ -45,6 +46,17 @@ struct AudioCue: Identifiable, Codable, Equatable {
         var points = (volumePoints ?? []).filter { abs($0.sourceTime - sourceTime) > 1.0 / 60 }
         points.append(AudioVolumePoint(sourceTime: sourceTime, value: min(1, max(0, value))))
         volumePoints = points.sorted { $0.sourceTime < $1.sourceTime }
+    }
+
+    func balance(at sourceTime: Double) -> Double {
+        AudioBalancePoint.value(balancePoints ?? [], at: sourceTime)
+    }
+
+    mutating func setBalancePoint(at sourceTime: Double, value: Double) {
+        guard sourceTime.isFinite, value.isFinite else { return }
+        var points = (balancePoints ?? []).filter { abs($0.sourceTime - sourceTime) > 1.0 / 60 }
+        points.append(AudioBalancePoint(sourceTime: sourceTime, value: min(1,max(-1,value))))
+        balancePoints = points.sorted { $0.sourceTime < $1.sourceTime }
     }
 
     func fadeDurations(for duration: Double) -> (Double, Double) {
@@ -119,6 +131,7 @@ struct LinkedOriginalAudioSettings: Codable, Equatable {
     var fadeInDuration: Double?
     var fadeOutDuration: Double?
     var volumePoints: [AudioVolumePoint]?
+    var balancePoints: [AudioBalancePoint]?
     var muted: Bool?
     var locked: Bool?
 
@@ -126,12 +139,13 @@ struct LinkedOriginalAudioSettings: Codable, Equatable {
         fadeInDuration = cue.fadeInDuration
         fadeOutDuration = cue.fadeOutDuration
         volumePoints = cue.volumePoints
+        balancePoints = cue.balancePoints
         muted = cue.muted == true ? true : nil
         locked = cue.locked == true ? true : nil
     }
 
     var isEmpty: Bool {
-        fadeInDuration == nil && fadeOutDuration == nil && volumePoints?.isEmpty != false &&
+        fadeInDuration == nil && fadeOutDuration == nil && volumePoints?.isEmpty != false && balancePoints?.isEmpty != false &&
         muted != true && locked != true
     }
 
@@ -139,6 +153,7 @@ struct LinkedOriginalAudioSettings: Codable, Equatable {
         cue.fadeInDuration = fadeInDuration
         cue.fadeOutDuration = fadeOutDuration
         cue.volumePoints = volumePoints
+        cue.balancePoints = balancePoints
         cue.muted = muted
         cue.locked = locked
     }
@@ -147,4 +162,31 @@ struct LinkedOriginalAudioSettings: Codable, Equatable {
 struct AudioVolumePoint: Codable, Equatable {
     var sourceTime: Double
     var value: Double
+}
+
+
+struct AudioBalancePoint: Codable, Equatable, Sendable {
+    var sourceTime: Double
+    var value: Double
+
+    // Callers that render many samples sort once before evaluation.
+    static func value(_ points: [Self], at time: Double) -> Double {
+        guard time.isFinite, let first = points.first, let last = points.last else { return 0 }
+        func bound(_ x: Double) -> Double { min(1, max(-1, x.isFinite ? x : 0)) }
+        if time <= first.sourceTime { return bound(first.value) }
+        if time >= last.sourceTime { return bound(last.value) }
+        var low = 0, high = points.count - 1
+        while high-low > 1 {
+            let mid = (low+high)/2
+            if points[mid].sourceTime <= time { low = mid } else { high = mid }
+        }
+        let a = points[low], b = points[high]
+        let f = (time-a.sourceTime)/max(0.000001,b.sourceTime-a.sourceTime)
+        return bound(a.value+(b.value-a.value)*f)
+    }
+
+    static func gains(_ balance: Double) -> (Float, Float) {
+        let value = min(1,max(-1,balance.isFinite ? balance : 0))
+        return (Float(1-max(0,value)), Float(1+min(0,value)))
+    }
 }
