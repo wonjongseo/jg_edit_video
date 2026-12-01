@@ -247,12 +247,13 @@ struct EditorBackButton: View {
 struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
+    var sideWidth: CGFloat = 44
     @ViewBuilder var leading: () -> Leading
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
         HStack(spacing: 4) {
-            leading().frame(width: 44, height: 44)
+            leading().frame(width: sideWidth, height: 44, alignment: .leading)
             VStack(spacing: 2) {
                 Text(title).font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
@@ -263,7 +264,7 @@ struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
             }.frame(maxWidth: .infinity)
-            trailing().frame(width: 44, height: 44)
+            trailing().frame(width: sideWidth, height: 44, alignment: .trailing)
         }.padding(.horizontal, 8).frame(height: 44)
             .background(AppTheme.surface)
     }
