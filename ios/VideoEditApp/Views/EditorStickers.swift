@@ -138,10 +138,10 @@ extension EditorView {
     // 핸들의 폭/높이를 제외한 공간을 기준으로 비율을 유지합니다.
     func stickerEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        return EditorResizableSplit(size: size, storedFraction: landscape ? stickerLandscapePanelFraction : stickerPortraitPanelFraction,
-            defaultFraction: landscape ? 0.55 : 0.65, label: "스티커 편집 패널 크기",
-            save: { setStickerPanelFraction($0, landscape: landscape) },
-            preview: AnyView(preview), panel: AnyView(stickerModePanel()))
+        return EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: "스티커 편집 패널 크기",
+            save: { saveSharedDetailFraction($0, landscape: landscape) },
+            preview: AnyView(effectVideoPreview), panel: AnyView(stickerModePanel()))
     }
 
     func stickerPanelFraction(landscape: Bool, available: CGFloat, translation: CGFloat = 0) -> CGFloat {
