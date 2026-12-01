@@ -16,49 +16,101 @@ extension EditorView {
         playbackControls()
     }
 
-    // 이전/다음 프레임 및 재생/일시정지. 별도 처음으로 이동 버튼은 표시하지 않습니다.
+    // 일반 화면은 좌우 동일 폭으로 중앙 재생 버튼을 고정합니다.
     func playbackControls(precision: Bool = true, showKeyframe: Bool = true, extraDisabled: Bool = false, compact: Bool = false, showTimelineSettings: Bool = false) -> some View {
-        let movingStart: Double? = {
-            guard showTimelineSettings, let drag = trackDrag, drag.leading == nil,
-                  let row = studioTracks.first(where: { $0.id == drag.id }) else { return nil }
-            return displayRange(row).lowerBound
-        }()
-        return HStack(spacing: 4) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(movingStart?.timeLabel ?? playhead.timeLabel).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(AppTheme.primaryText)
-                if !showTimelineSettings {
-                    Text("/ " + project.duration.timeLabel).font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(AppTheme.secondaryText)
+        Group {
+            if showTimelineSettings {
+                GeometryReader { proxy in
+                    let centerWidth: CGFloat = precision ? 132 : 44
+                    let sideWidth = max(0, (proxy.size.width - centerWidth) / 2)
+                    HStack(spacing: 0) {
+                        workspaceHistoryButtons(buttonWidth: min(44, sideWidth / 2))
+                            .frame(width: sideWidth, alignment: .leading)
+                        playbackTransportButtons(precision: precision, extraDisabled: extraDisabled)
+                            .frame(width: centerWidth)
+                        HStack(spacing: 0) {
+                            if let drag = trackDrag, drag.leading == nil,
+                               let row = studioTracks.first(where: { $0.id == drag.id }) {
+                                Text(displayRange(row).lowerBound.timeLabel)
+                                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                    .lineLimit(1).minimumScaleFactor(0.65)
+                                    .accessibilityLabel("클립 시작 위치")
+                            }
+                            Spacer(minLength: 0)
+                            timelineSettingsMenu
+                        }.frame(width: sideWidth, alignment: .trailing)
+                    }.frame(height: 44)
+                }.frame(height: 44)
+            } else {
+                HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(playhead.timeLabel).font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        Text("/ " + project.duration.timeLabel).font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("현재 \(playhead.timeLabel), 전체 \(project.duration.timeLabel)")
+                    playbackTransportButtons(precision: precision, extraDisabled: extraDisabled)
+                    Group {
+                        if showKeyframe { contextualKeyframeControl }
+                    }.frame(maxWidth: .infinity, alignment: .trailing)
                 }
-            }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(movingStart == nil ? "현재 \(playhead.timeLabel), 전체 \(project.duration.timeLabel)" : "클립 시작 위치 \(movingStart?.timeLabel ?? playhead.timeLabel)")
+            }
+        }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(AppTheme.primaryText)
+            .padding(.horizontal, showTimelineSettings ? 4 : 8).padding(.vertical, compact ? 0 : 2)
+            .background(AppTheme.surface)
+    }
+
+    func playbackTransportButtons(precision: Bool, extraDisabled: Bool) -> some View {
+        HStack(spacing: 0) {
             if precision {
                 Button { seek(by: -1.0 / 30.0) } label: {
-                    Image(systemName: "backward.frame.fill").frame(width: 44, height: 44)
-                }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
-                    .accessibilityLabel("이전 프레임")
+                    Image(systemName: "backward.frame.fill").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("이전 프레임")
             }
             Button { togglePlayback() } label: {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
                     .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, height: 44).foregroundStyle(AppTheme.primaryText)
-                    .contentShape(Rectangle())
-            }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
-                .accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
             if precision {
                 Button { seek(by: 1.0 / 30.0) } label: {
-                    Image(systemName: "forward.frame.fill").frame(width: 44, height: 44)
-                }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
-                    .accessibilityLabel("다음 프레임")
+                    Image(systemName: "forward.frame.fill").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("다음 프레임")
             }
-            Group {
-                if showKeyframe { contextualKeyframeControl }
-            }.frame(maxWidth: .infinity, alignment: .trailing)
-            if showTimelineSettings { timelineSettingsMenu }
-        }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(AppTheme.primaryText)
-            .padding(.horizontal, 8).padding(.vertical, compact ? 0 : 2)
-            .background(AppTheme.surface)
+        }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
+    }
+
+    func workspaceHistoryButtons(buttonWidth: CGFloat) -> some View {
+        let blocked = advancedVisualDraft != nil || textMode || audioBusy || trimDragClipID != nil ||
+            clipDragID != nil || trackDrag != nil || mainClipSpeedDraft != nil || mainClipRotationDraft != nil
+        return HStack(spacing: 0) {
+            Button { finishMotionEditor(save:true); undo() } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
+            }.disabled(blocked || (history.isEmpty && motionDraft?.hasChanges != true))
+                .opacity(history.isEmpty && motionDraft?.hasChanges != true ? 0.35 : 1)
+                .accessibilityLabel("실행 취소").accessibilityIdentifier("editor.undo")
+            Button { finishMotionEditor(save:true); redo() } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
+            }.disabled(blocked || redoHistory.isEmpty || motionDraft?.hasChanges == true)
+                .opacity(redoHistory.isEmpty || motionDraft?.hasChanges == true ? 0.35 : 1)
+                .accessibilityLabel("다시 실행").accessibilityIdentifier("editor.redo")
+        }
+    }
+
+    @ViewBuilder
+    var generalToolbarKeyframeControl: some View {
+        if hasContextualKeyframeControl {
+            contextualKeyframeControl
+        } else {
+            Button {} label: {
+                VStack(spacing: 2) {
+                    Image(systemName: "diamond").font(.system(size: 17, weight: .semibold))
+                    Text("키프레임").font(.system(size: 9, weight: .semibold))
+                }.frame(width: 54, height: 44)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain).disabled(true).opacity(0.4)
+                .accessibilityLabel("키프레임").accessibilityHint("편집할 클립을 선택하세요.")
+        }
     }
 
     var hasContextualKeyframeControl: Bool {
@@ -74,7 +126,10 @@ extension EditorView {
                 contextualMotionButton(contextual)
             } else if !audioMode, motionDraft == nil, audioTimelineTool == nil,
                       let cue = selectedAudioCue, cue.locked != true {
-                Button { toggleAudioTimelineTool(.keyframe) } label: {
+                Button {
+                    activeTool = "오디오"; inspectorOpen = true
+                    toggleAudioTimelineTool(.keyframe)
+                } label: {
                     VStack(spacing: 2) {
                         Image(systemName: "diamond").font(.system(size: 17, weight: .semibold))
                         Text("키프레임").font(.system(size: 9, weight: .semibold))
