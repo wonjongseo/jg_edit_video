@@ -400,6 +400,8 @@ struct SubtitleDocument: FileDocument {
 // 음성 인식 언어는 기기가 제공하는 목록을 사용하며 서버 인식으로 전환하지 않습니다.
 struct CaptionLanguagePicker: View {
     let translateAfter: Bool
+    @Binding var useMixedAudio: Bool
+    @Binding var shortSegments: Bool
     let onSelect: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -439,6 +441,14 @@ struct CaptionLanguagePicker: View {
                         Label("언어 목록 새로고침", systemImage: "arrow.clockwise")
                     }
                     Toggle("지원 언어 모두 보기", isOn: $showAllLanguages)
+                }
+                Section("인식 설정") {
+                    Toggle("전체 오디오 믹스 인식", isOn: $useMixedAudio)
+                    Text("켜면 원본 소리, PIP, 내레이션과 편집된 음량을 함께 인식합니다. 끄면 메인 영상 원본 음성을 인식합니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Toggle("짧은 강조 자막", isOn: $shortSegments)
+                    Text("음성 인식기가 반환하는 실제 구간별로 짧은 강조 자막을 만듭니다. 기기와 언어에 따라 단어 대신 문구 단위가 될 수 있습니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("음성 언어") {
                     if !loaded { ProgressView("지원 언어 확인 중…") }
