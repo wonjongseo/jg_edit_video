@@ -546,8 +546,10 @@ extension VideoLayer {
     }
 
     func motionValue(at time: Double, position fallback: CGPoint) -> VisualMotionValue {
-        visualTracks.value(at: time-start, fallback: VisualMotionValue(position: fallback, scale: safeScale,
+        var value = visualTracks.value(at: time-start, fallback: VisualMotionValue(position: fallback, scale: safeScale,
             rotation: rotation ?? 0, opacity: safeOpacity, colorValues: motionPropertyFallback))
+        value.scale = min(3, max(0.4, value.scale)); value.opacity = min(1, max(0, value.opacity))
+        return value
     }
 
     mutating func setMotionPosition(_ value: CGPoint, at time: Double, fallback: CGPoint) {
@@ -578,8 +580,10 @@ extension CanvasOverlay {
     }
 
     func motionValue(at time: Double) -> VisualMotionValue {
-        visualTracks.value(at: time, fallback: VisualMotionValue(position: CGPoint(x:x,y:y), scale: safeScale,
+        var value = visualTracks.value(at: time, fallback: VisualMotionValue(position: CGPoint(x:x,y:y), scale: safeScale,
             rotation: safeRotation, opacity: safeOpacity, colorValues: motionPropertyFallback))
+        value.scale = min(2, max(0.35, value.scale)); value.opacity = min(1, max(0, value.opacity))
+        return value
     }
 
     func animatedText(at time: Double) -> CanvasOverlay {
