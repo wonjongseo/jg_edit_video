@@ -438,36 +438,14 @@ struct EditProject: Identifiable, Codable, Hashable {
         return result
     }
 
-    // 동일 시간 복제 또는 빈 공간이 없으면 별도 행을 사용합니다. 프로젝트 길이를 늘리지 않습니다.
-    mutating func duplicateTextOverlay(id: UUID, sameTime: Bool = false) -> CanvasOverlay? {
+    // 복제는 시간과 모든 속성을 보존하며 항상 별도 행에 생성합니다.
+    mutating func duplicateTextOverlay(id: UUID) -> CanvasOverlay? {
         guard let item = canvasOverlays.first(where: { $0.id == id }), item.text != nil,
               item.locked != true else { return nil }
-        let originalRange = item.interval(duration: duration)
-        let length = originalRange.upperBound - originalRange.lowerBound
-        guard length > 0.000001 else { return nil }
         var copy = item
         copy.id = UUID()
         copy.textTrackID = nil
-        let row = textTimelineRows[id] ?? id
-        let next = originalRange.upperBound...(originalRange.upperBound + length)
-        let rows = textTimelineRows
-        let available = next.upperBound <= duration + 0.000001 &&
-            !canvasOverlays.contains { candidate in
-                guard rows[candidate.id] == row else { return false }
-                let range = candidate.interval(duration: duration)
-                return next.lowerBound < range.upperBound - 0.000001 && range.lowerBound < next.upperBound - 0.000001
-            }
-        var items = canvasOverlays
-        if !sameTime && available {
-            copy.textTrackID = row
-            copy.move(to: next.lowerBound...min(duration, next.upperBound), from: originalRange.lowerBound)
-            // A previously overlapping member may have been displayed on its own row.
-            // Promote that row to a stable owner before attaching another member.
-            if row == item.id, let index = items.firstIndex(where: { $0.id == item.id }) {
-                items[index].textTrackID = nil
-            }
-        }
-        overlays = items + [copy]
+        overlays = canvasOverlays + [copy]
         return copy
     }
 
