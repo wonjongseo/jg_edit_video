@@ -23,8 +23,8 @@ extension EditorView {
                 GeometryReader { proxy in
                     let layout = EditorCenteredTransportLayout(width: proxy.size.width, precision: precision)
                     HStack(spacing: 0) {
-                        workspaceHistoryButtons(buttonWidth: layout.historyButtonWidth)
-                            .frame(width: layout.sideWidth, alignment: .leading)
+                        Color.clear.frame(width: layout.sideWidth, height: 44)
+                            .allowsHitTesting(false).accessibilityHidden(true)
                         playbackTransportButtons(precision: precision, extraDisabled: extraDisabled, buttonWidth: layout.transportButtonWidth)
                             .frame(width: layout.centerWidth)
                         HStack(spacing: 0) {
