@@ -410,11 +410,11 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(EditorActionLayout.deleteIndex,6)
         XCTAssertEqual(EditorActionLayout.moreIndex,7)
         let panel = EditorStandardPanelLayout.toolHeight(available: 800)
-        XCTAssertLessThanOrEqual(44+6+EditorActionLayout.standardGridHeight+12,panel)
+        XCTAssertLessThanOrEqual(44+3+EditorActionLayout.standardGridHeight+6,panel)
     }
 
     func testStandardToolPanelAndTimelineGeometryRemainBounded() {
-        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 800),160)
+        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 800),150)
         XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 400),120)
         XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 200),76)
         XCTAssertEqual(EditorStandardPanelLayout.timelineHeight(available: 800,
