@@ -85,6 +85,8 @@ struct SubtitleTranslationView: View {
                 }
             }
             .navigationTitle("자막 번역")
+            .navigationBarTitleDisplayMode(.inline)
+            .tint(AppTheme.accent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     EditorHeaderActionButton(.cancel, label: "자막 번역 취소") {
@@ -125,9 +127,11 @@ struct SubtitleTranslationView: View {
             if !ready { setup }
             else { resultPreview }
             if !ready {
-                Button("번역 미리보기") { begin() }.disabled(!canStart)
+                Button("번역 미리보기") { begin() }
+                    .buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(!canStart)
             } else {
                 Button("타임라인에 적용") { apply() }
+                    .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                     .disabled(requested.isEmpty || requested.contains { (results[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
                 Button("번역 설정으로 돌아가기") { cancelRequest() }
             }
@@ -457,10 +461,11 @@ struct CaptionLanguagePicker: View {
             }
             .searchable(text: $search, prompt: "언어 검색")
             .navigationTitle(translateAfter ? "자동 자막 및 번역" : "자동 자막")
+            .tint(AppTheme.accent)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("취소") { dismiss() }
+                    EditorHeaderActionButton(.cancel, label: "자동 자막 언어 선택 취소") { dismiss() }
                 }
             }
             .alert("음성 언어 추가 및 설정", isPresented: $settingsHelp) {
