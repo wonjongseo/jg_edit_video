@@ -540,7 +540,8 @@ struct SmartClipEditPlan {
 extension EditProject {
     func supportsSmartClipEdit(_ clip: EditClip, mode: SmartClipEditMode) -> Bool {
         clips.contains(clip) && clip.duration.isFinite && clip.duration >= 0.4 &&
-            clip.originalAudioDetached != true && (clip.volume ?? 1) > 0
+            clip.originalAudioSettings?.locked != true &&
+            (mode == .beats || mode == .highlights || (clip.originalAudioDetached != true && (clip.volume ?? 1) > 0))
     }
 
     // 정확한 삭제 구간에서만 분할 및 리플을 수행합니다. 시간은 원본 프로젝트 기준이며
@@ -574,6 +575,8 @@ extension EditProject {
                   end.isFinite else { return false }
             let length = min(cue.length ?? (end - cue.sourceStart), end - cue.sourceStart)
             let finish = cue.start + max(0, length) / cue.speed
+            if finish <= cut.lowerBound { nextAudio.append(cue); continue }
+            if cue.start >= cut.upperBound { var shifted = cue; shifted.start -= delta; nextAudio.append(shifted); continue }
             for (i, part) in retained(cue.start, finish).enumerated() where part.upperBound - part.lowerBound > 0.001 {
                 var piece = cue
                 if i > 0 { piece.id = UUID() }
@@ -589,7 +592,8 @@ extension EditProject {
         cues = nextAudio.isEmpty ? nil : nextAudio
         var nextVideo: [VideoLayer] = []
         for (index, layer) in (videoLayers ?? []).enumerated() {
-            if layer.locked == true { nextVideo.append(layer); continue }
+            if layer.locked == true || layer.start + layer.clip.duration <= cut.lowerBound { nextVideo.append(layer); continue }
+            if layer.start >= cut.upperBound { var shifted = layer; shifted.start -= delta; nextVideo.append(shifted); continue }
             for (i, part) in retained(layer.start, layer.start + layer.clip.duration).enumerated() where part.upperBound - part.lowerBound > 0.02 {
                 var piece = layer
                 piece.clip = DerivedClipEdit.slice(layer.clip, from: part.lowerBound - layer.start,
@@ -605,6 +609,14 @@ extension EditProject {
         for item in canvasOverlays {
             if item.locked == true { nextText.append(item); continue }
             let range = item.interval(duration: oldDuration)
+            if range.upperBound <= cut.lowerBound { nextText.append(item); continue }
+            if range.lowerBound >= cut.upperBound {
+                var shifted = item
+                shifted.visibleFrom = item.visibleFrom.map { $0 - delta }
+                shifted.visibleUntil = item.visibleUntil.map { $0 - delta }
+                var tracks = item.visualTracks; tracks.shiftTimes(by: -delta); shifted.visualTracks = tracks
+                nextText.append(shifted); continue
+            }
             for (i, part) in retained(range.lowerBound, range.upperBound).enumerated() where part.upperBound - part.lowerBound > 0.001 {
                 var piece = item
                 if i > 0 { piece.id = UUID() }
@@ -622,7 +634,8 @@ extension EditProject {
                 nextText.append(piece)
             }
         }
-        overlays = nextText.isEmpty ? nil : nextText
+        overlays = nextText
+        titleOverlay = nil; sparkleOverlay = nil
         return true
     }
 
