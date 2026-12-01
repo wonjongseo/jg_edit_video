@@ -268,6 +268,27 @@ final class ProjectModelTests: XCTestCase {
     }
 
 
+    func testCaptionConditionerDoesNotAmplifySilence() {
+        let silent = CaptionAudioConditioner.profile(levels: [0, 0.000001], peak: 0.000002)
+        XCTAssertFalse(silent.usable)
+        XCTAssertEqual(silent.gain, 1)
+        XCTAssertEqual(silent.gateFloor, 0)
+    }
+
+    func testCaptionConditionerLimitsGainAndPreservesQuietSpeech() {
+        let quiet = CaptionAudioConditioner.profile(levels: [0.001, 0.001, 0.02, 0.03, 0.04], peak: 0.10)
+        XCTAssertTrue(quiet.usable)
+        XCTAssertGreaterThan(quiet.gain, 1)
+        XCTAssertLessThanOrEqual(quiet.gain, 6)
+        XCTAssertLessThanOrEqual(quiet.gain * 0.10, 0.92)
+        XCTAssertGreaterThan(quiet.gateFloor, 0)
+        XCTAssertEqual(CaptionAudioConditioner.gateGain(level: 0, floor: quiet.gateFloor), 0.5, accuracy: 0.001)
+        XCTAssertEqual(CaptionAudioConditioner.gateGain(level: 0.04, floor: quiet.gateFloor), 1, accuracy: 0.001)
+        let steady = CaptionAudioConditioner.profile(levels: [0.04, 0.05, 0.05, 0.06], peak: 0.8)
+        XCTAssertEqual(steady.gateFloor, 0)
+        XCTAssertLessThanOrEqual(steady.gain * 0.8, 0.920001)
+    }
+
     func testCaptionNoSpeechIsNotARecognitionServiceFailure() {
         XCTAssertTrue(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
         XCTAssertFalse(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1101)))

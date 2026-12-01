@@ -89,6 +89,102 @@ enum CaptionRecognitionPolicy {
     }
 }
 
+// Speech-only preprocessing: no changes to the project's original audio or timeline.
+// A bounded 45-second chunk is read twice with small buffers; no external models or APIs.
+enum CaptionAudioConditioner {
+    struct Profile: Equatable {
+        let gain: Float
+        let gateFloor: Float
+        let usable: Bool
+    }
+
+    static func profile(levels: [Float], peak: Float) -> Profile {
+        let sorted = levels.filter { $0.isFinite && $0 >= 0 }.sorted()
+        guard !sorted.isEmpty, peak.isFinite, peak > 0.0001 else {
+            return Profile(gain: 1, gateFloor: 0, usable: false)
+        }
+        let low = sorted[Int(Double(sorted.count - 1) * 0.2)]
+        let high = sorted[Int(Double(sorted.count - 1) * 0.9)]
+        // Do not amplify near-silence or aggressively gate steady speech.
+        guard high > 0.00015 else { return Profile(gain: 1, gateFloor: 0, usable: false) }
+        let gain = min(6, max(0.25, min(0.14 / high, 0.92 / peak)))
+        let gate = low > 0.0002 && low < high * 0.35 ? min(low * 1.5, high * 0.18) : 0
+        return Profile(gain: gain, gateFloor: gate, usable: true)
+    }
+
+    static func gateGain(level: Float, floor: Float) -> Float {
+        guard floor > 0 else { return 1 }
+        // Keep at least half of quiet audio rather than deleting syllables.
+        return 0.5 + 0.5 * min(1, max(0, (level - floor * 0.5) / floor))
+    }
+
+    private struct HighPass {
+        var lastInput: Float = 0
+        var lastOutput: Float = 0
+        let alpha: Float
+        mutating func apply(_ value: Float) -> Float {
+            let input = value.isFinite ? value : 0
+            let output = alpha * (lastOutput + input - lastInput)
+            lastInput = input; lastOutput = output
+            return output
+        }
+    }
+
+    static func render(source: URL, destination: URL) throws -> Bool {
+        let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let format = input.processingFormat
+        guard input.length > 0, format.sampleRate > 0, format.channelCount > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format,
+                  frameCapacity: AVAudioFrameCount(max(1, min(8192, Int(format.sampleRate * 0.02))))) else { return false }
+        let channels = Int(format.channelCount)
+        let alpha = Float(exp(-2 * Double.pi * 75 / format.sampleRate))
+        func filters() -> [HighPass] { Array(repeating: HighPass(alpha: alpha), count: channels) }
+        var filter = filters()
+        var levels: [Float] = []
+        var peak: Float = 0
+        while input.framePosition < input.length {
+            try Task.checkCancellation()
+            try input.read(into: buffer)
+            guard buffer.frameLength > 0, let data = buffer.floatChannelData else { break }
+            var energy: Double = 0
+            let count = Int(buffer.frameLength)
+            for c in 0..<channels {
+                for i in 0..<count {
+                    let x = filter[c].apply(data[c][i])
+                    peak = max(peak, abs(x)); energy += Double(x) * Double(x)
+                }
+            }
+            levels.append(Float(sqrt(energy / Double(count * channels))))
+        }
+        let settings = profile(levels: levels, peak: peak)
+        guard settings.usable else { return false }
+        input.framePosition = 0
+        filter = filters()
+        let output = try AVAudioFile(forWriting: destination, settings: format.settings,
+                                     commonFormat: .pcmFormatFloat32, interleaved: false)
+        var index = 0
+        var previousGate: Float = 1
+        while input.framePosition < input.length {
+            try Task.checkCancellation()
+            try input.read(into: buffer)
+            guard buffer.frameLength > 0, let data = buffer.floatChannelData else { break }
+            let count = Int(buffer.frameLength)
+            let targetGate = gateGain(level: levels[min(index, levels.count - 1)], floor: settings.gateFloor)
+            for c in 0..<channels {
+                for i in 0..<count {
+                    let fraction = Float(i + 1) / Float(count)
+                    let gate = previousGate + (targetGate - previousGate) * fraction
+                    data[c][i] = max(-0.98, min(0.98, filter[c].apply(data[c][i]) * settings.gain * gate))
+                }
+            }
+            previousGate = targetGate
+            index += 1
+            try output.write(from: buffer)
+        }
+        return output.length == input.length
+    }
+}
+
 @MainActor
 enum OnDeviceCaptions {
     static func transcribe(clips: [EditClip], projectID: UUID, library: ProjectLibrary, locale: String) async throws -> [SubtitleCue] {
@@ -96,8 +192,21 @@ enum OnDeviceCaptions {
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
         guard permission == .authorized else { throw CaptionRecognitionError.permission }
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)),
-              recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else { throw CaptionRecognitionError.unavailable }
+        let requested = Locale(identifier: locale)
+        let legacy = SFSpeechRecognizer(locale: requested)
+        let recognizer = legacy.flatMap { $0.supportsOnDeviceRecognition && $0.isAvailable ? $0 : nil }
+        var modernLocale: Locale?
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            do { modernLocale = try await prepareModernLocale(requested) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                // Apple's system asset installation may fail offline. Never use server recognition.
+                if recognizer == nil { throw error }
+            }
+        }
+        #endif
+        guard recognizer != nil || modernLocale != nil else { throw CaptionRecognitionError.unavailable }
 
         var output: [SubtitleCue] = []
         var cursor = 0.0
@@ -119,7 +228,7 @@ enum OnDeviceCaptions {
                 let b = CMTimeMinimum(available.end, CMTime(seconds: chunk.upperBound, preferredTimescale: 600))
                 guard a < b else { continue }
                 hasAudio = true
-                let segments = try await transcribeChunk(source: source, range: CMTimeRange(start: a, end: b), recognizer: recognizer)
+                let segments = try await transcribeChunk(source: source, range: CMTimeRange(start: a, end: b), recognizer: recognizer, modernLocale: modernLocale)
                 try Task.checkCancellation()
                 output.append(contentsOf: CaptionRecognitionPolicy.cues(segments: segments,
                     sourceStart: a.seconds, sourceEnd: b.seconds, clipStart: clip.start,
@@ -133,7 +242,7 @@ enum OnDeviceCaptions {
     }
 
     private static func transcribeChunk(source: AVAssetTrack, range: CMTimeRange,
-                                        recognizer: SFSpeechRecognizer) async throws -> [(String, Double, Double)] {
+                                        recognizer: SFSpeechRecognizer?, modernLocale: Locale?) async throws -> [(String, Double, Double)] {
         let composition = AVMutableComposition()
         guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw CaptionRecognitionError.audioExport
@@ -152,7 +261,103 @@ enum OnDeviceCaptions {
         try Task.checkCancellation()
         guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
 
-        let request = SFSpeechURLRecognitionRequest(url: temporary)
+        let cleaned = FileManager.default.temporaryDirectory.appendingPathComponent("caption_clean_\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: cleaned) }
+        // Keep CPU-heavy PCM operations off the editor's main actor.
+        let conditioning = Task.detached(priority: .userInitiated) {
+            try CaptionAudioConditioner.render(source: temporary, destination: cleaned)
+        }
+        let usable: Bool
+        do {
+            usable = try await withTaskCancellationHandler {
+                try await conditioning.value
+            } onCancel: { conditioning.cancel() }
+        } catch is CancellationError { throw CancellationError() }
+        catch { usable = false }
+        try Task.checkCancellation()
+
+        // Prefer enhanced audio, but retry the untouched source when it produces no speech.
+        // A missing/failed modern engine falls back to the legacy on-device recognizer.
+        let candidates = usable ? [cleaned, temporary] : [temporary]
+        var lastError: Error?
+        var completedAttempt = false
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), let modernLocale {
+            for url in candidates {
+                do {
+                    let result = try await recognizeModern(url: url, locale: modernLocale)
+                    completedAttempt = true
+                    if !result.isEmpty { return result }
+                } catch is CancellationError { throw CancellationError() }
+                catch { lastError = error; break }
+            }
+        }
+        #endif
+        if let recognizer {
+            for url in candidates {
+                do {
+                    let result = try await recognizeLegacy(url: url, recognizer: recognizer)
+                    completedAttempt = true
+                    if !result.isEmpty { return result }
+                } catch is CancellationError { throw CancellationError() }
+                catch { lastError = error; break }
+            }
+        }
+        if let lastError { throw lastError }
+        if completedAttempt { return [] }
+        throw CaptionRecognitionError.unavailable
+    }
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    private static func prepareModernLocale(_ requested: Locale) async throws -> Locale? {
+        guard SpeechTranscriber.isAvailable,
+              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) else { return nil }
+        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
+                                            reportingOptions: [], attributeOptions: [.audioTimeRange])
+        // Apple-managed language assets are downloaded only when needed; no developer-hosted models.
+        if let installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await installation.downloadAndInstall()
+        }
+        return locale
+    }
+
+    @available(iOS 26.0, *)
+    private static func recognizeModern(url: URL, locale: Locale) async throws -> [(String, Double, Double)] {
+        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
+                                            reportingOptions: [], attributeOptions: [.audioTimeRange])
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let collector = Task { () throws -> [(String, Double, Double)] in
+            var segments: [(String, Double, Double)] = []
+            for try await result in transcriber.results {
+                try Task.checkCancellation()
+                guard result.isFinal else { continue }
+                let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty {
+                    segments.append((text, result.range.start.seconds, result.range.duration.seconds))
+                }
+            }
+            return segments.sorted { $0.1 < $1.1 }
+        }
+        do {
+            let file = try AVAudioFile(forReading: url)
+            if let end = try await analyzer.analyzeSequence(from: file) {
+                try await analyzer.finalizeAndFinish(through: end)
+                return try await collector.value
+            }
+            await analyzer.cancelAndFinishNow()
+            collector.cancel()
+            return []
+        } catch {
+            collector.cancel()
+            await analyzer.cancelAndFinishNow()
+            throw error
+        }
+    }
+    #endif
+
+    private static func recognizeLegacy(url: URL, recognizer: SFSpeechRecognizer) async throws -> [(String, Double, Double)] {
+        let request = SFSpeechURLRecognitionRequest(url: url)
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false
         request.taskHint = .dictation

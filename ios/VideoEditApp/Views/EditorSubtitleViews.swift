@@ -429,12 +429,12 @@ struct CaptionLanguagePicker: View {
         NavigationStack {
             List {
                 Section {
-                    Text("자동 자막은 기기에서 음성을 처리합니다. 언어 및 기기 상태에 따라 지원 범위가 달라집니다.")
+                    Text("자동 자막은 기기에서 음성을 처리하며 소음과 작은 목소리를 자동 보정합니다. iOS 26 이상에서는 Apple 음성 모델이 필요할 때 다운로드될 수 있습니다. 인식 자체는 오프라인으로 처리합니다.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Button { settingsHelp = true } label: {
                         Label("음성 언어 추가 및 설정", systemImage: "gearshape")
                     }
-                    Button { reloadLanguages() } label: {
+                    Button { Task { await reloadLanguages() } } label: {
                         Label("언어 목록 새로고침", systemImage: "arrow.clockwise")
                     }
                     Toggle("지원 언어 모두 보기", isOn: $showAllLanguages)
@@ -476,19 +476,29 @@ struct CaptionLanguagePicker: View {
             } message: {
                 Text("iPhone 설정 > 일반 > 키보드에서 원하는 언어의 키보드를 추가하고 받아쓰기를 활성화해 보세요. FRAME 설정에서는 음성 인식 권한을 확인할 수 있습니다. 키보드를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다.")
             }
-            .task { reloadLanguages() }
+            .task { await reloadLanguages() }
             .onChange(of: scenePhase) { phase in
-                if phase == .active { reloadLanguages() }
+                if phase == .active { Task { await reloadLanguages() } }
             }
         }
     }
 
-    private func reloadLanguages() {
-        let supported = SFSpeechRecognizer.supportedLocales()
-        locales = supported.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
-        offlineIDs = Set(supported.filter {
+    @MainActor
+    private func reloadLanguages() async {
+        var supported = SFSpeechRecognizer.supportedLocales()
+        var offline = Set(supported.filter {
             SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true
         }.map(\.identifier))
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
+            let modern = await SpeechTranscriber.supportedLocales
+            supported.formUnion(modern)
+            offline.formUnion(modern.map(\.identifier))
+        }
+        #endif
+        guard !Task.isCancelled else { return }
+        locales = supported.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
+        offlineIDs = offline
         loaded = true
     }
 }
