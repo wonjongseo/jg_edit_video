@@ -488,11 +488,26 @@ extension EditorView {
 
     func pipVolumeMenu(_ layer: VideoLayer) -> some View {
         Menu {
+            ForEach([0, 25, 50, 100], id: \.self) { value in
+                Button("\(value)%") { editLayer(layer) { $0.clip.volume = Float(value) / 100 } }
+            }
+            Menu("모든 영상 레이어에 적용") {
                 ForEach([0, 25, 50, 100], id: \.self) { value in
-                    Button("\(value)%") { editLayer(layer) { $0.clip.volume = Float(value) / 100 } }
+                    Button("\(value)%") { applyPIPVolumeToAll(value: Float(value) / 100) }
                 }
-            } label: { contextualMenuLabel("음량", icon: "speaker.wave.2") }
-                .buttonStyle(.plain).disabled(layer.locked == true)
+            }
+        } label: { contextualMenuLabel("음량", icon: "speaker.wave.2") }
+            .buttonStyle(.plain).disabled(layer.locked == true || audioBusy)
+    }
+
+    func applyPIPVolumeToAll(value: Float) {
+        guard !audioBusy, var layers = project.videoLayers else { return }
+        let changed = layers.indices.filter { layers[$0].locked != true && layers[$0].clip.volume != value }
+        guard !changed.isEmpty else { return }
+        pausePlayback(); pushUndo()
+        for index in changed { layers[index].clip.volume = value }
+        project.videoLayers = layers
+        persist(); refreshPreview()
     }
 
     func pipMoreGrid(_ layer: VideoLayer) -> some View {
