@@ -218,17 +218,11 @@ extension EditorView {
     }
 
     var transitionHeader: some View {
-        HStack(spacing: 6) {
+        EditorWorkspaceHeader(title: "화면 전환", subtitle: transitionIndex.map { "클립 \($0+1) → \($0+2)" }) {
             EditorHeaderActionButton(.cancel, label: "화면 전환 취소") { finishTransitionEditor(save: false) }
-            VStack(alignment: .leading,spacing: 2) {
-                Text("화면 전환").font(.system(size: 15,weight: .bold))
-                if let index = transitionIndex {
-                    Text("클립 \(index+1) → \(index+2)").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-                }
-            }
-            Spacer(minLength: 0)
+        } trailing: {
             EditorHeaderActionButton(.confirm, label: "화면 전환 적용 완료") { finishTransitionEditor(save: true) }
-        }.buttonStyle(.plain).padding(.horizontal,8).background(AppTheme.surface)
+        }
     }
 
     var transitionFavorites: Set<String> { Set(transitionFavoriteIDs.split(separator: ",").map(String.init)) }
