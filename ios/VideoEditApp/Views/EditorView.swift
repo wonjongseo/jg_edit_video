@@ -42,6 +42,7 @@ struct EditorView: View {
     @State var trackRowGestureID: TrackKind?
     @State var timelineHeaderFrames: [TrackKind: CGRect] = [:]
     @State var timelineHeldClip: TimelineHeldClip?
+    @State var timelinePanTrim: TimelinePanTrim?
     @State var timelineTextDropRow: TrackKind?
     var trackRowGestureActive: Bool { trackRowGestureID != nil }
     @State var timelineDensity: TimelineAudioLaneHeight = .standard
