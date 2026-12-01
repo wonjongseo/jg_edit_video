@@ -412,7 +412,7 @@ struct EditorView: View {
     @State var timelineZoom: CGFloat = 1
     @AppStorage("editor.workspace.previewFraction") var workspacePreviewFraction = 0.40
     @AppStorage("editor.workspace.workFraction") var workspaceWorkFraction = 0.28
-    @AppStorage("editor.workspace.landscapeWorkFraction") var workspaceLandscapeWorkFraction = 0.36
+    @AppStorage("editor.workspace.landscapeWorkFraction") var workspaceLandscapeWorkFraction = 0.25
     @AppStorage("editor.workspace.landscapePreviewWidthFraction") var workspaceLandscapePreviewWidthFraction = 0.44
     @GestureState var workspaceSideTranslation: CGFloat = 0
     @GestureState var workspaceUpperTranslation: CGFloat = 0
@@ -422,7 +422,7 @@ struct EditorView: View {
     @State var scrubFrameState = TimelineScrubFrameState()
     @State var scrubNeedsResumeSeek = false
 
-    let tools = [("scissors", "자르기"), ("rectangle", "캔버스"), ("viewfinder", "경계선"), ("speaker.wave.2", "오디오"), ("sparkles", "효과"), ("textformat", "텍스트"), ("star", "스티커"), ("camera.filters", "필터"), ("rectangle.on.rectangle", "영상 레이어")]
+    let tools = [("scissors", "자르기"), ("speaker.wave.2", "오디오"), ("textformat", "텍스트"), ("star", "스티커"), ("rectangle.on.rectangle", "영상 레이어"), ("camera.filters", "필터"), ("sparkles", "효과"), ("rectangle", "캔버스")]
 
     var visibleTools: [(String, String)] {
         guard editorToolMode == "easy" else { return tools }
