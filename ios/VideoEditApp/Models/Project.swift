@@ -475,7 +475,8 @@ struct EditProject: Identifiable, Codable, Hashable {
         let rows = textTimelineRows
         guard let source = rows[id] else { return false }
         let sourceKey = "overlay:" + source.uuidString
-        guard orderedRows.contains(sourceKey), before == nil || orderedRows.contains(before!) else { return false }
+        guard orderedRows.contains(sourceKey) else { return false }
+        if let before, !orderedRows.contains(before) { return false }
         // 원래 한 개뿐인 행의 바로 앞/뒤로 옮기는 것은 실질적인 변화가 아닙니다.
         if rows.values.filter({ $0 == source }).count == 1,
            let index = orderedRows.firstIndex(of: sourceKey) {
