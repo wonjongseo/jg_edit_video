@@ -786,7 +786,7 @@ extension EditorView {
         let muted = isTrackHidden(row.id) || media.cue?.volume == 0
         let linked = isLinkedOriginalTrack(row.id)
         let paired = linked && selectedTrack == nil && selectedClipID.map { row.id == .cue($0) } == true
-        let canAdjust = !linked && !locked && !(audioTimelineTool == .speed && selected)
+        let canAdjust = !linked && !locked && audioTimelineTool != .keyframe && !(audioTimelineTool == .speed && selected)
         let height = laneHeight - 4
         let headerHeight = min(23, max(18, height * 0.4))
         var displayCue = media.cue
@@ -895,7 +895,7 @@ extension EditorView {
         let moving = trackDrag?.id == row.id && trackDrag?.leading == nil
         let selected = selectedTrack == row.id || moving
         let locked = isTrackLocked(row.id)
-        let canAdjust = motionDraft == nil && !locked && !(audioTimelineTool == .speed && selectedTrack == row.id)
+        let canAdjust = motionDraft == nil && audioTimelineTool != .keyframe && !locked && !(audioTimelineTool == .speed && selectedTrack == row.id)
         let hidden = isTrackHidden(row.id)
         let actualWidth = CGFloat(range.upperBound - range.lowerBound) * pps
         let tileWidth = row.laneID != nil && actualWidth > 0 ? max(1, actualWidth - 1) : max(12, actualWidth)
@@ -1030,7 +1030,7 @@ extension EditorView {
     }
 
     func canMoveTrackClip(_ row: StudioTrack) -> Bool {
-        guard motionDraft == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), !audioBusy,
+        guard motionDraft == nil, audioTimelineTool != .keyframe, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), !audioBusy,
               row.start.isFinite, row.end.isFinite, row.end > row.start,
               !(audioTimelineTool == .speed && selectedTrack == row.id) else { return false }
         if case .cue(let id) = row.id {
@@ -1091,7 +1091,7 @@ extension EditorView {
             .updating($trackClipGestureActive) { _, active, transaction in
                 active = true; transaction.disablesAnimations = true
             }.onChanged { event in
-            guard motionDraft == nil, trimDragClipID == nil, scrubStart == nil, clipDragID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
+            guard motionDraft == nil, audioTimelineTool != .keyframe, trimDragClipID == nil, scrubStart == nil, clipDragID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
                   !(audioTimelineTool == .speed && selectedTrack == row.id) else { return }
             if trackDrag == nil {
                 guard abs(event.translation.width) > abs(event.translation.height) else { return }
