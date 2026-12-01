@@ -613,7 +613,7 @@ extension EditorView {
     func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> some View {
         VStack(spacing: 0) {
             EditorTrackPanelHeader(title: tool == .more ? "오디오 편집 · 더보기" : tool.rawValue,
-                subtitle: cue.label,backTitle: "뒤로",
+                subtitle: cue.label,backTitle: tool == .keyframe ? "취소" : "뒤로",
                 back: { closeAudioDetail(cue, returningToMore: audioOpenedFromMore) }) {
                     if tool != .more {
                         EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
@@ -640,11 +640,15 @@ extension EditorView {
     }
 
     func closeAudioDetail(_ cue: AudioCue, returningToMore: Bool = false) {
+        let needsRefresh = audioKeyframeDraft != nil
+        audioKeyframeDraft = nil
+        audioVolumeApplyAll = false
         audioFadeDraft = nil
         audioSpeedDraft = nil
         audioOpenedFromMore = false
         audioTimelineTool = returningToMore ? .more : nil
         audioRevealTrackID = cue.id
+        if needsRefresh { refreshPreview() }
     }
 
     func audioSpeedMaximumDuration(_ cue: AudioCue) -> Double {
@@ -659,6 +663,16 @@ extension EditorView {
     }
 
     func confirmAudioDetail(_ cue: AudioCue, tool: AudioEditTool) {
+        if tool == .keyframe, let draft = audioKeyframeDraft, draft.id == cue.id {
+            guard !audioBusy, cue.locked != true else { return }
+            if draft.volumePoints != cue.volumePoints {
+                pushUndo()
+                var changed = cue
+                changed.volumePoints = draft.volumePoints
+                project.storeAudioCueSettings(changed)
+                persist()
+            }
+        }
         if tool == .speed {
             guard canConfirmAudioSpeed(cue), let draft = audioSpeedDraft else { return }
             if draft.hasChanges && !changeAudioSpeed(cue, to: draft.rate) {
@@ -712,6 +726,9 @@ extension EditorView {
             }
             audioSpeedDraft = AudioSpeedDraft(cue: cue, range: range)
         }
+        audioVolumeApplyAll = false
+        audioKeyframeDraft = tool == .keyframe ? selectedAudioCue : nil
+        audioKeyframeAutoAdd = true
         audioTimelineTool = tool
         audioRevealTrackID = selectedAudioCue?.id
     }
@@ -873,16 +890,17 @@ extension EditorView {
             VStack(alignment: .leading, spacing: 12) {
                 AudioValueSlider(title: "클립 음량", value: Double(cue.volume), bounds: 0...1, step: 0.01,
                                  format: { "\(Int(($0 * 100).rounded()))%" }) { value in
-                    updateAudioCue(cue.id) { $0.volume = Float(value) }
+                    applyAudioClipVolume(cue, value: value)
                 }
                 HStack(spacing: 6) {
                     ForEach([0, 25, 50, 75, 100], id: \.self) { percent in
                         textSegment("\(percent)%", selected: abs(Double(cue.volume) - Double(percent) / 100) < 0.005) {
-                            updateAudioCue(cue.id) { $0.volume = Float(percent) / 100 }
+                            applyAudioClipVolume(cue, value: Double(percent) / 100)
                         }
                     }
                 }
-                Text("이 클립의 소리만 바뀝니다. 조절 후 상단의 재생 버튼으로 확인하세요.")
+                Toggle("전체 적용", isOn: $audioVolumeApplyAll).tint(AppTheme.accent)
+                Text(audioVolumeApplyAll ? (project.isLinkedOriginalAudio(cue.id) ? "모든 연결된 메인 영상 원본 소리 (잠긴 클립 제외)" : "같은 오디오 트랙의 모든 클립 (잠긴 클립 제외)") : "현재 클립만 적용")
                     .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
             }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
         case .fade:
@@ -1049,40 +1067,107 @@ extension EditorView {
         }.buttonStyle(.plain)
     }
 
+    // 기준 음량만 변경하고 음량 키프레임/페이드/음소거는 보존합니다.
+    func applyAudioClipVolume(_ cue: AudioCue, value: Double) {
+        guard !audioBusy, value.isFinite, let current = audioCue(id: cue.id), current.locked != true else { return }
+        let linked = project.isLinkedOriginalAudio(cue.id)
+        let candidates = audioVolumeApplyAll ? editorAudioCues.filter {
+            linked ? project.isLinkedOriginalAudio($0.id) :
+                (!project.isLinkedOriginalAudio($0.id) && $0.laneID == current.laneID)
+        } : [current]
+        let volume = Float(min(1, max(0, value)))
+        let changed = candidates.filter { $0.locked != true && $0.volume != volume }
+        guard !changed.isEmpty else { return }
+        pausePlayback(); pushUndo()
+        for var target in changed {
+            target.volume = volume
+            project.storeAudioCueSettings(target)
+        }
+        persist(); refreshPreview()
+    }
+
+    func editAudioKeyframeDraft(_ cue: AudioCue, _ change: (inout AudioCue) -> Void) {
+        guard audioTimelineTool == .keyframe, selectedAudioCue?.id == cue.id,
+              !audioBusy, cue.locked != true, var draft = audioKeyframeDraft, draft.id == cue.id else { return }
+        pausePlayback()
+        let original = draft
+        change(&draft)
+        guard draft != original else { return }
+        audioKeyframeDraft = draft
+        refreshPreview()
+    }
+
     func audioKeyframeControls(_ cue: AudioCue) -> some View {
-        let range = audioRange(cue)
-        let inside = range.map { playhead >= $0.start - AudioLaneLayout.tolerance && playhead <= $0.end + AudioLaneLayout.tolerance } == true
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text("음량 키프레임").font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Text("\(range.map { TimelineAudioAnnotations(cue: cue, range: $0).keyframes.count } ?? 0)개")
-                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-            }
-            Text(inside ? "현재 위치의 음량을 지정하세요. 주황색 다이아몬드를 탭하면 기존 지점으로 이동합니다."
-                        : "시간 눈금을 탭하거나 타임라인을 좌우로 드래그해 오디오 구간으로 이동하세요.")
-                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-            if let range, inside {
+        let draft = audioKeyframeDraft ?? cue
+        return VStack(alignment: .leading, spacing: 12) {
+            if let range = audioRange(cue) {
+                let inside = playhead >= range.start - AudioLaneLayout.tolerance && playhead <= range.end + AudioLaneLayout.tolerance
                 let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
-                let value = cue.volumeMultiplier(at: sourceTime)
-                HStack {
-                    Text(String(format: "클립 내 %.2f초", range.duration * range.fraction(at: playhead)))
-                    Spacer()
-                    Text("현재 \(Int((value * 100).rounded()))%")
-                }.font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AppTheme.accent)
-            }
-            HStack(spacing: 4) {
-                ForEach([0, 25, 50, 75, 100], id: \.self) { value in
-                    textSegment("\(value)%", selected: false) {
-                        guard let range else { return }
-                        let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
-                        updateAudioCue(cue.id) { $0.setVolumePoint(at: sourceTime, value: Double(value) / 100) }
-                    }
+                let points = (draft.volumePoints ?? []).filter {
+                    $0.sourceTime >= range.sourceStart - 0.000001 && $0.sourceTime <= range.sourceStart + range.sourceLength + 0.000001
+                }.sorted { $0.sourceTime < $1.sourceTime }
+                let nearest = points.min { abs($0.sourceTime-sourceTime) < abs($1.sourceTime-sourceTime) }
+                let key = nearest.flatMap { abs($0.sourceTime-sourceTime) <= 1.0/60 ? $0 : nil }
+                let previous = points.last { $0.sourceTime < sourceTime - 1.0/60 }
+                let next = points.first { $0.sourceTime > sourceTime + 1.0/60 }
+                let value = draft.volumeMultiplier(at: sourceTime)
+                let times = points.map { range.time(at: ($0.sourceTime-range.sourceStart)/range.sourceLength) }
+                standardSelectionTimeStrip(range: range.start...range.end, keys: times)
+                GeometryReader { geo in
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8).fill(AppTheme.elevated)
+                        Path { path in
+                            for index in 0...100 {
+                                let f = Double(index)/100
+                                let level = draft.volumeMultiplier(at: range.sourceStart+range.sourceLength*f)
+                                let p = CGPoint(x: geo.size.width*CGFloat(f), y: geo.size.height*(1-CGFloat(level)))
+                                if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
+                            }
+                        }.stroke(AppTheme.accent,lineWidth: 2)
+                        ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+                            let f = min(1,max(0,(point.sourceTime-range.sourceStart)/range.sourceLength))
+                            Image(systemName: "diamond.fill").font(.system(size: 10))
+                                .foregroundStyle(AppTheme.accent)
+                                .position(x: geo.size.width*CGFloat(f),y: geo.size.height*(1-CGFloat(min(1,max(0,point.value)))))
+                        }
+                        Rectangle().fill(AppTheme.primaryText).frame(width: 1)
+                            .position(x: geo.size.width*CGFloat(range.fraction(at: playhead)),y: geo.size.height/2)
+                    }.padding(6)
+                }.frame(height: 110).accessibilityLabel("음량 키프레임 선형 변화 그래프")
+                HStack(spacing: 5) {
+                    mainClipAction("이전",icon:"backward.end.fill") {
+                        if let previous { seek(to:range.time(at:(previous.sourceTime-range.sourceStart)/range.sourceLength)) }
+                    }.disabled(previous == nil)
+                    mainClipAction(key == nil ? "키 추가" : "키 삭제",icon:key == nil ? "diamond" : "diamond.fill",emphasized:true) {
+                        editAudioKeyframeDraft(cue) {
+                            if let key { $0.volumePoints?.removeAll { abs($0.sourceTime-key.sourceTime)<0.000001 } }
+                            else { $0.setVolumePoint(at:sourceTime,value:value) }
+                        }
+                    }.disabled(!inside)
+                    mainClipAction("다음",icon:"forward.end.fill") {
+                        if let next { seek(to:range.time(at:(next.sourceTime-range.sourceStart)/range.sourceLength)) }
+                    }.disabled(next == nil)
                 }
-            }.disabled(!inside)
-            Button(role: .destructive) { updateAudioCue(cue.id) { $0.volumePoints = nil } } label: {
-                Label("키프레임 전체 삭제", systemImage: "trash").font(.system(size: 11))
-            }.buttonStyle(.bordered).disabled(cue.volumePoints?.isEmpty != false)
+                Toggle("키프레임 자동 추가", isOn:$audioKeyframeAutoAdd).tint(AppTheme.accent)
+                AudioValueSlider(title:"구간 음량",value:value,bounds:0...1,step:0.01,format:{ "\(Int(($0*100).rounded()))%" }) { next in
+                    editAudioKeyframeDraft(cue) { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:next) }
+                }.disabled(!inside || (!audioKeyframeAutoAdd && key == nil))
+                EditorActionGrid {
+                    mainClipAction("복사",icon:"doc.on.doc") { audioKeyframeCopiedValue = key?.value }.disabled(key == nil)
+                    mainClipAction("붙여넣기",icon:"doc.on.clipboard") {
+                        if let copied = audioKeyframeCopiedValue {
+                            editAudioKeyframeDraft(cue) { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:copied) }
+                        }
+                    }.disabled(!inside || audioKeyframeCopiedValue == nil)
+                    mainClipAction("전체 삭제",icon:"trash",destructive:true) {
+                        editAudioKeyframeDraft(cue) { $0.volumePoints = nil }
+                    }.disabled(draft.volumePoints?.isEmpty != false)
+                }
+                Text("기준 음량에 곱해지는 구간별 값입니다. 기존 선형 보간을 유지하며 완료 시 저장합니다.")
+                    .font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
+            } else {
+                Text("오디오 길이를 불러온 후 편집할 수 있어요.").font(.footnote)
+            }
         }
     }
 
