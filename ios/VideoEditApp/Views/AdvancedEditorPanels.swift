@@ -106,10 +106,10 @@ struct AdvancedVisualControls: View {
                     }
                     resetButton { draft.layer?.setOpacity(1, at: time) }
                 case .volume:
-                    layerSlider("음량", value: Double(draft.clip.volume), range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
+                    layerSlider("음량", value: Double(draft.clip.volume ?? 1), range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
                         draft.clip.volume = Float($0)
                     }
-                    layerPresets([0, 0.25, 0.5, 1], value: Double(draft.clip.volume), format: "%.0f%%", multiplier: 100) {
+                    layerPresets([0, 0.25, 0.5, 1], value: Double(draft.clip.volume ?? 1), format: "%.0f%%", multiplier: 100) {
                         draft.clip.volume = Float($0)
                     }
                     AllClipsScopeButton(isOn: draft.allLayerVolumes, title: "모든 영상 레이어에 적용") {
