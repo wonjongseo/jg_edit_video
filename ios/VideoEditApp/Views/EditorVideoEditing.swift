@@ -143,7 +143,13 @@ extension EditorView {
                     keys: (clip.mainMotion?.times(in:clip.start...max(clip.start,clip.end)) ?? [])
                         .map { start+($0-clip.start)/min(10,max(0.25,clip.speed)) })
             }), panel: AnyView(VStack(spacing: 0) {
-                mainClipPanelHeader(clip,tool: tool,detail: true).padding(.horizontal,8)
+                mainClipWorkspaceHeader(clip, tool: tool)
+                if tool == .speed || tool == .rotation {
+                    HStack {
+                        Spacer()
+                        EditorDetailEntry(title: "간편 편집") { mainDetailExpanded = false }
+                    }.padding(.horizontal, 8)
+                }
                 Divider()
                 ScrollView {
                     if tool == .speed, let draft = mainClipSpeedDraft {
@@ -160,10 +166,30 @@ extension EditorView {
             }.background(AppTheme.surface)))
     }
 
+    func mainClipWorkspaceHeader(_ clip: EditClip, tool: MainClipTool) -> some View {
+        EditorWorkspaceHeader(title: tool == .more ? "영상 편집 · 더보기" : tool.rawValue,
+                              subtitle: selectedItemDescription ?? clip.duration.timeLabel) {
+            if tool == .speed || tool == .rotation {
+                EditorHeaderActionButton(.cancel, label: "영상 편집 취소") { leaveMainClipPanel(tool: tool, clipID: clip.id) }
+            } else {
+                EditorBackButton(label: "뒤로") { leaveMainClipPanel(tool: tool, clipID: clip.id) }
+            }
+        } trailing: {
+            if tool == .speed {
+                EditorHeaderActionButton(.confirm, label: "영상 속도 변경 완료") { commitMainClipSpeed() }
+                    .disabled(audioBusy || mainClipSpeedDraft?.original != clip)
+                    .accessibilityIdentifier("editor.mainClipSpeed.done")
+            } else if tool == .rotation {
+                EditorHeaderActionButton(.confirm, label: "영상 회전 완료") { commitMainClipRotation() }
+                    .disabled(audioBusy || mainClipRotationDraft?.original != clip)
+            }
+        }
+    }
+
     func mainClipPanelHeader(_ clip: EditClip, tool: MainClipTool, detail: Bool = false) -> some View {
         EditorTrackPanelHeader(title: tool == .more ? "영상 편집 · 더보기" : tool.rawValue,
             subtitle: selectedItemDescription ?? clip.duration.timeLabel,
-            backTitle: tool == .actions ? "전체 도구" : "뒤로",
+            backTitle: tool == .actions ? "전체 도구" : (tool == .speed || tool == .rotation ? "취소" : "뒤로"),
             back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
                 if tool == .speed || tool == .rotation {
                     EditorDetailEntry(title: detail ? "간편 편집" : "상세 편집") { mainDetailExpanded.toggle() }
@@ -402,16 +428,12 @@ extension EditorView {
         let controls = AdvancedVisualControls(draft:Binding(get:{ advancedVisualDraft ?? draft },set:{ advancedVisualDraft=$0 }),
                                               tab:$advancedVisualTab)
         return VStack(spacing:0) {
-            HStack {
+            EditorWorkspaceHeader(title: draft.layer == nil ? "영상 고급 편집" : "영상 레이어 합성",
+                                  subtitle: "미리보기 · 체크 버튼으로 확정") {
                 EditorHeaderActionButton(.cancel, label: "고급 영상 편집 취소") { finishAdvancedVisual(save:false) }
-                Spacer()
-                VStack(spacing:2) {
-                    Text(draft.layer == nil ? "영상 고급 편집" : "영상 레이어 합성").font(.system(size:14,weight:.bold))
-                    Text("미리보기 · 체크 버튼으로 확정").font(.system(size:10)).foregroundStyle(AppTheme.secondaryText)
-                }
-                Spacer()
+            } trailing: {
                 EditorHeaderActionButton(.confirm, label: "고급 영상 편집 완료") { finishAdvancedVisual(save:true) }
-            }.padding(.horizontal,14).frame(height:48)
+            }
             GeometryReader { geometry in
                 let landscape = geometry.size.width > geometry.size.height
                 EditorResizableSplit(size: geometry.size,
