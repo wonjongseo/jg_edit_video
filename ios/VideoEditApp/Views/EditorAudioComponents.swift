@@ -731,11 +731,11 @@ struct EditorTrackPanelHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(action: back) {
-                Label(backTitle, systemImage: "chevron.left")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(minHeight: 44)
-            }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
+            if backTitle == "취소" {
+                EditorHeaderActionButton(.cancel, label: backTitle, action: back)
+            } else {
+                EditorBackButton(label: backTitle, action: back)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Text(subtitle).font(.system(size: 10))
