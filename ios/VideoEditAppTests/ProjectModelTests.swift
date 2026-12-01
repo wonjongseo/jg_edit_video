@@ -405,16 +405,16 @@ final class ProjectModelTests: XCTestCase {
 
     func testCommonEditorGridFitsNormalPanelAndPreservesActionSlots() {
         XCTAssertEqual(EditorActionLayout.columns,4)
-        XCTAssertEqual(EditorActionLayout.standardGridHeight,97)
+        XCTAssertEqual(EditorActionLayout.standardGridHeight,95)
         XCTAssertEqual(EditorActionLayout.copyIndex,4)
         XCTAssertEqual(EditorActionLayout.deleteIndex,6)
         XCTAssertEqual(EditorActionLayout.moreIndex,7)
         let panel = EditorStandardPanelLayout.toolHeight(available: 800)
-        XCTAssertLessThanOrEqual(44+3+EditorActionLayout.standardGridHeight+6,panel)
+        XCTAssertLessThanOrEqual(44+2+EditorActionLayout.standardGridHeight+4,panel)
     }
 
     func testStandardToolPanelAndTimelineGeometryRemainBounded() {
-        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 800),150)
+        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 800),145)
         XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 400),120)
         XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 200),76)
         XCTAssertEqual(EditorStandardPanelLayout.timelineHeight(available: 800,
@@ -427,6 +427,27 @@ final class ProjectModelTests: XCTestCase {
             hasAdditionalTracks: true,hasAudioTracks: true,storedHeight: 260,focused: true)
         XCTAssertGreaterThan(focused,320)
         XCTAssertLessThanOrEqual(focused+EditorStandardPanelLayout.toolHeight(available: 800)+168,800)
+    }
+
+    func testCompactBottomPanelOnlyReservesSpaceForVisibleTools() {
+        typealias Layout = EditorStandardPanelLayout
+        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .navigation), 58)
+        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .inspectorCollapsed), 88)
+        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .inspectorExpanded), 136)
+        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .trackEditing), 145)
+        XCTAssertEqual(Layout.toolHeight(available: 400, mode: .navigation), 58)
+        XCTAssertEqual(Layout.toolHeight(available: 400, mode: .trackEditing), 120)
+        let normalTimeline = Layout.timelineHeight(available: 800,
+            hasAdditionalTracks: true, hasAudioTracks: true, storedHeight: nil, focused: false, mode: .navigation)
+        let trackTimeline = Layout.timelineHeight(available: 800,
+            hasAdditionalTracks: true, hasAudioTracks: true, storedHeight: nil, focused: false, mode: .trackEditing)
+        XCTAssertEqual(normalTimeline, trackTimeline)
+        let focusedNavigation = Layout.timelineHeight(available: 800,
+            hasAdditionalTracks: true, hasAudioTracks: true, storedHeight: nil, focused: true, mode: .navigation)
+        let focusedEditing = Layout.timelineHeight(available: 800,
+            hasAdditionalTracks: true, hasAudioTracks: true, storedHeight: nil, focused: true, mode: .trackEditing)
+        XCTAssertGreaterThan(focusedNavigation, focusedEditing)
+        XCTAssertLessThanOrEqual(focusedNavigation + Layout.toolHeight(available: 800, mode: .navigation) + 168, 800)
     }
 
     func testDetailWorkspaceExpansionKeepsStoredRatioAndClamps() {
