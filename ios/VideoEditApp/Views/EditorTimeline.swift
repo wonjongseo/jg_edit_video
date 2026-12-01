@@ -198,6 +198,7 @@ extension EditorView {
                 .clipped()
                 .contentShape(Rectangle())
                 .simultaneousGesture(MagnificationGesture().onChanged { scale in
+                    timelineFitActive = false
                     timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: project.duration, width: width), lastScale * scale))
                 }.onEnded { _ in lastScale = timelineZoom })
             }
@@ -215,6 +216,11 @@ extension EditorView {
             Button("취소", role: .cancel) { timelineRenameID = nil }
             Button("저장") { saveTimelineTrackName(); timelineRenameID = nil }
         } message: { Text("빈 이름을 저장하면 기본 이름으로 돌아갑니다.") }
+        .onChange(of: project.duration) { _, duration in
+            guard timelineFitActive, timelineHeldClip == nil, timelinePanTrim == nil, timelineViewportFrame.width > 0 else { return }
+            timelineZoom = TimelineZoomLayout.fit(duration: duration, width: timelineViewportFrame.width)
+            lastScale = timelineZoom
+        }
         .task(id: timelineMovingID) {
             guard let id = timelineMovingID else { return }
             while !Task.isCancelled, timelineMovingID == id {
@@ -222,6 +228,7 @@ extension EditorView {
                 guard timelineMovingID == id, timelineEdgeDirection != 0 else { continue }
                 let next = min(project.duration, max(0, timelineCenterTime + timelineEdgeDirection * 0.06))
                 let delta = next - timelineCenterTime
+                guard !TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
                 timelineViewportOffset += delta
                 timelineEdgeOffset += delta
                 if clipDragID != nil {
@@ -393,7 +400,9 @@ extension EditorView {
                                         if pipTrimID != nil { clearTrimFrameSession() }
                                     } else {
                                         switch target {
-                                        case .main(let clip, let leading): finishMainTrim(clip: clip, leading: leading)
+                                        case .main(let clip, let leading):
+                                            updateMainTrim(clip: clip, leading: leading, timelineWidth: width, translation: translation)
+                                            finishMainTrim(clip: clip, leading: leading)
                                         case .track(let row, let leading): finishTrackTrim(row, leading: leading, translation: translation, pps: pps)
                                         }
                                     }
@@ -606,7 +615,7 @@ extension EditorView {
         motionDraft == nil && advancedVisualDraft == nil && !overlayDraftMode &&
         visibleStudioLanes.count > 1 && trackRowGestureID == nil && trackRowDrag == nil &&
         trackDrag == nil && trimDragClipID == nil && clipDragID == nil &&
-        scrubStart == nil && !timelineScrubActive
+        scrubStart == nil && !timelineScrubActive && timelineHeldClip == nil && timelinePanTrim == nil
     }
 
     func trackHeaderRow(at point: CGPoint, labelWidth: CGFloat) -> StudioLane? {
@@ -789,6 +798,7 @@ extension EditorView {
         let minimum = TimelineZoomLayout.minimum(duration: project.duration, width: width)
         timelineZoom = fit ? TimelineZoomLayout.fit(duration: project.duration, width: width) :
             min(TimelineZoomLayout.maximum, max(minimum, timelineZoom * factor))
+        timelineFitActive = fit
         if fit { timelineViewportOffset = 0 }
         lastScale = timelineZoom
     }
@@ -1398,7 +1408,7 @@ extension EditorView {
             }
             guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
             trackDrag?.delta = Double(translation / pps)
-            if case .pip(let id) = row.id, let leading {
+            if case .pip(let id) = row.id {
                 requestPIPTrimFrame(id: id, row: row, leading: leading)
             }
     }
