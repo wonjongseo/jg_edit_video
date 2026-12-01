@@ -684,10 +684,10 @@ extension EditorView {
     }
 
     func audioTimelinePanel(_ cue: AudioCue) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 3) {
             audioTrackHeader("오디오 편집", subtitle: cue.label + " · " + originalAudioStatus(cue))
             audioQuickActions(cue)
-        }.padding(.horizontal, 10).padding(.vertical, 6).background(AppTheme.background)
+        }.padding(.horizontal, 10).padding(.vertical, 3).background(AppTheme.background)
         .accessibilityHint(cue.locked == true ? "더보기에서 잠금을 해제할 수 있어요."
             : cue.kind == "original" ? "영상과 함께 이동 · 분할 · 속도 변경"
             : "클립 꾹 누르고 좌우: 위치 이동 · 양끝 손잡이: 길이 조절")
@@ -1107,7 +1107,7 @@ extension EditorView {
                     $0.sourceTime >= range.sourceStart - 0.000001 && $0.sourceTime <= range.sourceStart + range.sourceLength + 0.000001
                 }.sorted { $0.sourceTime < $1.sourceTime }
                 let nearest = points.min { abs($0.sourceTime-sourceTime) < abs($1.sourceTime-sourceTime) }
-                let key = nearest.flatMap { abs($0.sourceTime-sourceTime) <= 1.0/60 ? $0 : nil }
+                let key: AudioVolumePoint? = nearest.flatMap { abs($0.sourceTime-sourceTime) <= 1.0/60 ? $0 : nil }
                 let previous = points.last { $0.sourceTime < sourceTime - 1.0/60 }
                 let next = points.first { $0.sourceTime > sourceTime + 1.0/60 }
                 let value = draft.volumeMultiplier(at: sourceTime)
@@ -1140,7 +1140,7 @@ extension EditorView {
                     }.disabled(previous == nil)
                     mainClipAction(key == nil ? "키 추가" : "키 삭제",icon:key == nil ? "diamond" : "diamond.fill",emphasized:true) {
                         editAudioKeyframeDraft(cue) {
-                            if let key { $0.volumePoints?.removeAll { abs($0.sourceTime-key.sourceTime)<0.000001 } }
+                            if let key { $0.volumePoints?.removeAll { point in abs(point.sourceTime-key.sourceTime)<0.000001 } }
                             else { $0.setVolumePoint(at:sourceTime,value:value) }
                         }
                     }.disabled(!inside)
