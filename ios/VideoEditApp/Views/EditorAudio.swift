@@ -694,7 +694,7 @@ extension EditorView {
     }
 
     func audioTimelinePanel(_ cue: AudioCue) -> some View {
-        EditorSingleRowActions(back: leaveAudioTrackSelection) {
+        EditorSingleRowActions(back: returnToGeneralToolsKeepingSelection) {
             audioQuickButton("추가", icon: "plus") { beginAudioMode() }.disabled(audioBusy)
             audioQuickActions(cue)
         }.background(AppTheme.background)
