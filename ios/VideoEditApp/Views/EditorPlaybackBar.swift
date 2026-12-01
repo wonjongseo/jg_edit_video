@@ -21,13 +21,12 @@ extension EditorView {
         Group {
             if showTimelineSettings {
                 GeometryReader { proxy in
-                    let centerWidth: CGFloat = precision ? 132 : 44
-                    let sideWidth = max(0, (proxy.size.width - centerWidth) / 2)
+                    let layout = EditorCenteredTransportLayout(width: proxy.size.width, precision: precision)
                     HStack(spacing: 0) {
-                        workspaceHistoryButtons(buttonWidth: min(44, sideWidth / 2))
-                            .frame(width: sideWidth, alignment: .leading)
-                        playbackTransportButtons(precision: precision, extraDisabled: extraDisabled)
-                            .frame(width: centerWidth)
+                        workspaceHistoryButtons(buttonWidth: layout.historyButtonWidth)
+                            .frame(width: layout.sideWidth, alignment: .leading)
+                        playbackTransportButtons(precision: precision, extraDisabled: extraDisabled, buttonWidth: layout.transportButtonWidth)
+                            .frame(width: layout.centerWidth)
                         HStack(spacing: 0) {
                             if let drag = trackDrag, drag.leading == nil,
                                let row = studioTracks.first(where: { $0.id == drag.id }) {
@@ -38,7 +37,7 @@ extension EditorView {
                             }
                             Spacer(minLength: 0)
                             timelineSettingsMenu
-                        }.frame(width: sideWidth, alignment: .trailing)
+                        }.frame(width: layout.sideWidth, alignment: .trailing)
                     }.frame(height: 44)
                 }.frame(height: 44)
             } else {
@@ -60,21 +59,21 @@ extension EditorView {
             .background(AppTheme.surface)
     }
 
-    func playbackTransportButtons(precision: Bool, extraDisabled: Bool) -> some View {
+    func playbackTransportButtons(precision: Bool, extraDisabled: Bool, buttonWidth: CGFloat = 44) -> some View {
         HStack(spacing: 0) {
             if precision {
                 Button { seek(by: -1.0 / 30.0) } label: {
-                    Image(systemName: "backward.frame.fill").frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "backward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("이전 프레임")
             }
             Button { togglePlayback() } label: {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
                     .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
             if precision {
                 Button { seek(by: 1.0 / 30.0) } label: {
-                    Image(systemName: "forward.frame.fill").frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "forward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("다음 프레임")
             }
         }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
