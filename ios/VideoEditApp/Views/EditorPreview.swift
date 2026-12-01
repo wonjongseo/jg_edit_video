@@ -38,7 +38,7 @@ extension EditorView {
                         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                 }.allowsHitTesting(false)
             }
-            overlayPreview
+            overlayPreview.allowsHitTesting(advancedVisualDraft == nil)
             if motionCanEdit && !showFullPreview { motionPreviewGestureSurface.allowsHitTesting(scrubStart == nil) }
             if showCanvasSafeArea && previewCanvas.width > 0 && previewCanvas.height > 0 {
                 GeometryReader { proxy in

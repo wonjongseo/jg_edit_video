@@ -6,6 +6,63 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    // The same decoded PIP frame must visibly grow with a draft override, before commit.
+    @MainActor
+    func testPIPScaleOverrideMatchesRebuiltCompositionPixels() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        var project = EditProject(name: "PIP live scale", clips: [], canvas: "1:1")
+
+        func writeClip(_ file: String, color: UIColor) async throws -> EditClip {
+            let url = library.projectFile(file, projectID: project.id)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 48)).image { context in
+                color.setFill(); context.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+            }
+            _ = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(image.pngData()), to: url, duration: 1)
+            return EditClip(fileName: file, sourceDuration: 1, end: 1)
+        }
+
+        let main = try await writeClip("main.mp4", color: .blue)
+        let pipClip = try await writeClip("pip.mp4", color: .red)
+        project.clips = [main]
+        var layer = VideoLayer(clip: pipClip, start: 0)
+        layer.x = 0.5; layer.y = 0.5; layer.scale = 1
+        project.videoLayers = [layer]
+        let original = try await CompositionBuilder.make(project: project, library: library, quality: .p480, forceCustomVideoComposition: true)
+        let initial = try await EditorPausedFrameRenderer.shared.frame(asset: original.composition,
+            videoComposition: original.videoComposition, time: 0.5)
+        var draft = AdvancedVisualDraft(clip: pipClip, layer: layer)
+        draft.layer?.setScale(2, at: 0.5)
+        let updated = try XCTUnwrap(draft.layer)
+        let live = try await EditorPausedFrameRenderer.shared.frame(asset: original.composition,
+            videoComposition: original.videoComposition, time: 0.5, pipOverrides: [layer.id: updated], motionPreviewTime: 0.5)
+        let committed = draft.applying(to: project)
+        let rebuilt = try await CompositionBuilder.make(project: committed, library: library, quality: .p480, forceCustomVideoComposition: true)
+        let final = try await EditorPausedFrameRenderer.shared.frame(asset: rebuilt.composition,
+            videoComposition: rebuilt.videoComposition, time: 0.5)
+        func pixel(_ image: CGImage) throws -> [UInt8] {
+            let crop = try XCTUnwrap(image.cropping(to: CGRect(x: Int(Double(image.width) * 0.69), y: image.height / 2, width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return rgba
+        }
+        let before = try pixel(initial), during = try pixel(live), after = try pixel(final)
+        XCTAssertGreaterThan(before[2], before[0])
+        XCTAssertGreaterThan(during[0], during[2])
+        XCTAssertGreaterThan(after[0], after[2])
+        XCTAssertEqual(project.videoLayers?.first?.scale, 1)
+        XCTAssertEqual(committed.videoLayers?.first?.scale, 2)
+    }
+
     func testProjectTranslationLanguagesRoundTripAndLegacyCompatibility() throws {
         let legacy = EditProject(name: "legacy", clips: [])
         let legacyDecoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(legacy))

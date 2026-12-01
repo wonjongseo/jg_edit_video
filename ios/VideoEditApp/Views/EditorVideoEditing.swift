@@ -519,6 +519,10 @@ extension EditorView {
         advancedVisualDraft = updated
         advancedVisualPlayAfterBuild = false
         pausePlayback()
+        if let layer = updated.layer, playhead < layer.start || playhead >= layer.start + layer.clip.duration {
+            let target = min(project.duration, layer.start + min(0.03, layer.clip.duration / 2))
+            seek(to: target)
+        }
         advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
         if advancedVisualUsesFastPreview {
             updateMotionStill()

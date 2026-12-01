@@ -242,9 +242,6 @@ struct AdvancedVisualControls: View {
                     }
                 }
             }
-            valueSlider("레이어 불투명도",value:Binding(get:{draft.layer?.opacity(at: time) ?? 1},set:{
-                draft.layer?.setOpacity($0, at: time)
-            }),range:0...1)
         }
     }
 

@@ -497,7 +497,7 @@ extension EditorView {
             if more {
                 pipMoreGrid(layer)
             } else {
-                EditorActionGrid {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
                     pipAdjustmentButton(.scale, icon: "arrow.up.left.and.arrow.down.right", layer: layer)
                     pipAdjustmentButton(.rotation, icon: "rotate.right", layer: layer)
                     pipAdjustmentButton(.position, icon: "arrow.up.and.down.and.arrow.left.and.right", layer: layer)
