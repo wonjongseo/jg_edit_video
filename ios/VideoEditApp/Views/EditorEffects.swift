@@ -222,18 +222,18 @@ extension EditorView {
         VStack(spacing: 1) {
             Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },
                                   set: { seek(to: $0) }), in: 0...max(0.001, project.duration))
-                .tint(AppTheme.accent).frame(height: 20).accessibilityLabel("미리보기 재생 위치")
+                .tint(AppTheme.accent).frame(height: 18).accessibilityLabel("미리보기 재생 위치")
                 .padding(.horizontal, 10)
-            playbackControls(showKeyframe: false, extraDisabled: canvasMode && canvasSettleTask != nil)
+            playbackControls(showKeyframe: false, extraDisabled: canvasMode && canvasSettleTask != nil, compact: true)
         }.background(AppTheme.surface)
     }
 
     @ViewBuilder
     func effectEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        EditorResizableSplit(size: size, storedFraction: landscape ? fxLandscapePanelFraction : fxPortraitPanelFraction,
-            defaultFraction: 0.65, label: colorDraft != nil ? "필터 편집 패널 크기" : "효과 편집 패널 크기",
-            save: { setEffectPanelFraction($0, landscape: landscape) },
+        EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: colorDraft != nil ? "필터 편집 패널 크기" : "효과 편집 패널 크기",
+            save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel))
     }
 
