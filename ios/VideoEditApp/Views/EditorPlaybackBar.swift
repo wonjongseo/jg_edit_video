@@ -26,6 +26,8 @@ extension EditorView {
                         HStack(spacing: 0) {
                             if showWorkspaceKeyframeControl {
                                 workspaceKeyframeControl
+                                    .frame(maxWidth: min(44, layout.sideWidth))
+                                    .clipped()
                             }
                             Spacer(minLength: 0)
                         }.frame(width: layout.sideWidth, height: 44, alignment: .leading)
@@ -104,6 +106,7 @@ extension EditorView {
     // 일반 작업 공간의 시간축 관련 기능은 재생 제어 왼쪽에 고정합니다.
     var showWorkspaceKeyframeControl: Bool {
         advancedVisualDraft == nil && !overlayDraftMode && !showFullPreview &&
+            !canvasMode && transitionDraft == nil && colorDraft == nil && effectDraft == nil && !audioMode &&
             motionDraft == nil && contextualOption == nil && !showLayerManagementPanel &&
             mainClipTool != .speed && mainClipTool != .rotation &&
             (audioTimelineTool == nil || audioTimelineTool == .more)
@@ -126,7 +129,8 @@ extension EditorView {
                 open: { beginMotionEditor(target: draft.target) })
         } else if let cue = selectedAudioCue, cue.locked != true, let range = audioRange(cue) {
             let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
-            let hasKey = (cue.volumePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 }
+            let hasKey = playhead >= range.start && playhead <= range.end &&
+                (cue.volumePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 }
             let canOpen = !workspaceKeyframeBlocked
             workspaceKeyframeButton(hasKey: hasKey,
                 canAdd: canOpen && !hasKey && playhead >= range.start && playhead <= range.end,
