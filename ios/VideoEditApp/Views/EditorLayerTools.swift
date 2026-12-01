@@ -81,7 +81,15 @@ extension EditorView {
                       let index = project.overlays?.firstIndex(where: { $0.id == item.id }), project.overlays?[index] == item else { throw ObjectTrackingError.changed }
                 pushUndo()
                 let old = (item.motion ?? []).filter { $0.time < start || $0.time > interval.upperBound }
-                project.overlays?[index].motion = (old + positions).sorted { $0.time < $1.time }
+                if item.visualTracks.hasIndependentPosition {
+                    var tracks = item.visualTracks
+                    for channel in [VisualMotionChannel.positionX, .positionY] {
+                        tracks[channel] = (tracks[channel] ?? []).filter { $0.time < start || $0.time > interval.upperBound } + positions.map {
+                            MotionPoint(time: $0.time, x: channel == .positionX ? $0.x : $0.y, y: 0, easing: $0.easing)
+                        }
+                    }
+                    project.overlays?[index].visualTracks = tracks
+                } else { project.overlays?[index].motion = (old + positions).sorted { $0.time < $1.time } }
                 persist(); refreshPreview()
             } catch { importError = error.localizedDescription }
         }
@@ -111,7 +119,15 @@ extension EditorView {
                 pushUndo()
                 let old = (layer.motion ?? []).filter { $0.time < start - layer.start || $0.time > end - layer.start }
                 let relative = positions.map { MotionPoint(time: $0.time - layer.start, x: $0.x, y: $0.y, easing: $0.easing) }
-                project.videoLayers?[index].motion = (old + relative).sorted { $0.time < $1.time }
+                if layer.visualTracks.hasIndependentPosition {
+                    var tracks = layer.visualTracks
+                    for channel in [VisualMotionChannel.positionX, .positionY] {
+                        tracks[channel] = (tracks[channel] ?? []).filter { $0.time < start - layer.start || $0.time > end - layer.start } + relative.map {
+                            MotionPoint(time: $0.time, x: channel == .positionX ? $0.x : $0.y, y: 0, easing: $0.easing)
+                        }
+                    }
+                    project.videoLayers?[index].visualTracks = tracks
+                } else { project.videoLayers?[index].motion = (old + relative).sorted { $0.time < $1.time } }
                 persist(); refreshPreview()
             } catch { importError = error.localizedDescription }
         }
