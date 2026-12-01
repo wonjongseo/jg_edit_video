@@ -503,6 +503,10 @@ struct EditProject: Identifiable, Codable, Hashable {
 enum SmartClipEditMode: String {
     case silence = "무음 구간 제거"
     case transients = "강한 소리 기준 분할"
+    case beats = "음악 비트 분할"
+    case highlights = "하이라이트 추출"
+
+    var removesTime: Bool { self == .silence || self == .highlights }
 }
 
 struct SmartClipEditPlan {
@@ -514,31 +518,106 @@ struct SmartClipEditPlan {
     }
 
     var summary: String {
-        if mode == .silence {
-            return String(format: "무음 %.2f초 제거 · %d개 구간 유지. 원본 파일은 변경하지 않습니다.", removedDuration, ranges.count)
+        switch mode {
+        case .silence, .highlights:
+            return String(format: "%@ · %.2f초 제거 · %d개 구간 유지. 잠긴 레이어는 고정하고 나머지 레이어를 함께 편집합니다. 원본은 보존합니다.", mode.rawValue, removedDuration, ranges.count)
+        case .beats: return "\(ranges.count - 1)개 비트 후보. 반복되는 음악 리듬을 추정합니다."
+        case .transients: return "\(ranges.count - 1)개 소리 급상승 후보."
         }
-        return "\(ranges.count - 1)개 분할 지점 후보. 음악의 정확한 박자가 아닌 소리의 급격한 증가를 사용합니다."
     }
 }
 
 extension EditProject {
     func supportsSmartClipEdit(_ clip: EditClip, mode: SmartClipEditMode) -> Bool {
-        guard clips.contains(clip), clip.duration.isFinite, clip.duration >= 0.4,
-              clip.originalAudioDetached != true, (clip.volume ?? 1) > 0,
-              clip.originalAudioSettings == nil,
-              clip.mainPanRange == nil,
-              !clips.contains(where: { $0.transitionOut != nil }),
-              !(cues ?? []).contains(where: { $0.kind == "originalDetached" }) else { return false }
-        // 길이가 바뀌는 작업은 다중 트랙의 리플 정책을 확정하기 전까지 보수적으로 제한합니다.
-        if mode == .silence {
-            return canvasOverlays.isEmpty && (videoLayers ?? []).isEmpty &&
-                (cues ?? []).isEmpty && musicFile == nil &&
-                titleOverlay == nil && sparkleOverlay != true
+        clips.contains(clip) && clip.duration.isFinite && clip.duration >= 0.4 &&
+            clip.originalAudioDetached != true && (clip.volume ?? 1) > 0
+    }
+
+    // 정확한 삭제 구간에서만 분할 및 리플을 수행합니다. 시간은 원본 프로젝트 기준이며
+    // 뒤쪽부터 적용하므로 여러 삭제 구간이 서로의 좌표를 변경하지 않습니다.
+    mutating func rippleSmartLayers(removing cut: Range<Double>, oldDuration: Double,
+                                    audioSourceEnds: [String: Double], audioSourceStarts: [String: Double]) -> Bool {
+        let delta = cut.upperBound - cut.lowerBound
+        guard delta > 0 else { return true }
+        func retained(_ start: Double, _ end: Double) -> [Range<Double>] {
+            guard end > start else { return [] }
+            if end <= cut.lowerBound || start >= cut.upperBound { return [start..<end] }
+            var result: [Range<Double>] = []
+            if start < cut.lowerBound { result.append(start..<min(end, cut.lowerBound)) }
+            if end > cut.upperBound { result.append(max(start, cut.upperBound)..<end) }
+            return result
         }
+        func mapped(_ time: Double) -> Double { time >= cut.upperBound ? time - delta : time }
+        var audio = cues ?? []
+        if let file = musicFile {
+            let from = audioSourceStarts[file] ?? 0
+            guard let end = audioSourceEnds[file], end > from else { return false }
+            audio.append(AudioCue(file: file, label: "배경 음악", start: musicStart ?? 0,
+                                  sourceStart: from, length: end - from, volume: 0.25, kind: "music"))
+            musicFile = nil; musicStart = nil
+        }
+        var nextAudio: [AudioCue] = []
+        for cue in audio {
+            if cue.locked == true { nextAudio.append(cue); continue }
+            guard cue.speed.isFinite, cue.speed > 0,
+                  let end = audioSourceEnds[cue.file] ?? cue.length.map({ cue.sourceStart + $0 }),
+                  end.isFinite else { return false }
+            let length = min(cue.length ?? (end - cue.sourceStart), end - cue.sourceStart)
+            let finish = cue.start + max(0, length) / cue.speed
+            for (i, part) in retained(cue.start, finish).enumerated() where part.upperBound - part.lowerBound > 0.001 {
+                var piece = cue
+                if i > 0 { piece.id = UUID() }
+                piece.trackID = cue.laneID
+                piece.start = mapped(part.lowerBound)
+                piece.sourceStart += (part.lowerBound - cue.start) * cue.speed
+                piece.length = (part.upperBound - part.lowerBound) * cue.speed
+                if part.lowerBound > cue.start { piece.fadeInDuration = nil }
+                if part.upperBound < finish { piece.fadeOutDuration = nil }
+                nextAudio.append(piece)
+            }
+        }
+        cues = nextAudio.isEmpty ? nil : nextAudio
+        var nextVideo: [VideoLayer] = []
+        for (index, layer) in (videoLayers ?? []).enumerated() {
+            if layer.locked == true { nextVideo.append(layer); continue }
+            for (i, part) in retained(layer.start, layer.start + layer.clip.duration).enumerated() where part.upperBound - part.lowerBound > 0.02 {
+                var piece = layer
+                piece.clip = DerivedClipEdit.slice(layer.clip, from: part.lowerBound - layer.start,
+                    to: part.upperBound - layer.start, id: i == 0 ? layer.id : UUID())
+                piece.sliceMotion(from: part.lowerBound - layer.start, to: part.upperBound - layer.start)
+                piece.start = mapped(part.lowerBound)
+                piece.layoutIndex = layer.layoutIndex ?? index
+                nextVideo.append(piece)
+            }
+        }
+        videoLayers = nextVideo.isEmpty ? nil : nextVideo
+        var nextText: [CanvasOverlay] = []
+        for item in canvasOverlays {
+            if item.locked == true { nextText.append(item); continue }
+            let range = item.interval(duration: oldDuration)
+            for (i, part) in retained(range.lowerBound, range.upperBound).enumerated() where part.upperBound - part.lowerBound > 0.001 {
+                var piece = item
+                if i > 0 { piece.id = UUID() }
+                if item.text != nil { piece.textTrackID = item.textTrackID ?? item.id }
+                let newStart = mapped(part.lowerBound)
+                piece.visibleFrom = newStart
+                piece.visibleUntil = newStart + part.upperBound - part.lowerBound
+                var tracks = item.visualTracks
+                for channel in VisualMotionChannel.allCases {
+                    tracks[channel] = MotionPoint.slice(tracks[channel], from: part.lowerBound, to: part.upperBound)?.map {
+                        var point = $0; point.time += newStart; return point
+                    }
+                }
+                piece.visualTracks = tracks
+                nextText.append(piece)
+            }
+        }
+        overlays = nextText.isEmpty ? nil : nextText
         return true
     }
 
-    mutating func applySmartClipEdit(_ plan: SmartClipEditPlan) -> Bool {
+    mutating func applySmartClipEdit(_ plan: SmartClipEditPlan, audioSourceEnds: [String: Double] = [:],
+                                     audioSourceStarts: [String: Double] = [:]) -> Bool {
         guard supportsSmartClipEdit(plan.original, mode: plan.mode),
               let index = clips.firstIndex(of: plan.original),
               !plan.ranges.isEmpty, plan.ranges.count <= 120 else { return false }
@@ -548,19 +627,46 @@ extension EditProject {
             guard range.lowerBound.isFinite, range.upperBound.isFinite,
                   range.lowerBound >= cursor - 0.000001, range.upperBound <= duration + 0.000001,
                   range.upperBound - range.lowerBound >= 0.08 else { return false }
-            if plan.mode == .transients && abs(range.lowerBound - cursor) > 0.000001 { return false }
+            if !plan.mode.removesTime && abs(range.lowerBound - cursor) > 0.000001 { return false }
             cursor = range.upperBound
         }
-        if plan.mode == .silence {
+        if plan.mode.removesTime {
             guard plan.removedDuration > 0.05 else { return false }
         } else {
             guard plan.ranges.count > 1, abs(cursor - duration) < 0.000001 else { return false }
         }
-        let parts = plan.ranges.enumerated().map { index, range in
+        var next = self
+        let offset = clips.prefix(index).reduce(0.0) { $0 + $1.duration }
+        if plan.mode.removesTime {
+            var removed: [Range<Double>] = []
+            var position = 0.0
+            for part in plan.ranges {
+                if part.lowerBound > position + 0.000001 { removed.append((offset + position)..<(offset + part.lowerBound)) }
+                position = part.upperBound
+            }
+            if duration > position + 0.000001 { removed.append((offset + position)..<(offset + duration)) }
+            var oldDuration = self.duration
+            for cut in removed.reversed() {
+                guard next.rippleSmartLayers(removing: cut, oldDuration: oldDuration,
+                    audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else { return false }
+                oldDuration -= cut.upperBound - cut.lowerBound
+            }
+        }
+        var parts = plan.ranges.enumerated().map { index, range in
             DerivedClipEdit.slice(plan.original, from: range.lowerBound,
                 to: min(duration, range.upperBound), id: index == 0 ? plan.original.id : UUID())
         }
-        clips.replaceSubrange(index...index, with: parts)
+        // 기존 인접 클립 전환은 마지막 조각에서만 유지합니다.
+        if !parts.isEmpty {
+            let last = parts.count - 1
+            parts[last].transitionOut = plan.original.transitionOut
+            parts[last].transitionTarget = plan.original.transitionTarget
+            parts[last].transitionDuration = plan.original.transitionDuration
+            parts[last].transitionBefore = plan.original.transitionBefore
+            parts[last].transitionAfter = plan.original.transitionAfter
+        }
+        next.clips.replaceSubrange(index...index, with: parts)
+        self = next
         return true
     }
 }
