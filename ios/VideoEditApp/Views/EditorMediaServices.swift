@@ -256,24 +256,30 @@ enum OnDeviceCaptions {
     // 최종 타임라인의 오디오 믹스를 추출하므로 내레이션/PIP/배속/음량이 반영됩니다.
     static func transcribeMix(project: EditProject, library: ProjectLibrary, locale: String,
                               shortSegments: Bool) async throws -> [SubtitleCue] {
-        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
-        try Task.checkCancellation()
-        guard let exporter = AVAssetExportSession(asset: result.composition, presetName: AVAssetExportPresetAppleM4A),
-              exporter.supportedFileTypes.contains(.m4a) else { throw CaptionRecognitionError.audioExport }
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("caption_mix_\(UUID().uuidString).m4a")
         defer { try? FileManager.default.removeItem(at: temporary) }
-        exporter.outputURL = temporary; exporter.outputFileType = .m4a
-        exporter.audioMix = result.audioMix
-        exporter.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: project.duration, preferredTimescale: 600))
-        await exporter.export()
-        try Task.checkCancellation()
-        guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
+        try await exportMixedAudio(project: project, library: library, to: temporary, start: 0, duration: project.duration)
         let asset = AVURLAsset(url: temporary)
         let length = min(project.duration, try await asset.load(.duration).seconds)
         guard length.isFinite, length > 0.02 else { throw CaptionRecognitionError.noAudio }
         let clip = EditClip(fileName: temporary.lastPathComponent, sourceDuration: length, end: length)
         return try await transcribe(clips: [clip], projectID: project.id, library: library,
                                     locale: locale, sourceURL: temporary, shortSegments: shortSegments)
+    }
+
+    static func exportMixedAudio(project: EditProject, library: ProjectLibrary, to url: URL,
+                                 start: Double, duration: Double) async throws {
+        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
+        try Task.checkCancellation()
+        guard let exporter = AVAssetExportSession(asset: result.composition, presetName: AVAssetExportPresetAppleM4A),
+              exporter.supportedFileTypes.contains(.m4a) else { throw CaptionRecognitionError.audioExport }
+        exporter.outputURL = url; exporter.outputFileType = .m4a
+        exporter.audioMix = result.audioMix
+        exporter.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+                                         duration: CMTime(seconds: duration, preferredTimescale: 600))
+        await exporter.export()
+        try Task.checkCancellation()
+        guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
     }
 
     private static func transcribeChunk(source: AVAssetTrack, range: CMTimeRange,
