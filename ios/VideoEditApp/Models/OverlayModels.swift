@@ -111,6 +111,8 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var scaleMotion: [MotionPoint]? = nil
     var rotationMotion: [MotionPoint]? = nil
     var opacityMotion: [MotionPoint]? = nil
+    // Optional for backward-compatible decoding. This is a timeline row, not a compositing layer.
+    var textTrackID: UUID? = nil
     var visibleFrom: Double? = nil
     var visibleUntil: Double? = nil
     // 선택형 필드로 기존 프로젝트 JSON을 그대로 읽을 수 있습니다.
