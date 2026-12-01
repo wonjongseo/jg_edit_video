@@ -93,12 +93,6 @@ extension EditorView {
         }
     }
 
-    // 전체 도구에서만 고정 키프레임을 표시합니다. 다른 기본 메뉴는 가로 공간을 모두 사용합니다.
-    var showsGeneralToolbarKeyframe: Bool {
-        guard usesSingleRowTools, case .navigation = standardToolRoute else { return false }
-        return !hasContextualInspectorActions
-    }
-
     func returnToGeneralToolsKeepingSelection() {
         guard !audioBusy else { return }
         discardMainClipRotationDraft()
@@ -148,12 +142,7 @@ extension EditorView {
                     }.scrollIndicators(.visible).id(tool)
                 }
             } else if usesSingleRowTools {
-                HStack(spacing: 2) {
-                    toolPanel.frame(maxWidth: .infinity)
-                    if showsGeneralToolbarKeyframe {
-                        generalToolbarKeyframeControl.padding(.trailing, 4)
-                    }
-                }
+                toolPanel.frame(maxWidth: .infinity)
             } else {
                 ScrollView(.vertical) {
                     toolPanel.frame(maxWidth: .infinity)
