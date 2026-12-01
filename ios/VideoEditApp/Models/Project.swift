@@ -406,6 +406,51 @@ struct EditProject: Identifiable, Codable, Hashable {
         }
     }
 
+    // 기존 텍스트는 자기 ID를 행으로 사용합니다. 복제본은 같은 행의 빈 시간에만 배치합니다.
+    // 이후 이동/리플로 겹친 클립은 독립 행으로 표시하고 합성 순서는 바꾸지 않습니다.
+    var textTimelineRows: [UUID: UUID] {
+        var occupied: [UUID: [ClosedRange<Double>]] = [:]
+        var result: [UUID: UUID] = [:]
+        for item in canvasOverlays where item.text != nil {
+            let preferred = item.textTrackID ?? item.id
+            let range = item.interval(duration: duration)
+            let overlaps = (occupied[preferred] ?? []).contains {
+                range.lowerBound < $0.upperBound - 0.000001 && $0.lowerBound < range.upperBound - 0.000001
+            }
+            let row = overlaps ? item.id : preferred
+            result[item.id] = row
+            occupied[row, default: []].append(range)
+        }
+        return result
+    }
+
+    // 동일 시간 복제 또는 빈 공간이 없으면 별도 행을 사용합니다. 프로젝트 길이를 늘리지 않습니다.
+    mutating func duplicateTextOverlay(id: UUID, sameTime: Bool = false) -> CanvasOverlay? {
+        guard let item = canvasOverlays.first(where: { $0.id == id }), item.text != nil,
+              item.locked != true else { return nil }
+        let originalRange = item.interval(duration: duration)
+        let length = originalRange.upperBound - originalRange.lowerBound
+        guard length > 0.000001 else { return nil }
+        var copy = item
+        copy.id = UUID()
+        copy.textTrackID = nil
+        let row = textTimelineRows[id] ?? id
+        let next = originalRange.upperBound...(originalRange.upperBound + length)
+        let rows = textTimelineRows
+        let available = next.upperBound <= duration + 0.000001 &&
+            !canvasOverlays.contains { candidate in
+                guard rows[candidate.id] == row else { return false }
+                let range = candidate.interval(duration: duration)
+                return next.lowerBound < range.upperBound - 0.000001 && range.lowerBound < next.upperBound - 0.000001
+            }
+        if !sameTime && available {
+            copy.textTrackID = row
+            copy.move(to: next.lowerBound...min(duration, next.upperBound), from: originalRange.lowerBound)
+        }
+        overlays = canvasOverlays + [copy]
+        return copy
+    }
+
     var duration: Double { clips.reduce(0) { $0 + $1.duration } }
     static func == (lhs: EditProject, rhs: EditProject) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
