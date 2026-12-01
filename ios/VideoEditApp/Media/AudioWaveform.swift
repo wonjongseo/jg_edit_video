@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 
 struct AudioWaveform: Sendable {
     let start: Double
@@ -154,6 +155,66 @@ struct AudioWaveform: Sendable {
         for range in selected.sorted(by: { $0.lowerBound < $1.lowerBound }) {
             if let previous = merged.last, range.lowerBound - previous.upperBound <= 0.15 {
                 merged[merged.count-1] = previous.lowerBound..<range.upperBound
+            } else { merged.append(range) }
+        }
+        return merged
+    }
+
+    // 최대 600개의 작은 회색 프레임과 오디오 활동도로 장면 변화/움직임 후보를 점수화합니다.
+    // 의미 기반 장면 분류는 아니며, 음성이 없는 영상에서도 동작합니다.
+    static func activityHighlights(url: URL, start: Double, duration: Double, speed: Double,
+                                   waveform: AudioWaveform?) async throws -> [Range<Double>]? {
+        guard start.isFinite, duration.isFinite, duration >= 4, speed.isFinite, speed > 0 else { return nil }
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 64, height: 64)
+        let step = max(2, duration / 300)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.1, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+        func pixels(_ image: CGImage) -> [UInt8]? {
+            var bytes = [UInt8](repeating: 0, count: 32 * 32)
+            let ok = bytes.withUnsafeMutableBytes { ptr -> Bool in
+                guard let context = CGContext(data: ptr.baseAddress, width: 32, height: 32, bitsPerComponent: 8,
+                    bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+                return true
+            }
+            return ok ? bytes : nil
+        }
+        var candidates: [(Range<Double>, Double)] = []
+        var previous: [UInt8]? = nil
+        var cursor = 0.0
+        while cursor < duration - 0.4 {
+            try Task.checkCancellation()
+            let end = min(duration, cursor + step)
+            var motion = 0.0, count = 0
+            for fraction in [0.25, 0.75] {
+                let t = start + (cursor + (end - cursor)*fraction)*speed
+                if let result = try? await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)),
+                   let frame = pixels(result.image) {
+                    if let last = previous {
+                        motion += zip(last,frame).reduce(0.0) { $0 + abs(Double($1.0)-Double($1.1))/255 } / Double(frame.count)
+                        count += 1
+                    }
+                    previous = frame
+                }
+                try Task.checkCancellation()
+            }
+            let sound = Double(waveform?.peak(from: start + cursor*speed, to: start + end*speed) ?? 0)
+            let score = 0.7 * min(1, motion / Double(max(1,count)) * 4) + 0.3 * min(1, max(0,sound))
+            if score >= 0.025 { candidates.append((cursor..<end,score)) }
+            cursor = end
+        }
+        guard !candidates.isEmpty else { return nil }
+        var budget = max(2, duration*0.4), selected: [Range<Double>] = []
+        for (range, _) in candidates.sorted(by: { $0.1 > $1.1 }) where budget > 0 && selected.count < 120 {
+            selected.append(range); budget -= range.upperBound-range.lowerBound
+        }
+        var merged: [Range<Double>] = []
+        for range in selected.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = merged.last, range.lowerBound-last.upperBound < 0.001 {
+                merged[merged.count-1] = last.lowerBound..<range.upperBound
             } else { merged.append(range) }
         }
         return merged
