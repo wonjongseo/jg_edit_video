@@ -180,6 +180,7 @@ struct EditorView: View {
     @GestureState var overlayMoveGestureActive = false
     @State var overlayBoxDrag: (id: UUID, initialWidth: Double, width: Double, initialHeight: Double, height: Double, changedWidth: Bool, changedHeight: Bool)?
     @State var addingVideoLayer = false
+    @State var mainInsertionBeforeID: UUID?
     @State var titleDraft = ""
     @State var showTitleEditor = false
     @State var projectNameDraft = ""
