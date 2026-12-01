@@ -411,7 +411,11 @@ struct EditProject: Identifiable, Codable, Hashable {
     var textTimelineRows: [UUID: UUID] {
         var occupied: [UUID: [ClosedRange<Double>]] = [:]
         var result: [UUID: UUID] = [:]
-        for item in canvasOverlays where item.text != nil {
+        let texts = canvasOverlays.filter { $0.text != nil }
+        // Row owners must precede members, independently of the visual stacking order.
+        let ordered = texts.filter { $0.textTrackID == nil || $0.textTrackID == $0.id } +
+            texts.filter { $0.textTrackID != nil && $0.textTrackID != $0.id }
+        for item in ordered {
             let preferred = item.textTrackID ?? item.id
             let range = item.interval(duration: duration)
             let overlaps = (occupied[preferred] ?? []).contains {
@@ -443,12 +447,38 @@ struct EditProject: Identifiable, Codable, Hashable {
                 let range = candidate.interval(duration: duration)
                 return next.lowerBound < range.upperBound - 0.000001 && range.lowerBound < next.upperBound - 0.000001
             }
+        var items = canvasOverlays
         if !sameTime && available {
             copy.textTrackID = row
             copy.move(to: next.lowerBound...min(duration, next.upperBound), from: originalRange.lowerBound)
+            // A previously overlapping member may have been displayed on its own row.
+            // Promote that row to a stable owner before attaching another member.
+            if row == item.id, let index = items.firstIndex(where: { $0.id == item.id }) {
+                items[index].textTrackID = nil
+            }
         }
-        overlays = canvasOverlays + [copy]
+        overlays = items + [copy]
         return copy
+    }
+
+    // Row-only changes never alter timing, position or composition order.
+    mutating func moveTextOverlay(id: UUID, toRow row: UUID?) -> Bool {
+        var items = canvasOverlays
+        guard let index = items.firstIndex(where: { $0.id == id && $0.text != nil && $0.locked != true }) else { return false }
+        let rows = textTimelineRows
+        let target = row ?? UUID()
+        guard rows[id] != target else { return false }
+        let range = items[index].interval(duration: duration)
+        guard !items.contains(where: { other in
+            guard other.id != id, rows[other.id] == target else { return false }
+            let interval = other.interval(duration: duration)
+            return range.lowerBound < interval.upperBound - 0.000001 && interval.lowerBound < range.upperBound - 0.000001
+        }) else { return false }
+        // If the original is the owner of a multi-clip row, give it a new independent row
+        // instead of moving the other members with it.
+        items[index].textTrackID = target
+        overlays = items
+        return true
     }
 
     var duration: Double { clips.reduce(0) { $0 + $1.duration } }
