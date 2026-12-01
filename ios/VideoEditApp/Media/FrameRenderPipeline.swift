@@ -12,33 +12,94 @@ enum FrameRenderPipeline {
         return image.transformed(by: transform).cropped(to: CGRect(origin: .zero, size: size))
     }
 
+    // Quantized and bounded caches prevent a 32³ chroma cube or mask allocation on every frame.
+    private static let animatedCubes: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>(); cache.countLimit = 24; cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+    private static let animatedMasks: NSCache<NSString, CIImage> = {
+        let cache = NSCache<NSString, CIImage>(); cache.countLimit = 48; cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+    private static func quantized(_ value: Double) -> Double { (value * 64).rounded() / 64 }
+
+    private static func animatedChroma(plane: FramePlane, clip: EditClip, pip: VideoLayer?, time: Double) -> Data? {
+        let tracks = pip?.visualTracks ?? clip.mainMotion ?? VisualMotionTracks()
+        guard tracks[.chromaStrength]?.isEmpty == false else { return plane.chromaData }
+        let value = pip?.motionValue(at: time, position: .zero) ?? clip.visualMotion(at: max(0,time-plane.start))
+        let strength = quantized(value.scalar(.chromaStrength))
+        if var chroma = clip.advancedChroma {
+            chroma.tolerance = min(0.8,max(0.01,strength))
+            let key = "advanced|\(chroma.red)|\(chroma.green)|\(chroma.blue)|\(chroma.tolerance)|\(chroma.softness)|\(chroma.spill)" as NSString
+            if let cached = animatedCubes.object(forKey: key) { return cached as Data }
+            let data = chroma.cube()
+            animatedCubes.setObject(data as NSData, forKey: key, cost: data.count)
+            return data
+        }
+        if var layer = pip, layer.greenScreen == true {
+            layer.chromaStrength = strength
+            let key = "legacy|\(layer.chromaColor ?? "green")|\(strength)" as NSString
+            if let cached = animatedCubes.object(forKey: key) { return cached as Data }
+            let data = layer.chromaCube()
+            animatedCubes.setObject(data as NSData, forKey: key, cost: data.count)
+            return data
+        }
+        return plane.chromaData
+    }
+
+    private static func animatedMask(plane: FramePlane, clip: EditClip, pip: VideoLayer?, time: Double) -> CIImage? {
+        let tracks = pip?.visualTracks ?? clip.mainMotion ?? VisualMotionTracks()
+        guard VisualMotionChannel.maskChannels.contains(where: { tracks[$0]?.isEmpty == false }) else { return plane.maskImage }
+        let value = pip?.motionValue(at: time, position: .zero) ?? clip.visualMotion(at: max(0,time-plane.start))
+        var mask = clip.advancedMask
+        if mask == nil, let pip, let shape = pip.maskShape ?? (pip.circleMask == true ? "circle" : nil) {
+            mask = AdvancedMask(shape: shape, scale: pip.maskScale ?? 1, x: pip.maskX ?? 0.5,
+                                y: pip.maskY ?? 0.5, feather: pip.maskFeather ?? 0, inverted: pip.maskInverted == true)
+        }
+        guard var settings = mask, settings.shape != "none" else { return plane.maskImage }
+        settings.scale = quantized(value.scalar(.maskScale)); settings.x = quantized(value.scalar(.maskX))
+        settings.y = quantized(value.scalar(.maskY)); settings.feather = quantized(value.scalar(.maskFeather))
+        let key = "\(settings.shape)|\(settings.scale)|\(settings.x)|\(settings.y)|\(settings.feather)|\(settings.inverted)" as NSString
+        if let cached = animatedMasks.object(forKey: key) { return cached }
+        guard let image = LayerMask.make(settings: settings) else { return plane.maskImage }
+        animatedMasks.setObject(image, forKey: key, cost: 256 * 256)
+        return image
+    }
+
     private static func preparedImage(_ source: CIImage, plane: FramePlane, time: Double, bounds: CGRect,
-                                      colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip], motionPreviewTime: Double? = nil) -> CIImage {
+                                      colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip],
+                                      motionPreviewTime: Double? = nil, pipOverride: VideoLayer? = nil) -> CIImage {
         // AVFoundation과 AVAssetImageGenerator는 원본보다 작은 버퍼를 반환할 수 있습니다.
         // transform을 계산한 트랙의 naturalSize 좌표계로 먼저 맞춥니다.
         var image = normalize(source, to: plane.sourceSize)
         let sourceBounds = image.extent
-        if let cube = plane.chromaData {
+        let clip = canvasOverrides[plane.clip.id] ?? pipOverride?.clip ?? plane.clip
+        let pip = pipOverride ?? plane.pip
+        let logical = (canvasOverrides[plane.clip.id] != nil || pipOverride != nil) ? (motionPreviewTime ?? time) : time
+        let local = plane.effectLocalTime ?? max(0, logical - plane.start)
+        let evaluationTime = plane.start + local
+        let tracks = pip?.visualTracks ?? clip.mainMotion ?? VisualMotionTracks()
+        let pose = pip?.motionValue(at: evaluationTime, position: .zero) ?? clip.visualMotion(at: local)
+        if let cube = animatedChroma(plane: plane, clip: clip, pip: pip, time: evaluationTime) {
             image = image.applyingFilter("CIColorCube", parameters: ["inputCubeDimension": 32, "inputCubeData": cube])
         }
         if let override = colorOverrides[plane.clip.id] {
             image = ColorFilterRenderer.render(override.grade, image: image, bounds: sourceBounds,
                                                lut: override.lut, hslData: override.hsl, curveData: override.curve)
         } else {
-            let clip = canvasOverrides[plane.clip.id] ?? plane.clip
-            let logical = canvasOverrides[plane.clip.id] != nil ? (motionPreviewTime ?? time) : time
-            let local = plane.effectLocalTime ?? max(0, logical - plane.start)
-            image = ColorFilterRenderer.render(ClipColorGrade(clip.animatedColor(at: local)), image: image, bounds: sourceBounds,
+            let animated = pip == nil ? clip.animatedColor(at: local) : clip.animatedColor(at: local).applyingMotionColor(pose.colorValues, tracks: tracks)
+            image = ColorFilterRenderer.render(ClipColorGrade(animated), image: image, bounds: sourceBounds,
                                                lut: plane.lut, hslData: plane.hslData, curveData: plane.rgbCurveData)
         }
         let localTime = plane.effectLocalTime ?? max(0, time - plane.start)
         for activeEffect in plane.clip.allEffects {
             let effectStart = min(plane.clip.duration, max(0, activeEffect.start))
             let effectEnd = min(plane.clip.duration, max(effectStart, activeEffect.end))
-            guard localTime >= effectStart, localTime < effectEnd, activeEffect.intensity > 0 else { continue }
+            let intensity = activeEffect.intensity * (tracks[.effectIntensity]?.isEmpty == false ? pose.scalar(.effectIntensity) : 1)
+            guard localTime >= effectStart, localTime < effectEnd, intensity > 0 else { continue }
             image = VideoEffectRenderer.apply(activeEffect.kind, image: image, bounds: sourceBounds,
                                               time: localTime - effectStart, duration: effectEnd - effectStart,
-                                              intensity: activeEffect.intensity, timelineTime: time)
+                                              intensity: intensity, timelineTime: time)
         }
         image = image.cropped(to: sourceBounds)
         let flipSource = CGAffineTransform(translationX: 0, y: sourceBounds.height).scaledBy(x: 1, y: -1)
@@ -80,7 +141,8 @@ enum FrameRenderPipeline {
         var image = preparedImage(source, plane: plane, time: time, bounds: bounds,
                                   colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime: motionPreviewTime)
         let clip = canvasOverrides[plane.clip.id] ?? plane.clip
-        if let sourceMask = plane.maskImage, image.extent.width > 0, image.extent.height > 0 {
+        let maskTime = plane.start + (plane.effectLocalTime ?? max(0,(canvasOverrides[plane.clip.id] != nil ? (motionPreviewTime ?? time) : time)-plane.start))
+        if let sourceMask = animatedMask(plane: plane, clip: clip, pip: nil, time: maskTime), image.extent.width > 0, image.extent.height > 0 {
             let box = image.extent
             let mask = sourceMask.transformed(by: CGAffineTransform(scaleX: box.width/sourceMask.extent.width,
                                                                     y: box.height/sourceMask.extent.height)
@@ -130,12 +192,12 @@ enum FrameRenderPipeline {
             guard let originalPIP = plane.pip, let source = sourceImage(plane) else { continue }
             let pip = pipOverrides[originalPIP.id] ?? originalPIP
             var image = preparedImage(source, plane: plane, time: time, bounds: bounds,
-                                      colorOverrides: colorOverrides, canvasOverrides: canvasOverrides)
+                                      colorOverrides: colorOverrides, canvasOverrides: canvasOverrides,
+                                      motionPreviewTime: motionPreviewTime, pipOverride: pip)
             let box = image.extent
             let normalized = CGPoint(x: box.midX / bounds.width, y: 1 - box.midY / bounds.height)
             let transformTime = pipOverrides[pip.id] != nil ? (motionPreviewTime ?? time) : time
             // The original plane already includes the original static scale.
-            let scale = pip.scale(at: transformTime) / originalPIP.safeScale
             var fallback = normalized
             if pipOverrides[pip.id] != nil {
                 let staticRatio = pip.safeScale / originalPIP.safeScale
@@ -150,8 +212,9 @@ enum FrameRenderPipeline {
                 fallback.x = pip.x.map { CGFloat($0) } ?? fallback.x
                 fallback.y = pip.y.map { CGFloat($0) } ?? fallback.y
             }
-            let pos = MotionPoint.position(pip.motion, at: transformTime - pip.start, fallback: fallback)
-            if let sourceMask = plane.maskImage, box.width > 0, box.height > 0 {
+            let pose = pip.motionValue(at: transformTime, position: fallback)
+            let pos = pose.position
+            if let sourceMask = animatedMask(plane: plane, clip: pip.clip, pip: pip, time: transformTime), box.width > 0, box.height > 0 {
                 let maskBox: CGRect
                 if pip.maskShape == nil && pip.circleMask == true {
                     let side = min(box.width, box.height)
@@ -161,11 +224,8 @@ enum FrameRenderPipeline {
                     .concatenating(CGAffineTransform(translationX: maskBox.minX, y: maskBox.minY)))
                 image = image.applyingFilter("CIBlendWithMask", parameters: [kCIInputMaskImageKey: mask, kCIInputBackgroundImageKey: CIImage.empty()]).cropped(to: box)
             }
-            let angle = -pip.rotation(at: transformTime) * .pi / 180
-            image = image.transformed(by: CGAffineTransform(translationX: -box.midX, y: -box.midY)
-                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-                .concatenating(CGAffineTransform(rotationAngle: angle))
-                .concatenating(CGAffineTransform(translationX: pos.x * bounds.width, y: (1-pos.y) * bounds.height)))
+            image = image.transformed(by: MainVisualMotion.objectTransform(pose, box: box,
+                center: CGPoint(x:pos.x*bounds.width,y:(1-pos.y)*bounds.height), baseScale: originalPIP.safeScale))
             if pip.opacity(at: transformTime) < 1 {
                 let alpha = CGFloat(pip.opacity(at: transformTime))
                 image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)])
@@ -180,20 +240,20 @@ enum FrameRenderPipeline {
             let item = art.overlay
             let interval = item.interval(duration: scene.duration)
             guard time >= interval.lowerBound && time < interval.upperBound else { continue }
-            let pos = MotionPoint.position(item.motion, at: time, fallback: CGPoint(x: item.x, y: item.y))
+            let pose = item.motionValue(at: time)
+            let pos = pose.position
             let sourceImage: CIImage
             if let frame = GIFFrames.frame(art.frames, at: time - interval.lowerBound) {
                 let raw = CIImage(cgImage: frame)
                 let target = item.size(in: bounds.size)
                 let factor = min(target.width / max(1, raw.extent.width), target.height / max(1, raw.extent.height))
                 sourceImage = raw.transformed(by: CGAffineTransform(scaleX: factor, y: factor))
-            } else { sourceImage = art.image }
+            } else { sourceImage = art.image(at: time) }
             let animation = OverlayAnimationState.value(for: item, time: time, duration: scene.duration)
             let imageBounds = sourceImage.extent
-            var image = sourceImage.transformed(by: CGAffineTransform(translationX: -imageBounds.midX, y: -imageBounds.midY)
-                .concatenating(CGAffineTransform(scaleX: animation.scale * item.scale(at: time) / item.safeScale, y: animation.scale * item.scale(at: time) / item.safeScale))
-                .concatenating(CGAffineTransform(rotationAngle: -(item.rotation(at: time) + animation.rotation) * .pi / 180))
-                .concatenating(CGAffineTransform(translationX: (pos.x + animation.x) * bounds.width, y: (1 - pos.y - animation.y) * bounds.height)))
+            var image = sourceImage.transformed(by: MainVisualMotion.objectTransform(pose, box: imageBounds,
+                center: CGPoint(x:(pos.x+animation.x)*bounds.width,y:(1-pos.y-animation.y)*bounds.height),
+                baseScale: item.safeScale, animationScale: animation.scale, animationRotation: animation.rotation))
             let opacity = item.opacity(at: time) * animation.opacity
             if opacity < 1 {
                 image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity)])
