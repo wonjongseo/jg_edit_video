@@ -357,7 +357,7 @@ enum OverlayArtwork {
             String(item.stickerShadow ?? false), String(item.stickerFlipX ?? false), String(item.stickerFlipY ?? false),
             frameIndex.map { String($0) },
             item.textColor, item.fontName, item.fontFile, item.textAlignment,
-            item.textBackground, item.textBackgroundOpacity.map { String($0) }, String(item.isItalic ?? false),
+            item.textBackground, item.textBackgroundOpacity.map { String($0) }, item.animatedFillOpacity.map { String($0) }, String(item.isItalic ?? false),
             String(item.isUnderlined ?? false), String(item.outline ?? false),
             String(item.textShadow ?? false), String(item.letterSpacing ?? 0),
             String(item.lineSpacing ?? 0), item.textDesign.map { String(reflecting: $0) }, String(Double(size.width)),
@@ -461,8 +461,11 @@ enum OverlayArtwork {
     }
 
     static func textForegroundColor(for item: CanvasOverlay) -> UIColor {
-        if let hex = item.textColor, let value = color(hex: hex) { return value }
-        return item.style == "paper" ? UIColor(white: 0.12, alpha: 1) : .white
+        let base: UIColor
+        if let hex = item.textColor, let value = color(hex: hex) { base = value }
+        else { base = item.style == "paper" ? UIColor(white: 0.12, alpha: 1) : .white }
+        if let opacity = item.animatedFillOpacity { return base.withAlphaComponent(min(1,max(0,opacity))) }
+        return base
     }
 
     static func textBackgroundBaseColor(for item: CanvasOverlay) -> UIColor {
@@ -969,7 +972,7 @@ enum AdvancedTextArtwork {
 
     static func draw(_ item: CanvasOverlay, design d: TextDesign, rect: CGRect, fontSize size: CGFloat, context: CGContext) {
         let m = metrics(item, d, size)
-        let foreground = OverlayArtwork.textForegroundColor(for: item).withAlphaComponent(bound(d.fillOpacity, 0...1, fallback: 1))
+        let foreground = OverlayArtwork.textForegroundColor(for: item).withAlphaComponent(bound(item.animatedFillOpacity ?? d.fillOpacity, 0...1, fallback: 1))
         let background = OverlayArtwork.textBackgroundColor(for: item)
         let plainString = string(item, d, size, fill: foreground)
         let isCircle = d.curveMode == "circle"
