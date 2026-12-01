@@ -274,12 +274,12 @@ extension EditorView {
         }.accessibilityIdentifier("editor.textCreationPanel")
     }
 
-    func duplicateContextualOverlay(_ item: CanvasOverlay, sameTime: Bool = false) {
+    func duplicateContextualOverlay(_ item: CanvasOverlay) {
         guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
         var updated = project
         let copy: CanvasOverlay
         if current.text != nil {
-            guard let result = updated.duplicateTextOverlay(id: current.id, sameTime: sameTime) else { return }
+            guard let result = updated.duplicateTextOverlay(id: current.id) else { return }
             copy = result
         } else {
             var result = current
@@ -455,10 +455,6 @@ extension EditorView {
             }
             }.id("motion")
             EditorActionSection(title: "배치") {
-                if item.text != nil {
-                    mainClipAction("같은 시간 복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item, sameTime: true) }
-                        .disabled(item.locked == true)
-                }
                 contextualOptionButton(.timing, icon: "clock").disabled(item.locked == true)
                 overlayOrderButton(item)
             }.id("placement")
