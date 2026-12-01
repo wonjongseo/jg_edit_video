@@ -43,7 +43,10 @@ extension EditorView {
     }
 
     func workspaceLandscapeBase(height: CGFloat) -> EditorWorkspaceHeights {
-        EditorWorkspaceHeights.landscape(available: height, workFraction: workspaceLandscapeWorkFraction)
+        EditorWorkspaceHeights.landscape(available: height,
+            workFraction: timelineFocused ? 0 : workspaceLandscapeWorkFraction,
+            mainLaneHeight: mainTimelineLaneHeight,
+            hasTransitions: project.clips.count > 1 && motionDraft == nil)
     }
 
     // 같은 뷰의 정체성을 유지하고 축/배치만 전환합니다. 프로젝트와 초안은 EditorView가 소유합니다.
@@ -55,7 +58,7 @@ extension EditorView {
             GeometryReader { geometry in
                 let typing = textMode && textFocused
                 let height = max(0, geometry.size.height)
-                let transport = min(EditorAdaptiveLayout.transportHeight, height)
+                let transport = min(landscape ? EditorAdaptiveLayout.compactTransportHeight : EditorAdaptiveLayout.transportHeight, height)
                 // 재생 컨트롤은 타임라인 쪽에 고정하고 나머지 세 영역만 독립적으로 조절합니다.
                 let budget = max(0, height - transport)
                 let heights = landscape
@@ -80,16 +83,17 @@ extension EditorView {
 
                     VStack(spacing: 0) {
                         if !typing {
-                            AnyView(timeline).frame(height: heights.timeline).clipped()
+                            AnyView(timelineContent(compact: landscape)).frame(height: heights.timeline).clipped()
                                 .allowsHitTesting(advancedVisualDraft == nil && !textMode)
-                            playbackBar.frame(height: transport).clipped()
+                            playbackControls(compact: landscape).frame(height: transport).clipped()
                             workspaceLowerHandle(height: budget, landscape: landscape)
                         }
                         standardToolPanel(height: typing ? (landscape ? height : height - previewHeight) : heights.work)
                             .clipped()
                     }
-                    .frame(width: landscape ? widths.editor : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(width: landscape ? widths.editor : nil, height: landscape ? height : nil, alignment: .top)
+                    .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
@@ -155,7 +159,7 @@ extension EditorView {
     }
 
     func workspaceLowerHandle(height: CGFloat, landscape: Bool) -> some View {
-        EditorWorkspaceResizeHandle(label: "타임라인 및 작업 패널 높이 조절")
+        EditorWorkspaceResizeHandle(label: "타임라인 및 작업 패널 높이 조절", compact: landscape)
             .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
                 .updating($workspaceLowerTranslation) { value, state, transaction in
                     transaction.animation = nil
@@ -166,7 +170,7 @@ extension EditorView {
                     resizeWorkspaceLower(height: height, delta: value.translation.height, landscape: landscape)
                 })
             .onTapGesture(count: 2) {
-                if landscape { workspaceLandscapeWorkFraction = 0.36 }
+                if landscape { workspaceLandscapeWorkFraction = 0.25; timelineFocused = false }
                 else { resetWorkspaceHeights() }
             }
             .accessibilityAdjustableAction { direction in
@@ -191,6 +195,7 @@ extension EditorView {
         withTransaction(transaction) {
             if landscape {
                 workspaceLandscapeWorkFraction = Double(layout.work / layout.total)
+                timelineFocused = false
             } else {
                 workspacePreviewFraction = Double(layout.preview / layout.total)
                 workspaceWorkFraction = Double(layout.work / layout.total)
@@ -648,6 +653,10 @@ enum EditorStandardPanelLayout {
 // In portrait the preview region includes the playback controls.
 enum EditorAdaptiveLayout {
     static let transportHeight: CGFloat = 48
+    static let compactTransportHeight: CGFloat = 44
+    static let compactTimelineHeaderHeight: CGFloat = 44
+    static let compactTimelineRulerHeight: CGFloat = 22
+    static let compactTimelineTopPadding: CGFloat = 3
     // 좁은 분할 창과 키보드가 열린 세로 iPhone은 넓은 화면으로 오인하지 않습니다.
     static func isLandscape(_ size: CGSize) -> Bool {
         size.width >= 560 && size.width > size.height
@@ -678,6 +687,7 @@ struct EditorWorkspaceWidths: Equatable {
 
 struct EditorWorkspaceHeights: Equatable {
     static let handleHeight: CGFloat = 28
+    static let compactHandleHeight: CGFloat = 20
     let total: CGFloat
     let preview: CGFloat
     let work: CGFloat
@@ -705,8 +715,21 @@ struct EditorWorkspaceHeights: Equatable {
     static func portrait(available: CGFloat, previewFraction: Double, workFraction: Double) -> Self {
         make(available: available, landscape: false, previewFraction: previewFraction, workFraction: workFraction)
     }
-    static func landscape(available: CGFloat, workFraction: Double) -> Self {
-        make(available: available, landscape: true, previewFraction: 0, workFraction: workFraction)
+    static func landscape(available: CGFloat, workFraction: Double,
+                          mainLaneHeight: CGFloat = 56, hasTransitions: Bool = false) -> Self {
+        // 트랙을 제외한 고정 UI 비용을 먼저 빼고 실제 한 행의 공간을 보호합니다.
+        let total = max(0, (available.isFinite ? available : 0) - compactHandleHeight)
+        let chrome = EditorAdaptiveLayout.compactTimelineHeaderHeight +
+            EditorAdaptiveLayout.compactTimelineRulerHeight + EditorAdaptiveLayout.compactTimelineTopPadding
+        let lane = mainLaneHeight.isFinite ? max(1, mainLaneHeight) : 56
+        let rowTarget = chrome + lane
+        // 일반 도구는 한 줄. 극히 낮은 창에서는 가능한 범위 내에서 트랙을 우선합니다.
+        let minWork = min(58, max(0, total - rowTarget))
+        let minTimeline = min(total - minWork, rowTarget + (hasTransitions ? 40 : 0))
+        let ratio = workFraction.isFinite ? min(1, max(0, workFraction)) : 0.25
+        let work = min(total - minTimeline, max(minWork, total * CGFloat(ratio)))
+        return Self(total: total, preview: 0, work: work, minPreview: 0,
+                    minTimeline: minTimeline, minWork: minWork)
     }
 
     func movingUpper(by delta: CGFloat) -> Self {
@@ -723,6 +746,7 @@ struct EditorWorkspaceHeights: Equatable {
 struct EditorWorkspaceResizeHandle: View {
     let label: String
     var vertical = false
+    var compact = false
     var body: some View {
         ZStack {
             AppTheme.surface
@@ -731,7 +755,7 @@ struct EditorWorkspaceResizeHandle: View {
         }
         .frame(maxWidth: .infinity, maxHeight: vertical ? .infinity : nil)
         .frame(width: vertical ? EditorWorkspaceHeights.handleHeight : nil,
-               height: vertical ? nil : EditorWorkspaceHeights.handleHeight)
+               height: vertical ? nil : (compact ? EditorWorkspaceHeights.compactHandleHeight : EditorWorkspaceHeights.handleHeight))
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
