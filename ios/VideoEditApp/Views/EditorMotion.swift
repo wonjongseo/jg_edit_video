@@ -101,7 +101,11 @@ extension EditorView {
 
     func toggleContextualMotionKey() {
         guard motionDraft != nil else { return }
-        pausePlayback()
+        if wantsPlayback {
+            let stoppedAt = player.currentTime().seconds
+            pausePlayback()
+            if stoppedAt.isFinite && !isSeeking { playhead = min(project.duration, max(0, stoppedAt)) }
+        }
         if motionCurrentKey != nil { removeMotionKey() }
         else { addMotionKey() }
     }
@@ -116,6 +120,10 @@ extension EditorView {
         }
         let markerKey = markerTime.flatMap { draft.existingMarkerKey(at: $0) }
         if markerTime != nil && markerKey == nil { return }
+        if wantsPlayback && markerTime == nil {
+            let stoppedAt = player.currentTime().seconds
+            if stoppedAt.isFinite && draft.contains(stoppedAt) && !isSeeking { playhead = stoppedAt }
+        }
         pausePlayback()
         switch target {
         case .main(let id):
