@@ -245,9 +245,7 @@ extension EditorView {
     }
 
     var textCreationPanel: some View {
-        VStack(spacing: 2) {
-            contextualPanelHeader("텍스트 및 자막", detail: "텍스트 추가 · 프로젝트 자막 관리", more: false) { leaveContextualTools() }
-            EditorActionGrid {
+        EditorSingleRowActions(back: { leaveContextualTools() }) {
                 mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
                     .disabled(project.duration <= 0)
                 mainClipAction(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble") {
@@ -272,12 +270,8 @@ extension EditorView {
                         captionLanguageTranslateAfter = true
                         showCaptionLanguagePicker = true
                     }.disabled(generatingCaptions || project.duration <= 0)
-                } else {
-                    Color.clear.frame(maxWidth: .infinity).frame(height: 46).accessibilityHidden(true)
                 }
-            }
-        }.padding(.horizontal, 10).padding(.vertical, 2)
-            .background(AppTheme.background).accessibilityIdentifier("editor.textCreationPanel")
+        }.accessibilityIdentifier("editor.textCreationPanel")
     }
 
     func duplicateContextualOverlay(_ item: CanvasOverlay) {
@@ -304,14 +298,17 @@ extension EditorView {
         let editable = item.locked != true && item.hidden != true
         let length = item.interval(duration: project.duration)
         let detail = (isText ? (item.text ?? "") : "스티커") + " · " + (length.upperBound - length.lowerBound).timeLabel
-        return VStack(spacing: 2) {
-            contextualPanelHeader((isText ? "텍스트" : "스티커") + (more ? " 편집 · 더보기" : " 편집"), detail: detail, more: more) {
-                if more { contextualMoreTrack = nil } else { leaveContextualTools() }
-            }
+        return Group {
             if more {
-                overlayMoreGrid(item)
-            } else if isText {
-                EditorActionGrid {
+                VStack(spacing: 2) {
+                    contextualPanelHeader((isText ? "텍스트" : "스티커") + " 편집 · 더보기", detail: detail, more: true) {
+                        contextualMoreTrack = nil
+                    }
+                    overlayMoreGrid(item)
+                }.padding(.horizontal, 10).padding(.vertical, 2)
+            } else {
+                EditorSingleRowActions(back: { leaveContextualTools() }) {
+                    if isText {
                     ForEach(SharedTextTool.allCases) { tool in
                         mainClipAction(tool.rawValue, icon: tool.icon) { beginTextMode(item, tab: tool.rawValue) }
                             .disabled(!editable)
@@ -321,9 +318,7 @@ extension EditorView {
                     mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
                     mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
-                }
-            } else {
-                EditorActionGrid {
+                    } else {
                     mainClipAction("변경", icon: "face.smiling", emphasized: true) { beginStickerMode(item, tab: "컬렉션") }.disabled(!editable)
                     mainClipAction("크기", icon: "arrow.up.left.and.arrow.down.right") { beginStickerMode(item, tab: "조절") }.disabled(!editable)
                     overlayRotationMenu(item)
@@ -332,9 +327,10 @@ extension EditorView {
                     overlayOrderButton(item)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
                     mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
+                    }
                 }
             }
-        }.padding(.horizontal, 10).padding(.vertical, 2).background(AppTheme.background)
+        }.background(AppTheme.background)
             .accessibilityIdentifier(isText ? "editor.textContextPanel" : "editor.stickerContextPanel")
     }
 
@@ -481,17 +477,20 @@ extension EditorView {
 
     func contextualPIPPanel(_ layer: VideoLayer, expanded: Bool = false) -> some View {
         let more = contextualMoreTrack == .pip(layer.id)
-        return VStack(spacing: 2) {
-            sharedVideoMenuHeader(title: "영상 레이어 편집", detail: selectedItemDescription ?? layer.clip.duration.timeLabel, more: more) {
-                if more { contextualMoreTrack = nil } else { leaveContextualTools() }
-            }
+        return Group {
             if more {
-                pipMoreGrid(layer)
+                VStack(spacing: 2) {
+                    sharedVideoMenuHeader(title: "영상 레이어 편집", detail: selectedItemDescription ?? layer.clip.duration.timeLabel, more: true) {
+                        contextualMoreTrack = nil
+                    }
+                    pipMoreGrid(layer)
+                }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                sharedVideoActionGrid(layer.clip, layer: layer)
+                EditorSingleRowActions(back: { leaveContextualTools() }) {
+                    sharedVideoActionGrid(layer.clip, layer: layer)
+                }
             }
-        }.padding(.horizontal, 10).padding(.vertical, 2).background(AppTheme.background)
-            .accessibilityIdentifier("editor.pipContextPanel")
+        }.background(AppTheme.background).accessibilityIdentifier("editor.pipContextPanel")
     }
 
     func pipAdjustmentButton(_ tab: AdvancedVisualTab, icon: String, layer: VideoLayer) -> some View {
