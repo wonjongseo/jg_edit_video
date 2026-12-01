@@ -263,18 +263,11 @@ extension EditorView {
     }
 
     var effectModeHeader: some View {
-        HStack(spacing: 6) {
+        EditorWorkspaceHeader(title: "영상 효과", subtitle: effectDraft.map { "선택 영상 · \($0.duration.timeLabel)" }) {
             EditorHeaderActionButton(.cancel, label: "효과 편집 취소") { finishEffectMode(keep: false) }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("영상 효과").font(.system(size: 16, weight: .bold))
-                if let draft = effectDraft {
-                    Text("선택 영상 · \(draft.duration.timeLabel)").font(.system(size: 11))
-                        .foregroundStyle(AppTheme.secondaryText)
-                }
-            }
-            Spacer(minLength: 4)
+        } trailing: {
             EditorHeaderActionButton(.confirm, label: "영상 효과 적용 완료") { finishEffectMode(keep: true) }
-        }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).padding(.horizontal, 8)
+        }
     }
 
     var effectPanel: some View {
