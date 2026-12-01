@@ -121,8 +121,13 @@ struct EditProject: Identifiable, Codable, Hashable {
                     guard time.isFinite else { return nil }
                     return AudioVolumePoint(sourceTime: time, value: point.value)
                 }
+                cue.balancePoints = cue.balancePoints?.compactMap { point in
+                    let time = point.sourceTime-offset
+                    return time.isFinite ? AudioBalancePoint(sourceTime:time,value:point.value) : nil
+                }
             } else {
                 cue.volumePoints = nil
+                cue.balancePoints = nil
             }
             clips[index].volume = cue.volume
             let settings = LinkedOriginalAudioSettings(cue: cue)
