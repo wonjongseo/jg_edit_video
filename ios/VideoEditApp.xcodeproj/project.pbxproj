@@ -33,6 +33,20 @@
 		A00000000000000000000009 /* ExportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* ExportSheet.swift */; };
 		A0000000000000000000000A /* StillImageMovieWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* StillImageMovieWriter.swift */; };
 		A0000000000000000000000B /* ProjectModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* ProjectModelTests.swift */; };
+		FA0000000000000000000014 /* SmartEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000014 /* SmartEditingTests.swift */; };
+		FA0000000000000000000013 /* StickerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000013 /* StickerTests.swift */; };
+		FA0000000000000000000012 /* AudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000012 /* AudioTests.swift */; };
+		FA0000000000000000000011 /* ClipEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000011 /* ClipEditingTests.swift */; };
+		FA0000000000000000000010 /* EffectsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000010 /* EffectsTests.swift */; };
+		FA0000000000000000000009 /* ColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000009 /* ColorTests.swift */; };
+		FA0000000000000000000008 /* TransitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000008 /* TransitionTests.swift */; };
+		FA0000000000000000000007 /* SubtitleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000007 /* SubtitleTests.swift */; };
+		FA0000000000000000000006 /* KeyframeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000006 /* KeyframeTests.swift */; };
+		FA0000000000000000000005 /* LayersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000005 /* LayersTests.swift */; };
+		FA0000000000000000000004 /* TextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000004 /* TextTests.swift */; };
+		FA0000000000000000000003 /* TimelineUXTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000003 /* TimelineUXTests.swift */; };
+		FA0000000000000000000002 /* CanvasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000002 /* CanvasTests.swift */; };
+		FA0000000000000000000001 /* MediaEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0000000000000000000001 /* MediaEngineTests.swift */; };
 		A0000000000000000000000C /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* XCTest.framework */; };
 		800000000000000000000001 /* EditorMediaServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000001 /* EditorMediaServices.swift */; };
 		800000000000000000000002 /* EditorSubtitleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000002 /* EditorSubtitleViews.swift */; };
@@ -135,6 +149,20 @@
 		B00000000000000000000012 /* StillImageMovieWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillImageMovieWriter.swift; sourceTree = "<group>"; };
 		B00000000000000000000013 /* VideoEditAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VideoEditAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000014 /* ProjectModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectModelTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000014 /* SmartEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartEditingTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000013 /* StickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000012 /* AudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000011 /* ClipEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipEditingTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000010 /* EffectsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000009 /* ColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000008 /* TransitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000007 /* SubtitleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000006 /* KeyframeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyframeTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000005 /* LayersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayersTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000004 /* TextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000003 /* TimelineUXTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineUXTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000002 /* CanvasTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasTests.swift; sourceTree = "<group>"; };
+		FB0000000000000000000001 /* MediaEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaEngineTests.swift; sourceTree = "<group>"; };
 		B00000000000000000000015 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
 		900000000000000000000001 /* EditorMediaServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMediaServices.swift; sourceTree = "<group>"; };
 		900000000000000000000002 /* EditorSubtitleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSubtitleViews.swift; sourceTree = "<group>"; };
@@ -336,6 +364,20 @@
 			isa = PBXGroup;
 			children = (
 				B00000000000000000000014 /* ProjectModelTests.swift */,
+				FB0000000000000000000014 /* SmartEditingTests.swift */,
+				FB0000000000000000000013 /* StickerTests.swift */,
+				FB0000000000000000000012 /* AudioTests.swift */,
+				FB0000000000000000000011 /* ClipEditingTests.swift */,
+				FB0000000000000000000010 /* EffectsTests.swift */,
+				FB0000000000000000000009 /* ColorTests.swift */,
+				FB0000000000000000000008 /* TransitionTests.swift */,
+				FB0000000000000000000007 /* SubtitleTests.swift */,
+				FB0000000000000000000006 /* KeyframeTests.swift */,
+				FB0000000000000000000005 /* LayersTests.swift */,
+				FB0000000000000000000004 /* TextTests.swift */,
+				FB0000000000000000000003 /* TimelineUXTests.swift */,
+				FB0000000000000000000002 /* CanvasTests.swift */,
+				FB0000000000000000000001 /* MediaEngineTests.swift */,
 			);
 			path = VideoEditAppTests;
 			sourceTree = "<group>";
@@ -445,6 +487,20 @@
 			buildActionMask = 2147483647;
 			files = (
 				A0000000000000000000000B /* ProjectModelTests.swift in Sources */,
+				FA0000000000000000000014 /* SmartEditingTests.swift in Sources */,
+				FA0000000000000000000013 /* StickerTests.swift in Sources */,
+				FA0000000000000000000012 /* AudioTests.swift in Sources */,
+				FA0000000000000000000011 /* ClipEditingTests.swift in Sources */,
+				FA0000000000000000000010 /* EffectsTests.swift in Sources */,
+				FA0000000000000000000009 /* ColorTests.swift in Sources */,
+				FA0000000000000000000008 /* TransitionTests.swift in Sources */,
+				FA0000000000000000000007 /* SubtitleTests.swift in Sources */,
+				FA0000000000000000000006 /* KeyframeTests.swift in Sources */,
+				FA0000000000000000000005 /* LayersTests.swift in Sources */,
+				FA0000000000000000000004 /* TextTests.swift in Sources */,
+				FA0000000000000000000003 /* TimelineUXTests.swift in Sources */,
+				FA0000000000000000000002 /* CanvasTests.swift in Sources */,
+				FA0000000000000000000001 /* MediaEngineTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

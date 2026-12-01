@@ -73,3 +73,25 @@
 - 신규/갱신 XCTest 소스: 복합 무음 분할, 잠금 및 영향 없는 행 보존, 오디오 소스·행 ID 보존, 추가 키프레임 JSON·평가, 밸런스 보간·게인, 주기 비트·짧은 자막 후보. 이 테스트는 작성 상태이며 실행 결과는 아니다.
 - 원격 코드 변경을 확인한다. 이 환경에서 Xcode, XCTest, 실제 기기·미디어 출력, FPS/메모리/발열 측정은 실행하지 못했다.
 - 사용자 검증: 모든 기존 편집 기능/저장·복구, 프록시 준비·취소·폴백·원본 출력, PIP/텍스트/영상 모션·마스크·크로마·색/효과 프리뷰 및 출력, 좌우 밸런스 스테레오 출력, 복합 무음·비트·하이라이트 및 잠금/Undo, 원본·전체 믹스 자막과 번역/취소. 추정 정확도 및 처리 시간은 별도 실측.
+
+
+## 2026-12-01 — 기능별 XCTest 분리
+
+- 기준 `ed03291`. 기존 XCTest 230개를 기능별 클래스/파일로 분리하고 Xcode 테스트 Sources에 등록. 기존 테스트 본문은 유지했다. 클래스명 변경에 따라 개별 테스트 선택 식별자는 달라진다.
+- 정적 검증: 원본 테스트 이름 230개 및 각 파일의 등록 여부 확인. Xcode 빌드 및 XCTest 실행은 미실행. 실기기 수동 테스트와 별개다.
+
+- MediaEngineTests: 11개
+- CanvasTests: 13개
+- TimelineUXTests: 28개
+- TextTests: 25개
+- LayersTests: 9개
+- KeyframeTests: 20개
+- ProjectModelTests: 13개
+- SubtitleTests: 16개
+- TransitionTests: 9개
+- ColorTests: 12개
+- EffectsTests: 15개
+- ClipEditingTests: 17개
+- AudioTests: 31개
+- StickerTests: 8개
+- SmartEditingTests: 3개
