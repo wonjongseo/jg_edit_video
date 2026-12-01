@@ -692,6 +692,31 @@ enum EditorAdaptiveLayout {
 }
 
 // 일반 작업 공간의 재생 버튼은 좌우 동일 폭으로 배치합니다.
+// 실제 가용 폭을 기준으로 전체 보기 및 프레임 단위 확대를 계산합니다.
+enum TimelineZoomLayout {
+    static let maximum: CGFloat = 32
+    static func minimum(duration: Double, width: CGFloat) -> CGFloat {
+        guard duration.isFinite, duration > 0, width.isFinite, width > 0 else { return 0.1 }
+        return min(maximum, max(0.000000001, min(0.1, width * 0.92 / (60 * CGFloat(duration)))))
+    }
+    static func fit(duration: Double, width: CGFloat) -> CGFloat {
+        guard duration.isFinite, duration > 0, width.isFinite, width > 0 else { return 1 }
+        return min(maximum, max(minimum(duration: duration, width: width), width * 0.92 / (60 * CGFloat(duration))))
+    }
+    static func center(playhead: Double, offset: Double, duration: Double, width: CGFloat, zoom: CGFloat) -> Double {
+        guard width > 0, zoom > 0, duration.isFinite, duration > 0 else { return playhead + offset }
+        if CGFloat(duration) * 60 * zoom <= width { return duration / 2 }
+        return min(duration, max(0, playhead + offset))
+    }
+    static func tickInterval(pps: CGFloat) -> Double {
+        guard pps.isFinite, pps > 0 else { return 1 }
+        let desired = Double(48 / pps)
+        let power = pow(10.0, floor(log10(desired)))
+        for step in [1.0, 2.0, 5.0, 10.0] where step * power >= desired { return step * power }
+        return 10 * power
+    }
+}
+
 struct EditorCenteredTransportLayout {
     let centerWidth: CGFloat
     let sideWidth: CGFloat
@@ -731,7 +756,7 @@ struct EditorWorkspaceWidths: Equatable {
 }
 
 struct EditorWorkspaceHeights: Equatable {
-    static let handleHeight: CGFloat = 20
+    static let handleHeight: CGFloat = 12
     static let compactHandleHeight: CGFloat = 20
     let total: CGFloat
     let preview: CGFloat
@@ -817,7 +842,7 @@ struct EditorWorkspaceResizeHandle: View {
         ZStack {
             AppTheme.surface
             Capsule().fill(AppTheme.secondaryText.opacity(0.75))
-                .frame(width: vertical ? 4 : 36, height: vertical ? 36 : 4)
+                .frame(width: vertical ? 4 : 36, height: vertical ? 36 : 3)
         }
         .frame(maxWidth: .infinity, maxHeight: vertical ? .infinity : nil)
         .frame(width: vertical ? EditorWorkspaceHeights.handleHeight : nil,
@@ -846,6 +871,8 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let onBegin: (CGPoint) -> Bool
     let onChange: (CGPoint) -> Void
     let onFinish: (CGPoint, Bool) -> Void
+    var canStart: (CGPoint) -> Bool = { Self.canStartReorder($0) }
+    var allowsEdgeScroll: () -> Bool = { true }
 
     static func canStartReorder(_ translation: CGPoint) -> Bool {
         translation.x.isFinite && translation.y.isFinite &&
@@ -936,7 +963,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
         @objc private func tick(_ link: CADisplayLink) {
             guard started, let scroll = scrollView else { return }
             guard configuration.isActive() else { finish(cancelled: true); return }
-            guard moved else { return }
+            guard moved, configuration.allowsEdgeScroll() else { return }
             let y = scroll.convert(latest, from: nil).y - scroll.bounds.minY
             let step = TimelineTrackHeaderHoldBridge.edgeStep(y: y, height: scroll.bounds.height) * CGFloat(link.duration * 60)
             let low = -scroll.adjustedContentInset.top
@@ -973,7 +1000,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             case .changed:
                 guard started else { return }
                 if !configuration.isActive() { finish(cancelled: true); return }
-                if !moved { moved = TimelineTrackHeaderHoldBridge.canStartReorder(translation) }
+                if !moved { moved = configuration.canStart(translation) }
                 if moved { configuration.onChange(translation) }
             case .ended, .cancelled, .failed:
                 finish(cancelled: recognizer.state != .ended)
