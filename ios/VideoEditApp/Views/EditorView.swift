@@ -973,14 +973,6 @@ struct EditorView: View {
                     .font(.system(size: 10, weight: .bold)).foregroundStyle(AppTheme.accent)
                     .frame(minWidth: 42, minHeight: 44).background(AppTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             }.accessibilityLabel("편집 도구 모드").accessibilityValue(editorToolMode == "easy" ? "간편" : "프로")
-            Button { finishMotionEditor(save:true); undo() } label: {
-                Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.disabled(history.isEmpty && motionDraft?.hasChanges != true)
-                .opacity(history.isEmpty && motionDraft?.hasChanges != true ? 0.35 : 1).accessibilityLabel("실행 취소")
-            Button { finishMotionEditor(save:true); redo() } label: {
-                Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.disabled(redoHistory.isEmpty || motionDraft?.hasChanges == true)
-                .opacity(redoHistory.isEmpty || motionDraft?.hasChanges == true ? 0.35 : 1).accessibilityLabel("다시 실행")
             Button {
                 pausePlayback(); showEditingTemplates = true
             } label: {
