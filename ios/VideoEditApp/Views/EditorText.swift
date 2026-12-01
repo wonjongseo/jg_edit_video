@@ -110,7 +110,8 @@ extension EditorView {
                 EditorHeaderActionButton(.confirm, label: "텍스트 편집 완료") { finishTextMode(save: true) }
             }
             Divider()
-            // 기능 이름을 표시하고 취소·완료를 스크롤 영역 밖에 배치합니다.
+            // 입력 중에는 키보드 공간을 확보하고 나머지 도구는 닫을 때 복원합니다.
+            if !textFocused {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                     ForEach(SharedTextTool.allCases) { tool in
@@ -124,7 +125,9 @@ extension EditorView {
                 }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.tabs"), anchor: .leading)
             Divider()
+            }
             if textTab == "입력" {
+                ScrollView {
                 TextField("여기에 입력", text: Binding(
                     get: { titleDraft },
                     set: { value in
@@ -134,6 +137,12 @@ extension EditorView {
                     .lineLimit(1...3).focused($textFocused)
                     .padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
                     .padding(12)
+                if textFocused {
+                    Button("키보드 닫기") { textFocused = false }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
+                }
+                }.scrollIndicators(.visible)
             } else if let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
                 if scrollOptions {
                     ScrollView(.vertical, showsIndicators: true) { textFormatOptions(item) }

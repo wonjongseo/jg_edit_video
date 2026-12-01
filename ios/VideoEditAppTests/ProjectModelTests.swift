@@ -22,6 +22,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(clip.canvasCenterY, 0.75)
     }
 
+    @MainActor
     func testTrackHeaderEdgeScrollDirections() {
         XCTAssertLessThan(TimelineTrackHeaderHoldBridge.edgeStep(y: 0, height: 200), 0)
         XCTAssertEqual(TimelineTrackHeaderHoldBridge.edgeStep(y: 100, height: 200), 0)

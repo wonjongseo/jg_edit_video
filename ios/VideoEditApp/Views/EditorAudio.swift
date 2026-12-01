@@ -759,10 +759,6 @@ extension EditorView {
             } else if let owner = project.detachedOriginalOwner(for: cue) {
                 audioQuickButton("재연결", icon: "link.badge.plus") { requestOriginalAudioReconnect(clipID: owner, preferredCueID: cue.id) }
                     .disabled(locked || audioBusy || project.detachedOriginalAudio(for: owner).contains(where: { $0.locked == true }))
-            } else {
-                audioQuickButton(cue.muted == true ? "음소거 해제" : "음소거", icon: cue.muted == true ? "speaker.wave.2" : "speaker.slash") {
-                    updateAudioCue(cue.id) { $0.muted = $0.muted != true }
-                }.disabled(locked || audioBusy)
             }
             audioQuickButton("삭제", icon: "trash", destructive: true) { deleteAudioCue(cue) }
                 .disabled(locked || audioBusy)

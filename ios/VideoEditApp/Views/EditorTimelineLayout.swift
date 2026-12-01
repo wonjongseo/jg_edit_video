@@ -52,6 +52,14 @@ extension EditorView {
             GeometryReader { geometry in
                 let base = workspacePortraitBase(height: geometry.size.height)
                 let layout = base.movingUpper(by: workspaceUpperTranslation).movingLower(by: workspaceLowerTranslation)
+                if textMode && textFocused {
+                    // Keyboard leaves too little room for three panes. Hide
+                    // the timeline temporarily without changing saved fractions.
+                    VStack(spacing: 0) {
+                        AnyView(preview).frame(height: max(0, geometry.size.height * 0.27)).clipped()
+                        standardToolPanel(height: max(0, geometry.size.height * 0.73))
+                    }
+                } else {
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
                         AnyView(preview)
@@ -70,6 +78,7 @@ extension EditorView {
                     standardToolPanel(height: layout.work).clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
             }
         }
     }
@@ -88,6 +97,9 @@ extension EditorView {
                     topBar.disabled(advancedVisualDraft != nil || textMode)
                     GeometryReader { right in
                         let layout = workspaceLandscapeBase(height: right.size.height).movingLower(by: workspaceLowerTranslation)
+                        if textMode && textFocused {
+                            standardToolPanel(height: right.size.height)
+                        } else {
                         VStack(spacing: 0) {
                             AnyView(timeline).frame(height: layout.timeline).clipped()
                                 .allowsHitTesting(advancedVisualDraft == nil && !textMode)
@@ -95,6 +107,7 @@ extension EditorView {
                             standardToolPanel(height: layout.work).clipped()
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        }
                     }
                 }
                 .frame(width: geometry.size.width)
@@ -681,8 +694,16 @@ struct EditorWorkspaceResizeHandle: View {
 // A native hold recognizer cooperates with the SAME vertical UIScrollView as the
 // clips. Unlike a SwiftUI sequenced DragGesture/context menu it has no drag
 // recognizer competing with a normal swipe before the hold is recognized.
+struct TimelineTrackHeaderFramesKey: PreferenceKey {
+    static let defaultValue: [TrackKind: CGRect] = [:]
+    static func reduce(value: inout [TrackKind: CGRect], nextValue: () -> [TrackKind: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
 struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let canBegin: (CGPoint) -> Bool
+    let isActive: () -> Bool
     let onBegin: (CGPoint) -> Bool
     let onChange: (CGPoint) -> Void
     let onFinish: (CGPoint, Bool) -> Void
@@ -692,7 +713,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             abs(translation.y) >= 6 && abs(translation.y) > abs(translation.x)
     }
 
-    static func edgeStep(y: CGFloat, height: CGFloat) -> CGFloat {
+    nonisolated static func edgeStep(y: CGFloat, height: CGFloat) -> CGFloat {
         guard y.isFinite, height.isFinite, height > 0 else { return 0 }
         let band = min(48, height / 3)
         if y < band { return -min(8, max(0, (band-y)/band*8)) }
@@ -712,6 +733,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
         weak var probe: Probe?
         weak var scrollView: UIScrollView?
         private var started = false
+        private var moved = false
         private var anchor = CGPoint.zero
         private var startOffset: CGFloat = 0
         private var latest = CGPoint.zero
@@ -774,6 +796,8 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
 
         @objc private func tick(_ link: CADisplayLink) {
             guard started, let scroll = scrollView else { return }
+            guard configuration.isActive() else { finish(cancelled: true); return }
+            guard moved else { return }
             let y = scroll.convert(latest, from: nil).y - scroll.bounds.minY
             let step = TimelineTrackHeaderHoldBridge.edgeStep(y: y, height: scroll.bounds.height) * CGFloat(link.duration * 60)
             let low = -scroll.adjustedContentInset.top
@@ -787,7 +811,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
 
         private func finish(cancelled: Bool) {
             guard started else { return }
-            let delta = translation
+            let delta = moved ? translation : .zero
             started = false
             displayLink?.invalidate(); displayLink = nil
             scrollView?.panGestureRecognizer.isEnabled = panWasEnabled
@@ -800,7 +824,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             case .began:
                 guard let probe, let scroll = scrollView,
                       configuration.onBegin(recognizer.location(in: probe)) else { return }
-                started = true; anchor = latest; startOffset = scroll.contentOffset.y
+                started = true; moved = false; anchor = latest; startOffset = scroll.contentOffset.y
                 // Disable only the native pan while the hold owns the touch, not
                 // the entire scroll view (which cancels its attached recognizers).
                 panWasEnabled = scroll.panGestureRecognizer.isEnabled
@@ -808,7 +832,10 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
                 let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
                 link.add(to: .main, forMode: .common); displayLink = link
             case .changed:
-                if started { configuration.onChange(translation) }
+                guard started else { return }
+                if !configuration.isActive() { finish(cancelled: true); return }
+                if !moved { moved = TimelineTrackHeaderHoldBridge.canStartReorder(translation) }
+                if moved { configuration.onChange(translation) }
             case .ended, .cancelled, .failed:
                 finish(cancelled: recognizer.state != .ended)
             default: break

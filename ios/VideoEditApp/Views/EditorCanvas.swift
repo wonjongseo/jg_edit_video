@@ -124,6 +124,7 @@ extension EditorView {
 
     func setCanvasRatio(_ value: String?) {
         guard var draft = canvasDraft, draft.ratio != value else { return }
+        canvasPlayAfterBuild = false
         draft.ratio = value; canvasDraft = draft
         scheduleCanvasPreview(immediate: true)
     }

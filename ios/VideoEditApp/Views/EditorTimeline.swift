@@ -248,7 +248,7 @@ extension EditorView {
     func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical) {
-                VStack(spacing: trackLaneSpacing) {
+                LazyVStack(spacing: trackLaneSpacing) {
                     VStack(spacing: 0) {
                         if project.clips.count > 1 && motionDraft == nil {
                             transitionTimelineStrip(width: width, labelWidth: labelWidth, pps: pps)
@@ -296,9 +296,14 @@ extension EditorView {
                         }
                     }
                 }.padding(.bottom, 4)
+                    .coordinateSpace(name: "timeline.trackContent")
+                    .onPreferenceChange(TimelineTrackHeaderFramesKey.self) { frames in
+                        if timelineHeaderFrames != frames { timelineHeaderFrames = frames }
+                    }
                     .background {
                         TimelineTrackHeaderHoldBridge(
                             canBegin: { point in trackHeaderRow(at: point, labelWidth: labelWidth) != nil && canBeginTrackHeaderReorder },
+                            isActive: { trackRowGestureActive },
                             onBegin: { point in
                                 guard let row = trackHeaderRow(at: point, labelWidth: labelWidth) else { return false }
                                 return beginTrackHeaderReorder(row)
@@ -490,6 +495,10 @@ extension EditorView {
                 .disabled(trackRowGestureActive)
         }.frame(width: width, height: height)
             .background(AppTheme.background.opacity(0.55))
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: TimelineTrackHeaderFramesKey.self,
+                    value: [row.id: proxy.frame(in: .named("timeline.trackContent"))])
+            })
             .accessibilityAction(named: Text("위로 이동")) { moveTrackRow(row.id, to: index - 1) }
             .accessibilityAction(named: Text("아래로 이동")) { moveTrackRow(row.id, to: index + 1) }
     }
@@ -503,14 +512,11 @@ extension EditorView {
 
     func trackHeaderRow(at point: CGPoint, labelWidth: CGFloat) -> StudioLane? {
         guard point.x >= 0, point.x < labelWidth - 28, point.y.isFinite else { return nil }
-        var top = mainTimelineLaneHeight + trackLaneSpacing + (project.clips.count > 1 && motionDraft == nil ? 40 : 0)
-        for lane in visibleStudioLanes {
-            let height = laneHeight(lane)
-            let headerHeight = isAudioLane(lane.id) ? height - 25 : height
-            if point.y >= top && point.y < top + headerHeight { return lane }
-            top += height + trackLaneSpacing
+        // Use the real visible header frame, not the estimated heights of a
+        // lazy stack. Audio lane density and collapsed groups may differ.
+        return visibleStudioLanes.first { row in
+            timelineHeaderFrames[row.id]?.contains(point) == true
         }
-        return nil
     }
 
     func beginTrackHeaderReorder(_ row: StudioLane) -> Bool {
@@ -541,7 +547,8 @@ extension EditorView {
         let active = trackRowGestureID != nil
         trackRowGestureID = nil; trackRowDrag = nil
         guard active, !cancelled, let drag,
-              visibleStudioLanes.map({ $0.id.storageID }) == drag.order else { return }
+              visibleStudioLanes.map({ $0.id.storageID }) == drag.order,
+              abs(translation.y) >= 6 else { return }
         let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: translation.y, rowPitches: drag.rowPitches)
         guard target != drag.startIndex, drag.order.indices.contains(target),
               let index = studioLanes.firstIndex(where: { $0.id.storageID == drag.order[target] }) else { return }

@@ -41,7 +41,7 @@ extension EditorView {
     }
 
     func requestCanvasFastFrame() {
-        guard canvasRefreshTask == nil, canvasDraft != nil,
+        guard canvasRefreshTask == nil, canvasDraft != nil, !wantsPlayback,
               canvasRenderedRevision != canvasRevision, !previewLoading else { return }
         let token = UUID(); canvasTaskToken = token
         canvasRefreshTask = Task { @MainActor in
