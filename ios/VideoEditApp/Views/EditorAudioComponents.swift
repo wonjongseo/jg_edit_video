@@ -666,7 +666,7 @@ enum EditorDetailWorkspaceMath {
 enum EditorActionLayout {
     static let columns = 4
     static let tileHeight: CGFloat = 46
-    static let spacing: CGFloat = 5
+    static let spacing: CGFloat = 3
     static var standardGridHeight: CGFloat { tileHeight * 2 + spacing }
     static let copyIndex = 4
     static let deleteIndex = 6
