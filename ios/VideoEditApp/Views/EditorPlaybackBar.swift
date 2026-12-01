@@ -18,8 +18,6 @@ extension EditorView {
 
     // 이전/다음 프레임 및 재생/일시정지. 별도 처음으로 이동 버튼은 표시하지 않습니다.
     func playbackControls(precision: Bool = true, showKeyframe: Bool = true, extraDisabled: Bool = false, compact: Bool = false, showTimelineSettings: Bool = false) -> some View {
-        let contextual = showKeyframe && !showFullPreview && advancedVisualDraft == nil && !textMode ? contextualMotionDraft : nil
-        let audioKeyframeEntry = showKeyframe && !showFullPreview && !audioMode && !textMode && motionDraft == nil && audioTimelineTool == nil && selectedAudioCue?.locked != true ? selectedAudioCue : nil
         let movingStart: Double? = {
             guard showTimelineSettings, let drag = trackDrag, drag.leading == nil,
                   let row = studioTracks.first(where: { $0.id == drag.id }) else { return nil }
@@ -29,8 +27,10 @@ extension EditorView {
             VStack(alignment: .leading, spacing: 2) {
                 Text(movingStart?.timeLabel ?? playhead.timeLabel).font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(AppTheme.primaryText)
-                Text("/ " + project.duration.timeLabel).font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(AppTheme.secondaryText)
+                if !showTimelineSettings {
+                    Text("/ " + project.duration.timeLabel).font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
             }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(movingStart == nil ? "현재 \(playhead.timeLabel), 전체 \(project.duration.timeLabel)" : "클립 시작 위치 \(movingStart?.timeLabel ?? playhead.timeLabel)")
             if precision {
@@ -42,8 +42,8 @@ extension EditorView {
             Button { togglePlayback() } label: {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
                     .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, height: 44).foregroundStyle(AppTheme.accentForeground)
-                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 12))
+                    .frame(width: 44, height: 44).foregroundStyle(AppTheme.primaryText)
+                    .contentShape(Rectangle())
             }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
                 .accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
             if precision {
@@ -53,17 +53,7 @@ extension EditorView {
                     .accessibilityLabel("다음 프레임")
             }
             Group {
-                if let contextual { contextualMotionButton(contextual) }
-                else if let cue = audioKeyframeEntry {
-                    Button { toggleAudioTimelineTool(.keyframe) } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: "diamond").font(.system(size: 20, weight: .semibold))
-                            Text("키프레임").font(.system(size: 9, weight: .semibold))
-                        }.frame(width: 54, height: 44)
-                            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                    }.disabled(audioBusy || previewLoading || previewError != nil || audioRange(cue) == nil)
-                        .accessibilityLabel("음량 키프레임 편집 열기")
-                } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
+                if showKeyframe { contextualKeyframeControl }
             }.frame(maxWidth: .infinity, alignment: .trailing)
             if showTimelineSettings { timelineSettingsMenu }
         }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(AppTheme.primaryText)
@@ -71,4 +61,29 @@ extension EditorView {
             .background(AppTheme.surface)
     }
 
+    var hasContextualKeyframeControl: Bool {
+        guard !showFullPreview, advancedVisualDraft == nil, !textMode else { return false }
+        return contextualMotionDraft != nil || (!audioMode && motionDraft == nil && audioTimelineTool == nil &&
+            selectedAudioCue != nil && selectedAudioCue?.locked != true)
+    }
+
+    @ViewBuilder
+    var contextualKeyframeControl: some View {
+        if !showFullPreview && advancedVisualDraft == nil && !textMode {
+            if let contextual = contextualMotionDraft {
+                contextualMotionButton(contextual)
+            } else if !audioMode, motionDraft == nil, audioTimelineTool == nil,
+                      let cue = selectedAudioCue, cue.locked != true {
+                Button { toggleAudioTimelineTool(.keyframe) } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: "diamond").font(.system(size: 17, weight: .semibold))
+                        Text("키프레임").font(.system(size: 9, weight: .semibold))
+                    }.frame(width: 54, height: 44)
+                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain)
+                    .disabled(audioBusy || previewLoading || previewError != nil || audioRange(cue) == nil)
+                    .accessibilityLabel("음량 키프레임 편집 열기")
+            }
+        }
+    }
 }
