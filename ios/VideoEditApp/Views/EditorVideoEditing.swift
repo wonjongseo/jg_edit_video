@@ -832,11 +832,11 @@ extension EditorView {
     }
 
     var inspectorActions: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: EditorToolbarMetrics.spacing) {
             if activeTool == "영상 레이어" {
                 mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
                     pausePlayback(); addingVideoLayer = true; showAddPicker = true
-                }.frame(width: 88).disabled(importing || project.duration <= playhead)
+                }.disabled(importing || project.duration <= playhead)
                 layerManagementMenu
             }
         }
