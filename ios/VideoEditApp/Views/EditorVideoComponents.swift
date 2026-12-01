@@ -122,18 +122,13 @@ struct MainClipCropEditor: View {
     }
 
     private var header: some View {
-        HStack {
+        EditorWorkspaceHeader(title: "영상 크롭", subtitle: "원본 영상 영역 자르기") {
             EditorHeaderActionButton(.cancel, label: "크롭 편집 취소") { finish(nil, false) }
-            Spacer()
-            VStack(spacing: 2) {
-                Text("영상 크롭").font(.system(size: 16, weight: .bold))
-                Text("원본 영상 영역 자르기").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-            }
-            Spacer()
+        } trailing: {
             EditorHeaderActionButton(.confirm, label: "크롭 편집 완료") { finish(draft.renderedClip(), allClips) }
                 .disabled(frame == nil)
                 .accessibilityIdentifier("editor.crop.done")
-        }.padding(.horizontal, 16).foregroundStyle(AppTheme.primaryText)
+        }
     }
 
     private var scopeFooter: some View {
