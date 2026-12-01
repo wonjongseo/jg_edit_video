@@ -628,7 +628,7 @@ extension EditorView {
     }
 
     func clearTimelineSelection() {
-        guard canSelectTimelineClipByTap, !audioBusy else { return }
+        guard canSelectTimelineClipByTap, !audioBusy, audioTimelineTool != .keyframe else { return }
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
         contextualMoreTrack = nil
@@ -641,6 +641,7 @@ extension EditorView {
     }
 
     func selectMainTimelineClip(_ clip: EditClip) {
+        if audioTimelineTool == .keyframe, audioKeyframeDraft != nil { return }
         if motionDraft?.target == .main(clip.id) { return }
         finishMotionEditor(save:true)
         if selectedClipID != clip.id || selectedTrack != nil || activeTool != "자르기" || mainClipTool == nil {
@@ -656,6 +657,7 @@ extension EditorView {
     }
 
     func selectTrack(_ row: StudioTrack) {
+        if audioTimelineTool == .keyframe, audioKeyframeDraft != nil, selectedTrack != row.id { return }
         if motionDraft != nil && selectedTrack == row.id { return }
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
@@ -793,6 +795,7 @@ extension EditorView {
             displayCue?.fadeInDuration = draft.incoming
             displayCue?.fadeOutDuration = draft.outgoing
         }
+        if audioTimelineTool == .keyframe, let draft = audioKeyframeDraft, draft.id == displayCue?.id { displayCue = draft }
         let annotations = TimelineAudioAnnotations(cue: displayCue, range: media.range)
         let draggingEdge = trackDrag?.id == row.id ? trackDrag?.leading : nil
         let leadingHandle = !moving && selected && canAdjust && row.editableEdges &&
@@ -866,7 +869,7 @@ extension EditorView {
             .simultaneousGesture(clipMoveGesture(row, pps: pps))
             .simultaneousGesture(SpatialTapGesture().onEnded { event in
                 guard canSelectTimelineClipByTap else { return }
-                // 이미 선택한 클립의 키프레임 표식만 탐색 예외로 처리합니다.
+                // 음량 키프레임 표식을 누르면 해당 오디오 편집으로 직접 진입합니다.
                 if !isTrackLocked(row.id), motionDraft == nil,
                    let marker = annotations.keyframe(at: event.location, in: slice,
                                                     size: CGSize(width: max(1, slice.width), height: max(1, height))) {
