@@ -149,6 +149,7 @@ extension EditorView {
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil; audioOpenedFromMore = false
         motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "변형"
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
+        motionLoopSelection = false; motionTimeScale = 1
         motionPresetConfirm = false; motionPendingPreset = nil
         motionPlayAfterBuild = false
         if explicit != nil {
@@ -371,11 +372,12 @@ extension EditorView {
         if channel == .position, draft.tracks.hasIndependentPosition {
             let x = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionX)
             let y = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionY)
-            guard motionAutoKeyEnabled || (x != nil && y != nil && abs(x! - y!) < 0.000001) else {
+            let sameKey = x.flatMap { first in y.map { abs(first - $0) < 0.000001 } } ?? false
+            guard motionAutoKeyEnabled || sameKey else {
                 motionManageMessage = "자동 키가 꺼져 있습니다. 같은 시점에 X/Y 키를 추가하세요."
                 return
             }
-            let time = x.flatMap { key in y == key ? key : nil } ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
+            let time = (sameKey ? x : nil) ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
             let initial = draft.tracks.value(at: draft.storageRange.lowerBound, fallback: draft.fallback)
             draft.tracks.set(.position, time: time, point: point, anchor: draft.storageRange.lowerBound, initial: initial.position)
             draft.panRange = nil
@@ -1100,7 +1102,7 @@ extension EditorView {
     var motionBezierHandleEditor: some View {
         GeometryReader { geo in
             let w = max(1, geo.size.width - 32), h = max(1, geo.size.height - 24)
-            func point(_ x: Double, _ y: Double) -> CGPoint {
+            let point: (Double, Double) -> CGPoint = { x, y in
                 CGPoint(x: 16 + w * x, y: 12 + h * (2 - y) / 3)
             }
             let a = point(0, 0), b = point(1, 1)
