@@ -36,17 +36,16 @@ extension EditorView {
 
     // The workspace owns both split boundaries. Gestures never mutate the project.
     func workspacePortraitBase(height: CGFloat) -> EditorWorkspaceHeights {
-        EditorWorkspaceHeights.portrait(
-            available: height,
+        EditorWorkspaceHeights.streamlined(available: height, landscape: false, quick: usesSingleRowTools,
             previewFraction: timelineFocused ? 0 : workspacePreviewFraction,
-            workFraction: timelineFocused ? 0 : workspaceWorkFraction)
+            workFraction: timelineFocused ? 0 : workspaceWorkFraction,
+            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: project.clips.count > 1 && motionDraft == nil)
     }
 
     func workspaceLandscapeBase(height: CGFloat) -> EditorWorkspaceHeights {
-        EditorWorkspaceHeights.landscape(available: height,
-            workFraction: timelineFocused ? 0 : workspaceLandscapeWorkFraction,
-            mainLaneHeight: mainTimelineLaneHeight,
-            hasTransitions: project.clips.count > 1 && motionDraft == nil)
+        EditorWorkspaceHeights.streamlined(available: height, landscape: true, quick: usesSingleRowTools,
+            previewFraction: 0, workFraction: timelineFocused ? 0 : workspaceLandscapeWorkFraction,
+            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: project.clips.count > 1 && motionDraft == nil)
     }
 
     // 같은 뷰의 정체성을 유지하고 축/배치만 전환합니다. 프로젝트와 초안은 EditorView가 소유합니다.
@@ -62,8 +61,8 @@ extension EditorView {
                 // 재생 컨트롤은 타임라인 쪽에 고정하고 나머지 세 영역만 독립적으로 조절합니다.
                 let budget = max(0, height - transport)
                 let heights = landscape
-                    ? workspaceLandscapeBase(height: budget).movingLower(by: workspaceLowerTranslation)
-                    : workspacePortraitBase(height: budget).movingUpper(by: workspaceUpperTranslation).movingLower(by: workspaceLowerTranslation)
+                    ? workspaceLandscapeBase(height: budget).movingLower(by: usesSingleRowTools ? 0 : -workspaceLowerTranslation)
+                    : workspacePortraitBase(height: budget).movingUpper(by: workspaceUpperTranslation).movingLower(by: usesSingleRowTools ? 0 : -workspaceLowerTranslation)
                 let widths = workspaceLandscapeWidths(width: geometry.size.width).moving(by: workspaceSideTranslation)
                 let previewHeight = typing ? height * 0.27 : heights.preview
                 axis {
@@ -83,13 +82,19 @@ extension EditorView {
 
                     VStack(spacing: 0) {
                         if !typing {
-                            AnyView(timelineContent(compact: landscape)).frame(height: heights.timeline).clipped()
-                                .allowsHitTesting(advancedVisualDraft == nil && !textMode)
-                            playbackControls(compact: landscape).frame(height: transport).clipped()
-                            workspaceLowerHandle(height: budget, landscape: landscape)
+                            playbackControls(compact: landscape, showTimelineSettings: true)
+                                .frame(height: transport).clipped()
                         }
                         standardToolPanel(height: typing ? (landscape ? height : height - previewHeight) : heights.work)
                             .clipped()
+                        if !typing {
+                            if !usesSingleRowTools {
+                                workspaceLowerHandle(height: budget, landscape: landscape)
+                            }
+                            AnyView(timelineContent(compact: landscape, streamlined: true))
+                                .frame(height: heights.timeline).clipped()
+                                .allowsHitTesting(advancedVisualDraft == nil && !textMode)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .frame(width: landscape ? widths.editor : nil, height: landscape ? height : nil, alignment: .top)
@@ -185,7 +190,7 @@ extension EditorView {
 
     func resizeWorkspaceLower(height: CGFloat, delta: CGFloat, landscape: Bool) {
         let base = landscape ? workspaceLandscapeBase(height: height) : workspacePortraitBase(height: height)
-        saveWorkspaceHeight(base.movingLower(by: delta), landscape: landscape)
+        saveWorkspaceHeight(base.movingLower(by: -delta), landscape: landscape)
     }
 
     func saveWorkspaceHeight(_ layout: EditorWorkspaceHeights, landscape: Bool) {
@@ -198,7 +203,7 @@ extension EditorView {
                 timelineFocused = false
             } else {
                 workspacePreviewFraction = Double(layout.preview / layout.total)
-                workspaceWorkFraction = Double(layout.work / layout.total)
+                if !usesSingleRowTools { workspaceWorkFraction = Double(layout.work / layout.total) }
                 timelineFocused = false
             }
         }
@@ -730,6 +735,27 @@ struct EditorWorkspaceHeights: Equatable {
         let work = min(total - minTimeline, max(minWork, total * CGFloat(ratio)))
         return Self(total: total, preview: 0, work: work, minPreview: 0,
                     minTimeline: minTimeline, minWork: minWork)
+    }
+
+    // 실제 UI 순서: 재생 / 도구 / 타임라인. 기본 메뉴는 한 행으로 잠그고 상세 조절만 크기를 바꿉니다.
+    static func streamlined(available: CGFloat, landscape: Bool, quick: Bool, previewFraction: Double,
+                            workFraction: Double, mainLaneHeight: CGFloat, hasTransitions: Bool) -> Self {
+        let lower = quick ? 0 : (landscape ? compactHandleHeight : handleHeight)
+        let upper = landscape ? 0 : handleHeight
+        let total = max(0, (available.isFinite ? available : 0) - lower - upper)
+        let lane = mainLaneHeight.isFinite ? max(1, mainLaneHeight) : 56
+        let row = EditorAdaptiveLayout.compactTimelineRulerHeight + EditorAdaptiveLayout.compactTimelineTopPadding + lane
+        let minTimeline = min(total, row)
+        let remaining = max(0, total - minTimeline)
+        let minWork = min(quick ? 58 : 100, remaining)
+        let minPreview: CGFloat = landscape ? 0 : min(116, max(0, remaining - minWork))
+        let targetTimeline = min(max(0, total - minWork - minPreview), minTimeline + (hasTransitions ? 40 : 0))
+        let workRatio = workFraction.isFinite ? min(1, max(0, workFraction)) : 0.25
+        let previewRatio = previewFraction.isFinite ? min(1, max(0, previewFraction)) : 0.4
+        let work = quick ? minWork : min(max(minWork, total - targetTimeline - minPreview), max(minWork, total * CGFloat(workRatio)))
+        let preview: CGFloat = landscape ? 0 : min(max(minPreview, total - work - targetTimeline), max(minPreview, total * CGFloat(previewRatio)))
+        return Self(total: total, preview: preview, work: work, minPreview: minPreview,
+                    minTimeline: targetTimeline, minWork: minWork)
     }
 
     func movingUpper(by delta: CGFloat) -> Self {
