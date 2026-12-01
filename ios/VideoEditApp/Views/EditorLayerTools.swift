@@ -446,7 +446,8 @@ extension EditorView {
                 }.disabled(item.locked == true)
                 mainClipAction("높이 자동", icon: "arrow.up.and.down") { editOverlay(item) { $0.textBoxHeight = nil } }
                     .disabled(item.locked == true || item.textBoxHeight == nil)
-                contextualOptionButton(.spacing, icon: "text.alignleft").disabled(item.locked == true)
+                mainClipAction("간격", icon: "text.alignleft") { beginTextMode(item, tab: "간격") }
+                    .disabled(item.locked == true || item.hidden == true)
             }
                 }.id("style")
             }

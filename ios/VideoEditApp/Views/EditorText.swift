@@ -29,7 +29,8 @@ extension EditorView {
         project.overlays = project.canvasOverlays
         activeTool = "텍스트"
         textTab = tab
-        textColorTarget = "글자색"
+        textColorTarget = tab == "배경" ? "배경색" : "글자색"
+        textPaddingDetailed = false
         animationTab = browseMemory.textAnimationTab
         textAnimationPreviewTime = 0
         pipSelection = nil
@@ -88,12 +89,15 @@ extension EditorView {
             Divider()
             // 기능 이름을 표시하고 취소·완료를 스크롤 영역 밖에 배치합니다.
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 3) {
+                HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                     ForEach([("입력", "keyboard"), ("스타일", "textformat.alt"),
-                             ("색상", "paintpalette"), ("글꼴", "textformat"),
-                             ("정렬", "text.alignleft"), ("애니메이션", "circle.lefthalf.filled")], id: \.0) { tab, icon in
+                             ("글꼴", "textformat"), ("색상", "paintpalette"), ("배경", "rectangle.fill"),
+                             ("간격", "text.alignleft"), ("외곽선", "textformat.abc"), ("그림자", "square.on.square"),
+                             ("배치", "rectangle.dashed"), ("고급", "wand.and.stars"),
+                             ("애니메이션", "circle.lefthalf.filled")], id: \.0) { tab, icon in
                         EditorControlTab(title: tab, icon: icon, selected: textTab == tab) {
                             textTab = tab
+                            textColorTarget = tab == "배경" ? "배경색" : "글자색"
                             textFocused = tab == "입력"
                             if tab == "애니메이션" { textAnimationPreviewTime = 0 }
                         }.frame(minWidth: 74).id(tab)
@@ -140,6 +144,25 @@ extension EditorView {
         } message: {
             Text("6자리 HEX 색상 코드를 입력하세요. 예: #FF6347")
         }
+        .alert("스타일 프리셋 저장", isPresented: $showTextPresetName) {
+            TextField("프리셋 이름", text: $textPresetName)
+            Button("취소", role: .cancel) {}
+            Button("저장") { saveCurrentTextPreset() }
+                .disabled(textPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text("텍스트 내용과 타이밍은 저장하지 않습니다. 가져온 글꼴은 원본 프로젝트에서만 재사용됩니다.")
+        }
+        .sheet(isPresented: $showTextBatchSheet) {
+            if let source = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
+                TextStyleBatchSheet(items: TextStyleBatchPolicy.captions(in: project.canvasOverlays, excluding: source.id),
+                    selection: $textBatchSelection, apply: {
+                        guard let latest = project.canvasOverlays.first(where: { $0.id == editingOverlay }) else { return }
+                        project.overlays = TextStyleBatchPolicy.applying(source: latest, selected: textBatchSelection,
+                                                                        to: project.canvasOverlays)
+                        showTextBatchSheet = false
+                    }, cancel: { showTextBatchSheet = false })
+            }
+        }
     }
 
     func textOption<Content: View>(_ label: String, selected: Bool,
@@ -167,8 +190,23 @@ extension EditorView {
                 textStylePanel(item).id("style")
             } else if textTab == "색상" {
                 textColorOptions(item).id("colors")
+                textForegroundDesignPanel(item).id("foreground.design")
             } else if textTab == "글꼴" {
                 textFontOptions(item).id("fonts")
+                textFontDesignPanel(item).id("font.design")
+            } else if textTab == "배경" {
+                textColorOptions(item).id("background.colors")
+                textBackgroundDesignPanel(item).id("background.design")
+            } else if textTab == "간격" || textTab == "정렬" {
+                textSpacingDesignPanel(item).id("spacing.design")
+            } else if textTab == "외곽선" {
+                textOutlineDesignPanel(item).id("outline.design")
+            } else if textTab == "그림자" {
+                textShadowDesignPanel(item).id("shadow.design")
+            } else if textTab == "배치" {
+                textBoxDesignPanel(item).id("box.design")
+            } else if textTab == "고급" {
+                textCurveDesignPanel(item).id("curve.design")
             } else {
                 if textTab == "애니메이션" {
                     HStack(spacing: 6) {
@@ -217,6 +255,7 @@ extension EditorView {
                     $0.textColor = nil
                     $0.textBackground = nil
                     $0.textBackgroundOpacity = nil
+                    $0.textDesign = nil
                 }
             }) {
                 let sample = CanvasOverlay(text: "Aa", x: 0.5, y: 0.5, style: style)
@@ -233,19 +272,17 @@ extension EditorView {
                     .padding(.horizontal, 12).padding(.vertical, 5)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.styles"), anchor: .leading)
             HStack(spacing: 6) {
-                textFormatToggle("외곽선", icon: "textformat.abc", selected: item.outline == true) {
-                    updateTextDraft { $0.outline = !($0.outline ?? false) }
-                }
                 textFormatToggle("밑줄", icon: "underline", selected: item.isUnderlined == true) {
                     updateTextDraft { $0.isUnderlined = !($0.isUnderlined ?? false) }
                 }
                 textFormatToggle("기울임", icon: "italic", selected: item.isItalic == true) {
                     updateTextDraft { $0.isItalic = !($0.isItalic ?? false) }
                 }
-                textFormatToggle("그림자", icon: "square.on.square", selected: item.textShadow == true) {
-                    updateTextDraft { $0.textShadow = !($0.textShadow ?? false) }
+                textFormatToggle("취소선", icon: "strikethrough", selected: item.textDesign?.strike == true) {
+                    updateTextDesign { $0.strike.toggle() }
                 }
             }.padding(.horizontal, 12)
+            textUserPresetPanel(item)
         }
     }
 
@@ -281,11 +318,6 @@ extension EditorView {
         let transparent = background && current.cgColor.alpha == 0
         let isDefault = background ? item.textBackground == nil && item.textBackgroundOpacity == nil : item.textColor == nil
         return VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                textSegment("글자색", selected: !background) { textColorTarget = "글자색" }
-                textSegment("배경색", selected: background) { textColorTarget = "배경색" }
-            }.padding(.horizontal, 12).padding(.top, 8)
-
             textColorControls(background: background, current: current, transparent: transparent, selectedHex: selectedHex, isDefault: isDefault)
             textColorSwatches(background: background, transparent: transparent, selectedHex: selectedHex)
 
@@ -492,6 +524,340 @@ extension EditorView {
             .opacity(current == nil || current == "none" ? 0.45 : 1)
     }
 
+    // Detailed controls share the active draft, its existing cancel/confirm transaction
+    // and a resolution-independent design model. No composition rebuild per slider tick.
+    func updateTextDesign(_ change: (inout TextDesign) -> Void) {
+        updateTextDraft { item in
+            var design = item.textDesign ?? TextDesign()
+            change(&design)
+            item.textDesign = design
+        }
+    }
+
+    func textDesignSlider(_ label: String, value: Double, range: ClosedRange<Double>,
+                          step: Double = 0.01, multiplier: Double = 1, format: String = "%.0f%%",
+                          change: @escaping (Double) -> Void) -> some View {
+        let safe = TextDesign.bound(value, range)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(label).font(.system(size: 12, weight: .medium))
+                Spacer()
+                EditorNumericValueButton(label: label, value: safe, range: range, format: format,
+                                         multiplier: multiplier, onChange: change)
+            }
+            Slider(value: Binding(get: { safe }, set: change), in: range, step: step)
+                .tint(AppTheme.accent).accessibilityLabel(label)
+        }
+    }
+
+    func designValue(_ label: String, _ design: TextDesign, _ key: WritableKeyPath<TextDesign, Double>,
+                     _ range: ClosedRange<Double>, step: Double = 0.01, multiplier: Double = 100,
+                     format: String = "%.0f%%") -> some View {
+        textDesignSlider(label, value: design[keyPath: key], range: range, step: step, multiplier: multiplier,
+                         format: format) { value in updateTextDesign { $0[keyPath: key] = value } }
+    }
+
+    func designChoice(_ title: String, _ choices: [(String, String)], value: String,
+                      change: @escaping (String) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.system(size: 12, weight: .semibold))
+            HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
+                ForEach(choices, id: \.1) { label, key in
+                    textSegment(label, selected: value == key) { change(key) }
+                }
+            }
+        }
+    }
+
+    func designReset(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label("이 항목 초기화", systemImage: "arrow.counterclockwise").frame(minHeight: 44) }
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
+    }
+
+    func designColor(_ title: String, _ design: TextDesign, _ key: WritableKeyPath<TextDesign, String>,
+                     fallback: String) -> some View {
+        TextDesignColorField(title: title, hex: design[keyPath: key], fallback: fallback) { value in
+            updateTextDesign { $0[keyPath: key] = value }
+        }
+    }
+
+    func textFontDesignPanel(_ item: CanvasOverlay) -> some View {
+        let d = item.textDesign ?? TextDesign()
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            designValue("글자 크기", d, \.fontScale, 0.25...3)
+            designChoice("글꼴 굵기", [("기본", "original"), ("보통", "regular"), ("중간", "medium"), ("굵게", "bold"), ("매우 굵게", "heavy")], value: d.weight) {
+                value in updateTextDesign { $0.weight = value }
+            }
+            Text("가져온 글꼴의 굵기는 해당 글꼴이 지원하는 경우에만 변경됩니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            designReset { updateTextDesign { $0.fontScale = 1; $0.weight = "original" } }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
+    func textForegroundDesignPanel(_ item: CanvasOverlay) -> some View {
+        let d = item.textDesign ?? TextDesign()
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            designValue("글자 불투명도", d, \.fillOpacity, 0...1)
+            Toggle("글자 그라데이션", isOn: Binding(get: { d.textGradient }, set: { value in updateTextDesign { $0.textGradient = value } }))
+                .tint(AppTheme.accent)
+            if d.textGradient {
+                designColor("그라데이션 끝 색상", d, \.textGradientEnd, fallback: "FFB36B")
+                designValue("그라데이션 각도", d, \.textGradientAngle, -180...180, step: 1, multiplier: 1, format: "%.0f°")
+            }
+            designReset { updateTextDesign { $0.fillOpacity = 1; $0.textGradient = false; $0.textGradientEnd = "FFB36B"; $0.textGradientAngle = 0 } }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
+    func textBackgroundDesignPanel(_ item: CanvasOverlay) -> some View {
+        let d = item.textDesign ?? TextDesign()
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            designChoice("배경 영역", [("상자", "box"), ("내용", "tight"), ("줄 단위", "lines")], value: d.backgroundRegion) {
+                value in updateTextDesign { $0.backgroundRegion = value }
+            }
+            designChoice("패딩 조절 · 글자 크기 기준", [("기본", "basic"), ("상세", "detail")],
+                         value: textPaddingDetailed ? "detail" : "basic") { textPaddingDetailed = $0 == "detail" }
+            if textPaddingDetailed {
+                designValue("위 여백", d, \.paddingTop, 0...3)
+                designValue("아래 여백", d, \.paddingBottom, 0...3)
+                designValue("왼쪽 여백", d, \.paddingLeft, 0...3)
+                designValue("오른쪽 여백", d, \.paddingRight, 0...3)
+            } else {
+                textDesignSlider("가로 여백", value: (d.paddingLeft + d.paddingRight)/2, range: 0...3, multiplier: 100) {
+                    value in updateTextDesign { $0.paddingLeft = value; $0.paddingRight = value }
+                }
+                textDesignSlider("세로 여백", value: (d.paddingTop + d.paddingBottom)/2, range: 0...3, multiplier: 100) {
+                    value in updateTextDesign { $0.paddingTop = value; $0.paddingBottom = value }
+                }
+            }
+            designValue("모서리 둥글기", d, \.corner, 0...3)
+            textBackgroundBorderPanel(d)
+            textBackgroundGradientPanel(d)
+            designReset {
+                updateTextDesign {
+                    let defaults = TextDesign()
+                    $0.paddingTop = defaults.paddingTop; $0.paddingBottom = defaults.paddingBottom
+                    $0.paddingLeft = defaults.paddingLeft; $0.paddingRight = defaults.paddingRight
+                    $0.corner = defaults.corner; $0.backgroundRegion = defaults.backgroundRegion
+                    $0.borderColor = defaults.borderColor; $0.borderWidth = 0; $0.borderOpacity = 1
+                    $0.backgroundGradient = false; $0.backgroundGradientEnd = defaults.backgroundGradientEnd
+                    $0.backgroundGradientAngle = 0
+                }
+            }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
+    func textBackgroundBorderPanel(_ d: TextDesign) -> some View {
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            Divider()
+            Text("배경 테두리").font(.system(size: 12, weight: .semibold))
+            designValue("두께", d, \.borderWidth, 0...0.5)
+            if d.borderWidth > 0 {
+                designColor("테두리 색상", d, \.borderColor, fallback: "FFFFFF")
+                designValue("테두리 불투명도", d, \.borderOpacity, 0...1)
+            }
+        }
+    }
+
+    func textBackgroundGradientPanel(_ d: TextDesign) -> some View {
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            Divider()
+            Toggle("배경 그라데이션", isOn: Binding(get: { d.backgroundGradient }, set: { value in
+                updateTextDraft { item in
+                    var design = item.textDesign ?? TextDesign()
+                    design.backgroundGradient = value
+                    item.textDesign = design
+                    if value && OverlayArtwork.textBackgroundColor(for: item).cgColor.alpha == 0 {
+                        item.textBackground = "000000"; item.textBackgroundOpacity = 1
+                    }
+                }
+            })).tint(AppTheme.accent)
+            if d.backgroundGradient {
+                designColor("그라데이션 끝 색상", d, \.backgroundGradientEnd, fallback: "7C4DFF")
+                designValue("그라데이션 각도", d, \.backgroundGradientAngle, -180...180, step: 1, multiplier: 1, format: "%.0f°")
+            }
+        }
+    }
+
+    func textSpacingDesignPanel(_ item: CanvasOverlay) -> some View {
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            textDesignSlider("자간", value: item.letterSpacing ?? 0, range: -10...30, step: 0.1,
+                             format: "%.1f") { value in updateTextDraft { $0.letterSpacing = value; if $0.textDesign == nil { $0.textDesign = TextDesign() } } }
+            textDesignSlider("행간", value: item.lineSpacing ?? 0, range: 0...30, step: 0.1,
+                             format: "%.1f") { value in updateTextDraft { $0.lineSpacing = value; if $0.textDesign == nil { $0.textDesign = TextDesign() } } }
+            designChoice("가로 정렬", [("왼쪽", "left"), ("가운데", "center"), ("오른쪽", "right")],
+                         value: item.textAlignment ?? "center") { value in updateTextDraft { $0.textAlignment = value } }
+            designChoice("세로 정렬", [("위", "top"), ("가운데", "center"), ("아래", "bottom")],
+                         value: item.textDesign?.verticalAlignment ?? "center") { value in updateTextDesign { $0.verticalAlignment = value } }
+            Text("세로 정렬은 고정 높이의 텍스트 상자에서 여유 공간을 조절합니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            designReset { updateTextDraft { $0.letterSpacing = nil; $0.lineSpacing = nil; $0.textAlignment = nil; $0.textDesign?.verticalAlignment = "center" } }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
+    func textBoxDesignPanel(_ item: CanvasOverlay) -> some View {
+        let d = item.textDesign ?? TextDesign()
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            designChoice("너비", [("자동 맞춤", "auto"), ("사용자 지정", "fixed")], value: d.autoWidth ? "auto" : "fixed") {
+                value in updateTextDesign { $0.autoWidth = value == "auto" }
+            }
+            if !d.autoWidth {
+                textDesignSlider("상자 너비 · 캔버스 기준", value: item.textBoxWidth ?? 0.84, range: 0.15...1,
+                                 multiplier: 100) { value in updateTextDraft { $0.textBoxWidth = value } }
+            }
+            designChoice("높이", [("자동 맞춤", "auto"), ("사용자 지정", "fixed")], value: item.textBoxHeight == nil ? "auto" : "fixed") {
+                value in updateTextDraft { $0.textBoxHeight = value == "auto" ? nil : ($0.textBoxHeight ?? 0.25) }
+            }
+            if let height = item.textBoxHeight {
+                textDesignSlider("상자 높이 · 캔버스 기준", value: height, range: 0.05...1,
+                                 multiplier: 100) { value in updateTextDraft { $0.textBoxHeight = value } }
+            }
+            designChoice("자동 줄바꿈", [("단어", "word"), ("문자", "character"), ("없음", "none")], value: d.wrapping) {
+                value in updateTextDesign { $0.wrapping = value }
+            }
+            Text("고정 영역에 넘치는 내용은 글자 크기를 자동으로 줄여 표시합니다. 직접 입력한 줄바꿈은 유지됩니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            designReset {
+                updateTextDraft { $0.textBoxWidth = nil; $0.textBoxHeight = nil; $0.textDesign?.autoWidth = false; $0.textDesign?.wrapping = "word" }
+            }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
+    func textOutlineDesignPanel(_ item: CanvasOverlay) -> some View {
+        let d = item.textDesign ?? TextDesign()
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            Toggle("외곽선", isOn: Binding(get: { item.outline == true }, set: { value in updateTextDraft { $0.outline = value } }))
+                .tint(AppTheme.accent)
+            if item.outline == true {
+                designColor("외곽선 색상", d, \.outlineColor, fallback: "000000")
+                designValue("외곽선 두께", d, \.outlineWidth, 0...20, step: 0.1, multiplier: 1, format: "%.1f%%")
+                designValue("외곽선 불투명도", d, \.outlineOpacity, 0...1)
+                Toggle("이중 외곽선", isOn: Binding(get: { d.secondOutline }, set: { value in updateTextDesign { $0.secondOutline = value } }))
+                    .tint(AppTheme.accent)
+                if d.secondOutline {
+                    designColor("바깥 외곽선 색상", d, \.secondOutlineColor, fallback: "FFFFFF")
+                    designValue("바깥 외곽선 두께", d, \.secondOutlineWidth, 0...20, step: 0.1, multiplier: 1, format: "%.1f%%")
+                }
+            }
+            designReset {
+                updateTextDraft { $0.outline = nil; $0.textDesign?.outlineColor = "000000"; $0.textDesign?.outlineWidth = 3
+                    $0.textDesign?.outlineOpacity = 1; $0.textDesign?.secondOutline = false
+                    $0.textDesign?.secondOutlineColor = "FFFFFF"; $0.textDesign?.secondOutlineWidth = 4 }
+            }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
+    func textShadowDesignPanel(_ item: CanvasOverlay) -> some View {
+        let d = item.textDesign ?? TextDesign()
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            Toggle("그림자", isOn: Binding(get: { item.textShadow == true }, set: { value in updateTextDraft { $0.textShadow = value } }))
+                .tint(AppTheme.accent)
+            if item.textShadow == true {
+                designColor("그림자 색상", d, \.shadowColor, fallback: "000000")
+                designValue("그림자 불투명도", d, \.shadowOpacity, 0...1)
+                designValue("거리", d, \.shadowDistance, 0...1.5)
+                designValue("방향", d, \.shadowDirection, -180...180, step: 1, multiplier: 1, format: "%.0f°")
+                designValue("흐림", d, \.shadowBlur, 0...1)
+            }
+            designReset {
+                updateTextDraft { $0.textShadow = nil; $0.textDesign?.shadowColor = "000000"; $0.textDesign?.shadowOpacity = 0.8
+                    $0.textDesign?.shadowDistance = 0.1; $0.textDesign?.shadowDirection = 53; $0.textDesign?.shadowBlur = 0.12 }
+            }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
+    func textCurveDesignPanel(_ item: CanvasOverlay) -> some View {
+        let d = item.textDesign ?? TextDesign()
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            designChoice("곡선 텍스트", [("아래", "down"), ("직선", "flat"), ("위", "up")],
+                         value: d.curvature < -0.001 ? "down" : d.curvature > 0.001 ? "up" : "flat") {
+                value in updateTextDesign { $0.curvature = value == "down" ? -0.6 : value == "up" ? 0.6 : 0 }
+            }
+            designValue("곡률", d, \.curvature, -1...1)
+            Text("각 줄의 글자를 아치 형태로 배치합니다. 글꼴, 자간, 외곽선 및 그라데이션과 함께 사용할 수 있습니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            designReset { updateTextDesign { $0.curvature = 0 } }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
+    var userTextPresets: [UserTextStylePreset] {
+        (try? JSONDecoder().decode([UserTextStylePreset].self, from: textPresetData)) ?? []
+    }
+
+    func storeTextPresets(_ presets: [UserTextStylePreset]) {
+        if let encoded = try? JSONEncoder().encode(presets) { textPresetData = encoded }
+    }
+
+    func saveCurrentTextPreset() {
+        guard let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) else { return }
+        let name = textPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        var presets = userTextPresets
+        presets.insert(UserTextStylePreset(name: String(name.prefix(40)), source: item, projectID: project.id), at: 0)
+        storeTextPresets(Array(presets.prefix(60)))
+    }
+
+    func textUserPresetPanel(_ item: CanvasOverlay) -> some View {
+        let presets = userTextPresets
+        let captions = TextStyleBatchPolicy.captions(in: project.canvasOverlays, excluding: item.id)
+        return VStack(alignment: .leading, spacing: 12) {
+            Divider()
+            HStack {
+                Text("내 스타일").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Button { textPresetName = ""; showTextPresetName = true } label: {
+                    Label("저장", systemImage: "plus").frame(minHeight: 44)
+                }.foregroundStyle(AppTheme.accent)
+            }
+            if presets.isEmpty {
+                Text("현재 서식을 저장하면 다음 프로젝트에서도 사용할 수 있어요.")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            } else {
+                ForEach(presets) { preset in
+                    HStack {
+                        Button {
+                            let style = preset.style(for: project.id)
+                            updateTextDraft { target in
+                                target.applyTextStyle(from: style)
+                                target.textBoxWidth = style.textBoxWidth; target.textBoxHeight = style.textBoxHeight
+                            }
+                        } label: {
+                            HStack {
+                                Image(uiImage: OverlayArtwork.previewImage(for: preset.style(for: project.id),
+                                    size: CGSize(width: 90, height: 48), fontSize: 18))
+                                    .resizable().scaledToFit().frame(width: 64, height: 38)
+                                Text(preset.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                Spacer()
+                            }.frame(minHeight: 44)
+                        }
+                        Button {
+                            storeTextPresets(userTextPresets.filter { $0.id != preset.id })
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(.red).frame(width: 44, height: 44)
+                        }.accessibilityLabel(preset.name + " 프리셋 삭제")
+                    }
+                }
+            }
+            Divider()
+            Button {
+                textBatchSelection = Set(captions.map(\.id)); showTextBatchSheet = true
+            } label: {
+                Label("선택 자막에 서식 일괄 적용", systemImage: "checklist")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+            }.disabled(captions.isEmpty)
+            Text("자막 내용, 표시 시간, 위치, 키프레임은 유지됩니다. 잠김·숨김 자막은 제외합니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            designReset {
+                updateTextDraft {
+                    $0.textDesign = nil; $0.textColor = nil; $0.textBackground = nil; $0.textBackgroundOpacity = nil
+                    $0.fontName = nil; $0.fontFile = nil; $0.textAlignment = nil; $0.letterSpacing = nil; $0.lineSpacing = nil
+                    $0.textBoxWidth = nil; $0.textBoxHeight = nil; $0.style = nil; $0.outline = nil; $0.textShadow = nil
+                    $0.isItalic = nil; $0.isUnderlined = nil
+                }
+            }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
     func textEditorLayout(size: CGSize) -> some View {
         let landscape = size.width > size.height
         // 입력 탭의 포커스 상태는 EditorView가 그대로 소유합니다.
@@ -583,5 +949,73 @@ struct SharedTextColorSwatches: View {
                 }
             }.scrollTargetLayout().padding(.horizontal, 12)
         }
+    }
+}
+
+
+// The advanced color controls reuse the same palette, custom color and HEX controls.
+private struct TextDesignColorField: View {
+    let title: String
+    let hex: String
+    let fallback: String
+    let change: (String) -> Void
+    @State private var showHex = false
+    @State private var hexDraft = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 12, weight: .semibold))
+            SharedTextColorControls(current: OverlayArtwork.color(hex: hex) ?? .white,
+                transparent: false, selectedHex: hex, resetLabel: "기본값", isReset: hex == fallback,
+                onColor: change, onHex: { hexDraft = hex; showHex = true }, onReset: { change(fallback) })
+            SharedTextColorSwatches(selectedHex: hex, label: title, allowsTransparent: false, transparent: false,
+                                   onColor: change, onTransparent: {})
+                .frame(height: 83)
+        }.alert(title + " HEX 색상", isPresented: $showHex) {
+            TextField("RRGGBB", text: $hexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("취소", role: .cancel) {}
+            Button("적용") { if let value = OverlayArtwork.normalizedHex(hexDraft) { change(value) } }
+                .disabled(OverlayArtwork.normalizedHex(hexDraft) == nil)
+        }
+    }
+}
+
+private struct TextStyleBatchSheet: View {
+    let items: [CanvasOverlay]
+    @Binding var selection: Set<UUID>
+    let apply: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            EditorWorkspaceHeader(title: "자막 서식 일괄 적용", subtitle: "\(selection.count)개 선택") {
+                EditorHeaderActionButton(.cancel, label: "취소", action: cancel)
+            } trailing: {
+                EditorHeaderActionButton(.confirm, label: "적용", action: apply).disabled(selection.isEmpty)
+            }
+            HStack {
+                Button("전체 선택") { selection = Set(items.map(\.id)) }
+                Spacer()
+                Button("전체 해제") { selection.removeAll() }
+            }.font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent).padding()
+            List(items) { item in
+                Button {
+                    if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+                } label: {
+                    HStack {
+                        Image(systemName: selection.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selection.contains(item.id) ? AppTheme.accent : AppTheme.secondaryText)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.text ?? "").lineLimit(2)
+                            Text("\((item.visibleFrom ?? 0).timeLabel) · " + (item.subtitleRole == "translation" ? "번역" : "자막"))
+                                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        }
+                        Spacer()
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }.listStyle(.plain)
+            Text("편집기의 확인 버튼을 눌러야 프로젝트에 저장됩니다.")
+                .font(.caption).foregroundStyle(AppTheme.secondaryText).padding()
+        }.background(AppTheme.background)
     }
 }

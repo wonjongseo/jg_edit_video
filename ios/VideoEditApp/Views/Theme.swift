@@ -761,29 +761,31 @@ enum AdvancedTextArtwork {
         let glyphs: NSRange
     }
 
+    @MainActor
     private final class TextLayout {
         let storage: NSTextStorage
-        let manager = NSLayoutManager()
+        let manager: NSLayoutManager
         let container: NSTextContainer
         let glyphs: NSRange
         let used: CGRect
         let lines: [Line]
 
         init(_ string: NSAttributedString, width: CGFloat, wrapping: String) {
-            storage = NSTextStorage(attributedString: string)
-            container = NSTextContainer(size: CGSize(width: max(1, width), height: 100000))
+            let storage = NSTextStorage(attributedString: string)
+            let manager = NSLayoutManager()
+            let container = NSTextContainer(size: CGSize(width: max(1, width), height: 100000))
             container.lineFragmentPadding = 0
             container.lineBreakMode = wrapping == "character" ? .byCharWrapping : wrapping == "none" ? .byClipping : .byWordWrapping
             manager.addTextContainer(container)
             storage.addLayoutManager(manager)
             manager.ensureLayout(for: container)
-            glyphs = manager.glyphRange(for: container)
-            used = manager.usedRect(for: container)
+            let glyphs = manager.glyphRange(for: container)
             var rows: [Line] = []
             manager.enumerateLineFragments(forGlyphRange: glyphs) { _, rect, _, range, _ in
                 if range.length > 0 && rect.width > 0 { rows.append(Line(rect: rect, glyphs: range)) }
             }
-            lines = rows
+            self.storage = storage; self.manager = manager; self.container = container
+            self.glyphs = glyphs; self.used = manager.usedRect(for: container); self.lines = rows
         }
     }
 
@@ -856,7 +858,7 @@ enum AdvancedTextArtwork {
         func measure(_ size: CGFloat) -> (width: CGFloat, height: CGFloat, fits: Bool) {
             let metrics = metrics(item, d, size)
             let text = string(item, d, size, fill: .white)
-            let natural = naturalWidth(text)
+            let natural = d.autoWidth || d.wrapping == "none" ? naturalWidth(text) : 0
             let width = d.autoWidth ? min(maxWidth, max(1, natural + metrics.horizontal)) : fixedWidth
             let innerWidth = max(1, width - metrics.horizontal)
             let block = TextLayout(text, width: innerWidth, wrapping: d.wrapping)

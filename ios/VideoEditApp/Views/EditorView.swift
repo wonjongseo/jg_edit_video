@@ -282,6 +282,12 @@ struct EditorView: View {
     @State var textModeHistory: [EditorSnapshot] = []
     @State var textModeRedo: [EditorSnapshot] = []
     @State var textTab = "입력"
+    @State var textPaddingDetailed = false
+    @AppStorage("frame.text.userPresets.v1") var textPresetData = Data()
+    @State var textPresetName = ""
+    @State var showTextPresetName = false
+    @State var showTextBatchSheet = false
+    @State var textBatchSelection: Set<UUID> = []
     @State var animationTab = "인"
     @State var textAnimationPreviewTime: Double = 0
     @FocusState var textFocused: Bool

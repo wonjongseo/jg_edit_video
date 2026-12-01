@@ -6,6 +6,73 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testAdvancedTextDesignRoundTripAndLegacyCompatibility() throws {
+        var source = CanvasOverlay(text: "테스트", x: 0.5, y: 0.7)
+        let legacy = try JSONEncoder().encode(source)
+        XCTAssertNil(try JSONDecoder().decode(CanvasOverlay.self, from: legacy).textDesign)
+        var design = TextDesign()
+        design.paddingLeft = 0.9; design.paddingRight = 0.2
+        design.backgroundRegion = "lines"; design.curvature = -0.7; design.textGradient = true
+        source.textDesign = design
+        let decoded = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(source))
+        XCTAssertEqual(decoded, source)
+        XCTAssertEqual(TextDesign.bound(.infinity, 0...1, fallback: 0.5), 0.5)
+    }
+
+    func testTextStyleBatchPreservesTargetIdentityAndMotion() throws {
+        var source = CanvasOverlay(text: "source", x: 0.5, y: 0.5)
+        source.textDesign = TextDesign()
+        source.textDesign?.paddingLeft = 1.3
+        source.textBoxWidth = 0.4; source.textBoxHeight = 0.2
+        var caption = CanvasOverlay(text: "caption", x: 0.3, y: 0.8, visibleFrom: 1, visibleUntil: 3, subtitleRole: "caption")
+        caption.motion = [MotionPoint(time: 1, x: 0.3, y: 0.8)]
+        var locked = CanvasOverlay(text: "locked", x: 0.5, y: 0.5, locked: true, subtitleRole: "caption")
+        locked.textDesign = nil
+        let ordinary = CanvasOverlay(text: "ordinary", x: 0.5, y: 0.5)
+        let all = [source, caption, locked, ordinary]
+        let result = TextStyleBatchPolicy.applying(source: source, selected: Set(all.map(\.id)), to: all)
+        XCTAssertEqual(result[1].textDesign, source.textDesign)
+        XCTAssertEqual(result[1].textBoxWidth, 0.4)
+        XCTAssertEqual(result[1].id, caption.id); XCTAssertEqual(result[1].text, caption.text)
+        XCTAssertEqual(result[1].motion, caption.motion); XCTAssertEqual(result[1].visibleFrom, 1)
+        XCTAssertEqual(result[1].x, 0.3); XCTAssertEqual(result[1].y, 0.8)
+        XCTAssertEqual(result[2], locked); XCTAssertEqual(result[3], ordinary)
+        XCTAssertEqual(TextStyleBatchPolicy.captions(in: all, excluding: source.id).map(\.id), [caption.id])
+    }
+
+    func testUserTextPresetExcludesContentAndForeignFontFile() throws {
+        let projectID = UUID()
+        var source = CanvasOverlay(text: "private content", x: 0.2, y: 0.7, visibleFrom: 5)
+        source.fontFile = "imported.ttf"; source.fontName = "Imported"; source.textDesign = TextDesign()
+        let preset = UserTextStylePreset(name: "test", source: source, projectID: projectID)
+        XCTAssertEqual(preset.source.text, "Aa")
+        XCTAssertNil(preset.source.visibleFrom)
+        XCTAssertEqual(preset.style(for: projectID).fontFile, "imported.ttf")
+        XCTAssertNil(preset.style(for: UUID()).fontFile)
+        XCTAssertNil(preset.style(for: UUID()).fontName)
+        XCTAssertEqual(try JSONDecoder().decode(UserTextStylePreset.self, from: JSONEncoder().encode(preset)), preset)
+    }
+
+    @MainActor
+    func testAdvancedTextArtworkMeasuresAndRenders() throws {
+        var item = CanvasOverlay(text: "FRAME 한국어\n日本語 🎬", x: 0.5, y: 0.5)
+        var design = TextDesign()
+        design.autoWidth = true; design.backgroundRegion = "lines"; design.backgroundGradient = true
+        design.textGradient = true; design.curvature = 0.6; design.borderWidth = 0.04
+        item.textDesign = design
+        let canvas = CGSize(width: 360, height: 640)
+        let small = OverlayArtwork.layout(for: item, in: canvas)
+        let large = OverlayArtwork.layout(for: item, in: CGSize(width: 720, height: 1280))
+        XCTAssertGreaterThan(small.size.width, 0); XCTAssertGreaterThan(small.size.height, 0)
+        XCTAssertEqual(large.size.width / small.size.width, 2, accuracy: 0.15)
+        let image = OverlayArtwork.image(for: item, size: small.size, fontSize: small.fontSize)
+        XCTAssertNotNil(image.cgImage)
+        let previous = small.size
+        item.textDesign?.paddingLeft = 2
+        let adjusted = OverlayArtwork.layout(for: item, in: canvas)
+        XCTAssertGreaterThan(adjusted.size.width, previous.width)
+    }
+
     func testSharedVideoToolOrder() {
         XCTAssertEqual(SharedVideoTool.allCases.map(\.rawValue),
                        ["분할", "속도", "회전", "크롭", "크기", "위치", "음량", "복제", "삭제", "더보기"])
