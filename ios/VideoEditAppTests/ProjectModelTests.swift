@@ -166,6 +166,33 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(AdvancedVisualDraft(clip: clip, layer: VideoLayer(clip: clip, start: 0)).adjustmentVolume, 0)
     }
 
+    func testCompactLandscapePrioritizesActualTrackArea() {
+        for height: CGFloat in [0, 100, 180, 220, 260, 400, 768] {
+            for lane: CGFloat in [42, 56, 82] {
+                for transitions in [false, true] {
+                    for fraction in [0.0, 0.25, 0.36, 1.0] {
+                        let base = EditorWorkspaceHeights.landscape(available: height, workFraction: fraction,
+                            mainLaneHeight: lane, hasTransitions: transitions)
+                        for delta: CGFloat in [-10000, 0, 10000] {
+                            let layout = base.movingLower(by: delta)
+                            XCTAssertEqual(layout.timeline + layout.work, layout.total, accuracy: 0.001)
+                            XCTAssertGreaterThanOrEqual(layout.timeline + 0.001, layout.minTimeline)
+                            XCTAssertGreaterThanOrEqual(layout.work + 0.001, layout.minWork)
+                            let required = EditorAdaptiveLayout.compactTimelineHeaderHeight +
+                                EditorAdaptiveLayout.compactTimelineRulerHeight + EditorAdaptiveLayout.compactTimelineTopPadding + lane
+                            if layout.total >= required {
+                                XCTAssertGreaterThanOrEqual(layout.timeline + 0.001, required)
+                            }
+                            if layout.total >= required + 58 {
+                                XCTAssertGreaterThanOrEqual(layout.work + 0.001, 58)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testWorkspaceUpperAndLowerResizeIndependently() {
         let base = EditorWorkspaceHeights.portrait(available: 720, previewFraction: 0.40, workFraction: 0.28)
         let upper = base.movingUpper(by: 40)
