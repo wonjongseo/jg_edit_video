@@ -118,6 +118,11 @@ struct TrackRowDrag {
     var targetIndex: Int
 }
 
+enum TimelinePanTrim {
+    case main(EditClip, Bool)
+    case track(StudioTrack, Bool)
+}
+
 struct TimelineHeldClip {
     enum Target {
         case main(UUID)
