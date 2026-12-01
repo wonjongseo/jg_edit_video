@@ -51,7 +51,7 @@ enum VisualMotionChannel: String, CaseIterable {
         case .scaleY: return "세로 배율"
         case .anchorX: return "앵커 X"
         case .anchorY: return "앵커 Y"
-        case .effectIntensity: return "효과 강도"
+        case .effectIntensity: return "효과 강도 배율"
         case .maskScale: return "마스크 크기"
         case .maskX: return "마스크 X"
         case .maskY: return "마스크 Y"
@@ -562,7 +562,8 @@ extension CanvasOverlay {
     }
 
     var motionPropertyFallback: [String: Double] {
-        ["textBackgroundOpacity": textBackgroundOpacity ?? 0.5, "textFillOpacity": textDesign?.fillOpacity ?? 1]
+        ["textBackgroundOpacity": textBackgroundOpacity ?? Double(OverlayArtwork.textBackgroundBaseColor(for: self).cgColor.alpha),
+         "textFillOpacity": animatedFillOpacity ?? textDesign?.fillOpacity ?? 1]
     }
 
     func motionValue(at time: Double) -> VisualMotionValue {
@@ -576,8 +577,7 @@ extension CanvasOverlay {
         let value = motionValue(at: time)
         if visualTracks[.textBackgroundOpacity]?.isEmpty == false { copy.textBackgroundOpacity = value.scalar(.textBackgroundOpacity) }
         if visualTracks[.textFillOpacity]?.isEmpty == false {
-            var design = textDesign ?? TextDesign()
-            design.fillOpacity = value.scalar(.textFillOpacity); copy.textDesign = design
+            copy.animatedFillOpacity = value.scalar(.textFillOpacity)
         }
         return copy
     }
@@ -758,7 +758,7 @@ extension EditClip {
 
     var motionPropertyFallback: [String: Double] {
         var values = motionColorFallback
-        values["effectIntensity"] = effectIntensity ?? 1
+        values["effectIntensity"] = 1
         values["maskScale"] = advancedMask?.scale ?? 1
         values["maskX"] = advancedMask?.x ?? 0.5
         values["maskY"] = advancedMask?.y ?? 0.5
