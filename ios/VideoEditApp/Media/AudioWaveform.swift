@@ -38,6 +38,10 @@ struct AudioWaveform: Sendable {
             min(length, max(0, (start + Double(i) * bin - clipStart) / speed))
         }
         switch mode {
+        case .beats:
+            return periodicBeatRanges(first: first, last: last, bin: bin / speed, length: length, origin: time(first))
+        case .highlights:
+            return highlightRanges(first: first, last: last, bin: bin / speed, length: length, origin: time(first))
         case .silence:
             let threshold = Float(pow(10.0, -42.0 / 20))
             var quietStart: Int? = nil
@@ -84,6 +88,75 @@ struct AudioWaveform: Sendable {
             cuts.append(length)
             return zip(cuts, cuts.dropFirst()).map { $0.0..<$0.1 }
         }
+    }
+
+    // 진폭 상승의 자기상관으로 반복 주기를 추정하고 실제 onset에 위상을 맞춥니다.
+    // 불규칙한 음성이나 명확한 반복이 없으면 분할을 만들지 않습니다.
+    func periodicBeatRanges(first: Int, last: Int, bin: Double, length: Double, origin: Double) -> [Range<Double>]? {
+        guard bin > 0, bin <= 0.04, length >= 3, last - first > 2 else { return nil }
+        let samples = Array(peaks[first..<last]).map { Double($0) }
+        guard samples.allSatisfy(\.isFinite) else { return nil }
+        let novelty = zip(samples.dropFirst(), samples).map { max(0, log1p(12 * $0.0) - log1p(12 * $0.1)) }
+        let energy = novelty.reduce(0) { $0 + $1 * $1 }
+        guard energy > 0.1 else { return nil }
+        let minLag = max(1, Int(ceil(60 / 200 / bin)))
+        let maxLag = min(novelty.count / 3, Int(floor(60 / 60 / bin)))
+        guard maxLag >= minLag else { return nil }
+        var best = (lag: 0, score: 0.0)
+        for lag in minLag...maxLag {
+            var sum = 0.0, left = 0.0, right = 0.0
+            for i in lag..<novelty.count {
+                let a = novelty[i], b = novelty[i-lag]
+                sum += a*b; left += a*a; right += b*b
+            }
+            let score = sum / max(0.000001, sqrt(left*right))
+            // 같은 박자의 두 배 주기보다 짧고 충분히 강한 주기를 선호합니다.
+            if score > best.score + 0.025 { best = (lag, score) }
+        }
+        guard best.lag > 0, best.score >= 0.28 else { return nil }
+        var phases = [Double](repeating: 0, count: best.lag)
+        for (i, value) in novelty.enumerated() { phases[i % best.lag] += value }
+        guard let phase = phases.indices.max(by: { phases[$0] < phases[$1] }) else { return nil }
+        var cuts = [0.0]
+        let radius = max(1, Int(Double(best.lag)*0.15))
+        for index in stride(from: phase, to: novelty.count, by: best.lag) {
+            let lo = max(0, index-radius), hi = min(novelty.count-1, index+radius)
+            let peak = (lo...hi).max(by: { novelty[$0] < novelty[$1] }) ?? index
+            let t = origin + Double(peak+1)*bin
+            if novelty[peak] > 0.06, t - (cuts.last ?? 0) >= 0.16, length - t >= 0.16, cuts.count < 120 { cuts.append(t) }
+        }
+        guard cuts.count >= 3 else { return nil }
+        cuts.append(length)
+        return zip(cuts, cuts.dropFirst()).map { $0.0..<$0.1 }
+    }
+
+    // 오디오 활동도 기반 요약: 높은 활동도 구간을 시간 순서로 유지합니다.
+    // 의미/장면 인식으로 오인하지 않도록 UI에 기준을 명시합니다.
+    func highlightRanges(first: Int, last: Int, bin: Double, length: Double, origin: Double) -> [Range<Double>]? {
+        guard length >= 4, bin > 0 else { return nil }
+        let window = max(1, Int(min(Double(last-first), ceil(2 / bin))))
+        var candidates: [(Range<Double>, Double)] = []
+        for i in stride(from: first, to: last, by: window) {
+            let end = min(last, i+window)
+            let values = peaks[i..<end].map { Double($0) }
+            guard values.allSatisfy(\.isFinite) else { return nil }
+            let a = max(0, origin + Double(i-first)*bin), b = min(length, origin + Double(end-first)*bin)
+            guard b-a >= 0.4 else { continue }
+            let rms = sqrt(values.reduce(0) { $0+$1*$1 } / Double(values.count))
+            if rms >= 0.015 { candidates.append((a..<b,rms)) }
+        }
+        guard !candidates.isEmpty else { return nil }
+        var budget = max(2, length*0.4), selected: [Range<Double>] = []
+        for (range, _) in candidates.sorted(by: { $0.1 > $1.1 }) where budget > 0 && selected.count < 120 {
+            selected.append(range); budget -= range.upperBound-range.lowerBound
+        }
+        var merged: [Range<Double>] = []
+        for range in selected.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let previous = merged.last, range.lowerBound - previous.upperBound <= 0.15 {
+                merged[merged.count-1] = previous.lowerBound..<range.upperBound
+            } else { merged.append(range) }
+        }
+        return merged
     }
 
     // 오디오를 모두 메모리에 올리지 않고 디코딩한 구간별 최대 진폭만 보관합니다.
