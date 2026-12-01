@@ -66,6 +66,20 @@ extension EditorView {
     }
 
     // 일반 화면에서는 진입만 하고, 키프레임 편집 화면 안에서는 현재 키를 추가/삭제합니다.
+    func addGeneralVisualKeyframe() {
+        guard motionDraft == nil, !previewLoading, previewError == nil, !audioBusy,
+              trimDragClipID == nil, trackDrag == nil, clipDragID == nil,
+              var draft = contextualMotionDraft else { return }
+        pausePlayback()
+        guard draft.addKeyIfMissing(at: playhead, frameDuration: motionFrameDuration) else { return }
+        let updated = draft.applying(to: project)
+        pushUndo()
+        project = updated
+        persist()
+        refreshPreview()
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
     func contextualMotionButton(_ draft: VisualMotionDraft) -> some View {
         let hasKey = draft.key(at:playhead, frameDuration: motionFrameDuration) != nil
         let active = motionDraft != nil
@@ -542,12 +556,9 @@ extension EditorView {
     func motionDetailLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         return EditorResizableSplit(size: size,
-            storedFraction: landscape ? motionLandscapePanelFraction : motionPortraitPanelFraction,
-            defaultFraction: landscape ? 0.55 : 0.68, label: "키프레임 상세 편집 영역",
-            save: { fraction in
-                if landscape { motionLandscapePanelFraction = Double(fraction) }
-                else { motionPortraitPanelFraction = Double(fraction) }
-            }, preview: AnyView(motionDetailPreview), panel: AnyView(motionDetailPanel))
+            storedFraction: sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: "키프레임 상세 편집 영역",
+            save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(motionDetailPreview), panel: AnyView(motionDetailPanel))
             .modifier(MotionTemplateConfirmation(show: $motionPresetConfirm,
                 cancel: { motionPendingPreset = nil },
                 apply: {
