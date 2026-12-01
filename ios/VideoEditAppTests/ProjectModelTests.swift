@@ -4424,7 +4424,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(CompositionBuilder.requiresAlternatingMainVideoTracks([first, contiguous]))
     }
 
-    func testTextDuplicatePreservesPoseAndMovesKeysIntoSameRow() throws {
+    func testTextDuplicatePreservesPoseAndTimeOnIndependentRow() throws {
         let clip = EditClip(fileName: "a.mp4", sourceDuration: 12, end: 12)
         var original = CanvasOverlay(text: "hello", x: 0.23, y: 0.72,
                                      visibleFrom: 1, visibleUntil: 3)
@@ -4437,17 +4437,18 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(duplicate.x, original.x)
         XCTAssertEqual(duplicate.y, original.y)
         XCTAssertEqual(duplicate.rotation, original.rotation)
-        XCTAssertEqual(duplicate.interval(duration: 12), 3...5)
-        XCTAssertEqual(duplicate.motion?.first?.time, 3.5)
-        XCTAssertEqual(duplicate.scaleMotion?.first?.time, 4)
-        XCTAssertEqual(project.textTimelineRows[duplicate.id], project.textTimelineRows[original.id])
-        let sameTime = try XCTUnwrap(project.duplicateTextOverlay(id: original.id, sameTime: true))
-        XCTAssertEqual(sameTime.interval(duration: 12), 1...3)
-        XCTAssertEqual(sameTime.motion, original.motion)
-        XCTAssertNotEqual(project.textTimelineRows[sameTime.id], project.textTimelineRows[original.id])
-        XCTAssertFalse(project.moveTextOverlay(id: sameTime.id, toRow: project.textTimelineRows[original.id]))
-        XCTAssertTrue(project.moveTextOverlay(id: duplicate.id, toRow: nil))
+        XCTAssertEqual(duplicate.interval(duration: 12), 1...3)
+        XCTAssertEqual(duplicate.motion, original.motion)
+        XCTAssertEqual(duplicate.scaleMotion, original.scaleMotion)
         XCTAssertNotEqual(project.textTimelineRows[duplicate.id], project.textTimelineRows[original.id])
+        XCTAssertFalse(project.moveTextOverlay(id: duplicate.id, toRow: project.textTimelineRows[original.id]))
+        let other = CanvasOverlay(text: "next", x: 0.4, y: 0.4, visibleFrom: 4, visibleUntil: 6)
+        project.overlays = project.canvasOverlays + [other]
+        XCTAssertTrue(project.moveTextOverlay(id: duplicate.id, toRow: project.textTimelineRows[other.id]))
+        XCTAssertEqual(project.textTimelineRows[duplicate.id], project.textTimelineRows[other.id])
+        XCTAssertEqual(project.canvasOverlays.first(where: { $0.id == duplicate.id })?.motion, original.motion)
+        XCTAssertTrue(project.moveTextOverlay(id: duplicate.id, toRow: nil))
+        XCTAssertNotEqual(project.textTimelineRows[duplicate.id], project.textTimelineRows[other.id])
         let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
         XCTAssertEqual(decoded.textTimelineRows, project.textTimelineRows)
         XCTAssertEqual(decoded.canvasOverlays, project.canvasOverlays)
@@ -4474,6 +4475,35 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(draft.addKeyIfMissing(at: 5))
         XCTAssertTrue(draft.addKeyIfMissing(at: 2))
         XCTAssertEqual(draft.times.count, 2)
+    }
+
+    func testDynamicTimelineZoomFitsLongProjectsWithoutChangingPlayhead() {
+        for duration: Double in [0.2, 1, 10, 60, 600, 3600, 86400] {
+            for width: CGFloat in [100, 200, 300, 550, 1024] {
+                let minimum = TimelineZoomLayout.minimum(duration: duration, width: width)
+                let fit = TimelineZoomLayout.fit(duration: duration, width: width)
+                XCTAssertGreaterThanOrEqual(fit, minimum)
+                XCTAssertLessThanOrEqual(fit, TimelineZoomLayout.maximum)
+                XCTAssertLessThanOrEqual(CGFloat(duration) * fit * 60, width + 0.001)
+                for playhead in [0, duration / 3, duration] {
+                    let center = TimelineZoomLayout.center(playhead: playhead, offset: 0, duration: duration, width: width, zoom: fit)
+                    XCTAssertEqual(center, duration / 2, accuracy: 0.001)
+                    let x = width / 2 + CGFloat(playhead - center) * 60 * fit
+                    XCTAssertGreaterThanOrEqual(x, 0)
+                    XCTAssertLessThanOrEqual(x, width)
+                }
+                let interval = TimelineZoomLayout.tickInterval(pps: fit * 60)
+                XCTAssertGreaterThanOrEqual(CGFloat(interval) * fit * 60 + 0.001, 48)
+            }
+        }
+        XCTAssertEqual(TimelineZoomLayout.maximum, 32)
+    }
+
+    func testFlatToolbarUsesSharedMetrics() {
+        XCTAssertEqual(EditorToolbarMetrics.iconSize, 15)
+        XCTAssertEqual(EditorToolbarMetrics.labelSize, 9)
+        XCTAssertEqual(EditorToolbarMetrics.height, 44)
+        XCTAssertEqual(EditorToolbarMetrics.width, 64)
     }
 
     func testCenteredTransportKeepsPlaybackAtExactCenter() {
