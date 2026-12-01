@@ -297,6 +297,54 @@ struct EditProject: Identifiable, Codable, Hashable {
 
     // 원본은 그대로 참조하고 편집 식별자만 새로 만듭니다.
     // 원래 다음 클립으로 가던 전환은 복제본 뒤의 실제 경계로 이동합니다.
+    // 재생 위치가 클립 내부이면 해당 클립 뒤의 경계를 사용합니다. 원본을 자동 분할하지 않습니다.
+    func mainMediaInsertionIndex(at time: Double) -> Int {
+        guard time.isFinite else { return clips.count }
+        if time <= 0.000001 { return 0 }
+        var cursor = 0.0
+        for (index, clip) in clips.enumerated() {
+            cursor += clip.duration
+            if time <= cursor + 0.000001 { return index + 1 }
+        }
+        return clips.count
+    }
+
+    // 삽입 경계 뒤의 연결 레이어를 기존 리플 정책에 따라 이동합니다.
+    // 기존 전환은 기존 오른쪽 클립 앞 경계로 옮기고 새 미디어 사이에 임의로 적용하지 않습니다.
+    @discardableResult
+    mutating func insertMainMedia(_ imported: [EditClip], before rightID: UUID?) -> Double? {
+        guard !imported.isEmpty, imported.allSatisfy({ $0.duration.isFinite && $0.duration > 0 }) else { return nil }
+        let index: Int
+        if let rightID {
+            guard let found = clips.firstIndex(where: { $0.id == rightID }) else { return nil }
+            index = found
+        } else { index = clips.count }
+        let boundary = clips.prefix(index).reduce(0.0) { $0 + $1.duration }
+        var newClips = imported
+        if index > 0, index < clips.count {
+            let left = clips[index - 1]
+            let right = clips[index]
+            if TransitionTiming.raw(left: left, right: right) != nil {
+                let last = newClips.count - 1
+                newClips[last].transitionOut = left.transitionOut
+                newClips[last].transitionTarget = right.id
+                newClips[last].transitionDuration = left.transitionDuration
+                newClips[last].transitionBefore = left.transitionBefore
+                newClips[last].transitionAfter = left.transitionAfter
+            }
+            clips[index - 1].transitionOut = nil
+            clips[index - 1].transitionTarget = nil
+            clips[index - 1].transitionDuration = nil
+            clips[index - 1].transitionBefore = nil
+            clips[index - 1].transitionAfter = nil
+        }
+        if index < clips.count {
+            shiftLayers(startingAt: boundary, by: newClips.reduce(0.0) { $0 + $1.duration })
+        }
+        clips.insert(contentsOf: newClips, at: index)
+        return boundary
+    }
+
     mutating func duplicateMainClip(id: UUID) -> EditClip? {
         guard let index = clips.firstIndex(where: { $0.id == id }),
               clips[index].duration.isFinite, clips[index].duration > 0 else { return nil }
