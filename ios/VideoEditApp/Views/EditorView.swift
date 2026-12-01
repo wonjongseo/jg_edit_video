@@ -388,6 +388,7 @@ struct EditorView: View {
     @State var advancedVisualPlayAfterBuild = false
     @State var advancedTimeRequest: AdvancedTimeRequest?
     @State var smartEditPlan: SmartClipEditPlan?
+    @State var smartEditBase: EditProject?
     @State var showEditingTemplates = false
     @State var advancedProcessing: String?
     @State var advancedProgress: Double?
