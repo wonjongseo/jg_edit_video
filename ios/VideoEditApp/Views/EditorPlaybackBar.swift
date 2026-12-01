@@ -81,7 +81,8 @@ extension EditorView {
 
     func workspaceHistoryButtons(buttonWidth: CGFloat) -> some View {
         let blocked = advancedVisualDraft != nil || textMode || audioBusy || trimDragClipID != nil ||
-            clipDragID != nil || trackDrag != nil || mainClipSpeedDraft != nil || mainClipRotationDraft != nil
+            clipDragID != nil || trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil ||
+            importing || mainClipSpeedDraft != nil || mainClipRotationDraft != nil
         return HStack(spacing: 0) {
             Button { finishMotionEditor(save:true); undo() } label: {
                 Image(systemName: "arrow.uturn.backward").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
@@ -119,12 +120,8 @@ extension EditorView {
                 .accessibilityLabel(hasKey ? "현재 위치에 음량 키프레임 있음" : "음량 키프레임 추가")
         } else {
             Button {} label: {
-                VStack(spacing: 2) {
-                    Image(systemName: "diamond").font(.system(size: 17, weight: .semibold))
-                    Text("키프레임").font(.system(size: 9, weight: .semibold))
-                }.frame(width: 54, height: 44)
-                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-            }.buttonStyle(.plain).disabled(true).opacity(0.4)
+                EditorActionTile(title: "키프레임", icon: "diamond", toolbar: true)
+            }.buttonStyle(.plain).disabled(true)
                 .accessibilityLabel("키프레임").accessibilityHint("편집할 클립을 선택하세요.")
         }
     }
