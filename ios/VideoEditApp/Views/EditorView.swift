@@ -291,6 +291,10 @@ struct EditorView: View {
     @State var audioTab: AudioEditorTab = .home
     @State var audioTimelineTool: AudioEditTool?
     @State var audioSpeedDraft: AudioSpeedDraft?
+    @State var audioKeyframeDraft: AudioCue?
+    @State var audioKeyframeAutoAdd = true
+    @State var audioKeyframeCopiedValue: Double?
+    @State var audioVolumeApplyAll = false
     @State var audioOpenedFromMore = false
     @State var audioEditMessage: String?
     @State var audioReconnectRequest: OriginalAudioReconnectRequest?
