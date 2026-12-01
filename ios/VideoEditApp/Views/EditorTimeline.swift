@@ -867,10 +867,13 @@ extension EditorView {
             .simultaneousGesture(SpatialTapGesture().onEnded { event in
                 guard canSelectTimelineClipByTap else { return }
                 // 이미 선택한 클립의 키프레임 표식만 탐색 예외로 처리합니다.
-                if activeTool == "오디오", audioTimelineTool == .keyframe, selectedTrack == row.id,
+                if !isTrackLocked(row.id), motionDraft == nil,
                    let marker = annotations.keyframe(at: event.location, in: slice,
                                                     size: CGSize(width: max(1, slice.width), height: max(1, height))) {
-                    seek(to: range.time(at: marker.fraction))
+                    guard audioTimelineTool == nil || (audioTimelineTool == .keyframe && selectedTrack == row.id) else { return }
+                    selectTrack(row)
+                    if audioTimelineTool != .keyframe { toggleAudioTimelineTool(.keyframe) }
+                    seek(to: range.time(at: marker.fraction), immediateStill: true)
                 } else {
                     selectTrack(row)
                 }
@@ -927,10 +930,11 @@ extension EditorView {
                 let draft = activeMotionDraft(for: row)
                 if let draft {
                     motionTimelineMarkers(times: draft.times.map { draft.globalTime($0) },
-                        range: range, active: true, markerY: 7)
+                        range: range, active: true, markerY: 7, visualTarget: draft.target)
                 } else {
-                    let interactive = motionDraft == nil && motionTarget(for:row.id) == selectedMotionTarget && selectedMotionTarget != nil
-                    motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, active: interactive, markerY: 5)
+                    let target = motionTarget(for: row.id)
+                    let interactive = motionDraft == nil && target != nil && !locked && !hidden
+                    motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, active: interactive, markerY: 5, visualTarget: target)
                 }
             }
             .offset(x: width / 2 + CGFloat(range.lowerBound - timelineCenterTime) * pps)
@@ -950,7 +954,7 @@ extension EditorView {
 
     // 선택한 클립의 마름모를 눌러 이동할 수 있습니다. 자동 키 모드 밖에서는 추가하지 않습니다.
     func motionTimelineMarkers(times: [Double], range: ClosedRange<Double>,
-                                       active: Bool, markerY: CGFloat, mainClipID: UUID? = nil) -> some View {
+                                       active: Bool, markerY: CGFloat, mainClipID: UUID? = nil, visualTarget: VisualMotionTarget? = nil) -> some View {
         GeometryReader { geo in
             let duration = max(0.001,range.upperBound-range.lowerBound)
             let inset = min(geo.size.width/2, active ? 9 : 4)
@@ -968,9 +972,10 @@ extension EditorView {
                 let x = min(geo.size.width-inset,max(inset,geo.size.width*(time-range.lowerBound)/duration))
                 if active {
                     let selected = abs(playhead-time)<0.5*motionFrameDuration &&
-                        (mainClipID.map { motionDraft?.target == .main($0) || (motionDraft == nil && selectedMotionTarget == .main($0)) } ?? true)
+                        ((visualTarget ?? mainClipID.map { .main($0) }).map { motionDraft?.target == $0 || (motionDraft == nil && selectedMotionTarget == $0) } ?? true)
                     Button {
                         if let mainClipID { selectMainMotionMarker(clipID: mainClipID, globalTime: time) }
+                        else if let visualTarget { selectVisualMotionMarker(target: visualTarget, globalTime: time) }
                         else if let draft = motionDraft { motionSelectKey(draft.storageTime(time)) }
                         else { seek(to:time) }
                     } label: {
