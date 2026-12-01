@@ -10,6 +10,16 @@ import Translation
 import AudioToolbox
 import Vision
 
+private enum EditorStandardToolRoute {
+    case main(EditClip, MainClipTool)
+    case audio(AudioCue)
+    case legacyAudio(String)
+    case overlay(CanvasOverlay)
+    case textCreation
+    case pip(VideoLayer)
+    case navigation
+}
+
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     var selectedItemDescription: String? {
@@ -20,13 +30,42 @@ extension EditorView {
         return "클립 \(index + 1) · \(clip.duration.timeLabel)"
     }
 
-    // 선택 여부와 관계없이 동일한 영역을 예약합니다. 긴 도구는 내부에서만 스크롤합니다.
+    private var standardToolRoute: EditorStandardToolRoute {
+        if activeTool == "자르기", selectedTrack == nil, let clip = selectedClip, let tool = mainClipTool {
+            return .main(clip, tool)
+        } else if activeTool == "오디오", let cue = selectedAudioCue {
+            return .audio(cue)
+        } else if activeTool == "오디오", selectedTrack == .music, let file = project.musicFile {
+            return .legacyAudio(file)
+        } else if let item = selectedInspectorOverlay {
+            return .overlay(item)
+        } else if activeTool == "텍스트" {
+            return .textCreation
+        } else if activeTool == "영상 레이어",
+                  let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
+                  selectedTrack == .pip(layer.id) {
+            return .pip(layer)
+        }
+        return .navigation
+    }
+
+    var standardToolPanelMode: EditorStandardPanelLayout.Mode {
+        switch standardToolRoute {
+        case .navigation:
+            if hasContextualInspectorActions {
+                return inspectorOpen ? .inspectorExpanded : .inspectorCollapsed
+            }
+            return .navigation
+        default:
+            return .trackEditing
+        }
+    }
+
+    // 전체 도구에는 한 줄 높이만, 트랙 편집에는 동일한 두 줄 높이를 예약합니다.
     func standardToolPanel(availableHeight: CGFloat) -> some View {
-        let height = EditorStandardPanelLayout.toolHeight(available: availableHeight)
+        let height = EditorStandardPanelLayout.toolHeight(available: availableHeight, mode: standardToolPanelMode)
         return ScrollView(.vertical) {
-            AnyView(toolPanel)
-                .frame(minHeight: height, alignment: .bottom)
-                .frame(maxWidth: .infinity)
+            toolPanel.frame(maxWidth: .infinity)
         }
         .scrollIndicators(.visible)
         .frame(height: height)
@@ -36,28 +75,27 @@ extension EditorView {
 
     @ViewBuilder
     var toolPanel: some View {
-        if activeTool == "자르기", selectedTrack == nil, let clip = selectedClip, let tool = mainClipTool {
+        switch standardToolRoute {
+        case let .main(clip, tool):
             mainClipPanel(clip, tool: tool)
-        } else if activeTool == "오디오", let cue = selectedAudioCue {
+        case let .audio(cue):
             audioTimelinePanel(cue).id(cue.id)
-        } else if activeTool == "오디오", selectedTrack == .music, let file = project.musicFile {
+        case let .legacyAudio(file):
             audioLegacyTimelinePanel(file)
-        } else if let item = selectedInspectorOverlay {
+        case let .overlay(item):
             contextualOverlayPanel(item)
-        } else if activeTool == "텍스트" {
+        case .textCreation:
             textCreationPanel
-        } else if activeTool == "영상 레이어",
-                  let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
-                  selectedTrack == .pip(layer.id) {
+        case let .pip(layer):
             contextualPIPPanel(layer)
-        } else {
+        case .navigation:
             generalToolPanel
         }
     }
 
     // 타임라인에서 메인 클립을 탭하면 전용 메뉴로 전환하고 전체 도구로 돌아갈 수 있습니다.
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 2) {
             mainClipPanelHeader(clip, tool: tool)
             Group {
                 switch tool {
@@ -80,9 +118,9 @@ extension EditorView {
                 }
             }
             // 완료/뒤로 탭 순간에 패널 높이가 바뀌어 다른 컨트롤을 누르는 일을 방지합니다.
-            .frame(minHeight: 97, alignment: .top)
+            .frame(minHeight: EditorActionLayout.standardGridHeight, alignment: .top)
         }
-        .padding(.horizontal, 10).padding(.vertical, 3)
+        .padding(.horizontal, 10).padding(.vertical, 2)
         .frame(maxWidth: .infinity)
         .background(AppTheme.background)
         .contentShape(Rectangle())
@@ -643,7 +681,7 @@ extension EditorView {
                 }
             }
             toolNavigation
-        }.padding(.vertical, 5).background(AppTheme.background)
+        }.padding(.vertical, 2).background(AppTheme.background)
     }
 
     var inspectorActions: some View {
