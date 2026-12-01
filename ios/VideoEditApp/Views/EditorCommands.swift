@@ -86,13 +86,27 @@ extension EditorView {
         return time > clip.start + margin && time < clip.end - margin
     }
 
+    func openMainMediaPicker(before rightID: UUID? = nil) {
+        guard !importing, !audioBusy, motionDraft == nil, advancedVisualDraft == nil, !textMode else { return }
+        finishMotionEditor(save: true)
+        pausePlayback()
+        addingVideoLayer = false
+        mainInsertionBeforeID = rightID
+        showAddPicker = true
+    }
+
+    func openMainMediaPickerAtPlayhead() {
+        let index = project.mainMediaInsertionIndex(at: playhead)
+        openMainMediaPicker(before: index < project.clips.count ? project.clips[index].id : nil)
+    }
+
     func appendAssets(_ assets: [PHAsset]) async {
-        defer { importing = false; addingVideoLayer = false }
+        defer { importing = false; addingVideoLayer = false; mainInsertionBeforeID = nil }
         do {
             let clips = try await library.importClips(fromAssets: assets, projectID: project.id)
-            let insertionTime = project.duration
-            pushUndo()
+            guard !clips.isEmpty else { return }
             if addingVideoLayer {
+                pushUndo()
                 let layers = clips.map { clip -> VideoLayer in
                     var muted = clip; muted.volume = 0
                     return VideoLayer(clip: muted, start: min(playhead, max(0, project.duration - 0.1)))
@@ -100,7 +114,12 @@ extension EditorView {
                 project.videoLayers = (project.videoLayers ?? []) + layers
                 if let first = layers.first { pipSelection = first.id; selectedTrack = .pip(first.id) }
             } else {
-                project.clips.append(contentsOf: clips)
+                var updated = project
+                guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID) else {
+                    importError = "삽입 위치가 변경되었습니다. 다시 선택해 주세요."; return
+                }
+                pushUndo(); project = updated
+                timelineViewportOffset = 0
                 selectedClipID = clips.first?.id
                 selectedTrack = nil; pipSelection = nil; overlaySelection = nil
                 mainClipTool = .actions; mainClipSpeedDraft = nil
@@ -111,12 +130,12 @@ extension EditorView {
     }
 
     func appendMedia(_ items: [PhotosPickerItem]) async {
-        defer { importing = false; addItems = []; addingVideoLayer = false }
+        defer { importing = false; addItems = []; addingVideoLayer = false; mainInsertionBeforeID = nil }
         do {
             let clips = try await library.importClips(from: items, projectID: project.id)
-            let insertionTime = project.duration
-            pushUndo()
+            guard !clips.isEmpty else { return }
             if addingVideoLayer {
+                pushUndo()
                 let layers = clips.map { clip -> VideoLayer in
                     var muted = clip
                     muted.volume = 0
@@ -128,7 +147,12 @@ extension EditorView {
                 refreshPreview()
                 return
             }
-            project.clips.append(contentsOf: clips)
+            var updated = project
+            guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID) else {
+                importError = "삽입 위치가 변경되었습니다. 다시 선택해 주세요."; return
+            }
+            pushUndo(); project = updated
+            timelineViewportOffset = 0
             selectedClipID = clips.first?.id
             selectedTrack = nil; pipSelection = nil; overlaySelection = nil
             mainClipTool = .actions; mainClipSpeedDraft = nil
