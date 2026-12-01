@@ -48,7 +48,7 @@ extension EditorView {
 
     var portraitWorkspace: some View {
         VStack(spacing: 0) {
-            topBar.disabled(advancedVisualDraft != nil)
+            topBar.disabled(advancedVisualDraft != nil || textMode)
             GeometryReader { geometry in
                 let base = workspacePortraitBase(height: geometry.size.height)
                 let layout = base.movingUpper(by: workspaceUpperTranslation).movingLower(by: workspaceLowerTranslation)
@@ -65,7 +65,7 @@ extension EditorView {
                     .clipped()
                     workspaceUpperHandle(height: geometry.size.height)
                     AnyView(timeline).frame(height: layout.timeline).clipped()
-                        .allowsHitTesting(advancedVisualDraft == nil)
+                        .allowsHitTesting(advancedVisualDraft == nil && !textMode)
                     workspaceLowerHandle(height: geometry.size.height, landscape: false)
                     standardToolPanel(height: layout.work).clipped()
                 }
@@ -85,12 +85,12 @@ extension EditorView {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             GeometryReader { geometry in
                 VStack(spacing: 0) {
-                    topBar.disabled(advancedVisualDraft != nil)
+                    topBar.disabled(advancedVisualDraft != nil || textMode)
                     GeometryReader { right in
                         let layout = workspaceLandscapeBase(height: right.size.height).movingLower(by: workspaceLowerTranslation)
                         VStack(spacing: 0) {
                             AnyView(timeline).frame(height: layout.timeline).clipped()
-                                .allowsHitTesting(advancedVisualDraft == nil)
+                                .allowsHitTesting(advancedVisualDraft == nil && !textMode)
                             workspaceLowerHandle(height: right.size.height, landscape: true)
                             standardToolPanel(height: layout.work).clipped()
                         }

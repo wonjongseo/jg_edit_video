@@ -23,23 +23,26 @@ extension EditorView {
         guard let draft = canvasDraft else { return }
         canvasRevision = UUID()
         pausePlayback()
-        if immediate || canvasPreviewRatio != draft.ratio {
-            cancelCanvasPreviewTasks()
+        if canvasPreviewRatio != draft.ratio {
             refreshPreview()
             return
         }
+        // Keep an in-flight render alive while sliders move; new values are
+        // coalesced, not continuously cancelled. Rebuild for final playback.
+        requestCanvasFastFrame()
         canvasSettleTask?.cancel()
         canvasSettleTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
+            do { try await Task.sleep(for: .milliseconds(immediate ? 80 : 240)) }
+            catch { return }
             guard !Task.isCancelled, canvasDraft != nil else { return }
             canvasSettleTask = nil
-            refreshPreview()
+            if !previewLoading, canvasBuiltRevision != canvasRevision { refreshPreview() }
         }
-        requestCanvasFastFrame()
     }
 
     func requestCanvasFastFrame() {
-        guard canvasRefreshTask == nil, canvasDraft != nil else { return }
+        guard canvasRefreshTask == nil, canvasDraft != nil,
+              canvasRenderedRevision != canvasRevision, !previewLoading else { return }
         let token = UUID(); canvasTaskToken = token
         canvasRefreshTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(45))
@@ -51,21 +54,27 @@ extension EditorView {
                     if canvasRevision != revision { requestCanvasFastFrame() }
                 }
             }
-            guard let draft = canvasDraft, draft.ratio == canvasPreviewRatio, !previewLoading,
-                  let item = player.currentItem, let composition = item.videoComposition,
-                  composition.customVideoCompositorClass != nil else { return }
+            guard let draft = canvasDraft, draft.ratio == canvasPreviewRatio, !previewLoading else { return }
+            guard let item = player.currentItem, let composition = item.videoComposition,
+                  composition.customVideoCompositorClass != nil else {
+                if canvasBuiltRevision != revision { refreshPreview() }
+                return
+            }
             let time = playhead, decodeTime = previewDecodeTime(playhead, item: item)
             let clips = draft.applying(to: project.clips).filter { draft.affects($0) }
             let overrides = Dictionary(uniqueKeysWithValues: clips.map { ($0.id, $0) })
             cancelPreviewStill(clear: false)
             do {
                 let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
-                    videoComposition: composition, time: decodeTime, canvasOverrides: overrides)
+                    videoComposition: composition, time: decodeTime, canvasOverrides: overrides, motionPreviewTime: time)
                 guard !Task.isCancelled, canvasTaskToken == token, canvasDraft != nil,
                       player.currentItem === item, !wantsPlayback, abs(playhead - time) < 0.025 else { return }
                 previewStillImage = UIImage(cgImage: frame); previewStillTime = time; previewStillError = nil
+                canvasRenderedRevision = revision
             } catch {
-                // 정지 프레임을 유지하고 입력 종료 후 정상 합성으로 복구합니다.
+                guard !Task.isCancelled, canvasTaskToken == token else { return }
+                if canvasBuiltRevision != revision, !previewLoading { refreshPreview() }
+                else { previewStillError = "캔버스 미리보기 실패: " + error.localizedDescription }
             }
         }
     }

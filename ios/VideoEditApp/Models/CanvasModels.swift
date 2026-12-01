@@ -86,6 +86,22 @@ enum CanvasBackdrop: Equatable {
 
 // 새 중심 좌표는 캔버스 자체의 비율입니다. 이전 프로젝트의 정렬 좌표는 그대로 해석합니다.
 enum CanvasPlacement {
+    static func center(source: CGSize, canvas: CGSize, clip: EditClip) -> CGPoint {
+        guard source.width > 0, source.height > 0, canvas.width > 0, canvas.height > 0 else {
+            return CGPoint(x: clip.canvasCenterX ?? 0.5, y: clip.canvasCenterY ?? 0.5)
+        }
+        let box = rect(source: source, canvas: canvas, clip: clip)
+        return CGPoint(x: box.midX / canvas.width, y: box.midY / canvas.height)
+    }
+
+    static func setCenter(_ clip: inout EditClip, x: Double?, y: Double?, current: CGPoint) {
+        if let x, x.isFinite { clip.canvasCenterX = min(1, max(0, x)) }
+        else if clip.canvasCenterX == nil { clip.canvasCenterX = min(1, max(0, Double(current.x))) }
+        if let y, y.isFinite { clip.canvasCenterY = min(1, max(0, y)) }
+        else if clip.canvasCenterY == nil { clip.canvasCenterY = min(1, max(0, Double(current.y))) }
+        clip.canvasX = nil; clip.canvasY = nil; clip.alignment = nil
+    }
+
     static func rect(source: CGSize, canvas: CGSize, clip: EditClip) -> CGRect {
         guard source.width > 0, source.height > 0, canvas.width > 0, canvas.height > 0 else { return .zero }
         let fit = min(canvas.width / source.width, canvas.height / source.height)

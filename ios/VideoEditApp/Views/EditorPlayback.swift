@@ -235,9 +235,12 @@ extension EditorView {
         cancelPreviewStill(clear: false)
         let token = previewStillGeneration
         let target = motionDecodeTime(logicalTime,item:item)
-        let canvasOverrides = motionCanvasOverrides
+        let canvasOverrides = canvasDraft.map { draft in
+            Dictionary(uniqueKeysWithValues: draft.applying(to: project.clips).filter { draft.affects($0) }.map { ($0.id, $0) })
+        } ?? motionCanvasOverrides
         let pipOverrides = motionPIPOverrides
-        let motionPreviewTime = (motionDraft != nil || advancedVisualUsesFastPreview) ? logicalTime : nil
+        let canvasStillRevision = canvasDraft != nil ? canvasRevision : nil
+        let motionPreviewTime = (canvasDraft != nil || motionDraft != nil || advancedVisualUsesFastPreview) ? logicalTime : nil
         previewStillItem = item
         previewStillRequestedTime = logicalTime
         previewStillTask = Task { @MainActor in
@@ -252,8 +255,13 @@ extension EditorView {
                 guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item,
                       !wantsPlayback, abs(playhead - logicalTime) < 0.025 else { return }
                 let image = UIImage(cgImage: frame)
+                if let canvasStillRevision, canvasStillRevision != canvasRevision {
+                    requestCanvasFastFrame()
+                    return
+                }
                 previewStillImage = image
                 previewStillTime = logicalTime
+                if let canvasStillRevision { canvasRenderedRevision = canvasStillRevision }
                 previewStillSuccessfulGeneration = token
                 previewStillError = nil
             } catch {
@@ -305,6 +313,7 @@ extension EditorView {
             return
         }
         previewLoading = true
+        let buildingCanvasRevision = canvasDraft == nil ? nil : canvasRevision
         var snapshot = project
         // 편집 경계는 유지하되 연속된 원본 구간은 디코더에서 하나로 읽습니다.
         if let draft = effectDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
@@ -332,7 +341,11 @@ extension EditorView {
                 try Task.checkCancellation()
                 let item = AVPlayerItem(asset: result.composition)
                 previewCanvas = result.videoComposition.renderSize
-                if canvasDraft != nil { canvasPreviewRatio = snapshot.canvas }
+                if canvasDraft != nil {
+                    canvasPreviewRatio = snapshot.canvas
+                    canvasBuiltRevision = buildingCanvasRevision
+                    canvasRenderedRevision = nil
+                }
                 item.audioMix = result.audioMix
                 item.videoComposition = result.videoComposition
                 player.replaceCurrentItem(with: item)
@@ -356,6 +369,18 @@ extension EditorView {
                     cancelPreviewStill(clear: false)
                     seekPreview()
                     updateMotionStill()
+                } else if canvasDraft != nil {
+                    seekPreview()
+                    requestCanvasFastFrame()
+                    if canvasBuiltRevision != canvasRevision {
+                        // Changes during a rebuild must also become the final playback composition.
+                        canvasSettleTask?.cancel()
+                        canvasSettleTask = Task { @MainActor in
+                            do { try await Task.sleep(for: .milliseconds(240)) } catch { return }
+                            guard canvasDraft != nil, !previewLoading, canvasBuiltRevision != canvasRevision else { return }
+                            canvasSettleTask = nil; refreshPreview()
+                        }
+                    }
                 } else { seekPreview() }
                 if playerTimeObserver == nil {
                     playerTimeObserver = player.addPeriodicTimeObserver(

@@ -248,7 +248,7 @@ extension EditorView {
     func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical) {
-                LazyVStack(spacing: trackLaneSpacing) {
+                VStack(spacing: trackLaneSpacing) {
                     VStack(spacing: 0) {
                         if project.clips.count > 1 && motionDraft == nil {
                             transitionTimelineStrip(width: width, labelWidth: labelWidth, pps: pps)
@@ -538,8 +538,9 @@ extension EditorView {
 
     func finishTrackHeaderReorder(translation: CGPoint, cancelled: Bool) {
         let drag = trackRowDrag
+        let active = trackRowGestureID != nil
         trackRowGestureID = nil; trackRowDrag = nil
-        guard !cancelled, let drag,
+        guard active, !cancelled, let drag,
               visibleStudioLanes.map({ $0.id.storageID }) == drag.order else { return }
         let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: translation.y, rowPitches: drag.rowPitches)
         guard target != drag.startIndex, drag.order.indices.contains(target),

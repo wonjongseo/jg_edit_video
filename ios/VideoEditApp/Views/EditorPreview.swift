@@ -88,7 +88,7 @@ extension EditorView {
         if (!wantsPlayback || isSeeking), trimDragClipID == nil, pipTrimID == nil, let image = previewStillImage,
            let time = previewStillTime,
            scrubStart != nil || abs(time - playhead) < 0.025 || previewLoading || isSeeking || previewStillTask != nil ||
-                previewStillError != nil || previewError != nil || motionFastTask != nil {
+                previewStillError != nil || previewError != nil || motionFastTask != nil || canvasDraft != nil {
             Image(uiImage: image).resizable().scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false).accessibilityHidden(true)

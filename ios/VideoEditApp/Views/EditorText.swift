@@ -11,10 +11,32 @@ import AudioToolbox
 import Vision
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
+enum SharedTextTool: String, CaseIterable, Identifiable {
+    case input = "입력", style = "스타일", font = "글꼴", color = "색상", background = "배경"
+    case spacing = "간격", outline = "외곽선", shadow = "그림자", placement = "배치", advanced = "고급", animation = "애니메이션"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .input: return "keyboard"
+        case .style: return "textformat.alt"
+        case .font: return "textformat"
+        case .color: return "paintpalette"
+        case .background: return "rectangle.fill"
+        case .spacing: return "text.alignleft"
+        case .outline: return "textformat.abc"
+        case .shadow: return "square.on.square"
+        case .placement: return "rectangle.dashed"
+        case .advanced: return "wand.and.stars"
+        case .animation: return "circle.lefthalf.filled"
+        }
+    }
+}
+
 extension EditorView {
     func beginTextMode(_ existing: CanvasOverlay?, tab: String = "입력") {
         guard project.duration > 0, !overlayDraftMode, existing?.locked != true, existing?.hidden != true else { return }
         pausePlayback()
+        contextualMoreTrack = nil; contextualOption = nil
         textPreviousSelection = (activeTool, overlaySelection, selectedTrack, pipSelection)
         textModeOriginal = project.canvasOverlays
         textModeHistory = history
@@ -76,12 +98,13 @@ extension EditorView {
             project.overlays = final
         }
         textMode = false; editingOverlay = nil; textPreviousSelection = nil
+        contextualMoreTrack = nil
         persist()
     }
 
     func textModePanel(scrollOptions: Bool = false) -> some View {
         VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: "텍스트 및 자막 편집", subtitle: "실시간 미리보기") {
+            EditorWorkspaceHeader(title: textTab == "입력" ? "텍스트 입력" : textTab, subtitle: "텍스트 및 자막") {
                 EditorHeaderActionButton(.cancel, label: "텍스트 편집 취소") { finishTextMode(save: false) }
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: "텍스트 편집 완료") { finishTextMode(save: true) }
@@ -90,17 +113,13 @@ extension EditorView {
             // 기능 이름을 표시하고 취소·완료를 스크롤 영역 밖에 배치합니다.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
-                    ForEach([("입력", "keyboard"), ("스타일", "textformat.alt"),
-                             ("글꼴", "textformat"), ("색상", "paintpalette"), ("배경", "rectangle.fill"),
-                             ("간격", "text.alignleft"), ("외곽선", "textformat.abc"), ("그림자", "square.on.square"),
-                             ("배치", "rectangle.dashed"), ("고급", "wand.and.stars"),
-                             ("애니메이션", "circle.lefthalf.filled")], id: \.0) { tab, icon in
-                        EditorControlTab(title: tab, icon: icon, selected: textTab == tab) {
-                            textTab = tab
-                            textColorTarget = tab == "배경" ? "배경색" : "글자색"
-                            textFocused = tab == "입력"
-                            if tab == "애니메이션" { textAnimationPreviewTime = 0 }
-                        }.frame(minWidth: 74).id(tab)
+                    ForEach(SharedTextTool.allCases) { tool in
+                        EditorControlTab(title: tool.rawValue, icon: tool.icon, selected: textTab == tool.rawValue) {
+                            textTab = tool.rawValue
+                            textColorTarget = tool == .background ? "배경색" : "글자색"
+                            textFocused = tool == .input
+                            if tool == .animation { textAnimationPreviewTime = 0 }
+                        }.frame(minWidth: 74).id(tool.rawValue)
                     }
                 }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.tabs"), anchor: .leading)
@@ -118,7 +137,7 @@ extension EditorView {
             } else if let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
                 if scrollOptions {
                     ScrollView(.vertical, showsIndicators: true) { textFormatOptions(item) }
-                        .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.panel", category: textTab == "애니메이션" ? textTab + ":" + animationTab : textTab))
+                        .id(textTab == "애니메이션" ? textTab + ":" + animationTab : textTab)
                 } else {
                     textFormatOptions(item)
                 }

@@ -205,6 +205,8 @@ struct EditorView: View {
     @State var canvasRevision = UUID()
     @State var canvasTaskToken = UUID()
     @State var canvasPreviewRatio: String?
+    @State var canvasBuiltRevision: UUID?
+    @State var canvasRenderedRevision: UUID?
     @State var canvasSettleTask: Task<Void, Never>?
     @AppStorage("canvasPortraitPanelFraction") var canvasPortraitPanelFraction = 0.65
     @AppStorage("canvasLandscapePanelFraction") var canvasLandscapePanelFraction = 0.65
@@ -826,8 +828,6 @@ struct EditorView: View {
                     audioEditorLayout(size: geometry.size)
                 } else if activeTool == "오디오", let cue = selectedAudioCue, let tool = audioTimelineTool {
                     AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
-                } else if textMode {
-                    AnyView(textEditorLayout(size: geometry.size))
                 } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: geometry.size))
                 } else if geometry.size.width > geometry.size.height {

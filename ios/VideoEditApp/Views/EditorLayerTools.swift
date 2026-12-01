@@ -306,30 +306,27 @@ extension EditorView {
             }
             if more {
                 overlayMoreGrid(item)
+            } else if isText {
+                EditorActionGrid {
+                    ForEach(SharedTextTool.allCases) { tool in
+                        mainClipAction(tool.rawValue, icon: tool.icon) { beginTextMode(item, tab: tool.rawValue) }
+                            .disabled(!editable)
+                    }
+                    mainClipAction("키프레임", icon: "diamond") { beginMotionEditor(target: .overlay(item.id)) }
+                        .disabled(!editable)
+                    mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
+                    mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
+                    mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
+                }
             } else {
                 EditorActionGrid {
-                    mainClipAction(isText ? "편집" : "변경", icon: isText ? "square.and.pencil" : "face.smiling", emphasized: true) {
-                        if isText { beginTextMode(item, tab: "입력") }
-                        else { beginStickerMode(item, tab: "컬렉션") }
-                    }.disabled(!editable)
-                    mainClipAction(isText ? "스타일" : "크기", icon: isText ? "paintpalette" : "arrow.up.left.and.arrow.down.right") {
-                        if isText { beginTextMode(item, tab: "스타일") }
-                        else { beginStickerMode(item, tab: "조절") }
-                    }.disabled(!editable)
-                    if isText {
-                        overlayTransformMenu(item)
-                    } else {
-                        overlayRotationMenu(item)
-                    }
-                    mainClipAction("애니메이션", icon: "sparkles") {
-                        if isText { beginTextMode(item, tab: "애니메이션") }
-                        else { beginStickerMode(item, tab: "애니메이션") }
-                    }.disabled(!editable)
-                    mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }
-                        .disabled(item.locked == true)
+                    mainClipAction("변경", icon: "face.smiling", emphasized: true) { beginStickerMode(item, tab: "컬렉션") }.disabled(!editable)
+                    mainClipAction("크기", icon: "arrow.up.left.and.arrow.down.right") { beginStickerMode(item, tab: "조절") }.disabled(!editable)
+                    overlayRotationMenu(item)
+                    mainClipAction("애니메이션", icon: "sparkles") { beginStickerMode(item, tab: "애니메이션") }.disabled(!editable)
+                    mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
                     overlayOrderButton(item)
-                    mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }
-                        .disabled(item.locked == true)
+                    mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
                     mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
                 }
             }
@@ -435,21 +432,6 @@ extension EditorView {
                     .disabled(item.locked == true || generatingSpeech || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
                 }.id("text")
-                EditorActionSection(title: "서식") {
-            if item.text != nil {
-                mainClipAction("서식 전체 적용", icon: "paintbrush") {
-                    pushUndo()
-                    for index in (project.overlays ?? []).indices where project.overlays?[index].text != nil && project.overlays?[index].locked != true {
-                        project.overlays?[index].applyTextStyle(from: item)
-                    }
-                    persist()
-                }.disabled(item.locked == true)
-                mainClipAction("높이 자동", icon: "arrow.up.and.down") { editOverlay(item) { $0.textBoxHeight = nil } }
-                    .disabled(item.locked == true || item.textBoxHeight == nil)
-                mainClipAction("간격", icon: "text.alignleft") { beginTextMode(item, tab: "간격") }
-                    .disabled(item.locked == true || item.hidden == true)
-            }
-                }.id("style")
             }
             EditorActionSection(title: "움직임 및 조절") {
             contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")

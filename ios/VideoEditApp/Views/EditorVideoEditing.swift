@@ -86,7 +86,9 @@ extension EditorView {
     // 기존 화면의 하단 패널만 교체합니다.
     func standardToolPanel(height: CGFloat) -> some View {
         return Group {
-            if let draft = advancedVisualDraft {
+            if textMode {
+                textModePanel(scrollOptions: true)
+            } else if let draft = advancedVisualDraft {
                 VStack(spacing: 0) {
                     inlineDraftHeader(title: advancedVisualTab.rawValue,
                         cancel: { finishAdvancedVisual(save: false) },

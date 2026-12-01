@@ -220,10 +220,8 @@ extension EditorView {
     }
 
     var canvasPosition: CGPoint {
-        guard let clip = canvasDraft?.clip, canvasSourceSize.width > 0, previewCanvas.width > 0,
-              previewCanvas.height > 0 else { return CGPoint(x: 0.5, y: 0.5) }
-        let rect = CanvasPlacement.rect(source: canvasSourceSize, canvas: previewCanvas, clip: clip)
-        return CGPoint(x: rect.midX / previewCanvas.width, y: rect.midY / previewCanvas.height)
+        guard let clip = canvasDraft?.clip else { return CGPoint(x: 0.5, y: 0.5) }
+        return CanvasPlacement.center(source: canvasSourceSize, canvas: previewCanvas, clip: clip)
     }
 
     var canvasPreview: some View {
@@ -426,7 +424,7 @@ extension EditorView {
     }
 
     var canvasPlacementContent: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             Text("미리보기에서 영상 이동 또는 두 손가락으로 확대 · 축소")
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).id("instructions")
             HStack(spacing: 6) {
@@ -438,16 +436,15 @@ extension EditorView {
                 }
                 canvasPlacementAction("초기화", icon: "arrow.counterclockwise") { resetCanvasPlacement() }
             }.id("fit")
-            let zoom = canvasDraft?.clip.canvasScale ?? 1
-            HStack {
-                Text("크기").font(.system(size: 12, weight: .medium))
-                Spacer()
-                Text(String(format: "%.0f%%", zoom * 100)).font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundStyle(AppTheme.accent)
-            }
-            Slider(value: Binding(get: { min(3, max(0.3, canvasDraft?.clip.canvasScale ?? 1)) },
-                                  set: { value in updateCanvasClip(immediate: false) { $0.canvasScale = value } }),
-                   in: 0.3...3, onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
-                .tint(AppTheme.accent).accessibilityLabel("영상 크기").id("zoom")
+            canvasPrecisionSlider("크기", value: canvasDraft?.clip.canvasScale ?? 1, range: 0.3...3, multiplier: 100) { value in
+                updateCanvasClip(immediate: false) { $0.canvasScale = value }
+            }.id("zoom")
+            canvasPrecisionSlider("가로 위치 (X)", value: Double(canvasPosition.x)*2-1, range: -1...1, multiplier: 100) { value in
+                setCanvasPosition(x: (value+1)/2)
+            }.id("position.x")
+            canvasPrecisionSlider("세로 위치 (Y)", value: Double(canvasPosition.y)*2-1, range: -1...1, multiplier: 100) { value in
+                setCanvasPosition(y: (value+1)/2)
+            }.id("position.y")
             HStack {
                 Text("위치 맞춤").font(.system(size: 12, weight: .semibold))
                 Spacer()
@@ -463,6 +460,30 @@ extension EditorView {
             Text("중앙에 접근하면 자석처럼 붙고 빨간 정렬선이 표시됩니다.")
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
         }.scrollTargetLayout()
+    }
+
+    func canvasPrecisionSlider(_ title: String, value: Double, range: ClosedRange<Double>, multiplier: Double,
+                               change: @escaping (Double) -> Void) -> some View {
+        let safe = min(range.upperBound, max(range.lowerBound, value.isFinite ? value : 0))
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .medium))
+                Spacer()
+                EditorNumericValueButton(label: title, value: safe, range: range, format: "%.1f%%",
+                                         multiplier: multiplier, onChange: change)
+            }
+            Slider(value: Binding(get: { safe }, set: change), in: range, step: 0.005)
+                .tint(AppTheme.accent).accessibilityLabel(title)
+        }
+    }
+
+    func setCanvasPosition(x: Double? = nil, y: Double? = nil) {
+        let current = canvasPosition
+        // Explicit normalized center coordinates use the same coordinate system
+        // as direct preview dragging. 0% in the UI is the center.
+        updateCanvasClip(immediate: false) {
+            CanvasPlacement.setCenter(&$0, x: x, y: y, current: current)
+        }
     }
 
     func alignCanvas(x: Double? = nil, y: Double? = nil) {
