@@ -386,7 +386,12 @@ extension EditorView {
                             },
                             onFinish: { delta, cancelled in
                                 if trackRowGestureActive { finishTrackHeaderReorder(translation: delta, cancelled: cancelled) }
-                                else { finishHeldTimelineClip(delta, cancelled: cancelled, pps: pps) }
+                                else {
+                                    if !cancelled, timelineHeldClip?.vertical == true {
+                                        updateHeldTimelineClip(delta, labelWidth: labelWidth, pps: pps)
+                                    }
+                                    finishHeldTimelineClip(delta, cancelled: cancelled, pps: pps)
+                                }
                             },
                             canStart: { delta in
                                 trackRowGestureActive ? TimelineTrackHeaderHoldBridge.canStartReorder(delta) :
