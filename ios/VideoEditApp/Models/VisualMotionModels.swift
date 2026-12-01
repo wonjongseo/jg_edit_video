@@ -7,12 +7,26 @@ import AVFoundation
 enum VisualMotionChannel: String, CaseIterable {
     case position, scale, rotation, opacity
     case positionX, positionY
+    case scaleX, scaleY, anchorX, anchorY
+    case effectIntensity, maskScale, maskX, maskY, maskFeather, chromaStrength
+    case textBackgroundOpacity, textFillOpacity
     case brightness, contrast, saturation, exposure, warmth, hue, filterIntensity
 
     static let transformChannels: [Self] = [.position,.scale,.rotation,.opacity]
     static let colorChannels: [Self] = [.brightness,.contrast,.saturation,.exposure,.warmth,.hue,.filterIntensity]
+    static let extraTransformChannels: [Self] = [.scaleX,.scaleY,.anchorX,.anchorY]
+    static let maskChannels: [Self] = [.maskScale,.maskX,.maskY,.maskFeather]
+    static let clipPropertyChannels: [Self] = [.effectIntensity,.chromaStrength] + maskChannels
+    static let textPropertyChannels: [Self] = [.textBackgroundOpacity,.textFillOpacity]
+    static let propertyChannels: [Self] = extraTransformChannels + clipPropertyChannels + textPropertyChannels
     var isColor: Bool { Self.colorChannels.contains(self) }
-    var defaultScalar: Double { [.contrast,.saturation,.filterIntensity].contains(self) ? 1 : 0 }
+    var defaultScalar: Double {
+        switch self {
+        case .contrast,.saturation,.filterIntensity,.scaleX,.scaleY,.effectIntensity,.maskScale,.textFillOpacity: return 1
+        case .anchorX,.anchorY,.maskX,.maskY,.chromaStrength,.textBackgroundOpacity: return 0.5
+        default: return 0
+        }
+    }
     var scalarRange: ClosedRange<Double> {
         switch self {
         case .brightness: return -0.5...0.5
@@ -21,7 +35,9 @@ enum VisualMotionChannel: String, CaseIterable {
         case .warmth,.hue: return -1...1
         case .filterIntensity,.opacity: return 0...1
         case .rotation: return -360...360
-        case .scale: return 0.25...4
+        case .scale,.scaleX,.scaleY: return 0.25...4
+        case .anchorX,.anchorY,.effectIntensity,.maskX,.maskY,.maskFeather,.chromaStrength,.textBackgroundOpacity,.textFillOpacity: return 0...1
+        case .maskScale: return 0.1...1
         case .position, .positionX, .positionY: return -1...2
         }
     }
@@ -30,7 +46,19 @@ enum VisualMotionChannel: String, CaseIterable {
         case .position: return "위치 X/Y"
         case .positionX: return "위치 X"
         case .positionY: return "위치 Y"
-        case .scale: return "크기"
+        case .scale: return "전체 크기"
+        case .scaleX: return "가로 배율"
+        case .scaleY: return "세로 배율"
+        case .anchorX: return "앵커 X"
+        case .anchorY: return "앵커 Y"
+        case .effectIntensity: return "효과 강도"
+        case .maskScale: return "마스크 크기"
+        case .maskX: return "마스크 X"
+        case .maskY: return "마스크 Y"
+        case .maskFeather: return "마스크 페더"
+        case .chromaStrength: return "크로마키 강도"
+        case .textBackgroundOpacity: return "배경 불투명도"
+        case .textFillOpacity: return "글자 채우기 불투명도"
         case .rotation: return "회전"
         case .opacity: return "불투명도"
         case .brightness: return "밝기"
@@ -60,7 +88,15 @@ struct VisualMotionValue: Equatable {
     var scale: Double = 1
     var rotation: Double = 0
     var opacity: Double = 1
+    // 기존 colorValues 저장/초기화 규약에 선택형 스칼라 속성도 함께 보관합니다.
     var colorValues: [String: Double] = [:]
+
+    func scalar(_ channel: VisualMotionChannel) -> Double {
+        let raw = colorValues[channel.rawValue] ?? channel.defaultScalar
+        return min(channel.scalarRange.upperBound, max(channel.scalarRange.lowerBound, raw.isFinite ? raw : channel.defaultScalar))
+    }
+    var anchor: CGPoint { CGPoint(x: scalar(.anchorX), y: scalar(.anchorY)) }
+    var axisScale: CGSize { CGSize(width: scalar(.scaleX), height: scalar(.scaleY)) }
 }
 
 struct VisualMotionTracks: Codable, Equatable {
@@ -125,6 +161,32 @@ struct VisualMotionTracks: Codable, Equatable {
 
     var isEmpty: Bool { VisualMotionChannel.allCases.allSatisfy { self[$0]?.isEmpty != false } }
 
+    mutating func offsetPosition(at time: Double, to value: CGPoint, fallback: CGPoint, range: ClosedRange<Double>) {
+        if hasIndependentPosition {
+            for channel in [VisualMotionChannel.positionX,.positionY] {
+                let target = CGPoint(x: channel == .positionX ? value.x : value.y, y: 0)
+                let initial = CGPoint(x: channel == .positionX ? fallback.x : fallback.y, y: 0)
+                self[channel] = MotionPoint.offsetting(self[channel], at: time, to: target, fallback: initial, xRange: range)
+                    ?? [MotionPoint(time: time, x: target.x, y: 0)]
+            }
+        } else {
+            position = MotionPoint.offsetting(position, at: time, to: value, fallback: fallback, xRange: range, yRange: range)
+        }
+    }
+
+    mutating func shiftTimes(by delta: Double) {
+        guard delta.isFinite else { return }
+        for channel in VisualMotionChannel.allCases {
+            self[channel] = self[channel]?.map { point in var copy = point; copy.time += delta; return copy }
+        }
+    }
+
+    mutating func sliceTimes(from: Double, to: Double) {
+        for channel in VisualMotionChannel.allCases {
+            self[channel] = MotionPoint.slice(self[channel], from: from, to: to)
+        }
+    }
+
     func value(at time: Double, fallback: VisualMotionValue) -> VisualMotionValue {
         let sample = MotionPoint.position(position, at: time, fallback: fallback.position)
         func scalar(_ points: [MotionPoint]?, _ value: Double) -> Double {
@@ -134,7 +196,7 @@ struct VisualMotionTracks: Codable, Equatable {
         let p = CGPoint(x: scalar(positionX, sample.x.isFinite ? sample.x : fallback.position.x),
                         y: scalar(positionY, sample.y.isFinite ? sample.y : fallback.position.y))
         var colors = fallback.colorValues
-        for channel in VisualMotionChannel.colorChannels where self[channel] != nil {
+        for channel in VisualMotionChannel.colorChannels + VisualMotionChannel.propertyChannels where self[channel] != nil {
             let v = scalar(self[channel], colors[channel.rawValue] ?? channel.defaultScalar)
             colors[channel.rawValue] = min(channel.scalarRange.upperBound,max(channel.scalarRange.lowerBound,v))
         }
@@ -175,6 +237,9 @@ struct VisualMotionTracks: Codable, Equatable {
         set(.scale,time:time,point:CGPoint(x:value.scale,y:0),anchor:anchor,initial:CGPoint(x:fallback.scale,y:0))
         set(.rotation,time:time,point:CGPoint(x:value.rotation,y:0),anchor:anchor,initial:CGPoint(x:fallback.rotation,y:0))
         set(.opacity,time:time,point:CGPoint(x:value.opacity,y:0),anchor:anchor,initial:CGPoint(x:fallback.opacity,y:0))
+        for channel in VisualMotionChannel.colorChannels + VisualMotionChannel.propertyChannels where self[channel]?.isEmpty == false {
+            set(channel, time: time, point: channel.point(value), anchor: anchor, initial: channel.point(fallback))
+        }
     }
 
     func times(for channel: VisualMotionChannel, in range: ClosedRange<Double>) -> [Double] {
@@ -439,20 +504,82 @@ extension EditClip {
     // 같은 원본 프레임에 같은 키가 대응하도록 편집 시간을 원본 시간으로 변환합니다.
     func visualMotion(at localTime: Double) -> VisualMotionValue {
         let time = start + min(duration,max(0,localTime)) * min(10, max(0.25, speed))
-        return mainMotion?.value(at: time, fallback: VisualMotionValue()) ?? VisualMotionValue()
+        let fallback = VisualMotionValue(colorValues: motionPropertyFallback)
+        return mainMotion?.value(at: time, fallback: fallback) ?? fallback
     }
 }
 
 extension VideoLayer {
     var visualTracks: VisualMotionTracks {
-        get { VisualMotionTracks(position:motion,scale:scaleMotion,rotation:rotationMotion,opacity:opacityMotion) }
-        set { motion = newValue.position; scaleMotion = newValue.scale; rotationMotion = newValue.rotation; opacityMotion = newValue.opacity }
+        get {
+            var tracks = motionExtras ?? VisualMotionTracks()
+            tracks.position = motion; tracks.scale = scaleMotion; tracks.rotation = rotationMotion; tracks.opacity = opacityMotion
+            return tracks
+        }
+        set {
+            motion = newValue.position; scaleMotion = newValue.scale; rotationMotion = newValue.rotation; opacityMotion = newValue.opacity
+            var extras = newValue
+            extras.position = nil; extras.scale = nil; extras.rotation = nil; extras.opacity = nil
+            motionExtras = extras.isEmpty ? nil : extras
+        }
+    }
+
+    var motionPropertyFallback: [String: Double] {
+        var result = clip.motionPropertyFallback
+        result["maskScale"] = clip.advancedMask?.scale ?? maskScale ?? 1
+        result["maskX"] = clip.advancedMask?.x ?? maskX ?? 0.5
+        result["maskY"] = clip.advancedMask?.y ?? maskY ?? 0.5
+        result["maskFeather"] = clip.advancedMask?.feather ?? maskFeather ?? 0
+        result["chromaStrength"] = clip.advancedChroma?.tolerance ?? chromaStrength ?? 0.5
+        return result
+    }
+
+    func motionValue(at time: Double, position fallback: CGPoint) -> VisualMotionValue {
+        visualTracks.value(at: time-start, fallback: VisualMotionValue(position: fallback, scale: safeScale,
+            rotation: rotation ?? 0, opacity: safeOpacity, colorValues: motionPropertyFallback))
+    }
+
+    mutating func setMotionPosition(_ value: CGPoint, at time: Double, fallback: CGPoint) {
+        var tracks = visualTracks
+        tracks.offsetPosition(at: time - start, to: value, fallback: fallback, range: 0...1)
+        visualTracks = tracks
+        x = value.x; y = value.y
     }
 }
 extension CanvasOverlay {
     var visualTracks: VisualMotionTracks {
-        get { VisualMotionTracks(position:motion,scale:scaleMotion,rotation:rotationMotion,opacity:opacityMotion) }
-        set { motion = newValue.position; scaleMotion = newValue.scale; rotationMotion = newValue.rotation; opacityMotion = newValue.opacity }
+        get {
+            var tracks = motionExtras ?? VisualMotionTracks()
+            tracks.position = motion; tracks.scale = scaleMotion; tracks.rotation = rotationMotion; tracks.opacity = opacityMotion
+            return tracks
+        }
+        set {
+            motion = newValue.position; scaleMotion = newValue.scale; rotationMotion = newValue.rotation; opacityMotion = newValue.opacity
+            var extras = newValue
+            extras.position = nil; extras.scale = nil; extras.rotation = nil; extras.opacity = nil
+            motionExtras = extras.isEmpty ? nil : extras
+        }
+    }
+
+    var motionPropertyFallback: [String: Double] {
+        ["textBackgroundOpacity": textBackgroundOpacity ?? 0.5, "textFillOpacity": textDesign?.fillOpacity ?? 1]
+    }
+
+    func motionValue(at time: Double) -> VisualMotionValue {
+        visualTracks.value(at: time, fallback: VisualMotionValue(position: CGPoint(x:x,y:y), scale: safeScale,
+            rotation: safeRotation, opacity: safeOpacity, colorValues: motionPropertyFallback))
+    }
+
+    func animatedText(at time: Double) -> CanvasOverlay {
+        guard text != nil else { return self }
+        var copy = self
+        let value = motionValue(at: time)
+        if visualTracks[.textBackgroundOpacity]?.isEmpty == false { copy.textBackgroundOpacity = value.scalar(.textBackgroundOpacity) }
+        if visualTracks[.textFillOpacity]?.isEmpty == false {
+            var design = textDesign ?? TextDesign()
+            design.fillOpacity = value.scalar(.textFillOpacity); copy.textDesign = design
+        }
+        return copy
     }
 }
 
@@ -464,11 +591,23 @@ enum MainVisualMotion {
         let x = value.position.x.isFinite ? min(2,max(-1,value.position.x)) : 0.5
         let y = value.position.y.isFinite ? min(2,max(-1,value.position.y)) : 0.5
         let rotation = value.rotation.isFinite ? value.rotation.truncatingRemainder(dividingBy:360) : 0
-        return CGAffineTransform(translationX:-bounds.midX,y:-bounds.midY)
-            .concatenating(CGAffineTransform(scaleX:scale,y:scale))
+        let anchor = CGPoint(x: bounds.minX + bounds.width*value.anchor.x, y: bounds.minY + bounds.height*(1-value.anchor.y))
+        return CGAffineTransform(translationX:-anchor.x,y:-anchor.y)
+            .concatenating(CGAffineTransform(scaleX:scale*value.axisScale.width,y:scale*value.axisScale.height))
             .concatenating(CGAffineTransform(rotationAngle:-rotation * .pi/180))
-            .concatenating(CGAffineTransform(translationX:bounds.midX+(x-0.5)*bounds.width,
-                                             y:bounds.midY-(y-0.5)*bounds.height))
+            .concatenating(CGAffineTransform(translationX:anchor.x+(x-0.5)*bounds.width,
+                                             y:anchor.y-(y-0.5)*bounds.height))
+    }
+
+    // PIP/텍스트의 앵커는 객체 내부 정규화 좌표입니다. 위치 키는 중심 기준으로 유지합니다.
+    static func objectTransform(_ value: VisualMotionValue, box: CGRect, center: CGPoint,
+                                baseScale: Double, animationScale: Double = 1, animationRotation: Double = 0) -> CGAffineTransform {
+        let pivot = CGPoint(x: box.minX + box.width*value.anchor.x, y: box.minY + box.height*(1-value.anchor.y))
+        let scale = value.scale / max(0.001, baseScale) * animationScale
+        return CGAffineTransform(translationX: -pivot.x, y: -pivot.y)
+            .concatenating(CGAffineTransform(scaleX: scale*value.axisScale.width, y: scale*value.axisScale.height))
+            .concatenating(CGAffineTransform(rotationAngle: -(value.rotation+animationRotation) * .pi/180))
+            .concatenating(CGAffineTransform(translationX: center.x+pivot.x-box.midX, y: center.y+pivot.y-box.midY))
     }
 
     static func panPosition(_ point: CGPoint, scale: Double) -> CGPoint {
@@ -615,6 +754,35 @@ extension EditClip {
     var motionColorFallback: [String: Double] {
         ["brightness": brightness ?? 0, "contrast": contrast ?? 1, "saturation": saturation ?? 1,
          "exposure": exposure ?? 0, "warmth": warmth ?? 0, "hue": hue ?? 0, "filterIntensity": filterIntensity ?? 1]
+    }
+
+    var motionPropertyFallback: [String: Double] {
+        var values = motionColorFallback
+        values["effectIntensity"] = effectIntensity ?? 1
+        values["maskScale"] = advancedMask?.scale ?? 1
+        values["maskX"] = advancedMask?.x ?? 0.5
+        values["maskY"] = advancedMask?.y ?? 0.5
+        values["maskFeather"] = advancedMask?.feather ?? 0
+        values["chromaStrength"] = advancedChroma?.tolerance ?? 0.36
+        return values
+    }
+
+    func applyingMotionColor(_ values: [String: Double], tracks: VisualMotionTracks) -> EditClip {
+        var result = self
+        for channel in VisualMotionChannel.colorChannels where tracks[channel]?.isEmpty == false {
+            let value = values[channel.rawValue]
+            switch channel {
+            case .brightness: result.brightness = value
+            case .contrast: result.contrast = value
+            case .saturation: result.saturation = value
+            case .exposure: result.exposure = value
+            case .warmth: result.warmth = value
+            case .hue: result.hue = value
+            case .filterIntensity: result.filterIntensity = value
+            default: break
+            }
+        }
+        return result
     }
 
     func animatedColor(at localTime: Double) -> EditClip {
