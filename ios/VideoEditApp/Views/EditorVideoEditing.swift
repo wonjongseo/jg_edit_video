@@ -432,7 +432,7 @@ extension EditorView {
     func beginSmartClipEdit(_ mode: SmartClipEditMode) {
         guard !audioBusy, advancedTask == nil, selectedTrack == nil, let clip = selectedClip else { return }
         guard project.supportsSmartClipEdit(clip, mode: mode) else {
-            advancedError = "자동 편집은 소리가 연결된 유효한 메인 영상에서 사용할 수 있습니다."
+            advancedError = "자동 편집에 사용할 수 있는 메인 영상을 선택해 주세요. 무음/급상승 분석에는 연결된 원본 소리가 필요합니다."
             return
         }
         pausePlayback()
@@ -441,15 +441,36 @@ extension EditorView {
         advancedProgress = nil
         let url = library.mediaURL(for: clip, projectID: project.id)
         let snapshot = project
+        let offset = clipStart(clip)
         let ends = audioSourceEnds, starts = audioSourceStarts
         advancedTask = Task { @MainActor in
             defer { advancedProcessing = nil; advancedProgress = nil; advancedTask = nil }
             do {
-                let waveform = try await AudioWaveform.read(url: url)
+                let ranges: [Range<Double>]?
+                if mode == .beats {
+                    // 별도 BGM, PIP, 원본 소리 및 음량 설정을 포함한 실제 선택 구간 믹스입니다.
+                    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("beat_\(UUID().uuidString).m4a")
+                    defer { try? FileManager.default.removeItem(at: temporary) }
+                    try await OnDeviceCaptions.exportMixedAudio(project: snapshot, library: library, to: temporary,
+                                                                start: offset, duration: clip.duration)
+                    let waveform = try await AudioWaveform.read(url: temporary)
+                    let end = min(clip.duration, waveform.duration)
+                    if let parts = waveform.smartEditRanges(clipStart: waveform.start, clipEnd: waveform.start + end, speed: 1, mode: mode) {
+                        // AAC 끝 패딩/반올림 차이는 마지막 구간에만 흡수합니다.
+                        ranges = parts.last.map { Array(parts.dropLast()) + [$0.lowerBound..<clip.duration] }
+                    } else { ranges = nil }
+                } else if mode == .highlights {
+                    let waveform = try? await AudioWaveform.read(url: url)
+                    try Task.checkCancellation()
+                    ranges = try await AudioWaveform.activityHighlights(url: url, start: clip.start,
+                        duration: clip.duration, speed: min(10, max(0.25, clip.speed)), waveform: waveform)
+                } else {
+                    let waveform = try await AudioWaveform.read(url: url)
+                    ranges = waveform.smartEditRanges(clipStart: clip.start, clipEnd: clip.end,
+                        speed: min(10, max(0.25, clip.speed)), mode: mode)
+                }
                 try Task.checkCancellation()
-                guard project == snapshot, project.supportsSmartClipEdit(clip, mode: mode),
-                      let ranges = waveform.smartEditRanges(clipStart: clip.start, clipEnd: clip.end,
-                          speed: min(10, max(0.25, clip.speed)), mode: mode) else {
+                guard project == snapshot, project.supportsSmartClipEdit(clip, mode: mode), let ranges else {
                     advancedError = "분석 가능한 음성이 없거나 안전한 자동 편집 범위를 찾지 못했습니다."
                     return
                 }
