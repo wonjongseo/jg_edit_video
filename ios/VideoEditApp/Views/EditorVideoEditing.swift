@@ -412,6 +412,10 @@ extension EditorView {
                     .disabled(selectedClip == nil)
                 mainClipAction("소리 기준 분할", icon: "waveform.path") { beginSmartClipEdit(.transients) }
                     .disabled(selectedClip == nil)
+                mainClipAction("음악 비트 분할", icon: "metronome") { beginSmartClipEdit(.beats) }
+                    .disabled(selectedClip == nil)
+                mainClipAction("활동도 하이라이트", icon: "sparkles") { beginSmartClipEdit(.highlights) }
+                    .disabled(selectedClip == nil)
             }.id("smart")
             EditorActionSection(title: "메인 영상 관리") {
                 mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
@@ -426,9 +430,9 @@ extension EditorView {
     }
 
     func beginSmartClipEdit(_ mode: SmartClipEditMode) {
-        guard !audioBusy, selectedTrack == nil, let clip = selectedClip else { return }
+        guard !audioBusy, advancedTask == nil, selectedTrack == nil, let clip = selectedClip else { return }
         guard project.supportsSmartClipEdit(clip, mode: mode) else {
-            advancedError = "현재 자동 편집은 원본 소리가 연결된 영상과 화면 전환 없는 프로젝트를 지원합니다. 무음 제거는 다른 레이어가 없는 프로젝트에서 사용할 수 있습니다."
+            advancedError = "자동 편집은 소리가 연결된 유효한 메인 영상에서 사용할 수 있습니다."
             return
         }
         pausePlayback()
@@ -436,12 +440,14 @@ extension EditorView {
         advancedProcessing = mode.rawValue
         advancedProgress = nil
         let url = library.mediaURL(for: clip, projectID: project.id)
+        let snapshot = project
+        let ends = audioSourceEnds, starts = audioSourceStarts
         advancedTask = Task { @MainActor in
             defer { advancedProcessing = nil; advancedProgress = nil; advancedTask = nil }
             do {
                 let waveform = try await AudioWaveform.read(url: url)
                 try Task.checkCancellation()
-                guard project.supportsSmartClipEdit(clip, mode: mode),
+                guard project == snapshot, project.supportsSmartClipEdit(clip, mode: mode),
                       let ranges = waveform.smartEditRanges(clipStart: clip.start, clipEnd: clip.end,
                           speed: min(10, max(0.25, clip.speed)), mode: mode) else {
                     advancedError = "분석 가능한 음성이 없거나 안전한 자동 편집 범위를 찾지 못했습니다."
@@ -449,10 +455,11 @@ extension EditorView {
                 }
                 let plan = SmartClipEditPlan(original: clip, mode: mode, ranges: ranges)
                 var check = project
-                guard check.applySmartClipEdit(plan) else {
+                guard check.applySmartClipEdit(plan, audioSourceEnds: ends, audioSourceStarts: starts) else {
                     advancedError = "편집할 후보 구간을 찾지 못했습니다."
                     return
                 }
+                smartEditBase = snapshot
                 smartEditPlan = plan
             } catch is CancellationError {
                 return
@@ -465,8 +472,9 @@ extension EditorView {
     func confirmSmartClipEdit() {
         guard let plan = smartEditPlan else { return }
         smartEditPlan = nil
+        let base = smartEditBase; smartEditBase = nil
         var updated = project
-        guard updated.applySmartClipEdit(plan) else {
+        guard base == project, updated.applySmartClipEdit(plan, audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else {
             advancedError = "프로젝트가 변경되었습니다. 다시 분석해 주세요."
             return
         }
