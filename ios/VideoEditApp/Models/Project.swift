@@ -497,3 +497,70 @@ struct EditProject: Identifiable, Codable, Hashable {
     static func == (lhs: EditProject, rhs: EditProject) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
+
+
+// 자동 편집은 분석과 확정을 분리합니다. 지원하지 않는 복합 타임라인은 변경하지 않습니다.
+enum SmartClipEditMode: String {
+    case silence = "무음 구간 제거"
+    case transients = "강한 소리 기준 분할"
+}
+
+struct SmartClipEditPlan {
+    let original: EditClip
+    let mode: SmartClipEditMode
+    let ranges: [Range<Double>]
+    var removedDuration: Double {
+        max(0, original.duration - ranges.reduce(0) { $0 + $1.upperBound - $1.lowerBound })
+    }
+
+    var summary: String {
+        if mode == .silence {
+            return String(format: "무음 %.2f초 제거 · %d개 구간 유지. 원본 파일은 변경하지 않습니다.", removedDuration, ranges.count)
+        }
+        return "\(ranges.count - 1)개 분할 지점 후보. 음악의 정확한 박자가 아닌 소리의 급격한 증가를 사용합니다."
+    }
+}
+
+extension EditProject {
+    func supportsSmartClipEdit(_ clip: EditClip, mode: SmartClipEditMode) -> Bool {
+        guard clips.contains(clip), clip.duration.isFinite, clip.duration >= 0.4,
+              clip.originalAudioDetached != true, clip.volume != 0,
+              clip.originalAudioSettings == nil,
+              clip.mainPanRange == nil,
+              !clips.contains(where: { $0.transitionOut != nil }),
+              !(cues ?? []).contains(where: { $0.kind == "originalDetached" }) else { return false }
+        // 길이가 바뀌는 작업은 다중 트랙의 리플 정책을 확정하기 전까지 보수적으로 제한합니다.
+        if mode == .silence {
+            return canvasOverlays.isEmpty && (videoLayers ?? []).isEmpty &&
+                (cues ?? []).isEmpty && musicFile == nil &&
+                titleOverlay == nil && sparkleOverlay != true
+        }
+        return true
+    }
+
+    mutating func applySmartClipEdit(_ plan: SmartClipEditPlan) -> Bool {
+        guard supportsSmartClipEdit(plan.original, mode: plan.mode),
+              let index = clips.firstIndex(of: plan.original),
+              !plan.ranges.isEmpty, plan.ranges.count <= 120 else { return false }
+        let duration = plan.original.duration
+        var cursor = 0.0
+        for range in plan.ranges {
+            guard range.lowerBound.isFinite, range.upperBound.isFinite,
+                  range.lowerBound >= cursor - 0.000001, range.upperBound <= duration + 0.000001,
+                  range.upperBound - range.lowerBound >= 0.08 else { return false }
+            if plan.mode == .transients && abs(range.lowerBound - cursor) > 0.000001 { return false }
+            cursor = range.upperBound
+        }
+        if plan.mode == .silence {
+            guard plan.removedDuration > 0.05 else { return false }
+        } else {
+            guard plan.ranges.count > 1, abs(cursor - duration) < 0.000001 else { return false }
+        }
+        let parts = plan.ranges.enumerated().map { index, range in
+            DerivedClipEdit.slice(plan.original, from: range.lowerBound,
+                to: min(duration, range.upperBound), id: index == 0 ? plan.original.id : UUID())
+        }
+        clips.replaceSubrange(index...index, with: parts)
+        return true
+    }
+}
