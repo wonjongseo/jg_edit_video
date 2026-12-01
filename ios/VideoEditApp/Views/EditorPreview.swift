@@ -129,8 +129,14 @@ extension EditorView {
                         let size = layout.size
                         let animationTime = trimOverlayTime ?? playhead
                         let isAnimationPreview = animationDraftPreview && editingOverlay == item.id
-                        let showsSelection = motionDraft == nil && !showFullPreview && !wantsPlayback && overlaySelection == item.id
-                        let showsResizeHandle = showsSelection && !isAnimationPreview && item.text != nil && item.locked != true
+                        let selected = motionDraft == nil && overlaySelection == item.id
+                        let moving = overlayDragPosition?.id == item.id || overlayBoxDrag?.id == item.id ||
+                            overlayPinch?.id == item.id || overlayRotate?.id == item.id
+                        let editingTab: String? = editingOverlay == item.id ? (textMode ? textTab : stickerMode ? stickerTab : nil) : nil
+                        let guide = PreviewSelectionPolicy.mode(selected: selected, playing: wantsPlayback,
+                            fullScreen: showFullPreview, animating: isAnimationPreview,
+                            tab: editingTab, moving: moving, canResize: item.text != nil && item.locked != true)
+                        let showsResizeHandle = guide == .resize
                         let animation: OverlayAnimationState = {
                             if overlayDraftMode && editingOverlay == item.id {
                                 guard isAnimationPreview else {
@@ -151,11 +157,8 @@ extension EditorView {
                         // 기존 수동 불투명도는 텍스트에만 적용하고 선택 영역은 편집 가능하게 유지합니다.
                         .opacity(item.opacity(at: animationTime))
                         .overlay {
-                            if showsSelection {
-                                // 편집 선택 가이드는 출력되는 배경 테두리와 구분합니다.
-                                RoundedRectangle(cornerRadius: 5)
-                                    .strokeBorder(AppTheme.accent, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                                    .allowsHitTesting(false)
+                            if guide != .hidden {
+                                PreviewSelectionCorners()
                             }
                         }
                         .contentShape(Rectangle())

@@ -1372,8 +1372,12 @@ extension EditorView {
                 let size = layer.fittedSize(in: canvas, source: source)
                 let position = layer.position(index: index, in: canvas, size: size, at: playhead)
                 let shown = pipSelection == layer.id ? pipDragPosition ?? position : position
-                RoundedRectangle(cornerRadius: 4)
-                    .strokeBorder(pipSelection == layer.id ? AppTheme.video : Color.clear, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                Color.clear
+                    .overlay {
+                        if pipSelection == layer.id && !wantsPlayback {
+                            PreviewSelectionCorners(color: AppTheme.video)
+                        }
+                    }
                     .frame(width: size.width * layer.scale(at: playhead) / layer.safeScale, height: size.height * layer.scale(at: playhead) / layer.safeScale)
                     .rotationEffect(.degrees(layer.rotation(at: playhead)))
                     .contentShape(Rectangle())

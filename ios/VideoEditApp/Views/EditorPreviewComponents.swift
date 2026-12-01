@@ -218,3 +218,51 @@ struct EditingPreviewSizeKey: PreferenceKey {
         if next.width > 0 && next.height > 0 { value = next }
     }
 }
+
+
+// 선택 표시는 편집기의 오버레이일 뿐이며 아트워크 및 출력에는 들어가지 않습니다.
+enum PreviewSelectionPolicy {
+    enum Mode: Equatable { case hidden, corners, resize }
+
+    static func mode(selected: Bool, playing: Bool, fullScreen: Bool, animating: Bool,
+                     tab: String?, moving: Bool, canResize: Bool) -> Mode {
+        guard selected, !playing, !fullScreen, !animating else { return .hidden }
+        if moving { return canResize && (tab == "배치" || tab == nil) ? .resize : .corners }
+        // 서식 조절 중에는 결과물 자체만 확인할 수 있도록 가이드를 숨깁니다.
+        if let tab, tab != "입력", tab != "배치", tab != "조절" { return .hidden }
+        if canResize && (tab == "배치" || tab == nil) { return .resize }
+        return .corners
+    }
+}
+
+// 배경 테두리와 혼동하지 않도록 네 모서리만 표시합니다.
+// 작은 대상은 모서리 길이를 제한하고 배경의 명암과 무관하게 대비를 유지합니다.
+struct PreviewSelectionCorners: View {
+    var color: Color = AppTheme.accent
+
+    var body: some View {
+        PreviewSelectionCornerShape()
+            .stroke(Color.black.opacity(0.8), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+            .overlay {
+                PreviewSelectionCornerShape()
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+struct PreviewSelectionCornerShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let bounds = rect.insetBy(dx: 1.75, dy: 1.75)
+        guard bounds.width > 0, bounds.height > 0 else { return Path() }
+        let length = min(10, min(bounds.width * 0.22, bounds.height * 0.22))
+        let x0 = bounds.minX, x1 = bounds.maxX, y0 = bounds.minY, y1 = bounds.maxY
+        var path = Path()
+        path.move(to: CGPoint(x: x0, y: y0+length)); path.addLine(to: CGPoint(x: x0, y: y0)); path.addLine(to: CGPoint(x: x0+length, y: y0))
+        path.move(to: CGPoint(x: x1-length, y: y0)); path.addLine(to: CGPoint(x: x1, y: y0)); path.addLine(to: CGPoint(x: x1, y: y0+length))
+        path.move(to: CGPoint(x: x0, y: y1-length)); path.addLine(to: CGPoint(x: x0, y: y1)); path.addLine(to: CGPoint(x: x0+length, y: y1))
+        path.move(to: CGPoint(x: x1-length, y: y1)); path.addLine(to: CGPoint(x: x1, y: y1)); path.addLine(to: CGPoint(x: x1, y: y1-length))
+        return path
+    }
+}

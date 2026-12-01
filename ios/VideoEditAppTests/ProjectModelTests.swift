@@ -6,6 +6,29 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testPreviewSelectionPolicyHidesDesignGuidesAndKeepsResize() {
+        func mode(_ tab: String?, selected: Bool = true, playing: Bool = false,
+                  fullScreen: Bool = false, animating: Bool = false, moving: Bool = false,
+                  canResize: Bool = true) -> PreviewSelectionPolicy.Mode {
+            PreviewSelectionPolicy.mode(selected: selected, playing: playing, fullScreen: fullScreen,
+                animating: animating, tab: tab, moving: moving, canResize: canResize)
+        }
+        for tab in ["스타일", "글꼴", "색상", "배경", "간격", "외곽선", "그림자", "고급", "애니메이션"] {
+            XCTAssertEqual(mode(tab), .hidden)
+        }
+        XCTAssertEqual(mode("입력"), .corners)
+        XCTAssertEqual(mode("배치"), .resize)
+        XCTAssertEqual(mode(nil), .resize)
+        XCTAssertEqual(mode(nil, canResize: false), .corners)
+        XCTAssertEqual(mode("조절", canResize: false), .corners)
+        XCTAssertEqual(mode("배경", moving: true), .corners)
+        XCTAssertEqual(mode(nil, moving: true), .resize)
+        XCTAssertEqual(mode("배치", playing: true), .hidden)
+        XCTAssertEqual(mode("배치", fullScreen: true), .hidden)
+        XCTAssertEqual(mode("입력", animating: true), .hidden)
+        XCTAssertEqual(mode("배치", selected: false), .hidden)
+    }
+
     func testCanvasPrecisionPositionPreservesOtherAxis() {
         var clip = EditClip(fileName: "main.mp4", sourceDuration: 5, start: 0, end: 5)
         clip.canvasX = 0; clip.canvasY = 1

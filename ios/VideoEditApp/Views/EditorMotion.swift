@@ -444,9 +444,8 @@ extension EditorView {
                 let size = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
                 ZStack {
                     Color.clear.contentShape(Rectangle())
-                    RoundedRectangle(cornerRadius:2).strokeBorder(AppTheme.accent.opacity(0.9),lineWidth:1)
-                        .allowsHitTesting(false)
-                    if let draft = motionDraft {
+                    if !wantsPlayback, let draft = motionDraft {
+                        if case .main = draft.target { PreviewSelectionCorners() }
                         motionTargetOutline(draft,size:size).allowsHitTesting(false)
                         if motionPathVisible { motionPathOverlay(draft, size: size).allowsHitTesting(false) }
                     }
@@ -490,7 +489,7 @@ extension EditorView {
         case .pip(let id):
             if let layer = motionPreviewProject.videoLayers?.first(where:{$0.id == id}),let source = pipSizes[id] {
                 let fitted = layer.fittedSize(in:size,source:source)
-                RoundedRectangle(cornerRadius:4).strokeBorder(AppTheme.accent,style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+                PreviewSelectionCorners()
                     .frame(width:fitted.width*layer.scale(at:playhead)/layer.safeScale,
                            height:fitted.height*layer.scale(at:playhead)/layer.safeScale)
                     .rotationEffect(.degrees(value.rotation)).position(x:value.position.x*size.width,y:value.position.y*size.height)
@@ -498,7 +497,7 @@ extension EditorView {
         case .overlay(let id):
             if let item = motionPreviewProject.canvasOverlays.first(where:{$0.id == id}) {
                 let layout = OverlayArtwork.layout(for:item,in:size)
-                RoundedRectangle(cornerRadius:4).strokeBorder(AppTheme.accent,style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+                PreviewSelectionCorners()
                     .frame(width:layout.size.width*item.scale(at:playhead)/item.safeScale,
                            height:layout.size.height*item.scale(at:playhead)/item.safeScale)
                     .rotationEffect(.degrees(value.rotation)).position(x:value.position.x*size.width,y:value.position.y*size.height)
