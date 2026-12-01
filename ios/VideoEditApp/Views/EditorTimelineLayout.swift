@@ -52,14 +52,8 @@ extension EditorView {
             GeometryReader { geometry in
                 let base = workspacePortraitBase(height: geometry.size.height)
                 let layout = base.movingUpper(by: workspaceUpperTranslation).movingLower(by: workspaceLowerTranslation)
-                if textMode && textFocused {
-                    // Keyboard leaves too little room for three panes. Hide
-                    // the timeline temporarily without changing saved fractions.
-                    VStack(spacing: 0) {
-                        AnyView(preview).frame(height: max(0, geometry.size.height * 0.27)).clipped()
-                        standardToolPanel(height: max(0, geometry.size.height * 0.73))
-                    }
-                } else {
+                let typing = textMode && textFocused
+                // Preserve the panel's identity while keyboard focus changes.
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
                         AnyView(preview)
@@ -67,18 +61,19 @@ extension EditorView {
                             .background(GeometryReader { proxy in
                                 Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
                             })
-                        playbackBar
+                        if !typing { playbackBar }
                     }
-                    .frame(height: layout.preview)
+                    .frame(height: typing ? max(0, geometry.size.height * 0.27) : layout.preview)
                     .clipped()
-                    workspaceUpperHandle(height: geometry.size.height)
-                    AnyView(timeline).frame(height: layout.timeline).clipped()
-                        .allowsHitTesting(advancedVisualDraft == nil && !textMode)
-                    workspaceLowerHandle(height: geometry.size.height, landscape: false)
-                    standardToolPanel(height: layout.work).clipped()
+                    if !typing {
+                        workspaceUpperHandle(height: geometry.size.height)
+                        AnyView(timeline).frame(height: layout.timeline).clipped()
+                            .allowsHitTesting(advancedVisualDraft == nil && !textMode)
+                        workspaceLowerHandle(height: geometry.size.height, landscape: false)
+                    }
+                    standardToolPanel(height: typing ? max(0, geometry.size.height * 0.73) : layout.work).clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
             }
         }
     }
@@ -97,17 +92,16 @@ extension EditorView {
                     topBar.disabled(advancedVisualDraft != nil || textMode)
                     GeometryReader { right in
                         let layout = workspaceLandscapeBase(height: right.size.height).movingLower(by: workspaceLowerTranslation)
-                        if textMode && textFocused {
-                            standardToolPanel(height: right.size.height)
-                        } else {
+                        let typing = textMode && textFocused
                         VStack(spacing: 0) {
-                            AnyView(timeline).frame(height: layout.timeline).clipped()
-                                .allowsHitTesting(advancedVisualDraft == nil && !textMode)
-                            workspaceLowerHandle(height: right.size.height, landscape: true)
-                            standardToolPanel(height: layout.work).clipped()
+                            if !typing {
+                                AnyView(timeline).frame(height: layout.timeline).clipped()
+                                    .allowsHitTesting(advancedVisualDraft == nil && !textMode)
+                                workspaceLowerHandle(height: right.size.height, landscape: true)
+                            }
+                            standardToolPanel(height: typing ? right.size.height : layout.work).clipped()
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        }
                     }
                 }
                 .frame(width: geometry.size.width)
