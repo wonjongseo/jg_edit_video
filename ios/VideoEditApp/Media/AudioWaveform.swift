@@ -24,15 +24,15 @@ struct AudioWaveform: Sendable {
     // 원본 시간축 피크를 사용하여 후보만 계산합니다. 음성/음악 분류 모델이 아닙니다.
     func smartEditRanges(clipStart: Double, clipEnd: Double, speed: Double,
                          mode: SmartClipEditMode) -> [Range<Double>]? {
-        guard clipStart.isFinite, clipEnd.isFinite, speed.isFinite, speed > 0,
+        guard clipStart.isFinite, clipEnd.isFinite, speed.isFinite, speed >= 0.25, speed <= 10,
               duration.isFinite, duration > 0, start.isFinite, !peaks.isEmpty,
               clipStart >= start - 0.001, clipEnd <= start + duration + 0.001,
               clipEnd > clipStart else { return nil }
         let bin = duration / Double(peaks.count)
         let length = (clipEnd - clipStart) / speed
-        guard bin / speed <= 0.12, length >= 0.4 else { return nil }
-        let first = max(0, Int(ceil((clipStart - start) / bin)))
-        let last = min(peaks.count, Int(floor((clipEnd - start) / bin)))
+        guard bin.isFinite, bin > 0, bin / speed <= 0.12, length.isFinite, length >= 0.4 else { return nil }
+        let first = Int(min(Double(peaks.count), max(0, ceil((clipStart - start) / bin))))
+        let last = Int(min(Double(peaks.count), max(0, floor((clipEnd - start) / bin))))
         guard first < last else { return nil }
         func time(_ i: Int) -> Double {
             min(length, max(0, (start + Double(i) * bin - clipStart) / speed))
@@ -66,7 +66,7 @@ struct AudioWaveform: Sendable {
             return kept.count <= 120 && !kept.isEmpty ? kept : nil
         case .transients:
             // 피크 급상승 후보. 최소 0.35초 간격 및 상대/절대 진폭 조건.
-            let window = max(2, Int(ceil(0.18 * speed / bin)))
+            let window = max(2, Int(min(Double(peaks.count), ceil(0.18 * speed / bin))))
             var cuts: [Double] = [0]
             var baseline = 0.0
             for i in first..<last {
