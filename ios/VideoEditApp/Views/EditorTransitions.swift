@@ -162,9 +162,9 @@ extension EditorView {
     @ViewBuilder
     func transitionEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        EditorResizableSplit(size: size, storedFraction: landscape ? transitionLandscapeFraction : transitionPortraitFraction,
-            defaultFraction: 0.65, label: "화면 전환 편집 패널 크기",
-            save: { saveTransitionFraction($0, landscape: landscape) },
+        EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: "화면 전환 편집 패널 크기",
+            save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: AnyView(transitionVideoPreview), panel: AnyView(transitionEditorPanel))
     }
 
