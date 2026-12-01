@@ -419,6 +419,7 @@ struct EditorView: View {
     @AppStorage("editorToolMode") var editorToolMode = "pro"
     @State var lastScale: CGFloat = 1
     @State var timelineZoom: CGFloat = 1
+    @State var timelineFitActive = false
     @AppStorage("editor.workspace.previewFraction") var workspacePreviewFraction = 0.40
     @AppStorage("editor.workspace.workFraction") var workspaceWorkFraction = 0.28
     @AppStorage("editor.workspace.landscapeWorkFraction") var workspaceLandscapeWorkFraction = 0.25
@@ -492,6 +493,8 @@ struct EditorView: View {
                 trackRowGestureID = nil
                 trackRowDrag = nil
                 trackDrag = nil
+                timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropRow = nil
+                resetClipDrag(); resetTimelineMoveEdge()
                 stopAudioAudition()
                 pausePlayback(); finishRecording()
             } else if phase == .active && motionResumeRefresh {
@@ -530,6 +533,8 @@ struct EditorView: View {
             trackRowGestureID = nil
             trackRowDrag = nil
             trackDrag = nil
+            timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropRow = nil
+            resetClipDrag(); resetTimelineMoveEdge()
             if scrubStart != nil {
                 if showFullPreview { finishTimelineScrub(at: playhead) }
                 else { stopTimelineScrub() }
