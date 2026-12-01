@@ -478,6 +478,15 @@ extension EditorView {
         persist()
     }
 
+    func insertTextTimelineRow(_ id: UUID, before row: TrackKind?) {
+        var updated = project
+        guard updated.insertTextTimelineRow(id: id, before: row?.storageID,
+                                            orderedRows: studioLanes.map { $0.id.storageID }) else { return }
+        pushUndo()
+        project = updated
+        persist()
+    }
+
     func duplicateManagedTrack(_ id: TrackKind) {
         switch id {
         case .overlay(let id):
