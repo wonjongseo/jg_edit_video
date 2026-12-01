@@ -71,6 +71,12 @@ final class ProjectModelTests: XCTestCase {
         item.textDesign?.paddingLeft = 2
         let adjusted = OverlayArtwork.layout(for: item, in: canvas)
         XCTAssertGreaterThan(adjusted.size.width, previous.width)
+        item.textDesign?.curveMode = "circle"
+        item.textDesign?.circleRadius = 1.2
+        item.textDesign?.glyphTilt = 10
+        let circular = OverlayArtwork.layout(for: item, in: canvas)
+        XCTAssertGreaterThan(circular.size.height, 0)
+        XCTAssertNotNil(OverlayArtwork.image(for: item, size: circular.size, fontSize: circular.fontSize).cgImage)
     }
 
     func testSharedVideoToolOrder() {

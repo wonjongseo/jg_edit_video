@@ -614,6 +614,8 @@ extension EditorView {
             designChoice("배경 영역", [("상자", "box"), ("내용", "tight"), ("줄 단위", "lines")], value: d.backgroundRegion) {
                 value in updateTextDesign { $0.backgroundRegion = value }
             }
+            Text("고정 상자는 내부 여백이 바뀌며, 내용·줄 단위 배경에서는 배경의 폭도 함께 변합니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             designChoice("패딩 조절 · 글자 크기 기준", [("기본", "basic"), ("상세", "detail")],
                          value: textPaddingDetailed ? "detail" : "basic") { textPaddingDetailed = $0 == "detail" }
             if textPaddingDetailed {
@@ -768,14 +770,28 @@ extension EditorView {
     func textCurveDesignPanel(_ item: CanvasOverlay) -> some View {
         let d = item.textDesign ?? TextDesign()
         return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            designChoice("곡선 텍스트", [("아래", "down"), ("직선", "flat"), ("위", "up")],
-                         value: d.curvature < -0.001 ? "down" : d.curvature > 0.001 ? "up" : "flat") {
-                value in updateTextDesign { $0.curvature = value == "down" ? -0.6 : value == "up" ? 0.6 : 0 }
+            designChoice("곡선 텍스트", [("아래", "down"), ("직선", "flat"), ("위", "up"), ("원형", "circle")],
+                         value: d.curveMode == "circle" ? "circle" : d.curvature < -0.001 ? "down" : d.curvature > 0.001 ? "up" : "flat") {
+                value in updateTextDesign {
+                    $0.curveMode = value == "circle" ? "circle" : "arch"
+                    $0.curvature = value == "down" ? -0.6 : value == "up" ? 0.6 : 0
+                }
             }
-            designValue("곡률", d, \.curvature, -1...1)
-            Text("각 줄의 글자를 아치 형태로 배치합니다. 글꼴, 자간, 외곽선 및 그라데이션과 함께 사용할 수 있습니다.")
+            if d.curveMode == "circle" {
+                textDesignSlider("원형 반경", value: d.circleRadius ?? 1, range: 1...3, multiplier: 100) {
+                    value in updateTextDesign { $0.circleRadius = value }
+                }
+                Text("직접 입력한 여러 줄은 동심원으로 배치됩니다. 원형에서는 자동 줄바꿈 대신 원의 크기에 맞춰 글자 크기를 조절합니다.")
+                    .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            } else {
+                designValue("곡률", d, \.curvature, -1...1)
+            }
+            textDesignSlider("글자 각도", value: d.glyphTilt ?? 0, range: -45...45, step: 1, format: "%.0f°") {
+                value in updateTextDesign { $0.glyphTilt = value }
+            }
+            Text("곡선, 글자 각도, 외곽선 및 그라데이션을 함께 사용할 수 있습니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            designReset { updateTextDesign { $0.curvature = 0 } }
+            designReset { updateTextDesign { $0.curvature = 0; $0.curveMode = nil; $0.circleRadius = nil; $0.glyphTilt = nil } }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 

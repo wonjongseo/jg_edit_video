@@ -794,14 +794,15 @@ enum AdvancedTextArtwork {
     }
 
     private static func metrics(_ item: CanvasOverlay, _ d: TextDesign, _ font: CGFloat) -> Metrics {
-        let arc = abs(bound(d.curvature, -1...1)) * font * 1.25
+        let arc = d.curveMode == "circle" ? 0 : abs(bound(d.curvature, -1...1)) * font * 1.25
         let stroke = item.outline == true ? (bound(d.outlineWidth, 0...20) +
             (d.secondOutline ? bound(d.secondOutlineWidth, 0...20) : 0)) * font / 100 : 0
         let shadow = item.textShadow == true ? (bound(d.shadowDistance, 0...1.5) + 2 * bound(d.shadowBlur, 0...1)) * font : 0
         let border = bound(d.borderWidth, 0...0.5) * font / 2
+        let tilt = abs(bound(d.glyphTilt ?? 0, -45...45)) / 45 * font * 0.5
         return Metrics(top: bound(d.paddingTop, 0...3) * font, bottom: bound(d.paddingBottom, 0...3) * font,
             left: bound(d.paddingLeft, 0...3) * font, right: bound(d.paddingRight, 0...3) * font,
-            arc: arc, effect: max(stroke, shadow, border))
+            arc: arc, effect: max(stroke, shadow, border, tilt))
     }
 
     private static func font(_ item: CanvasOverlay, _ d: TextDesign, _ size: CGFloat) -> UIFont {
@@ -817,10 +818,11 @@ enum AdvancedTextArtwork {
     }
 
     private static func string(_ item: CanvasOverlay, _ d: TextDesign, _ size: CGFloat, fill: UIColor,
-                               stroke: UIColor? = nil, strokeWidth: CGFloat = 0, shadow: Bool = false) -> NSAttributedString {
+                               stroke: UIColor? = nil, strokeWidth: CGFloat = 0, shadow: Bool = false,
+                               strokeOnly: Bool = false) -> NSAttributedString {
         let para = NSMutableParagraphStyle()
         para.alignment = item.textAlignment == "left" ? .left : item.textAlignment == "right" ? .right : .center
-        para.lineBreakMode = d.wrapping == "character" ? .byCharWrapping : d.wrapping == "none" ? .byClipping : .byWordWrapping
+        para.lineBreakMode = d.curveMode == "circle" || d.wrapping == "none" ? .byClipping : d.wrapping == "character" ? .byCharWrapping : .byWordWrapping
         para.lineSpacing = bound(item.lineSpacing ?? 0, 0...30) * size / 20 + 2 * metrics(item, d, size).arc
         var attrs: [NSAttributedString.Key: Any] = [
             .font: font(item, d, size), .foregroundColor: fill, .paragraphStyle: para,
@@ -828,7 +830,7 @@ enum AdvancedTextArtwork {
         ]
         if item.isUnderlined == true { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if d.strike { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-        if let stroke, strokeWidth > 0 { attrs[.strokeColor] = stroke; attrs[.strokeWidth] = -Double(strokeWidth) }
+        if let stroke, strokeWidth > 0 { attrs[.strokeColor] = stroke; attrs[.strokeWidth] = strokeOnly ? Double(strokeWidth) : -Double(strokeWidth) }
         if shadow && item.textShadow == true {
             let value = NSShadow()
             let distance = bound(d.shadowDistance, 0...1.5) * size
@@ -847,6 +849,20 @@ enum AdvancedTextArtwork {
             options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).width)
     }
 
+    private struct CircleGeometry {
+        let radius: CGFloat
+        let pitch: CGFloat
+        let diameter: CGFloat
+    }
+
+    private static func circleGeometry(_ block: TextLayout, font: CGFloat, design: TextDesign) -> CircleGeometry {
+        let longest = block.lines.map { $0.rect.width }.max() ?? font
+        let radius = max(font * 1.25, longest / (2 * .pi)) * bound(design.circleRadius ?? 1, 1...3, fallback: 1)
+        let pitch = font * 1.6 + bound(design.shadowBlur, 0...1) * font * 0.2
+        let outer = radius + CGFloat(max(0, block.lines.count - 1)) * pitch
+        return CircleGeometry(radius: radius, pitch: pitch, diameter: 2 * (outer + font))
+    }
+
     static func layout(_ item: CanvasOverlay, design d: TextDesign, canvas: CGSize) -> OverlayArtwork.Layout {
         let edge = min(canvas.width, canvas.height)
         let maxWidth = max(1, canvas.width * 0.96), maxHeight = max(1, canvas.height * 0.96)
@@ -858,7 +874,15 @@ enum AdvancedTextArtwork {
         func measure(_ size: CGFloat) -> (width: CGFloat, height: CGFloat, fits: Bool) {
             let metrics = metrics(item, d, size)
             let text = string(item, d, size, fill: .white)
-            let natural = d.autoWidth || d.wrapping == "none" ? naturalWidth(text) : 0
+            let natural = d.autoWidth || d.wrapping == "none" || d.curveMode == "circle" ? naturalWidth(text) : 0
+            if d.curveMode == "circle" {
+                let block = TextLayout(text, width: max(1, natural + 2), wrapping: "none")
+                let circle = circleGeometry(block, font: size, design: d)
+                let requestedWidth = circle.diameter + metrics.horizontal
+                let width = d.autoWidth ? min(maxWidth, max(1, requestedWidth)) : fixedWidth
+                let height = circle.diameter + metrics.vertical
+                return (width, height, requestedWidth <= width + 0.01 && height <= availableHeight)
+            }
             let width = d.autoWidth ? min(maxWidth, max(1, natural + metrics.horizontal)) : fixedWidth
             let innerWidth = max(1, width - metrics.horizontal)
             let block = TextLayout(text, width: innerWidth, wrapping: d.wrapping)
@@ -891,23 +915,38 @@ enum AdvancedTextArtwork {
     }
 
     private static func drawGlyphs(_ block: TextLayout, at origin: CGPoint, curvature: CGFloat,
-                                   arc: CGFloat, context: CGContext) {
-        guard abs(curvature) > 0.001 else { block.manager.drawGlyphs(forGlyphRange: block.glyphs, at: origin); return }
-        // Bend each shaped line along a quadratic arc. Glyphs retain TextKit's
-        // original shaping/kerning and are rotated along the tangent.
-        for line in block.lines {
+                                   arc: CGFloat, tilt: CGFloat, circle: CircleGeometry? = nil,
+                                   circleCenter: CGPoint = .zero, context: CGContext) {
+        guard abs(curvature) > 0.001 || abs(tilt) > 0.001 || circle != nil else {
+            block.manager.drawGlyphs(forGlyphRange: block.glyphs, at: origin); return
+        }
+        // TextKit shapes each line before path placement; explicit multiline
+        // circle text uses concentric rings, not truncated or flattened strings.
+        for (lineIndex, line) in block.lines.enumerated() {
             let width = max(1, line.rect.width)
             for index in line.glyphs.location..<NSMaxRange(line.glyphs) {
                 let range = NSRange(location: index, length: 1)
                 let glyph = block.manager.boundingRect(forGlyphRange: range, in: block.container)
+                guard !glyph.isEmpty else { continue }
                 let x = glyph.midX
-                let u = min(1, max(-1, (x - line.rect.midX) * 2 / width))
-                let displacement = curvature.sign == .minus ? arc * (1 - u*u) : -arc * (1 - u*u)
-                let slope = (curvature.sign == .minus ? -1.0 : 1.0) * 4 * arc * u / width
                 let pivot = CGPoint(x: origin.x + x, y: origin.y + line.rect.midY)
+                let destination: CGPoint
+                let angle: CGFloat
+                if let circle {
+                    let radius = circle.radius + CGFloat(max(0, block.lines.count - 1 - lineIndex)) * circle.pitch
+                    let theta = -.pi / 2 + (x - line.rect.midX) / max(1, radius)
+                    destination = CGPoint(x: circleCenter.x + radius * cos(theta), y: circleCenter.y + radius * sin(theta))
+                    angle = theta + .pi / 2 + tilt
+                } else {
+                    let u = min(1, max(-1, (x - line.rect.midX) * 2 / width))
+                    let displacement = curvature < 0 ? arc * (1 - u*u) : -arc * (1 - u*u)
+                    let slope = (curvature < 0 ? -1.0 : 1.0) * 4 * arc * u / width
+                    destination = CGPoint(x: pivot.x, y: pivot.y + displacement)
+                    angle = atan(slope) + tilt
+                }
                 context.saveGState()
-                context.translateBy(x: pivot.x, y: pivot.y + displacement)
-                context.rotate(by: atan(slope))
+                context.translateBy(x: destination.x, y: destination.y)
+                context.rotate(by: angle)
                 context.translateBy(x: -pivot.x, y: -pivot.y)
                 block.manager.drawGlyphs(forGlyphRange: range, at: origin)
                 context.restoreGState()
@@ -917,16 +956,28 @@ enum AdvancedTextArtwork {
 
     static func draw(_ item: CanvasOverlay, design d: TextDesign, rect: CGRect, fontSize size: CGFloat, context: CGContext) {
         let m = metrics(item, d, size)
-        let width = max(1, rect.width - m.horizontal)
         let foreground = OverlayArtwork.textForegroundColor(for: item).withAlphaComponent(bound(d.fillOpacity, 0...1, fallback: 1))
         let background = OverlayArtwork.textBackgroundColor(for: item)
-        let plain = TextLayout(string(item, d, size, fill: foreground), width: width, wrapping: d.wrapping)
+        let plainString = string(item, d, size, fill: foreground)
+        let isCircle = d.curveMode == "circle"
+        let wrapping = isCircle ? "none" : d.wrapping
+        let width = isCircle ? max(1, naturalWidth(plainString) + 2) : max(1, rect.width - m.horizontal)
+        let plain = TextLayout(plainString, width: width, wrapping: wrapping)
+        let circle = isCircle ? circleGeometry(plain, font: size, design: d) : nil
         let available = max(0, rect.height - m.vertical)
-        let blockHeight = plain.used.height
+        let blockHeight = circle?.diameter ?? plain.used.height
         let extra = max(0, available - blockHeight)
         let offset = d.verticalAlignment == "top" ? 0 : d.verticalAlignment == "bottom" ? extra : extra / 2
         let origin = CGPoint(x: m.left + m.effect, y: m.top + m.effect + m.arc + offset)
+        let horizontalExtra = max(0, rect.width - m.horizontal - (circle?.diameter ?? 0))
+        let xOffset = item.textAlignment == "left" ? 0 : item.textAlignment == "right" ? horizontalExtra : horizontalExtra / 2
+        let circleCenter = CGPoint(x: origin.x + xOffset + (circle?.diameter ?? 0)/2, y: origin.y + blockHeight/2)
         let curve = bound(d.curvature, -1...1)
+        let tilt = bound(d.glyphTilt ?? 0, -45...45) * .pi / 180
+        func paint(_ block: TextLayout, in cg: CGContext) {
+            drawGlyphs(block, at: origin, curvature: curve, arc: m.arc, tilt: tilt,
+                       circle: circle, circleCenter: circleCenter, context: cg)
+        }
         let edge = bound(d.borderWidth, 0...0.5) * size
         let radius = bound(d.corner, 0...3) * size
         func rounded(_ area: CGRect) -> UIBezierPath {
@@ -940,7 +991,12 @@ enum AdvancedTextArtwork {
                    height: line.height + m.top + m.bottom + 2*m.arc)
         }
         let regions: [CGRect]
-        if d.backgroundRegion == "lines" {
+        if let circle, d.backgroundRegion != "box" {
+            regions = [CGRect(x: circleCenter.x - circle.diameter/2 - m.left,
+                              y: circleCenter.y - circle.diameter/2 - m.top,
+                              width: circle.diameter + m.left + m.right,
+                              height: circle.diameter + m.top + m.bottom)]
+        } else if d.backgroundRegion == "lines" {
             regions = plain.lines.map { expanded($0.rect) }
         } else if d.backgroundRegion == "tight", !plain.lines.isEmpty {
             let union = plain.lines.reduce(CGRect.null) { $0.union($1.rect) }
@@ -963,28 +1019,44 @@ enum AdvancedTextArtwork {
         }
         let outline = item.outline == true ? bound(d.outlineWidth, 0...20) : 0
         let outlineColor = OverlayArtwork.color(hex: d.outlineColor, alpha: bound(d.outlineOpacity, 0...1, fallback: 1)) ?? .black
+        let usesGradient = d.textGradient && foreground.cgColor.alpha > 0
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
+        // For a gradient, use a full-opacity glyph mask exactly once, so that
+        // fill opacity is not doubled by drawing a solid fill beneath it.
+        let mask: UIImage? = usesGradient ? UIGraphicsImageRenderer(size: rect.size, format: format).image { renderer in
+            let white = TextLayout(string(item, d, size, fill: .white), width: width, wrapping: wrapping)
+            paint(white, in: renderer.cgContext)
+        } : nil
+        if let mask, item.textShadow == true {
+            let shadow = UIGraphicsImageRenderer(size: rect.size, format: format).image { renderer in
+                let whiteShadow = TextLayout(string(item, d, size, fill: .white, shadow: true), width: width, wrapping: wrapping)
+                paint(whiteShadow, in: renderer.cgContext)
+                mask.draw(in: rect, blendMode: .destinationOut, alpha: 1)
+            }
+            shadow.draw(in: rect)
+        }
         if outline > 0 && d.secondOutline {
             let second = OverlayArtwork.color(hex: d.secondOutlineColor) ?? .white
             let outer = TextLayout(string(item, d, size, fill: foreground, stroke: second,
-                strokeWidth: outline + bound(d.secondOutlineWidth, 0...20), shadow: true), width: width, wrapping: d.wrapping)
-            drawGlyphs(outer, at: origin, curvature: curve, arc: m.arc, context: context)
+                strokeWidth: outline + bound(d.secondOutlineWidth, 0...20), shadow: !usesGradient,
+                strokeOnly: usesGradient), width: width, wrapping: wrapping)
+            paint(outer, in: context)
         }
-        let main = TextLayout(string(item, d, size, fill: foreground, stroke: outline > 0 ? outlineColor : nil,
-            strokeWidth: outline, shadow: !(outline > 0 && d.secondOutline)), width: width, wrapping: d.wrapping)
-        drawGlyphs(main, at: origin, curvature: curve, arc: m.arc, context: context)
-        if d.textGradient && foreground.cgColor.alpha > 0 {
-            // An isolated alpha mask prevents the gradient from tinting the background.
-            let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
-            let mask = UIGraphicsImageRenderer(size: rect.size, format: format).image { renderer in
-                let white = TextLayout(string(item, d, size, fill: UIColor.white.withAlphaComponent(foreground.cgColor.alpha)),
-                                       width: width, wrapping: d.wrapping)
-                drawGlyphs(white, at: origin, curvature: curve, arc: m.arc, context: renderer.cgContext)
+        if !usesGradient || outline > 0 {
+            let main = TextLayout(string(item, d, size, fill: foreground, stroke: outline > 0 ? outlineColor : nil,
+                strokeWidth: outline, shadow: !usesGradient && !(outline > 0 && d.secondOutline),
+                strokeOnly: usesGradient), width: width, wrapping: wrapping)
+            paint(main, in: context)
+        }
+        if let mask {
+            let colored = UIGraphicsImageRenderer(size: rect.size, format: format).image { renderer in
+                mask.draw(in: rect)
                 renderer.cgContext.setBlendMode(.sourceIn)
                 gradient(renderer.cgContext, rect: rect, from: foreground.withAlphaComponent(1),
                          to: OverlayArtwork.color(hex: d.textGradientEnd) ?? foreground.withAlphaComponent(1),
                          angle: d.textGradientAngle)
             }
-            mask.draw(in: rect)
+            colored.draw(in: rect, blendMode: .normal, alpha: foreground.cgColor.alpha)
         }
     }
 }

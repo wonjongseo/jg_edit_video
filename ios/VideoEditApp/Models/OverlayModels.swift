@@ -39,6 +39,10 @@ struct TextDesign: Codable, Hashable {
     var backgroundGradientEnd: String = "7C4DFF"
     var backgroundGradientAngle: Double = 0
     var curvature: Double = 0
+    // Optional to allow reading earlier text-design drafts without migration.
+    var curveMode: String? = nil // arch, circle
+    var circleRadius: Double? = nil
+    var glyphTilt: Double? = nil
 
     static func bound(_ value: Double, _ range: ClosedRange<Double>, fallback: Double = 0) -> Double {
         min(range.upperBound, max(range.lowerBound, value.isFinite ? value : fallback))
