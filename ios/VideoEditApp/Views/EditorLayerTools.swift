@@ -226,7 +226,7 @@ extension EditorView {
     }
 
     var textCreationPanel: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 3) {
             contextualPanelHeader("텍스트 및 자막", detail: "텍스트 추가 · 프로젝트 자막 관리", more: false) { leaveContextualTools() }
             EditorActionGrid {
                 mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
@@ -257,7 +257,7 @@ extension EditorView {
                     Color.clear.frame(maxWidth: .infinity).frame(height: 46).accessibilityHidden(true)
                 }
             }
-        }.padding(.horizontal, 10).padding(.vertical, 6)
+        }.padding(.horizontal, 10).padding(.vertical, 3)
             .background(AppTheme.background).accessibilityIdentifier("editor.textCreationPanel")
     }
 
@@ -285,7 +285,7 @@ extension EditorView {
         let editable = item.locked != true && item.hidden != true
         let length = item.interval(duration: project.duration)
         let detail = (isText ? (item.text ?? "") : "스티커") + " · " + (length.upperBound - length.lowerBound).timeLabel
-        return VStack(spacing: 6) {
+        return VStack(spacing: 3) {
             contextualPanelHeader((isText ? "텍스트" : "스티커") + (more ? " 편집 · 더보기" : " 편집"), detail: detail, more: more) {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
@@ -321,7 +321,7 @@ extension EditorView {
                     mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
                 }
             }
-        }.padding(.horizontal, 10).padding(.vertical, 6).background(AppTheme.background)
+        }.padding(.horizontal, 10).padding(.vertical, 3).background(AppTheme.background)
             .accessibilityIdentifier(isText ? "editor.textContextPanel" : "editor.stickerContextPanel")
     }
 
@@ -448,7 +448,7 @@ extension EditorView {
     func contextualPIPPanel(_ layer: VideoLayer, expanded: Bool = false) -> some View {
         let more = contextualMoreTrack == .pip(layer.id)
         let editable = layer.locked != true && layer.hidden != true
-        return VStack(spacing: 6) {
+        return VStack(spacing: 3) {
             contextualPanelHeader(more ? "영상 레이어 편집 · 더보기" : "영상 레이어 편집", detail: layer.clip.duration.timeLabel, more: more) {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
@@ -473,7 +473,7 @@ extension EditorView {
                     mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .pip(layer.id) }
                 }
             }
-        }.padding(.horizontal, 10).padding(.vertical, 6).background(AppTheme.background)
+        }.padding(.horizontal, 10).padding(.vertical, 3).background(AppTheme.background)
             .accessibilityIdentifier("editor.pipContextPanel")
     }
 
