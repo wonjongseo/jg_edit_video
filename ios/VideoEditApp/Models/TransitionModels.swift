@@ -82,6 +82,53 @@ enum TransitionCatalog {
 
 // 전환은 경계 전후의 영상 구간만 사용하며 프로젝트 길이와 오디오를 변경하지 않습니다.
 // 타임라인 경계의 좌표와 버튼 충돌 판정은 표시 배율과 독립적으로 관리합니다.
+// 시간축 좌표는 실제 클립 경계와 같고, 확대율이 낮을 때만 겹치는 터치 대상을 한 메뉴로 묶습니다.
+struct TimelineMediaBoundary: Identifiable {
+    let id: Int
+    let leftID: UUID?
+    let rightID: UUID?
+    let x: CGFloat
+    let hasTransition: Bool
+
+    var isInterior: Bool { leftID != nil && rightID != nil }
+    var title: String {
+        if leftID == nil { return "맨 앞" }
+        if rightID == nil { return "맨 끝" }
+        return "영상 \(id) · \(id + 1) 사이"
+    }
+
+    struct Group: Identifiable {
+        let x: CGFloat
+        var boundaries: [TimelineMediaBoundary]
+        var id: Int { boundaries[0].id }
+    }
+
+    static func groups(in clips: [EditClip], center: Double, width: CGFloat,
+                       pixelsPerSecond: CGFloat) -> [Group] {
+        guard !clips.isEmpty, center.isFinite, width.isFinite, width >= 40,
+              pixelsPerSecond.isFinite, pixelsPerSecond > 0 else { return [] }
+        var time = 0.0
+        var groups: [Group] = []
+        for index in 0...clips.count {
+            let rawX = width / 2 + CGFloat(time - center) * pixelsPerSecond
+            if rawX >= 0 && rawX <= width {
+                let left = index > 0 ? clips[index - 1] : nil
+                let right = index < clips.count ? clips[index] : nil
+                let transition = left.flatMap { l in right.flatMap { r in TransitionTiming.raw(left: l, right: r) } } != nil
+                let x = min(width - 20, max(20, rawX))
+                let boundary = Self(id: index, leftID: left?.id, rightID: right?.id, x: rawX, hasTransition: transition)
+                if let last = groups.last, x - last.x < 40 {
+                    groups[groups.count - 1].boundaries.append(boundary)
+                } else {
+                    groups.append(Group(x: x, boundaries: [boundary]))
+                }
+            }
+            if index < clips.count { time += clips[index].duration }
+        }
+        return groups
+    }
+}
+
 struct TimelineTransitionBoundary: Identifiable {
     let id: UUID
     let rightID: UUID
