@@ -262,6 +262,10 @@ struct EditProject: Identifiable, Codable, Hashable {
                 overlays[index].scaleMotion = mapScalar(overlays[index].scaleMotion)
                 overlays[index].rotationMotion = mapScalar(overlays[index].rotationMotion)
                 overlays[index].opacityMotion = mapScalar(overlays[index].opacityMotion)
+                if var extra = overlays[index].motionExtras {
+                    for channel in VisualMotionChannel.allCases { extra[channel] = mapScalar(extra[channel]) }
+                    overlays[index].motionExtras = extra
+                }
                 if let points = overlays[index].motion, !points.isEmpty {
                     var mappedPoints = points.filter { $0.time < range.lowerBound || $0.time > range.upperBound }
                         .map { MotionPoint(time: mapped($0.time), x: $0.x, y: $0.y, easing: $0.easing) }
@@ -401,6 +405,7 @@ struct EditProject: Identifiable, Codable, Hashable {
                 overlays[index].scaleMotion = shift(overlays[index].scaleMotion)
                 overlays[index].rotationMotion = shift(overlays[index].rotationMotion)
                 overlays[index].opacityMotion = shift(overlays[index].opacityMotion)
+                overlays[index].motionExtras?.shiftTimes(by: delta)
             }
             self.overlays = overlays
         }
