@@ -299,7 +299,7 @@ extension EditorView {
                                         let tileWidth = max(1, pps * clip.duration)
                                         if selectedClipID == clip.id || clipDragID == clip.id || trimDragClipID == clip.id ||
                                             timelineRangeVisible(segment.start...(segment.start + clip.duration), width: width, pps: pps) {
-                                            clipTile(clip, timelineWidth: width, clipWidth: tileWidth)
+                                            clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: segment.start)
                                                 .frame(width: tileWidth)
                                                 .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
                                         } else {
@@ -317,10 +317,12 @@ extension EditorView {
                                 .contentShape(Rectangle())
                         }
                     }.id("motion-main-lane")
-                    let rows = visibleStudioLanes
+                    let allRows = studioLanes
+                    let rows = allRows.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
+                    let rowIndices = Dictionary(uniqueKeysWithValues: allRows.enumerated().map { ($0.element.id, $0.offset) })
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         HStack(spacing: 0) {
-                            trackOrderHandle(row, index: studioLanes.firstIndex(where: { $0.id == row.id }) ?? index, count: studioLanes.count, width: labelWidth)
+                            trackOrderHandle(row, index: rowIndices[row.id] ?? index, count: allRows.count, width: labelWidth)
                                 .allowsHitTesting(motionDraft == nil)
                             timelineRow(row, width: width, pps: pps)
                         }
@@ -1667,7 +1669,7 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
-    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat) -> some View {
+    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat, segmentStart: Double) -> some View {
         let selected = selectedClipID == clip.id && selectedTrack == nil
         let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
         let paired = linked && selectedTrack == .cue(clip.id)
@@ -1675,8 +1677,7 @@ extension EditorView {
             ZStack(alignment: .bottomLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(AppTheme.elevated)
                 ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
-                                   start: trimDragClipID == clip.id ? trimDragStart : clip.start,
-                                   end: trimDragClipID == clip.id ? trimDragEnd : clip.end)
+                                   start: clip.start, end: clip.end)
                 Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
             }.overlay(alignment: .topTrailing) {
                 if videoHasOriginalAudio(clip) {
@@ -1727,7 +1728,7 @@ extension EditorView {
             }
         }
         .overlay(alignment: .top) {
-            let range = clipStart(clip)...(clipStart(clip)+clip.duration)
+            let range = segmentStart...(segmentStart+clip.duration)
             if let draft = motionDraft, draft.target == .main(clip.id) {
                 motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
                                       range:range,active:true,markerY:7,mainClipID:clip.id)
