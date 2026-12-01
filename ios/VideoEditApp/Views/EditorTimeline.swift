@@ -237,13 +237,6 @@ extension EditorView {
                 if !timelineScrubActive, scrubStart != nil { finishTimelineScrub(at: playhead) }
             }
         }
-        .onChange(of: trackRowGestureActive) { _, active in
-            // 시스템이 드래그를 취소하면 저장된 순서는 그대로 두고 표시만 정리합니다.
-            guard !active else { return }
-            DispatchQueue.main.async {
-                if !trackRowGestureActive { trackRowDrag = nil }
-            }
-        }
     }
 
     func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
@@ -470,52 +463,68 @@ extension EditorView {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("트랙 선택 및 순서 이동: \(row.title)")
-        .accessibilityHint("손잡이를 위아래로 드래그하세요. 영상 합성 순서나 재생 시간은 변경하지 않습니다.")
-        .simultaneousGesture(trackRowOrderGesture(row), including: timelineCollapsedGroups.isEmpty ? .all : .none)
-        .contextMenu {
-            Button { moveTrackRow(row.id, to: index - 1) } label: { Label("위로 이동", systemImage: "arrow.up") }.disabled(index == 0)
-            Button { moveTrackRow(row.id, to: index + 1) } label: { Label("아래로 이동", systemImage: "arrow.down") }.disabled(index == count - 1)
-            Button { moveTrackRow(row.id, to: 0) } label: { Label("첫 번째로 이동", systemImage: "arrow.up.to.line") }.disabled(index == 0)
-            Button { moveTrackRow(row.id, to: count - 1) } label: { Label("마지막으로 이동", systemImage: "arrow.down.to.line") }.disabled(index == count - 1)
+        .accessibilityHint("위아래로 쓸어 스크롤하고, 길게 누른 뒤 드래그하여 순서를 바꿉니다. 영상 합성 순서나 재생 시간은 변경하지 않습니다.")
+        .background {
+            TimelineTrackHeaderHoldBridge(
+                canBegin: {
+                    motionDraft == nil && advancedVisualDraft == nil &&
+                    timelineCollapsedGroups.isEmpty && studioLanes.count > 1 &&
+                    trackRowGestureID == nil && trackRowDrag == nil &&
+                    trackDrag == nil && trimDragClipID == nil && clipDragID == nil &&
+                    scrubStart == nil && !timelineScrubActive
+                },
+                onBegin: {
+                    trackRowGestureID = row.id
+                },
+                onChange: { translation in
+                    updateTrackHeaderReorder(row, translation: translation)
+                },
+                onFinish: { translation, cancelled in
+                    finishTrackHeaderReorder(row, translation: translation, cancelled: cancelled)
+                })
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .accessibilityAction(named: Text("위로 이동")) { moveTrackRow(row.id, to: index - 1) }
         .accessibilityAction(named: Text("아래로 이동")) { moveTrackRow(row.id, to: index + 1) }
+        .accessibilityAction(named: Text("첫 번째로 이동")) { moveTrackRow(row.id, to: 0) }
+        .accessibilityAction(named: Text("마지막으로 이동")) { moveTrackRow(row.id, to: count - 1) }
     }
 
-    func trackRowOrderGesture(_ row: StudioLane) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.3, maximumDistance: 10)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-            .updating($trackRowGestureActive) { value, state, transaction in
-                if case .second(true, _) = value { state = true; transaction.disablesAnimations = true }
-            }
-            .onChanged { value in
-                guard case .second(true, let event?) = value else { return }
-                guard trackDrag == nil, trimDragClipID == nil, clipDragID == nil, scrubStart == nil else { return }
-                if trackRowDrag == nil {
-                    guard abs(event.translation.height) > abs(event.translation.width) else { return }
-                    let lanes = studioLanes
-                    let order = lanes.map { $0.id.storageID }
-                    guard order.count > 1, let index = order.firstIndex(of: row.id.storageID) else { return }
-                    let rowPitches = lanes.map { laneHeight($0) + trackLaneSpacing }
-                    pausePlayback(); selectLane(row)
-                    trackRowDrag = TrackRowDrag(id: row.id, order: order, rowPitches: rowPitches, startIndex: index, targetIndex: index)
-                }
-                guard let drag = trackRowDrag, drag.id == row.id else { return }
-                let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
-                                                            rowPitches: drag.rowPitches)
-                if target != drag.targetIndex {
-                    trackRowDrag?.targetIndex = target
-                    UISelectionFeedbackGenerator().selectionChanged()
-                }
-            }
-            .onEnded { value in
-                guard case .second(true, let event?) = value, let drag = trackRowDrag, drag.id == row.id else { trackRowDrag = nil; return }
-                trackRowDrag = nil
-                guard studioLanes.map({ $0.id.storageID }) == drag.order else { return }
-                let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: event.translation.height,
-                                                            rowPitches: drag.rowPitches)
-                moveTrackRow(row.id, to: target)
-            }
+    func updateTrackHeaderReorder(_ row: StudioLane, translation: CGPoint) {
+        guard trackRowGestureID == row.id, motionDraft == nil, advancedVisualDraft == nil,
+              timelineCollapsedGroups.isEmpty, trackDrag == nil,
+              trimDragClipID == nil, clipDragID == nil, scrubStart == nil else { return }
+        if trackRowDrag == nil {
+            guard TimelineTrackHeaderHoldBridge.canStartReorder(translation) else { return }
+            let lanes = studioLanes
+            let order = lanes.map { $0.id.storageID }
+            guard order.count > 1, let index = order.firstIndex(of: row.id.storageID) else { return }
+            let rowPitches = lanes.map { laneHeight($0) + trackLaneSpacing }
+            pausePlayback(); selectLane(row)
+            trackRowDrag = TrackRowDrag(id: row.id, order: order, rowPitches: rowPitches,
+                                        startIndex: index, targetIndex: index)
+        }
+        guard let drag = trackRowDrag, drag.id == row.id else { return }
+        let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: translation.y,
+                                                    rowPitches: drag.rowPitches)
+        if target != drag.targetIndex {
+            trackRowDrag?.targetIndex = target
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+    }
+
+    func finishTrackHeaderReorder(_ row: StudioLane, translation: CGPoint, cancelled: Bool) {
+        guard trackRowGestureID == row.id else { return }
+        let drag = trackRowDrag
+        trackRowGestureID = nil
+        trackRowDrag = nil
+        guard !cancelled, let drag, drag.id == row.id,
+              timelineCollapsedGroups.isEmpty,
+              studioLanes.map({ $0.id.storageID }) == drag.order else { return }
+        let target = TimelineTrackOrder.targetIndex(start: drag.startIndex, translation: translation.y,
+                                                    rowPitches: drag.rowPitches)
+        moveTrackRow(row.id, to: target)
     }
 
     func moveTrackRow(_ id: TrackKind, to index: Int) {

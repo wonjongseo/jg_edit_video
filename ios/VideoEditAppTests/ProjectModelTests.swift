@@ -289,6 +289,41 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertLessThanOrEqual(steady.gain * 0.8, 0.920001)
     }
 
+    func testCaptionLanguageCatalogDeduplicatesEngineIdentifiers() throws {
+        let rows = CaptionLanguageCatalog.entries(
+            legacy: ["ko_KR", "ja_JP", "en_US", "en_GB", "zh_Hant_TW", "zh_Hans_CN", "fr_FR"],
+            legacyOffline: ["ko_KR", "en_US", "en_GB", "zh_Hant_TW", "zh_Hans_CN"],
+            modern: ["ko-KR", "ja-JP", "en-US"])
+        XCTAssertEqual(rows.count, 7)
+        let korean = try XCTUnwrap(rows.first { $0.id.lowercased() == "ko-kr" })
+        XCTAssertTrue(korean.offline)
+        XCTAssertEqual(korean.recognitionIdentifier, "ko-KR")
+        let japanese = try XCTUnwrap(rows.first { $0.id.lowercased() == "ja-jp" })
+        XCTAssertTrue(japanese.offline)
+        XCTAssertTrue(rows.contains { $0.id.lowercased() == "en-gb" && $0.offline })
+        XCTAssertTrue(rows.contains { $0.id.lowercased() == "en-us" && $0.offline })
+        XCTAssertTrue(rows.contains { $0.id.lowercased() == "zh-hant-tw" })
+        XCTAssertTrue(rows.contains { $0.id.lowercased() == "zh-hans-cn" })
+        XCTAssertTrue(rows.contains { $0.id.lowercased() == "fr-fr" && !$0.offline })
+    }
+
+    func testCaptionLanguageCatalogKeepsLegacyOfflineAndModernOnlyLocales() {
+        let rows = CaptionLanguageCatalog.entries(legacy: ["ja_JP", "en_US", "en-GB"],
+            legacyOffline: ["ja-JP"], modern: ["it-IT"])
+        XCTAssertEqual(rows.count, 4)
+        XCTAssertEqual(rows.filter(\.offline).count, 2)
+        XCTAssertEqual(CaptionLanguageCatalog.canonicalIdentifier("ko_KR").lowercased(),
+                       CaptionLanguageCatalog.canonicalIdentifier("ko-KR").lowercased())
+    }
+
+    func testTrackHeaderReorderRequiresVerticalMovementAfterHold() {
+        XCTAssertFalse(TimelineTrackHeaderHoldBridge.canStartReorder(.zero))
+        XCTAssertFalse(TimelineTrackHeaderHoldBridge.canStartReorder(CGPoint(x: 0, y: 5)))
+        XCTAssertFalse(TimelineTrackHeaderHoldBridge.canStartReorder(CGPoint(x: 30, y: 10)))
+        XCTAssertTrue(TimelineTrackHeaderHoldBridge.canStartReorder(CGPoint(x: 2, y: 12)))
+        XCTAssertTrue(TimelineTrackHeaderHoldBridge.canStartReorder(CGPoint(x: -2, y: -12)))
+    }
+
     func testCaptionNoSpeechIsNotARecognitionServiceFailure() {
         XCTAssertTrue(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
         XCTAssertFalse(CaptionRecognitionPolicy.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1101)))

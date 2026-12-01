@@ -2,6 +2,38 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+// Keep regional/script distinctions while deduplicating different spellings of
+// the same identifier returned by Apple's old and new on-device engines.
+enum CaptionLanguageCatalog {
+    struct Entry: Identifiable, Equatable {
+        let id: String
+        let recognitionIdentifier: String
+        let offline: Bool
+    }
+
+    static func canonicalIdentifier(_ identifier: String) -> String {
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return Locale(identifier: trimmed.replacingOccurrences(of: "_", with: "-")).identifier(.bcp47)
+    }
+
+    static func entries(legacy: [String], legacyOffline: [String], modern: [String]) -> [Entry] {
+        var byKey: [String: Entry] = [:]
+        func add(_ identifiers: [String], offline: Bool) {
+            for original in identifiers.sorted() {
+                let id = canonicalIdentifier(original)
+                guard !id.isEmpty else { continue }
+                byKey[id.lowercased()] = Entry(id: id, recognitionIdentifier: original, offline: offline)
+            }
+        }
+        // Later entries take priority: modern > usable legacy > unsupported legacy.
+        add(legacy, offline: false)
+        add(legacyOffline, offline: true)
+        add(modern, offline: true)
+        return byKey.values.sorted { $0.id < $1.id }
+    }
+}
+
 struct SubtitleCue: Equatable {
     var start: Double
     var end: Double

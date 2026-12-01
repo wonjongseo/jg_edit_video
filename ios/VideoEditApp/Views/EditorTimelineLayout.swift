@@ -676,3 +676,150 @@ struct EditorWorkspaceResizeHandle: View {
         .accessibilityHint("위아래로 드래그하여 크기 조절, 두 번 탭하여 기본 높이 복원")
     }
 }
+
+
+// A native hold recognizer cooperates with the SAME vertical UIScrollView as the
+// clips. Unlike a SwiftUI sequenced DragGesture/context menu it has no drag
+// recognizer competing with a normal swipe before the hold is recognized.
+struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
+    let canBegin: () -> Bool
+    let onBegin: () -> Void
+    let onChange: (CGPoint) -> Void
+    let onFinish: (CGPoint, Bool) -> Void
+
+    static func canStartReorder(_ translation: CGPoint) -> Bool {
+        translation.x.isFinite && translation.y.isFinite &&
+            abs(translation.y) >= 6 && abs(translation.y) > abs(translation.x)
+    }
+
+    final class Probe: UIView {
+        var onAttach: ((Probe) -> Void)?
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            onAttach?(self)
+        }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onAttach?(self)
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onAttach?(self)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var configuration: TimelineTrackHeaderHoldBridge
+        weak var probe: Probe?
+        weak var scrollView: UIScrollView?
+        private var started = false
+        private var anchor = CGPoint.zero
+        private lazy var hold: UILongPressGestureRecognizer = {
+            let value = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
+            value.minimumPressDuration = 0.30
+            value.allowableMovement = 10
+            value.minimumNumberOfTouches = 1
+            value.maximumNumberOfTouches = 1
+            value.cancelsTouchesInView = true
+            value.delegate = self
+            return value
+        }()
+
+        init(_ configuration: TimelineTrackHeaderHoldBridge) {
+            self.configuration = configuration
+        }
+
+        func attach(from probe: Probe) {
+            guard probe.window != nil else { detach(); return }
+            self.probe = probe
+            var ancestor = probe.superview
+            while let view = ancestor {
+                if let scroll = view as? UIScrollView {
+                    guard scrollView !== scroll else { return }
+                    detach()
+                    self.probe = probe
+                    scrollView = scroll
+                    scroll.addGestureRecognizer(hold)
+                    // Do NOT require the scroll pan to wait for the hold.
+                    // Movement before 300 ms should immediately remain native scrolling.
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+
+        func detach() {
+            let wasStarted = started
+            started = false
+            scrollView?.removeGestureRecognizer(hold)
+            scrollView = nil
+            probe = nil
+            if wasStarted {
+                let finish = configuration.onFinish
+                DispatchQueue.main.async { finish(.zero, true) }
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let probe, let scrollView, probe.window != nil,
+                  configuration.canBegin() else { return false }
+            let point = touch.location(in: scrollView)
+            return scrollView.bounds.contains(point) &&
+                probe.bounds.contains(probe.convert(point, from: scrollView))
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let scrollView, configuration.canBegin() else { return false }
+            let pan = scrollView.panGestureRecognizer.state
+            return pan != .began && pan != .changed
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            false
+        }
+
+        @objc private func handle(_ recognizer: UILongPressGestureRecognizer) {
+            let location = recognizer.location(in: nil)
+            switch recognizer.state {
+            case .began:
+                guard configuration.canBegin() else { return }
+                started = true
+                anchor = location
+                configuration.onBegin()
+            case .changed:
+                guard started else { return }
+                configuration.onChange(CGPoint(x: location.x - anchor.x, y: location.y - anchor.y))
+            case .ended, .cancelled, .failed:
+                guard started else { return }
+                started = false
+                configuration.onFinish(CGPoint(x: location.x - anchor.x, y: location.y - anchor.y),
+                                       recognizer.state != .ended)
+            default: break
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        let coordinator = context.coordinator
+        view.onAttach = { [weak coordinator] probe in coordinator?.attach(from: probe) }
+        return view
+    }
+
+    func updateUIView(_ uiView: Probe, context: Context) {
+        context.coordinator.configuration = self
+        let coordinator = context.coordinator
+        DispatchQueue.main.async { [weak coordinator, weak uiView] in
+            if let uiView { coordinator?.attach(from: uiView) }
+        }
+    }
+
+    static func dismantleUIView(_ uiView: Probe, coordinator: Coordinator) {
+        uiView.onAttach = nil
+        coordinator.detach()
+    }
+}

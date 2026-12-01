@@ -405,23 +405,24 @@ struct CaptionLanguagePicker: View {
     @State private var search = ""
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
-    @State private var locales: [Locale] = []
-    @State private var offlineIDs: Set<String> = []
+    @State private var locales: [CaptionLanguageCatalog.Entry] = []
+    @State private var reloadRevision = UUID()
     @State private var showAllLanguages = false
     @State private var settingsHelp = false
     @State private var loaded = false
 
-    private func displayName(_ locale: Locale) -> String {
-        Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
+    private func displayName(_ entry: CaptionLanguageCatalog.Entry) -> String {
+        Locale.current.localizedString(forIdentifier: entry.id) ?? entry.id
     }
 
-    private var filtered: [Locale] {
+    private var filtered: [CaptionLanguageCatalog.Entry] {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return locales.filter { locale in
-            (showAllLanguages || offlineIDs.contains(locale.identifier)) &&
-            (term.isEmpty || displayName(locale).localizedCaseInsensitiveContains(term)
-                || locale.identifier.localizedCaseInsensitiveContains(term)
-                || (locale.localizedString(forIdentifier: locale.identifier) ?? "").localizedCaseInsensitiveContains(term))
+        let normalizedTerm = term.replacingOccurrences(of: "_", with: "-")
+        return locales.filter { entry in
+            (showAllLanguages || entry.offline) &&
+            (term.isEmpty || displayName(entry).localizedCaseInsensitiveContains(term)
+                || entry.id.localizedCaseInsensitiveContains(normalizedTerm)
+                || (Locale(identifier: entry.id).localizedString(forIdentifier: entry.id) ?? "").localizedCaseInsensitiveContains(term))
         }
     }
 
@@ -445,17 +446,17 @@ struct CaptionLanguagePicker: View {
                         Text(search.isEmpty ? "사용 가능한 오프라인 음성 인식 언어가 없습니다." : "검색 결과가 없습니다.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(filtered, id: \.identifier) { locale in
+                    ForEach(filtered) { entry in
                         Button {
-                            onSelect(locale.identifier)
+                            onSelect(entry.recognitionIdentifier)
                             dismiss()
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(displayName(locale))
-                                Text(offlineIDs.contains(locale.identifier) ? locale.identifier : "\(locale.identifier) · 오프라인 미지원")
+                                Text(displayName(entry))
+                                Text(entry.offline ? entry.id : "\(entry.id) · 오프라인 미지원")
                                     .font(.caption).foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                        }.disabled(!offlineIDs.contains(locale.identifier))
+                        }.disabled(!entry.offline)
                     }
                 }
             }
@@ -485,20 +486,24 @@ struct CaptionLanguagePicker: View {
 
     @MainActor
     private func reloadLanguages() async {
-        var supported = SFSpeechRecognizer.supportedLocales()
-        var offline = Set(supported.filter {
+        let revision = UUID()
+        reloadRevision = revision
+        let supported = SFSpeechRecognizer.supportedLocales()
+        let offline = supported.filter {
             SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true
-        }.map(\.identifier))
+        }.map(\.identifier)
+        var modern: [String] = []
         #if compiler(>=6.2)
         if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
-            let modern = await SpeechTranscriber.supportedLocales
-            supported.formUnion(modern)
-            offline.formUnion(modern.map(\.identifier))
+            modern = (await SpeechTranscriber.supportedLocales).map(\.identifier)
         }
         #endif
-        guard !Task.isCancelled else { return }
-        locales = supported.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
-        offlineIDs = offline
+        guard !Task.isCancelled, reloadRevision == revision else { return }
+        locales = CaptionLanguageCatalog.entries(legacy: supported.map(\.identifier),
+            legacyOffline: offline, modern: modern).sorted {
+                let order = displayName($0).localizedStandardCompare(displayName($1))
+                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+            }
         loaded = true
     }
 }

@@ -39,7 +39,8 @@ struct EditorView: View {
     @State var trackDrag: TrackDrag?
     @GestureState var trackClipGestureActive = false
     @State var trackRowDrag: TrackRowDrag?
-    @GestureState var trackRowGestureActive = false
+    @State var trackRowGestureID: TrackKind?
+    var trackRowGestureActive: Bool { trackRowGestureID != nil }
     @State var timelineDensity: TimelineAudioLaneHeight = .standard
     @State var timelineCollapsedGroups: Set<TimelineLaneGroup> = []
     @State var timelineKnownLaneIDs: Set<TrackKind>?
@@ -467,6 +468,7 @@ struct EditorView: View {
                 }
                 motionPlayAfterBuild = false; cancelMotionFastFrame()
                 resetOverlayMove()
+                trackRowGestureID = nil
                 trackRowDrag = nil
                 trackDrag = nil
                 stopAudioAudition()
@@ -504,6 +506,7 @@ struct EditorView: View {
             if pipTrimID != nil { clearTrimFrameSession() }
             editorSnackbar = nil
             resetOverlayMove()
+            trackRowGestureID = nil
             trackRowDrag = nil
             trackDrag = nil
             if scrubStart != nil {
