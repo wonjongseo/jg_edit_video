@@ -590,18 +590,24 @@ extension EditorView {
                         playbackBar
                     }
                 } else {
-                    let timelineSpace = min(expandedAudio ? 270 : 230,
+                    let desired = min(expandedAudio ? 270 : 230,
                         max(80,geometry.size.height*(expandedAudio ? 0.53 : 0.45)))
-                    audioDetailWorkspace(timelineSpace: timelineSpace)
+                    let minimum = EditorAdaptiveLayout.compactTimelineHeaderHeight +
+                        EditorAdaptiveLayout.compactTimelineRulerHeight + EditorAdaptiveLayout.compactTimelineTopPadding +
+                        mainTimelineLaneHeight
+                    let timelineSpace = landscape
+                        ? min(max(0, geometry.size.height - EditorAdaptiveLayout.compactTransportHeight - 60), max(minimum, desired))
+                        : desired
+                    audioDetailWorkspace(timelineSpace: timelineSpace, compact: landscape)
                 }
             }),panel: panel)
     }
 
-    func audioDetailWorkspace(timelineSpace: CGFloat) -> some View {
+    func audioDetailWorkspace(timelineSpace: CGFloat, compact: Bool = false) -> some View {
         VStack(spacing: 0) {
             AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
-            AnyView(timeline).frame(height: timelineSpace)
-            playbackBar
+            AnyView(timelineContent(compact: compact)).frame(height: timelineSpace).clipped()
+            playbackControls(compact: compact)
         }
     }
 
