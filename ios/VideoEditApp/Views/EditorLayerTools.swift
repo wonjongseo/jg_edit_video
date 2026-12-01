@@ -191,7 +191,7 @@ extension EditorView {
                     var item = CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
                                              subtitleRole: "caption", subtitleLanguage: locale)
                     item.textTrackID = lane
-                    if short { item.textColor = "#FFDF5D" }
+                    if short { item.textColor = "FFDF5D" }
                     return initializeTextBox(item)
                 }
                 project.overlays = project.canvasOverlays + captions
