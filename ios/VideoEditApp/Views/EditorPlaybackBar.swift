@@ -17,7 +17,7 @@ extension EditorView {
     }
 
     // 이전/다음 프레임 및 재생/일시정지. 별도 처음으로 이동 버튼은 표시하지 않습니다.
-    func playbackControls(precision: Bool = true, showKeyframe: Bool = true, extraDisabled: Bool = false) -> some View {
+    func playbackControls(precision: Bool = true, showKeyframe: Bool = true, extraDisabled: Bool = false, compact: Bool = false) -> some View {
         let contextual = showKeyframe && !showFullPreview && advancedVisualDraft == nil && !textMode ? contextualMotionDraft : nil
         let audioKeyframeEntry = showKeyframe && !showFullPreview && !audioMode && !textMode && motionDraft == nil && audioTimelineTool == nil && selectedAudioCue?.locked != true ? selectedAudioCue : nil
         return HStack(spacing: 4) {
@@ -61,7 +61,7 @@ extension EditorView {
                 } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
             }.frame(maxWidth: .infinity, alignment: .trailing)
         }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(AppTheme.primaryText)
-            .padding(.horizontal, 8).padding(.vertical, 2)
+            .padding(.horizontal, 8).padding(.vertical, compact ? 0 : 2)
             .background(AppTheme.surface)
     }
 
