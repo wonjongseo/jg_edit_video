@@ -421,7 +421,17 @@ struct EditProject: Identifiable, Codable, Hashable {
             let overlaps = (occupied[preferred] ?? []).contains {
                 range.lowerBound < $0.upperBound - 0.000001 && $0.lowerBound < range.upperBound - 0.000001
             }
-            let row = overlaps ? item.id : preferred
+            var row = overlaps ? item.id : preferred
+            // A former owner can have left its original row. Avoid aliasing that row
+            // when this item subsequently needs a fallback after a timing edit.
+            if overlaps, occupied[row] != nil {
+                var suffix = item.id.uuid
+                repeat {
+                    suffix.15 &+= 1
+                    if suffix.15 == 0 { suffix.14 &+= 1 }
+                    row = UUID(uuid: suffix)
+                } while occupied[row] != nil || texts.contains(where: { $0.id == row || $0.textTrackID == row })
+            }
             result[item.id] = row
             occupied[row, default: []].append(range)
         }
