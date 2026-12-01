@@ -667,11 +667,11 @@ extension EditorView {
                                 if activeTool == "오디오" && title != activeTool { finishRecording() }
                                 chooseTool(title)
                             } label: {
-                                VStack(spacing: 5) {
+                                VStack(spacing: 3) {
                                     Image(systemName: icon).font(.system(size: 18, weight: .semibold))
                                     Text(title == "자르기" ? "편집" : title).font(.system(size: 10, weight: selected ? .bold : .medium)).lineLimit(1)
                                 }.foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
-                                    .frame(minWidth: 64, minHeight: 56)
+                                    .frame(minWidth: 64, minHeight: 48)
                                     .background(selected ? AppTheme.accent.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
                             }.buttonStyle(.plain).id(title)
                                 .accessibilityLabel(title == "자르기" ? "영상 편집" : title)
