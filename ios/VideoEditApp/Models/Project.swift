@@ -524,7 +524,7 @@ struct SmartClipEditPlan {
 extension EditProject {
     func supportsSmartClipEdit(_ clip: EditClip, mode: SmartClipEditMode) -> Bool {
         guard clips.contains(clip), clip.duration.isFinite, clip.duration >= 0.4,
-              clip.originalAudioDetached != true, clip.volume != 0,
+              clip.originalAudioDetached != true, (clip.volume ?? 1) > 0,
               clip.originalAudioSettings == nil,
               clip.mainPanRange == nil,
               !clips.contains(where: { $0.transitionOut != nil }),
