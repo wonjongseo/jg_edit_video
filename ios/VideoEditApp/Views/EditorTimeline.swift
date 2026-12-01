@@ -1575,6 +1575,7 @@ extension EditorView {
                         layer.scaleMotion = shifted(layer.scaleMotion)
                         layer.rotationMotion = shifted(layer.rotationMotion)
                         layer.opacityMotion = shifted(layer.opacityMotion)
+                        layer.motionExtras?.shiftTimes(by: -delta)
                     } else {
                         layer.clip.end = min(layer.clip.sourceDuration, max(layer.clip.start + 0.05, layer.clip.start + (range.upperBound - row.start) * layer.clip.speed))
                     }
