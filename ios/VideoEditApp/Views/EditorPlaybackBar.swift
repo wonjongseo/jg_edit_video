@@ -23,8 +23,12 @@ extension EditorView {
                 GeometryReader { proxy in
                     let layout = EditorCenteredTransportLayout(width: proxy.size.width, precision: precision)
                     HStack(spacing: 0) {
-                        Color.clear.frame(width: layout.sideWidth, height: 44)
-                            .allowsHitTesting(false).accessibilityHidden(true)
+                        HStack(spacing: 0) {
+                            if showWorkspaceKeyframeControl {
+                                workspaceKeyframeControl
+                            }
+                            Spacer(minLength: 0)
+                        }.frame(width: layout.sideWidth, height: 44, alignment: .leading)
                         playbackTransportButtons(precision: precision, extraDisabled: extraDisabled, buttonWidth: layout.transportButtonWidth)
                             .frame(width: layout.centerWidth)
                         HStack(spacing: 0) {
@@ -97,33 +101,75 @@ extension EditorView {
         }
     }
 
+    // 일반 작업 공간의 시간축 관련 기능은 재생 제어 왼쪽에 고정합니다.
+    var showWorkspaceKeyframeControl: Bool {
+        advancedVisualDraft == nil && !overlayDraftMode && !showFullPreview &&
+            motionDraft == nil && contextualOption == nil && !showLayerManagementPanel &&
+            mainClipTool != .speed && mainClipTool != .rotation &&
+            (audioTimelineTool == nil || audioTimelineTool == .more)
+    }
+
+    var workspaceKeyframeBlocked: Bool {
+        !showWorkspaceKeyframeControl || audioBusy || importing || previewLoading || previewError != nil ||
+            timelineHeldClip != nil || timelinePanTrim != nil || trackDrag != nil || trackRowDrag != nil ||
+            trimDragClipID != nil || clipDragID != nil || scrubStart != nil ||
+            overlayDragPosition != nil || overlayPinch != nil || overlayRotate != nil || pipDragPosition != nil
+    }
+
     @ViewBuilder
-    var generalToolbarKeyframeControl: some View {
+    var workspaceKeyframeControl: some View {
         if let draft = contextualMotionDraft {
             let hasKey = draft.key(at: playhead, frameDuration: motionFrameDuration) != nil
-            Button { addGeneralVisualKeyframe() } label: {
-                EditorActionTile(title: "키프레임", icon: hasKey ? "diamond.fill" : "diamond", emphasized: hasKey, toolbar: true)
-            }.buttonStyle(.plain)
-                .disabled(hasKey || !draft.contains(playhead) || draft.panRange != nil || previewLoading || previewError != nil || audioBusy)
-                .accessibilityLabel(hasKey ? "현재 위치에 키프레임 있음" : "키프레임 추가")
-                .accessibilityHint("마름모를 탭하거나 더보기에서 상세 편집")
+            let canOpen = !workspaceKeyframeBlocked
+            workspaceKeyframeButton(hasKey: hasKey, canAdd: canOpen && !hasKey && draft.contains(playhead) && draft.panRange == nil,
+                canOpen: canOpen, add: { addGeneralVisualKeyframe() },
+                open: { beginMotionEditor(target: draft.target) })
         } else if let cue = selectedAudioCue, cue.locked != true, let range = audioRange(cue) {
             let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
             let hasKey = (cue.volumePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 }
-            Button {
-                pausePlayback()
-                updateAudioCue(cue.id) { $0.setVolumePoint(at: sourceTime, value: $0.volumeMultiplier(at: sourceTime)) }
-            } label: {
-                EditorActionTile(title: "키프레임", icon: hasKey ? "diamond.fill" : "diamond", emphasized: hasKey, toolbar: true)
-            }.buttonStyle(.plain)
-                .disabled(hasKey || playhead < range.start || playhead > range.end || audioBusy || previewLoading || previewError != nil)
-                .accessibilityLabel(hasKey ? "현재 위치에 음량 키프레임 있음" : "음량 키프레임 추가")
+            let canOpen = !workspaceKeyframeBlocked
+            workspaceKeyframeButton(hasKey: hasKey,
+                canAdd: canOpen && !hasKey && playhead >= range.start && playhead <= range.end,
+                canOpen: canOpen, add: {
+                    pausePlayback()
+                    updateAudioCue(cue.id) { $0.setVolumePoint(at: sourceTime, value: $0.volumeMultiplier(at: sourceTime)) }
+                }, open: {
+                    activeTool = "오디오"; inspectorOpen = true
+                    toggleAudioTimelineTool(.keyframe)
+                })
         } else {
-            Button {} label: {
-                EditorActionTile(title: "키프레임", icon: "diamond", toolbar: true)
-            }.buttonStyle(.plain).disabled(true)
-                .accessibilityLabel("키프레임").accessibilityHint("편집할 클립을 선택하세요.")
+            workspaceKeyframeButton(hasKey: false, canAdd: false, canOpen: false, add: {}, open: {})
         }
+    }
+
+    func workspaceKeyframeButton(hasKey: Bool, canAdd: Bool, canOpen: Bool,
+                                 add: @escaping () -> Void, open: @escaping () -> Void) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            Image(systemName: hasKey ? "diamond.fill" : "diamond")
+                .font(.system(size: 19, weight: .semibold))
+            if canAdd {
+                Image(systemName: "plus").font(.system(size: 9, weight: .bold))
+                    .background(AppTheme.surface)
+                    .offset(x: 3, y: 2)
+            }
+        }.foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+            .opacity(canOpen ? 1 : 0.35)
+            .gesture(LongPressGesture(minimumDuration: 0.35).exclusively(before: TapGesture())
+                .onEnded { value in
+                    switch value {
+                    case .first(true): if canOpen { open() }
+                    case .second: if canAdd { add() }
+                    default: break
+                    }
+                }, including: canOpen ? .all : .none)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(hasKey ? "현재 위치에 키프레임 있음" : "키프레임 추가")
+            .accessibilityHint(canOpen ? "탭하여 추가, 길게 눌러 상세 편집" : "편집 가능한 클립을 선택하세요")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if canAdd { add() } }
+            .accessibilityAction(named: Text("키프레임 상세 편집")) { if canOpen { open() } }
+            .accessibilityIdentifier("editor.workspaceKeyframe")
     }
 
     var hasContextualKeyframeControl: Bool {
