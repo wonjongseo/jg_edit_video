@@ -160,17 +160,12 @@ extension EditorView {
 
     func stickerModePanel() -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            EditorWorkspaceHeader(title: "스티커 편집", subtitle: "실시간 미리보기") {
                 EditorHeaderActionButton(.cancel, label: "스티커 편집 취소") { finishStickerMode(save: false) }
-                Spacer(minLength: 0)
-                VStack(spacing: 2) {
-                    Text("스티커 편집").font(.system(size: 15, weight: .semibold))
-                    Text("실시간 미리보기").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-                }
-                Spacer(minLength: 0)
+            } trailing: {
                 EditorHeaderActionButton(.confirm, label: "스티커 편집 완료") { finishStickerMode(save: true) }
                     .disabled(stickerDraft == nil)
-            }.padding(.horizontal, 10).padding(.vertical, 4)
+            }
             Divider()
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
