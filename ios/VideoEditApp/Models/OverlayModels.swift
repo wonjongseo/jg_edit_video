@@ -148,6 +148,8 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var textBackground: String? = nil
     // nil은 기존 스타일/배경의 기본 투명도를 유지합니다.
     var textBackgroundOpacity: Double? = nil
+    // 렌더링용 선택형 채우기 값. 기존 텍스트 디자인의 레이아웃은 유지합니다.
+    var animatedFillOpacity: Double? = nil
     var isItalic: Bool? = nil
     var isUnderlined: Bool? = nil
     var outline: Bool? = nil
