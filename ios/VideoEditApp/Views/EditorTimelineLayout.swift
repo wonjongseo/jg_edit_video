@@ -462,6 +462,14 @@ extension EditorView {
         }
     }
 
+    func moveTextToTimelineRow(_ id: UUID, rowID: UUID?) {
+        var updated = project
+        guard updated.moveTextOverlay(id: id, toRow: rowID) else { return }
+        pushUndo()
+        project = updated
+        persist()
+    }
+
     func duplicateManagedTrack(_ id: TrackKind) {
         switch id {
         case .overlay(let id):
