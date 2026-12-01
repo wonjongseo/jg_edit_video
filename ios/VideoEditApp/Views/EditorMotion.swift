@@ -69,7 +69,7 @@ extension EditorView {
     func contextualMotionButton(_ draft: VisualMotionDraft) -> some View {
         let hasKey = draft.key(at:playhead, frameDuration: motionFrameDuration) != nil
         let active = motionDraft != nil
-        let enabled = draft.contains(playhead) && !wantsPlayback && !motionPlayAfterBuild &&
+        let enabled = draft.contains(playhead) && !motionPlayAfterBuild &&
             !previewLoading && previewError == nil && trimDragClipID == nil && trackDrag == nil &&
             clipDragID == nil && overlayDragPosition == nil && overlayPinch == nil && overlayRotate == nil &&
             pipDragPosition == nil
@@ -95,12 +95,13 @@ extension EditorView {
         .disabled(!enabled)
         .accessibilityLabel(active ? title : "키프레임 편집 열기")
         .accessibilityValue(active && motionAutoKeyEnabled ? "자동 추가 켜짐" : "자동 추가 꺼짐")
-        .accessibilityHint(enabled ? (active ? "현재 시각의 키를 추가하거나 삭제합니다." : "기존 키를 변경하지 않고 키프레임 편집 화면을 엽니다.") : "일시정지하고 선택한 클립 안으로 재생 헤드를 이동하세요.")
+        .accessibilityHint(enabled ? (active ? "현재 시각의 키를 추가하거나 삭제합니다." : "기존 키를 변경하지 않고 키프레임 편집 화면을 엽니다.") : "선택한 클립 안으로 재생 헤드를 이동하세요.")
         .accessibilityIdentifier("editor.contextualKeyframe")
     }
 
     func toggleContextualMotionKey() {
         guard motionDraft != nil else { return }
+        pausePlayback()
         if motionCurrentKey != nil { removeMotionKey() }
         else { addMotionKey() }
     }
@@ -111,7 +112,7 @@ extension EditorView {
               !audioMode, !audioBusy, colorDraft == nil, effectDraft == nil, !importing, !trackingOverlay,
               let target = explicit ?? selectedMotionTarget, let draft = makeMotionDraft(target) else { return }
         if explicit == nil {
-            guard draft.contains(playhead), !wantsPlayback, !previewLoading, previewError == nil else { return }
+            guard draft.contains(playhead), !previewLoading, previewError == nil else { return }
         }
         let markerKey = markerTime.flatMap { draft.existingMarkerKey(at: $0) }
         if markerTime != nil && markerKey == nil { return }
@@ -277,17 +278,30 @@ extension EditorView {
         motionSelectedTime = key
     }
     func selectMainMotionMarker(clipID: UUID, globalTime: Double) {
+        selectVisualMotionMarker(target: .main(clipID), globalTime: globalTime)
+    }
+
+    func selectVisualMotionMarker(target: VisualMotionTarget, globalTime: Double) {
         guard canSelectTimelineClipByTap, !previewLoading, previewError == nil,
               !audioBusy, !importing, !motionPlayAfterBuild,
               trimDragClipID == nil, trackDrag == nil, clipDragID == nil, scrubStart == nil else { return }
-        let target = VisualMotionTarget.main(clipID)
         if let draft = motionDraft {
             guard draft.target == target, let key = draft.existingMarkerKey(at: globalTime) else { return }
             motionSelectKey(key)
         } else {
-            guard let clip = project.clips.first(where: { $0.id == clipID }),
-                  let draft = makeMotionDraft(target), draft.existingMarkerKey(at: globalTime) != nil else { return }
-            selectMainTimelineClip(clip)
+            guard let draft = makeMotionDraft(target), draft.existingMarkerKey(at: globalTime) != nil,
+                  audioTimelineTool == nil, mainClipSpeedDraft == nil, mainClipRotationDraft == nil else { return }
+            switch target {
+            case .main(let id):
+                guard let clip = project.clips.first(where: { $0.id == id }) else { return }
+                selectMainTimelineClip(clip)
+            case .overlay(let id):
+                guard let row = studioTracks.first(where: { $0.id == .overlay(id) }) else { return }
+                selectTrack(row)
+            case .pip(let id):
+                guard let row = studioTracks.first(where: { $0.id == .pip(id) }) else { return }
+                selectTrack(row)
+            }
             beginMotionEditor(target: target, selectKeyAt: globalTime)
         }
     }
