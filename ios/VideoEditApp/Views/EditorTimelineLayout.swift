@@ -39,13 +39,13 @@ extension EditorView {
         EditorWorkspaceHeights.streamlined(available: height, landscape: false, quick: usesSingleRowTools,
             previewFraction: timelineFocused ? 0 : workspacePreviewFraction,
             workFraction: timelineFocused ? 0 : workspaceWorkFraction,
-            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: !project.clips.isEmpty && motionDraft == nil)
+            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: false)
     }
 
     func workspaceLandscapeBase(height: CGFloat) -> EditorWorkspaceHeights {
         EditorWorkspaceHeights.streamlined(available: height, landscape: true, quick: usesSingleRowTools,
             previewFraction: 0, workFraction: timelineFocused ? 0 : workspaceLandscapeWorkFraction,
-            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: !project.clips.isEmpty && motionDraft == nil)
+            mainLaneHeight: mainTimelineLaneHeight, hasTransitions: false)
     }
 
     // 같은 뷰의 정체성을 유지하고 축/배치만 전환합니다. 프로젝트와 초안은 EditorView가 소유합니다.
@@ -82,7 +82,7 @@ extension EditorView {
 
                     VStack(spacing: 0) {
                         if !typing {
-                            playbackControls(showKeyframe: !usesSingleRowTools, compact: landscape, showTimelineSettings: true)
+                            playbackControls(showKeyframe: false, compact: landscape, showTimelineSettings: true)
                                 .frame(height: transport).clipped()
                         }
                         standardToolPanel(height: typing ? (landscape ? height : height - previewHeight) : heights.work)
@@ -677,8 +677,8 @@ struct EditorWorkspaceWidths: Equatable {
 
     static func make(available: CGFloat, previewFraction: Double) -> Self {
         let total = max(0, (available.isFinite ? available : 0) - EditorWorkspaceHeights.handleHeight)
-        let factor = min(1, total / 450)
-        let minimumPreview = 160 * factor, minimumEditor = 290 * factor
+        let factor = min(1, total / 476)
+        let minimumPreview = 160 * factor, minimumEditor = 316 * factor
         let fraction = previewFraction.isFinite ? min(1, max(0, previewFraction)) : 0.44
         let preview = min(max(minimumPreview, total - minimumEditor), max(minimumPreview, total * CGFloat(fraction)))
         return Self(total: total, preview: preview, minPreview: minimumPreview, minEditor: minimumEditor)
