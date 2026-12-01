@@ -672,10 +672,11 @@ extension EditorView {
     func confirmAudioDetail(_ cue: AudioCue, tool: AudioEditTool) {
         if tool == .keyframe, let draft = audioKeyframeDraft, draft.id == cue.id {
             guard !audioBusy, cue.locked != true else { return }
-            if draft.volumePoints != cue.volumePoints {
+            if draft.volumePoints != cue.volumePoints || draft.balancePoints != cue.balancePoints {
                 pushUndo()
                 var changed = cue
                 changed.volumePoints = draft.volumePoints
+                changed.balancePoints = draft.balancePoints
                 project.storeAudioCueSettings(changed)
                 persist()
             }
@@ -1475,6 +1476,9 @@ extension EditorView {
                 guard (detached.length ?? 0) > 0 else { throw ProjectError.cannotReadSelectedMedia }
                 detached.volumePoints = detached.volumePoints?.map {
                     AudioVolumePoint(sourceTime: $0.sourceTime + offset, value: $0.value)
+                }
+                detached.balancePoints = detached.balancePoints?.map {
+                    AudioBalancePoint(sourceTime: $0.sourceTime + offset, value: $0.value)
                 }
                 // 추출 중 사용자가 행을 이동했을 수도 있으므로 완료 직전 표시 순서를 사용합니다.
                 let previousOrder = studioLanes.map { $0.id.storageID }
