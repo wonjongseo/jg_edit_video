@@ -10,6 +10,7 @@ struct VideoLayer: Codable, Identifiable, Equatable {
     var scaleMotion: [MotionPoint]? = nil
     var rotationMotion: [MotionPoint]? = nil
     var opacityMotion: [MotionPoint]? = nil
+    var motionExtras: VisualMotionTracks? = nil
     var greenScreen: Bool? = nil
     var chromaColor: String? = nil
     var chromaStrength: Double? = nil
@@ -78,10 +79,9 @@ struct VideoLayer: Codable, Identifiable, Equatable {
         opacity = value
     }
     mutating func sliceMotion(from: Double, to: Double) {
-        motion = MotionPoint.slice(motion, from: from, to: to)
-        scaleMotion = MotionPoint.slice(scaleMotion, from: from, to: to)
-        rotationMotion = MotionPoint.slice(rotationMotion, from: from, to: to)
-        opacityMotion = MotionPoint.slice(opacityMotion, from: from, to: to)
+        var tracks = visualTracks
+        tracks.sliceTimes(from: from, to: to)
+        visualTracks = tracks
     }
 
     func canSplit(at time: Double, projectDuration: Double) -> Bool {
@@ -115,6 +115,6 @@ struct VideoLayer: Codable, Identifiable, Equatable {
                        y: y ?? (0.04 + Double((slot / 3) % 3) * 0.29 + size.height / max(1, canvas.height) / 2))
     }
     func position(index: Int, in canvas: CGSize, size: CGSize, at time: Double) -> CGPoint {
-        MotionPoint.position(motion, at: time - start, fallback: defaultPosition(index: index, in: canvas, size: size))
+        motionValue(at: time, position: defaultPosition(index: index, in: canvas, size: size)).position
     }
 }
