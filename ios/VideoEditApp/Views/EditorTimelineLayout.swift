@@ -718,8 +718,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             let value = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
             value.minimumPressDuration = 0.30
             value.allowableMovement = 10
-            value.minimumNumberOfTouches = 1
-            value.maximumNumberOfTouches = 1
+            value.numberOfTouchesRequired = 1
             value.cancelsTouchesInView = true
             value.delegate = self
             return value

@@ -428,13 +428,17 @@ extension EditorView {
                     .disabled(trackRowDrag != nil || trackDrag != nil || scrubStart != nil)
                     .accessibilityLabel("오디오 트랙 높이: \(value.title)")
                     .accessibilityHint("탭할 때마다 작게, 기본, 크게 순환")
-                    .contextMenu {
-                        ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { option in
-                            Button {
-                                setAudioLaneHeight(option, lane: row)
-                            } label: {
-                                Label(option.title, systemImage: option == value ? "checkmark" : "arrow.up.and.down")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment:
+                            if let next = TimelineAudioLaneHeight(rawValue: value.rawValue + 1) {
+                                setAudioLaneHeight(next, lane: row)
                             }
+                        case .decrement:
+                            if let previous = TimelineAudioLaneHeight(rawValue: value.rawValue - 1) {
+                                setAudioLaneHeight(previous, lane: row)
+                            }
+                        @unknown default: break
                         }
                     }
             }

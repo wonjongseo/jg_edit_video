@@ -193,8 +193,17 @@ enum OnDeviceCaptions {
         }
         guard permission == .authorized else { throw CaptionRecognitionError.permission }
         let requested = Locale(identifier: locale)
-        let legacy = SFSpeechRecognizer(locale: requested)
-        let recognizer = legacy.flatMap { $0.supportsOnDeviceRecognition && $0.isAvailable ? $0 : nil }
+        let canonical = CaptionLanguageCatalog.canonicalIdentifier(locale).lowercased()
+        // Use the legacy engine's own locale identifier for fallback, even if
+        // the selection came from the newer engine with a different spelling.
+        let legacyLocales = SFSpeechRecognizer.supportedLocales()
+            .filter { CaptionLanguageCatalog.canonicalIdentifier($0.identifier).lowercased() == canonical }
+            .sorted { $0.identifier < $1.identifier }
+        let recognizer = (legacyLocales + [requested]).lazy.compactMap { candidate -> SFSpeechRecognizer? in
+            guard let legacy = SFSpeechRecognizer(locale: candidate),
+                  legacy.supportsOnDeviceRecognition, legacy.isAvailable else { return nil }
+            return legacy
+        }.first
         var modernLocale: Locale?
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
