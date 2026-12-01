@@ -4499,6 +4499,60 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(TimelineZoomLayout.maximum, 32)
     }
 
+    func testTextDropCreatesNewRowAtRequestedPositionAndPreservesAttributes() throws {
+        let clip = EditClip(fileName: "a.mp4", sourceDuration: 12, end: 12)
+        var a = CanvasOverlay(text: "A", x: 0.2, y: 0.6, visibleFrom: 1, visibleUntil: 3)
+        a.motion = [MotionPoint(time: 2, x: 0.4, y: 0.5, easing: "linear")]
+        var b = CanvasOverlay(text: "B", x: 0.4, y: 0.4, visibleFrom: 4, visibleUntil: 6)
+        b.textTrackID = a.id
+        let c = CanvasOverlay(text: "C", x: 0.5, y: 0.5, visibleFrom: 7, visibleUntil: 9)
+        var project = EditProject(name: "rows", clips: [clip], overlays: [a, b, c])
+        let first = TrackKind.overlay(a.id).storageID
+        let last = TrackKind.overlay(c.id).storageID
+        let order = ["music", first, last]
+        XCTAssertFalse(project.insertTextTimelineRow(id: a.id, before: "missing", orderedRows: order))
+        XCTAssertNil(project.timelineTrackOrder)
+        XCTAssertTrue(project.insertTextTimelineRow(id: a.id, before: nil, orderedRows: order))
+        let newID = try XCTUnwrap(project.textTimelineRows[a.id])
+        XCTAssertNotEqual(newID, a.id)
+        XCTAssertEqual(project.textTimelineRows[b.id], a.id)
+        let newKey = TrackKind.overlay(newID).storageID
+        XCTAssertEqual(project.timelineTrackOrder, order + [newKey])
+        let moved = try XCTUnwrap(project.canvasOverlays.first(where: { $0.id == a.id }))
+        XCTAssertEqual(moved.x, a.x)
+        XCTAssertEqual(moved.y, a.y)
+        XCTAssertEqual(moved.motion, a.motion)
+        XCTAssertEqual(moved.interval(duration: 12), a.interval(duration: 12))
+        XCTAssertEqual(project.canvasOverlays.map(\.id), [a.id, b.id, c.id])
+        XCTAssertTrue(project.insertTextTimelineRow(id: a.id, before: first, orderedRows: order + [newKey]))
+        let next = try XCTUnwrap(project.textTimelineRows[a.id])
+        XCTAssertEqual(project.timelineTrackOrder, ["music", TrackKind.overlay(next).storageID, first, last])
+        let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(decoded.timelineTrackOrder, project.timelineTrackOrder)
+        XCTAssertEqual(decoded.textTimelineRows, project.textTimelineRows)
+    }
+
+    func testTextDropLayoutDistinguishesRowCentersBoundariesAndNewFooter() {
+        let a = TrackKind.overlay(UUID()), b = TrackKind.overlay(UUID()), c = TrackKind.cue(UUID())
+        let order = [a, b, c]
+        let frames: [TrackKind: CGRect] = [
+            a: CGRect(x: 0, y: 56, width: 80, height: 44),
+            b: CGRect(x: 0, y: 104, width: 80, height: 44),
+            c: CGRect(x: 0, y: 152, width: 80, height: 68)
+        ]
+        func target(_ y: CGFloat) -> TimelineTextDropTarget? {
+            TimelineTextDropLayout.target(y: y, order: order, frames: frames, allowed: [b], spacing: 4)
+        }
+        XCTAssertNil(target(78))
+        XCTAssertEqual(target(126), .existing(b))
+        XCTAssertNil(target(180))
+        XCTAssertEqual(target(56), .new(before: a))
+        XCTAssertEqual(target(102), .new(before: b))
+        XCTAssertEqual(target(151), .new(before: c))
+        XCTAssertEqual(target(240), .new(before: nil))
+        XCTAssertNil(target(300))
+    }
+
     func testFlatToolbarUsesSharedMetrics() {
         XCTAssertEqual(EditorToolbarMetrics.iconSize, 15)
         XCTAssertEqual(EditorToolbarMetrics.labelSize, 9)
