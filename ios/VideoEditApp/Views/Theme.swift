@@ -226,6 +226,49 @@ struct EditorHeaderActionButton: View {
     }
 }
 
+// 전용 편집 화면은 좌측 닫기/뒤로, 중앙 제목, 우측 확정의 공통 규칙을 사용합니다.
+struct EditorBackButton: View {
+    let label: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(AppTheme.secondaryText)
+                .frame(width: 44, height: 44)
+                .opacity(enabled ? 1 : 0.4)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
+    }
+}
+
+struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 4) {
+            leading().frame(width: 44, height: 44)
+            VStack(spacing: 2) {
+                Text(title).font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(AppTheme.primaryText)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle).font(.system(size: 10))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }
+            }.frame(maxWidth: .infinity)
+            trailing().frame(width: 44, height: 44)
+        }.padding(.horizontal, 8).frame(height: 44)
+            .background(AppTheme.surface)
+    }
+}
+
 // 모든 편집 패널에서 적용 범위의 모양과 동작을 공유합니다.
 struct AllClipsScopeButton: View {
     let isOn: Bool
