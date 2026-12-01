@@ -673,6 +673,24 @@ extension EditorView {
                 Label(isAudioLane(row.id) ? (hidden ? "음소거 해제" : "음소거") : (hidden ? "표시" : "숨기기"),
                       systemImage: isAudioLane(row.id) ? (hidden ? "speaker.wave.2" : "speaker.slash") : (hidden ? "eye" : "eye.slash"))
             }.disabled(locked)
+            if case .overlay(let id) = row.id,
+               project.canvasOverlays.contains(where: { $0.id == id && $0.text != nil }) {
+                Menu("텍스트 트랙 이동") {
+                    Button("새 트랙") { moveTextToTimelineRow(id, rowID: nil) }
+                    ForEach(studioLanes.filter { lane in
+                        if case .overlay = lane.id { return lane.icon == "textformat" && lane.id != row.rowID }
+                        return false
+                    }) { lane in
+                        if case .overlay(let target) = lane.id {
+                            Button(timelineTrackName(lane.id.storageID, fallback: lane.title)) {
+                                moveTextToTimelineRow(id, rowID: target)
+                            }.disabled(lane.clips.contains {
+                                row.start < $0.end - 0.000001 && $0.start < row.end - 0.000001
+                            })
+                        }
+                    }
+                }.disabled(locked)
+            }
             if !isLinkedOriginalTrack(row.id) {
                 Button { duplicateManagedTrack(row.id) } label: { Label("복제", systemImage: "plus.square.on.square") }.disabled(locked)
                 Button(role: .destructive) { deleteManagedTrack(row.id) } label: { Label("삭제", systemImage: "trash") }.disabled(locked)
