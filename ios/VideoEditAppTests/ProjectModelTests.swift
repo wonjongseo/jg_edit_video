@@ -6,6 +6,34 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testCanvasPrecisionPositionPreservesOtherAxis() {
+        var clip = EditClip(fileName: "main.mp4", sourceDuration: 5, start: 0, end: 5)
+        clip.canvasX = 0; clip.canvasY = 1
+        let source = CGSize(width: 1920, height: 1080)
+        let canvas = CGSize(width: 720, height: 1280)
+        let before = CanvasPlacement.center(source: source, canvas: canvas, clip: clip)
+        CanvasPlacement.setCenter(&clip, x: 0.25, y: nil, current: before)
+        let after = CanvasPlacement.center(source: source, canvas: canvas, clip: clip)
+        XCTAssertEqual(after.x, 0.25, accuracy: 0.001)
+        XCTAssertEqual(after.y, before.y, accuracy: 0.001)
+        XCTAssertNil(clip.canvasX); XCTAssertNil(clip.canvasY)
+        CanvasPlacement.setCenter(&clip, x: nil, y: 0.75, current: after)
+        XCTAssertEqual(clip.canvasCenterX, 0.25)
+        XCTAssertEqual(clip.canvasCenterY, 0.75)
+    }
+
+    func testTrackHeaderEdgeScrollDirections() {
+        XCTAssertLessThan(TimelineTrackHeaderHoldBridge.edgeStep(y: 0, height: 200), 0)
+        XCTAssertEqual(TimelineTrackHeaderHoldBridge.edgeStep(y: 100, height: 200), 0)
+        XCTAssertGreaterThan(TimelineTrackHeaderHoldBridge.edgeStep(y: 200, height: 200), 0)
+        XCTAssertEqual(TimelineTrackHeaderHoldBridge.edgeStep(y: 0, height: 0), 0)
+    }
+
+    func testSharedTextToolOrder() {
+        XCTAssertEqual(SharedTextTool.allCases.map(\.rawValue),
+                       ["입력", "스타일", "글꼴", "색상", "배경", "간격", "외곽선", "그림자", "배치", "고급", "애니메이션"])
+    }
+
     func testAdvancedTextDesignRoundTripAndLegacyCompatibility() throws {
         var source = CanvasOverlay(text: "테스트", x: 0.5, y: 0.7)
         let legacy = try JSONEncoder().encode(source)

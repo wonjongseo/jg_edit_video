@@ -78,6 +78,7 @@ extension EditorView {
             try? FileManager.default.removeItem(at: library.projectFile(name, projectID: project.id))
         }
         canvasDraftFiles = []; canvasDraft = nil; canvasMode = false
+        canvasPlayAfterBuild = false; canvasBuiltRevision = nil; canvasRenderedRevision = nil
         canvasDragOrigin = nil; canvasPinchBase = nil; canvasSnap = .init()
         canvasImporting = false; backgroundItem = nil; canvasPreviewRatio = nil
         if let position = canvasReturnPosition {
@@ -115,6 +116,7 @@ extension EditorView {
         guard var draft = canvasDraft else { return }
         change(&draft.clip)
         guard draft != canvasDraft else { return }
+        canvasPlayAfterBuild = false
         canvasDraft = draft
         ensureCanvasPreviewTarget()
         scheduleCanvasPreview(immediate: immediate)
@@ -481,8 +483,8 @@ extension EditorView {
         let current = canvasPosition
         // Explicit normalized center coordinates use the same coordinate system
         // as direct preview dragging. 0% in the UI is the center.
-        updateCanvasClip(immediate: false) {
-            CanvasPlacement.setCenter(&$0, x: x, y: y, current: current)
+        updateCanvasClip(immediate: false) { clip in
+            CanvasPlacement.setCenter(&clip, x: x, y: y, current: current)
         }
     }
 

@@ -2,6 +2,7 @@ import SwiftUI
 import PhotosUI
 import Photos
 import AVFoundation
+import AVKit
 import UIKit
 
 struct HomeView: View {
@@ -361,7 +362,99 @@ struct MediaSelectionView: View {
     @State private var authorization: PHAuthorizationStatus = .notDetermined
     @State private var assets: [PHAsset] = []
     @State private var selected: [PHAsset] = []
-    @State private var filter = "동영상"
+    @State private var filter = "전체"
+    @State private var albums: [PHAssetCollection] = []
+    @State private var albumID: String? = nil
+    @State private var previewAsset: MediaPreviewSelection?
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var visibleAssets: [PHAsset] {
+        assets.filter { filter == "전체" || (filter == "동영상" ? $0.mediaType == .video : $0.mediaType == .image) }
+    }
+
+    private func toggleSelection(_ asset: PHAsset) {
+        if let index = selected.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }) {
+            selected.remove(at: index)
+        } else { selected.append(asset) }
+    }
+
+    private func loadAssets() {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        let result: PHFetchResult<PHAsset>
+        if let albumID, let album = albums.first(where: { $0.localIdentifier == albumID }) {
+            result = PHAsset.fetchAssets(in: album, options: options)
+        } else { result = PHAsset.fetchAssets(with: options) }
+        var found: [PHAsset] = []
+        result.enumerateObjects { asset, _, _ in found.append(asset) }
+        assets = found
+    }
+
+    private func reloadLibrary() {
+        authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard authorization == .authorized || authorization == .limited else {
+            assets = []; albums = []; selected = []; return
+        }
+        var found: [PHAssetCollection] = []
+        for type in [PHAssetCollectionType.smartAlbum, .album] {
+            PHAssetCollection.fetchAssetCollections(with: type, subtype: .any, options: nil).enumerateObjects { collection, _, _ in
+                if PHAsset.fetchAssets(in: collection, options: nil).count > 0 { found.append(collection) }
+            }
+        }
+        albums = found.sorted { ($0.localizedTitle ?? "").localizedStandardCompare($1.localizedTitle ?? "") == .orderedAscending }
+        if let albumID, !albums.contains(where: { $0.localIdentifier == albumID }) { self.albumID = nil }
+        let valid = PHAsset.fetchAssets(withLocalIdentifiers: selected.map(\.localIdentifier), options: nil)
+        var allowed = Set<String>()
+        valid.enumerateObjects { asset, _, _ in allowed.insert(asset.localIdentifier) }
+        selected = selected.filter { allowed.contains($0.localIdentifier) }
+        loadAssets()
+    }
+
+    private var albumMenu: some View {
+        Menu {
+            Button { albumID = nil; loadAssets() } label: {
+                Label("모든 미디어", systemImage: albumID == nil ? "checkmark" : "photo.on.rectangle")
+            }
+            ForEach(albums, id: \.localIdentifier) { album in
+                Button { albumID = album.localIdentifier; loadAssets() } label: {
+                    Label(album.localizedTitle ?? "앨범", systemImage: albumID == album.localIdentifier ? "checkmark" : "folder")
+                }
+            }
+        } label: {
+            HStack {
+                Text(albums.first(where: { $0.localIdentifier == albumID })?.localizedTitle ?? "모든 미디어")
+                    .font(.subheadline.weight(.semibold)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption)
+                Spacer()
+            }.padding(.horizontal, 14).frame(minHeight: 40)
+        }
+    }
+
+    private var selectedStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(Array(selected.enumerated()), id: \.element.localIdentifier) { index, asset in
+                    VStack(spacing: 2) {
+                        Button { previewAsset = MediaPreviewSelection(asset: asset) } label: {
+                            MediaAssetThumbnail(asset: asset, position: index).frame(width: 68, height: 68)
+                        }.buttonStyle(.plain)
+                        HStack(spacing: 0) {
+                            Button { if index > 0 { selected.swapAt(index, index-1) } } label: {
+                                Image(systemName: "chevron.left").frame(width: 23, height: 32)
+                            }.disabled(index == 0).accessibilityLabel("앞으로 이동")
+                            Button { toggleSelection(asset) } label: {
+                                Image(systemName: "xmark.circle").frame(width: 23, height: 32)
+                            }.accessibilityLabel("선택 해제")
+                            Button { if index+1 < selected.count { selected.swapAt(index, index+1) } } label: {
+                                Image(systemName: "chevron.right").frame(width: 23, height: 32)
+                            }.disabled(index+1 >= selected.count).accessibilityLabel("뒤로 이동")
+                        }.font(.caption).buttonStyle(.plain)
+                    }
+                }
+            }.padding(.horizontal, 12).padding(.top, 8)
+        }
+    }
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
 
     var body: some View {
@@ -377,23 +470,38 @@ struct MediaSelectionView: View {
                         Text("선택한 사진에만 접근할 수 있습니다. 설정에서 접근 범위를 변경할 수 있습니다.")
                             .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
                     }
-                    ScrollView {
-                        LazyVGrid(columns: columns, spacing: 2) {
-                            ForEach(assets.filter { filter == "전체" || (filter == "동영상" ? $0.mediaType == .video : $0.mediaType == .image) }, id: \.localIdentifier) { asset in
-                                let position = selected.firstIndex { $0.localIdentifier == asset.localIdentifier }
-                                Button {
-                                    if let position { selected.remove(at: position) }
-                                    else { selected.append(asset) }
-                                } label: {
-                                    MediaAssetThumbnail(asset: asset, position: position)
-                                }.buttonStyle(.plain)
+                    albumMenu
+                    if visibleAssets.isEmpty {
+                        Spacer()
+                        Text("표시할 미디어가 없습니다.").foregroundStyle(.secondary)
+                        Spacer()
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: columns, spacing: 2) {
+                                ForEach(visibleAssets, id: \.localIdentifier) { asset in
+                                    let position = selected.firstIndex { $0.localIdentifier == asset.localIdentifier }
+                                    ZStack(alignment: .topTrailing) {
+                                        Button { previewAsset = MediaPreviewSelection(asset: asset) } label: {
+                                            MediaAssetThumbnail(asset: asset, position: nil)
+                                        }.buttonStyle(.plain).accessibilityHint("미리보기 열기")
+                                        Button { toggleSelection(asset) } label: {
+                                            ZStack {
+                                                Circle().fill(position == nil ? Color.black.opacity(0.5) : AppTheme.accent)
+                                                if let position { Text("\(position+1)").font(.caption.bold()).foregroundStyle(.white) }
+                                                else { Circle().strokeBorder(.white, lineWidth: 1.5) }
+                                            }.frame(width: 25, height: 25).frame(width: 44, height: 44)
+                                                .contentShape(Rectangle())
+                                        }.buttonStyle(.plain).accessibilityLabel(position == nil ? "선택" : "선택 해제")
+                                    }
+                                }
                             }
                         }
                     }
+                    if !selected.isEmpty { Divider(); selectedStrip }
                     HStack {
                         Text("선택 \(selected.count)개").foregroundStyle(.secondary)
                         Spacer()
-                        Button("추가") {
+                        Button("추가 (\(selected.count)개)") {
                             let result = selected
                             dismiss()
                             onSelect(result)
@@ -412,15 +520,16 @@ struct MediaSelectionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
             .task {
-                authorization = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-                guard authorization == .authorized || authorization == .limited else { return }
-                let options = PHFetchOptions()
-                options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-                options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
-                let result = PHAsset.fetchAssets(with: options)
-                var found: [PHAsset] = []
-                result.enumerateObjects { asset, _, _ in found.append(asset) }
-                assets = found
+                _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                reloadLibrary()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { reloadLibrary() }
+            }
+            .sheet(item: $previewAsset) { request in
+                MediaAssetPreviewView(asset: request.asset,
+                    selected: selected.contains { $0.localIdentifier == request.asset.localIdentifier },
+                    onToggle: { toggleSelection(request.asset) })
             }
         }
     }
@@ -456,5 +565,98 @@ private struct MediaAssetThumbnail: View {
         .onDisappear { if let requestID { PHImageManager.default().cancelImageRequest(requestID) }; requestID = nil }
         .accessibilityLabel(asset.mediaType == .video ? "동영상 \(asset.duration.timeLabel)" : "사진")
         .accessibilityValue(position.map { "선택 순서 \($0 + 1)" } ?? "선택 안 됨")
+    }
+}
+
+
+private struct MediaPreviewSelection: Identifiable {
+    let asset: PHAsset
+    var id: String { asset.localIdentifier }
+}
+
+private struct MediaAssetPreviewView: View {
+    @Environment(\.dismiss) private var dismiss
+    let asset: PHAsset
+    let onToggle: () -> Void
+    @State private var selected: Bool
+    @State private var image: UIImage?
+    @State private var player: AVPlayer?
+    @State private var requestID: PHImageRequestID?
+    @State private var generation = UUID()
+    @State private var loading = true
+    @State private var error: String?
+
+    init(asset: PHAsset, selected: Bool, onToggle: @escaping () -> Void) {
+        self.asset = asset; self.onToggle = onToggle
+        _selected = State(initialValue: selected)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                EditorWorkspaceHeader(title: "미디어 미리보기", subtitle: asset.mediaType == .video ? asset.duration.timeLabel : "사진") {
+                    EditorHeaderActionButton(.cancel, label: "미리보기 닫기") { dismiss() }
+                } trailing: {
+                    EditorHeaderActionButton(.confirm, label: "미리보기 완료") { dismiss() }
+                }
+                ZStack {
+                    Color.black
+                    if let player { VideoPlayer(player: player) }
+                    else if let image { Image(uiImage: image).resizable().scaledToFit() }
+                    if loading { ProgressView("미디어 불러오는 중…").tint(.white).foregroundStyle(.white) }
+                    if let error {
+                        VStack(spacing: 12) {
+                            Text(error).multilineTextAlignment(.center)
+                            Button("다시 시도") { load() }.buttonStyle(.borderedProminent)
+                        }.padding().foregroundStyle(.white)
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Button {
+                    selected.toggle(); onToggle()
+                } label: {
+                    Label(selected ? "선택 해제" : "선택", systemImage: selected ? "checkmark.circle.fill" : "circle")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.borderedProminent).padding()
+            }.navigationBarHidden(true)
+        }
+        .onAppear { load() }
+        .onDisappear { cancel() }
+    }
+
+    private func cancel() {
+        generation = UUID()
+        if let requestID { PHImageManager.default().cancelImageRequest(requestID) }
+        requestID = nil; player?.pause(); player = nil
+    }
+
+    private func load() {
+        cancel(); loading = true; error = nil; image = nil
+        let token = generation
+        if asset.mediaType == .video {
+            let options = PHVideoRequestOptions()
+            options.isNetworkAccessAllowed = true; options.deliveryMode = .automatic
+            requestID = PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { item, info in
+                DispatchQueue.main.async {
+                    guard token == generation else { return }
+                    loading = false
+                    if let item { player = AVPlayer(playerItem: item) }
+                    else { error = (info?[PHImageErrorKey] as? Error)?.localizedDescription ?? "영상을 불러오지 못했습니다. iCloud 연결을 확인하세요." }
+                }
+            }
+        } else {
+            let options = PHImageRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.deliveryMode = .highQualityFormat; options.resizeMode = .exact
+            requestID = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 1800, height: 1800),
+                contentMode: .aspectFit, options: options) { result, info in
+                DispatchQueue.main.async {
+                    guard token == generation else { return }
+                    if let result { image = result }
+                    if info?[PHImageResultIsDegradedKey] as? Bool == true { return }
+                    loading = false
+                    if result == nil { error = (info?[PHImageErrorKey] as? Error)?.localizedDescription ?? "사진을 불러오지 못했습니다. iCloud 연결을 확인하세요." }
+                }
+            }
+        }
     }
 }

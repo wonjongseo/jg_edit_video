@@ -205,6 +205,7 @@ struct EditorView: View {
     @State var canvasRevision = UUID()
     @State var canvasTaskToken = UUID()
     @State var canvasPreviewRatio: String?
+    @State var canvasPlayAfterBuild = false
     @State var canvasBuiltRevision: UUID?
     @State var canvasRenderedRevision: UUID?
     @State var canvasSettleTask: Task<Void, Never>?

@@ -190,6 +190,12 @@ extension EditorView {
             catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"; return }
             timelineViewportOffset = 0
             if playhead >= project.duration - 0.02 { playhead = 0 }
+            if canvasDraft != nil, canvasBuiltRevision != canvasRevision {
+                // Never play the previous canvas composition after a slider change.
+                canvasPlayAfterBuild = true
+                refreshPreview()
+                return
+            }
             if advancedVisualDraft != nil {
                 advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
                 advancedVisualPlayAfterBuild = true
@@ -370,8 +376,12 @@ extension EditorView {
                     seekPreview()
                     updateMotionStill()
                 } else if canvasDraft != nil {
-                    seekPreview()
-                    requestCanvasFastFrame()
+                    if canvasPlayAfterBuild && canvasBuiltRevision == canvasRevision {
+                        canvasPlayAfterBuild = false; wantsPlayback = true; seekPreview(playAfter: true)
+                    } else {
+                        seekPreview()
+                        requestCanvasFastFrame()
+                    }
                     if canvasBuiltRevision != canvasRevision {
                         // Changes during a rebuild must also become the final playback composition.
                         canvasSettleTask?.cancel()
@@ -403,7 +413,7 @@ extension EditorView {
                 guard !Task.isCancelled else { return }
                 // 플레이어 준비 실패 시에도 이미 렌더한 정지 화면 또는 이전 프레임을 유지합니다.
                 motionPlayAfterBuild = false
-                advancedVisualPlayAfterBuild = false
+                advancedVisualPlayAfterBuild = false; canvasPlayAfterBuild = false
                 let detail = error as NSError
                 previewError = error.localizedDescription + "\n(" + detail.domain + " " + String(detail.code) + ")"
                 previewLoading = false
