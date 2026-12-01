@@ -259,6 +259,18 @@ struct AdvancedVisualDraft: Equatable {
                                 xRange: ClosedRange<Double>, yRange: ClosedRange<Double>? = nil) {
         var tracks = clip.mainMotion ?? VisualMotionTracks()
         let sourceTime = clip.start + min(clip.duration, max(0, localTime)) * min(10, max(0.25, clip.speed))
+        if channel == .position, tracks.hasIndependentPosition {
+            let fallback = tracks.value(at: sourceTime, fallback: VisualMotionValue()).position
+            for axis in [VisualMotionChannel.positionX, .positionY] {
+                let target = CGPoint(x: axis == .positionX ? point.x : point.y, y: 0)
+                let initial = CGPoint(x: axis == .positionX ? fallback.x : fallback.y, y: 0)
+                let range = axis == .positionX ? xRange : (yRange ?? xRange)
+                tracks[axis] = MotionPoint.offsetting(tracks[axis], at: sourceTime, to: target,
+                    fallback: initial, xRange: range) ?? [MotionPoint(time: clip.start, x: target.x, y: 0)]
+            }
+            clip.mainMotion = tracks; clip.mainPanRange = nil
+            return
+        }
         let fallback = channel.point(VisualMotionValue())
         if let existing = MotionPoint.offsetting(tracks[channel], at: sourceTime, to: point, fallback: fallback, xRange: xRange, yRange: yRange),
            !existing.isEmpty {
@@ -657,8 +669,12 @@ enum DerivedClipEdit {
         result.transitionBefore = nil; result.transitionAfter = nil; result.mainPanRange = nil
         if let tracks = clip.mainMotion {
             var staticTracks = VisualMotionTracks()
-            let value = tracks.value(at:source,fallback:VisualMotionValue())
+            let value = tracks.value(at:source,fallback:VisualMotionValue(colorValues: clip.motionColorFallback))
             staticTracks.add(at:0,value:value,anchor:0,fallback:value)
+            for channel in VisualMotionChannel.colorChannels where tracks[channel]?.isEmpty == false {
+                let point = channel.point(value)
+                staticTracks.set(channel, time: 0, point: point, anchor: 0, initial: point)
+            }
             result.mainMotion = staticTracks
         }
         return result
