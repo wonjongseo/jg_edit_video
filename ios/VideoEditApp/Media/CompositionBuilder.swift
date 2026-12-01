@@ -117,12 +117,35 @@ enum CompositionBuilder {
         guard FileManager.default.fileExists(atPath: firstURL.path) else {
             throw CompositionError.missingMedia(firstClip.fileName)
         }
-        let firstAsset = AVURLAsset(url: firstURL)
-        guard let firstVideo = try await firstAsset.loadTracks(withMediaType: .video).first else {
-            throw CompositionError.noVideoTrack(firstClip.fileName)
+        // 합성 한 번에 같은 원본의 트랙/메타데이터를 한 번만 준비합니다.
+        struct SourceMetadata {
+            let asset: AVURLAsset
+            let tracks: [AVAssetTrack]
+            let video: AVAssetTrack
+            let range: CMTimeRange
+            let size: CGSize
+            let transform: CGAffineTransform
         }
-        let firstSize = try await firstVideo.load(.naturalSize)
-        let firstTransform = try await firstVideo.load(.preferredTransform)
+        var sourceCache: [URL: SourceMetadata] = [:]
+        func metadata(_ url: URL, file: String) async throws -> SourceMetadata {
+            if let cached = sourceCache[url] { return cached }
+            try Task.checkCancellation()
+            let asset = AVURLAsset(url: url)
+            let tracks = try await asset.load(.tracks)
+            guard let video = tracks.first(where: { $0.mediaType == .video }) else {
+                throw CompositionError.noVideoTrack(file)
+            }
+            let range = try await video.load(.timeRange)
+            let size = try await video.load(.naturalSize)
+            let transform = try await video.load(.preferredTransform)
+            try Task.checkCancellation()
+            let value = SourceMetadata(asset: asset, tracks: tracks, video: video, range: range, size: size, transform: transform)
+            sourceCache[url] = value
+            return value
+        }
+        let first = try await metadata(firstURL, file: firstClip.fileName)
+        let firstSize = first.size
+        let firstTransform = first.transform
         let firstBounds = CGRect(origin: .zero, size: firstSize).applying(firstTransform).standardized
         let sourceWidth = abs(firstBounds.width)
         let sourceHeight = abs(firstBounds.height)
@@ -174,13 +197,12 @@ enum CompositionBuilder {
                 throw CompositionError.missingMedia(clip.fileName)
             }
 
-            let asset = AVURLAsset(url: url)
-            let tracks = try await asset.load(.tracks)
-            guard let sourceVideo = tracks.first(where: { $0.mediaType == .video }) else {
-                throw CompositionError.noVideoTrack(clip.fileName)
-            }
+            let source = try await metadata(url, file: clip.fileName)
+            let asset = source.asset
+            let tracks = source.tracks
+            let sourceVideo = source.video
 
-            let videoTimeRange = try await sourceVideo.load(.timeRange)
+            let videoTimeRange = source.range
             // 600 타임스케일 변환으로 생기는 한 틱의 오차는 실제 원본 범위에 맞춥니다.
             let requestedStart = CMTime(seconds: clip.start, preferredTimescale: 600)
             let requestedEnd = CMTime(seconds: clip.end, preferredTimescale: 600)
@@ -201,8 +223,8 @@ enum CompositionBuilder {
                 videoTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: sourceRange.duration), toDuration: outputDuration)
             }
 
-            let naturalSize = try await sourceVideo.load(.naturalSize)
-            let preferredTransform = try await sourceVideo.load(.preferredTransform)
+            let naturalSize = source.size
+            let preferredTransform = source.transform
             let transformedBounds = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform).standardized
             let clipWidth = abs(transformedBounds.width)
             let clipHeight = abs(transformedBounds.height)
