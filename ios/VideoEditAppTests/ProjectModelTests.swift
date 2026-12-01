@@ -6,6 +6,43 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testWorkspaceUpperAndLowerResizeIndependently() {
+        let base = EditorWorkspaceHeights.portrait(available: 720, previewFraction: 0.40, workFraction: 0.28)
+        let upper = base.movingUpper(by: 40)
+        XCTAssertEqual(upper.work, base.work, accuracy: 0.001)
+        XCTAssertEqual(upper.preview, base.preview + 40, accuracy: 0.001)
+        XCTAssertEqual(upper.timeline, base.timeline - 40, accuracy: 0.001)
+        let lower = base.movingLower(by: -40)
+        XCTAssertEqual(lower.preview, base.preview, accuracy: 0.001)
+        XCTAssertEqual(lower.work, base.work + 40, accuracy: 0.001)
+        XCTAssertEqual(lower.timeline, base.timeline - 40, accuracy: 0.001)
+    }
+
+    func testWorkspaceResizeClampsAndRestoresStoredFractions() {
+        for height: CGFloat in [100, 320, 480, 720, 1024] {
+            let base = EditorWorkspaceHeights.portrait(available: height, previewFraction: 0.40, workFraction: 0.28)
+            for delta: CGFloat in [-10000, -40, 0, 40, 10000] {
+                for layout in [base.movingUpper(by: delta), base.movingLower(by: delta)] {
+                    XCTAssertGreaterThanOrEqual(layout.preview + 0.001, layout.minPreview)
+                    XCTAssertGreaterThanOrEqual(layout.timeline + 0.001, layout.minTimeline)
+                    XCTAssertGreaterThanOrEqual(layout.work + 0.001, layout.minWork)
+                    XCTAssertEqual(layout.preview + layout.timeline + layout.work, layout.total, accuracy: 0.001)
+                    if layout.total > 0 {
+                        let restored = EditorWorkspaceHeights.portrait(available: height,
+                            previewFraction: Double(layout.preview / layout.total), workFraction: Double(layout.work / layout.total))
+                        XCTAssertEqual(restored.preview, layout.preview, accuracy: 0.001)
+                        XCTAssertEqual(restored.work, layout.work, accuracy: 0.001)
+                    }
+                }
+            }
+        }
+        let landscape = EditorWorkspaceHeights.landscape(available: 400, workFraction: 0.36)
+        let moved = landscape.movingLower(by: -25)
+        XCTAssertEqual(moved.preview, 0)
+        XCTAssertEqual(moved.work, landscape.work + 25, accuracy: 0.001)
+        XCTAssertEqual(moved.timeline, landscape.timeline - 25, accuracy: 0.001)
+    }
+
     // The same decoded PIP frame must visibly grow with a draft override, before commit.
     @MainActor
     func testPIPScaleOverrideMatchesRebuiltCompositionPixels() async throws {

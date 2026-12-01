@@ -211,7 +211,7 @@ extension EditorView {
             EditorWorkspaceHeader(title: title, subtitle: detail) {
                 EditorBackButton(label: "뒤로", action: back)
             } trailing: {
-                inlineExpandButton()
+                EmptyView()
             }
         } else {
             EditorTrackPanelHeader(title: title, subtitle: detail, back: back) {
@@ -364,7 +364,7 @@ extension EditorView {
         VStack(spacing: 0) {
             EditorWorkspaceHeader(title: option.rawValue) {
                 EditorBackButton(label: "뒤로") { contextualOption = nil }
-            } trailing: { inlineExpandButton() }
+            } trailing: { EmptyView() }
             ScrollView {
                 EditorActionGrid {
                     if let item {

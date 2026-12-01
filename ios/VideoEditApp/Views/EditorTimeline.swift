@@ -539,7 +539,7 @@ extension EditorView {
         VStack(spacing: 0) {
             EditorWorkspaceHeader(title: "레이어 관리") {
                 EditorBackButton(label: "뒤로") { showLayerManagementPanel = false }
-            } trailing: { inlineExpandButton() }
+            } trailing: { EmptyView() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, layer in

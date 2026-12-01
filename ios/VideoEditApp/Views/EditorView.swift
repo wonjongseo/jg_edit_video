@@ -45,7 +45,6 @@ struct EditorView: View {
     @State var timelineKnownLaneIDs: Set<TrackKind>?
     @State var timelineScrubDirectionRejected = false
     @State var timelineFocused = false
-    @State var timelineHeightBeforeFocus: CGFloat?
     @State var showTimelineManager = false
     @State var timelineRenameID: String?
     @State var timelineRenameDraft = ""
@@ -125,7 +124,6 @@ struct EditorView: View {
     @AppStorage("advancedVisualLandscapePanelFraction") var advancedVisualLandscapePanelFraction = 0.55
     @AppStorage("audioDetailPortraitPanelFraction") var audioDetailPortraitPanelFraction = 0.57
     @AppStorage("audioDetailLandscapePanelFraction") var audioDetailLandscapePanelFraction = 0.55
-    @State var mainDetailExpanded = false
     @AppStorage("layerDetailPortraitPanelFraction") var layerDetailPortraitPanelFraction = 0.65
     @AppStorage("layerDetailLandscapePanelFraction") var layerDetailLandscapePanelFraction = 0.55
     @AppStorage("mainDetailPortraitPanelFraction") var mainDetailPortraitPanelFraction = 0.65
@@ -400,8 +398,11 @@ struct EditorView: View {
     @AppStorage("editorToolMode") var editorToolMode = "pro"
     @State var lastScale: CGFloat = 1
     @State var timelineZoom: CGFloat = 1
-    @State var userTimelineHeight: CGFloat?
-    @GestureState var timelineResizeTranslation: CGFloat = 0
+    @AppStorage("editor.workspace.previewFraction") var workspacePreviewFraction = 0.40
+    @AppStorage("editor.workspace.workFraction") var workspaceWorkFraction = 0.28
+    @AppStorage("editor.workspace.landscapeWorkFraction") var workspaceLandscapeWorkFraction = 0.36
+    @GestureState var workspaceUpperTranslation: CGFloat = 0
+    @GestureState var workspaceLowerTranslation: CGFloat = 0
     @State var scrubStart: Double?
     @GestureState var timelineScrubActive = false
     @State var scrubFrameState = TimelineScrubFrameState()
@@ -820,59 +821,12 @@ struct EditorView: View {
                 } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: geometry.size))
                 } else if geometry.size.width > geometry.size.height {
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(GeometryReader { proxy in Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size) })
-                            playbackBar
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        VStack(spacing: 0) {
-                            topBar.disabled(advancedVisualDraft != nil)
-                            AnyView(timeline).frame(maxHeight: .infinity).allowsHitTesting(advancedVisualDraft == nil)
-                            standardToolPanel(availableHeight: geometry.size.height, landscape: true).zIndex(2)
-                        }
-                        .frame(width: geometry.size.width * (timelineFocused ? 0.72 : 0.48))
-                    }
+                    landscapeWorkspace(width: geometry.size.width)
                 } else {
-                    VStack(spacing: 0) {
-                        topBar.disabled(advancedVisualDraft != nil)
-                        AnyView(preview).frame(maxHeight: .infinity)
-                            .background(GeometryReader { proxy in Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size) })
-                        playbackBar
-                            .padding(.top, 10)
-                            .background(AppTheme.surface)
-                            .overlay(alignment: .top) {
-                                Capsule().fill(AppTheme.secondaryText.opacity(0.65))
-                                    .frame(width: 36, height: 4)
-                                    .frame(width: 72, height: 12)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture(count: 2) { toggleTimelineFocus() }
-                                    .accessibilityLabel("타임라인 확대 또는 복원")
-                            }
-                            .contentShape(Rectangle())
-                            .simultaneousGesture(timelineResizeGesture(availableHeight: geometry.size.height))
-                            .accessibilityHint("위아래로 드래그하여 타임라인 높이 조절, 두 번 탭하여 확대 또는 복원")
-                            .accessibilityAdjustableAction { direction in
-                                let current = timelineHeight(availableHeight: geometry.size.height)
-                                switch direction {
-                                case .increment: timelineFocused = false; userTimelineHeight = min(geometry.size.height * 0.60, current + 32)
-                                case .decrement: timelineFocused = false; userTimelineHeight = max(0, current - 32)
-                                @unknown default: break
-                                }
-                            }
-                        AnyView(timeline).frame(height: timelineHeight(availableHeight: geometry.size.height, translation: timelineResizeTranslation))
-                            .allowsHitTesting(advancedVisualDraft == nil)
-                        standardToolPanel(availableHeight: geometry.size.height).zIndex(2)
-                    }
+                    portraitWorkspace
                 }
             }
-            .onChange(of: mainClipTool) { _, _ in mainDetailExpanded = false }
-            .onChange(of: selectedClipID) { _, _ in mainDetailExpanded = false }
-            .onChange(of: selectedTrack) { _, _ in contextualOption = nil; mainDetailExpanded = false }
-            .onChange(of: contextualMoreTrack) { _, _ in mainDetailExpanded = false }
-            .onChange(of: contextualOption) { _, _ in mainDetailExpanded = false }
-            .onChange(of: showLayerManagementPanel) { _, _ in mainDetailExpanded = false }
+            .onChange(of: selectedTrack) { _, _ in contextualOption = nil }
             .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
                 let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }
