@@ -170,23 +170,18 @@ extension EditorView {
     }
 
     var audioAddHeader: some View {
-        HStack(spacing: 8) {
-            if audioTab != .home {
-                Button(action: audioBack) {
-                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
-                        .frame(width: 40, height: 44)
-                }.accessibilityLabel("오디오 추가 메뉴로 돌아가기")
-                    .disabled(audioBusy || recorder != nil)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(audioTab.rawValue).font(.system(size: 17, weight: .bold))
-                Text(audioTab == .extract ? "영상의 소리를 분리해요" : "추가 위치 " + audioAddStart.timeLabel)
-                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-            }
-            Spacer(minLength: 0)
-            EditorHeaderActionButton(.cancel, label: "타임라인으로 돌아가기", action: closeAudioMode)
-                .disabled(audioBusy || recorder != nil)
-        }.padding(.horizontal, 10).buttonStyle(.plain)
+        EditorWorkspaceHeader(title: audioTab.rawValue,
+            subtitle: audioTab == .extract ? "영상의 소리를 분리해요" : "추가 위치 " + audioAddStart.timeLabel,
+            sideWidth: audioTab == .home ? 44 : 88) {
+                HStack(spacing: 0) {
+                    EditorHeaderActionButton(.cancel, label: "타임라인으로 돌아가기", action: closeAudioMode)
+                    if audioTab != .home {
+                        EditorBackButton(label: "오디오 추가 메뉴로 돌아가기", action: audioBack)
+                    }
+                }.disabled(audioBusy || recorder != nil)
+        } trailing: {
+            EmptyView()
+        }
     }
 
     @ViewBuilder
@@ -612,14 +607,23 @@ extension EditorView {
 
     func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> some View {
         VStack(spacing: 0) {
-            EditorTrackPanelHeader(title: tool == .more ? "오디오 편집 · 더보기" : tool.rawValue,
-                subtitle: cue.label,backTitle: tool == .keyframe ? "취소" : "뒤로",
-                back: { closeAudioDetail(cue, returningToMore: audioOpenedFromMore) }) {
-                    if tool != .more {
-                        EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
-                            .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
+            EditorWorkspaceHeader(title: tool == .more ? "오디오 편집 · 더보기" : tool.rawValue,
+                                  subtitle: cue.label) {
+                if tool == .keyframe || tool == .speed {
+                    EditorHeaderActionButton(.cancel, label: "오디오 변경 취소") {
+                        closeAudioDetail(cue, returningToMore: audioOpenedFromMore)
                     }
-                }.padding(.horizontal, 10)
+                } else {
+                    EditorBackButton(label: "뒤로") {
+                        closeAudioDetail(cue, returningToMore: audioOpenedFromMore)
+                    }
+                }
+            } trailing: {
+                if tool != .more {
+                    EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
+                        .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
+                }
+            }
             Divider()
             ScrollView(.vertical, showsIndicators: true) {
                 audioCueControls(cue, tool: tool)
