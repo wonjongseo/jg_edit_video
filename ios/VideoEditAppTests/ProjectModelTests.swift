@@ -4464,6 +4464,92 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.duration, 4)
     }
 
+    func testSmartSilencePlanUsesSourceRangeAndPreservesOriginal() throws {
+        let clip = EditClip(fileName: "a.mp4", sourceDuration: 10, start: 2, end: 8, speed: 2)
+        var peaks = [Float](repeating: 0.4, count: 1000)
+        for i in 300..<600 { peaks[i] = 0 }
+        let waveform = AudioWaveform(start: 0, duration: 10, peaks: peaks)
+        let ranges = try XCTUnwrap(waveform.smartEditRanges(clipStart: clip.start, clipEnd: clip.end, speed: clip.speed, mode: .silence))
+        XCTAssertEqual(ranges.count, 2)
+        let plan = SmartClipEditPlan(original: clip, mode: .silence, ranges: ranges)
+        XCTAssertEqual(plan.removedDuration, 1.26, accuracy: 0.001)
+        let next = EditClip(fileName: "b.mp4", sourceDuration: 4, end: 4)
+        var project = EditProject(name: "smart", clips: [clip, next])
+        XCTAssertTrue(project.applySmartClipEdit(plan))
+        XCTAssertEqual(project.clips.count, 3)
+        XCTAssertEqual(project.clips[0].id, clip.id)
+        XCTAssertEqual(project.clips[0].fileName, clip.fileName)
+        XCTAssertEqual(project.clips[1].fileName, clip.fileName)
+        XCTAssertEqual(project.clips[0].start, 2, accuracy: 0.001)
+        XCTAssertEqual(project.clips[0].end, 3.24, accuracy: 0.001)
+        XCTAssertEqual(project.clips[1].start, 5.76, accuracy: 0.001)
+        XCTAssertEqual(project.clips[1].end, 8, accuracy: 0.001)
+        XCTAssertEqual(project.clips.last, next)
+        XCTAssertEqual(project.duration, 7 - plan.removedDuration, accuracy: 0.001)
+        let after = project.clips
+        XCTAssertFalse(project.applySmartClipEdit(plan))
+        XCTAssertEqual(project.clips, after)
+        var complex = EditProject(name: "complex", clips: [clip])
+        complex.overlays = [CanvasOverlay(text: "keep", x: 0.5, y: 0.5)]
+        XCTAssertFalse(complex.applySmartClipEdit(plan))
+        XCTAssertEqual(complex.clips, [clip])
+        XCTAssertNil(AudioWaveform(start: 0, duration: 10, peaks: Array(repeating: 0, count: 1000))
+            .smartEditRanges(clipStart: 2, clipEnd: 8, speed: 2, mode: .silence))
+    }
+
+    func testSmartTransientSplitKeepsDurationAndRejectsInvalidPlan() throws {
+        let clip = EditClip(fileName: "beat.mp4", sourceDuration: 4, end: 4)
+        var peaks = [Float](repeating: 0.02, count: 400)
+        for index in [100, 200, 300] { peaks[index] = 0.8 }
+        let waveform = AudioWaveform(start: 0, duration: 4, peaks: peaks)
+        let ranges = try XCTUnwrap(waveform.smartEditRanges(clipStart: 0, clipEnd: 4, speed: 1, mode: .transients))
+        XCTAssertEqual(ranges, [0..<1, 1..<2, 2..<3, 3..<4])
+        var project = EditProject(name: "split", clips: [clip])
+        XCTAssertFalse(project.applySmartClipEdit(SmartClipEditPlan(original: clip, mode: .transients, ranges: [0..<1, 2..<4])))
+        XCTAssertTrue(project.applySmartClipEdit(SmartClipEditPlan(original: clip, mode: .transients, ranges: ranges)))
+        XCTAssertEqual(project.duration, 4, accuracy: 0.001)
+        XCTAssertEqual(project.clips.count, 4)
+        XCTAssertEqual(Set(project.clips.map(\.id)).count, 4)
+    }
+
+    func testIndependentMainAxesPreserveLegacyCurveAndSeparateKeyTimes() throws {
+        var tracks = VisualMotionTracks(position: [
+            MotionPoint(time: 0, x: 0.2, y: 0.3, easing: "easeInOut"),
+            MotionPoint(time: 4, x: 0.8, y: 0.7)
+        ])
+        let old = tracks
+        XCTAssertTrue(tracks.separatePositionAxes(at: 0, fallback: CGPoint(x: 0.5, y: 0.5)))
+        XCTAssertNil(tracks.position)
+        for time in stride(from: 0.0, through: 4.0, by: 0.125) {
+            let expected = old.value(at: time, fallback: VisualMotionValue()).position
+            let actual = tracks.value(at: time, fallback: VisualMotionValue()).position
+            XCTAssertEqual(actual.x, expected.x, accuracy: 0.00001)
+            XCTAssertEqual(actual.y, expected.y, accuracy: 0.00001)
+        }
+        tracks.set(.positionX, time: 1, point: CGPoint(x: 0.9, y: 0), anchor: 0, initial: .zero)
+        XCTAssertEqual(tracks.times(for: .positionX, in: 0...4), [0, 1, 4])
+        XCTAssertEqual(tracks.times(for: .positionY, in: 0...4), [0, 4])
+        let decoded = try JSONDecoder().decode(VisualMotionTracks.self, from: JSONEncoder().encode(tracks))
+        XCTAssertEqual(decoded, tracks)
+        var bent = old
+        bent.setSegment(.position, at: 0, spatial: 0.6)
+        let original = bent
+        XCTAssertFalse(bent.separatePositionAxes(at: 0, fallback: .zero))
+        XCTAssertEqual(bent, original)
+        var clip = EditClip(fileName: "a.mp4", sourceDuration: 4, end: 4)
+        clip.mainMotion = tracks
+        XCTAssertEqual(clip.visualMotion(at: 1).position.x, 0.9, accuracy: 0.00001)
+    }
+
+    func testMotionChannelRejectsDuplicateTimesAndNonFinitePaste() {
+        var tracks = VisualMotionTracks()
+        tracks[.scale] = [MotionPoint(time: 0, x: 1, y: 0), MotionPoint(time: 0, x: 2, y: 0)]
+        XCTAssertEqual(tracks[.scale]?.count, 1)
+        XCTAssertEqual(tracks.value(at: 0, fallback: VisualMotionValue()).scale, 2, accuracy: 0.00001)
+        let nested = String(repeating: "reverse:", count: 1000) + "easeIn"
+        XCTAssertEqual(MotionInterpolation.progress(nested, at: 0.25), 0.0625, accuracy: 0.00001)
+    }
+
     func testQuickKeyAdditionDoesNotDeleteExistingKey() {
         let target = VisualMotionTarget.main(UUID())
         var draft = VisualMotionDraft(target: target, label: "video", timelineStart: 0, duration: 4,
