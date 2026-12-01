@@ -176,7 +176,7 @@ enum AdvancedVisualTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var layerOnly: Bool {
         switch self {
-        case .blend, .scale, .rotation, .position, .opacity, .volume, .speed: return true
+        case .blend, .rotation, .speed: return true
         default: return false
         }
     }
@@ -236,6 +236,68 @@ struct AdvancedVisualDraft: Equatable {
             clip.mainPanRange = nil
         }
     }
+    // Main video transform adjustments share the existing source-time motion representation.
+    // A constant channel uses one point; animated channels are offset without changing key times.
+    func adjustmentScale(at time: Double) -> Double {
+        if let layer { return layer.scale(at: time) }
+        return clip.visualMotion(at: time).scale
+    }
+
+    func adjustmentPosition(at time: Double) -> CGPoint {
+        if let layer {
+            return MotionPoint.position(layer.motion, at: time - layer.start,
+                fallback: CGPoint(x: layer.x ?? layerBasePosition.x, y: layer.y ?? layerBasePosition.y))
+        }
+        return clip.visualMotion(at: time).position
+    }
+
+    func adjustmentOpacity(at time: Double) -> Double {
+        layer?.opacity(at: time) ?? clip.visualMotion(at: time).opacity
+    }
+
+    mutating func setMainMotion(_ channel: VisualMotionChannel, point: CGPoint, localTime: Double,
+                                xRange: ClosedRange<Double>, yRange: ClosedRange<Double>? = nil) {
+        var tracks = clip.mainMotion ?? VisualMotionTracks()
+        let sourceTime = clip.start + min(clip.duration, max(0, localTime)) * min(10, max(0.25, clip.speed))
+        let fallback = channel.point(VisualMotionValue())
+        if let existing = MotionPoint.offsetting(tracks[channel], at: sourceTime, to: point, fallback: fallback, xRange: xRange, yRange: yRange),
+           !existing.isEmpty {
+            tracks[channel] = existing
+        } else {
+            tracks[channel] = [MotionPoint(time: clip.start, x: Double(point.x), y: Double(point.y))]
+        }
+        clip.mainMotion = tracks
+        if channel == .scale || channel == .position { clip.mainPanRange = nil }
+    }
+
+    mutating func setAdjustmentScale(_ value: Double, at time: Double) {
+        if layer != nil { layer?.setScale(value, at: time) }
+        else { setMainMotion(.scale, point: CGPoint(x: value, y: 0), localTime: time, xRange: 0.25...4) }
+    }
+
+    mutating func setAdjustmentPosition(_ value: CGPoint, at time: Double) {
+        if var layer {
+            let fallback = CGPoint(x: layer.x ?? layerBasePosition.x, y: layer.y ?? layerBasePosition.y)
+            layer.motion = MotionPoint.offsetting(layer.motion, at: time - layer.start, to: value,
+                fallback: fallback, xRange: 0...1, yRange: 0...1)
+            layer.x = Double(value.x); layer.y = Double(value.y)
+            self.layer = layer
+        } else { setMainMotion(.position, point: value, localTime: time, xRange: 0...1, yRange: 0...1) }
+    }
+
+    mutating func resetAdjustmentPosition(at time: Double) {
+        if layer != nil { layer?.x = nil; layer?.y = nil; layer?.motion = nil }
+        else { setAdjustmentPosition(CGPoint(x: 0.5, y: 0.5), at: time) }
+    }
+
+    mutating func setAdjustmentOpacity(_ value: Double, at time: Double) {
+        if layer != nil { layer?.setOpacity(value, at: time) }
+        else { setMainMotion(.opacity, point: CGPoint(x: value, y: 0), localTime: time, xRange: 0...1) }
+    }
+
+    // PIP starts muted; a missing main volume means unity.
+    var adjustmentVolume: Double { Double(clip.volume ?? (layer == nil ? 1 : 0)) }
+
     // 배속 변경 시 기존 레이어 키프레임의 상대 시간을 함께 조정합니다.
     mutating func setLayerSpeed(_ value: Double) {
         guard var layer else { return }

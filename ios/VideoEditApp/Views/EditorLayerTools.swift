@@ -472,6 +472,17 @@ extension EditorView {
         }.scrollTargetLayout().padding(.bottom, 2)
     }
 
+    func splitContextualPIP(_ layer: VideoLayer) {
+        guard var layers = project.videoLayers, let index = layers.firstIndex(of: layer),
+              let parts = layer.split(at: playhead, projectDuration: project.duration, layoutIndex: index) else { return }
+        // Inserting a clip must not change the implicit placement of unrelated layers.
+        for i in layers.indices where layers[i].layoutIndex == nil { layers[i].layoutIndex = i }
+        layers.replaceSubrange(index...index, with: [parts.0, parts.1])
+        pushUndo(); project.videoLayers = layers
+        pipSelection = parts.1.id; selectedTrack = .pip(parts.1.id); contextualMoreTrack = nil
+        persist(); refreshPreview()
+    }
+
     func duplicateContextualPIP(_ layer: VideoLayer) {
         guard let current = project.videoLayers?.first(where: { $0.id == layer.id }), current.locked != true else { return }
         pushUndo(); var copy = current; copy.clip.id = UUID()
@@ -497,18 +508,7 @@ extension EditorView {
             if more {
                 pipMoreGrid(layer)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
-                    pipAdjustmentButton(.scale, icon: "arrow.up.left.and.arrow.down.right", layer: layer)
-                    pipAdjustmentButton(.rotation, icon: "rotate.right", layer: layer)
-                    pipAdjustmentButton(.position, icon: "arrow.up.and.down.and.arrow.left.and.right", layer: layer)
-                    pipAdjustmentButton(.opacity, icon: "circle.lefthalf.filled", layer: layer)
-                    pipAdjustmentButton(.blend, icon: "square.on.square", layer: layer)
-                    pipAdjustmentButton(.mask, icon: "circle.dashed", layer: layer)
-                    pipAdjustmentButton(.volume, icon: "speaker.wave.2", layer: layer)
-                    mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualPIP(layer) }.disabled(layer.locked == true)
-                    mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualPIP(layer) }.disabled(layer.locked == true)
-                    mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .pip(layer.id) }
-                }
+                sharedVideoActionGrid(layer.clip, layer: layer)
             }
         }.padding(.horizontal, 10).padding(.vertical, 2).background(AppTheme.background)
             .accessibilityIdentifier("editor.pipContextPanel")
@@ -521,14 +521,12 @@ extension EditorView {
 
     func pipMoreGrid(_ layer: VideoLayer) -> some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
-            EditorActionSection(title: "영상 조절") {
-            pipAdjustmentButton(.speed, icon: "speedometer", layer: layer)
-            pipAdjustmentButton(.chroma, icon: "eyedropper", layer: layer)
-            pipAdjustmentButton(.cutout, icon: "person.crop.rectangle", layer: layer)
-            pipAdjustmentButton(.animation, icon: "sparkles", layer: layer)
-            contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
-                .disabled(layer.locked == true || trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
-            }.id("visual")
+            sharedVideoMoreControls(layer: layer).id("visual")
+            EditorActionSection(title: "레이어 전용") {
+                sharedVisualAction(.blend, icon: "square.on.square", layer: layer)
+                contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
+                    .disabled(layer.locked == true || layer.hidden == true || trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
+            }.id("layer")
             EditorActionSection(title: "배치 및 보호") {
             mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {
                 pushUndo(); project.videoLayers = (project.videoLayers ?? []).filter { $0.id != layer.id } + [layer]; persist(); refreshPreview()

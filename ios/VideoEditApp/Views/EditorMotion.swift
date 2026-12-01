@@ -217,6 +217,9 @@ extension EditorView {
         return draft.key(at:playhead, frameDuration: motionFrameDuration)
     }
     var motionCanvasOverrides: [UUID: EditClip] {
+        if advancedVisualUsesFastPreview, let draft = advancedVisualDraft, draft.layer == nil {
+            return [draft.clip.id: draft.clip]
+        }
         guard let draft = motionDraft, case .main(let id) = draft.target,
               let clip = motionPreviewProject.clips.first(where:{$0.id == id}) else { return [:] }
         return [id:clip]

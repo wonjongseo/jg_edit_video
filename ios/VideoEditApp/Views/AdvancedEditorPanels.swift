@@ -51,18 +51,20 @@ struct AdvancedVisualControls: View {
     // 영상 레이어의 수치 조절은 마스크/합성과 같은 편집 워크스페이스를 사용합니다.
     @ViewBuilder
     private var layerAdjustmentControls: some View {
-        if let layer = draft.layer {
-            VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-                switch tab {
-                case .scale:
-                    layerSlider("크기", value: layer.scale(at: time), range: 0.4...3, step: 0.01, format: "%.0f%%", multiplier: 100) { value in
-                        draft.layer?.setScale(value, at: time)
-                    }
-                    layerPresets([0.5, 1, 1.5, 2, 3], value: layer.scale(at: time), format: "%.0f%%", multiplier: 100) {
-                        draft.layer?.setScale($0, at: time)
-                    }
-                    resetButton { draft.layer?.setScale(1, at: time) }
-                case .rotation:
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            switch tab {
+            case .scale:
+                let value = draft.adjustmentScale(at: time)
+                let range: ClosedRange<Double> = draft.layer == nil ? 0.25...4 : 0.4...3
+                layerSlider("크기", value: value, range: range, step: 0.01, format: "%.0f%%", multiplier: 100) {
+                    draft.setAdjustmentScale($0, at: time)
+                }
+                layerPresets([0.5, 1, 1.5, 2, 3], value: value, format: "%.0f%%", multiplier: 100) {
+                    draft.setAdjustmentScale($0, at: time)
+                }
+                resetButton { draft.setAdjustmentScale(1, at: time) }
+            case .rotation:
+                if let layer = draft.layer {
                     let rotation = layer.rotation(at: time)
                     let original = draft.originalLayer?.rotation(at: time) ?? 0
                     let range = min(-360.0, original - 180)...max(360.0, original + 180)
@@ -70,63 +72,52 @@ struct AdvancedVisualControls: View {
                         draft.layer?.setRotation($0, at: time)
                     }
                     HStack {
-                        Button("−15°") { draft.layer?.setRotation(max(range.lowerBound, rotation - 15), at: time) }
+                        Button("−90°") { draft.layer?.setRotation(max(range.lowerBound, rotation - 90), at: time) }
                         Spacer()
-                        Button("+15°") { draft.layer?.setRotation(min(range.upperBound, rotation + 15), at: time) }
+                        Button("+90°") { draft.layer?.setRotation(min(range.upperBound, rotation + 90), at: time) }
                     }.buttonStyle(.bordered)
                     resetButton { draft.layer?.setRotation(0, at: time) }
-                case .position:
-                    let point = MotionPoint.position(layer.motion, at: time - layer.start,
-                        fallback: CGPoint(x: layer.x ?? draft.layerBasePosition.x, y: layer.y ?? draft.layerBasePosition.y))
-                    layerSlider("가로 위치", value: Double(point.x), range: 0...1, step: 0.005, format: "%.0f%%", multiplier: 100) {
-                        updatePosition(CGPoint(x: $0, y: point.y))
-                    }
-                    layerSlider("세로 위치", value: Double(point.y), range: 0...1, step: 0.005, format: "%.0f%%", multiplier: 100) {
-                        updatePosition(CGPoint(x: point.x, y: $0))
-                    }
-                    Button("중앙 정렬") { updatePosition(CGPoint(x: 0.5, y: 0.5)) }.buttonStyle(.bordered)
-                    resetButton { draft.layer?.x = nil; draft.layer?.y = nil; draft.layer?.motion = nil }
-                case .opacity:
-                    layerSlider("불투명도", value: layer.opacity(at: time), range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
-                        draft.layer?.setOpacity($0, at: time)
-                    }
-                    layerPresets([0.25, 0.5, 0.75, 1], value: layer.opacity(at: time), format: "%.0f%%", multiplier: 100) {
-                        draft.layer?.setOpacity($0, at: time)
-                    }
-                    resetButton { draft.layer?.setOpacity(1, at: time) }
-                case .volume:
-                    layerSlider("음량", value: Double(draft.clip.volume ?? 1), range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
-                        draft.clip.volume = Float($0)
-                    }
-                    layerPresets([0, 0.25, 0.5, 1], value: Double(draft.clip.volume ?? 1), format: "%.0f%%", multiplier: 100) {
-                        draft.clip.volume = Float($0)
-                    }
-                    AllClipsScopeButton(isOn: draft.allLayerVolumes, title: "모든 영상 레이어에 적용") {
-                        draft.allLayerVolumes.toggle()
-                    }
-                    resetButton { draft.clip.volume = 1 }
-                case .speed:
-                    layerSlider("속도", value: draft.clip.speed, range: 0.25...2, step: 0.05, format: "%.2f×") {
-                        draft.setLayerSpeed($0)
-                    }
-                    layerPresets([0.5, 1, 1.5, 2], value: draft.clip.speed, format: "%.1f×") {
-                        draft.setLayerSpeed($0)
-                    }
-                    resetButton { draft.setLayerSpeed(1) }
-                default:
-                    EmptyView()
                 }
+            case .position:
+                let point = draft.adjustmentPosition(at: time)
+                layerSlider("가로 위치", value: Double(point.x), range: 0...1, step: 0.005, format: "%.0f%%", multiplier: 100) {
+                    let current = draft.adjustmentPosition(at: time)
+                    draft.setAdjustmentPosition(CGPoint(x: $0, y: current.y), at: time)
+                }
+                layerSlider("세로 위치", value: Double(point.y), range: 0...1, step: 0.005, format: "%.0f%%", multiplier: 100) {
+                    let current = draft.adjustmentPosition(at: time)
+                    draft.setAdjustmentPosition(CGPoint(x: current.x, y: $0), at: time)
+                }
+                Button("중앙 정렬") { draft.setAdjustmentPosition(CGPoint(x: 0.5, y: 0.5), at: time) }.buttonStyle(.bordered)
+                resetButton { draft.resetAdjustmentPosition(at: time) }
+            case .opacity:
+                let value = draft.adjustmentOpacity(at: time)
+                layerSlider("불투명도", value: value, range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
+                    draft.setAdjustmentOpacity($0, at: time)
+                }
+                layerPresets([0.25, 0.5, 0.75, 1], value: value, format: "%.0f%%", multiplier: 100) {
+                    draft.setAdjustmentOpacity($0, at: time)
+                }
+                resetButton { draft.setAdjustmentOpacity(1, at: time) }
+            case .volume:
+                layerSlider("음량", value: draft.adjustmentVolume, range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
+                    draft.clip.volume = Float($0)
+                }
+                layerPresets([0, 0.25, 0.5, 1], value: draft.adjustmentVolume, format: "%.0f%%", multiplier: 100) {
+                    draft.clip.volume = Float($0)
+                }
+                if draft.layer != nil {
+                    AllClipsScopeButton(isOn: draft.allLayerVolumes, title: "모든 영상 레이어에 적용") { draft.allLayerVolumes.toggle() }
+                }
+                resetButton { draft.clip.volume = draft.layer == nil ? 1 : 0 }
+            case .speed:
+                layerSlider("속도", value: draft.clip.speed, range: 0.25...2, step: 0.05, format: "%.2f×") { draft.setLayerSpeed($0) }
+                layerPresets([0.5, 1, 1.5, 2], value: draft.clip.speed, format: "%.1f×") { draft.setLayerSpeed($0) }
+                resetButton { draft.setLayerSpeed(1) }
+            default:
+                EmptyView()
             }
         }
-    }
-
-    private func updatePosition(_ value: CGPoint) {
-        guard var layer = draft.layer else { return }
-        let fallback = CGPoint(x: layer.x ?? draft.layerBasePosition.x, y: layer.y ?? draft.layerBasePosition.y)
-        layer.motion = MotionPoint.offsetting(layer.motion, at: time - layer.start, to: value,
-                                             fallback: fallback, xRange: 0...1, yRange: 0...1)
-        layer.x = Double(value.x); layer.y = Double(value.y)
-        draft.layer = layer
     }
 
     private func layerSlider(_ title: String, value: Double, range: ClosedRange<Double>, step: Double,

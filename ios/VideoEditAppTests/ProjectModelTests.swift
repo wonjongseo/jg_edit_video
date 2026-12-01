@@ -6,6 +6,41 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testSharedVideoToolOrder() {
+        XCTAssertEqual(SharedVideoTool.allCases.map(\.rawValue),
+                       ["분할", "속도", "회전", "크롭", "크기", "위치", "음량", "복제", "삭제", "더보기"])
+    }
+
+    func testPIPSplitPreservesPlacementAndSourceTiming() throws {
+        let clip = EditClip(fileName: "pip.mp4", sourceDuration: 10, start: 2, end: 8, speed: 2)
+        var layer = VideoLayer(clip: clip, start: 1)
+        layer.scaleMotion = [MotionPoint(time: 0, x: 1, y: 0), MotionPoint(time: 3, x: 2, y: 0)]
+        let parts = try XCTUnwrap(layer.split(at: 2, projectDuration: 10, layoutIndex: 2))
+        XCTAssertEqual(parts.0.id, layer.id)
+        XCTAssertNotEqual(parts.1.id, layer.id)
+        XCTAssertEqual(parts.0.clip.end, 4, accuracy: 0.001)
+        XCTAssertEqual(parts.1.clip.start, 4, accuracy: 0.001)
+        XCTAssertEqual(parts.1.start, 2, accuracy: 0.001)
+        XCTAssertEqual(parts.0.layoutIndex, parts.1.layoutIndex)
+        XCTAssertEqual(parts.0.scale(at: 2), parts.1.scale(at: 2), accuracy: 0.001)
+    }
+
+    func testMainVideoAdjustmentDraftPreservesMotionChannels() {
+        var clip = EditClip(fileName: "main.mp4", sourceDuration: 8, start: 2, end: 6, speed: 2)
+        clip.mainMotion = VisualMotionTracks(scale: [MotionPoint(time: 2, x: 1, y: 0), MotionPoint(time: 6, x: 2, y: 0)])
+        var draft = AdvancedVisualDraft(clip: clip)
+        draft.setAdjustmentScale(2, at: 0.5)
+        draft.setAdjustmentPosition(CGPoint(x: 0.7, y: 0.3), at: 0.5)
+        draft.setAdjustmentOpacity(0.5, at: 0.5)
+        XCTAssertEqual(draft.adjustmentScale(at: 0.5), 2, accuracy: 0.001)
+        XCTAssertEqual(Double(draft.adjustmentPosition(at: 0.5).x), 0.7, accuracy: 0.001)
+        XCTAssertEqual(draft.adjustmentOpacity(at: 0.5), 0.5, accuracy: 0.001)
+        XCTAssertEqual(draft.clip.mainMotion?.scale?.map(\.time), [2, 6])
+        XCTAssertEqual(clip.visualMotion(at: 0.5).opacity, 1)
+        XCTAssertEqual(AdvancedVisualDraft(clip: clip).adjustmentVolume, 1)
+        XCTAssertEqual(AdvancedVisualDraft(clip: clip, layer: VideoLayer(clip: clip, start: 0)).adjustmentVolume, 0)
+    }
+
     func testWorkspaceUpperAndLowerResizeIndependently() {
         let base = EditorWorkspaceHeights.portrait(available: 720, previewFraction: 0.40, workFraction: 0.28)
         let upper = base.movingUpper(by: 40)

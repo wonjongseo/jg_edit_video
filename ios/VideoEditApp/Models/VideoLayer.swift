@@ -84,10 +84,30 @@ struct VideoLayer: Codable, Identifiable, Equatable {
         opacityMotion = MotionPoint.slice(opacityMotion, from: from, to: to)
     }
 
+    func canSplit(at time: Double, projectDuration: Double) -> Bool {
+        guard locked != true, hidden != true, time.isFinite else { return false }
+        return time - start > 0.12 && min(start + clip.duration, projectDuration) - time > 0.12
+    }
+
+    func split(at time: Double, projectDuration: Double, layoutIndex index: Int) -> (VideoLayer, VideoLayer)? {
+        guard canSplit(at: time, projectDuration: projectDuration) else { return nil }
+        let elapsed = time - start
+        var left = self, right = self
+        left.layoutIndex = layoutIndex ?? index
+        right.layoutIndex = left.layoutIndex
+        left.clip = DerivedClipEdit.slice(clip, from: 0, to: elapsed, id: id)
+        right.clip = DerivedClipEdit.slice(clip, from: elapsed, to: clip.duration, id: UUID())
+        left.sliceMotion(from: 0, to: elapsed)
+        right.sliceMotion(from: elapsed, to: clip.duration)
+        right.start = time
+        return (left, right)
+    }
+
     func fittedSize(in canvas: CGSize, source: CGSize) -> CGSize {
-        guard source.width > 0, source.height > 0 else { return .zero }
-        let factor = min(canvas.width * 0.29 / source.width, canvas.height * 0.26 / source.height) * safeScale
-        return CGSize(width: source.width * factor, height: source.height * factor)
+        let content = ClipCropGeometry.contentSize(source: source, clip: clip)
+        guard content.width > 0, content.height > 0 else { return .zero }
+        let factor = min(canvas.width * 0.29 / content.width, canvas.height * 0.26 / content.height) * safeScale
+        return CGSize(width: content.width * factor, height: content.height * factor)
     }
     func defaultPosition(index: Int, in canvas: CGSize, size: CGSize) -> CGPoint {
         let slot = max(0, layoutIndex ?? index)

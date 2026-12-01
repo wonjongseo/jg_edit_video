@@ -359,14 +359,21 @@ enum CompositionBuilder {
             let naturalSize = try await source.load(.naturalSize)
             let bounds = CGRect(origin: .zero, size: naturalSize).applying(native).standardized
             guard bounds.width > 0, bounds.height > 0 else { continue }
+            let stage = ClipCropGeometry.stageSize(source: bounds.size, degrees: layer.clip.rotationDegrees ?? 0)
+            let crop = layer.clip.crop?.normalized
+            let region = crop?.rect(in: stage) ?? CGRect(origin: .zero, size: stage)
+            guard region.width > 0, region.height > 0 else { continue }
             let fitted = layer.fittedSize(in: renderSize, source: bounds.size)
-            let scale = fitted.width / bounds.width
+            let scale = fitted.width / region.width
             let center = layer.defaultPosition(index: index, in: renderSize, size: fitted)
             let x = center.x * renderSize.width - fitted.width / 2
             let y = center.y * renderSize.height - fitted.height / 2
             let instruction = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
             let placement = native
                 .concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+                .concatenating(ClipCropGeometry.stageTransform(source: bounds.size, degrees: layer.clip.rotationDegrees ?? 0,
+                    mirrored: layer.clip.mirrored == true, straighten: crop?.straighten ?? 0))
+                .concatenating(CGAffineTransform(translationX: -region.minX, y: -region.minY))
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(translationX: x, y: y))
             instruction.setTransform(placement, at: start)
@@ -375,7 +382,8 @@ enum CompositionBuilder {
             let maskImage: CIImage? = LayerMask.make(for: layer)
             let plane = FramePlane(track: track.trackID, transform: placement, clip: layer.clip,
                                    start: start.seconds, sourceURL: layerURL, sourceRange: sourceRange,
-                                   sourceSize: naturalSize, pip: layer, chromaData: chromaData, maskImage: maskImage)
+                                   sourceSize: naturalSize, pip: layer, chromaData: chromaData, maskImage: maskImage,
+                                   cropPlacement: crop == nil ? nil : CGRect(x: x, y: y, width: fitted.width, height: fitted.height))
             planes[track.trackID] = [plane]
             pipLayers.append((CMTimeRange(start: start, duration: duration), instruction))
         }

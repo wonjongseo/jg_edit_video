@@ -10,6 +10,27 @@ import Translation
 import AudioToolbox
 import Vision
 
+// One source of truth for main and overlay video tool order, names and icons.
+enum SharedVideoTool: String, CaseIterable, Identifiable {
+    case split = "분할", speed = "속도", rotation = "회전", crop = "크롭", scale = "크기"
+    case position = "위치", volume = "음량", duplicate = "복제", delete = "삭제", more = "더보기"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .split: return "scissors"
+        case .speed: return "speedometer"
+        case .rotation: return "rotate.right"
+        case .crop: return "crop"
+        case .scale: return "arrow.up.left.and.arrow.down.right"
+        case .position: return "arrow.up.and.down.and.arrow.left.and.right"
+        case .volume: return "speaker.wave.2"
+        case .duplicate: return "plus.square.on.square"
+        case .delete: return "trash"
+        case .more: return "ellipsis"
+        }
+    }
+}
+
 private enum EditorStandardToolRoute {
     case main(EditClip, MainClipTool)
     case audio(AudioCue)
@@ -197,26 +218,86 @@ extension EditorView {
     }
 
     func mainClipActionGrid(_ clip: EditClip) -> some View {
-        let canSplit = canCut(clip, margin: 0.12)
-        return EditorActionGrid {
-                mainClipAction("분할", icon: "scissors") { splitSelected() }
-                    .disabled(!canSplit)
-                    .accessibilityHint("재생 위치가 영상 안쪽에 있을 때 분할할 수 있습니다.")
-                mainClipAction("속도", icon: "speedometer") { beginMainClipSpeed(clip) }
-                mainClipAction("회전", icon: "rotate.right") {
-                    pausePlayback(); mainClipRotationDraft = ClipRotationDraft(clip: clip); mainClipTool = .rotation
+        sharedVideoActionGrid(clip, layer: nil)
+    }
+
+    func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: EditorInlinePanelMetrics.buttonSpacing), count: 5),
+                  spacing: EditorInlinePanelMetrics.buttonSpacing) {
+            ForEach(SharedVideoTool.allCases) { tool in
+                mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete) {
+                    performSharedVideoTool(tool, clip: clip, layer: layer)
                 }
-                mainClipAction("크롭", icon: "crop") { beginMainClipCrop(clip) }
-                mainClipAction("복제", icon: "plus.square.on.square") { duplicateClip(clip) }
-                if videoHasOriginalAudio(clip) {
-                    originalAudioVideoButton(clip)
-                } else {
-                    mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
-                }
-                mainClipAction("삭제", icon: "trash", destructive: true) { removeClip(clip) }
-                    .disabled(project.clips.count <= 1)
-                mainClipAction("더보기", icon: "ellipsis") { mainClipTool = .more }
-        }.disabled(audioBusy)
+                .disabled(!canUseSharedVideoTool(tool, clip: clip, layer: layer))
+            }
+        }.accessibilityIdentifier("editor.sharedVideoActions")
+    }
+
+    func canUseSharedVideoTool(_ tool: SharedVideoTool, clip: EditClip, layer: VideoLayer?) -> Bool {
+        guard !audioBusy, !importing else { return false }
+        if tool == .more { return true }
+        if let layer {
+            guard layer.locked != true else { return false }
+            if tool == .delete || tool == .duplicate { return true }
+            guard layer.hidden != true else { return false }
+            if tool == .split { return layer.canSplit(at: playhead, projectDuration: project.duration) }
+            return clip.duration > 0
+        }
+        switch tool {
+        case .split: return canCut(clip, margin: 0.12)
+        case .delete: return project.clips.count > 1
+        case .volume:
+            return videoHasOriginalAudio(clip) && clip.originalAudioDetached != true && clip.originalAudioSettings?.locked != true
+        default: return clip.duration > 0
+        }
+    }
+
+    func performSharedVideoTool(_ tool: SharedVideoTool, clip: EditClip, layer: VideoLayer?) {
+        guard canUseSharedVideoTool(tool, clip: clip, layer: layer) else { return }
+        if let layer {
+            switch tool {
+            case .split: splitContextualPIP(layer)
+            case .speed: beginAdvancedVisual(.speed, layer: layer)
+            case .rotation: beginAdvancedVisual(.rotation, layer: layer)
+            case .crop: beginPIPCrop(layer)
+            case .scale: beginAdvancedVisual(.scale, layer: layer)
+            case .position: beginAdvancedVisual(.position, layer: layer)
+            case .volume: beginAdvancedVisual(.volume, layer: layer)
+            case .duplicate: duplicateContextualPIP(layer)
+            case .delete: deleteContextualPIP(layer)
+            case .more: contextualMoreTrack = .pip(layer.id)
+            }
+        } else {
+            switch tool {
+            case .split: splitSelected()
+            case .speed: beginMainClipSpeed(clip)
+            case .rotation:
+                pausePlayback(); mainClipRotationDraft = ClipRotationDraft(clip: clip); mainClipTool = .rotation
+            case .crop: beginMainClipCrop(clip)
+            case .scale: beginAdvancedVisual(.scale)
+            case .position: beginAdvancedVisual(.position)
+            case .volume: beginAdvancedVisual(.volume)
+            case .duplicate: duplicateClip(clip)
+            case .delete: removeClip(clip)
+            case .more: mainClipTool = .more
+            }
+        }
+    }
+
+    // Both more menus start with exactly the same genuinely supported tools.
+    func sharedVideoMoreControls(layer: VideoLayer? = nil) -> some View {
+        EditorActionSection(title: "영상 조절") {
+            sharedVisualAction(.opacity, icon: "circle.lefthalf.filled", layer: layer)
+            sharedVisualAction(.mask, icon: "circle.dashed", layer: layer)
+            sharedVisualAction(.chroma, icon: "eyedropper", layer: layer)
+            sharedVisualAction(.cutout, icon: "person.crop.rectangle", layer: layer)
+            sharedVisualAction(.animation, icon: "sparkles", layer: layer)
+        }
+    }
+
+    func sharedVisualAction(_ tab: AdvancedVisualTab, icon: String, layer: VideoLayer?) -> some View {
+        mainClipAction(tab.rawValue, icon: icon) { beginAdvancedVisual(tab, layer: layer) }
+            .disabled(audioBusy || layer?.locked == true || layer?.hidden == true)
     }
 
     // FRAME EDIT-002: 일반 배속과 프리셋의 터치 영역을 분리합니다.
@@ -270,22 +351,24 @@ extension EditorView {
     }
 
     var mainClipMoreControls: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            EditorActionSection(title: "영상 조절") {
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
+            sharedVideoMoreControls().id("visual")
+            EditorActionSection(title: "필터 및 효과") {
                 mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
                 mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
-                mainClipAction("마스크", icon: "circle.lefthalf.filled") { beginAdvancedVisual(.mask) }
-                mainClipAction("크로마키", icon: "eyedropper.halffull") { beginAdvancedVisual(.chroma) }
-            }.id("visual")
+            }.id("color")
             EditorActionSection(title: "시간 및 움직임") {
                 mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
                 mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
                 mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
-                mainClipAction("애니메이션", icon: "sparkles.rectangle.stack") { beginAdvancedVisual(.animation) }
             }.id("time")
-            EditorActionSection(title: "배치 및 기타") {
+            EditorActionSection(title: "메인 영상 관리") {
                 mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
-                mainClipAction("배경 제거", icon: "person.crop.rectangle") { beginAdvancedVisual(.cutout) }
+                mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
+                if let clip = selectedClip, videoHasOriginalAudio(clip),
+                   clip.originalAudioDetached == true || audioCue(id: clip.id) != nil {
+                    originalAudioVideoButton(clip)
+                }
             }.id("other")
         }.scrollTargetLayout().disabled(audioBusy)
             .accessibilityIdentifier("editor.mainClip.more.tools")
@@ -410,9 +493,10 @@ extension EditorView {
 
     // Reuse the keyframe editor's cached-source renderer for inexpensive visual changes.
     var advancedVisualUsesFastPreview: Bool {
-        guard advancedVisualDraft?.originalLayer != nil else { return false }
+        guard let draft = advancedVisualDraft else { return false }
         switch advancedVisualTab {
-        case .scale, .rotation, .position, .opacity, .blend: return true
+        case .scale, .position, .opacity: return true
+        case .rotation, .blend: return draft.originalLayer != nil
         default: return false
         }
     }
@@ -430,7 +514,7 @@ extension EditorView {
         let duration = draft.clip.duration
         let time = min(max(start, start + duration - min(1.0 / 600, duration / 2)), max(start, playhead))
         return AdvancedVisualControls(draft: Binding(get: { advancedVisualDraft ?? draft }, set: updateAdvancedVisualDraft),
-                                      tab: $advancedVisualTab, time: time)
+                                      tab: $advancedVisualTab, time: draft.layer == nil ? time - start : time)
     }
 
     func updateAdvancedVisualDraft(_ updated: AdvancedVisualDraft) {
@@ -457,7 +541,7 @@ extension EditorView {
 
     @ViewBuilder
     func advancedVisualScopeFooter(_ draft: AdvancedVisualDraft) -> some View {
-        if draft.originalLayer == nil {
+        if draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
             HStack(spacing: 8) {
                 Text(draft.allClips ? "모든 클립" : "현재 클립")
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
@@ -621,12 +705,33 @@ extension EditorView {
         let sourceTime = elapsed >= 0 && elapsed < clip.duration
             ? clip.start + elapsed * min(10, max(0.25, clip.speed)) : clip.start
         cropEditingTime = min(max(clip.start, clip.end - 1.0/30), max(clip.start, sourceTime))
+        cropEditingLayer = nil
         cropEditingClip = clip
+    }
+
+    func beginPIPCrop(_ layer: VideoLayer) {
+        guard !audioBusy, !importing, layer.locked != true, layer.hidden != true, layer.clip.duration > 0 else { return }
+        pausePlayback()
+        let elapsed = max(0, min(layer.clip.duration, playhead - layer.start))
+        let source = layer.clip.start + elapsed * min(10, max(0.25, layer.clip.speed))
+        cropEditingTime = min(max(layer.clip.start, layer.clip.end - 1.0/30), source)
+        cropEditingLayer = layer
+        cropEditingClip = layer.clip
     }
 
     func finishMainClipCrop(_ updated: EditClip?, _ allClips: Bool) {
         guard let original = cropEditingClip else { return }
         cropEditingClip = nil
+        if let layer = cropEditingLayer {
+            cropEditingLayer = nil
+            guard let updated, updated != original,
+                  let index = project.videoLayers?.firstIndex(of: layer) else { return }
+            pushUndo()
+            project.videoLayers?[index].clip = updated
+            pipSelection = layer.id; selectedTrack = .pip(layer.id); activeTool = "영상 레이어"
+            persist(); refreshPreview()
+            return
+        }
         returnToMainClipMenu(clipID: original.id)
         guard let updated, updated != original else { return }
         guard let index = project.clips.firstIndex(where: { $0.id == original.id }),

@@ -360,6 +360,7 @@ struct EditorView: View {
     @State var advancedVisualReturnMenu: MainClipTool = .more
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @State var cropEditingClip: EditClip?
+    @State var cropEditingLayer: VideoLayer?
     @State var cropEditingTime: Double = 0
     @State var advancedVisualDraft: AdvancedVisualDraft?
     @State var advancedVisualTab: AdvancedVisualTab = .mask
@@ -803,7 +804,7 @@ struct EditorView: View {
                     AnyView(advancedProcessingView)
                 } else if let clip = cropEditingClip {
                     AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
-                                               time: cropEditingTime, canApplyAll: project.clips.count > 1, finish: finishMainClipCrop).id(clip.id))
+                                               time: cropEditingTime, canApplyAll: cropEditingLayer == nil && project.clips.count > 1, finish: finishMainClipCrop).id(clip.id))
                 } else if transitionDraft != nil {
                     AnyView(transitionEditorLayout(size: geometry.size))
                 } else if canvasMode {
