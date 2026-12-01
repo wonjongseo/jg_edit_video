@@ -50,6 +50,7 @@ extension EditorView {
     }
 
     var standardToolPanelMode: EditorStandardPanelLayout.Mode {
+        if advancedVisualDraft != nil || showLayerManagementPanel || contextualOption != nil { return .trackEditing }
         switch standardToolRoute {
         case .navigation:
             if hasContextualInspectorActions {
@@ -61,35 +62,98 @@ extension EditorView {
         }
     }
 
-    // 전체 도구에는 한 줄 높이만, 트랙 편집에는 동일한 두 줄 높이를 예약합니다.
-    func standardToolPanel(availableHeight: CGFloat) -> some View {
-        let height = EditorStandardPanelLayout.toolHeight(available: availableHeight, mode: standardToolPanelMode)
-        return ScrollView(.vertical) {
-            toolPanel.frame(maxWidth: .infinity)
+    // 기존 화면의 하단 패널만 교체합니다.
+    func standardToolPanel(availableHeight: CGFloat, landscape: Bool = false) -> some View {
+        let base = EditorStandardPanelLayout.toolHeight(available: availableHeight, mode: standardToolPanelMode)
+        let timelineSpace = landscape ? min(100, availableHeight * 0.24) : timelineHeight(availableHeight: availableHeight)
+        let limit = max(base, availableHeight - timelineSpace - (landscape ? 68 : 200))
+        let height = mainDetailExpanded ? max(base, min(limit, availableHeight * 0.55)) : base
+        return Group {
+            if let draft = advancedVisualDraft {
+                VStack(spacing: 0) {
+                    inlineDraftHeader(title: advancedVisualTab.rawValue,
+                        cancel: { finishAdvancedVisual(save: false) },
+                        confirm: { finishAdvancedVisual(save: true) })
+                    ScrollView {
+                        advancedVisualControls(draft)
+                            .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+                            .padding(.top, EditorInlinePanelMetrics.contentTop)
+                            .padding(.bottom, EditorInlinePanelMetrics.controlSpacing)
+                        advancedVisualScopeFooter(draft)
+                    }.scrollIndicators(.visible).id(advancedVisualTab)
+                }
+            } else if case let .main(clip, tool) = standardToolRoute, tool == .speed || tool == .rotation {
+                VStack(spacing: 0) {
+                    inlineDraftHeader(title: tool.rawValue,
+                        cancel: { leaveMainClipPanel(tool: tool, clipID: clip.id) },
+                        confirm: {
+                            if tool == .speed { commitMainClipSpeed() } else { commitMainClipRotation() }
+                        })
+                    ScrollView {
+                        Group {
+                            if tool == .speed, let draft = mainClipSpeedDraft {
+                                mainClipSpeedControls(draft)
+                            } else if tool == .rotation, let draft = mainClipRotationDraft {
+                                mainClipRotationControls(draft)
+                            }
+                        }
+                        .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+                        .padding(.top, EditorInlinePanelMetrics.contentTop)
+                        .padding(.bottom, EditorInlinePanelMetrics.buttonSpacing)
+                    }.scrollIndicators(.visible).id(tool)
+                }
+            } else {
+                ScrollView(.vertical) {
+                    toolPanel.frame(maxWidth: .infinity)
+                }.scrollIndicators(.visible)
+            }
         }
-        .scrollIndicators(.visible)
         .frame(height: height)
         .background(AppTheme.background)
         .accessibilityIdentifier("editor.standardToolPanel")
     }
 
+    func inlineExpandButton() -> some View {
+        Button { mainDetailExpanded.toggle() } label: {
+            Image(systemName: mainDetailExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(AppTheme.secondaryText)
+                .frame(width: 44, height: EditorInlinePanelMetrics.touchHeight)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(mainDetailExpanded ? "편집 패널 축소" : "편집 패널 확장")
+    }
+
+    func inlineDraftHeader(title: String, cancel: @escaping () -> Void, confirm: @escaping () -> Void) -> some View {
+        EditorWorkspaceHeader(title: title, sideWidth: 88) {
+            EditorHeaderActionButton(.cancel, label: "편집 취소") { cancel() }
+        } trailing: {
+            HStack(spacing: 0) {
+                inlineExpandButton()
+                EditorHeaderActionButton(.confirm, label: "편집 완료") { confirm() }
+            }
+        }.accessibilityIdentifier("editor.inlineDraftHeader")
+    }
+
     @ViewBuilder
     var toolPanel: some View {
-        switch standardToolRoute {
-        case let .main(clip, tool):
-            mainClipPanel(clip, tool: tool)
-        case let .audio(cue):
-            audioTimelinePanel(cue).id(cue.id)
-        case let .legacyAudio(file):
-            audioLegacyTimelinePanel(file)
-        case let .overlay(item):
-            contextualOverlayPanel(item)
-        case .textCreation:
-            textCreationPanel
-        case let .pip(layer):
-            contextualPIPPanel(layer)
-        case .navigation:
-            generalToolPanel
+        if showLayerManagementPanel {
+            layerManagementPanel
+        } else if let option = contextualOption, let item = selectedInspectorOverlay {
+            contextualOptionsPanel(option, item: item)
+        } else if let option = contextualOption, let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
+                  selectedTrack == .pip(layer.id) {
+            contextualOptionsPanel(option, layer: layer)
+        } else {
+            switch standardToolRoute {
+            case let .main(clip, tool): mainClipPanel(clip, tool: tool)
+            case let .audio(cue): audioTimelinePanel(cue).id(cue.id)
+            case let .legacyAudio(file): audioLegacyTimelinePanel(file)
+            case let .overlay(item): contextualOverlayPanel(item, expanded: true)
+            case .textCreation: textCreationPanel
+            case let .pip(layer): contextualPIPPanel(layer, expanded: true)
+            case .navigation: generalToolPanel
+            }
         }
     }
 
@@ -191,8 +255,8 @@ extension EditorView {
             subtitle: selectedItemDescription ?? clip.duration.timeLabel,
             backTitle: tool == .actions ? "전체 도구" : (tool == .speed || tool == .rotation ? "취소" : "뒤로"),
             back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
-                if tool == .speed || tool == .rotation {
-                    EditorDetailEntry(title: detail ? "간편 편집" : "상세 편집") { mainDetailExpanded.toggle() }
+                if tool == .speed || tool == .rotation || tool == .more || tool == .order {
+                    inlineExpandButton()
                 }
                 if tool == .speed {
                     EditorHeaderActionButton(.confirm, label: "영상 속도 변경 완료") { commitMainClipSpeed() }
@@ -401,8 +465,9 @@ extension EditorView {
     }
 
     func beginAdvancedVisual(_ tab: AdvancedVisualTab, layer: VideoLayer? = nil) {
-        guard !audioBusy, layer?.locked != true, layer?.hidden != true,
+        guard advancedVisualDraft == nil, !audioBusy, layer?.locked != true, layer?.hidden != true,
               let clip = layer?.clip ?? selectedClip else { return }
+        mainDetailExpanded = false
         pausePlayback()
         advancedVisualReturn = (playhead,timelineViewportOffset)
         advancedVisualReturnMenu = mainClipTool == .more ? .more : .actions
@@ -424,47 +489,24 @@ extension EditorView {
         refreshPreview()
     }
 
-    func advancedVisualLayout(draft: AdvancedVisualDraft, size: CGSize) -> some View {
-        let controls = AdvancedVisualControls(draft:Binding(get:{ advancedVisualDraft ?? draft },set:{ advancedVisualDraft=$0 }),
-                                              tab:$advancedVisualTab, time: playhead)
-        return VStack(spacing:0) {
-            EditorWorkspaceHeader(title: draft.layer == nil ? "영상 고급 편집" : "영상 레이어 · " + advancedVisualTab.rawValue) {
-                EditorHeaderActionButton(.cancel, label: "고급 영상 편집 취소") { finishAdvancedVisual(save:false) }
-            } trailing: {
-                EditorHeaderActionButton(.confirm, label: "고급 영상 편집 완료") { finishAdvancedVisual(save:true) }
-            }
-            GeometryReader { geometry in
-                let landscape = geometry.size.width > geometry.size.height
-                EditorResizableSplit(size: geometry.size,
-                    storedFraction: landscape ? advancedVisualLandscapePanelFraction : advancedVisualPortraitPanelFraction,
-                    defaultFraction: landscape ? 0.55 : 0.65,label: "영상 레이어 상세 편집 영역",
-                    save: { fraction in
-                        if landscape { advancedVisualLandscapePanelFraction = Double(fraction) }
-                        else { advancedVisualPortraitPanelFraction = Double(fraction) }
-                    }, preview: AnyView(VStack(spacing: 0) {
-                        AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity).allowsHitTesting(false)
-                        advancedVisualPlayback
-                    }), panel: AnyView(VStack(spacing: 0) {
-                        ScrollViewReader { proxy in
-                            ScrollView {
-                                Color.clear.frame(height: 0).id("advanced.top")
-                                controls
-                            }.scrollIndicators(.visible)
-                                .onChange(of: advancedVisualTab) { _, _ in proxy.scrollTo("advanced.top", anchor: .top) }
-                        }
-                        advancedVisualScopeFooter(draft)
-                    }.background(AppTheme.surface)))
-            }
-        }.background(AppTheme.background)
-            .onChange(of:advancedVisualDraft) { _, value in
-                guard value != nil else { return }
-                advancedVisualRefresh?.cancel()
-                advancedVisualRefresh=Task { @MainActor in
-                    try? await Task.sleep(for:.milliseconds(180))
-                    guard !Task.isCancelled, advancedVisualDraft != nil else { return }
-                    refreshPreview()
-                }
-            }
+    func advancedVisualControls(_ draft: AdvancedVisualDraft) -> some View {
+        let start = draft.layer?.start ?? clipStart(draft.original)
+        let duration = draft.clip.duration
+        let time = min(max(start, start + duration - min(1.0 / 600, duration / 2)), max(start, playhead))
+        return AdvancedVisualControls(draft: Binding(get: { advancedVisualDraft ?? draft }, set: updateAdvancedVisualDraft),
+                                      tab: $advancedVisualTab, time: time)
+    }
+
+    func updateAdvancedVisualDraft(_ updated: AdvancedVisualDraft) {
+        guard let previous = advancedVisualDraft, previous != updated else { return }
+        advancedVisualDraft = updated
+        pausePlayback()
+        advancedVisualRefresh?.cancel()
+        advancedVisualRefresh = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, advancedVisualDraft != nil else { return }
+            refreshPreview()
+        }
     }
 
     @ViewBuilder
@@ -476,30 +518,16 @@ extension EditorView {
                 Spacer(minLength: 0)
                 AllClipsScopeButton(isOn: draft.allClips) {
                     guard var updated = advancedVisualDraft else { return }
-                    updated.allClips.toggle(); advancedVisualDraft = updated
+                    updated.allClips.toggle(); updateAdvancedVisualDraft(updated)
                 }.disabled(project.clips.count <= 1)
             }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
         }
     }
 
-    var advancedVisualPlayback: some View {
-        HStack {
-            Button("처음",systemImage:"backward.end.fill") {
-                if let draft = advancedVisualDraft { seek(to:draft.layer?.start ?? clipStart(draft.original)) }
-            }.font(.system(size:12,weight:.medium))
-            Spacer()
-            Button { togglePlayback() } label:{
-                Image(systemName:wantsPlayback ? "pause.fill":"play.fill").frame(width:46,height:38)
-                    .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent,in:RoundedRectangle(cornerRadius:10))
-            }.buttonStyle(.plain).disabled(previewLoading || previewError != nil || player.currentItem == nil)
-            Spacer()
-            Text(playhead.timeLabel).font(.system(size:12,weight:.medium,design:.monospaced))
-        }.padding(.horizontal,12).padding(.vertical,4).background(AppTheme.surface)
-    }
-
     func finishAdvancedVisual(save: Bool) {
         guard let draft = advancedVisualDraft else { return }
         advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
+        mainDetailExpanded = false
         pausePlayback()
         if save {
             let updated = draft.applying(to:project)

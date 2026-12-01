@@ -211,7 +211,7 @@ extension EditorView {
             EditorWorkspaceHeader(title: title, subtitle: detail) {
                 EditorBackButton(label: "뒤로", action: back)
             } trailing: {
-                EmptyView()
+                inlineExpandButton()
             }
         } else {
             EditorTrackPanelHeader(title: title, subtitle: detail, back: back) {
@@ -305,10 +305,7 @@ extension EditorView {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
             if more {
-                ScrollView {
-                    overlayMoreGrid(item)
-                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "overlay.more", category: item.id.uuidString), anchor: .top)
-                    .frame(maxHeight: expanded ? .infinity : 160).scrollIndicators(.visible)
+                overlayMoreGrid(item)
             } else {
                 EditorActionGrid {
                     mainClipAction(isText ? "편집" : "변경", icon: isText ? "square.and.pencil" : "face.smiling", emphasized: true) {
@@ -367,7 +364,7 @@ extension EditorView {
         VStack(spacing: 0) {
             EditorWorkspaceHeader(title: option.rawValue) {
                 EditorBackButton(label: "뒤로") { contextualOption = nil }
-            } trailing: { EmptyView() }
+            } trailing: { inlineExpandButton() }
             ScrollView {
                 EditorActionGrid {
                     if let item {
@@ -493,23 +490,22 @@ extension EditorView {
 
     func contextualPIPPanel(_ layer: VideoLayer, expanded: Bool = false) -> some View {
         let more = contextualMoreTrack == .pip(layer.id)
-        let editable = layer.locked != true && layer.hidden != true
         return VStack(spacing: 2) {
             contextualPanelHeader(more ? "영상 레이어 편집 · 더보기" : "영상 레이어 편집", detail: layer.clip.duration.timeLabel, more: more) {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
             if more {
-                ScrollView { pipMoreGrid(layer) }
-                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "pip.more", category: layer.id.uuidString), anchor: .top)
-                    .frame(maxHeight: expanded ? .infinity : 160).scrollIndicators(.visible)
+                pipMoreGrid(layer)
             } else {
                 EditorActionGrid {
                     pipAdjustmentButton(.scale, icon: "arrow.up.left.and.arrow.down.right", layer: layer)
                     pipAdjustmentButton(.rotation, icon: "rotate.right", layer: layer)
-                    mainClipAction("합성", icon: "square.on.square", emphasized: true) { beginAdvancedVisual(.blend, layer: layer) }.disabled(!editable)
-                    mainClipAction("마스크", icon: "circle.dashed") { beginAdvancedVisual(.mask, layer: layer) }.disabled(!editable)
-                    mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualPIP(layer) }.disabled(layer.locked == true)
+                    pipAdjustmentButton(.position, icon: "arrow.up.and.down.and.arrow.left.and.right", layer: layer)
+                    pipAdjustmentButton(.opacity, icon: "circle.lefthalf.filled", layer: layer)
+                    pipAdjustmentButton(.blend, icon: "square.on.square", layer: layer)
+                    pipAdjustmentButton(.mask, icon: "circle.dashed", layer: layer)
                     pipAdjustmentButton(.volume, icon: "speaker.wave.2", layer: layer)
+                    mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualPIP(layer) }.disabled(layer.locked == true)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualPIP(layer) }.disabled(layer.locked == true)
                     mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .pip(layer.id) }
                 }
@@ -524,20 +520,14 @@ extension EditorView {
     }
 
     func pipMoreGrid(_ layer: VideoLayer) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             EditorActionSection(title: "영상 조절") {
-            pipAdjustmentButton(.rotation, icon: "rotate.right", layer: layer)
-            pipAdjustmentButton(.position, icon: "arrow.up.and.down.and.arrow.left.and.right", layer: layer)
-            pipAdjustmentButton(.opacity, icon: "circle.lefthalf.filled", layer: layer)
             pipAdjustmentButton(.speed, icon: "speedometer", layer: layer)
-            pipAdjustmentButton(.volume, icon: "speaker.wave.2", layer: layer)
             pipAdjustmentButton(.chroma, icon: "eyedropper", layer: layer)
             pipAdjustmentButton(.cutout, icon: "person.crop.rectangle", layer: layer)
             pipAdjustmentButton(.animation, icon: "sparkles", layer: layer)
             contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
                 .disabled(layer.locked == true || trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
-            mainClipAction("위치 초기화", icon: "arrow.counterclockwise") { editLayer(layer) { $0.x = nil; $0.y = nil; $0.motion = nil } }
-                .disabled(layer.locked == true)
             }.id("visual")
             EditorActionSection(title: "배치 및 보호") {
             mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {

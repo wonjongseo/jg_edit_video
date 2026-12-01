@@ -799,8 +799,6 @@ struct EditorView: View {
             Group {
                 if advancedProcessing != nil {
                     AnyView(advancedProcessingView)
-                } else if let draft = advancedVisualDraft {
-                    AnyView(advancedVisualLayout(draft: draft, size: geometry.size))
                 } else if let clip = cropEditingClip {
                     AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
                                                time: cropEditingTime, canApplyAll: project.clips.count > 1, finish: finishMainClipCrop).id(clip.id))
@@ -820,30 +818,6 @@ struct EditorView: View {
                     AnyView(textEditorLayout(size: geometry.size))
                 } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: geometry.size))
-                } else if showLayerManagementPanel {
-                    AnyView(contextualDetailLayout(size: geometry.size, range: 0...max(0, project.duration),
-                        panel: AnyView(layerManagementPanel)))
-                } else if let option = contextualOption, let item = selectedInspectorOverlay {
-                    AnyView(contextualDetailLayout(size: geometry.size, range: item.interval(duration: project.duration),
-                        panel: AnyView(contextualOptionsPanel(option, item: item))))
-                } else if let option = contextualOption, let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
-                          selectedTrack == .pip(layer.id) {
-                    AnyView(contextualDetailLayout(size: geometry.size,
-                        range: layer.start...max(layer.start, min(project.duration, layer.start + layer.clip.duration)),
-                        panel: AnyView(contextualOptionsPanel(option, layer: layer))))
-                } else if motionDraft == nil, let item = selectedInspectorOverlay,
-                          contextualMoreTrack == .overlay(item.id) {
-                    AnyView(contextualDetailLayout(size: geometry.size,range: item.interval(duration: project.duration),
-                        panel: AnyView(contextualOverlayPanel(item,expanded: true))))
-                } else if motionDraft == nil, let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
-                          selectedTrack == .pip(layer.id),contextualMoreTrack == .pip(layer.id) {
-                    AnyView(contextualDetailLayout(size: geometry.size,
-                        range: layer.start...max(layer.start,min(project.duration,layer.start+layer.clip.duration)),
-                        panel: AnyView(contextualPIPPanel(layer,expanded: true))))
-                } else if motionDraft == nil, selectedTrack == nil,
-                          let clip = selectedClip, let tool = mainClipTool,
-                          tool == .more || tool == .order || (mainDetailExpanded && (tool == .speed || tool == .rotation)) {
-                    AnyView(mainClipDetailLayout(size: geometry.size, clip: clip, tool: tool))
                 } else if geometry.size.width > geometry.size.height {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
@@ -853,15 +827,15 @@ struct EditorView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         VStack(spacing: 0) {
-                            topBar
-                            AnyView(timeline).frame(maxHeight: .infinity)
-                            standardToolPanel(availableHeight: geometry.size.height).zIndex(2)
+                            topBar.disabled(advancedVisualDraft != nil)
+                            AnyView(timeline).frame(maxHeight: .infinity).allowsHitTesting(advancedVisualDraft == nil)
+                            standardToolPanel(availableHeight: geometry.size.height, landscape: true).zIndex(2)
                         }
                         .frame(width: geometry.size.width * (timelineFocused ? 0.72 : 0.48))
                     }
                 } else {
                     VStack(spacing: 0) {
-                        topBar
+                        topBar.disabled(advancedVisualDraft != nil)
                         AnyView(preview).frame(maxHeight: .infinity)
                             .background(GeometryReader { proxy in Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size) })
                         playbackBar
@@ -887,13 +861,17 @@ struct EditorView: View {
                                 }
                             }
                         AnyView(timeline).frame(height: timelineHeight(availableHeight: geometry.size.height, translation: timelineResizeTranslation))
+                            .allowsHitTesting(advancedVisualDraft == nil)
                         standardToolPanel(availableHeight: geometry.size.height).zIndex(2)
                     }
                 }
             }
             .onChange(of: mainClipTool) { _, _ in mainDetailExpanded = false }
             .onChange(of: selectedClipID) { _, _ in mainDetailExpanded = false }
-            .onChange(of: selectedTrack) { _, _ in contextualOption = nil }
+            .onChange(of: selectedTrack) { _, _ in contextualOption = nil; mainDetailExpanded = false }
+            .onChange(of: contextualMoreTrack) { _, _ in mainDetailExpanded = false }
+            .onChange(of: contextualOption) { _, _ in mainDetailExpanded = false }
+            .onChange(of: showLayerManagementPanel) { _, _ in mainDetailExpanded = false }
             .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
                 let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }

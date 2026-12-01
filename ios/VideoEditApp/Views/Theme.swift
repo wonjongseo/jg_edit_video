@@ -713,3 +713,13 @@ enum GIFFrames {
         frameIndex(frames, at: time).map { frames[$0].0 }
     }
 }
+
+// Shared inline panel spacing.
+enum EditorInlinePanelMetrics {
+    static let horizontal: CGFloat = 16
+    static let contentTop: CGFloat = 12
+    static let controlSpacing: CGFloat = 16
+    static let buttonSpacing: CGFloat = 8
+    static let groupSpacing: CGFloat = 20
+    static let touchHeight: CGFloat = 44
+}

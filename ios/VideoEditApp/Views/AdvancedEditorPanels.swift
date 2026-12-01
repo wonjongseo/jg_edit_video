@@ -13,7 +13,7 @@ struct EditorLayerValueSlider: View {
     let change: (Double) -> Void
 
     var body: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
             HStack {
                 Text(title).font(.system(size: 13, weight: .medium))
                 Spacer()
@@ -23,7 +23,7 @@ struct EditorLayerValueSlider: View {
             }
             Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, value)) }, set: change),
                    in: range, step: step)
-                .tint(AppTheme.accent).frame(minHeight: 44).accessibilityLabel(title)
+                .tint(AppTheme.accent).frame(minHeight: EditorInlinePanelMetrics.touchHeight).accessibilityLabel(title)
         }
     }
 }
@@ -36,18 +36,7 @@ struct AdvancedVisualControls: View {
     @State private var animationDuration = 0.8
 
     var body: some View {
-        VStack(alignment:.leading,spacing:12) {
-            ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:6) {
-                    ForEach(AdvancedVisualTab.allCases.filter { !$0.layerOnly || draft.layer != nil }) { item in
-                        Button { tab = item } label:{
-                            Text(item.rawValue).font(.system(size:12,weight:.semibold)).padding(.horizontal,12).frame(height:36)
-                                .foregroundStyle(tab == item ? AppTheme.accentForeground : AppTheme.primaryText)
-                                .background(tab == item ? AppTheme.accent : AppTheme.elevated,in:RoundedRectangle(cornerRadius:9))
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             switch tab {
             case .mask: maskControls
             case .chroma: chromaControls
@@ -56,14 +45,14 @@ struct AdvancedVisualControls: View {
             case .animation: animationControls
             case .scale, .rotation, .position, .opacity, .volume, .speed: layerAdjustmentControls
             }
-        }.padding(12).foregroundStyle(AppTheme.primaryText)
+        }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(AppTheme.primaryText)
     }
 
     // 영상 레이어의 수치 조절은 마스크/합성과 같은 편집 워크스페이스를 사용합니다.
     @ViewBuilder
     private var layerAdjustmentControls: some View {
         if let layer = draft.layer {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
                 switch tab {
                 case .scale:
                     layerSlider("크기", value: layer.scale(at: time), range: 0.4...3, step: 0.01, format: "%.0f%%", multiplier: 100) { value in
@@ -148,7 +137,7 @@ struct AdvancedVisualControls: View {
 
     private func layerPresets(_ values: [Double], value: Double, format: String, multiplier: Double = 1,
                               change: @escaping (Double) -> Void) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 6)], spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: EditorInlinePanelMetrics.buttonSpacing)], spacing: EditorInlinePanelMetrics.buttonSpacing) {
             ForEach(values, id: \.self) { preset in
                 let active = abs(value - preset) < 0.005
                 Button { change(preset) } label: {
@@ -253,8 +242,8 @@ struct AdvancedVisualControls: View {
                     }
                 }
             }
-            valueSlider("레이어 불투명도",value:Binding(get:{draft.layer?.opacity ?? 1},set:{
-                draft.layer?.opacity=$0; draft.layer?.opacityMotion=nil
+            valueSlider("레이어 불투명도",value:Binding(get:{draft.layer?.opacity(at: time) ?? 1},set:{
+                draft.layer?.setOpacity($0, at: time)
             }),range:0...1)
         }
     }

@@ -13,7 +13,7 @@ import Vision
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     var playbackBar: some View {
-        let contextual = !showFullPreview ? contextualMotionDraft : nil
+        let contextual = !showFullPreview && advancedVisualDraft == nil ? contextualMotionDraft : nil
         let audioKeyframeEntry = !showFullPreview && !audioMode && motionDraft == nil && audioTimelineTool == nil && selectedAudioCue?.locked != true ? selectedAudioCue : nil
         let compact = contextual != nil || audioKeyframeEntry != nil
         let controlWidth: CGFloat = compact ? 36 : 44
