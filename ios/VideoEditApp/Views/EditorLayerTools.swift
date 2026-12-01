@@ -307,7 +307,7 @@ extension EditorView {
                     overlayMoreGrid(item)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { leaveContextualTools() }) {
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }) {
                     if isText {
                     ForEach(SharedTextTool.allCases) { tool in
                         mainClipAction(tool.rawValue, icon: tool.icon) { beginTextMode(item, tab: tool.rawValue) }
@@ -486,7 +486,7 @@ extension EditorView {
                     pipMoreGrid(layer)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { leaveContextualTools() }) {
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }) {
                     sharedVideoActionGrid(layer.clip, layer: layer)
                 }
             }
