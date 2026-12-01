@@ -286,10 +286,12 @@ enum OnDeviceCaptions {
             for url in candidates {
                 do {
                     let result = try await recognizeModern(url: url, locale: modernLocale)
+                    try Task.checkCancellation()
                     completedAttempt = true
+                    lastError = nil
                     if !result.isEmpty { return result }
                 } catch is CancellationError { throw CancellationError() }
-                catch { lastError = error; break }
+                catch { lastError = error }
             }
         }
         #endif
@@ -297,12 +299,16 @@ enum OnDeviceCaptions {
             for url in candidates {
                 do {
                     let result = try await recognizeLegacy(url: url, recognizer: recognizer)
+                    try Task.checkCancellation()
                     completedAttempt = true
+                    lastError = nil
                     if !result.isEmpty { return result }
                 } catch is CancellationError { throw CancellationError() }
-                catch { lastError = error; break }
+                catch { lastError = error }
             }
         }
+        // A successful fallback supersedes an earlier engine error. A genuine
+        // final processing failure is still reported, not disguised as silence.
         if let lastError { throw lastError }
         if completedAttempt { return [] }
         throw CaptionRecognitionError.unavailable
