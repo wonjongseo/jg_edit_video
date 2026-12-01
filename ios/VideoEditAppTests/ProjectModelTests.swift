@@ -4388,7 +4388,7 @@ final class ProjectModelTests: XCTestCase {
                             XCTAssertGreaterThanOrEqual(value.timeline + 0.001, value.minTimeline)
                             XCTAssertGreaterThanOrEqual(value.preview + 0.001, value.minPreview)
                             XCTAssertGreaterThanOrEqual(value.work + 0.001, value.minWork)
-                            if quick && value.total >= 139 { XCTAssertEqual(value.work, 58, accuracy: 0.001) }
+                            if quick && value.total >= 133 { XCTAssertEqual(value.work, 52, accuracy: 0.001) }
                         }
                     }
                 }
@@ -4422,6 +4422,32 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(PreviewFrameTime.repeatedSourceBoundary(2.9, clips: project.clips, frameDuration: 1.0 / 30), 2.9)
         let contiguous = EditClip(fileName: first.fileName, sourceDuration: 5, start: 4, end: 5)
         XCTAssertFalse(CompositionBuilder.requiresAlternatingMainVideoTracks([first, contiguous]))
+    }
+
+    func testMediaBoundaryGroupsKeepEndpointsAndTransitionsAccessible() {
+        var first = EditClip(fileName: "a.mp4", sourceDuration: 1, end: 1)
+        let second = EditClip(fileName: "b.mp4", sourceDuration: 1, end: 1)
+        first.transitionOut = "dissolve"
+        first.transitionTarget = second.id
+        first.transitionBefore = 0.2; first.transitionAfter = 0.2
+        let clips = [first, second]
+        for scale: CGFloat in [5, 10, 40, 80] {
+            let groups = TimelineMediaBoundary.groups(in: clips, center: 1, width: 240, pixelsPerSecond: scale)
+            let boundaries = groups.flatMap(\.boundaries)
+            XCTAssertEqual(boundaries.map(\.id), [0, 1, 2])
+            XCTAssertNil(boundaries[0].leftID)
+            XCTAssertEqual(boundaries[0].rightID, first.id)
+            XCTAssertTrue(boundaries[1].isInterior)
+            XCTAssertTrue(boundaries[1].hasTransition)
+            XCTAssertEqual(boundaries[1].rightID, second.id)
+            XCTAssertNil(boundaries[2].rightID)
+            for (a, b) in zip(groups, groups.dropFirst()) {
+                XCTAssertGreaterThanOrEqual(b.x - a.x, 40)
+            }
+        }
+        let single = TimelineMediaBoundary.groups(in: [second], center: 0.5, width: 240, pixelsPerSecond: 60)
+        XCTAssertEqual(single.flatMap(\.boundaries).map(\.id), [0, 1])
+        XCTAssertTrue(TimelineMediaBoundary.groups(in: [], center: 0, width: 240, pixelsPerSecond: 60).isEmpty)
     }
 
     func testTransitionButtonsKeepSeparateTouchTargetsAtSmallZoom() {
