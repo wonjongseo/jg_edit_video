@@ -132,7 +132,12 @@ extension EditorView {
                     }.scrollIndicators(.visible).id(tool)
                 }
             } else if usesSingleRowTools {
-                toolPanel.frame(maxWidth: .infinity)
+                HStack(spacing: 2) {
+                    toolPanel.frame(maxWidth: .infinity)
+                    if hasContextualKeyframeControl {
+                        contextualKeyframeControl.padding(.trailing, 4)
+                    }
+                }
             } else {
                 ScrollView(.vertical) {
                     toolPanel.frame(maxWidth: .infinity)
@@ -179,9 +184,6 @@ extension EditorView {
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
         if tool == .actions {
             EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
-                mainClipAction("미디어 추가", icon: "plus.rectangle") { openMainMediaPickerAtPlayhead() }
-                    .disabled(importing || audioBusy)
-                    .accessibilityHint("재생 위치의 클립 경계에 추가")
                 mainClipActionGrid(clip)
             }.accessibilityIdentifier("editor.mainClipPanel")
         } else {
@@ -825,20 +827,18 @@ extension EditorView {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(visibleTools, id: \.1) { icon, title in
-                            let selected = activeTool == title
                             Button {
                                 if activeTool == "오디오" && title != activeTool { finishRecording() }
                                 chooseTool(title)
                             } label: {
                                 VStack(spacing: 3) {
-                                    Image(systemName: icon).font(.system(size: 18, weight: .semibold))
-                                    Text(title == "자르기" ? "편집" : title).font(.system(size: 10, weight: selected ? .bold : .medium)).lineLimit(1)
-                                }.foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
-                                    .frame(minWidth: 64, minHeight: 48)
-                                    .background(selected ? AppTheme.accent.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+                                    Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+                                    Text(title == "자르기" ? "편집" : title).font(.system(size: 9, weight: .medium)).lineLimit(1)
+                                }.foregroundStyle(AppTheme.secondaryText)
+                                    .frame(minWidth: 56, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }.buttonStyle(.plain).id(title)
                                 .accessibilityLabel(title == "자르기" ? "영상 편집" : title)
-                                .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }.padding(.horizontal, 12).padding(.vertical, 3)
                     .background {
