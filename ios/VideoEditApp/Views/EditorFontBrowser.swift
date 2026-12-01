@@ -60,7 +60,7 @@ struct TextFontBrowser: View {
             .searchable(text: $search, prompt: "글꼴 검색")
             .navigationTitle("모든 글꼴")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { EditorHeaderActionButton(.cancel, label: "글꼴 목록 닫기") { dismiss() } } }
         }
     }
 }
