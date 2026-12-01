@@ -502,17 +502,12 @@ extension EditorView {
     }
 
     var motionEditorHeader: some View {
-        HStack(spacing: 6) {
-            VStack(alignment: .leading,spacing: 3) {
-                Text("키프레임 편집")
-                    .font(.system(size: 14,weight: .bold))
-                Text((motionDraft?.label ?? "") + (motionAutoKeyEnabled ? " · 자동 추가 켜짐" : " · 자동 추가 꺼짐"))
-                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            EditorHeaderActionButton(.cancel,label: "키프레임 변경 취소") { finishMotionEditor(save: false) }
-            EditorHeaderActionButton(.confirm,label: "키프레임 변경 확정") { finishMotionEditor(save: true) }
-        }.padding(.horizontal, 10).frame(minHeight: 44)
+        EditorWorkspaceHeader(title: "키프레임 편집",
+            subtitle: (motionDraft?.label ?? "") + (motionAutoKeyEnabled ? " · 자동 추가 켜짐" : " · 자동 추가 꺼짐")) {
+            EditorHeaderActionButton(.cancel, label: "키프레임 변경 취소") { finishMotionEditor(save: false) }
+        } trailing: {
+            EditorHeaderActionButton(.confirm, label: "키프레임 변경 확정") { finishMotionEditor(save: true) }
+        }
     }
 
     var motionQuickControls: some View {
