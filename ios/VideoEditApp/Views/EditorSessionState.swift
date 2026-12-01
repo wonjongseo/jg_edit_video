@@ -118,6 +118,16 @@ struct TrackRowDrag {
     var targetIndex: Int
 }
 
+struct TimelineHeldClip {
+    enum Target {
+        case main(UUID)
+        case track(StudioTrack)
+    }
+    let target: Target
+    let anchor: CGPoint
+    var vertical: Bool? = nil
+}
+
 struct TrackDrag {
     var id: TrackKind
     var start: Double
