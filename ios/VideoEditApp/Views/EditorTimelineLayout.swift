@@ -220,7 +220,7 @@ extension EditorView {
             .navigationTitle("트랙 관리")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) {
-                Button("완료") { showTimelineManager = false }
+                EditorHeaderActionButton(.confirm, label: "트랙 관리 완료") { showTimelineManager = false }
             } }
             .alert("트랙 이름 변경", isPresented: Binding(get: { timelineRenameID != nil }, set: { if !$0 { timelineRenameID = nil } })) {
                 TextField("트랙 이름", text: $timelineRenameDraft)
