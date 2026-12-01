@@ -299,7 +299,15 @@ extension EditorView {
 
     func updateTimelineViewport(_ frame: CGRect, labelWidth: CGFloat) {
         let value = CGRect(x: frame.minX + labelWidth, y: frame.minY, width: max(0, frame.width - labelWidth), height: frame.height)
-        if timelineViewportFrame != value { timelineViewportFrame = value }
+        if timelineViewportFrame != value {
+            let widthChanged = abs(timelineViewportFrame.width - value.width) > 0.5
+            timelineViewportFrame = value
+            if widthChanged, value.width > 0, timelineHeldClip == nil, timelinePanTrim == nil {
+                timelineZoom = timelineFitActive ? TimelineZoomLayout.fit(duration: project.duration, width: value.width) :
+                    min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: project.duration, width: value.width), timelineZoom))
+                lastScale = timelineZoom
+            }
+        }
     }
 
     func toggleTimelineGroup(_ group: TimelineLaneGroup) {
@@ -573,6 +581,7 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
             }
             scrollView?.removeGestureRecognizer(pan)
             scrollView = nil
+            probe = nil
             lastTranslation = 0
         }
 
@@ -708,9 +717,13 @@ enum TimelineZoomLayout {
         guard duration.isFinite, duration > 0, width.isFinite, width > 0 else { return 1 }
         return min(maximum, max(minimum(duration: duration, width: width), width * 0.92 / (60 * CGFloat(duration))))
     }
+    static func fits(duration: Double, width: CGFloat, zoom: CGFloat) -> Bool {
+        duration.isFinite && duration > 0 && width.isFinite && width > 0 && zoom.isFinite && zoom > 0 &&
+            CGFloat(duration) * 60 * zoom <= width + 0.000001
+    }
     static func center(playhead: Double, offset: Double, duration: Double, width: CGFloat, zoom: CGFloat) -> Double {
         guard width > 0, zoom > 0, duration.isFinite, duration > 0 else { return playhead + offset }
-        if CGFloat(duration) * 60 * zoom <= width { return duration / 2 }
+        if fits(duration: duration, width: width, zoom: zoom) { return duration / 2 }
         return min(duration, max(0, playhead + offset))
     }
     static func tickInterval(pps: CGFloat) -> Double {
@@ -876,7 +889,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let onBegin: (CGPoint) -> Bool
     let onChange: (CGPoint) -> Void
     let onFinish: (CGPoint, Bool) -> Void
-    var canStart: (CGPoint) -> Bool = { Self.canStartReorder($0) }
+    var canStart: (CGPoint) -> Bool = { TimelineTrackHeaderHoldBridge.canStartReorder($0) }
     var allowsEdgeScroll: () -> Bool = { true }
 
     static func canStartReorder(_ translation: CGPoint) -> Bool {
