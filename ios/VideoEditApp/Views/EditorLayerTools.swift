@@ -274,14 +274,27 @@ extension EditorView {
         }.accessibilityIdentifier("editor.textCreationPanel")
     }
 
-    func duplicateContextualOverlay(_ item: CanvasOverlay) {
+    func duplicateContextualOverlay(_ item: CanvasOverlay, sameTime: Bool = false) {
         guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
-        pushUndo(); var copy = current; copy.id = UUID()
-        copy.x = min(0.95, copy.x + 0.05); copy.y = min(0.95, copy.y + 0.05)
-        copy.motion = nil
-        project.overlays = project.canvasOverlays + [copy]
+        var updated = project
+        let copy: CanvasOverlay
+        if current.text != nil {
+            guard let result = updated.duplicateTextOverlay(id: current.id, sameTime: sameTime) else { return }
+            copy = result
+        } else {
+            var result = current
+            result.id = UUID()
+            updated.overlays = updated.canvasOverlays + [result]
+            copy = result
+        }
+        pausePlayback()
+        pushUndo(); project = updated
         overlaySelection = copy.id; selectedTrack = .overlay(copy.id)
-        contextualMoreTrack = nil; persist()
+        activeTool = copy.text == nil ? "스티커" : "텍스트"
+        contextualMoreTrack = nil
+        let range = copy.interval(duration: project.duration)
+        if !range.contains(playhead) || playhead >= range.upperBound { seek(to: range.lowerBound) }
+        persist(); refreshPreview()
     }
 
     func deleteContextualOverlay(_ item: CanvasOverlay) {
@@ -313,8 +326,6 @@ extension EditorView {
                         mainClipAction(tool.rawValue, icon: tool.icon) { beginTextMode(item, tab: tool.rawValue) }
                             .disabled(!editable)
                     }
-                    mainClipAction("키프레임", icon: "diamond") { beginMotionEditor(target: .overlay(item.id)) }
-                        .disabled(!editable)
                     mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
                     mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
@@ -434,6 +445,8 @@ extension EditorView {
                 }.id("text")
             }
             EditorActionSection(title: "움직임 및 조절") {
+            mainClipAction("키프레임 편집", icon: "diamond") { beginMotionEditor(target: .overlay(item.id)) }
+                .disabled(item.locked == true || item.hidden == true)
             contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
                 .disabled(item.locked == true || trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
             if item.text != nil {
@@ -442,6 +455,10 @@ extension EditorView {
             }
             }.id("motion")
             EditorActionSection(title: "배치") {
+                if item.text != nil {
+                    mainClipAction("같은 시간 복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item, sameTime: true) }
+                        .disabled(item.locked == true)
+                }
                 contextualOptionButton(.timing, icon: "clock").disabled(item.locked == true)
                 overlayOrderButton(item)
             }.id("placement")
@@ -502,6 +519,8 @@ extension EditorView {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls(layer: layer).id("visual")
             EditorActionSection(title: "레이어 전용") {
+                mainClipAction("키프레임 편집", icon: "diamond") { beginMotionEditor(target: .pip(layer.id)) }
+                    .disabled(layer.locked == true || layer.hidden == true)
                 sharedVisualAction(.blend, icon: "square.on.square", layer: layer)
                 contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
                     .disabled(layer.locked == true || layer.hidden == true || trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
