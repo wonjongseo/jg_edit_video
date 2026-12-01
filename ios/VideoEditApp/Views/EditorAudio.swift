@@ -119,7 +119,7 @@ extension EditorView {
 
     @ViewBuilder
     func audioEditorLayout(size: CGSize) -> some View {
-        let landscape = size.width > size.height
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
         EditorResizableSplit(size: size, storedFraction: landscape ? audioLandscapePanelFraction : audioPortraitPanelFraction,
             defaultFraction: landscape ? 0.55 : 0.65, label: "오디오 편집 패널 크기",
             save: { setAudioPanelFraction($0, landscape: landscape) },
@@ -570,7 +570,7 @@ extension EditorView {
     }
 
     func audioSettingsLayout(size: CGSize, panel: AnyView) -> some View {
-        let landscape = size.width > size.height
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
         return EditorResizableSplit(size: size,
             storedFraction: landscape ? audioDetailLandscapePanelFraction : audioDetailPortraitPanelFraction,
             defaultFraction: landscape ? 0.55 : 0.57,label: "오디오 상세 편집 영역",
@@ -586,8 +586,8 @@ extension EditorView {
                 if geometry.size.height < 240, let cue = selectedAudioCue, let range = audioRange(cue) {
                     VStack(spacing: 0) {
                         AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
-                        playbackBar
                         standardSelectionTimeStrip(range: range.start...max(range.start,range.end))
+                        playbackBar
                     }
                 } else {
                     let timelineSpace = min(expandedAudio ? 270 : 230,
@@ -600,8 +600,8 @@ extension EditorView {
     func audioDetailWorkspace(timelineSpace: CGFloat) -> some View {
         VStack(spacing: 0) {
             AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
-            playbackBar
             AnyView(timeline).frame(height: timelineSpace)
+            playbackBar
         }
     }
 

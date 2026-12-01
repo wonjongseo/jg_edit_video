@@ -46,67 +46,90 @@ extension EditorView {
         EditorWorkspaceHeights.landscape(available: height, workFraction: workspaceLandscapeWorkFraction)
     }
 
-    var portraitWorkspace: some View {
-        VStack(spacing: 0) {
+    // 같은 뷰의 정체성을 유지하고 축/배치만 전환합니다. 프로젝트와 초안은 EditorView가 소유합니다.
+    func responsiveWorkspace(size: CGSize) -> some View {
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
+        let axis = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        return VStack(spacing: 0) {
             topBar.disabled(advancedVisualDraft != nil || textMode)
             GeometryReader { geometry in
-                let base = workspacePortraitBase(height: geometry.size.height)
-                let layout = base.movingUpper(by: workspaceUpperTranslation).movingLower(by: workspaceLowerTranslation)
                 let typing = textMode && textFocused
-                // Preserve the panel's identity while keyboard focus changes.
-                VStack(spacing: 0) {
+                let height = max(0, geometry.size.height)
+                let transport = min(EditorAdaptiveLayout.transportHeight, height)
+                // 재생 컨트롤은 타임라인 쪽에 고정하고 나머지 세 영역만 독립적으로 조절합니다.
+                let budget = max(0, height - transport)
+                let heights = landscape
+                    ? workspaceLandscapeBase(height: budget).movingLower(by: workspaceLowerTranslation)
+                    : workspacePortraitBase(height: budget).movingUpper(by: workspaceUpperTranslation).movingLower(by: workspaceLowerTranslation)
+                let widths = workspaceLandscapeWidths(width: geometry.size.width).moving(by: workspaceSideTranslation)
+                let previewHeight = typing ? height * 0.27 : heights.preview
+                axis {
+                    AnyView(preview)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(GeometryReader { proxy in
+                            Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
+                        })
+                        .frame(width: landscape ? widths.preview : nil, height: landscape ? height : previewHeight)
+                        .clipped()
+
+                    if landscape {
+                        workspaceSideHandle(width: geometry.size.width)
+                    } else if !typing {
+                        workspaceUpperHandle(height: budget)
+                    }
+
                     VStack(spacing: 0) {
-                        AnyView(preview)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(GeometryReader { proxy in
-                                Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
-                            })
-                        if !typing { playbackBar }
+                        if !typing {
+                            AnyView(timeline).frame(height: heights.timeline).clipped()
+                                .allowsHitTesting(advancedVisualDraft == nil && !textMode)
+                            playbackBar.frame(height: transport).clipped()
+                            workspaceLowerHandle(height: budget, landscape: landscape)
+                        }
+                        standardToolPanel(height: typing ? (landscape ? height : height - previewHeight) : heights.work)
+                            .clipped()
                     }
-                    .frame(height: typing ? max(0, geometry.size.height * 0.27) : layout.preview)
-                    .clipped()
-                    if !typing {
-                        workspaceUpperHandle(height: geometry.size.height)
-                        AnyView(timeline).frame(height: layout.timeline).clipped()
-                            .allowsHitTesting(advancedVisualDraft == nil && !textMode)
-                        workspaceLowerHandle(height: geometry.size.height, landscape: false)
-                    }
-                    standardToolPanel(height: typing ? max(0, geometry.size.height * 0.73) : layout.work).clipped()
+                    .frame(width: landscape ? widths.editor : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
     }
 
-    func landscapeWorkspace(width: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(GeometryReader { proxy in
-                        Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
-                    })
-                playbackBar
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            GeometryReader { geometry in
-                VStack(spacing: 0) {
-                    topBar.disabled(advancedVisualDraft != nil || textMode)
-                    GeometryReader { right in
-                        let layout = workspaceLandscapeBase(height: right.size.height).movingLower(by: workspaceLowerTranslation)
-                        let typing = textMode && textFocused
-                        VStack(spacing: 0) {
-                            if !typing {
-                                AnyView(timeline).frame(height: layout.timeline).clipped()
-                                    .allowsHitTesting(advancedVisualDraft == nil && !textMode)
-                                workspaceLowerHandle(height: right.size.height, landscape: true)
-                            }
-                            standardToolPanel(height: typing ? right.size.height : layout.work).clipped()
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    }
-                }
-                .frame(width: geometry.size.width)
-            }.frame(width: width * (timelineFocused ? 0.72 : 0.48))
+    func workspaceLandscapeWidths(width: CGFloat) -> EditorWorkspaceWidths {
+        EditorWorkspaceWidths.make(available: width,
+            previewFraction: timelineFocused ? 0.28 : workspaceLandscapePreviewWidthFraction)
+    }
+
+    func saveWorkspaceWidth(_ widths: EditorWorkspaceWidths) {
+        guard widths.total > 0 else { return }
+        var transaction = Transaction(animation: nil); transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            workspaceLandscapePreviewWidthFraction = Double(widths.preview / widths.total)
+            timelineFocused = false
         }
+    }
+
+    func workspaceSideHandle(width: CGFloat) -> some View {
+        EditorWorkspaceResizeHandle(label: "미리보기 및 편집 영역 너비 조절", vertical: true)
+            .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
+                .updating($workspaceSideTranslation) { value, state, transaction in
+                    transaction.disablesAnimations = true
+                    if abs(value.translation.width) >= abs(value.translation.height) { state = value.translation.width }
+                }
+                .onEnded { value in
+                    guard abs(value.translation.width) >= abs(value.translation.height) else { return }
+                    saveWorkspaceWidth(workspaceLandscapeWidths(width: width).moving(by: value.translation.width))
+                })
+            .onTapGesture(count: 2) { workspaceLandscapePreviewWidthFraction = 0.44; timelineFocused = false }
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: saveWorkspaceWidth(workspaceLandscapeWidths(width: width).moving(by: 24))
+                case .decrement: saveWorkspaceWidth(workspaceLandscapeWidths(width: width).moving(by: -24))
+                @unknown default: break
+                }
+            }
+            .accessibilityIdentifier("editor.workspace.resizeSide")
     }
 
     func workspaceUpperHandle(height: CGFloat) -> some View {
@@ -179,7 +202,7 @@ extension EditorView {
     func resetWorkspaceHeights() {
         workspacePreviewFraction = 0.40
         workspaceWorkFraction = 0.28
-        workspaceLandscapeWorkFraction = 0.36
+        // 가로/세로의 저장 비율은 서로 독립적입니다.
         timelineFocused = false
     }
 
@@ -623,6 +646,36 @@ enum EditorStandardPanelLayout {
  
 // Heights describe the usable area AFTER the project header and splitter handles.
 // In portrait the preview region includes the playback controls.
+enum EditorAdaptiveLayout {
+    static let transportHeight: CGFloat = 48
+    // 좁은 분할 창과 키보드가 열린 세로 iPhone은 넓은 화면으로 오인하지 않습니다.
+    static func isLandscape(_ size: CGSize) -> Bool {
+        size.width >= 560 && size.width > size.height
+    }
+}
+
+struct EditorWorkspaceWidths: Equatable {
+    let total: CGFloat
+    let preview: CGFloat
+    let minPreview: CGFloat
+    let minEditor: CGFloat
+    var editor: CGFloat { max(0, total - preview) }
+
+    static func make(available: CGFloat, previewFraction: Double) -> Self {
+        let total = max(0, (available.isFinite ? available : 0) - EditorWorkspaceHeights.handleHeight)
+        let factor = min(1, total / 450)
+        let minimumPreview = 160 * factor, minimumEditor = 290 * factor
+        let fraction = previewFraction.isFinite ? min(1, max(0, previewFraction)) : 0.44
+        let preview = min(max(minimumPreview, total - minimumEditor), max(minimumPreview, total * CGFloat(fraction)))
+        return Self(total: total, preview: preview, minPreview: minimumPreview, minEditor: minimumEditor)
+    }
+
+    func moving(by delta: CGFloat) -> Self {
+        let next = min(max(minPreview, total - minEditor), max(minPreview, preview + (delta.isFinite ? delta : 0)))
+        return Self(total: total, preview: next, minPreview: minPreview, minEditor: minEditor)
+    }
+}
+
 struct EditorWorkspaceHeights: Equatable {
     static let handleHeight: CGFloat = 28
     let total: CGFloat
@@ -669,18 +722,20 @@ struct EditorWorkspaceHeights: Equatable {
 
 struct EditorWorkspaceResizeHandle: View {
     let label: String
+    var vertical = false
     var body: some View {
         ZStack {
             AppTheme.surface
             Capsule().fill(AppTheme.secondaryText.opacity(0.75))
-                .frame(width: 36, height: 4)
+                .frame(width: vertical ? 4 : 36, height: vertical ? 36 : 4)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: EditorWorkspaceHeights.handleHeight)
+        .frame(maxWidth: .infinity, maxHeight: vertical ? .infinity : nil)
+        .frame(width: vertical ? EditorWorkspaceHeights.handleHeight : nil,
+               height: vertical ? nil : EditorWorkspaceHeights.handleHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityHint("위아래로 드래그하여 크기 조절, 두 번 탭하여 기본 높이 복원")
+        .accessibilityHint((vertical ? "좌우" : "위아래") + "로 드래그하여 크기 조절, 두 번 탭하여 기본 크기 복원")
     }
 }
 

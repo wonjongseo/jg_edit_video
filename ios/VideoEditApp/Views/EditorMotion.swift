@@ -541,7 +541,7 @@ extension EditorView {
     }
 
     func motionDetailLayout(size: CGSize) -> some View {
-        let landscape = size.width > size.height
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
         return EditorResizableSplit(size: size,
             storedFraction: landscape ? motionLandscapePanelFraction : motionPortraitPanelFraction,
             defaultFraction: landscape ? 0.55 : 0.68, label: "키프레임 상세 편집 영역",
@@ -560,7 +560,6 @@ extension EditorView {
     var motionDetailPreview: some View {
         VStack(spacing: 0) {
             AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
-            motionDetailTransport
             if let draft = motionDraft {
                 EditorSelectionTimeStrip(range: draft.timelineRange, time: playhead,
                     keys: draft.times.map { draft.globalTime($0) },
@@ -571,6 +570,7 @@ extension EditorView {
                     onSeek: { finishMotionDetailScrub(at: $0) })
                     .disabled(motionPlayAfterBuild)
             }
+            motionDetailTransport
         }.background(AppTheme.background)
     }
 

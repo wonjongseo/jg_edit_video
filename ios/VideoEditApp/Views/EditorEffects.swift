@@ -220,37 +220,17 @@ extension EditorView {
 
     var effectPreviewTransport: some View {
         VStack(spacing: 1) {
-            HStack(spacing: 3) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(playhead.timeLabel).font(.system(size: 12, weight: .bold, design: .monospaced))
-                    Text("/ " + project.duration.timeLabel)
-                        .font(.system(size: 9, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
-                }.lineLimit(1)
-                Spacer(minLength: 0)
-                Button { seek(by: -1.0 / 30.0) } label: {
-                    Image(systemName: "backward.frame.fill").frame(width: 34, height: 34)
-                }.accessibilityLabel("이전 프레임")
-                Button { togglePlayback() } label: {
-                    Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
-                        .frame(width: 40, height: 34).foregroundStyle(AppTheme.accentForeground)
-                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                }.disabled(previewLoading || previewError != nil || player.currentItem == nil || (canvasMode && canvasSettleTask != nil))
-                    .accessibilityLabel(wantsPlayback ? "일시정지" : "재생")
-                Button { seek(by: 1.0 / 30.0) } label: {
-                    Image(systemName: "forward.frame.fill").frame(width: 34, height: 34)
-                }.accessibilityLabel("다음 프레임")
-            }.buttonStyle(.plain).font(.system(size: 13, weight: .semibold))
             Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },
-                                  set: { seek(to: $0) }),
-                   in: 0...max(0.001, project.duration))
+                                  set: { seek(to: $0) }), in: 0...max(0.001, project.duration))
                 .tint(AppTheme.accent).frame(height: 20).accessibilityLabel("미리보기 재생 위치")
-        }.padding(.horizontal, 10).padding(.vertical, 4)
-            .foregroundStyle(AppTheme.primaryText).background(AppTheme.surface)
+                .padding(.horizontal, 10)
+            playbackControls(showKeyframe: false, extraDisabled: canvasMode && canvasSettleTask != nil)
+        }.background(AppTheme.surface)
     }
 
     @ViewBuilder
     func effectEditorLayout(size: CGSize) -> some View {
-        let landscape = size.width > size.height
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
         EditorResizableSplit(size: size, storedFraction: landscape ? fxLandscapePanelFraction : fxPortraitPanelFraction,
             defaultFraction: 0.65, label: colorDraft != nil ? "필터 편집 패널 크기" : "효과 편집 패널 크기",
             save: { setEffectPanelFraction($0, landscape: landscape) },

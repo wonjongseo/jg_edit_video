@@ -527,7 +527,7 @@ extension EditorView {
 
 extension EditorView {
     func contextualDetailLayout(size: CGSize, range: ClosedRange<Double>, panel: AnyView) -> some View {
-        let landscape = size.width > size.height
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
         return EditorResizableSplit(size: size,
             storedFraction: landscape ? layerDetailLandscapePanelFraction : layerDetailPortraitPanelFraction,
             defaultFraction: landscape ? 0.55 : 0.65,label: "레이어 상세 편집 영역",

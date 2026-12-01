@@ -360,7 +360,6 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     let panel: Panel
 
     @GestureState private var translation: CGFloat? = nil
-    @State private var previousFraction: CGFloat? = nil
 
     init(size: CGSize, storedFraction: Double, defaultFraction: Double, label: String,
          save: @escaping (CGFloat) -> Void, preview: Preview, panel: Panel) {
@@ -373,13 +372,12 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
         self.panel = panel
     }
 
-    private var landscape: Bool { size.width > size.height }
-    private var available: CGFloat { max(1, (landscape ? size.width : size.height) - 24) }
-    private var base: Double { EditorDetailWorkspaceMath.base(stored: storedFraction, fallback: defaultFraction, expanded: expanded) }
+    private var landscape: Bool { EditorAdaptiveLayout.isLandscape(size) }
+    private var available: CGFloat { max(1, (landscape ? size.width : size.height) - EditorWorkspaceHeights.handleHeight) }
     private var resizing: Bool { translation != nil }
-    private var expanded: Bool { previousFraction != nil }
     private func fraction(_ movement: CGFloat = 0) -> CGFloat {
-        StickerPanelLayout.fraction(base, available: available, landscape: landscape, translation: movement)
+        StickerPanelLayout.fraction(storedFraction.isFinite ? storedFraction : defaultFraction,
+                                    available: available, landscape: landscape, translation: movement)
     }
     private func commit(_ value: CGFloat) {
         var transaction = Transaction(animation: nil)
@@ -387,105 +385,50 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
         withTransaction(transaction) { save(value) }
     }
 
-    private func toggleDetailSize() {
-        // 확대는 일시적인 UI 상태입니다. 나갔다 돌아와도 마지막 직접 조절 비율은 유지합니다.
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            if expanded { previousFraction = nil }
-            else { previousFraction = fraction() }
-        }
-    }
-
     var body: some View {
         let panelSize = available * fraction(translation ?? 0)
-        Group {
-            if landscape {
-                HStack(spacing: 0) {
-                    preview.frame(width: available - panelSize).frame(maxHeight: .infinity)
-                    handleStrip.frame(width: 24)
-                    panel.frame(width: panelSize).frame(maxHeight: .infinity)
-                        .environment(\.editorPanelResizing, resizing)
-                }
-            } else {
-                VStack(spacing: 0) {
-                    preview.frame(height: available - panelSize).frame(maxWidth: .infinity)
-                    handleStrip.frame(height: 24)
-                    panel.frame(height: panelSize).frame(maxWidth: .infinity)
-                        .environment(\.editorPanelResizing, resizing)
-                }
-            }
+        let axis = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        // 동일한 preview/panel identity로 회전 중 선택·스크롤·초안 유지.
+        axis {
+            preview.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: landscape ? available - panelSize : nil, height: landscape ? nil : available - panelSize)
+                .clipped()
+            handle
+            panel.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: landscape ? panelSize : nil, height: landscape ? nil : panelSize)
+                .clipped()
+                .environment(\.editorPanelResizing, resizing)
         }
         .transaction { transaction in
             if resizing { transaction.animation = nil; transaction.disablesAnimations = true }
         }
     }
 
-    private var handleStrip: some View {
-        Group {
-            if landscape {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    handle.frame(height: 72)
-                    detailSizeButton
-                    Spacer(minLength: 0)
-                }
-            } else {
-                ZStack {
-                    handle
-                    HStack {
-                        Spacer()
-                        detailSizeButton.padding(.trailing, 8)
-                    }
-                }
-            }
-        }.background(AppTheme.surface)
-    }
-
-    private var detailSizeButton: some View {
-        Button(action: toggleDetailSize) {
-            Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(AppTheme.accent)
-                .frame(minWidth: 24, minHeight: 24)
-        }.buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "간편 편집 크기로 복원" : "상세 편집 영역 확대")
-    }
-
     private var handle: some View {
-        Capsule().fill(AppTheme.secondaryText.opacity(0.8))
-            .frame(width: landscape ? 4 : 36, height: landscape ? 36 : 4)
-            .frame(maxWidth: landscape ? 24 : .infinity, maxHeight: landscape ? .infinity : 24)
-            .background(AppTheme.surface).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+        EditorWorkspaceResizeHandle(label: label, vertical: landscape)
+            .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
                 .updating($translation) { value, state, transaction in
-                    transaction.animation = nil
                     transaction.disablesAnimations = true
-                    state = landscape ? value.translation.width : value.translation.height
+                    let along = landscape ? value.translation.width : value.translation.height
+                    let across = landscape ? value.translation.height : value.translation.width
+                    if abs(along) >= abs(across) { state = along }
                 }
                 .onEnded { value in
-                    let next = fraction(landscape ? value.translation.width : value.translation.height)
-                    previousFraction = nil
-                    commit(next)
+                    let along = landscape ? value.translation.width : value.translation.height
+                    let across = landscape ? value.translation.height : value.translation.width
+                    guard abs(along) >= abs(across) else { return }
+                    commit(fraction(along))
                 })
-            .onTapGesture(count: 2) { toggleDetailSize() }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
+            .onTapGesture(count: 2) { commit(CGFloat(defaultFraction)) }
             .accessibilityValue("\(Int((fraction(translation ?? 0) * 100).rounded()))퍼센트")
-            .accessibilityHint("드래그하여 조절, 두 번 탭하여 상세 영역 확대 또는 복원")
             .accessibilityAdjustableAction { direction in
                 switch direction {
-                case .increment:
-                    let next = fraction(-available * 0.05)
-                    previousFraction = nil; commit(next)
-                case .decrement:
-                    let next = fraction(available * 0.05)
-                    previousFraction = nil; commit(next)
+                case .increment: commit(fraction(-available * 0.05))
+                case .decrement: commit(fraction(available * 0.05))
                 @unknown default: break
                 }
             }
-            .accessibilityAction(named: Text("상세 영역 확대 또는 복원")) { toggleDetailSize() }
-            .accessibilityAction(named: Text("기본 크기로 복원")) { previousFraction = nil; commit(CGFloat(defaultFraction)) }
+            .accessibilityAction(named: Text("기본 크기로 복원")) { commit(CGFloat(defaultFraction)) }
     }
 }
 

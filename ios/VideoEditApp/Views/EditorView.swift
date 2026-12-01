@@ -413,6 +413,8 @@ struct EditorView: View {
     @AppStorage("editor.workspace.previewFraction") var workspacePreviewFraction = 0.40
     @AppStorage("editor.workspace.workFraction") var workspaceWorkFraction = 0.28
     @AppStorage("editor.workspace.landscapeWorkFraction") var workspaceLandscapeWorkFraction = 0.36
+    @AppStorage("editor.workspace.landscapePreviewWidthFraction") var workspaceLandscapePreviewWidthFraction = 0.44
+    @GestureState var workspaceSideTranslation: CGFloat = 0
     @GestureState var workspaceUpperTranslation: CGFloat = 0
     @GestureState var workspaceLowerTranslation: CGFloat = 0
     @State var scrubStart: Double?
@@ -832,10 +834,8 @@ struct EditorView: View {
                     AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
                 } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: geometry.size))
-                } else if geometry.size.width > geometry.size.height {
-                    landscapeWorkspace(width: geometry.size.width)
                 } else {
-                    portraitWorkspace
+                    responsiveWorkspace(size: geometry.size)
                 }
             }
             .onChange(of: selectedTrack) { _, _ in contextualOption = nil }

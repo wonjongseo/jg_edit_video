@@ -202,7 +202,7 @@ extension EditorView {
 
     @ViewBuilder
     func canvasEditorLayout(size: CGSize) -> some View {
-        let landscape = size.width > size.height
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
         EditorResizableSplit(size: size, storedFraction: landscape ? canvasLandscapePanelFraction : canvasPortraitPanelFraction,
             defaultFraction: 0.65, label: "캔버스 편집 패널 크기",
             save: { saveCanvasPanelFraction($0, landscape: landscape) },

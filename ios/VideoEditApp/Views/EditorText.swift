@@ -925,7 +925,7 @@ extension EditorView {
     }
 
     func textEditorLayout(size: CGSize) -> some View {
-        let landscape = size.width > size.height
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
         // 입력 탭의 포커스 상태는 EditorView가 그대로 소유합니다.
         return EditorResizableSplit(size: size,
             storedFraction: landscape ? textLandscapePanelFraction : textPortraitPanelFraction,

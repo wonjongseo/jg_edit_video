@@ -75,6 +75,8 @@ struct MainClipCropEditor: View {
     let finish: (EditClip?, Bool) -> Void
     let canApplyAll: Bool
     @State private var allClips = false
+    @AppStorage("editor.crop.portraitPanelFraction") private var portraitPanelFraction = 0.46
+    @AppStorage("editor.crop.landscapePanelFraction") private var landscapePanelFraction = 0.56
     @State private var draft: ClipCropDraft
     @State private var frame: UIImage?
     @State private var sourceSize: CGSize = .zero
@@ -95,22 +97,19 @@ struct MainClipCropEditor: View {
             VStack(spacing: 0) {
                 header
                 Divider()
-                if geometry.size.width > geometry.size.height {
-                    HStack(spacing: 0) {
-                        stage.frame(maxWidth: .infinity, maxHeight: .infinity)
-                        VStack(spacing: 0) {
+                GeometryReader { content in
+                    let landscape = EditorAdaptiveLayout.isLandscape(content.size)
+                    EditorResizableSplit(size: content.size,
+                        storedFraction: landscape ? landscapePanelFraction : portraitPanelFraction,
+                        defaultFraction: landscape ? 0.56 : 0.46, label: "크롭 편집 영역 크기",
+                        save: { value in
+                            if landscape { landscapePanelFraction = Double(value) }
+                            else { portraitPanelFraction = Double(value) }
+                        }, preview: stage,
+                        panel: VStack(spacing: 0) {
                             ScrollView { controls }
                             scopeFooter
-                        }.frame(width: max(240, geometry.size.width * 0.43))
-                    }
-                } else {
-                    stage.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if geometry.size.height < 530 {
-                        ScrollView { controls }.frame(height: min(220, geometry.size.height * 0.47))
-                    } else {
-                        controls
-                    }
-                    scopeFooter
+                        })
                 }
             }
         }
