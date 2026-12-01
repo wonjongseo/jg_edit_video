@@ -328,14 +328,12 @@ extension EditorView {
     }
 
     var canvasModeHeader: some View {
-        HStack(spacing: 6) {
+        EditorWorkspaceHeader(title: "캔버스", subtitle: canvasImporting ? "이미지 불러오는 중…" : nil) {
             EditorHeaderActionButton(.cancel, label: "캔버스 편집 취소") { finishCanvasMode(save: false) }
-            Text("캔버스").font(.system(size: 15, weight: .bold))
-            Spacer(minLength: 0)
-            if canvasImporting { ProgressView().controlSize(.small) }
+        } trailing: {
             EditorHeaderActionButton(.confirm, label: "캔버스 적용 완료") { finishCanvasMode(save: true) }
                 .disabled(canvasImporting)
-        }.buttonStyle(.plain).padding(.horizontal, 8).background(AppTheme.surface)
+        }
     }
 
     var canvasRatios: [(String, String)] {
