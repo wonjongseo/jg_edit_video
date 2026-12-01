@@ -49,7 +49,7 @@ struct AudioCue: Identifiable, Codable, Equatable {
     }
 
     func balance(at sourceTime: Double) -> Double {
-        AudioBalancePoint.value(balancePoints ?? [], at: sourceTime)
+        AudioBalancePoint.value((balancePoints ?? []).filter { $0.sourceTime.isFinite && $0.value.isFinite }.sorted { $0.sourceTime < $1.sourceTime }, at: sourceTime)
     }
 
     mutating func setBalancePoint(at sourceTime: Double, value: Double) {
