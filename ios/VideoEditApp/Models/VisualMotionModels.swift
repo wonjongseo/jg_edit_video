@@ -6,6 +6,7 @@ import AVFoundation
 // 오버레이/PIP는 기존 프로젝트 시간 규약을 유지합니다.
 enum VisualMotionChannel: String, CaseIterable {
     case position, scale, rotation, opacity
+    case positionX, positionY
     case brightness, contrast, saturation, exposure, warmth, hue, filterIntensity
 
     static let transformChannels: [Self] = [.position,.scale,.rotation,.opacity]
@@ -21,12 +22,14 @@ enum VisualMotionChannel: String, CaseIterable {
         case .filterIntensity,.opacity: return 0...1
         case .rotation: return -360...360
         case .scale: return 0.25...4
-        case .position: return -1...2
+        case .position, .positionX, .positionY: return -1...2
         }
     }
     var title: String {
         switch self {
         case .position: return "위치 X/Y"
+        case .positionX: return "위치 X"
+        case .positionY: return "위치 Y"
         case .scale: return "크기"
         case .rotation: return "회전"
         case .opacity: return "불투명도"
@@ -42,6 +45,8 @@ enum VisualMotionChannel: String, CaseIterable {
     func point(_ value: VisualMotionValue) -> CGPoint {
         switch self {
         case .position: return value.position
+        case .positionX: return CGPoint(x: value.position.x, y: 0)
+        case .positionY: return CGPoint(x: value.position.y, y: 0)
         case .scale: return CGPoint(x: value.scale, y: 0)
         case .rotation: return CGPoint(x: value.rotation, y: 0)
         case .opacity: return CGPoint(x: value.opacity, y: 0)
@@ -64,11 +69,31 @@ struct VisualMotionTracks: Codable, Equatable {
     var rotation: [MotionPoint]? = nil
     var opacity: [MotionPoint]? = nil
     var colorTracks: [String: [MotionPoint]]? = nil
+    // 선택형 필드로 기존 프로젝트 JSON을 그대로 읽습니다. 메인 영상에만 사용합니다.
+    var positionX: [MotionPoint]? = nil
+    var positionY: [MotionPoint]? = nil
+
+    var hasIndependentPosition: Bool { positionX?.isEmpty == false || positionY?.isEmpty == false }
+
+    // 공간 곡률이 있는 벡터는 축별 스칼라로 정확하게 변환할 수 없으므로 원본을 보호합니다.
+    @discardableResult
+    mutating func separatePositionAxes(at time: Double, fallback: CGPoint) -> Bool {
+        guard !hasIndependentPosition, time.isFinite, fallback.x.isFinite, fallback.y.isFinite else { return false }
+        let source = position ?? []
+        guard source.allSatisfy({ MotionInterpolation.parts($0.easing).spatial == 0 }) else { return false }
+        let points = source.isEmpty ? [MotionPoint(time: time, x: fallback.x, y: fallback.y)] : source
+        self[.positionX] = points.map { MotionPoint(time: $0.time, x: $0.x, y: 0, easing: $0.easing) }
+        self[.positionY] = points.map { MotionPoint(time: $0.time, x: $0.y, y: 0, easing: $0.easing) }
+        position = nil
+        return true
+    }
 
     subscript(channel: VisualMotionChannel) -> [MotionPoint]? {
         get {
             switch channel {
             case .position: return position
+            case .positionX: return positionX
+            case .positionY: return positionY
             case .scale: return scale
             case .rotation: return rotation
             case .opacity: return opacity
@@ -77,9 +102,16 @@ struct VisualMotionTracks: Codable, Equatable {
         }
         set {
             let points = newValue?.filter { $0.time.isFinite && $0.x.isFinite && $0.y.isFinite }.sorted { $0.time < $1.time }
-            let value = points?.isEmpty == false ? points : nil
+            let unique = points?.reduce(into: [MotionPoint]()) { result, point in
+                if let last = result.last, abs(last.time - point.time) < 0.000001 {
+                    result[result.count - 1] = point
+                } else { result.append(point) }
+            }
+            let value = unique?.isEmpty == false ? unique : nil
             switch channel {
             case .position: position = value
+            case .positionX: positionX = value
+            case .positionY: positionY = value
             case .scale: scale = value
             case .rotation: rotation = value
             case .opacity: opacity = value
@@ -95,11 +127,12 @@ struct VisualMotionTracks: Codable, Equatable {
 
     func value(at time: Double, fallback: VisualMotionValue) -> VisualMotionValue {
         let sample = MotionPoint.position(position, at: time, fallback: fallback.position)
-        let p = CGPoint(x:sample.x.isFinite ? sample.x : fallback.position.x,y:sample.y.isFinite ? sample.y : fallback.position.y)
         func scalar(_ points: [MotionPoint]?, _ value: Double) -> Double {
             let sample = MotionPoint.position(points, at: time, fallback: CGPoint(x:value,y:0)).x
             return sample.isFinite ? sample : value
         }
+        let p = CGPoint(x: scalar(positionX, sample.x.isFinite ? sample.x : fallback.position.x),
+                        y: scalar(positionY, sample.y.isFinite ? sample.y : fallback.position.y))
         var colors = fallback.colorValues
         for channel in VisualMotionChannel.colorChannels where self[channel] != nil {
             let v = scalar(self[channel], colors[channel.rawValue] ?? channel.defaultScalar)
@@ -118,7 +151,14 @@ struct VisualMotionTracks: Codable, Equatable {
     }
 
     mutating func set(_ channel: VisualMotionChannel, time: Double, point: CGPoint, anchor: Double, initial: CGPoint) {
-        guard time.isFinite, point.x.isFinite, point.y.isFinite else { return }
+        guard time.isFinite, point.x.isFinite, point.y.isFinite, anchor.isFinite else { return }
+        if channel == .position, hasIndependentPosition {
+            set(.positionX, time: time, point: CGPoint(x: point.x, y: 0), anchor: anchor,
+                initial: CGPoint(x: initial.x, y: 0))
+            set(.positionY, time: time, point: CGPoint(x: point.y, y: 0), anchor: anchor,
+                initial: CGPoint(x: initial.y, y: 0))
+            return
+        }
         var points = self[channel] ?? []
         // 빈 채널에서 중간에 첫 값을 바꾸면 앞부분의 기존 상태를 보존합니다.
         if points.isEmpty, abs(time-anchor) > 0.000001 {
@@ -206,9 +246,10 @@ struct VisualMotionTracks: Codable, Equatable {
 
     mutating func replacePan(start: Double, end: Double, first: VisualMotionValue, last: VisualMotionValue, in range: ClosedRange<Double>) {
         guard end > start, range.contains(start), range.contains(end) else { return }
-        for channel in [VisualMotionChannel.position,.scale] {
-            let a = channel == .position ? first.position : CGPoint(x:first.scale,y:0)
-            let b = channel == .position ? last.position : CGPoint(x:last.scale,y:0)
+        let channels: [VisualMotionChannel] = hasIndependentPosition ? [.positionX, .positionY, .scale] : [.position, .scale]
+        for channel in channels {
+            let a = channel.point(first)
+            let b = channel.point(last)
             var points = (self[channel] ?? []).filter { !range.contains($0.time) }
             // 지정 범위 바깥쪽은 A/B 프레임을 유지합니다.
             if start > range.lowerBound { points.append(MotionPoint(time:range.lowerBound,x:a.x,y:a.y,easing:"hold")) }
@@ -354,7 +395,7 @@ struct VisualMotionDraft: Equatable {
     var hasChanges: Bool { tracks != original || panRange != originalPan }
 
     var hasPositionScaleKeys: Bool {
-        [VisualMotionChannel.position,.scale].contains { channel in
+        [VisualMotionChannel.position,.positionX,.positionY,.scale].contains { channel in
             tracks[channel]?.contains(where: { storageRange.contains($0.time) }) == true
         }
     }
@@ -444,7 +485,7 @@ struct MotionPoint: Codable, Equatable {
     var easing: String? = nil
 
     static func position(_ points: [MotionPoint]?, at time: Double, fallback: CGPoint) -> CGPoint {
-        guard let points, let first = points.first, let last = points.last else { return fallback }
+        guard time.isFinite, let points, let first = points.first, let last = points.last else { return fallback }
         if time <= first.time { return CGPoint(x: first.x, y: first.y) }
         if time >= last.time { return CGPoint(x: last.x, y: last.y) }
         var low = 0, high = points.count - 1
@@ -521,7 +562,13 @@ enum MotionInterpolation {
         let t = min(1, max(0, raw))
         if t == 0 || t == 1 { return t }
         let id = parts(value).temporal
-        if id.hasPrefix("reverse:") { return 1 - progress(String(id.dropFirst(8)), at: 1 - t) }
+        if id.hasPrefix("reverse:") {
+            // 중첩된 반전 문자열도 재귀 없이 처리합니다.
+            var base = id[...]
+            var reversed = false
+            while base.hasPrefix("reverse:") { base = base.dropFirst(8); reversed.toggle() }
+            return reversed ? 1 - progress(String(base), at: 1 - t) : progress(String(base), at: t)
+        }
         if id.hasPrefix("bezier:") {
             let p = id.dropFirst(7).split(separator: ",").compactMap { Double($0) }
             if p.count == 4, p.allSatisfy(\.isFinite) {
@@ -653,7 +700,7 @@ extension VisualMotionTracks {
             for point in points {
                 var copy = point
                 copy.time = start + point.time * rate * scale
-                guard copy.time.isFinite, range.contains(copy.time),
+                guard copy.time.isFinite, copy.x.isFinite, copy.y.isFinite, range.contains(copy.time),
                       !next.contains(where: { abs($0.time-copy.time) < 0.000001 }) else { return nil }
                 next.append(copy)
                 inserted.insert(MotionKeyReference(channel: channel, time: copy.time))
