@@ -130,16 +130,18 @@ struct ClipThumbnailStrip: View {
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 120, height: 120)
+            var decoded: [UIImage] = []
             for index in 0..<4 {
                 if Task.isCancelled { return }
                 let seconds = start + (end - start) * (Double(index) + 0.5) / 4
                 if let (image, _) = try? await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)), !Task.isCancelled {
-                    images.append(UIImage(cgImage: image))
+                    decoded.append(UIImage(cgImage: image))
                 }
             }
-            if !Task.isCancelled && !images.isEmpty {
-                let cost = images.reduce(0) { total, image in total + (image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0) }
-                TimelineThumbnailCache.images.setObject(images as NSArray, forKey: key, cost: cost)
+            if !Task.isCancelled && !decoded.isEmpty {
+                images = decoded
+                let cost = decoded.reduce(0) { total, image in total + (image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0) }
+                TimelineThumbnailCache.images.setObject(decoded as NSArray, forKey: key, cost: cost)
             }
         }
     }
