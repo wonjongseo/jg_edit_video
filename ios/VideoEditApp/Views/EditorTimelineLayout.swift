@@ -35,6 +35,18 @@ extension EditorView {
     }
 
     // The workspace owns both split boundaries. Gestures never mutate the project.
+    func sharedDetailDefault(landscape: Bool) -> Double { landscape ? 0.55 : 0.65 }
+
+    func sharedDetailFraction(landscape: Bool) -> Double {
+        landscape ? sharedDetailLandscapeFraction : sharedDetailPortraitFraction
+    }
+
+    func saveSharedDetailFraction(_ value: CGFloat, landscape: Bool) {
+        guard value.isFinite else { return }
+        if landscape { sharedDetailLandscapeFraction = Double(value) }
+        else { sharedDetailPortraitFraction = Double(value) }
+    }
+
     func workspacePortraitBase(height: CGFloat) -> EditorWorkspaceHeights {
         EditorWorkspaceHeights.streamlined(available: height, landscape: false, quick: usesSingleRowTools,
             previewFraction: timelineFocused ? 0 : workspacePreviewFraction,
@@ -526,7 +538,7 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
         }
 
         func attach(from probe: Probe) {
-            guard probe.window != nil else { return }
+            guard probe.window != nil else { detach(); return }
             var ancestor = probe.superview
             while let view = ancestor {
                 if let scroll = view as? UIScrollView {
@@ -534,8 +546,8 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
                     detach()
                     scrollView = scroll
                     scroll.addGestureRecognizer(pan)
-                    // 세로 스크롤은 가로 전용 팬의 방향 판정이 실패하면 네이티브 관성으로 실행됩니다.
-                    scroll.panGestureRecognizer.require(toFail: pan)
+                    // Rotation must not leave a failure dependency on a detached recognizer.
+                    scroll.isDirectionalLockEnabled = true
                     return
                 }
                 ancestor = view.superview
@@ -543,9 +555,12 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
         }
 
         func detach() {
+            if started {
+                started = false
+                configuration.onFinish(lastTranslation, true)
+            }
             scrollView?.removeGestureRecognizer(pan)
             scrollView = nil
-            started = false
             lastTranslation = 0
         }
 
@@ -566,8 +581,8 @@ struct TimelineHorizontalPanBridge: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            // 세로 스크롤과는 배타적으로, 별도 길게 누르기/트림 인식기와는 상태 검사로 조정합니다.
-            otherGestureRecognizer !== scrollView?.panGestureRecognizer
+            // Native vertical scrolling stays available. Horizontal pan has its own direction gate.
+            true
         }
 
         @objc private func handle(_ recognizer: UIPanGestureRecognizer) {
@@ -708,7 +723,7 @@ struct EditorWorkspaceWidths: Equatable {
 }
 
 struct EditorWorkspaceHeights: Equatable {
-    static let handleHeight: CGFloat = 28
+    static let handleHeight: CGFloat = 20
     static let compactHandleHeight: CGFloat = 20
     let total: CGFloat
     let preview: CGFloat
