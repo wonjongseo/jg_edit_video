@@ -74,11 +74,13 @@ extension EditorView {
             rows.append(StudioTrack(id: .pip(layer.id), title: "영상 \(index + 2)", icon: "rectangle.on.rectangle",
                                     color: AppTheme.video, start: layer.start, end: min(project.duration, layer.start + layer.clip.duration), editableEdges: true))
         }
+        let textRows = project.textTimelineRows
         for item in project.canvasOverlays {
             let interval = item.interval(duration: project.duration)
             rows.append(StudioTrack(id: .overlay(item.id), title: item.label, icon: item.text == nil ? "star.fill" : "textformat",
                                     color: item.text == nil ? AppTheme.sticker : AppTheme.text,
-                                    start: interval.lowerBound, end: interval.upperBound, editableEdges: true))
+                                    start: interval.lowerBound, end: interval.upperBound, editableEdges: true,
+                                    laneID: textRows[item.id].map { .overlay($0) }))
         }
         if let file = project.musicFile {
             let start = project.musicStart ?? 0
@@ -386,7 +388,10 @@ extension EditorView {
                             .accessibilityHidden(true)
                     }
             }.scrollIndicators(.visible)
-            .scrollDisabled(trackDrag != nil || clipDragID != nil || trimDragClipID != nil)
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            .scrollDisabled((trackDrag != nil && trackClipGestureActive) ||
+                            (clipDragID != nil && mainMoveGestureActive) ||
+                            (trimDragClipID != nil && mainTrimGestureActive))
             .frame(maxHeight: .infinity)
             .onChange(of: studioLanes.map(\.id), initial: true) { _, next in
                 let old = timelineKnownLaneIDs
@@ -406,9 +411,11 @@ extension EditorView {
                 switch target {
                 case .main: scrollProxy.scrollTo("motion-main-lane", anchor: .top)
                 case .overlay(let id):
-                    if let lane = studioLanes.first(where: { $0.id == .overlay(id) }) { timelineCollapsedGroups.remove(timelineGroup(lane)) }
-                    await Task.yield()
-                    scrollProxy.scrollTo(TrackKind.overlay(id), anchor: .center)
+                    if let lane = studioLanes.first(where: { $0.clips.contains(where: { $0.id == .overlay(id) }) }) {
+                        timelineCollapsedGroups.remove(timelineGroup(lane))
+                        await Task.yield()
+                        scrollProxy.scrollTo(lane.id, anchor: .center)
+                    }
                 case .pip(let id):
                     timelineCollapsedGroups.remove(.video)
                     await Task.yield()
