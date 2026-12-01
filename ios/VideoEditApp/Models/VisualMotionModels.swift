@@ -342,6 +342,15 @@ struct VisualMotionDraft: Equatable {
         return time
     }
 
+    @discardableResult
+    mutating func addKeyIfMissing(at global: Double, frameDuration: Double = 1.0/30) -> Bool {
+        guard contains(global), key(at: global, frameDuration: frameDuration) == nil, panRange == nil else { return false }
+        let time = snappedStorageTime(global, frameDuration: frameDuration)
+        let pose = value(at: globalTime(time))
+        tracks.add(at: time, value: pose, anchor: time, fallback: pose)
+        return true
+    }
+
     var hasChanges: Bool { tracks != original || panRange != originalPan }
 
     var hasPositionScaleKeys: Bool {
