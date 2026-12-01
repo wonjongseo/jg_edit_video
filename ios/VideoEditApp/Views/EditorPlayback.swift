@@ -399,7 +399,7 @@ extension EditorView {
                         MainActor.assumeIsolated {
                             guard !previewLoading, !isSeeking, time.seconds.isFinite else { return }
                             if wantsPlayback && player.timeControlStatus == .playing {
-                                if let range = transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
+                                if let range = motionLoopRange ?? transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
                                     playhead = range.lowerBound
                                     seekPreview(playAfter: true)
                                 } else {
