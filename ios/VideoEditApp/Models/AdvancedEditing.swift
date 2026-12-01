@@ -290,15 +290,13 @@ struct AdvancedVisualDraft: Equatable {
     mutating func setAdjustmentPosition(_ value: CGPoint, at time: Double) {
         if var layer {
             let fallback = CGPoint(x: layer.x ?? layerBasePosition.x, y: layer.y ?? layerBasePosition.y)
-            layer.motion = MotionPoint.offsetting(layer.motion, at: time - layer.start, to: value,
-                fallback: fallback, xRange: 0...1, yRange: 0...1)
-            layer.x = Double(value.x); layer.y = Double(value.y)
+            layer.setMotionPosition(value, at: time, fallback: fallback)
             self.layer = layer
         } else { setMainMotion(.position, point: value, localTime: time, xRange: -1...2, yRange: -1...2) }
     }
 
     mutating func resetAdjustmentPosition(at time: Double) {
-        if layer != nil { layer?.x = nil; layer?.y = nil; layer?.motion = nil }
+        if layer != nil { layer?.x = nil; layer?.y = nil; layer?.motion = nil; layer?.motionExtras?.positionX = nil; layer?.motionExtras?.positionY = nil }
         else { setAdjustmentPosition(CGPoint(x: 0.5, y: 0.5), at: time) }
     }
 
