@@ -310,6 +310,9 @@ extension EditorView {
         }
         if let draft = transitionDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
         if let draft = motionDraft { snapshot = draft.applying(to:snapshot) }
+        if audioTimelineTool == .keyframe, let draft = audioKeyframeDraft, draft.id == selectedAudioCue?.id {
+            snapshot.storeAudioCueSettings(draft)
+        }
         if let draft = advancedVisualDraft { snapshot = draft.applying(to:snapshot) }
         if mainClipTool == .rotation, selectedTrack == nil, let draft = mainClipRotationDraft {
             snapshot.clips = draft.applying(to: snapshot.clips)
