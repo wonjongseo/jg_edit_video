@@ -616,6 +616,36 @@ enum EditorActionLayout {
     static let moreIndex = 7
 }
 
+private struct EditorSingleRowKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var editorSingleRowActions: Bool {
+        get { self[EditorSingleRowKey.self] }
+        set { self[EditorSingleRowKey.self] = newValue }
+    }
+}
+
+struct EditorSingleRowActions<Content: View>: View {
+    let back: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 4) {
+            EditorBackButton(label: "전체 도구", action: back).frame(width: 44, height: 44)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: EditorActionLayout.spacing) {
+                    content()
+                }.fixedSize(horizontal: true, vertical: false)
+                    .environment(\.editorSingleRowActions, true)
+                    .padding(.trailing, 8)
+            }
+        }.padding(.leading, 4).frame(height: 58)
+            .background(AppTheme.background)
+    }
+}
+
 struct EditorActionTile: View {
     let title: String
     let icon: String
@@ -623,6 +653,7 @@ struct EditorActionTile: View {
     var destructive = false
     var status: String? = nil
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.editorSingleRowActions) private var singleRow
 
     var body: some View {
         VStack(spacing: 4) {
@@ -636,7 +667,9 @@ struct EditorActionTile: View {
             }
         }
         .foregroundStyle(destructive ? Color.red : emphasized ? AppTheme.accent : AppTheme.primaryText)
-        .frame(maxWidth: .infinity).frame(height: status == nil ? EditorActionLayout.tileHeight : 66)
+        .frame(width: singleRow ? 76 : nil)
+        .frame(maxWidth: singleRow ? nil : .infinity)
+        .frame(height: singleRow || status == nil ? EditorActionLayout.tileHeight : 66)
         .background(emphasized ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                     in: RoundedRectangle(cornerRadius: 10))
         .opacity(enabled ? 1 : 0.4)
