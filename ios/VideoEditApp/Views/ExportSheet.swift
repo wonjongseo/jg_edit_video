@@ -26,7 +26,11 @@ struct ExportSheet: View {
             ScrollView {
             VStack(spacing: 20) {
                 Capsule().fill(.white.opacity(0.2)).frame(width: 38, height: 5).padding(.top, 10)
-                HStack { VStack(alignment: .leading, spacing: 4) { Text("FINAL CUT").font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(2).foregroundStyle(AppTheme.accent); Text("영상 내보내기").font(.system(size: 23, weight: .bold)) }; Spacer(); Button { cancelExport(); dismiss() } label: { Image(systemName: "xmark").foregroundStyle(AppTheme.secondaryText).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("내보내기 닫기") }
+                EditorWorkspaceHeader(title: "영상 내보내기") {
+                    EditorHeaderActionButton(.cancel, label: "내보내기 닫기") { cancelExport(); dismiss() }
+                } trailing: {
+                    EmptyView()
+                }
                 HStack(spacing: 16) {
                     Image(systemName: "film.stack").font(.system(size: 26, weight: .light)).foregroundStyle(AppTheme.accent)
                     VStack(alignment: .leading, spacing: 5) {
