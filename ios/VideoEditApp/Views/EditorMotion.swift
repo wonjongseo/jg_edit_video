@@ -196,7 +196,9 @@ extension EditorView {
         guard let draft = motionDraft else { return VisualMotionChannel.transformChannels }
         if case .main(let id) = draft.target {
             let clip = project.clips.first { $0.id == id }
-            return VisualMotionChannel.transformChannels + VisualMotionChannel.colorChannels.filter {
+            let transforms: [VisualMotionChannel] = draft.tracks.hasIndependentPosition
+                ? [.positionX, .positionY, .scale, .rotation, .opacity] : VisualMotionChannel.transformChannels
+            return transforms + VisualMotionChannel.colorChannels.filter {
                 $0 != .filterIntensity || clip?.tintFilter != nil
             }
         }
@@ -353,8 +355,34 @@ extension EditorView {
         guard let draft = motionDraft else { return }
         motionSeek(draft.globalTime(time),select:time)
     }
+    func separateMainMotionAxes() {
+        guard motionCanEdit, var draft = motionDraft, case .main = draft.target else { return }
+        guard draft.tracks.separatePositionAxes(at: draft.storageRange.lowerBound, fallback: draft.fallback.position) else {
+            motionManageMessage = "공간 곡률이 있는 기존 경로는 X/Y 독립 변환 시 결과가 달라질 수 있어 유지합니다."
+            return
+        }
+        draft.panRange = nil; motionDraft = draft
+        motionChannel = .positionX; motionKeySelection.removeAll()
+        motionManageMessage = nil; updateMotionStill()
+    }
+
     func changeMotion(_ channel: VisualMotionChannel, point: CGPoint) {
         guard motionCanEdit,var draft = motionDraft else { return }
+        if channel == .position, draft.tracks.hasIndependentPosition {
+            let x = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionX)
+            let y = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionY)
+            guard motionAutoKeyEnabled || (x != nil && y != nil && abs(x! - y!) < 0.000001) else {
+                motionManageMessage = "자동 키가 꺼져 있습니다. 같은 시점에 X/Y 키를 추가하세요."
+                return
+            }
+            let time = x.flatMap { key in y == key ? key : nil } ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
+            let initial = draft.tracks.value(at: draft.storageRange.lowerBound, fallback: draft.fallback)
+            draft.tracks.set(.position, time: time, point: point, anchor: draft.storageRange.lowerBound, initial: initial.position)
+            draft.panRange = nil
+            motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
+            motionManageMessage = nil; updateMotionStill()
+            return
+        }
         guard motionAllowedChannels.contains(channel) else { return }
         let existing = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel)
         guard motionAutoKeyEnabled || existing != nil else {
@@ -364,7 +392,7 @@ extension EditorView {
         let time = existing ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
         let initial = draft.tracks.value(at:draft.storageRange.lowerBound,fallback:draft.fallback)
         draft.tracks.set(channel,time:time,point:point,anchor:draft.storageRange.lowerBound,initial:channel.point(initial))
-        if channel == .position || channel == .scale { draft.panRange = nil }
+        if [.position, .positionX, .positionY, .scale].contains(channel) { draft.panRange = nil }
         motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
         motionManageMessage = nil
         updateMotionStill()
@@ -443,7 +471,9 @@ extension EditorView {
         }
         guard motionDraft != nil,!previewLoading,previewError == nil,!motionPlayAfterBuild else { return }
         do { try configurePlaybackAudio() } catch { importError = error.localizedDescription; return }
-        if playhead >= project.duration-0.02 { playhead = 0 }
+        if let range = motionLoopRange {
+            if !range.contains(playhead) || playhead >= range.upperBound - 0.025 { playhead = range.lowerBound }
+        } else if playhead >= project.duration-0.02 { playhead = 0 }
         timelineViewportOffset = 0; motionSelectedTime = nil
         motionPlayAfterBuild = true
         // 재생 시에만 초안의 모든 프레임을 반영한 플레이어 합성을 준비합니다.
@@ -647,11 +677,25 @@ extension EditorView {
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
-            motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
-                changeMotion(.position,point:CGPoint(x:$0,y:motionValue.position.y))
+            if let draft = motionDraft, case .main = draft.target, !draft.tracks.hasIndependentPosition {
+                Button("X/Y 독립 키프레임 사용", systemImage: "arrow.left.and.right") {
+                    separateMainMotionAxes()
+                }.buttonStyle(.bordered).disabled(!motionCanEdit)
             }
-            motionSlider("세로 위치",value:value.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
-                changeMotion(.position,point:CGPoint(x:motionValue.position.x,y:$0))
+            if motionDraft?.tracks.hasIndependentPosition == true {
+                motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.positionX) {
+                    changeMotion(.positionX,point:CGPoint(x:$0,y:0))
+                }
+                motionSlider("세로 위치",value:value.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.positionY) {
+                    changeMotion(.positionY,point:CGPoint(x:$0,y:0))
+                }
+            } else {
+                motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
+                    changeMotion(.position,point:CGPoint(x:$0,y:motionValue.position.y))
+                }
+                motionSlider("세로 위치",value:value.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.position) {
+                    changeMotion(.position,point:CGPoint(x:motionValue.position.x,y:$0))
+                }
             }
             motionSlider("크기",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
                 changeMotion(.scale,point:CGPoint(x:$0,y:0))
@@ -788,7 +832,7 @@ extension EditorView {
                 motionKeySelection = [MotionKeyReference(channel: channel, time: time)]
                 playhead = draft.globalTime(time)
             }
-            if channel == .position || channel == .scale { draft.panRange = nil }
+            if [.position, .positionX, .positionY, .scale].contains(channel) { draft.panRange = nil }
             motionDraft = draft; updateMotionStill()
         } label: {
             Image(systemName: key == nil ? "diamond" : "diamond.fill")
@@ -981,6 +1025,14 @@ extension EditorView {
                 Button("2배 길이") { transformSelectedMotionKeys(scale: 2) }
             }.buttonStyle(.bordered).disabled(motionActiveSelection.count < 2)
             HStack {
+                Text(String(format: "길이 %.2f배", motionTimeScale)).monospacedDigit()
+                Slider(value: $motionTimeScale, in: 0.1...4, step: 0.05)
+                Button("적용") { transformSelectedMotionKeys(scale: motionTimeScale) }
+                    .buttonStyle(.bordered)
+            }.disabled(motionActiveSelection.count < 2)
+            Toggle("선택 키 구간 반복 재생", isOn: $motionLoopSelection)
+                .disabled(motionActiveSelection.map(\.time).min() == motionActiveSelection.map(\.time).max())
+            HStack {
                 Button("반복 추가") { repeatSelectedMotionKeys(pingPong: false) }
                 Button("왕복 추가") { repeatSelectedMotionKeys(pingPong: true) }
             }.buttonStyle(.bordered).disabled(motionActiveSelection.count < 2)
@@ -1018,6 +1070,7 @@ extension EditorView {
             }.pickerStyle(.segmented)
             motionSegmentGraph
             Text("사용자 지정 베지어").font(.system(size: 13,weight: .bold))
+            motionBezierHandleEditor
             ForEach(0..<4,id: \.self) { index in
                 HStack {
                     Text(["X1","Y1","X2","Y2"][index]).font(.caption)
@@ -1042,6 +1095,48 @@ extension EditorView {
                 }
             }
         }.font(.caption).tint(AppTheme.accent)
+    }
+
+    var motionBezierHandleEditor: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width - 32), h = max(1, geo.size.height - 24)
+            func point(_ x: Double, _ y: Double) -> CGPoint {
+                CGPoint(x: 16 + w * x, y: 12 + h * (2 - y) / 3)
+            }
+            let a = point(0, 0), b = point(1, 1)
+            let p1 = point(motionBezier[0], motionBezier[1])
+            let p2 = point(motionBezier[2], motionBezier[3])
+            ZStack(alignment: .topLeading) {
+                Path { path in
+                    path.move(to: a); path.addLine(to: b)
+                    path.move(to: a); path.addLine(to: p1)
+                    path.move(to: b); path.addLine(to: p2)
+                }.stroke(AppTheme.secondaryText.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                Path { path in
+                    path.move(to: a); path.addCurve(to: b, control1: p1, control2: p2)
+                }.stroke(AppTheme.accent, lineWidth: 2)
+                ForEach(0..<2, id: \.self) { i in
+                    Circle().fill(AppTheme.accent).frame(width: 16, height: 16)
+                        .padding(10).contentShape(Rectangle())
+                        .position(i == 0 ? p1 : p2)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("motionBezierHandles")).onChanged { event in
+                            motionBezier[i * 2] = min(1, max(0, Double((event.location.x - 16) / w)))
+                            motionBezier[i * 2 + 1] = min(2, max(-1, Double(2 - (event.location.y - 12) / h * 3)))
+                        })
+                        .accessibilityLabel(i == 0 ? "첫 번째 베지어 핸들" : "두 번째 베지어 핸들")
+                }
+            }.coordinateSpace(name: "motionBezierHandles")
+        }.frame(height: 132).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityHint("핸들을 드래그하고 베지어 적용을 누르세요. 아래 슬라이더에서도 조절할 수 있습니다.")
+    }
+
+    var motionLoopRange: ClosedRange<Double>? {
+        guard motionLoopSelection, let draft = motionDraft,
+              let first = motionKeySelection.map(\.time).min(),
+              let last = motionKeySelection.map(\.time).max(),
+              last - first > 0.08 * draft.rate,
+              draft.storageRange.contains(first), draft.storageRange.contains(last) else { return nil }
+        return draft.globalTime(first)...draft.globalTime(last)
     }
 
     var motionSegmentGraph: some View {
@@ -1084,14 +1179,30 @@ extension EditorView {
     }
 
     func motionPathOverlay(_ draft: VisualMotionDraft,size: CGSize) -> some View {
-        let points = (draft.tracks.position ?? []).filter { draft.storageRange.contains($0.time) }
+        let points: [MotionPoint]
+        if draft.tracks.hasIndependentPosition {
+            let times = Array(Set((draft.tracks.times(for: .positionX, in: draft.storageRange) +
+                draft.tracks.times(for: .positionY, in: draft.storageRange)))).sorted()
+            points = times.map { time in
+                let p = draft.value(at: draft.globalTime(time)).position
+                return MotionPoint(time: time, x: p.x, y: p.y)
+            }
+        } else {
+            points = (draft.tracks.position ?? []).filter { draft.storageRange.contains($0.time) }
+        }
         return Canvas { ctx,_ in
             guard points.count > 1 else { return }
             var path = Path()
             func pixel(_ point: CGPoint) -> CGPoint { CGPoint(x:point.x*size.width,y:point.y*size.height) }
             path.move(to:pixel(CGPoint(x:points[0].x,y:points[0].y)))
             for (a,b) in zip(points,points.dropFirst()) {
-                for i in 1...24 { path.addLine(to:pixel(MotionInterpolation.sample(from:a,to:b,progress:Double(i)/24))) }
+                for i in 1...24 {
+                    let fraction = Double(i)/24
+                    let point = draft.tracks.hasIndependentPosition
+                        ? draft.value(at: draft.globalTime(a.time + (b.time-a.time)*fraction)).position
+                        : MotionInterpolation.sample(from:a,to:b,progress:fraction)
+                    path.addLine(to: pixel(point))
+                }
             }
             ctx.stroke(path,with:.color(AppTheme.accent),style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
             for p in points {
