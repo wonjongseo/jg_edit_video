@@ -86,6 +86,9 @@ struct EditorView: View {
     @State var generatingSpeech = false
     @State var generatingCaptions = false
     @State var captionError: String?
+    @State var captionRecognitionTask: Task<Void, Never>?
+    @AppStorage("editor.captionUseMixedAudio") var captionUseMixedAudio = false
+    @AppStorage("editor.captionShortSegments") var captionShortSegments = false
     @State var fontImportRequest: FontImportRequest?
     @State var pendingFontImportError: String?
     @State var fontImportError: String?
@@ -550,6 +553,7 @@ struct EditorView: View {
             finishMotionEditor(save:true, rebuild:false)
             advancedVisualRefresh?.cancel()
             advancedTask?.cancel()
+            captionRecognitionTask?.cancel()
             smartEditPlan = nil
             effectRefreshTask?.cancel()
             transitionRefreshTask?.cancel(); transitionRefreshTask = nil
@@ -803,7 +807,8 @@ struct EditorView: View {
                 generateCaptions(locale: locale, translateAfter: captionLanguageTranslateAfter)
             }
         }) {
-            CaptionLanguagePicker(translateAfter: captionLanguageTranslateAfter) { locale in
+            CaptionLanguagePicker(translateAfter: captionLanguageTranslateAfter,
+                                  useMixedAudio: $captionUseMixedAudio, shortSegments: $captionShortSegments) { locale in
                 pendingCaptionLocale = locale
             }
         }
