@@ -1148,6 +1148,30 @@ extension EditorView {
                 AudioValueSlider(title:"구간 음량",value:value,bounds:0...1,step:0.01,format:{ "\(Int(($0*100).rounded()))%" }) { next in
                     editAudioKeyframeDraft(cue) { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:next) }
                 }.disabled(!inside || (!audioKeyframeAutoAdd && key == nil))
+                Divider()
+                let balance = draft.balance(at:sourceTime)
+                let balanceKey = (draft.balancePoints ?? []).first { abs($0.sourceTime-sourceTime)<=1.0/60 }
+                let balanceTimes = (draft.balancePoints ?? []).filter { $0.sourceTime >= range.sourceStart && $0.sourceTime <= range.sourceStart+range.sourceLength }
+                Text("좌우 밸런스 키프레임").font(.system(size:13,weight:.bold))
+                standardSelectionTimeStrip(range:range.start...range.end,keys:balanceTimes.map { range.time(at:($0.sourceTime-range.sourceStart)/range.sourceLength) })
+                AudioValueSlider(title:"좌우 밸런스",value:balance,bounds:-1...1,step:0.01,format:{
+                    abs($0)<0.005 ? "중앙" : ($0<0 ? "L " : "R ")+String(Int(abs($0)*100))+"%"
+                }) { next in
+                    editAudioKeyframeDraft(cue) { $0.setBalancePoint(at:balanceKey?.sourceTime ?? sourceTime,value:next) }
+                }.disabled(!inside || (!audioKeyframeAutoAdd && balanceKey == nil))
+                HStack {
+                    Button(balanceKey == nil ? "밸런스 키 추가" : "밸런스 키 삭제") {
+                        editAudioKeyframeDraft(cue) {
+                            if let balanceKey { $0.balancePoints?.removeAll { abs($0.sourceTime-balanceKey.sourceTime)<0.000001 } }
+                            else { $0.setBalancePoint(at:sourceTime,value:balance) }
+                        }
+                    }.disabled(!inside)
+                    Spacer()
+                    Button("밸런스 전체 삭제",role:.destructive) { editAudioKeyframeDraft(cue) { $0.balancePoints = nil } }
+                        .disabled(draft.balancePoints?.isEmpty != false)
+                }.font(.caption).buttonStyle(.bordered)
+                Text("원본 소리를 스테레오로 준비해 좌우 채널 음량을 조정합니다. 키 변경 시 미리보기를 다시 준비합니다.")
+                    .font(.caption2).foregroundStyle(AppTheme.secondaryText)
                 EditorActionGrid {
                     mainClipAction("복사",icon:"doc.on.doc") { audioKeyframeCopiedValue = key?.value }.disabled(key == nil)
                     mainClipAction("붙여넣기",icon:"doc.on.clipboard") {
