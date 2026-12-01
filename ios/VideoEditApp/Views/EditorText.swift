@@ -84,7 +84,7 @@ extension EditorView {
                 EditorHeaderActionButton(.cancel, label: "텍스트 편집 취소") { finishTextMode(save: false) }
                 Spacer(minLength: 0)
                 VStack(spacing: 2) {
-                    Text("텍스트 편집").font(.system(size: 15, weight: .semibold))
+                    Text("텍스트 및 자막 편집").font(.system(size: 13, weight: .semibold))
                     Text("실시간 미리보기").font(.system(size: 10))
                         .foregroundStyle(AppTheme.secondaryText)
                 }
@@ -98,23 +98,13 @@ extension EditorView {
                     ForEach([("입력", "keyboard"), ("스타일", "textformat.alt"),
                              ("색상", "paintpalette"), ("글꼴", "textformat"),
                              ("정렬", "text.alignleft"), ("애니메이션", "circle.lefthalf.filled")], id: \.0) { tab, icon in
-                        Button {
+                        EditorControlTab(title: tab, icon: icon, selected: textTab == tab) {
                             textTab = tab
                             textFocused = tab == "입력"
                             if tab == "애니메이션" { textAnimationPreviewTime = 0 }
-                        } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: icon).font(.system(size: 19, weight: .medium))
-                                Text(tab).font(.system(size: 10, weight: .medium)).lineLimit(1)
-                            }
-                            .frame(minWidth: 47, minHeight: 48)
-                            .foregroundStyle(textTab == tab ? AppTheme.accent : AppTheme.secondaryText)
-                            .background(textTab == tab ? AppTheme.accent.opacity(0.13) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 10))
-                        }.accessibilityLabel(tab)
-                            .accessibilityAddTraits(textTab == tab ? .isSelected : []).id(tab)
+                        }.frame(minWidth: 74).id(tab)
                     }
-                }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 7)
+                }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.tabs"), anchor: .leading)
             Divider()
             if textTab == "입력" {
