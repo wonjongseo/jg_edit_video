@@ -141,9 +141,10 @@ extension EditorView {
                     ForEach(previewOverlays.filter {
                         $0.hidden != true && ($0.interval(duration: project.duration).contains(trimOverlayTime ?? playhead) || (overlayDraftMode && editingOverlay == $0.id))
                     }) { item in
-                        let storedPosition = MotionPoint.position(item.motion, at: trimOverlayTime ?? playhead, fallback: CGPoint(x: item.x, y: item.y))
+                        let pose = item.motionValue(at: trimOverlayTime ?? playhead)
+                        let storedPosition = pose.position
                         let position = overlayDragPosition?.id == item.id ? (overlayDragPosition?.point ?? storedPosition) : storedPosition
-                        let layoutItem = itemWithPreviewBox(textPreviewItem(item))
+                        let layoutItem = itemWithPreviewBox(textPreviewItem(item).animatedText(at: trimOverlayTime ?? playhead))
                         let layout = OverlayArtwork.layout(for: layoutItem, in: CGSize(width: width, height: height))
                         let size = layout.size
                         let animationTime = trimOverlayTime ?? playhead
@@ -268,8 +269,10 @@ extension EditorView {
                         // 텍스트, 배경, 선택 테두리와 핸들을 하나의 좌표계에서 변환합니다.
                         // 크기/회전/페이드는 장식을 추가한 뒤 적용해야 서로 어긋나지 않습니다.
                         .compositingGroup()
-                        .scaleEffect(displayedAnimation.scale * item.scale(at: animationTime) / item.safeScale)
-                        .rotationEffect(.degrees(item.rotation(at: animationTime) + displayedAnimation.rotation))
+                        .scaleEffect(x: displayedAnimation.scale * item.scale(at: animationTime) / item.safeScale * pose.axisScale.width,
+                                     y: displayedAnimation.scale * item.scale(at: animationTime) / item.safeScale * pose.axisScale.height,
+                                     anchor: UnitPoint(x: pose.anchor.x, y: pose.anchor.y))
+                        .rotationEffect(.degrees(item.rotation(at: animationTime) + displayedAnimation.rotation), anchor: UnitPoint(x: pose.anchor.x, y: pose.anchor.y))
                         .opacity(displayedAnimation.opacity)
                         .position(x: (position.x + displayedAnimation.x) * width, y: (position.y + displayedAnimation.y) * height)
                     }
