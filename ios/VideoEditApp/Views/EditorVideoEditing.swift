@@ -83,7 +83,17 @@ extension EditorView {
         }
     }
 
-    // 기존 화면의 하단 패널만 교체합니다.
+    var usesSingleRowTools: Bool {
+        guard !textMode, advancedVisualDraft == nil, !showLayerManagementPanel, contextualOption == nil else { return false }
+        switch standardToolRoute {
+        case .main(_, let tool): return tool == .actions
+        case .overlay, .pip: return contextualMoreTrack == nil
+        case .legacyAudio: return false
+        default: return true
+        }
+    }
+
+    // 단일 행은 고정 높이, 실제 설정 및 더보기는 기존 상세 편집 패널을 유지합니다.
     func standardToolPanel(height: CGFloat) -> some View {
         return Group {
             if textMode {
@@ -121,6 +131,8 @@ extension EditorView {
                         .padding(.bottom, EditorInlinePanelMetrics.buttonSpacing)
                     }.scrollIndicators(.visible).id(tool)
                 }
+            } else if usesSingleRowTools {
+                toolPanel.frame(maxWidth: .infinity)
             } else {
                 ScrollView(.vertical) {
                     toolPanel.frame(maxWidth: .infinity)
@@ -163,7 +175,16 @@ extension EditorView {
     }
 
     // 타임라인에서 메인 클립을 탭하면 전용 메뉴로 전환하고 전체 도구로 돌아갈 수 있습니다.
+    @ViewBuilder
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
+        if tool == .actions {
+            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
+                mainClipAction("미디어 추가", icon: "plus.rectangle") { openMainMediaPickerAtPlayhead() }
+                    .disabled(importing || audioBusy)
+                    .accessibilityHint("재생 위치의 클립 경계에 추가")
+                mainClipActionGrid(clip)
+            }.accessibilityIdentifier("editor.mainClipPanel")
+        } else {
         VStack(spacing: 2) {
             mainClipPanelHeader(clip, tool: tool)
             Group {
@@ -194,6 +215,7 @@ extension EditorView {
         .background(AppTheme.background)
         .contentShape(Rectangle())
         .accessibilityIdentifier("editor.mainClipPanel")
+        }
     }
 
     func sharedVideoMenuHeader(title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
@@ -235,8 +257,7 @@ extension EditorView {
     }
 
     func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: EditorInlinePanelMetrics.buttonSpacing), count: 5),
-                  spacing: EditorInlinePanelMetrics.buttonSpacing) {
+        HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
             ForEach(SharedVideoTool.allCases) { tool in
                 mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete) {
                     performSharedVideoTool(tool, clip: clip, layer: layer)
@@ -778,32 +799,15 @@ extension EditorView {
         }
     }
 
+    @ViewBuilder
     var generalToolPanel: some View {
-        VStack(spacing: 0) {
-            if hasContextualInspectorActions {
-                HStack {
-                    Image(systemName: tools.first(where: { $0.1 == activeTool })?.0 ?? "slider.horizontal.3")
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
-                    Text(activeTool).font(.system(size: 12, weight: .semibold))
-                    if let description = selectedItemDescription {
-                        Text("· \(description)").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
-                            .accessibilityLabel("선택 항목: \(description)")
-                    }
-                    Spacer(minLength: 4)
-                    Button { inspectorOpen.toggle() } label: {
-                        Image(systemName: inspectorOpen ? "chevron.down" : "chevron.up").frame(width: 38, height: 30)
-                    }.accessibilityLabel(inspectorOpen ? "도구 접기" : "도구 펼치기")
-                }.padding(.horizontal, 12)
-                if inspectorOpen {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        AnyView(inspectorActions)
-                            .padding(.horizontal, 12).padding(.vertical, 3)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }.font(.system(size: 12, weight: .medium)).frame(height: 48)
-                }
+        if hasContextualInspectorActions {
+            EditorSingleRowActions(back: { leaveContextualTools() }) {
+                inspectorActions
             }
+        } else {
             toolNavigation
-        }.padding(.vertical, 2).background(AppTheme.background)
+        }
     }
 
     var inspectorActions: some View {
