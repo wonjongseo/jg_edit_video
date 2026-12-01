@@ -3816,6 +3816,25 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(black.alphaAndColor(red:1,green:1,blue:1).3,1,accuracy:0.001)
     }
 
+    func testBottomToolOffsetRestoresIndependentlyByModeAndSession() {
+        let memory = EditorBrowseMemory()
+        let viewCopy = memory
+        XCTAssertEqual(memory.toolOffset(for: "easy"), 0)
+        memory.rememberToolOffset(137.5, for: "easy")
+        memory.rememberToolOffset(284.25, for: "pro")
+        XCTAssertEqual(viewCopy.toolOffset(for: "easy"), 137.5)
+        XCTAssertEqual(viewCopy.toolOffset(for: "pro"), 284.25)
+        memory.rememberToolOffset(.nan, for: "easy")
+        memory.rememberToolOffset(-4, for: "easy")
+        XCTAssertEqual(memory.toolOffset(for: "easy"), 137.5)
+        XCTAssertEqual(EditorBrowseMemory.clampedToolOffset(137.5, maximum: 90), 90)
+        XCTAssertEqual(EditorBrowseMemory.clampedToolOffset(137.5, maximum: -10), 0)
+        XCTAssertEqual(EditorBrowseMemory.clampedToolOffset(.infinity, maximum: 90), 0)
+        XCTAssertEqual(EditorBrowseMemory().toolOffset(for: "easy"), 0)
+        memory.rememberToolOffset(0, for: "easy")
+        XCTAssertEqual(viewCopy.toolOffset(for: "easy"), 0)
+    }
+
     func testBrowseMemoryIsolatedByPageCategorySearchAndSession() {
         let memory = EditorBrowseMemory()
         let effects = EditorBrowseKey(page: "effect.list", category: "빛", search: "")
