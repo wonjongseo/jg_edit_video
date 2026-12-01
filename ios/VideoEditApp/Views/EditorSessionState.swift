@@ -123,6 +123,37 @@ enum TimelinePanTrim {
     case track(StudioTrack, Bool)
 }
 
+enum TimelineTextDropTarget: Equatable {
+    case existing(TrackKind)
+    case new(before: TrackKind?)
+}
+
+// 실제 측정된 행의 중앙은 기존 행, 경계는 새 행 생성의 드롭 영역입니다.
+enum TimelineTextDropLayout {
+    static let boundaryBand: CGFloat = 8
+    static let footerHeight: CGFloat = 44
+
+    static func target(y: CGFloat, order: [TrackKind], frames: [TrackKind: CGRect],
+                       allowed: Set<TrackKind>, spacing: CGFloat) -> TimelineTextDropTarget? {
+        guard y.isFinite else { return nil }
+        for id in order {
+            guard let frame = frames[id] else { continue }
+            if abs(y - frame.minY) <= boundaryBand {
+                return .new(before: id)
+            }
+        }
+        if let last = order.last, let frame = frames[last],
+           y >= frame.maxY - boundaryBand, y <= frame.maxY + spacing + footerHeight {
+            return .new(before: nil)
+        }
+        for id in order where allowed.contains(id) {
+            guard let frame = frames[id] else { continue }
+            if y >= frame.minY, y <= frame.maxY { return .existing(id) }
+        }
+        return nil
+    }
+}
+
 struct TimelineHeldClip {
     enum Target {
         case main(UUID)
