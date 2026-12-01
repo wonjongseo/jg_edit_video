@@ -606,6 +606,15 @@ enum EditorDetailWorkspaceMath {
 
 
 // 일반 트랙의 버튼과 더보기 그리드가 같은 시각 규칙을 사용합니다.
+enum EditorToolbarMetrics {
+    static let width: CGFloat = 64
+    static let height: CGFloat = 44
+    static let iconSize: CGFloat = 15
+    static let labelSize: CGFloat = 9
+    static let spacing: CGFloat = 6
+    static let contentSpacing: CGFloat = 3
+}
+
 enum EditorActionLayout {
     static let columns = 4
     static let tileHeight: CGFloat = 46
@@ -635,7 +644,7 @@ struct EditorSingleRowActions<Content: View>: View {
         HStack(spacing: 4) {
             EditorBackButton(label: "전체 도구", action: back).frame(width: 44, height: 44)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: EditorActionLayout.spacing) {
+                HStack(spacing: EditorToolbarMetrics.spacing) {
                     content()
                 }.fixedSize(horizontal: true, vertical: false)
                     .environment(\.editorSingleRowActions, true)
@@ -652,25 +661,27 @@ struct EditorActionTile: View {
     var emphasized = false
     var destructive = false
     var status: String? = nil
+    var toolbar: Bool = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.editorSingleRowActions) private var singleRow
 
     var body: some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: singleRow ? 15 : 17, weight: .semibold))
-            Text(title).font(.system(size: singleRow ? 9 : 10, weight: .medium))
+        let flat = toolbar || singleRow
+        return VStack(spacing: flat ? EditorToolbarMetrics.contentSpacing : 4) {
+            Image(systemName: icon).font(.system(size: flat ? EditorToolbarMetrics.iconSize : 17, weight: .semibold))
+            Text(title).font(.system(size: flat ? EditorToolbarMetrics.labelSize : 10, weight: .medium))
                 .lineLimit(status == nil ? 1 : 2).minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
-            if let status {
+            if let status, !flat {
                 Text(status).font(.system(size: 9, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
         }
-        .foregroundStyle(destructive ? Color.red : emphasized ? AppTheme.accent : AppTheme.primaryText)
-        .frame(width: singleRow ? 64 : nil)
-        .frame(maxWidth: singleRow ? nil : .infinity)
-        .frame(height: singleRow ? 44 : (status == nil ? EditorActionLayout.tileHeight : 66))
-        .background(emphasized ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
+        .foregroundStyle(destructive ? Color.red : emphasized ? AppTheme.accent : flat ? AppTheme.secondaryText : AppTheme.primaryText)
+        .frame(width: flat ? EditorToolbarMetrics.width : nil)
+        .frame(maxWidth: flat ? nil : .infinity)
+        .frame(height: flat ? EditorToolbarMetrics.height : (status == nil ? EditorActionLayout.tileHeight : 66))
+        .background(flat ? Color.clear : emphasized ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                     in: RoundedRectangle(cornerRadius: 10))
         .opacity(enabled ? 1 : 0.4)
         .contentShape(Rectangle())
