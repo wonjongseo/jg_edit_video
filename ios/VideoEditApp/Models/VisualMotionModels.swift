@@ -116,7 +116,7 @@ struct VisualMotionTracks: Codable, Equatable {
     mutating func separatePositionAxes(at time: Double, fallback: CGPoint) -> Bool {
         guard !hasIndependentPosition, time.isFinite, fallback.x.isFinite, fallback.y.isFinite else { return false }
         let source = position ?? []
-        guard source.allSatisfy({ MotionInterpolation.parts($0.easing).spatial == 0 }) else { return false }
+        guard source.allSatisfy({ MotionInterpolation.parts($0.easing).spatial == 0 && MotionInterpolation.handles($0.easing) == nil }) else { return false }
         let points = source.isEmpty ? [MotionPoint(time: time, x: fallback.x, y: fallback.y)] : source
         self[.positionX] = points.map { MotionPoint(time: $0.time, x: $0.x, y: 0, easing: $0.easing) }
         self[.positionY] = points.map { MotionPoint(time: $0.time, x: $0.y, y: 0, easing: $0.easing) }
@@ -254,10 +254,21 @@ struct VisualMotionTracks: Codable, Equatable {
             var updated = point
             let previous = MotionInterpolation.parts(point.easing)
             updated.easing = MotionInterpolation.combined(temporal: temporal ?? previous.temporal,
-                spatial: channel == .position ? (spatial ?? previous.spatial) : 0)
+                spatial: channel == .position ? (spatial ?? previous.spatial) : 0,
+                handles: channel == .position && spatial == nil ? MotionInterpolation.handles(point.easing) : nil)
             return updated
         }
     }
+    mutating func setSpatialHandles(at time: Double, handles: [Double]) {
+        guard handles.count == 4, handles.allSatisfy(\.isFinite) else { return }
+        position = position?.map { point in
+            guard abs(point.time-time)<0.000001 else { return point }
+            var copy = point
+            copy.easing = MotionInterpolation.combined(temporal:MotionInterpolation.parts(point.easing).temporal,spatial:0,handles:handles)
+            return copy
+        }
+    }
+
     @discardableResult
     mutating func moveSelection(_ selection: Set<MotionKeyReference>, delta: Double, in range: ClosedRange<Double>) -> Bool {
         guard delta.isFinite, !selection.isEmpty else { return false }
@@ -303,7 +314,7 @@ struct VisualMotionTracks: Codable, Equatable {
             guard let points = self[channel] else { continue }
             self[channel] = points.map { point in
                 var value = point
-                if abs(value.time-time) < 0.000001 { value.easing = MotionInterpolation.combined(temporal: easing, spatial: MotionInterpolation.parts(point.easing).spatial) }
+                if abs(value.time-time) < 0.000001 { value.easing = MotionInterpolation.combined(temporal: easing, spatial: MotionInterpolation.parts(point.easing).spatial, handles: MotionInterpolation.handles(point.easing)) }
                 return value
             }
         }
@@ -691,8 +702,34 @@ enum MotionInterpolation {
         let spatial = tokens.count > 1 ? (Double(tokens[1]) ?? 0) : 0
         return (temporal, spatial.isFinite ? min(1, max(-1, spatial)) : 0)
     }
-    static func combined(temporal: String, spatial: Double) -> String {
-        spatial == 0 ? temporal : temporal + "|" + String(spatial)
+    static func handles(_ value: String?) -> [Double]? {
+        let tokens = (value ?? "").split(separator:"|",omittingEmptySubsequences:false)
+        guard tokens.count >= 3 else { return nil }
+        let values = tokens[2].split(separator:",").compactMap { Double($0) }
+        guard values.count == 4,values.allSatisfy(\.isFinite) else { return nil }
+        return values.map { min(3,max(-3,$0)) }
+    }
+
+    static func combined(temporal: String, spatial: Double, handles: [Double]? = nil) -> String {
+        if let handles,handles.count == 4,handles.allSatisfy(\.isFinite) {
+            return temporal+"|0|"+handles.map { String(min(3,max(-3,$0))) }.joined(separator:",")
+        }
+        return spatial == 0 ? temporal : temporal + "|" + String(spatial)
+    }
+
+    static func spatialControls(from a: MotionPoint,to b: MotionPoint) -> [CGPoint] {
+        let bend = parts(a.easing).spatial
+        let h = handles(a.easing) ?? [1.0/3,2*bend/3,2.0/3,2*bend/3]
+        let dx = b.x-a.x,dy = b.y-a.y
+        return [CGPoint(x:a.x+dx*h[0]-dy*h[1],y:a.y+dy*h[0]+dx*h[1]),
+                CGPoint(x:a.x+dx*h[2]-dy*h[3],y:a.y+dy*h[2]+dx*h[3])]
+    }
+
+    static func spatialCoefficients(_ point: CGPoint,from a: MotionPoint,to b: MotionPoint) -> (Double,Double)? {
+        let dx=b.x-a.x,dy=b.y-a.y, norm=dx*dx+dy*dy
+        guard norm>0.00000001 else { return nil }
+        let x=Double(point.x)-a.x,y=Double(point.y)-a.y
+        return (min(3,max(-3,(x*dx+y*dy)/norm)),min(3,max(-3,(-x*dy+y*dx)/norm)))
     }
     static func bezier(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) -> String {
         "bezier:" + [x1,y1,x2,y2].map { String($0) }.joined(separator: ",")
@@ -742,6 +779,12 @@ enum MotionInterpolation {
     }
     static func sample(from a: MotionPoint, to b: MotionPoint, progress raw: Double) -> CGPoint {
         let t = progress(a.easing, at: raw)
+        if handles(a.easing) != nil {
+            let control = spatialControls(from:a,to:b), u=1-t
+            let x = u*u*u*a.x+3*u*u*t*control[0].x+3*u*t*t*control[1].x+t*t*t*b.x
+            let y = u*u*u*a.y+3*u*u*t*control[0].y+3*u*t*t*control[1].y+t*t*t*b.y
+            return CGPoint(x:x,y:y)
+        }
         let bend = parts(a.easing).spatial
         let dx = b.x-a.x, dy = b.y-a.y
         let spatial = 2*(1-t)*t*bend
@@ -838,7 +881,8 @@ struct MotionKeyClipboard: Codable, Equatable {
                 if i > 0 {
                     let curve = MotionInterpolation.parts(ordered[i-1].easing)
                     let reversed = curve.temporal.hasPrefix("reverse:") ? String(curve.temporal.dropFirst(8)) : "reverse:" + curve.temporal
-                    p.easing = MotionInterpolation.combined(temporal: reversed, spatial: -curve.spatial)
+                    let handles = MotionInterpolation.handles(ordered[i-1].easing).map { [1-$0[2],-$0[3],1-$0[0],-$0[1]] }
+                    p.easing = MotionInterpolation.combined(temporal: reversed, spatial: -curve.spatial, handles: handles)
                 } else { p.easing = nil }
                 return p
             }
