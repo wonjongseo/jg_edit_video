@@ -668,6 +668,23 @@ enum EditorAdaptiveLayout {
     }
 }
 
+// 일반 작업 공간의 재생 버튼은 좌우 동일 폭으로 배치합니다.
+struct EditorCenteredTransportLayout {
+    let centerWidth: CGFloat
+    let sideWidth: CGFloat
+    let historyButtonWidth: CGFloat
+    let transportButtonWidth: CGFloat
+
+    init(width: CGFloat, precision: Bool) {
+        let available = max(0, width.isFinite ? width : 0)
+        let count: CGFloat = precision ? 3 : 1
+        centerWidth = min(available, count * 44)
+        sideWidth = max(0, (available - centerWidth) / 2)
+        historyButtonWidth = min(44, sideWidth / 2)
+        transportButtonWidth = centerWidth / count
+    }
+}
+
 struct EditorWorkspaceWidths: Equatable {
     let total: CGFloat
     let preview: CGFloat
