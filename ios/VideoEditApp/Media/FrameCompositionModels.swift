@@ -113,6 +113,21 @@ struct FrameArtwork {
     let overlay: CanvasOverlay
     let image: CIImage
     let frames: [(CGImage, Double)]
+    var opacityVariants: [CIImage] = []
+
+    func image(at time: Double) -> CIImage {
+        guard opacityVariants.count == 4 else { return image }
+        let value = overlay.motionValue(at: time)
+        let fill = value.scalar(.textFillOpacity), background = value.scalar(.textBackgroundOpacity)
+        func blend(_ a: CIImage, _ b: CIImage, _ fraction: Double) -> CIImage {
+            if fraction <= 0 { return a }; if fraction >= 1 { return b }
+            return a.applyingFilter("CIDissolveTransition", parameters: [
+                kCIInputTargetImageKey: b, kCIInputTimeKey: fraction
+            ]).cropped(to: a.extent)
+        }
+        return blend(blend(opacityVariants[0], opacityVariants[1], fill),
+                     blend(opacityVariants[2], opacityVariants[3], fill), background)
+    }
 }
 
 final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
