@@ -325,7 +325,13 @@ extension EditorView {
                             timelineRow(row, width: width, pps: pps)
                         }
                         .id(row.id)
-                        .background(trackRowDrag?.id == row.id || timelineTextDropRow == row.id ? AppTheme.accent.opacity(0.16) : .clear)
+                        .background(trackRowDrag?.id == row.id || timelineTextDropTarget == .existing(row.id) ? AppTheme.accent.opacity(0.16) : .clear)
+                        .overlay(alignment: .top) {
+                            if timelineTextDropTarget == .new(before: row.id) {
+                                timelineNewTextRowIndicator
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .overlay {
                             if let drag = trackRowDrag, drag.targetIndex == index, drag.startIndex != index {
                                 Rectangle().fill(AppTheme.accent).frame(height: 2)
@@ -333,6 +339,23 @@ extension EditorView {
                                     .allowsHitTesting(false)
                             }
                         }
+                    }
+                    if isDraggingTextBetweenRows {
+                        HStack(spacing: 0) {
+                            Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
+                                .frame(width: labelWidth)
+                            Text("새 텍스트 트랙").font(.system(size: 10, weight: .medium))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .foregroundStyle(timelineTextDropTarget == .new(before: nil) ? AppTheme.accent : AppTheme.secondaryText)
+                        .frame(height: TimelineTextDropLayout.footerHeight)
+                        .background(AppTheme.elevated.opacity(0.4))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 5)
+                                .strokeBorder(timelineTextDropTarget == .new(before: nil) ? AppTheme.accent : AppTheme.secondaryText.opacity(0.4),
+                                              style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        }
+                        .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }.padding(.bottom, 4)
                     .coordinateSpace(name: "timeline.trackContent")
@@ -1330,6 +1353,23 @@ extension EditorView {
         return .track(row)
     }
 
+    var isDraggingTextBetweenRows: Bool {
+        guard let hold = timelineHeldClip, hold.vertical == true,
+              case .track(let row) = hold.target, case .overlay(let id) = row.id else { return false }
+        return project.canvasOverlays.contains { $0.id == id && $0.text != nil && $0.locked != true }
+    }
+
+    var timelineNewTextRowIndicator: some View {
+        HStack(spacing: 4) {
+            Rectangle().fill(AppTheme.accent).frame(height: 2)
+            Label("새 트랙", systemImage: "plus").font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(AppTheme.accentForeground)
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .background(AppTheme.accent, in: Capsule())
+            Rectangle().fill(AppTheme.accent).frame(height: 2)
+        }.offset(y: -7)
+    }
+
     func updateHeldTimelineClip(_ delta: CGPoint, labelWidth: CGFloat, pps: CGFloat) {
         guard var hold = timelineHeldClip, pps > 0 else { return }
         if hold.vertical == nil {
@@ -1340,13 +1380,15 @@ extension EditorView {
             guard case .track(let row) = hold.target, case .overlay(let id) = row.id,
                   project.canvasOverlays.contains(where: { $0.id == id && $0.text != nil && $0.locked != true }) else { return }
             let y = hold.anchor.y + delta.y
-            let target = visibleStudioLanes.first { lane in
-                guard lane.id != row.rowID, lane.icon == "textformat", let frame = timelineHeaderFrames[lane.id],
-                      y >= frame.minY, y <= frame.maxY else { return false }
-                return !lane.clips.contains { row.start < $0.end - 0.000001 && $0.start < row.end - 0.000001 }
-            }
-            if timelineTextDropRow != target?.id {
-                timelineTextDropRow = target?.id
+            let lanes = visibleStudioLanes
+            let allowed = Set(lanes.filter { lane in
+                lane.id != row.rowID && lane.icon == "textformat" &&
+                    !lane.clips.contains { row.start < $0.end - 0.000001 && $0.start < row.end - 0.000001 }
+            }.map(\.id))
+            let target = TimelineTextDropLayout.target(y: y, order: lanes.map(\.id),
+                frames: timelineHeaderFrames, allowed: allowed, spacing: trackLaneSpacing)
+            if timelineTextDropTarget != target {
+                timelineTextDropTarget = target
                 if target != nil { UISelectionFeedbackGenerator().selectionChanged() }
             }
             return
@@ -1370,15 +1412,19 @@ extension EditorView {
 
     func finishHeldTimelineClip(_ delta: CGPoint, cancelled: Bool, pps: CGFloat) {
         guard let hold = timelineHeldClip else { return }
-        let destination = timelineTextDropRow
-        timelineHeldClip = nil; timelineTextDropRow = nil
+        let destination = timelineTextDropTarget
+        timelineHeldClip = nil; timelineTextDropTarget = nil
         defer { trackDrag = nil; resetClipDrag(); resetTimelineMoveEdge() }
         guard !cancelled, hold.vertical != nil, pps > 0 else { return }
         if hold.vertical == true {
             if case .track(let row) = hold.target, case .overlay(let id) = row.id,
-               case .overlay(let target)? = destination {
-                moveTextToTimelineRow(id, rowID: target)
-                selectTrack(row)
+               let destination {
+                switch destination {
+                case .existing(.overlay(let target)): moveTextToTimelineRow(id, rowID: target)
+                case .new(let before): insertTextTimelineRow(id, before: before)
+                default: return
+                }
+                if let moved = studioTracks.first(where: { $0.id == row.id }) { selectTrack(moved) }
             }
             return
         }
