@@ -49,6 +49,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
@@ -61,6 +64,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -251,15 +257,45 @@ private fun EmptyState(onCreate: () -> Unit) {
 @Composable
 private fun ProjectCard(project: EditProject, onClick: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceColor).clickable(onClick = onClick).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(15.dp)).background(Elevated), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(25.dp)) }
-        Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold); Text("${project.clips.size}개 클립 · ${project.duration.timeLabel()}", color = SecondaryText, fontSize = 12.sp); Text(project.modifiedAt.take(10), color = SecondaryText, fontSize = 11.sp) }
-        Box {
-            Text("···", Modifier.clickable { menu = true }.padding(12.dp), color = SecondaryText, fontSize = 20.sp)
-            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("이름 변경") }, onClick = { menu = false; onRename() })
-                androidx.compose.material3.DropdownMenuItem(text = { Text("복제") }, onClick = { menu = false; onDuplicate() })
-                androidx.compose.material3.DropdownMenuItem(text = { Text("삭제") }, onClick = { menu = false; onDelete() })
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceColor),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).clickable(onClick = onClick).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(72.dp).clip(RoundedCornerShape(15.dp)).background(Elevated), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(25.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold)
+                Text("${project.clips.size}개 클립 · ${project.duration.timeLabel()}", color = SecondaryText, fontSize = 12.sp)
+                Text(project.modifiedAt.take(10), color = SecondaryText, fontSize = 11.sp)
+            }
+        }
+        Box(Modifier.padding(end = 4.dp)) {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Rounded.MoreHoriz, contentDescription = "${project.name} 프로젝트 메뉴", tint = SecondaryText)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("이름 변경") },
+                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                    onClick = { menu = false; onRename() },
+                )
+                DropdownMenuItem(
+                    text = { Text("복제") },
+                    leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                    onClick = { menu = false; onDuplicate() },
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("삭제", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                    onClick = { menu = false; onDelete() },
+                )
             }
         }
     }

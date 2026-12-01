@@ -126,19 +126,36 @@ struct HomeView: View {
                             }
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 14)], spacing: 14) {
                                 ForEach(visibleProjects) { project in
-                                    VStack(spacing: 5) {
+                                    ZStack(alignment: .topTrailing) {
                                         Button { activeProject = project } label: {
                                             ProjectCard(project: project, firstClipURL: project.clips.first.map { library.mediaURL(for: $0, projectID: project.id) })
                                         }.buttonStyle(.plain)
-                                        ScrollView(.horizontal, showsIndicators: false) {
-                                            HStack(spacing: 4) {
-                                                Button("이름 변경", systemImage: "pencil") { editingNameProject = project; projectName = project.name }
-                                                Button("복제", systemImage: "plus.square.on.square") {
-                                                    do { activeProject = try library.duplicate(project) } catch { errorMessage = error.localizedDescription }
-                                                }
-                                                Button("삭제", systemImage: "trash", role: .destructive) { deletingProject = project }
-                                            }.font(.caption).buttonStyle(.bordered)
+
+                                        Menu {
+                                            Button("이름 변경", systemImage: "pencil") {
+                                                editingNameProject = project; projectName = project.name
+                                            }
+                                            Button("복제", systemImage: "plus.square.on.square") {
+                                                do { activeProject = try library.duplicate(project) } catch { errorMessage = error.localizedDescription }
+                                            }
+                                            Divider()
+                                            Button("삭제", systemImage: "trash", role: .destructive) {
+                                                deletingProject = project
+                                            }
+                                        } label: {
+                                            Image(systemName: "ellipsis")
+                                                .font(.system(size: 18, weight: .semibold))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 32, height: 32)
+                                                .background(.black.opacity(0.65), in: Circle())
+                                                .frame(width: 44, height: 44)
+                                                .contentShape(Rectangle())
                                         }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("프로젝트 메뉴")
+                                        .accessibilityHint(project.name)
+                                        .accessibilityIdentifier("home.projectActions")
+                                        .padding(4)
                                     }
                                 }
                             }
