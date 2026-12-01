@@ -934,6 +934,9 @@ extension EditorView {
                 if !textFocused { saveSharedDetailFraction(fraction, landscape: landscape) }
             }, preview: AnyView(VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
+                    })
                 if !textFocused { effectPreviewTransport }
             }), panel: AnyView(textModePanel(scrollOptions: true)))
     }
