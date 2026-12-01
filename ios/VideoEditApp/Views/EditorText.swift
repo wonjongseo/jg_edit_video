@@ -928,12 +928,14 @@ extension EditorView {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         // 입력 탭의 포커스 상태는 EditorView가 그대로 소유합니다.
         return EditorResizableSplit(size: size,
-            storedFraction: landscape ? textLandscapePanelFraction : textPortraitPanelFraction,
-            defaultFraction: landscape ? 0.43 : 0.65, label: "텍스트 편집 패널 크기",
+            storedFraction: textFocused ? (landscape ? 0.65 : 0.73) : sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: "텍스트 편집 패널 크기",
             save: { fraction in
-                if landscape { textLandscapePanelFraction = Double(fraction) }
-                else { textPortraitPanelFraction = Double(fraction) }
-            }, preview: AnyView(preview), panel: AnyView(textModePanel(scrollOptions: true)))
+                if !textFocused { saveSharedDetailFraction(fraction, landscape: landscape) }
+            }, preview: AnyView(VStack(spacing: 0) {
+                AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !textFocused { effectPreviewTransport }
+            }), panel: AnyView(textModePanel(scrollOptions: true)))
     }
 
 }
