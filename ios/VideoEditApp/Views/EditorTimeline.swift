@@ -27,7 +27,8 @@ extension EditorView {
                 pipSizes[layer.id] = CGRect(origin: .zero, size: size).applying(transform).standardized.size
             }
         }
-        let files = Set(project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 })
+        let files = Set(project.clips.map(\.fileName) + (project.videoLayers ?? []).map { $0.clip.fileName }
+                        + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 })
         for file in files where audioDurations[file] == nil && !audioFilesWithoutSound.contains(file) {
             let asset = AVURLAsset(url: library.projectFile(file, projectID: project.id))
             do {

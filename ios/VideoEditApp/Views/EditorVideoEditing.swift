@@ -194,8 +194,18 @@ extension EditorView {
         .accessibilityIdentifier("editor.mainClipPanel")
     }
 
+    func sharedVideoMenuHeader(title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
+        EditorTrackPanelHeader(title: more ? title + " · 더보기" : title, subtitle: detail,
+                               backTitle: more ? "뒤로" : "전체 도구", back: back) { EmptyView() }
+    }
+
+    @ViewBuilder
     func mainClipPanelHeader(_ clip: EditClip, tool: MainClipTool, detail: Bool = false) -> some View {
-        EditorTrackPanelHeader(title: tool == .more ? "영상 편집 · 더보기" : tool.rawValue,
+        if tool == .actions || tool == .more {
+            sharedVideoMenuHeader(title: "영상 편집", detail: selectedItemDescription ?? clip.duration.timeLabel,
+                                  more: tool == .more) { leaveMainClipPanel(tool: tool, clipID: clip.id) }
+        } else {
+            EditorTrackPanelHeader(title: tool.rawValue,
             subtitle: selectedItemDescription ?? clip.duration.timeLabel,
             backTitle: tool == .actions ? "전체 도구" : (tool == .speed || tool == .rotation ? "취소" : "뒤로"),
             back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
@@ -208,6 +218,7 @@ extension EditorView {
                         .disabled(audioBusy || mainClipRotationDraft?.original != clip)
                 }
             }
+        }
     }
 
     func mainClipAction(_ title: String, icon: String, destructive: Bool = false,
@@ -241,6 +252,7 @@ extension EditorView {
             if tool == .delete || tool == .duplicate { return true }
             guard layer.hidden != true else { return false }
             if tool == .split { return layer.canSplit(at: playhead, projectDuration: project.duration) }
+            if tool == .volume { return videoHasOriginalAudio(clip) }
             return clip.duration > 0
         }
         switch tool {
@@ -522,9 +534,10 @@ extension EditorView {
         advancedVisualDraft = updated
         advancedVisualPlayAfterBuild = false
         pausePlayback()
-        if let layer = updated.layer, playhead < layer.start || playhead >= layer.start + layer.clip.duration {
-            let target = min(project.duration, layer.start + min(0.03, layer.clip.duration / 2))
-            seek(to: target)
+        let start = updated.layer?.start ?? clipStart(updated.original)
+        let duration = updated.clip.duration
+        if playhead < start || playhead >= start + duration {
+            seek(to: min(project.duration, start + min(0.03, duration / 2)))
         }
         advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
         if advancedVisualUsesFastPreview {

@@ -502,7 +502,7 @@ extension EditorView {
     func contextualPIPPanel(_ layer: VideoLayer, expanded: Bool = false) -> some View {
         let more = contextualMoreTrack == .pip(layer.id)
         return VStack(spacing: 2) {
-            contextualPanelHeader(more ? "영상 레이어 편집 · 더보기" : "영상 레이어 편집", detail: layer.clip.duration.timeLabel, more: more) {
+            sharedVideoMenuHeader(title: "영상 레이어 편집", detail: selectedItemDescription ?? layer.clip.duration.timeLabel, more: more) {
                 if more { contextualMoreTrack = nil } else { leaveContextualTools() }
             }
             if more {

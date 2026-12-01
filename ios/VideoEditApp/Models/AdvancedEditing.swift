@@ -282,7 +282,7 @@ struct AdvancedVisualDraft: Equatable {
                 fallback: fallback, xRange: 0...1, yRange: 0...1)
             layer.x = Double(value.x); layer.y = Double(value.y)
             self.layer = layer
-        } else { setMainMotion(.position, point: value, localTime: time, xRange: 0...1, yRange: 0...1) }
+        } else { setMainMotion(.position, point: value, localTime: time, xRange: -1...2, yRange: -1...2) }
     }
 
     mutating func resetAdjustmentPosition(at time: Double) {
