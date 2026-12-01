@@ -530,7 +530,8 @@ struct SmartClipEditPlan {
     var summary: String {
         switch mode {
         case .silence, .highlights:
-            return String(format: "%@ · %.2f초 제거 · %d개 구간 유지. 잠긴 레이어는 고정하고 나머지 레이어를 함께 편집합니다. 원본은 보존합니다.", mode.rawValue, removedDuration, ranges.count)
+            let basis = mode == .highlights ? " (장면 변화·소리 활동도 기준)" : " (원본 소리 기준)"
+            return String(format: "%@%@ · %.2f초 제거 · %d개 구간 유지. 잠긴 레이어는 고정하고 나머지 레이어를 함께 편집합니다. 원본은 보존합니다.", mode.rawValue, basis, removedDuration, ranges.count)
         case .beats: return "\(ranges.count - 1)개 비트 후보. 반복되는 음악 리듬을 추정합니다."
         case .transients: return "\(ranges.count - 1)개 소리 급상승 후보."
         }
