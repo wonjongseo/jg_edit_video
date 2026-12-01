@@ -199,7 +199,7 @@ extension EditorView {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             if landscape {
-                workspaceLandscapeWorkFraction = Double(layout.work / layout.total)
+                if !usesSingleRowTools { workspaceLandscapeWorkFraction = Double(layout.work / layout.total) }
                 timelineFocused = false
             } else {
                 workspacePreviewFraction = Double(layout.preview / layout.total)
