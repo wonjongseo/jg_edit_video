@@ -6,6 +6,14 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testFullWidthTimelineFollowsAvailableWindowNotDeviceName() {
+        XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1194,height:834)))
+        XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1024,height:768)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:844,height:390)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:500,height:1000)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1100,height:430)))
+    }
+
     func testVideoLayoutPresetsKeepOriginalClipsAndUseOneCommonRange() throws {
         let original = [EditClip(fileName:"a.mov",sourceDuration:8,end:8),
                         EditClip(fileName:"b.mov",sourceDuration:3,end:3)]

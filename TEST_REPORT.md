@@ -100,3 +100,6 @@
 - `ProjectModelTests.swift`에 레이아웃 레이어 생성·공통 구간·JSON 왕복·4분할 종횡비/크롭·기존 자유 PIP·Pan & Zoom 원본 시간/다른 키 보존 검증 4개 추가. Xcode 및 기기 미가용으로 미실행.
 - 실기기: PIP 네 모서리, 2/4분할 각각 사진/영상 혼합·세로/가로 혼합·다른 길이·출력·트림·크롭·잠금·이동·음소거·Undo/Redo, Pan & Zoom A/B 설정·적용 범위·프리셋·기존 키 교체/취소·배속·백그라운드 및 출력 동등성.
 - `git diff --check`, `python ios/scripts/verify_editor_architecture.py`는 정적 검사로만 기록.
+
+## iPad 시작점 (2026-12-02)
+- 모든 앱/테스트 구성의 device family 및 iPad 방향 plist 정적 확인. 가용 창 경계 XCTest 1개 추가(미실행). 960×560pt 이상의 창에서 전폭 타임라인, 작은 분할 창의 기존 UI 실제 검수 필요.
