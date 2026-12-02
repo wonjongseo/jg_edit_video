@@ -25,9 +25,8 @@ extension EditorView {
                     HStack(spacing: 0) {
                         HStack(spacing: 0) {
                             if showWorkspaceKeyframeControl {
-                                workspaceKeyframeControl
-                                    .frame(maxWidth: min(44, layout.sideWidth))
-                                    .clipped()
+                                workspaceKeyframeControl(buttonWidth: layout.historyButtonWidth)
+                                    .frame(maxWidth: min(88, layout.sideWidth))
                             }
                             Spacer(minLength: 0)
                         }.frame(width: layout.sideWidth, height: 44, alignment: .leading)
@@ -122,61 +121,60 @@ extension EditorView {
     }
 
     @ViewBuilder
-    var workspaceKeyframeControl: some View {
+    func workspaceKeyframeControl(buttonWidth: CGFloat) -> some View {
         if let draft = contextualMotionDraft {
             let hasKey = draft.key(at: playhead, frameDuration: motionFrameDuration) != nil
             let canOpen = !workspaceKeyframeBlocked
-            workspaceKeyframeButton(hasKey: hasKey, canAdd: canOpen && !hasKey && draft.contains(playhead) && draft.panRange == nil,
-                canOpen: canOpen, add: { addGeneralVisualKeyframe() },
+            workspaceKeyframeButtons(hasKey: hasKey,
+                canToggle: canOpen && draft.contains(playhead) && (hasKey || draft.panRange == nil),
+                canOpen: canOpen, buttonWidth: buttonWidth,
+                toggle: { toggleGeneralVisualKeyframe() },
                 open: { beginMotionEditor(target: draft.target) })
         } else if let cue = selectedAudioCue, cue.locked != true, let range = audioRange(cue) {
-            let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
-            let hasKey = playhead >= range.start && playhead <= range.end &&
-                ((cue.volumePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 } ||
-                 (cue.balancePoints ?? []).contains { abs($0.sourceTime - sourceTime) <= 1.0 / 60 })
+            let hasKey = range.keyframe(at: playhead, cue: cue, frameDuration: motionFrameDuration) != nil
             let canOpen = !workspaceKeyframeBlocked
-            workspaceKeyframeButton(hasKey: hasKey,
-                canAdd: canOpen && !hasKey && playhead >= range.start && playhead <= range.end,
-                canOpen: canOpen, add: {
+            workspaceKeyframeButtons(hasKey: hasKey,
+                canToggle: canOpen && playhead >= range.start && playhead <= range.end,
+                canOpen: canOpen, buttonWidth: buttonWidth, toggle: {
                     pausePlayback()
-                    updateAudioCue(cue.id) { $0.setVolumePoint(at: sourceTime, value: $0.volumeMultiplier(at: sourceTime)) }
+                    updateAudioCue(cue.id) { $0.toggleTimelineKey(at: playhead, range: range, frameDuration: motionFrameDuration) }
                 }, open: {
                     activeTool = "오디오"; inspectorOpen = true
                     toggleAudioTimelineTool(.keyframe)
                 })
         } else {
-            workspaceKeyframeButton(hasKey: false, canAdd: false, canOpen: false, add: {}, open: {})
+            workspaceKeyframeButtons(hasKey: false, canToggle: false, canOpen: false,
+                buttonWidth: buttonWidth, toggle: {}, open: {})
         }
     }
 
-    func workspaceKeyframeButton(hasKey: Bool, canAdd: Bool, canOpen: Bool,
-                                 add: @escaping () -> Void, open: @escaping () -> Void) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            Image(systemName: hasKey ? "diamond.fill" : "diamond")
-                .font(.system(size: 19, weight: .semibold))
-            if canAdd {
-                Image(systemName: "plus").font(.system(size: 9, weight: .bold))
-                    .background(AppTheme.surface)
-                    .offset(x: 3, y: 2)
-            }
-        }.foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
-            .frame(width: 44, height: 44).contentShape(Rectangle())
-            .opacity(canOpen ? 1 : 0.35)
-            .gesture(LongPressGesture(minimumDuration: 0.35).exclusively(before: TapGesture())
-                .onEnded { value in
-                    switch value {
-                    case .first(true): if canOpen { open() }
-                    case .second: if canAdd { add() }
-                    default: break
-                    }
-                }, including: canOpen ? .all : .none)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(hasKey ? "현재 위치에 키프레임 있음" : "키프레임 추가")
-            .accessibilityHint(canOpen ? "탭하여 추가, 길게 눌러 상세 편집" : "편집 가능한 클립을 선택하세요")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { if canAdd { add() } }
-            .accessibilityAction(named: Text("키프레임 상세 편집")) { if canOpen { open() } }
-            .accessibilityIdentifier("editor.workspaceKeyframe")
+    func workspaceKeyframeButtons(hasKey: Bool, canToggle: Bool, canOpen: Bool, buttonWidth: CGFloat,
+                                  toggle: @escaping () -> Void, open: @escaping () -> Void) -> some View {
+        HStack(spacing: 0) {
+            Button(action: toggle) {
+                ZStack(alignment: .bottomTrailing) {
+                    Image(systemName: hasKey ? "diamond.fill" : "diamond")
+                        .font(.system(size: 19, weight: .semibold))
+                    Image(systemName: hasKey ? "minus" : "plus")
+                        .font(.system(size: 9, weight: .bold))
+                        .background(AppTheme.surface).offset(x: 3, y: 2)
+                }.foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
+                    .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
+            }.disabled(!canToggle).opacity(canToggle ? 1 : 0.35)
+                .accessibilityLabel(hasKey ? "현재 키프레임 삭제" : "현재 위치에 키프레임 추가")
+                .accessibilityIdentifier("editor.workspaceKeyframe")
+                .accessibilityAction(named: Text("키프레임 상세 편집")) { if canOpen { open() } }
+            Button(action: open) {
+                VStack(spacing: 1) {
+                    Image(systemName: "slider.horizontal.below.rectangle")
+                        .font(.system(size: 16, weight: .semibold))
+                    Text("키 편집").font(.system(size: 8, weight: .medium)).lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }.frame(width: buttonWidth, height: 44).contentShape(Rectangle())
+            }.disabled(!canOpen).opacity(canOpen ? 1 : 0.35)
+                .accessibilityLabel("키프레임 상세 편집")
+                .accessibilityIdentifier("editor.workspaceKeyframeEdit")
+        }.buttonStyle(.plain)
     }
 
     var hasContextualKeyframeControl: Bool {

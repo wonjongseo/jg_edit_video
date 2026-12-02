@@ -43,7 +43,27 @@ extension EditorView {
         seekPreview(immediateStill: immediateStill)
     }
 
+    var selectedTimelineKeyframeTimes: [Double] {
+        if let draft = contextualMotionDraft {
+            return draft.times.map { draft.globalTime($0) }
+        }
+        if let cue = selectedAudioCue, let range = audioRange(cue) {
+            return range.keyframeTimes(for: audioKeyframeDraft ?? cue)
+        }
+        return []
+    }
+
+    func snappedTimelineCursor(_ raw: Double, pps: CGFloat) -> Double {
+        let previous = timelineKeyframeSnap.latched
+        var snap = timelineKeyframeSnap
+        let result = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled)
+        timelineKeyframeSnap = snap
+        if snap.latched != nil, snap.latched != previous { UISelectionFeedbackGenerator().selectionChanged() }
+        return result
+    }
+
     func beginTimelineScrub() {
+        timelineKeyframeSnap = TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes)
         scrubStart = TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
         pausePlayback()
         cancelMotionFastFrame()
@@ -69,6 +89,7 @@ extension EditorView {
 
     func stopTimelineScrub() {
         resetScrubFrameRequests()
+        timelineKeyframeSnap = TimelineKeyframeSnap()
         scrubStart = nil
     }
 
@@ -166,7 +187,7 @@ extension EditorView {
                     schedulePreviewStill(item: item, logicalTime: target)
                 }
                 if item.status == .failed {
-                    previewError = item.error?.localizedDescription ?? "영상 재생 준비에 실패했습니다."
+                    previewError = item.error.map { compositionErrorDetails($0) } ?? "영상 재생 준비에 실패했습니다."
                 }
                 playAfterPreviewSeek = false
             }
@@ -390,7 +411,7 @@ extension EditorView {
                 }
                 // 로컬 파일 미리보기의 디코딩 대기를 짧게 유지합니다.
                 item.preferredForwardBufferDuration = 2
-                item.audioMix = result.audioMix
+                item.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
                 item.videoComposition = result.videoComposition
                 player.replaceCurrentItem(with: item)
                 player.actionAtItemEnd = .pause
@@ -453,8 +474,7 @@ extension EditorView {
                 // 플레이어 준비 실패 시에도 이미 렌더한 정지 화면 또는 이전 프레임을 유지합니다.
                 motionPlayAfterBuild = false
                 advancedVisualPlayAfterBuild = false; canvasPlayAfterBuild = false
-                let detail = error as NSError
-                previewError = error.localizedDescription + "\n(" + detail.domain + " " + String(detail.code) + ")"
+                previewError = compositionErrorDetails(error)
                 previewLoading = false
             }
         }

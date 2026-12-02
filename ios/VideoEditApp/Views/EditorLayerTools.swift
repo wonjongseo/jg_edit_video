@@ -44,6 +44,12 @@ extension EditorView {
         }
         audioFadeDraft = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        if title == "영상 레이어" {
+            // 전체 도구는 항상 추가/레이아웃/관리의 진입점입니다.
+            // PIP 자체는 타임라인에서 선택할 때만 컨텍스트 편집 메뉴를 엽니다.
+            pipSelection = nil; selectedTrack = nil; overlaySelection = nil
+            selectedClipID = nil
+        }
         activeTool = title
         inspectorOpen = true
         if ["자르기", "캔버스", "효과", "필터"].contains(title) {
@@ -589,7 +595,7 @@ extension EditorView {
 extension EditorView {
     // 기존 프레임 큐를 공통 상세 시간축에서도 사용합니다.
     func standardSelectionTimeStrip(range: ClosedRange<Double>, keys: [Double] = []) -> some View {
-        EditorSelectionTimeStrip(range: range,time: playhead,keys: keys,
+        EditorSelectionTimeStrip(range: range,time: playhead,keys: keys, snapEnabled: keyframeSnapEnabled,
             onScrub: { target in
                 if scrubStart == nil { beginTimelineScrub() }
                 updateSeekPosition(target)

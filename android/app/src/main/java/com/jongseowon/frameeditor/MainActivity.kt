@@ -1,5 +1,16 @@
 package com.jongseowon.frameeditor
 
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -617,7 +628,7 @@ private fun EditorScreen(
                 }, onRedo = {
                     if (redoStack.isNotEmpty()) { undoStack.addLast(project.clips); commit(project.copy(clips = redoStack.removeLast()), false) }
                 }, onExport = { onExport(project) })
-                timelinePanel(project, selectedId, zoom, playhead, landscape = true, onZoom = { zoom = it }, onSelect = { id ->
+                timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onZoom = { zoom = it }, onSelect = { id ->
                     project.clips.firstOrNull { it.id == id }?.let { previewPositionMs = (it.start * 1000).toLong() }
                     selectedId = id
                 }, onMove = { id, delta ->
@@ -644,7 +655,7 @@ private fun EditorScreen(
         }, onExport = { onExport(project) })
         previewSurface(player, selected, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) })
         playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline)
-        timelinePanel(project, selectedId, zoom, playhead, landscape = false, onZoom = { zoom = it }, onSelect = { id ->
+        timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onZoom = { zoom = it }, onSelect = { id ->
             project.clips.firstOrNull { it.id == id }?.let { previewPositionMs = (it.start * 1000).toLong() }
             selectedId = id
         }, onMove = { id, delta ->
@@ -665,11 +676,13 @@ private fun EditorScreen(
 }
 
 @Composable
-private fun ClipTile(clip: EditClip, selected: Boolean, width: androidx.compose.ui.unit.Dp, onSelect: () -> Unit, onMove: (Float) -> Unit) {
+private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp, onSelect: () -> Unit, onMove: (Float) -> Unit) {
     var dragDistance by remember(clip.id) { mutableFloatStateOf(0f) }
-    Column(
-        Modifier.width(width).height(68.dp).clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Color(0xFF293320) else Elevated)
+    val shape = RoundedCornerShape(10.dp)
+    val count = kotlin.math.ceil(width.value / 60f).toInt().coerceIn(1, 8)
+    Box(
+        Modifier.width(width).height(68.dp).clip(shape).background(Elevated)
+            .border(if (selected) 2.dp else 0.dp, if (selected) Accent else Color.Transparent, shape)
             .pointerInput(clip.id) {
                 detectDragGesturesAfterLongPress(onDragEnd = {
                     if (abs(dragDistance) > 28f) onMove(if (dragDistance > 0) 1f else -1f)
@@ -678,12 +691,56 @@ private fun ClipTile(clip: EditClip, selected: Boolean, width: androidx.compose.
                     change.consume(); dragDistance += amount.x
                 }
             }
-            .clickable(onClick = onSelect)
-            .padding(10.dp),
+            .clickable(onClick = onSelect),
     ) {
-        Text("클립", color = if (selected) Accent else SecondaryText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        Text("${clip.duration.timeLabel()} · ${String.format(Locale.US, "%.2g", clip.speed)}×", color = MainText, fontSize = 9.sp)
+        Row(Modifier.fillMaxSize()) {
+            repeat(count) { index ->
+                val sourceTime = clip.start + (clip.end - clip.start) * (index + 0.5) / count
+                ClipThumbnail(media, sourceTime, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 6.dp, vertical = 4.dp)) {
+            Text("${clip.duration.timeLabel()} · ${String.format(Locale.US, "%.2g", clip.speed)}×",
+                color = MainText, fontSize = 9.sp, maxLines = 1)
+        }
+    }
+}
+
+// 보이는 LazyRow 셀만 로드하고, 프레임 디코딩 수 및 캐시 크기를 제한합니다.
+private val clipFrameGate = Semaphore(2)
+private val clipFrameCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+}
+
+@Composable
+private fun ClipThumbnail(media: File, sourceTime: Double, modifier: Modifier) {
+    val timeUs = (sourceTime * 1_000_000).toLong().coerceAtLeast(0L)
+    val key = "${media.absolutePath}|${media.lastModified()}|$timeUs"
+    var bitmap by remember(key) { mutableStateOf(clipFrameCache.get(key)) }
+    LaunchedEffect(key) {
+        if (bitmap == null && Build.VERSION.SDK_INT >= 27) {
+            bitmap = withContext(Dispatchers.IO) {
+                clipFrameGate.withPermit {
+                    clipFrameCache.get(key) ?: run {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(media.absolutePath)
+                            retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 120)
+                                ?.also { clipFrameCache.put(key, it) }
+                        } catch (_: RuntimeException) {
+                            null
+                        } finally {
+                            runCatching { retriever.release() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Box(modifier.background(Elevated), contentAlignment = Alignment.Center) {
+        bitmap?.let { frame ->
+            Image(frame.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } ?: Icon(Icons.Rounded.Movie, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -825,6 +882,7 @@ private fun playbackControls(
 @Composable
 private fun timelinePanel(
     project: EditProject,
+    repository: ProjectRepository,
     selectedId: String?,
     zoom: Float,
     playhead: Float,
@@ -879,7 +937,7 @@ private fun timelinePanel(
             ) {
                 items(project.clips, key = EditClip::id) { clip ->
                     val tileWidth = (clip.duration.toFloat() * (if (landscape) 42f else 34f) * zoom).coerceIn(88f, 420f).dp
-                    ClipTile(clip, selectedId == clip.id, tileWidth, onSelect = { onSelect(clip.id) }, onMove = { delta -> onMove(clip.id, delta.toInt()) })
+                    ClipTile(clip, repository.mediaFile(project, clip), selectedId == clip.id, tileWidth, onSelect = { onSelect(clip.id) }, onMove = { delta -> onMove(clip.id, delta.toInt()) })
                 }
             }
         }

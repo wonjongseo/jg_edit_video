@@ -52,19 +52,38 @@ actor TimelineDecodeGate {
     }
 }
 
-// 스크럽 중 소수점 변화마다 새 썸네일 요청을 하지 않습니다. 확대 수준과
-// 대략적인 소스 시간 버킷을 유지하고, 편집 시간/키프레임 판정 자체에는 사용하지 않습니다.
-struct TimelineThumbnailWindow: Hashable, Sendable {
-    let start: Double
-    let end: Double
-    init(start: Double, end: Double, clipStart: Double, clipEnd: Double) {
-        let length = max(0.5,end-start)
-        let bucket = pow(2,ceil(log2(length)))
-        let boundary = floor(start/bucket)*bucket
-        self.start = max(clipStart,boundary)
-        self.end = min(clipEnd,boundary+2*bucket)
+// 가로 화면 폭에 맞춘 일정한 밀도. 시간 셀은 원본 시작에 고정되어
+// 재생/스크럽 중에는 새로 보이는 셀만 생성하며 확대 시에만 격자가 바뀝니다.
+struct TimelineThumbnailGrid {
+    struct Cell: Identifiable, Hashable {
+        let index: Int
+        let start: Double
+        let end: Double
+        var id: String { "\(start)|\(end)" }
+        var sample: Double { start + (end - start) / 2 }
     }
-    var key: String { "\(start)|\(end)" }
+
+    static func visible(start: Double, end: Double, width: Double,
+                        viewportStart: Double, viewportWidth: Double) -> [Cell] {
+        let duration = end - start
+        guard start.isFinite, end.isFinite, duration.isFinite, duration > 0, width.isFinite, width > 0,
+              viewportStart.isFinite, viewportWidth.isFinite, viewportWidth > 0 else { return [] }
+        let lower = max(0, viewportStart)
+        let upper = min(width, viewportStart + viewportWidth)
+        guard upper > lower else { return [] }
+        // 기본 60pt, 매우 넓은 창에서도 표시 셀과 디코드 요청을 제한합니다.
+        let desired = max(60, viewportWidth / 48)
+        let step = pow(2, (log2(duration / width * desired)).rounded())
+        guard step.isFinite, step > 0, duration / step < Double(Int.max / 2) else { return [] }
+        let first = max(0, Int(floor(lower / width * duration / step)) - 1)
+        let last = min(Int(ceil(duration / step)), Int(ceil(upper / width * duration / step)) + 1)
+        guard first < last else { return [] }
+        return (first..<last).compactMap { index in
+            let a = start + Double(index) * step
+            let b = min(end, start + Double(index + 1) * step)
+            return b > a ? Cell(index: index, start: a, end: b) : nil
+        }
+    }
 }
 
 struct TimelineWaveformWindow: Hashable, Sendable {
@@ -82,45 +101,36 @@ struct TimelineWaveformWindow: Hashable, Sendable {
 
 @MainActor
 enum TimelineThumbnailCache {
-    static let images: NSCache<NSString, NSArray> = {
-        let cache = NSCache<NSString, NSArray>()
-        cache.countLimit = 120
+    static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 512
         cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
 
-    static func thumbnails(url: URL, window: TimelineThumbnailWindow) async -> [UIImage] {
-        guard window.end > window.start else { return [] }
-        let key = (url.path + "|" + window.key) as NSString
-        if let cached = images.object(forKey: key) as? [UIImage] { return cached }
+    static func thumbnail(url: URL, cell: TimelineThumbnailGrid.Cell) async -> UIImage? {
+        let key = (url.path + "|" + cell.id) as NSString
+        if let cached = images.object(forKey: key) { return cached }
         do {
             let decoded = try await TimelineDecodeGate.thumbnails.run {
-                let generator = AVAssetImageGenerator(asset: AVURLAsset(url:url))
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
                 generator.appliesPreferredTrackTransform = true
-                generator.maximumSize = CGSize(width:120,height:120)
-                generator.requestedTimeToleranceBefore = CMTime(value:1,timescale:2)
-                generator.requestedTimeToleranceAfter = CMTime(value:1,timescale:2)
+                generator.maximumSize = CGSize(width: 160, height: 160)
+                let tolerance = CMTime(seconds: min(0.25, (cell.end - cell.start) / 4), preferredTimescale: 60000)
+                generator.requestedTimeToleranceBefore = tolerance
+                generator.requestedTimeToleranceAfter = tolerance
                 return try await withTaskCancellationHandler(operation: {
-                    var frames: [CGImage] = []
-                    for index in 0..<4 {
-                        try Task.checkCancellation()
-                        let time = window.start + (window.end-window.start)*(Double(index)+0.5)/4
-                        if let (image, _) = try? await generator.image(at:CMTime(seconds:time,preferredTimescale:600)) {
-                            frames.append(image)
-                        }
-                    }
                     try Task.checkCancellation()
-                    return frames
+                    let result = try await generator.image(at: CMTime(seconds: cell.sample, preferredTimescale: 60000))
+                    try Task.checkCancellation()
+                    return result.image
                 }, onCancel: { generator.cancelAllCGImageGeneration() })
             }
-            guard !Task.isCancelled else { return [] }
-            let result = decoded.map { UIImage(cgImage:$0) }
-            if !result.isEmpty {
-                let cost = decoded.reduce(0) { $0+$1.bytesPerRow*$1.height }
-                images.setObject(result as NSArray,forKey:key,cost:cost)
-            }
+            guard !Task.isCancelled else { return nil }
+            let result = UIImage(cgImage: decoded)
+            images.setObject(result, forKey: key, cost: decoded.bytesPerRow * decoded.height)
             return result
-        } catch { return [] }
+        } catch { return nil }
     }
 }
 
@@ -238,36 +248,48 @@ struct ClipThumbnailStrip: View {
     let end: Double
     let viewportStart: Double
     let viewportWidth: CGFloat
-    @State private var images: [UIImage] = []
-    @State private var loadedWindow: TimelineThumbnailWindow?
-    @State private var loadedURL: URL?
 
     var body: some View {
         GeometryReader { geometry in
-            let width = max(1,Double(geometry.size.width))
-            let duration = max(0.000001,end-start)
-            let left = min(1,max(0,viewportStart/width))
-            let right = min(1,max(left,(viewportStart+Double(viewportWidth))/width))
-            let window = TimelineThumbnailWindow(start:start+duration*left,end:start+duration*right,clipStart:start,clipEnd:end)
+            let width = max(1, Double(geometry.size.width))
+            let duration = max(0.000001, end - start)
+            let cells = TimelineThumbnailGrid.visible(start: start, end: end, width: width,
+                viewportStart: viewportStart, viewportWidth: Double(viewportWidth))
             ZStack(alignment: .leading) {
-                if let loaded = loadedWindow, loadedURL == url, !images.isEmpty {
-                    let origin = (loaded.start-start)/duration*width
-                    let cell = (loaded.end-loaded.start)/duration*width/Double(images.count)
-                    ForEach(Array(images.enumerated()), id: \.offset) { index, image in
-                        Image(uiImage: image).resizable().scaledToFill()
-                            .frame(width:max(1,CGFloat(cell)),height:geometry.size.height)
-                            .clipped()
-                            .offset(x:CGFloat(origin+Double(index)*cell))
-                    }
+                ForEach(cells) { cell in
+                    let cellWidth = (cell.end - cell.start) / duration * width
+                    TimelineThumbnailCell(url: url, cell: cell)
+                        .frame(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)
+                        .offset(x: CGFloat((cell.start - start) / duration * width))
                 }
-            }.frame(width:geometry.size.width,height:geometry.size.height,alignment:.leading)
-            .task(id:url.path+"|"+window.key) {
-                guard right > left else { return }
-                let result = await TimelineThumbnailCache.thumbnails(url:url,window:window)
-                guard !Task.isCancelled, !result.isEmpty else { return }
-                loadedURL = url; loadedWindow = window; images = result
-            }
+            }.frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
         }.clipped().clipShape(RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+private struct TimelineThumbnailCell: View {
+    let url: URL
+    let cell: TimelineThumbnailGrid.Cell
+    @State private var image: UIImage?
+    @State private var loadedKey: String?
+    private var key: String { url.path + "|" + cell.id }
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                AppTheme.elevated
+                if loadedKey == key, let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+            }.clipped()
+        }
+        .task(id: key) {
+            let request = key
+            let result = await TimelineThumbnailCache.thumbnail(url: url, cell: cell)
+            guard !Task.isCancelled, request == key else { return }
+            image = result; loadedKey = request
+        }
     }
 }
 

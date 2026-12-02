@@ -512,10 +512,13 @@ struct EditorSelectionTimeStrip: View {
     let range: ClosedRange<Double>
     let time: Double
     var keys: [Double] = []
+    var snapEnabled = true
     var onScrub: ((Double) -> Void)? = nil
     var onScrubCancelled: (() -> Void)? = nil
     let onSeek: (Double) -> Void
     @State private var liveScrubbing = false
+    @State private var snappedDragTime: Double?
+    @State private var snap = TimelineKeyframeSnap()
     @GestureState private var dragFraction: Double? = nil
 
     private var duration: Double { max(0.000001, range.upperBound - range.lowerBound) }
@@ -526,10 +529,22 @@ struct EditorSelectionTimeStrip: View {
         EditorDetailWorkspaceMath.fraction(time: Double(x), range: 0...Double(max(1,width)))
     }
 
+    private var displayedTime: Double { snappedDragTime ?? time }
+
+    private func resolveDrag(_ x: CGFloat, width: CGFloat) -> Double {
+        let raw = range.lowerBound + position(x, width: width) * duration
+        var next = snap
+        let previous = next.latched
+        let result = next.resolve(raw, pixelsPerSecond: Double(width) / duration, enabled: snapEnabled)
+        snap = next
+        if next.latched != nil, next.latched != previous { UISelectionFeedbackGenerator().selectionChanged() }
+        return result
+    }
+
     var body: some View {
         VStack(spacing: 3) {
             GeometryReader { geo in
-                let f = dragFraction ?? fraction(time)
+                let f = fraction(displayedTime)
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 5).fill(AppTheme.elevated)
                     Rectangle().fill(AppTheme.accent.opacity(0.12))
@@ -556,19 +571,25 @@ struct EditorSelectionTimeStrip: View {
                             state = position(value.location.x,width: geo.size.width)
                         }
                         .onChanged { value in
-                            guard let onScrub else { return }
-                            if !liveScrubbing { liveScrubbing = true }
-                            onScrub(range.lowerBound+position(value.location.x,width: geo.size.width)*duration)
+                            if !liveScrubbing {
+                                snap = TimelineKeyframeSnap(keys: keys.filter { range.contains($0) })
+                                liveScrubbing = true
+                            }
+                            let target = resolveDrag(value.location.x, width: geo.size.width)
+                            snappedDragTime = target
+                            onScrub?(target)
                         }
                         .onEnded { value in
-                            liveScrubbing = false
-                            onSeek(range.lowerBound+position(value.location.x,width: geo.size.width)*duration)
+                            if !liveScrubbing { snap = TimelineKeyframeSnap(keys: keys.filter { range.contains($0) }) }
+                            let target = resolveDrag(value.location.x, width: geo.size.width)
+                            liveScrubbing = false; snappedDragTime = nil; snap = TimelineKeyframeSnap()
+                            onSeek(target)
                         })
             }.frame(height: 28)
             HStack {
                 Text(range.lowerBound.timeLabel)
                 Spacer()
-                Text((range.lowerBound+(dragFraction ?? fraction(time))*duration).timeLabel)
+                Text(displayedTime.timeLabel)
                     .foregroundStyle(AppTheme.accent)
                 Spacer()
                 Text(range.upperBound.timeLabel)
@@ -578,14 +599,14 @@ struct EditorSelectionTimeStrip: View {
                 guard !active, liveScrubbing else { return }
                 DispatchQueue.main.async {
                     if liveScrubbing, dragFraction == nil {
-                        liveScrubbing = false
+                        liveScrubbing = false; snappedDragTime = nil; snap = TimelineKeyframeSnap()
                         onScrubCancelled?()
                     }
                 }
             }
             .onDisappear {
                 if liveScrubbing {
-                    liveScrubbing = false
+                    liveScrubbing = false; snappedDragTime = nil; snap = TimelineKeyframeSnap()
                     onScrubCancelled?()
                 }
             }

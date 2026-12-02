@@ -80,10 +80,10 @@ extension EditorView {
         activeTool = "오디오"; inspectorOpen = true
         // 추출/복제한 트랙의 시작 위치도 바로 확인할 수 있게 합니다.
         if playhead < cue.start || playhead >= project.duration {
-            seek(to: cue.start)
+            updateSeekPosition(cue.start)
         } else {
             // 복제 후 또는 추출 후 기존 재생 위치가 새 트랙 밖이면 시작 위치로 이동합니다.
-            if let range = audioRange(cue), playhead >= range.end { seek(to: range.start) }
+            if let range = audioRange(cue), playhead >= range.end { updateSeekPosition(range.start) }
         }
     }
 
@@ -1524,12 +1524,12 @@ extension EditorView {
         }
     }
 
-    func addCue(_ cue: AudioCue) {
+    func addCue(_ cue: AudioCue, refresh: Bool = true) {
         pushUndo()
         project.cues = (project.cues ?? []) + [cue]
         selectAddedAudio(cue)
         persist()
-        refreshPreview()
+        if refresh { refreshPreview() }
     }
 
     // 무음 모드에서도 영상과 음악을 들을 수 있도록 재생 시점에 세션을 활성화합니다.
@@ -1551,40 +1551,88 @@ extension EditorView {
         guard scenePhase == .active, audioMode else { return }
         pausePlayback()
         let session = AVAudioSession.sharedInstance()
+        let file = library.projectFile("voice_\(UUID()).m4a", projectID: project.id)
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try session.setActive(true)
-            let file = library.projectFile("voice_\(UUID()).m4a", projectID: project.id)
             let recording = try AVAudioRecorder(url: file, settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1
             ])
             recording.isMeteringEnabled = true
-            guard recording.record(forDuration: max(0.05, project.duration - playhead)) else { throw ProjectError.cannotReadSelectedMedia }
+            guard recording.prepareToRecord(), recording.record(forDuration: max(0.05, project.duration - playhead)) else { throw ProjectError.cannotReadSelectedMedia }
             recordingStart = playhead
             recordingElapsed = 0; recordingLevel = 0
             recorder = recording
         } catch {
-            try? session.setCategory(.playback)
+            try? FileManager.default.removeItem(at: file)
+            do { try configurePlaybackAudio() }
+            catch { importError = "녹음/재생 전환 실패: " + error.localizedDescription; return }
             importError = error.localizedDescription
         }
     }
 
     func finishRecording() {
         guard let recording = recorder else { return }
+        let url = recording.url
+        let start = recordingStart
+        let projectID = project.id
         recording.stop()
         recorder = nil
         recordingLevel = 0; recordingElapsed = 0
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        guard let file = try? AVAudioFile(forReading: recording.url), file.processingFormat.sampleRate > 0 else {
-            try? FileManager.default.removeItem(at: recording.url)
-            importError = "녹음 파일을 읽을 수 없어요. 다시 녹음해 주세요."
-            return
+        preparingRecording = true
+        // 파일이 닫힌 이후 실제 AVAssetTrack 범위와 디코딩 가능성을 검증하고,
+        // 녹음 성공 전에는 프로젝트/Undo/미리보기 상태를 변경하지 않습니다.
+        Task { @MainActor in
+            defer { preparingRecording = false }
+            // 세션 복구 실패는 저장 실패와 구분합니다. 백그라운드에서는 재생 준비를 다음 활성화까지 보류합니다.
+            var sessionError: Error?
+            let restoredWhileActive = scenePhase == .active && editorViewVisible
+            if restoredWhileActive {
+                do { try configurePlaybackAudio() }
+                catch { sessionError = error }
+            }
+            do {
+                let file = try AVAudioFile(forReading: url)
+                guard file.length > 0, file.processingFormat.sampleRate > 0,
+                      let probe = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024) else {
+                    throw ProjectError.cannotReadSelectedMedia
+                }
+                try file.read(into: probe, frameCount: AVAudioFrameCount(min(file.length, 1024)))
+                guard probe.frameLength > 0 else { throw ProjectError.cannotReadSelectedMedia }
+                let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+                guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+                    throw ProjectError.cannotReadSelectedMedia
+                }
+                let range = try await track.load(.timeRange)
+                guard range.isValid, range.start.seconds.isFinite, range.duration.seconds.isFinite,
+                      range.end.seconds.isFinite else { throw ProjectError.cannotReadSelectedMedia }
+                let from = max(0, range.start.seconds)
+                let length = min(range.end.seconds - from, project.duration - start)
+                guard project.id == projectID, range.isValid, from.isFinite, length.isFinite, length > 0.04 else {
+                    throw ProjectError.cannotReadSelectedMedia
+                }
+                let name = url.lastPathComponent
+                audioSourceStarts[name] = from
+                audioSourceEnds[name] = range.end.seconds
+                audioDurations[name] = range.duration.seconds
+                let cue = AudioCue(file: name, label: "내레이션", start: start,
+                                   sourceStart: from, length: length, kind: "voice")
+                preparingRecording = false
+                let canRefresh = scenePhase == .active && editorViewVisible
+                if canRefresh && !restoredWhileActive {
+                    do { try configurePlaybackAudio() }
+                    catch { sessionError = error }
+                }
+                addCue(cue, refresh: canRefresh)
+                recordingNeedsPreviewRefresh = !canRefresh
+                if let sessionError {
+                    importError = "녹음은 저장했습니다. 재생 오디오 세션을 다시 준비하지 못했어요: " + sessionError.localizedDescription
+                }
+            } catch {
+                // 실패한 신규 파일만 정리하고 기존 프로젝트나 원본 미디어는 보존합니다.
+                try? FileManager.default.removeItem(at: url)
+                importError = "녹음 파일을 추가하지 못했습니다: " + compositionErrorDetails(error)
+            }
         }
-        let duration = Double(file.length) / file.processingFormat.sampleRate
-        guard duration.isFinite, duration > 0.04 else {
-            try? FileManager.default.removeItem(at: recording.url)
-            return
-        }
-        addCue(AudioCue(file: recording.url.lastPathComponent, label: "내레이션", start: recordingStart, kind: "voice"))
     }
 }

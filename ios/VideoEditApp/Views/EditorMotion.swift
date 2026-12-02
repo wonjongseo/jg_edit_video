@@ -65,12 +65,17 @@ extension EditorView {
         }
     }
 
-    // 일반 화면에서는 키를 즉시 추가하고, 상세 화면 안에서만 삭제합니다.
-    func addGeneralVisualKeyframe() {
+    // 일반 화면의 마름모는 현재 위치의 키 추가/삭제만 수행합니다.
+    func toggleGeneralVisualKeyframe() {
         guard !workspaceKeyframeBlocked, motionDraft == nil,
-              var draft = contextualMotionDraft else { return }
+              var draft = contextualMotionDraft, draft.contains(playhead) else { return }
         pausePlayback()
-        guard draft.addKeyIfMissing(at: playhead, frameDuration: motionFrameDuration) else { return }
+        if draft.key(at: playhead, frameDuration: motionFrameDuration) != nil {
+            _ = draft.toggleKey(at: playhead, frameDuration: motionFrameDuration)
+        } else {
+            guard draft.addKeyIfMissing(at: playhead, frameDuration: motionFrameDuration) else { return }
+        }
+        guard draft.hasChanges else { return }
         let updated = draft.applying(to: project)
         pushUndo()
         project = updated
@@ -778,7 +783,7 @@ extension EditorView {
             AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
             if let draft = motionDraft {
                 EditorSelectionTimeStrip(range: draft.timelineRange, time: playhead,
-                    keys: draft.times.map { draft.globalTime($0) },
+                    keys: draft.times.map { draft.globalTime($0) }, snapEnabled: keyframeSnapEnabled,
                     onScrub: { scrubMotionDetail(to: $0) },
                     onScrubCancelled: {
                         if scrubStart != nil { finishMotionDetailScrub(at: playhead) }

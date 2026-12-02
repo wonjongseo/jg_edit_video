@@ -121,3 +121,12 @@
 
 - `fix/ios-editor-stability-recovery`의 `79bb2ad` 기준. 사용자 보고 `AudioWaveform.read`의 `CMTimeRangeGetIntersection(available,window)`를 Swift `available.intersection(window)`로 수정. Apple CoreMedia 공식 문서에서 Swift 시그니처 확인; 해당 호출 한 줄 외 파형 로직 변경 없음.
 - Xcode 및 Apple SDK가 없는 Linux 환경이므로 실제 컴파일, XCTest, 실기기 검증 미실행. iPhone/iPad/Catalyst 빌드와 원본 범위 내·부분 교집합·겹치지 않는 범위·전체 파형 및 확대/축소/트림 회귀 확인 필요. Android 코드는 변경하지 않음.
+
+
+## 2026-12-02 — 키프레임 UX 및 오디오 안정화
+
+- 기준 main `959825c`, 작업 브랜치 `fix/editor-keyframe-audio-stability`.
+- `git diff --check` 및 `ios/scripts/verify_editor_architecture.py`: 통과. Swift 파일 및 Xcode 타깃 정적 등록 확인. 해당 검사는 SDK 컴파일을 대체하지 않는다.
+- 기존 썸네일 창 XCTest를 격자 테스트로 수정하고, 밀도/안정 ID, 스냅 진입·이탈·설정, 44.1kHz 시간 범위/속도, 포맷별 슬롯, 느린 배속 음량 키 추가·삭제, AAC/PCM 동시 합성·페이드 후 AVAssetReader 믹스 디코딩, 무음 합성의 빈 트랙 방지 테스트 7개 추가. 테스트는 작성만 했으며 Apple SDK/Xcode가 없어 실행하지 못했다.
+- Android API 27+ 실제 썸네일 및 캐시 구현. API 26은 프레임 디코드로 인한 메모리 부담을 피하기 위해 아이콘 유지. Android SDK/Gradle 미가용으로 빌드·실행 미검증. 키프레임/녹음/페이드/다중 트랙 동등성은 엔진 미구현.
+- 필수 사용자 QA: 1) 키 추가/삭제/Undo 및 상세 진입, ON/OFF 앱 재시작, 스냅 범위/줌 2) 4K/장시간/짧은 클립/재생·트림 썸네일 3) 영상 레이어 전역/선택 메뉴 4) 녹음 종료·백그라운드·권한·짧은 녹음 5) 메인 원본 오디오/PIP/음악/음향 볼륨·페이드·속도·밸런스·무음·다중 트랙 프리뷰/내보내기. -11800 실환경 재현 및 해결 확인은 미실시.
