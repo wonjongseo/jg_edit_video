@@ -154,3 +154,9 @@
 - 정적 검증: git diff --check 및 python3 ios/scripts/verify_editor_architecture.py 통과(최종 검증 후 기록).
 - 실기기 QA: 재생 전 다중 영상 파형, 유·무음 및 일시 읽기 오류, 스크롤/확대 중 요청 취소, 선택된 숨은 행 자동 노출, 삭제 후 새로운 도구 위치, 메인/PIP 설정, 2개 영상 효과/필터 구간(끝 경계 포함), iPad 창 크기별 도구, 메인/레이어/텍스트/오디오 양쪽 트림·취소·Undo, 20분 영상 15분 위치 저장·복원, 일반 재생 반복 정지. Android 단일 메인 클립 위치 복원 확인.
 - Apple SDK/Xcode, Android SDK/Gradle 및 기기 미가용: 실제 컴파일·XCTest·Gradle 실행 및 프레임/파형 성능 측정 미검증.
+
+## v1.1.38 — 텍스트/키프레임 회귀 검증
+
+- 회귀 XCTest 소스 추가: `testDraftHistoryGroupsContinuousChangesAndClearsRedoOnNewEdit`, `testDefaultTextPaddingIncreasesWithoutChangingLegacyOrCustomStyles`, `testAnimationSamplesStopWithoutChangingTimelineLoop`, `testTextHoldHorizontalDirectionAndIntentionalVerticalMove`.
+- 정적 아키텍처 검사 및 git diff --check 수행. SDK/실기기 미가용으로 XCTest, Xcode/Gradle 컴파일, 레이어 재생 시작 시간, 제스처 충돌 및 화면 크기별 검증은 미수행.
+- 기기 QA: 신규/기존 상자 패딩 및 출력, 연속 조절과 추가·삭제·Undo/Redo·취소·확정, 텍스트/스티커 재생 첫 버튼 및 반복 재생 지연, 모션 변경 후 메인/PIP 실제 합성, 시작/종료/반복 샘플 1회 및 다시 보기·출력, 짧은/선택 텍스트 홀드 좌우 및 세로 이동, 경계·잠금·키 시간 보존. Android 지원되는 미리보기 여백/샘플 반복 여부.

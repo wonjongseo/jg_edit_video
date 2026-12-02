@@ -367,6 +367,7 @@ private fun EditorScreen(
     var textTab by remember { mutableStateOf("입력") }
     var animationTab by remember { mutableStateOf("인") }
     var animationPreviewSeconds by remember { mutableFloatStateOf(0f) }
+    var animationPreviewRevision by remember { mutableStateOf(0) }
     var showPause by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var playhead by remember(initialProject.id) { mutableFloatStateOf(restoredTime) }
@@ -540,28 +541,46 @@ private fun EditorScreen(
     }
 
     BackHandler(enabled = textDialog) { closeTextMode(false) }
-    LaunchedEffect(textDialog, textTab, animationTab) {
+    val animationPreviewDuration = draftOverlay?.let { draft ->
+        val kind = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
+        val length = (draft.end - draft.start).coerceAtLeast(0.0)
+        val span = minOf(0.5, length / 2)
+        if (kind == "none") 0f else when (animationTab) {
+            "아웃" -> (span + 0.25).toFloat()
+            "루프" -> minOf(1.0, length).toFloat()
+            else -> span.toFloat()
+        }
+    } ?: 0f
+    LaunchedEffect(textDialog, textTab, animationTab, animationPreviewRevision, draftOverlay?.animationIn, draftOverlay?.animationOut, draftOverlay?.animationLoop) {
         animationPreviewSeconds = 0f
         if (textDialog && textTab == "애니메이션") {
-            while (true) { kotlinx.coroutines.delay(33); animationPreviewSeconds += 0.033f }
+            val started = android.os.SystemClock.elapsedRealtime()
+            while (animationPreviewSeconds < animationPreviewDuration) {
+                kotlinx.coroutines.delay(33)
+                animationPreviewSeconds = minOf(animationPreviewDuration, (android.os.SystemClock.elapsedRealtime() - started) / 1000f)
+            }
         }
     }
     if (textDialog && draftOverlay != null) {
         val draft = draftOverlay!!
         // 빈 입력의 샘플은 미리보기에만 사용하며 프로젝트에는 저장하지 않습니다.
-        val displayDraft = draft.copy(text = draft.text.ifEmpty { "텍스트 입력" })
+        val sampleActive = textTab == "애니메이션" && animationPreviewSeconds < animationPreviewDuration
+        val displayDraft = draft.copy(text = draft.text.ifEmpty { "텍스트 입력" },
+            animationIn = if (sampleActive && animationTab == "인") draft.animationIn else "none",
+            animationOut = if (sampleActive && animationTab == "아웃") draft.animationOut else "none",
+            animationLoop = if (sampleActive && animationTab == "루프") draft.animationLoop else "none")
         val previewOverlays = if (project.overlays.any { it.id == draft.id })
             project.overlays.map { if (it.id == draft.id) displayDraft else it }
         else project.overlays + displayDraft
         val previewProject = project.copy(overlays = previewOverlays)
-        val cycle = animationPreviewSeconds % 1.5f
-        val previewTime = if (textTab == "애니메이션") {
-            if (animationTab == "아웃") maxOf(draft.start, draft.end - 0.6 + minOf(cycle.toDouble(), 0.59)).toFloat()
-            else minOf(draft.end, draft.start + cycle).coerceAtLeast(draft.start).toFloat()
+        val previewTime = if (sampleActive) {
+            val span = minOf(0.5, (draft.end - draft.start).coerceAtLeast(0.001) / 2)
+            if (animationTab == "아웃") minOf(draft.end, draft.end - span + animationPreviewSeconds).toFloat()
+            else minOf(draft.end, draft.start + animationPreviewSeconds).coerceAtLeast(draft.start).toFloat()
         } else playhead
         val preview: @Composable (Modifier) -> Unit = { modifier ->
             previewSurface(player, selected, previewProject, repository, previewTime, {}, modifier,
-                showAdd = false, suppressAnimation = textTab != "애니메이션", editingTextId = draft.id,
+                showAdd = false, suppressAnimation = !sampleActive, editingTextId = draft.id,
                 onOverlaySelect = { if (it.id == draft.id) textTab = "입력" },
                 onOverlayMove = { id, dx, dy ->
                     if (id == draft.id) updateTextDraft { current ->
@@ -611,10 +630,13 @@ private fun EditorScreen(
                             listOf("인" to "시작", "아웃" to "종료", "루프" to "반복").forEach { (part, label) ->
                                 val active = animationTab == part
                                 TextButton(modifier = Modifier.weight(1f).background(if (active) Accent.copy(alpha = 0.12f) else Elevated, RoundedCornerShape(8.dp)),
-                                    onClick = { animationTab = part; animationPreviewSeconds = 0f }) {
+                                    onClick = { animationTab = part; animationPreviewSeconds = 0f; animationPreviewRevision++ }) {
                                     Text(label, color = if (active) Accent else SecondaryText, fontSize = 12.sp)
                                 }
                             }
+                        }
+                        TextButton(enabled = animationPreviewDuration > 0, onClick = { animationPreviewSeconds = 0f; animationPreviewRevision++ }) {
+                            Text("효과 다시 보기", fontSize = 12.sp, color = Accent)
                         }
                     }
                     androidx.compose.runtime.key(textTab) {
@@ -665,7 +687,7 @@ private fun EditorScreen(
                                                     else -> it.copy(animationLoop = value)
                                                 }
                                             }
-                                            animationPreviewSeconds = 0f
+                                            animationPreviewSeconds = 0f; animationPreviewRevision++
                                         }) { Text(when (value) {
                                             "none" -> "—"; "left" -> "←"; "right" -> "→"; "up" -> "↑"; "down" -> "↓"
                                             "zoom" -> "↗"; "pulse" -> "♡"; "float" -> "≈"; "blink" -> "✦"; else -> "◐"
@@ -910,7 +932,7 @@ private fun previewSurface(
                 .background(background, RoundedCornerShape(8.dp))
                 .border(if (item.id == editingTextId) 1.dp else 0.dp, if (item.id == editingTextId) Accent else Color.Transparent, RoundedCornerShape(8.dp))
                 .clickable { onOverlaySelect(item) }
-                .pointerInput(item.id, widthPx, heightPx) { detectDragGestures { change, amount -> change.consume(); latestOnOverlayMove.value(item.id, amount.x / widthPx, amount.y / heightPx) } }.padding(6.dp),
+                .pointerInput(item.id, widthPx, heightPx) { detectDragGestures { change, amount -> change.consume(); latestOnOverlayMove.value(item.id, amount.x / widthPx, amount.y / heightPx) } }.padding(horizontal = 9.dp, vertical = 6.dp),
                 color = Color(item.color), fontSize = item.fontSize.sp, fontWeight = textStyleWeight(item.style), fontFamily = font, textAlign = alignment)
         }
         if (showAdd) TextButton(onClick = onAddText, modifier = Modifier.align(Alignment.TopEnd)) { Text("텍스트 +", color = Color.White) }

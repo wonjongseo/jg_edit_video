@@ -22,6 +22,24 @@ extension EditorView {
     var animationDraftPreview: Bool {
         (textMode && textTab == "애니메이션") || (stickerMode && stickerTab == "애니메이션")
     }
+    var overlayAnimationPreviewPart: OverlayAnimationState.PreviewPart {
+        animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
+    }
+    var overlayAnimationPreviewDuration: Double {
+        guard animationDraftPreview, let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) else { return 0 }
+        return OverlayAnimationState.previewDuration(for: item, duration: project.duration, part: overlayAnimationPreviewPart)
+    }
+    func restartOverlayAnimationPreview() {
+        textAnimationPreviewTime = 0
+        textAnimationPreviewRevision = UUID()
+    }
+
+    var replayOverlayAnimationButton: some View {
+        Button { restartOverlayAnimationPreview() } label: {
+            Label("효과 다시 보기", systemImage: "arrow.clockwise")
+                .font(.system(size: 12, weight: .semibold))
+        }.buttonStyle(.bordered).disabled(wantsPlayback || overlayAnimationPreviewDuration <= 0)
+    }
 
     func beginStickerMode(_ existing: CanvasOverlay?, tab: String? = nil) {
         guard project.duration > 0, !overlayDraftMode, !trackingOverlay, !importing, !generatingCaptions, !generatingSpeech,
@@ -38,7 +56,7 @@ extension EditorView {
         stickerSearchFocused = false
         stickerColorTarget = "채우기"
         animationTab = browseMemory.stickerAnimationTab
-        textAnimationPreviewTime = 0
+        restartOverlayAnimationPreview()
         editingOverlay = existing?.id
         overlaySelection = existing?.id
         selectedTrack = existing.map { TrackKind.overlay($0.id) }
@@ -63,7 +81,7 @@ extension EditorView {
             selectedTrack = .overlay(item.id)
             if playhead >= project.duration { seek(to: start) }
         }
-        textAnimationPreviewTime = 0
+        restartOverlayAnimationPreview()
     }
 
     func finishStickerMode(save: Bool) {
@@ -174,7 +192,7 @@ extension EditorView {
                         Button {
                             stickerSearchFocused = false
                             stickerTab = tab
-                            textAnimationPreviewTime = 0
+                            restartOverlayAnimationPreview()
                         } label: {
                             VStack(spacing: 4) {
                                 Image(systemName: icon).font(.system(size: 19, weight: .medium))
@@ -484,7 +502,7 @@ extension EditorView {
             HStack(spacing: 6) {
                 ForEach([("인", "시작"), ("아웃", "종료"), ("루프", "반복")], id: \.0) { value, label in
                     textSegment(label, selected: animationTab == value) {
-                        animationTab = value; browseMemory.stickerAnimationTab = value; textAnimationPreviewTime = 0
+                        animationTab = value; browseMemory.stickerAnimationTab = value; restartOverlayAnimationPreview()
                     }
                 }
             }.padding(.horizontal, 12)
@@ -492,6 +510,7 @@ extension EditorView {
                 HStack(spacing: 8) { textAnimationOptions(item) }.scrollTargetLayout().padding(.horizontal, 12)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.animation", category: animationTab), anchor: .leading)
             textAnimationTiming(item)
+            replayOverlayAnimationButton
         }
     }
 }

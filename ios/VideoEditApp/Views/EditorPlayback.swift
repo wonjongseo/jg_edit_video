@@ -436,7 +436,8 @@ extension EditorView {
         if mainClipTool == .rotation, selectedTrack == nil, let draft = mainClipRotationDraft {
             snapshot.clips = draft.applying(to: snapshot.clips)
         }
-        let directEditing = colorDraft != nil || canvasDraft != nil || transitionDraft != nil || motionDraft != nil || advancedVisualDraft != nil
+        let buildingMotionDraft = motionDraft
+        let directEditing = colorDraft != nil || canvasDraft != nil || transitionDraft != nil || (motionDraft != nil && !isOverlayMotionDraft) || advancedVisualDraft != nil
         if !directEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
         previewTask = Task { @MainActor in
             do {
@@ -483,6 +484,7 @@ extension EditorView {
                 try await awaitPreviewItemReady(item)
                 try Task.checkCancellation()
                 guard player.currentItem === item else { return }
+                motionBuiltDraft = buildingMotionDraft
                 previewLoading = false
                 if motionDraft != nil && motionPlayAfterBuild {
                     motionPlayAfterBuild = false

@@ -108,6 +108,8 @@ struct EditorView: View {
     @State var editorCursorRestored = false
     @State var lastCursorCheckpoint: Date = .distantPast
     @State var motionDraft: VisualMotionDraft?
+    @State var motionDraftHistory = DraftEditHistory<VisualMotionDraft>()
+    @State var motionBuiltDraft: VisualMotionDraft?
     @State var motionSelectedTime: Double?
     @State var motionCopiedValue: VisualMotionValue?
     @State var motionChannel: VisualMotionChannel?
@@ -315,6 +317,7 @@ struct EditorView: View {
     @State var textBatchSelection: Set<UUID> = []
     @State var animationTab = "인"
     @State var textAnimationPreviewTime: Double = 0
+    @State var textAnimationPreviewRevision = UUID()
     @FocusState var textFocused: Bool
     @State var recorder: AVAudioRecorder?
     @State var recordingStart = 0.0
@@ -326,6 +329,7 @@ struct EditorView: View {
     @State var audioTimelineTool: AudioEditTool?
     @State var audioSpeedDraft: AudioSpeedDraft?
     @State var audioKeyframeDraft: AudioCue?
+    @State var audioKeyframeHistory = DraftEditHistory<AudioCue>()
     @State var audioKeyframeAutoAdd = true
     @State var audioKeyframeCopiedValue: Double?
     @State var audioVolumeApplyAll = false
@@ -970,18 +974,22 @@ struct EditorView: View {
                 contextualOption = nil
                 if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }
             }
-            .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(wantsPlayback)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
-                guard !wantsPlayback else { return }
+            .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(wantsPlayback)-\(textAnimationPreviewRevision)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
+                if wantsPlayback {
+                    if animationDraftPreview { textAnimationPreviewTime = overlayAnimationPreviewDuration }
+                    return
+                }
+                let sampleEnd = animationDraftPreview ? overlayAnimationPreviewDuration : nil
                 let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }
                 // 프레임 간 실제 경과 시간을 사용해 미리보기 속도가 출력과 달라지지 않게 합니다.
                 var lastTick = ProcessInfo.processInfo.systemUptime
-                while !Task.isCancelled {
+                while !Task.isCancelled, sampleEnd.map({ textAnimationPreviewTime < $0 }) ?? true {
                     do { try await Task.sleep(for: .milliseconds(33)) }
                     catch { break }
                     guard !Task.isCancelled else { break }
                     let now = ProcessInfo.processInfo.systemUptime
-                    textAnimationPreviewTime += max(0, now - lastTick)
+                    textAnimationPreviewTime = min(sampleEnd ?? .infinity, textAnimationPreviewTime + max(0, now - lastTick))
                     lastTick = now
                 }
             }

@@ -162,6 +162,14 @@ struct TimelineHeldClip {
     let target: Target
     let anchor: CGPoint
     var vertical: Bool? = nil
+
+    // 초기 손떨림을 무시하고 실제 이동 방향이 확인될 때만 축을 고정합니다.
+    static func movementAxis(_ delta: CGPoint, allowsVertical: Bool) -> Bool? {
+        guard delta.x.isFinite, delta.y.isFinite else { return nil }
+        if allowsVertical && abs(delta.y) > 1.35 * abs(delta.x) && abs(delta.y) >= 10 { return true }
+        if abs(delta.x) >= 6 && abs(delta.x) >= abs(delta.y) * 0.75 { return false }
+        return nil
+    }
 }
 
 struct TrackDrag {

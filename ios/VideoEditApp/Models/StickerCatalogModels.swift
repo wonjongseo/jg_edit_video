@@ -272,22 +272,36 @@ struct OverlayAnimationState {
         return result
     }
 
-    // 선택한 등장/퇴장/반복 효과만 단독으로 재생합니다. 짧은 텍스트에서도 확인 가능합니다.
+    // 선택 효과의 한 번짜리 샘플 길이. 실제 프로젝트의 반복 효과는 value에서 그대로 실행합니다.
+    static func previewDuration(for item: CanvasOverlay, duration: Double, part: PreviewPart) -> Double {
+        let range = item.interval(duration: duration)
+        let length = max(0, range.upperBound - range.lowerBound)
+        switch part {
+        case .entrance: return item.animationIn == nil || item.animationIn == "none" ? 0 : span(for: item, duration: duration, entering: true)
+        case .exit: return item.animationOut == nil || item.animationOut == "none" ? 0 : span(for: item, duration: duration, entering: false) + 0.25
+        case .loop:
+            guard let kind = item.animationLoop, kind != "none" else { return 0 }
+            let cycle: Double = kind == "rotate" ? 3 : (["breathe", "drift"].contains(kind) ? 2 : 1)
+            return min(length, cycle / loopSpeed(for: item))
+        }
+    }
+
+    // 자동 샘플은 한 번만 재생하고 원래 자세로 복귀합니다. 실제 재생은 value를 사용합니다.
     static func preview(for item: CanvasOverlay, elapsed: Double, duration: Double, part: PreviewPart) -> OverlayAnimationState {
         var sample = item
         let range = item.interval(duration: duration)
         let clock = max(0, elapsed)
+        guard clock < previewDuration(for: item, duration: duration, part: part) else { return OverlayAnimationState() }
         let time: Double
         switch part {
         case .entrance:
             sample.animationOut = nil; sample.animationLoop = nil
             let span = span(for: item, duration: duration, entering: true)
-            time = range.lowerBound + min(span, clock.truncatingRemainder(dividingBy: span + 0.7))
+            time = range.lowerBound + min(span, clock)
         case .exit:
             sample.animationIn = nil; sample.animationLoop = nil
             let span = span(for: item, duration: duration, entering: false)
-            let phase = clock.truncatingRemainder(dividingBy: span + 0.7)
-            time = range.upperBound - span + min(span, max(0, phase - 0.4))
+            time = range.upperBound - span + min(span, clock)
         case .loop:
             sample.animationIn = nil; sample.animationOut = nil
             time = range.lowerBound + clock

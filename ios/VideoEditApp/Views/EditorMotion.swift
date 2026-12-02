@@ -13,6 +13,39 @@ import Vision
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     var motionPreviewProject: EditProject { motionDraft?.applying(to:project) ?? project }
+    var isOverlayMotionDraft: Bool {
+        if case .overlay(_)? = motionDraft?.target { return true }
+        return false
+    }
+
+    func replaceMotionDraft(_ next: VisualMotionDraft, group: String? = nil) {
+        if let previous = motionDraft {
+            motionDraftHistory.record(previous, next: next, group: group)
+        }
+        motionDraft = next
+    }
+
+    func changeMotionHistory(undo: Bool) {
+        guard let draft = motionDraft, !motionPlayAfterBuild, !previewLoading, panZoomSettings == nil else { return }
+        guard let next = undo ? motionDraftHistory.undo(draft) : motionDraftHistory.redo(draft) else { return }
+        pausePlayback()
+        motionDraft = next; motionKeySelection.removeAll(); motionSelectedTime = nil
+        motionChannel = nil; motionManageMessage = nil
+        updateMotionStill()
+    }
+
+    var motionDraftHistoryButtons: some View {
+        HStack(spacing: 0) {
+            Button { changeMotionHistory(undo: true) } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.disabled(motionDraftHistory.undoStack.isEmpty || previewLoading || motionPlayAfterBuild)
+                .accessibilityLabel("키프레임 실행 취소").keyboardShortcut("z", modifiers: .command)
+            Button { changeMotionHistory(undo: false) } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.disabled(motionDraftHistory.redoStack.isEmpty || previewLoading || motionPlayAfterBuild)
+                .accessibilityLabel("키프레임 다시 실행").keyboardShortcut("z", modifiers: [.command, .shift])
+        }.buttonStyle(.plain)
+    }
 
     func motionTarget(for track: TrackKind) -> VisualMotionTarget? {
         switch track {
@@ -168,12 +201,18 @@ extension EditorView {
         } else if let key = draft.key(at:playhead, frameDuration: motionFrameDuration) {
             motionSelectedTime = key
         }
+        motionDraftHistory = .init(); motionBuiltDraft = nil
         motionDraft = draft
-        refreshPreview()
+        // 텍스트/스티커는 별도의 오버레이 렌더러로 합성합니다. 기존 영상 항목을 재사용합니다.
+        if isOverlayMotionDraft, player.currentItem?.status == .readyToPlay, !previewLoading, previewError == nil {
+            let current = player.currentTime().seconds
+            if isSeeking || !current.isFinite || abs(current - playhead) > motionFrameDuration / 2 { seekPreview(immediateStill: true) }
+        } else { refreshPreview() }
     }
 
     func finishMotionEditor(save: Bool, rebuild: Bool = true) {
         guard let draft = motionDraft else { return }
+        let wasOverlay = isOverlayMotionDraft
         if scrubStart != nil { stopTimelineScrub() }
         pausePlayback(); motionPlayAfterBuild = false
         if save, draft.hasChanges {
@@ -187,11 +226,12 @@ extension EditorView {
             persist()
         }
         cancelMotionFastFrame()
-        motionDraft = nil; motionSelectedTime = nil; motionPresetConfirm = false; motionPendingPreset = nil
+        motionDraft = nil; motionDraftHistory = .init(); motionBuiltDraft = nil
+        motionSelectedTime = nil; motionPresetConfirm = false; motionPendingPreset = nil
         panZoomSettings = nil; panZoomEndSelected = false
         motionDragOrigin = nil; motionPinchBase = nil; motionSnap = .init()
         playhead = min(project.duration,max(0,playhead))
-        if rebuild { refreshPreview() }
+        if rebuild && !wasOverlay { refreshPreview() }
     }
 
     var motionFrameDuration: Double {
@@ -286,6 +326,12 @@ extension EditorView {
         pausePlayback(); motionPlayAfterBuild = false
         motionFastRevision = UUID()
         guard !previewLoading, previewError == nil else { return }
+        if isOverlayMotionDraft {
+            // 오버레이 초안은 SwiftUI에서 즉시 반영됩니다. 영상 프레임은 시간 변경 때만 탐색합니다.
+            let current = player.currentTime().seconds
+            if isSeeking || !current.isFinite || abs(current - playhead) > motionFrameDuration / 2 { seekPreview() }
+            return
+        }
         cancelPreviewStill(clear:false)
         requestMotionFastFrame()
     }
@@ -382,7 +428,7 @@ extension EditorView {
             motionManageMessage = "공간 곡률이 있는 기존 경로는 X/Y 독립 변환 시 결과가 달라질 수 있어 유지합니다."
             return
         }
-        draft.panRange = nil; motionDraft = draft
+        draft.panRange = nil; replaceMotionDraft(draft)
         motionChannel = .positionX; motionKeySelection.removeAll()
         motionManageMessage = nil; updateMotionStill()
     }
@@ -410,7 +456,7 @@ extension EditorView {
             let initial = draft.tracks.value(at: draft.storageRange.lowerBound, fallback: draft.fallback)
             draft.tracks.set(.position, time: time, point: point, anchor: draft.storageRange.lowerBound, initial: initial.position)
             draft.panRange = nil
-            motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
+            replaceMotionDraft(draft, group: "property:\(channel.rawValue):\(time)"); motionSelectedTime = time; playhead = draft.globalTime(time)
             motionManageMessage = nil; updateMotionStill()
             return
         }
@@ -424,7 +470,7 @@ extension EditorView {
         let initial = draft.tracks.value(at:draft.storageRange.lowerBound,fallback:draft.fallback)
         draft.tracks.set(channel,time:time,point:point,anchor:draft.storageRange.lowerBound,initial:channel.point(initial))
         if ([.position, .positionX, .positionY, .scale] + VisualMotionChannel.extraTransformChannels).contains(channel) { draft.panRange = nil }
-        motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
+        replaceMotionDraft(draft, group: "property:\(channel.rawValue):\(time)"); motionSelectedTime = time; playhead = draft.globalTime(time)
         motionManageMessage = nil
         updateMotionStill()
     }
@@ -433,14 +479,14 @@ extension EditorView {
         let time = motionCurrentKey ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
         let current = draft.value(at:draft.globalTime(time))
         draft.tracks.add(at:time,value:value ?? current,anchor:time,fallback:current); draft.panRange = nil
-        motionDraft = draft; motionSelectedTime = time; playhead = draft.globalTime(time)
+        replaceMotionDraft(draft); motionSelectedTime = time; playhead = draft.globalTime(time)
         updateMotionStill(); UISelectionFeedbackGenerator().selectionChanged()
     }
     func removeMotionKey() {
         guard motionCanEdit,var draft = motionDraft, let key = motionCurrentKey else { return }
         draft.tracks.remove(at:key); draft.panRange = nil
         motionKeySelection.removeAll()
-        motionDraft = draft; motionSelectedTime = nil; updateMotionStill()
+        replaceMotionDraft(draft); motionSelectedTime = nil; updateMotionStill()
         UISelectionFeedbackGenerator().selectionChanged()
     }
     func moveMotionKey(_ global: Double) {
@@ -449,7 +495,7 @@ extension EditorView {
         guard draft.tracks.move(from:key,to:time,in:draft.storageRange) else { return }
         motionKeySelection.removeAll()
         draft.panRange = nil
-        motionDraft = draft; motionSeek(draft.globalTime(time),select:time)
+        replaceMotionDraft(draft); motionSeek(draft.globalTime(time),select:time)
     }
     func setMotionEasing(_ id: String) {
         guard motionCanEdit,var draft = motionDraft,let key = motionCurrentKey else { return }
@@ -457,7 +503,7 @@ extension EditorView {
             guard let selected = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel) else { return }
             draft.tracks.setSegment(channel, at: selected, temporal: id)
         } else { draft.tracks.setEasing(id,at:key) }
-        draft.panRange = nil; motionDraft = draft; updateMotionStill()
+        draft.panRange = nil; replaceMotionDraft(draft); updateMotionStill()
     }
     func resetMotion() {
         guard var draft = motionDraft else { return }
@@ -467,7 +513,7 @@ extension EditorView {
             draft.tracks[channel] = draft.tracks[channel]?.filter { !draft.storageRange.contains($0.time) }
         }
         motionKeySelection.removeAll()
-        motionDraft = draft; motionSelectedTime = nil; updateMotionStill()
+        replaceMotionDraft(draft); motionSelectedTime = nil; updateMotionStill()
     }
 
     var motionPresetAvailable: Bool {
@@ -486,7 +532,7 @@ extension EditorView {
     func applyMotionPreset(_ preset: VisualMotionPreset) {
         guard motionCanEdit, var draft = motionDraft else { return }
         guard draft.applyPreset(preset) else { return }
-        motionDraft = draft
+        replaceMotionDraft(draft)
         motionSeek(draft.timelineRange.lowerBound,select:draft.storageRange.lowerBound)
         updateMotionStill()
     }
@@ -498,7 +544,9 @@ extension EditorView {
             if stoppedAt.isFinite && !isSeeking {
                 playhead = min(project.duration,max(0,stoppedAt))
             }
-            updateMotionStill(); return
+            if !isOverlayMotionDraft { updateMotionStill() }
+            else if isSeeking { seekPreview(immediateStill: true) }
+            return
         }
         guard motionDraft != nil,!previewLoading,previewError == nil,!motionPlayAfterBuild else { return }
         do { try configurePlaybackAudio() } catch { importError = error.localizedDescription; return }
@@ -506,6 +554,15 @@ extension EditorView {
             if !range.contains(playhead) || playhead >= range.upperBound - 0.025 { playhead = range.lowerBound }
         } else if playhead >= project.duration-0.02 { playhead = 0 }
         timelineViewportOffset = 0; motionSelectedTime = nil
+        trimPausedBoundary = nil
+        if (isOverlayMotionDraft || motionBuiltDraft == motionDraft), player.currentItem?.status == .readyToPlay {
+            cancelMotionFastFrame()
+            wantsPlayback = true
+            if !isSeeking, abs(player.currentTime().seconds - playhead) < motionFrameDuration / 2 {
+                cancelPreviewStill(clear: true); player.play()
+            } else { seekPreview(playAfter: true) }
+            return
+        }
         motionPlayAfterBuild = true
         // 재생 시에만 초안의 모든 프레임을 반영한 플레이어 합성을 준비합니다.
         refreshPreview()
@@ -760,6 +817,7 @@ extension EditorView {
                 Image(systemName: "forward.end.fill").frame(width: 34,height: 44)
             }.disabled(!hasMotionKey(previous: false) || motionPlayAfterBuild).accessibilityLabel("다음 키프레임")
             Spacer(minLength: 0)
+            motionDraftHistoryButtons
 
         }.buttonStyle(.plain).padding(.horizontal, 8)
     }
@@ -1032,7 +1090,7 @@ extension EditorView {
                 playhead = draft.globalTime(time)
             }
             if [.position, .positionX, .positionY, .scale].contains(channel) { draft.panRange = nil }
-            motionDraft = draft; updateMotionStill()
+            replaceMotionDraft(draft); updateMotionStill()
         } label: {
             Image(systemName: key == nil ? "diamond" : "diamond.fill")
                 .foregroundStyle(key == nil ? AppTheme.secondaryText : AppTheme.accent)
@@ -1144,7 +1202,7 @@ extension EditorView {
         }
         draft.panRange = nil
         motionKeySelection = Set(keys.map { MotionKeyReference(channel: $0.channel,time: $0.time+delta) })
-        motionDraft = draft
+        replaceMotionDraft(draft)
         if let first = motionKeySelection.map(\.time).min() { motionSeek(draft.globalTime(first),select:first) }
         motionManageMessage = nil; updateMotionStill()
     }
@@ -1166,7 +1224,7 @@ extension EditorView {
                                                allowed: motionAllowedChannels, scale: scale, replacing: selection) else {
             motionManageMessage = "범위, 속성 호환성 또는 기존 키 충돌을 확인하세요."; return
         }
-        draft.panRange = nil; motionDraft = draft; motionKeySelection = inserted
+        draft.panRange = nil; replaceMotionDraft(draft); motionKeySelection = inserted
         motionMultiSelect = true
         motionManageMessage = nil; updateMotionStill()
     }
@@ -1189,7 +1247,7 @@ extension EditorView {
             in: draft.storageRange, allowed: motionAllowedChannels) else {
             motionManageMessage = "반복할 공간이 부족하거나 기존 키와 겹칩니다."; return
         }
-        updated.panRange = nil; motionDraft = updated; motionKeySelection = inserted
+        updated.panRange = nil; replaceMotionDraft(updated); motionKeySelection = inserted
         motionMultiSelect = true; motionManageMessage = nil; updateMotionStill()
     }
 
@@ -1216,7 +1274,7 @@ extension EditorView {
                 Button("삭제",role: .destructive) {
                     guard motionCanEdit, var draft = motionDraft else { return }
                     draft.tracks.deleteSelection(motionActiveSelection)
-                    draft.panRange = nil; motionDraft = draft; motionKeySelection.removeAll(); updateMotionStill()
+                    draft.panRange = nil; replaceMotionDraft(draft); motionKeySelection.removeAll(); updateMotionStill()
                 }
             }.buttonStyle(.bordered).disabled(motionActiveSelection.isEmpty || !motionCanEdit)
             HStack {
@@ -1295,7 +1353,7 @@ extension EditorView {
                     Slider(value: Binding(get: { MotionInterpolation.parts(point.easing).spatial },set: { value in
                         guard motionCanEdit,var updated = motionDraft else { return }
                         updated.tracks.setSegment(.position,at:key,spatial:value)
-                        updated.panRange = nil; motionDraft = updated; updateMotionStill()
+                        updated.panRange = nil; replaceMotionDraft(updated, group: "spatial:\(key)"); updateMotionStill()
                     }),in:-1...1,step:0.05)
                 }
             }

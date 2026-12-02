@@ -594,6 +594,7 @@ extension EditorView {
                 EditorHeaderActionButton(.confirm, label: "오디오 편집 완료") { confirmAudioDetail(cue, tool: tool) }
                     .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
             }
+            if tool == .keyframe { audioKeyframeHistoryButtons(cue) }
             Divider()
             ScrollView(.vertical, showsIndicators: true) {
                 audioCueControls(cue, tool: tool)
@@ -617,6 +618,7 @@ extension EditorView {
         let needsRefresh = audioKeyframeDraft != nil || audioSoloPreviewCueID != nil
         audioSoloPreviewCueID = nil; fadeAuditionRange = nil
         audioKeyframeDraft = nil
+        audioKeyframeHistory = .init()
         audioVolumeApplyAll = false
         audioFadeDraft = nil
         audioSpeedDraft = nil
@@ -695,6 +697,7 @@ extension EditorView {
         }
         audioVolumeApplyAll = false
         audioKeyframeDraft = tool == .keyframe ? selectedAudioCue : nil
+        audioKeyframeHistory = .init()
         audioKeyframeAutoAdd = true
         audioTimelineTool = tool
         audioRevealTrackID = selectedAudioCue?.id
@@ -1015,15 +1018,37 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
-    func editAudioKeyframeDraft(_ cue: AudioCue, _ change: (inout AudioCue) -> Void) {
+    func editAudioKeyframeDraft(_ cue: AudioCue, group: String? = nil, _ change: (inout AudioCue) -> Void) {
         guard audioTimelineTool == .keyframe, selectedAudioCue?.id == cue.id,
               !audioBusy, cue.locked != true, var draft = audioKeyframeDraft, draft.id == cue.id else { return }
         pausePlayback()
         let original = draft
         change(&draft)
         guard draft != original else { return }
+        audioKeyframeHistory.record(original, next: draft, group: group)
         audioKeyframeDraft = draft
         refreshPreview()
+    }
+
+    func changeAudioKeyframeHistory(_ cue: AudioCue, undo: Bool) {
+        guard audioTimelineTool == .keyframe, !audioBusy, cue.locked != true,
+              let current = audioKeyframeDraft, current.id == cue.id else { return }
+        guard let next = undo ? audioKeyframeHistory.undo(current) : audioKeyframeHistory.redo(current) else { return }
+        pausePlayback(); audioKeyframeDraft = next; refreshPreview()
+    }
+
+    func audioKeyframeHistoryButtons(_ cue: AudioCue) -> some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Button { changeAudioKeyframeHistory(cue, undo: true) } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.disabled(audioKeyframeHistory.undoStack.isEmpty || audioBusy || cue.locked == true)
+                .accessibilityLabel("오디오 키프레임 실행 취소").keyboardShortcut("z", modifiers: .command)
+            Button { changeAudioKeyframeHistory(cue, undo: false) } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: 44,height: 44).contentShape(Rectangle())
+            }.disabled(audioKeyframeHistory.redoStack.isEmpty || audioBusy || cue.locked == true)
+                .accessibilityLabel("오디오 키프레임 다시 실행").keyboardShortcut("z", modifiers: [.command,.shift])
+        }.buttonStyle(.plain).padding(.horizontal, 8)
     }
 
     func audioKeyframeControls(_ cue: AudioCue) -> some View {
@@ -1079,7 +1104,7 @@ extension EditorView {
                 }.padding(.top, 8)
                 Toggle("키프레임 자동 추가", isOn:$audioKeyframeAutoAdd).tint(AppTheme.accent)
                 AudioValueSlider(title:"구간 음량",value:value,bounds:0...1,step:0.01,format:{ "\(Int(($0*100).rounded()))%" }) { next in
-                    editAudioKeyframeDraft(cue) { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:next) }
+                    editAudioKeyframeDraft(cue, group: "volume:\(key?.sourceTime ?? sourceTime)") { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:next) }
                 }.disabled(!inside || (!audioKeyframeAutoAdd && key == nil))
                 Divider()
                 let balance = draft.balance(at:sourceTime)
@@ -1090,7 +1115,7 @@ extension EditorView {
                 AudioValueSlider(title:"좌우 밸런스",value:balance,bounds:-1...1,step:0.01,format:{
                     abs($0)<0.005 ? "중앙" : ($0<0 ? "L " : "R ")+String(Int(abs($0)*100))+"%"
                 }, resetValue: 0) { next in
-                    editAudioKeyframeDraft(cue) { $0.setBalancePoint(at:balanceKey?.sourceTime ?? sourceTime,value:next) }
+                    editAudioKeyframeDraft(cue, group: "balance:\(balanceKey?.sourceTime ?? sourceTime)") { $0.setBalancePoint(at:balanceKey?.sourceTime ?? sourceTime,value:next) }
                 }.disabled(!inside || (!audioKeyframeAutoAdd && balanceKey == nil))
                 HStack {
                     Button(balanceKey == nil ? "밸런스 키 추가" : "밸런스 키 삭제") {

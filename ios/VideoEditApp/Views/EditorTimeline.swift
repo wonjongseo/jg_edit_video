@@ -465,7 +465,7 @@ extension EditorView {
                             onFinish: { delta, cancelled in
                                 if trackRowGestureActive { finishTrackHeaderReorder(translation: delta, cancelled: cancelled) }
                                 else {
-                                    if !cancelled, timelineHeldClip?.vertical == true {
+                                    if !cancelled, max(abs(delta.x), abs(delta.y)) >= 6 {
                                         updateHeldTimelineClip(delta, labelWidth: labelWidth, pps: pps)
                                     }
                                     finishHeldTimelineClip(delta, cancelled: cancelled, pps: pps)
@@ -1447,7 +1447,8 @@ extension EditorView {
               trimDragClipID == nil, trackRowDrag == nil, scrubStart == nil, motionDraft == nil,
               !audioBusy, !importing, !overlayDraftMode, pps > 0,
               point.x >= labelWidth, point.x <= labelWidth + width else { return nil }
-        if timelineTrimTarget(at: point, labelWidth: labelWidth, width: width, pps: pps) != nil { return nil }
+        // 즉시 가로 팬은 트림, 길게 누른 뒤 이동은 클립 이동입니다. 손잡이에서도
+        // 홀드를 허용해 작은 텍스트 막대가 손잡이 때문에 이동 불가가 되지 않게 합니다.
         let time = timelineCenterTime + Double((point.x - labelWidth - width / 2) / pps)
         if point.y >= 0, point.y <= mainTimelineLaneHeight {
             return timelineMainSegments.first(where: { time >= $0.start && time < $0.start + $0.clip.duration })
@@ -1456,7 +1457,11 @@ extension EditorView {
         guard let lane = visibleStudioLanes.first(where: { lane in
             guard let frame = timelineHeaderFrames[lane.id] else { return false }
             return point.y >= frame.minY && point.y <= frame.maxY
-        }), let row = lane.clips.first(where: { time >= $0.start && time < $0.end }) else { return nil }
+        }), let row = lane.clips.first(where: { time >= $0.start && time < $0.end }) ?? lane.clips.first(where: {
+            // 최소 표시 폭의 매우 짧은 텍스트도 실제 표시 영역에서 홀드할 수 있습니다.
+            guard case .overlay = $0.id, $0.laneID == nil else { return false }
+            return time >= $0.start && time < $0.start + max($0.end - $0.start, Double(12 / pps))
+        }) else { return nil }
         let text = project.canvasOverlays.contains { item in row.id == .overlay(item.id) && item.text != nil && item.locked != true }
         guard canMoveTrackClip(row) || text else { return nil }
         return .track(row)
@@ -1482,7 +1487,12 @@ extension EditorView {
     func updateHeldTimelineClip(_ delta: CGPoint, labelWidth: CGFloat, pps: CGFloat) {
         guard var hold = timelineHeldClip, pps > 0 else { return }
         if hold.vertical == nil {
-            hold.vertical = abs(delta.y) > abs(delta.x)
+            let allowsVertical: Bool
+            if case .track(let row) = hold.target, case .overlay(let id) = row.id {
+                allowsVertical = project.canvasOverlays.contains { $0.id == id && $0.text != nil }
+            } else { allowsVertical = false }
+            guard let vertical = TimelineHeldClip.movementAxis(delta, allowsVertical: allowsVertical) else { return }
+            hold.vertical = vertical
             timelineHeldClip = hold
         }
         if hold.vertical == true {

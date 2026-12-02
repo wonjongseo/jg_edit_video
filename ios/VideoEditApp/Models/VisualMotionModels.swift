@@ -454,6 +454,32 @@ struct PanZoomSettings: Equatable {
     }
 }
 
+// 상세 편집 전용 이력. 프로젝트 이력과 독립이며 연속 조절은 한 작업으로 묶습니다.
+struct DraftEditHistory<Value: Equatable> {
+    private(set) var undoStack: [Value] = []
+    private(set) var redoStack: [Value] = []
+    private var lastGroup: String?
+    private var lastTime: Double = 0
+
+    mutating func record(_ previous: Value, next: Value, group: String? = nil,
+                         time: Double = ProcessInfo.processInfo.systemUptime) {
+        guard previous != next else { return }
+        if group == nil || group != lastGroup || time - lastTime > 0.45 || undoStack.isEmpty {
+            undoStack.append(previous)
+            if undoStack.count > 80 { undoStack.removeFirst() }
+        }
+        redoStack.removeAll(); lastGroup = group; lastTime = time
+    }
+    mutating func undo(_ current: Value) -> Value? {
+        guard let next = undoStack.popLast() else { return nil }
+        redoStack.append(current); lastGroup = nil; return next
+    }
+    mutating func redo(_ current: Value) -> Value? {
+        guard let next = redoStack.popLast() else { return nil }
+        undoStack.append(current); lastGroup = nil; return next
+    }
+}
+
 struct VisualMotionDraft: Equatable {
     let target: VisualMotionTarget
     let label: String

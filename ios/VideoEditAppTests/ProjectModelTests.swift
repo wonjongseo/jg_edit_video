@@ -6,6 +6,50 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testDraftHistoryGroupsContinuousChangesAndClearsRedoOnNewEdit() {
+        var history = DraftEditHistory<Int>()
+        history.record(0, next: 1, group: "scale", time: 1)
+        history.record(1, next: 2, group: "scale", time: 1.2)
+        history.record(2, next: 3, time: 1.3)
+        XCTAssertEqual(history.undo(3), 2)
+        XCTAssertEqual(history.undo(2), 0)
+        XCTAssertEqual(history.redo(0), 2)
+        history.record(2, next: 4, time: 2)
+        XCTAssertNil(history.redo(4))
+        XCTAssertEqual(history.undo(4), 2)
+    }
+
+    func testDefaultTextPaddingIncreasesWithoutChangingLegacyOrCustomStyles() {
+        XCTAssertEqual(TextDesign().paddingLeft, 0.75)
+        XCTAssertEqual(TextDesign().paddingRight, 0.75)
+        var overlay = CanvasOverlay(text: "Title", x: 0.5, y: 0.5)
+        XCTAssertEqual(overlay.effectiveTextDesign.paddingLeft, 0.5)
+        overlay.textDesign = TextDesign()
+        overlay.textDesign?.paddingLeft = 1.1
+        XCTAssertEqual(overlay.effectiveTextDesign.paddingLeft, 1.1)
+    }
+
+    func testAnimationSamplesStopWithoutChangingTimelineLoop() {
+        var item = CanvasOverlay(text: "Title", x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 6)
+        item.animationIn = "zoom"; item.animationInDuration = 0.5
+        item.animationOut = "fade"; item.animationOutDuration = 0.5
+        XCTAssertLessThan(OverlayAnimationState.preview(for: item, elapsed: 0.2, duration: 8, part: .entrance).scale, 1)
+        XCTAssertEqual(OverlayAnimationState.preview(for: item, elapsed: 3, duration: 8, part: .entrance).scale, 1)
+        XCTAssertLessThan(OverlayAnimationState.preview(for: item, elapsed: 0.6, duration: 8, part: .exit).opacity, 0.01)
+        XCTAssertEqual(OverlayAnimationState.preview(for: item, elapsed: 3, duration: 8, part: .exit).opacity, 1)
+        item.animationLoop = "pulse"
+        XCTAssertEqual(OverlayAnimationState.previewDuration(for: item, duration: 8, part: .loop), 1)
+        XCTAssertEqual(OverlayAnimationState.preview(for: item, elapsed: 1.5, duration: 8, part: .loop).scale, 1)
+        XCTAssertGreaterThan(OverlayAnimationState.value(for: item, time: 2.5, duration: 8).scale, 1)
+    }
+
+    func testTextHoldHorizontalDirectionAndIntentionalVerticalMove() {
+        XCTAssertNil(TimelineHeldClip.movementAxis(CGPoint(x: 2, y: 7), allowsVertical: true))
+        XCTAssertEqual(TimelineHeldClip.movementAxis(CGPoint(x: 12, y: 11), allowsVertical: true), false)
+        XCTAssertEqual(TimelineHeldClip.movementAxis(CGPoint(x: 2, y: 13), allowsVertical: true), true)
+        XCTAssertNil(TimelineHeldClip.movementAxis(CGPoint(x: 2, y: 13), allowsVertical: false))
+    }
+
     func testFullWidthTimelineFollowsAvailableWindowNotDeviceName() {
         XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1194,height:834)))
         XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1024,height:768)))

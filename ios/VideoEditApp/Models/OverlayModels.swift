@@ -7,8 +7,8 @@ import AVFoundation
 struct TextDesign: Codable, Hashable {
     var paddingTop: Double = 0.22
     var paddingBottom: Double = 0.22
-    var paddingLeft: Double = 0.5
-    var paddingRight: Double = 0.5
+    var paddingLeft: Double = 0.75
+    var paddingRight: Double = 0.75
     var corner: Double = 0.35
     var backgroundRegion: String = "box" // box, tight, lines
     var borderColor: String = "FFFFFF"
@@ -180,7 +180,11 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var effectiveTextDesign: TextDesign {
         var design = textDesign ?? TextDesign()
         // 기존 사용자 지정 너비와 새 자동 상자 모두 같은 규칙으로 읽습니다.
-        if textDesign == nil { design.autoWidth = textBoxWidth == nil }
+        if textDesign == nil {
+            // 이미 저장된 레거시 상자는 기존 서식을 유지합니다.
+            design.autoWidth = textBoxWidth == nil
+            design.paddingLeft = 0.5; design.paddingRight = 0.5
+        }
         return design
     }
 

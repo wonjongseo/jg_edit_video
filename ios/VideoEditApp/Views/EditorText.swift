@@ -36,7 +36,10 @@ extension EditorView {
     // 새 텍스트/자막은 내용에 맞게 커지는 상자로 시작합니다. 기존 명시적 크기는 보존합니다.
     func initializeTextBox(_ item: CanvasOverlay) -> CanvasOverlay {
         var result = item
-        result.textDesign = result.effectiveTextDesign
+        if result.textDesign == nil {
+            result.textDesign = TextDesign()
+            result.textDesign?.autoWidth = item.textBoxWidth == nil
+        }
         return result
     }
 
@@ -68,7 +71,7 @@ extension EditorView {
         textColorTarget = tab == "배경" ? "배경색" : "글자색"
         textPaddingDetailed = false
         animationTab = browseMemory.textAnimationTab
-        textAnimationPreviewTime = 0
+        restartOverlayAnimationPreview()
         pipSelection = nil
         textMode = true
         let range = item.interval(duration: project.duration)
@@ -136,7 +139,7 @@ extension EditorView {
                             textColorTarget = tool == .background ? "배경색" : "글자색"
                             textFocused = tool == .input
                             if tool == .animation {
-                                textAnimationPreviewTime = 0
+                                restartOverlayAnimationPreview()
                                 if let range = detailPlaybackRange, !range.contains(playhead) { seek(to: range.lowerBound) }
                             }
                         }.frame(minWidth: 74).id(tool.rawValue)
@@ -265,7 +268,7 @@ extension EditorView {
                             textSegment(label, selected: animationTab == value) {
                                 animationTab = value
                                 browseMemory.textAnimationTab = value
-                                textAnimationPreviewTime = 0
+                                restartOverlayAnimationPreview()
                             }
                         }
                     }.padding(.horizontal, 12).padding(.top, 8).id("animation.tabs")
@@ -281,6 +284,7 @@ extension EditorView {
                 }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.options", category: textTab == "애니메이션" ? animationTab : textTab), anchor: .leading).id("options")
                 if textTab == "애니메이션" {
                     textAnimationTiming(item).id("timing")
+                    replayOverlayAnimationButton.id("animation.replay")
                     Button("저장 후 키프레임 편집",systemImage:"diamond") {
                         let id = item.id
                         finishTextMode(save:true)
@@ -546,7 +550,7 @@ extension EditorView {
                     else if animationTab == "아웃" { overlay.animationOut = selected }
                     else { overlay.animationLoop = selected }
                 }
-                textAnimationPreviewTime = 0
+                restartOverlayAnimationPreview()
             }) { Image(systemName: icon).font(.system(size: 19)) }.id(value)
         }
     }
@@ -568,6 +572,7 @@ extension EditorView {
                     else if entering { $0.animationInDuration = next }
                     else { $0.animationOutDuration = next }
                 }
+                restartOverlayAnimationPreview()
             }.padding(.horizontal, 12)
             .disabled(current == nil || current == "none" || (!loop && limit <= minimum))
             .opacity(current == nil || current == "none" ? 0.45 : 1)
@@ -786,7 +791,7 @@ extension EditorView {
                 updateTextDraft { target in
                     target.textBoxWidth = nil; target.textBoxHeight = nil
                     target.textDesign?.autoWidth = true; target.textDesign?.wrapping = "word"
-                    target = initializeTextBox(target)
+                    if target.textDesign == nil { target.textDesign = target.effectiveTextDesign }
                 }
             }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
