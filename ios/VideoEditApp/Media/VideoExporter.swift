@@ -88,10 +88,12 @@ final class VideoExporter: ObservableObject {
     }
 
     private func endBackgroundTask() {
+        #if !targetEnvironment(macCatalyst)
         if backgroundTask != .invalid {
             UIApplication.shared.endBackgroundTask(backgroundTask)
             backgroundTask = .invalid
         }
+        #endif
     }
 
     private func checkCancellation() throws {
@@ -117,6 +119,7 @@ final class VideoExporter: ObservableObject {
         try? manager.createDirectory(at: directory, withIntermediateDirectories: true)
         // 이전 비정상 종료 파일만 정리. 다른 임시 파일, 원본 및 프로젝트는 건드리지 않습니다.
         Self.removeAbandonedExports(in: directory)
+        #if !targetEnvironment(macCatalyst)
         let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "FRAME export cleanup") { [weak self] in
@@ -127,6 +130,7 @@ final class VideoExporter: ObservableObject {
                 self.endBackgroundTask()
             }
         }
+        #endif
         var output: URL?
         var succeeded = false
         var activity = ExportActivity(now: start)
@@ -180,7 +184,9 @@ final class VideoExporter: ObservableObject {
             preparationTask?.cancel(); preparationTask = nil
             if !succeeded, let output { try? manager.removeItem(at: output) }
             endBackgroundTask()
+            #if !targetEnvironment(macCatalyst)
             UIApplication.shared.isIdleTimerDisabled = wasIdleDisabled
+            #endif
             isExporting = false; session = nil
         }
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)

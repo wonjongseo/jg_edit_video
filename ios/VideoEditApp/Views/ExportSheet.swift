@@ -9,6 +9,7 @@ struct ExportSheet: View {
     @State private var outputURL: URL?
     @State private var error: String?
     @State private var showShare = false
+    @State private var showFileSave = false
     @State private var saving = false
     @State private var savedToPhotos = false
     @State private var selectedQuality: ExportQuality
@@ -93,7 +94,15 @@ struct ExportSheet: View {
                 } else if let outputURL {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)
                     Text("영상이 준비됐어요").font(.system(size: 17, weight: .semibold))
+                    #if targetEnvironment(macCatalyst)
+                    Button { showFileSave = true } label: {
+                        Label("파일로 저장", systemImage: "folder").frame(maxWidth: .infinity).padding(15)
+                            .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15))
+                    }
+                    ShareLink(item: outputURL) { Label("공유하기", systemImage: "square.and.arrow.up") }
+                    #else
                     Button { showShare = true } label: { Label("공유하기", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15)) }
+                    #endif
                     Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? "사진 앱에 저장 완료" : (saving ? "사진 앱에 저장 중…" : "사진 앱에 저장"), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos)
                 } else {
                     Button { exportTask = Task { await render(); exportTask = nil } } label: { Text("내보내기 시작").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(exportTask != nil)
@@ -105,7 +114,13 @@ struct ExportSheet: View {
         }
         .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving)
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
+        #if targetEnvironment(macCatalyst)
+        .sheet(isPresented: $showFileSave) {
+            if let outputURL { ExportFilePicker(url: outputURL) { showFileSave = false } }
+        }
+        #else
         .sheet(isPresented: $showShare) { if let outputURL { ShareView(items: [outputURL]) } }
+        #endif
         .alert("내보내기 실패", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("확인", role: .cancel) {} } message: { Text(error ?? "") }
     }
 
@@ -128,3 +143,24 @@ private struct ShareView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
+
+#if targetEnvironment(macCatalyst)
+// 파일 전체를 Data로 적재하지 않고 운영체제 문서 선택기에 URL을 전달합니다.
+private struct ExportFilePicker: UIViewControllerRepresentable {
+    let url: URL
+    let close: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(close: close) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let close: () -> Void
+        init(close: @escaping () -> Void) { self.close = close }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { close() }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { close() }
+    }
+}
+#endif

@@ -94,7 +94,7 @@ extension EditorView {
         addingVideoLayer = false
         pendingVideoLayout = .free; videoLayoutInsertionTime = nil
         mainInsertionBeforeID = rightID
-        showAddPicker = true
+        presentAddMediaSource()
     }
 
     func openMainMediaPickerAtPlayhead() {
@@ -108,7 +108,53 @@ extension EditorView {
         addingVideoLayer = true; pendingVideoLayout = preset; pendingVideoLayoutRatio = 0.5
         videoLayoutInsertionTime = min(playhead,max(0,project.duration-0.021))
         mainInsertionBeforeID = nil
+        presentAddMediaSource()
+    }
+
+    func presentAddMediaSource() {
+        #if targetEnvironment(macCatalyst)
+        showMacAddSource = true
+        #else
         showAddPicker = true
+        #endif
+    }
+
+    func resetMacMediaInsertion() {
+        addingVideoLayer = false; pendingVideoLayout = .free
+        videoLayoutInsertionTime = nil; mainInsertionBeforeID = nil
+    }
+
+    func appendFileMedia(_ urls: [URL]) async {
+        defer { importing = false; resetMacMediaInsertion() }
+        var imported: [EditClip] = []
+        var accepted = false
+        defer {
+            if !accepted {
+                for clip in imported { try? FileManager.default.removeItem(at: library.mediaURL(for: clip, projectID: project.id)) }
+            }
+        }
+        do {
+            if addingVideoLayer, let count = pendingVideoLayout.requiredMediaCount, urls.count != count {
+                importError = "레이아웃에 필요한 미디어 개수를 확인해 주세요."
+                return
+            }
+            imported = try await library.importClips(from: urls, projectID: project.id)
+            if addingVideoLayer {
+                guard insertVideoLayers(imported) else { return }
+            } else {
+                var updated = project
+                guard let time = updated.insertMainMedia(imported, before: mainInsertionBeforeID) else {
+                    importError = "삽입 위치가 변경되었습니다. 다시 선택해 주세요."
+                    return
+                }
+                pushUndo(); project = updated
+                timelineViewportOffset = 0; selectedClipID = imported.first?.id
+                selectedTrack = nil; pipSelection = nil; overlaySelection = nil
+                mainClipTool = .actions; mainClipSpeedDraft = nil
+                activeTool = "자르기"; playhead = time
+            }
+            accepted = true; persist(); refreshPreview()
+        } catch { importError = error.localizedDescription }
     }
 
     private func insertVideoLayers(_ clips: [EditClip]) -> Bool {
