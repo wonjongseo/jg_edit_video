@@ -572,12 +572,12 @@ extension EditorView {
             save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
-                if tool == .more {
-                    standardSelectionTimeStrip(range: 0...max(0,project.duration))
-                } else if tool != .keyframe, let range = audioRange(cue) {
-                    standardSelectionTimeStrip(range: range.start...max(range.start,range.end))
+                if tool != .more {
+                    if tool != .keyframe, let range = audioRange(cue) {
+                        standardSelectionTimeStrip(range: range.start...max(range.start,range.end))
+                    }
+                    playbackControls(showKeyframe: false)
                 }
-                playbackBar
             }, panel: audioDetailPanel(cue, tool: tool))
     }
 

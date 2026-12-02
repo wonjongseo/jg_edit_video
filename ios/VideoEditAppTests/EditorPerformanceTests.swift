@@ -109,6 +109,35 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertNotEqual(second.alphaInfo,.none)
     }
 
+    func testPanZoomKeepsKeysOutsideAppliedInterval() throws {
+        var tracks = VisualMotionTracks()
+        let before = MotionPoint(time:1,x:0.2,y:0.3,easing:"linear")
+        let after = MotionPoint(time:9,x:0.7,y:0.8,easing:"linear")
+        tracks[.position] = [before,MotionPoint(time:5,x:0.5,y:0.5),after]
+        tracks.replacePan(start:3,end:7,first:VisualMotionValue(),last:VisualMotionValue(position:CGPoint(x:0.6,y:0.5),scale:2),in:0...10,preservingOutsideKeys:true)
+        let result = try XCTUnwrap(tracks[.position])
+        XCTAssertTrue(result.contains(before))
+        XCTAssertTrue(result.contains(after))
+        XCTAssertFalse(result.contains(where: { $0.time == 5 }))
+        XCTAssertTrue(result.contains(where: { $0.time == 3 }))
+        XCTAssertTrue(result.contains(where: { $0.time == 7 }))
+    }
+
+    @MainActor
+    func testRasterStoreUsesMemoryBeforeDiskAndSpillsWhenBudgetExceeded() async throws {
+        let image = UIGraphicsImageRenderer(size:CGSize(width:32,height:32)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x:0,y:0,width:32,height:32))
+        }
+        let cg = try XCTUnwrap(image.cgImage)
+        let store = try FrameRasterStore(memoryBudget:cg.bytesPerRow*cg.height)
+        let first = try await store.write(cg)
+        let second = try await store.write(cg)
+        XCTAssertFalse(first.isDiskBacked)
+        XCTAssertTrue(second.isDiskBacked)
+        XCTAssertEqual(try first.image().width,try second.image().width)
+    }
+
     func testStoragePreflightRejectsImpossibleCapacity() throws {
         let directory = FileManager.default.temporaryDirectory
         guard (try? directory.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage != nil else {

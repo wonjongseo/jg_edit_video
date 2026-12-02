@@ -238,6 +238,15 @@ struct CompositionTrackSlots {
 final class FrameRasterStore: @unchecked Sendable {
     private let directory: URL
     private let lock = NSLock()
+    private let memoryBudget: Int
+    private var retainedBytes = 0
+
+    private func reserveMemory(_ cost: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard cost >= 0, cost <= memoryBudget - retainedBytes else { return false }
+        retainedBytes += cost
+        return true
+    }
     private static let activeCache: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
         cache.countLimit = 24
@@ -255,12 +264,10 @@ final class FrameRasterStore: @unchecked Sendable {
         }
     }()
 
-    init() throws {
-        _ = Self.cleanAbandonedStores
+    init(memoryBudget: Int = 48 * 1024 * 1024) throws {
+        self.memoryBudget = max(0,memoryBudget)
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("FRAME-Raster-v2", isDirectory: true)
-        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         directory = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
     deinit { try? FileManager.default.removeItem(at: directory) }
@@ -268,8 +275,15 @@ final class FrameRasterStore: @unchecked Sendable {
     static func clearMemory() { activeCache.removeAllObjects() }
 
     func write(_ image: CGImage) async throws -> FrameRaster {
+        try Task.checkCancellation()
+        let cost = image.bytesPerRow * image.height
+        if reserveMemory(cost) {
+            return FrameRaster(store:self,url:nil,inMemory:image)
+        }
         let job = Task.detached(priority: .userInitiated) { [self] in
             try Task.checkCancellation()
+            _ = Self.cleanAbandonedStores
+            try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
             try VideoExporter.checkAvailableSpace(directory,minimum:32 * 1024 * 1024)
             let url = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
             try autoreleasepool {
@@ -280,7 +294,7 @@ final class FrameRasterStore: @unchecked Sendable {
                 guard CGImageDestinationFinalize(destination) else { throw ExportError.rasterStorageFailed }
             }
             try Task.checkCancellation()
-            return FrameRaster(store: self, url: url)
+            return FrameRaster(store: self, url: url, inMemory:nil)
         }
         return try await withTaskCancellationHandler(operation: { try await job.value }, onCancel: { job.cancel() })
     }
@@ -304,8 +318,14 @@ final class FrameRasterStore: @unchecked Sendable {
 
 struct FrameRaster: Sendable {
     fileprivate let store: FrameRasterStore
-    fileprivate let url: URL
-    func image() throws -> CGImage { try store.image(url) }
+    fileprivate let url: URL?
+    fileprivate let inMemory: CGImage?
+    var isDiskBacked: Bool { url != nil }
+    func image() throws -> CGImage {
+        if let inMemory { return inMemory }
+        guard let url else { throw ExportError.rasterStorageFailed }
+        return try store.image(url)
+    }
 }
 
 // 누적 프레임 종료 시간과 이진 탐색으로 긴 GIF의 프레임 선택 비용을 일정하게 유지합니다.

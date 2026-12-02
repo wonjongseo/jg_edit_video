@@ -622,7 +622,12 @@ extension EditorView {
         let settings = PanZoomSettings(draft:draft)
         panZoomSettings = settings; panZoomEndSelected = false
         // 키가 없는 새 클립은 기본 확대를 제안합니다. 기존 키는 실제 수정 전까지 유지합니다.
-        if !draft.hasPositionScaleKeys { motionDraft = settings.applying(to:draft) }
+        if !draft.hasPositionScaleKeys {
+            motionDraft = settings.applying(to:draft)
+            // beginMotionEditor already queued a build for the unmodified draft.
+            // Rebuild using the actual proposed A/B motion, not that stale snapshot.
+            refreshPreview()
+        }
         selectPanZoomEndpoint(end:false)
     }
 
@@ -663,7 +668,7 @@ extension EditorView {
                     VStack(alignment:.leading,spacing:12) {
                         Text("시작과 끝의 위치·크기를 정하면 중간 움직임을 자동으로 만듭니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
                         if draft.originalPan == nil && draft.original.times(in:draft.storageRange).isEmpty == false {
-                            Text("확정하면 이 구간의 기존 위치·크기 키를 교체합니다. 회전·투명도 등 다른 속성은 유지됩니다.")
+                            Text("조절하면 적용 시작~종료 사이의 위치·크기 키만 교체합니다. 구간 밖 키와 다른 속성은 유지됩니다.")
                                 .font(.caption).foregroundStyle(.orange)
                         }
                         HStack {
@@ -714,7 +719,7 @@ extension EditorView {
                             next.setFraction(value/draft.duration,end:true,duration:draft.duration)
                             panZoomEndSelected = true; updatePanZoom(next)
                         }
-                        Text("적용 구간 앞뒤에서는 A/B 구도를 유지합니다.").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Text("기존 키가 없는 구간 앞뒤에서는 A/B 구도를 유지합니다.").font(.caption).foregroundStyle(AppTheme.secondaryText)
                     }.padding(12)
                 }
             }
@@ -806,7 +811,7 @@ extension EditorView {
                 VStack(alignment: .leading,spacing: 12) {
                     if motionTab == "속성 조절" { motionTransformControls }
                     else if motionTab == "곡선" { motionCurveControls }
-                    else { motionPropertyWorkspace; motionManageControls }
+                    else { motionPropertyWorkspace }
                 }.padding(12).frame(maxWidth: .infinity,alignment: .leading)
             }.scrollIndicators(.visible).frame(maxHeight: .infinity)
                 .id(motionTab)
@@ -1045,6 +1050,12 @@ extension EditorView {
             Text("마름모를 탭해 선택하고 좌우로 드래그해 시간을 조절합니다. 다중 선택 중에는 선택된 키 전체가 이동합니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             motionBatchControls
+            Button("클립의 키프레임 전체 초기화",systemImage:"arrow.counterclockwise") { motionResetConfirm = true }
+                .font(.caption).foregroundStyle(.red).disabled(!motionCanEdit)
+                .confirmationDialog("이 클립의 키프레임을 초기화할까요?",isPresented:$motionResetConfirm,titleVisibility:.visible) {
+                    Button("초기화",role:.destructive) { resetMotion() }
+                    Button("취소",role:.cancel) {}
+                }
         }
     }
 

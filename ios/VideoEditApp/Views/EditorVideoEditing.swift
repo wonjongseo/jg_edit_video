@@ -113,6 +113,12 @@ extension EditorView {
         }
     }
 
+    var dedicatedWorkspaceIsMenu: Bool {
+        if showLayerManagementPanel || contextualMoreTrack != nil { return contextualOption == nil && advancedVisualDraft == nil }
+        if case .main(_, let tool) = standardToolRoute { return tool == .more || tool == .order }
+        return false
+    }
+
     func dedicatedTrackWorkspace(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         let range: ClosedRange<Double> = {
@@ -130,8 +136,10 @@ extension EditorView {
             save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
-                standardSelectionTimeStrip(range: range)
-                playbackBar
+                if !dedicatedWorkspaceIsMenu {
+                    standardSelectionTimeStrip(range: range)
+                    playbackControls(showKeyframe: false)
+                }
             }, panel: GeometryReader { geometry in
                 standardToolPanel(height: geometry.size.height)
             })
