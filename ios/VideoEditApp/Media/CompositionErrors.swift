@@ -9,6 +9,8 @@ enum ExportError: LocalizedError {
     case noClips
     case unsupportedFrameRate
     case outputSettingsMismatch
+    case rasterStorageFailed
+    case insufficientDiskSpace
 
     var errorDescription: String? {
         switch self {
@@ -17,7 +19,9 @@ enum ExportError: LocalizedError {
         case .unsupportedQuality(let quality): "이 기기에서 \(quality) MP4 출력을 지원하지 않습니다. 다른 해상도를 선택해 주세요."
         case .noClips: "내보낼 영상 클립이 없습니다."
         case .unsupportedFrameRate: "지원하지 않는 프레임 속도입니다."
-        case .outputSettingsMismatch: "선택한 해상도 또는 프레임 속도로 출력할 수 없습니다. 다른 설정으로 다시 시도해 주세요."
+        case .rasterStorageFailed: "합성용 임시 이미지를 준비하지 못했습니다. 저장 공간을 확인하고 다시 시도하세요."
+        case .insufficientDiskSpace: "내보내기에 필요한 임시 저장 공간이 부족합니다."
+        case .outputSettingsMismatch: "출력 영상의 해상도, 프레임 속도 또는 길이가 설정과 일치하지 않습니다. 다시 시도해 주세요."
         }
     }
 }

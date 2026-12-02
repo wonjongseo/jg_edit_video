@@ -21,6 +21,11 @@ enum FrameRenderPipeline {
         let cache = NSCache<NSString, CIImage>(); cache.countLimit = 48; cache.totalCostLimit = 8 * 1024 * 1024
         return cache
     }()
+    static func clearCaches() {
+        animatedCubes.removeAllObjects()
+        animatedMasks.removeAllObjects()
+    }
+
     private static func quantized(_ value: Double) -> Double { (value * 64).rounded() / 64 }
 
     private static func animatedChroma(plane: FramePlane, clip: EditClip, pip: VideoLayer?, time: Double) -> Data? {
@@ -180,7 +185,7 @@ enum FrameRenderPipeline {
         var output = mainImage(mainFrame, plane: main, time: time, bounds: bounds,
                                colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime:motionPreviewTime)
         if let transition = scene.transition {
-            let other = mainImage(CIImage(cgImage: transition.heldFrame), plane: transition.other, time: time, bounds: bounds,
+            let other = mainImage(CIImage(cgImage: try transition.heldFrame.image()), plane: transition.other, time: time, bounds: bounds,
                                   colorOverrides: colorOverrides, canvasOverrides: canvasOverrides)
             output = TransitionRenderer.render(transition.kind,
                 from: transition.primaryIsIncoming ? other : output,
@@ -233,22 +238,22 @@ enum FrameRenderPipeline {
             if let filter = AdvancedBlendMode.filter(pip.blendMode) {
                 output = image.applyingFilter(filter, parameters: [kCIInputBackgroundImageKey: output]).cropped(to: bounds)
             } else {
-                output = image.composited(over: output)
+                output = image.composited(over: output).cropped(to: bounds)
             }
         }
-        for art in scene.artwork {
+        for art in scene.artwork.at(time) {
             let item = art.overlay
             let interval = item.interval(duration: scene.duration)
             guard time >= interval.lowerBound && time < interval.upperBound else { continue }
             let pose = item.motionValue(at: time)
             let pos = pose.position
             let sourceImage: CIImage
-            if let frame = GIFFrames.frame(art.frames, at: time - interval.lowerBound) {
+            if let frame = try art.animatedFrame(at: time - interval.lowerBound) {
                 let raw = CIImage(cgImage: frame)
                 let target = item.size(in: bounds.size)
                 let factor = min(target.width / max(1, raw.extent.width), target.height / max(1, raw.extent.height))
                 sourceImage = raw.transformed(by: CGAffineTransform(scaleX: factor, y: factor))
-            } else { sourceImage = art.image(at: time) }
+            } else { sourceImage = try art.image(at: time) }
             let animation = OverlayAnimationState.value(for: item, time: time, duration: scene.duration)
             let imageBounds = sourceImage.extent
             var image = sourceImage.transformed(by: MainVisualMotion.objectTransform(pose, box: imageBounds,
@@ -258,7 +263,7 @@ enum FrameRenderPipeline {
             if opacity < 1 {
                 image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity)])
             }
-            output = image.composited(over: output)
+            output = image.composited(over: output).cropped(to: bounds)
         }
         return output.cropped(to: bounds)
     }

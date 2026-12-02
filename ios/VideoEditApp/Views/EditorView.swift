@@ -17,6 +17,7 @@ struct EditorView: View {
     // 편집 상태마다 새로운 revision을 부여해 SwiftUI가 즉시 화면을 갱신하도록 합니다.
     @State var editorProject: EditorProjectState
     @State var browseMemory = EditorBrowseMemory()
+    @State var timelineReadCache = TimelineReadCache()
 
     var project: EditProject {
         get { editorProject.project }
@@ -483,6 +484,14 @@ struct EditorView: View {
         }
         .onChange(of: project.clips) { _, clips in
             if let draft = mainClipRotationDraft, !clips.contains(draft.original) { discardMainClipRotationDraft() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            TimelineThumbnailCache.images.removeAllObjects()
+            TimelineWaveformCache.values.removeAllObjects()
+            FrameRasterStore.clearMemory()
+            GIFPreviewSource.clearMemory()
+            FrameRenderPipeline.clearCaches()
+            Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {

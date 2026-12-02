@@ -419,6 +419,7 @@ struct EditProject: Identifiable, Codable, Hashable {
     // 기존 텍스트는 자기 ID를 행으로 사용합니다. 복제본은 같은 행의 빈 시간에만 배치합니다.
     // 이후 이동/리플로 겹친 클립은 독립 행으로 표시하고 합성 순서는 바꾸지 않습니다.
     var textTimelineRows: [UUID: UUID] {
+        let totalDuration = duration
         var occupied: [UUID: [ClosedRange<Double>]] = [:]
         var result: [UUID: UUID] = [:]
         let texts = canvasOverlays.filter { $0.text != nil }
@@ -427,7 +428,7 @@ struct EditProject: Identifiable, Codable, Hashable {
             texts.filter { $0.textTrackID != nil && $0.textTrackID != $0.id }
         for item in ordered {
             let preferred = item.textTrackID ?? item.id
-            let range = item.interval(duration: duration)
+            let range = item.interval(duration: totalDuration)
             let overlaps = (occupied[preferred] ?? []).contains {
                 range.lowerBound < $0.upperBound - 0.000001 && $0.lowerBound < range.upperBound - 0.000001
             }

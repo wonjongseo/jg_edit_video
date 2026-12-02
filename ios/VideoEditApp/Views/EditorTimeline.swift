@@ -52,31 +52,39 @@ extension EditorView {
         }
     }
 
-    var editorAudioCues: [AudioCue] {
-        let linked = project.linkedOriginalAudioCues.filter {
-            audioSourceEnds[$0.file] != nil && audioRange($0) != nil
+    // Revision identity is O(1); metadata dictionaries only change after actual loading.
+    func ensureTimelineReadCache() {
+        let cache = timelineReadCache
+        if cache.state == editorProject, cache.audioStarts == audioSourceStarts,
+           cache.audioEnds == audioSourceEnds, cache.audioDurations == audioDurations { return }
+        let duration = project.duration
+        cache.duration = duration
+        cache.state = editorProject
+        cache.audioStarts = audioSourceStarts
+        cache.audioEnds = audioSourceEnds
+        cache.audioDurations = audioDurations
+        func cueRange(_ cue: AudioCue) -> AudioEditorRange? {
+            AudioEditorRange.make(cue: cue, sourceEnd: audioSourceEnds[cue.file],
+                sourceBeginning: audioSourceStarts[cue.file] ?? 0, projectDuration: duration)
         }
-        return linked + (project.cues ?? [])
-    }
-
-    func audioCue(id: UUID) -> AudioCue? {
-        editorAudioCues.first { $0.id == id }
-    }
-
-    func isLinkedOriginalTrack(_ id: TrackKind) -> Bool {
-        guard case .cue(let cueID) = id else { return false }
-        return project.isLinkedOriginalAudio(cueID)
-    }
-
-    var studioTracks: [StudioTrack] {
+        cache.cues = project.linkedOriginalAudioCues.filter {
+            audioSourceEnds[$0.file] != nil && cueRange($0) != nil
+        } + (project.cues ?? [])
+        cache.cueByID = Dictionary(cache.cues.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var cursor = 0.0
+        cache.mainSegments = project.clips.map { clip in
+            defer { cursor += clip.duration }
+            return TimelineMainSegment(clip: clip, start: cursor)
+        }
+        cache.mainIndex = FrameIntervalIndex(cache.mainSegments) { ($0.start, $0.start+$0.clip.duration) }
         var rows: [StudioTrack] = []
         for (index, layer) in (project.videoLayers ?? []).enumerated() {
             rows.append(StudioTrack(id: .pip(layer.id), title: "영상 \(index + 2)", icon: "rectangle.on.rectangle",
-                                    color: AppTheme.video, start: layer.start, end: min(project.duration, layer.start + layer.clip.duration), editableEdges: true))
+                                    color: AppTheme.video, start: layer.start, end: min(duration, layer.start + layer.clip.duration), editableEdges: true))
         }
         let textRows = project.textTimelineRows
         for item in project.canvasOverlays {
-            let interval = item.interval(duration: project.duration)
+            let interval = item.interval(duration: duration)
             rows.append(StudioTrack(id: .overlay(item.id), title: item.label, icon: item.text == nil ? "star.fill" : "textformat",
                                     color: item.text == nil ? AppTheme.sticker : AppTheme.text,
                                     start: interval.lowerBound, end: interval.upperBound, editableEdges: true,
@@ -85,34 +93,60 @@ extension EditorView {
         if let file = project.musicFile {
             let start = project.musicStart ?? 0
             rows.append(StudioTrack(id: .music, title: "배경 음악", icon: "music.note", color: AppTheme.audio,
-                                    start: start, end: min(project.duration, start + (audioDurations[file] ?? 0)), editableEdges: false))
+                                    start: start, end: min(duration, start + (audioDurations[file] ?? 0)), editableEdges: false))
         }
-        for cue in editorAudioCues {
-            let range = audioRange(cue)
-            let start = range?.start ?? min(project.duration, max(0, cue.start))
+        for cue in cache.cues {
+            let range = cueRange(cue)
+            let start = range?.start ?? min(duration, max(0, cue.start))
             rows.append(StudioTrack(id: .cue(cue.id), title: cue.label, icon: cue.kind == "original" ? "link" : cue.kind == "originalDetached" ? "link.badge.plus" : cue.kind == "music" ? "music.note" : "waveform", color: AppTheme.audio,
                                     start: start, end: range?.end ?? start,
                                     editableEdges: cue.kind != "original" && audioSourceEnds[cue.file] != nil && range != nil, laneID: .cue(cue.laneID)))
         }
-        return rows
-    }
-
-    var studioLanes: [StudioLane] {
-        let tracks = studioTracks
-        let groups = Dictionary(grouping: tracks, by: { $0.rowID })
-        // 사용자 지정 순서가 없다면 원본 소리 행은 메인 영상 바로 아래에 둡니다.
+        cache.tracks = rows
+        cache.rowByID = Dictionary(rows.map { ($0.id,$0) }, uniquingKeysWith: { first, _ in first })
+        let groups = Dictionary(grouping: rows, by: { $0.rowID })
         let originalKey = TrackKind.cue(project.id).storageID
         let stored = project.timelineTrackOrder ?? []
         let preferred = stored.contains(originalKey) ? stored : [originalKey] + stored
-        let order = TimelineTrackOrder.resolved(stored: preferred, available: tracks.map { $0.rowID.storageID })
-        let ids = Dictionary(tracks.map { ($0.rowID.storageID, $0.rowID) }, uniquingKeysWith: { first, _ in first })
-        return order.compactMap { key in
+        let order = TimelineTrackOrder.resolved(stored: preferred, available: rows.map { $0.rowID.storageID })
+        let ids = Dictionary(rows.map { ($0.rowID.storageID, $0.rowID) }, uniquingKeysWith: { first, _ in first })
+        cache.lanes = order.compactMap { key in
             guard let id = ids[key], let clips = groups[id] else { return nil }
             return StudioLane(id: id, clips: clips.sorted { $0.start < $1.start })
         }
+        cache.laneIndexes = cache.lanes.reduce(into: [:]) { result, lane in
+            result[lane.id] = FrameIntervalIndex(lane.clips) { ($0.start,$0.end) }
+        }
     }
 
-    var timeline: some View { timelineContent(compact: false) }
+    var editorAudioCues: [AudioCue] { ensureTimelineReadCache(); return timelineReadCache.cues }
+    func audioCue(id: UUID) -> AudioCue? { ensureTimelineReadCache(); return timelineReadCache.cueByID[id] }
+    func isLinkedOriginalTrack(_ id: TrackKind) -> Bool {
+        guard case .cue(let cueID) = id else { return false }
+        return project.isLinkedOriginalAudio(cueID)
+    }
+    var studioTracks: [StudioTrack] { ensureTimelineReadCache(); return timelineReadCache.tracks }
+    var studioLanes: [StudioLane] { ensureTimelineReadCache(); return timelineReadCache.lanes }
+
+    func visibleMainSegments(width: CGFloat, pps: CGFloat) -> [TimelineMainSegment] {
+        ensureTimelineReadCache()
+        guard width > 0, pps > 0 else { return [] }
+        let half = Double(width / (2*pps))
+        return timelineReadCache.mainIndex.overlapping(from: timelineCenterTime-half, to: timelineCenterTime+half)
+    }
+
+    func visibleLaneClips(_ lane: StudioLane, width: CGFloat, pps: CGFloat) -> [StudioTrack] {
+        ensureTimelineReadCache()
+        guard width > 0, pps > 0 else { return [] }
+        let half = Double(width / (2*pps))
+        var clips = timelineReadCache.laneIndexes[lane.id]?.overlapping(from: timelineCenterTime-half,to: timelineCenterTime+half) ?? []
+        // 드래그 대상으로 선택된 클립의 동일 뷰와 제스처를 유지합니다.
+        for id in [trackDrag?.id, selectedTrack].compactMap({ $0 }) {
+            if let row = timelineReadCache.rowByID[id], row.rowID == lane.id,
+               !clips.contains(where: { $0.id == row.id }) { clips.append(row) }
+        }
+        return clips
+    }
 
     func timelineContent(compact: Bool, streamlined: Bool = false) -> some View {
         VStack(spacing: 0) {
@@ -293,21 +327,17 @@ extension EditorView {
                                 AppTheme.elevated.opacity(0.6)
                                     .contentShape(Rectangle())
                                     .onTapGesture { clearTimelineSelection() }
-                                HStack(spacing: 0) {
-                                    ForEach(timelineMainSegments) { segment in
-                                        let clip = segment.clip
-                                        let tileWidth = max(1, pps * clip.duration)
-                                        if selectedClipID == clip.id || clipDragID == clip.id || trimDragClipID == clip.id ||
-                                            timelineRangeVisible(segment.start...(segment.start + clip.duration), width: width, pps: pps) {
-                                            clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: segment.start)
-                                                .frame(width: tileWidth)
-                                                .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
-                                        } else {
-                                            Color.clear.frame(width: tileWidth)
-                                        }
+                                ForEach(visibleMainSegments(width: width, pps: pps)) { segment in
+                                    let clip = segment.clip
+                                    if let slice = TimelineAudioSlice.make(start: segment.start, end: segment.start+clip.duration,
+                                            center: timelineCenterTime, pixelsPerSecond: pps, viewportWidth: width) {
+                                        clipTile(clip, timelineWidth: width, clipWidth: max(1,pps*clip.duration),
+                                                 segmentStart: segment.start, slice: slice)
+                                            .frame(width: max(1,slice.width))
+                                            .offset(x: slice.x)
+                                            .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
                                     }
-                                }.fixedSize(horizontal: true, vertical: false)
-                                    .offset(x: width / 2 - CGFloat(timelineCenterTime) * pps)
+                                }
                                 if motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
                                     trackDrag == nil && trackRowDrag == nil && timelineHeldClip == nil && timelinePanTrim == nil {
                                     mediaBoundaryOverlay(width: width, pps: pps)
@@ -994,9 +1024,7 @@ extension EditorView {
             AppTheme.elevated.opacity(0.48)
                 .contentShape(Rectangle())
                 .simultaneousGesture(TapGesture().onEnded { _ in clearTimelineSelection() })
-            ForEach(lane.clips.filter { clip in
-                selectedTrack == clip.id || trackDrag?.id == clip.id || timelineRangeVisible(displayRange(clip), width: width, pps: pps)
-            }) { clip in
+            ForEach(visibleLaneClips(lane, width: width, pps: pps)) { clip in
                 timelineClip(clip, width: width, pps: pps, laneHeight: height)
                     .zIndex(trackDrag?.id == clip.id ? 2 : selectedTrack == clip.id ? 1 : 0)
             }
@@ -1163,6 +1191,7 @@ extension EditorView {
             }
     }
 
+    @ViewBuilder
     func standardTimelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat, laneHeight: CGFloat) -> some View {
         let range = displayRange(row)
         let moving = trackDrag?.id == row.id && trackDrag?.leading == nil
@@ -1170,10 +1199,12 @@ extension EditorView {
         let locked = isTrackLocked(row.id)
         let canAdjust = motionDraft == nil && audioTimelineTool != .keyframe && !locked && !(audioTimelineTool == .speed && selectedTrack == row.id)
         let hidden = isTrackHidden(row.id)
-        let actualWidth = CGFloat(range.upperBound - range.lowerBound) * pps
-        let tileWidth = row.laneID != nil && actualWidth > 0 ? max(1, actualWidth - 1) : max(12, actualWidth)
-        return HStack(spacing: 0) {
-                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4)) }
+        if let slice = timelineAudioSlice(row,range:range,width:width,pps:pps) {
+        let tileWidth = max(1,min(width,slice.width))
+        let span = range.upperBound-range.lowerBound
+        let visibleRange = (range.lowerBound + span*slice.startFraction)...(range.lowerBound + span*slice.endFraction)
+        HStack(spacing: 0) {
+                if slice.showsStart && !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4)) }
                 HStack(spacing: 4) {
                     Image(systemName: moving ? "arrow.left.and.right" : locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon).font(.system(size: 10, weight: .medium))
                     Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
@@ -1193,7 +1224,7 @@ extension EditorView {
                     contextualMoreTrack = nil
                     beginTextMode(item, tab: "입력")
                 })
-                if !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4)) }
+                if slice.showsEnd && !moving && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4)) }
             }
             .frame(width: tileWidth, height: max(22, laneHeight - 4))
             .foregroundStyle(row.color)
@@ -1206,17 +1237,18 @@ extension EditorView {
                 let draft = activeMotionDraft(for: row)
                 if let draft {
                     motionTimelineMarkers(times: draft.times.map { draft.globalTime($0) },
-                        range: range, active: true, markerY: 7, visualTarget: draft.target)
+                        range: visibleRange, active: true, markerY: 7, visualTarget: draft.target)
                 } else {
                     let target = motionTarget(for: row.id)
                     let interactive = motionDraft == nil && target != nil && !locked && !hidden
-                    motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, active: interactive, markerY: 5, visualTarget: target)
+                    motionTimelineMarkers(times: visualTrackKeyTimes(row), range: visibleRange, active: interactive, markerY: 5, visualTarget: target)
                 }
             }
-            .offset(x: width / 2 + CGFloat(range.lowerBound - timelineCenterTime) * pps)
+            .offset(x: slice.x)
             .accessibilityLabel("\(row.title), \(range.lowerBound.timeLabel)부터 \(range.upperBound.timeLabel)까지\(locked ? ", 잠김" : "")\(hidden ? ", 숨김 또는 음소거" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityHint("탭하여 선택, 길게 누른 후 좌우로 드래그하여 이동")
+        }
     }
 
     func activeMotionDraft(for row: StudioTrack) -> VisualMotionDraft? {
@@ -1670,7 +1702,7 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
-    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat, segmentStart: Double) -> some View {
+    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat, segmentStart: Double, slice: TimelineAudioSlice) -> some View {
         let selected = selectedClipID == clip.id && selectedTrack == nil
         let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
         let paired = linked && selectedTrack == .cue(clip.id)
@@ -1678,8 +1710,9 @@ extension EditorView {
             ZStack(alignment: .bottomLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(AppTheme.elevated)
                 ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
-                                   start: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.start ?? clip.start) : clip.start,
-                                   end: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.end ?? clip.end) : clip.end)
+                                   start: clip.start + (clip.end-clip.start)*slice.startFraction,
+                                   end: clip.start + (clip.end-clip.start)*slice.endFraction,
+                                   clipStart: clip.start, clipEnd: clip.end)
                 Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
             }.overlay(alignment: .topTrailing) {
                 if videoHasOriginalAudio(clip) {
@@ -1718,26 +1751,26 @@ extension EditorView {
                 }
         }
         .overlay(alignment: .leading) {
-            if motionDraft == nil && (selected || trimDragClipID == clip.id) {
+            if slice.showsStart && motionDraft == nil && (selected || trimDragClipID == clip.id) {
                 trimHandle(clip: clip, leading: true, timelineWidth: timelineWidth)
                     .frame(width: 44, height: mainTimelineLaneHeight).offset(x: -22 - max(0, (44 - clipWidth) / 2))
             }
         }
         .overlay(alignment: .trailing) {
-            if motionDraft == nil && (selected || trimDragClipID == clip.id) {
+            if slice.showsEnd && motionDraft == nil && (selected || trimDragClipID == clip.id) {
                 trimHandle(clip: clip, leading: false, timelineWidth: timelineWidth)
                     .frame(width: 44, height: mainTimelineLaneHeight).offset(x: 22 + max(0, (44 - clipWidth) / 2))
             }
         }
         .overlay(alignment: .top) {
-            let range = segmentStart...(segmentStart+clip.duration)
+            let range = (segmentStart+clip.duration*slice.startFraction)...(segmentStart+clip.duration*slice.endFraction)
             if let draft = motionDraft, draft.target == .main(clip.id) {
                 motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
                                       range:range,active:true,markerY:7,mainClipID:clip.id)
             } else if let tracks = clip.mainMotion {
                 let rate = min(10, max(0.25, clip.speed))
                 motionTimelineMarkers(times:tracks.times(in:clip.start...max(clip.start,clip.end)).map {
-                    range.lowerBound+($0-clip.start)/rate
+                    segmentStart+($0-clip.start)/rate
                 },range:range,active:motionDraft == nil,markerY:7,mainClipID:clip.id)
             }
         }

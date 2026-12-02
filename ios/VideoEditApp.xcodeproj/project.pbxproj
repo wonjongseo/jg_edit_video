@@ -33,6 +33,7 @@
 		A00000000000000000000009 /* ExportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* ExportSheet.swift */; };
 		A0000000000000000000000A /* StillImageMovieWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* StillImageMovieWriter.swift */; };
 		A0000000000000000000000B /* ProjectModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* ProjectModelTests.swift */; };
+		A0F000000000000000000001 /* EditorPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F000000000000000000001 /* EditorPerformanceTests.swift */; };
 		A0000000000000000000000C /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* XCTest.framework */; };
 		800000000000000000000001 /* EditorMediaServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000001 /* EditorMediaServices.swift */; };
 		800000000000000000000002 /* EditorSubtitleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000002 /* EditorSubtitleViews.swift */; };
@@ -135,6 +136,7 @@
 		B00000000000000000000012 /* StillImageMovieWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillImageMovieWriter.swift; sourceTree = "<group>"; };
 		B00000000000000000000013 /* VideoEditAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VideoEditAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000014 /* ProjectModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectModelTests.swift; sourceTree = "<group>"; };
+		B0F000000000000000000001 /* EditorPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPerformanceTests.swift; sourceTree = "<group>"; };
 		B00000000000000000000015 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
 		900000000000000000000001 /* EditorMediaServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMediaServices.swift; sourceTree = "<group>"; };
 		900000000000000000000002 /* EditorSubtitleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSubtitleViews.swift; sourceTree = "<group>"; };
@@ -336,6 +338,7 @@
 			isa = PBXGroup;
 			children = (
 				B00000000000000000000014 /* ProjectModelTests.swift */,
+				B0F000000000000000000001 /* EditorPerformanceTests.swift */,
 			);
 			path = VideoEditAppTests;
 			sourceTree = "<group>";
@@ -445,6 +448,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A0000000000000000000000B /* ProjectModelTests.swift in Sources */,
+				A0F000000000000000000001 /* EditorPerformanceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

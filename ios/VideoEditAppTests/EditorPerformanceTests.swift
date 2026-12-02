@@ -1,0 +1,119 @@
+import XCTest
+import UIKit
+import AVFoundation
+@testable import VideoEditApp
+
+final class EditorPerformanceTests: XCTestCase {
+    private struct Span: Equatable {
+        let id: Int
+        let start: Double
+        let end: Double
+    }
+
+    func testTenThousandIntervalsMatchReferenceAndPreserveLayerOrder() {
+        // Deliberately unsorted and densely overlapping, including a long-lived layer.
+        let spans = [Span(id:-1,start:0,end:7200)] + (0..<10_000).map { i in
+            let start = Double((i*719)%7200)
+            return Span(id:i,start:start,end:start+Double(1+i%50))
+        }
+        let index = FrameIntervalIndex(spans) { ($0.start,$0.end) }
+        for time in stride(from:0.0,to:7205,by:17.0) {
+            XCTAssertEqual(index.at(time),spans.filter { $0.start <= time && time < $0.end })
+            XCTAssertEqual(index.overlapping(from:time,to:time+19),spans.filter { $0.start < time+19 && $0.end > time })
+        }
+        XCTAssertEqual(index.at(.nan),[])
+        XCTAssertEqual(index.overlapping(from:2,to:2),[])
+    }
+
+    func testHalfOpenBoundaryAndInvalidRanges() {
+        let spans = [Span(id:0,start:1,end:2),Span(id:1,start:2,end:3),Span(id:2,start:2,end:2),Span(id:3,start:.nan,end:3),
+                     Span(id:4,start:0,end:3)]
+        let index = FrameIntervalIndex(spans) { ($0.start,$0.end) }
+        XCTAssertEqual(index.at(2).map(\.id),[1,4])
+        XCTAssertEqual(index.at(3),[])
+    }
+
+    func testSequentialTenThousandClipsReuseSinglePhysicalTrack() {
+        var slots = CompositionTrackSlots()
+        for i in 0..<10_000 {
+            XCTAssertEqual(slots.reserve(start:CMTime(value:Int64(i),timescale:1),end:CMTime(value:Int64(i+1),timescale:1)),0)
+        }
+        XCTAssertEqual(slots.ends.count,1)
+    }
+
+    func testFiftySimultaneousTracksNeverShareAndThenReuse() {
+        var slots = CompositionTrackSlots()
+        for time in stride(from:0,to:100,by:10) {
+            let group = (0..<50).map { _ in
+                slots.reserve(start:CMTime(value:Int64(time),timescale:1),end:CMTime(value:Int64(time+10),timescale:1))
+            }
+            XCTAssertEqual(Set(group).count,50)
+        }
+        XCTAssertEqual(slots.ends.count,50)
+    }
+
+    func testLongAnimationTimingLoopAndBoundaries() {
+        let delays = Array(repeating:0.125,count:4000)
+        let timing = FrameAnimationTiming(delays:delays)
+        XCTAssertEqual(timing.index(at:0),0)
+        XCTAssertEqual(timing.index(at:0.125),1)
+        XCTAssertEqual(timing.index(at:499.875),3999)
+        XCTAssertEqual(timing.index(at:500),0)
+        XCTAssertEqual(timing.index(at:3600.125),801)
+        XCTAssertNil(FrameAnimationTiming(delays:[]).index(at:0))
+    }
+
+    func testWaveformBlockPeaksMatchEveryReferenceRange() {
+        let peaks = (0..<32_768).map { Float(($0*319)%1000)/1000 }
+        let waveform = AudioWaveform(start:3600,duration:32768,peaks:peaks)
+        for start in stride(from:0,to:32_768,by:97) {
+            for length in [1,13,128,129,255,4096] {
+                let end = min(peaks.count,start+length)
+                XCTAssertEqual(waveform.peak(from:3600+Double(start),to:3600+Double(end)),peaks[start..<end].max() ?? 0)
+            }
+        }
+        XCTAssertEqual(waveform.peak(from:0,to:12),0)
+    }
+
+    func testViewportWindowsCoverRequestedRangesWithoutLeavingClip() {
+        let thumbnail = TimelineThumbnailWindow(start:3501,end:3510,clipStart:3499,clipEnd:3515)
+        XCTAssertGreaterThanOrEqual(thumbnail.start,3499)
+        XCTAssertLessThanOrEqual(thumbnail.end,3515)
+        XCTAssertLessThanOrEqual(thumbnail.start,3501)
+        XCTAssertGreaterThanOrEqual(thumbnail.end,3510)
+        let wave = TimelineWaveformWindow.visible(start:7199,length:30)
+        XCTAssertNotNil(wave)
+        XCTAssertLessThanOrEqual(wave!.start,7199)
+        XCTAssertGreaterThanOrEqual(wave!.end,7229)
+        XCTAssertNil(TimelineWaveformWindow.visible(start:0,length:7200))
+    }
+
+    @MainActor
+    func testRasterStoreRoundTrip4KAndReloadAfterMemoryPressure() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1; format.opaque = false
+        let image = UIGraphicsImageRenderer(size:CGSize(width:3840,height:2160),format:format).image { context in
+            UIColor.red.withAlphaComponent(0.5).setFill()
+            context.fill(CGRect(x:0,y:0,width:1920,height:2160))
+        }
+        let original = try XCTUnwrap(image.cgImage)
+        let store = try FrameRasterStore()
+        let raster = try await store.write(original)
+        let first = try raster.image()
+        XCTAssertEqual(first.width,3840)
+        XCTAssertEqual(first.height,2160)
+        FrameRasterStore.clearMemory()
+        let second = try raster.image()
+        XCTAssertEqual(first.width,second.width)
+        XCTAssertEqual(first.height,second.height)
+        XCTAssertNotEqual(second.alphaInfo,.none)
+    }
+
+    func testStoragePreflightRejectsImpossibleCapacity() throws {
+        let directory = FileManager.default.temporaryDirectory
+        guard (try? directory.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage != nil else {
+            throw XCTSkip("Volume capacity not available on this environment")
+        }
+        XCTAssertThrowsError(try VideoExporter.checkAvailableSpace(directory,minimum:Int64.max))
+    }
+}

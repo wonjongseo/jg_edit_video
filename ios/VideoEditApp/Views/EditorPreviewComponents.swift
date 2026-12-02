@@ -10,6 +10,76 @@ import Translation
 import AudioToolbox
 import Vision
 
+// 하나의 편집 화면에서 동시 디코더 수를 제한합니다. FIFO 대기 중 취소는 즉시 제거합니다.
+actor TimelineDecodeGate {
+    static let thumbnails = TimelineDecodeGate(limit:2)
+    static let waveforms = TimelineDecodeGate(limit:1)
+    static let gifs = TimelineDecodeGate(limit:2)
+    private var available: Int
+    init(limit: Int) { available = max(1,limit) }
+    private var waiters: [(UUID, CheckedContinuation<Void, Error>)] = []
+
+    private func acquire() async throws {
+        try Task.checkCancellation()
+        if available > 0 { available -= 1; return }
+        let id = UUID()
+        try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
+                else { waiters.append((id, continuation)) }
+            }
+        }, onCancel: {
+            Task { await self.remove(id) }
+        })
+    }
+
+    private func remove(_ id: UUID) {
+        if let index = waiters.firstIndex(where: { $0.0 == id }) {
+            waiters.remove(at: index).1.resume(throwing: CancellationError())
+        }
+    }
+
+    private func release() {
+        if waiters.isEmpty { available += 1 }
+        else { waiters.removeFirst().1.resume(returning: ()) }
+    }
+
+    func run<T: Sendable>(_ operation: @Sendable () async throws -> T) async throws -> T {
+        try await acquire()
+        defer { release() }
+        try Task.checkCancellation()
+        return try await operation()
+    }
+}
+
+// 스크럽 중 소수점 변화마다 새 썸네일 요청을 하지 않습니다. 확대 수준과
+// 대략적인 소스 시간 버킷을 유지하고, 편집 시간/키프레임 판정 자체에는 사용하지 않습니다.
+struct TimelineThumbnailWindow: Hashable, Sendable {
+    let start: Double
+    let end: Double
+    init(start: Double, end: Double, clipStart: Double, clipEnd: Double) {
+        let length = max(0.5,end-start)
+        let bucket = pow(2,ceil(log2(length)))
+        let boundary = floor(start/bucket)*bucket
+        self.start = max(clipStart,boundary)
+        self.end = min(clipEnd,boundary+2*bucket)
+    }
+    var key: String { "\(start)|\(end)" }
+}
+
+struct TimelineWaveformWindow: Hashable, Sendable {
+    let start: Double
+    let end: Double
+    static func visible(start: Double, length: Double) -> Self? {
+        guard start.isFinite, length.isFinite, start >= 0, length > 0, length <= 120 else { return nil }
+        let bucket = max(15,pow(2,ceil(log2(length))))
+        let lower = floor(start/bucket)*bucket
+        return Self(start: lower, end: lower+2*bucket)
+    }
+    var range: Range<Double> { start..<end }
+    var key: String { "\(start)|\(end)" }
+}
+
 @MainActor
 enum TimelineThumbnailCache {
     static let images: NSCache<NSString, NSArray> = {
@@ -18,6 +88,40 @@ enum TimelineThumbnailCache {
         cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
+
+    static func thumbnails(url: URL, window: TimelineThumbnailWindow) async -> [UIImage] {
+        guard window.end > window.start else { return [] }
+        let key = (url.path + "|" + window.key) as NSString
+        if let cached = images.object(forKey: key) as? [UIImage] { return cached }
+        do {
+            let decoded = try await TimelineDecodeGate.thumbnails.run {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url:url))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width:120,height:120)
+                generator.requestedTimeToleranceBefore = CMTime(value:1,timescale:2)
+                generator.requestedTimeToleranceAfter = CMTime(value:1,timescale:2)
+                return try await withTaskCancellationHandler(operation: {
+                    var frames: [CGImage] = []
+                    for index in 0..<4 {
+                        try Task.checkCancellation()
+                        let time = window.start + (window.end-window.start)*(Double(index)+0.5)/4
+                        if let (image, _) = try? await generator.image(at:CMTime(seconds:time,preferredTimescale:600)) {
+                            frames.append(image)
+                        }
+                    }
+                    try Task.checkCancellation()
+                    return frames
+                }, onCancel: { generator.cancelAllCGImageGeneration() })
+            }
+            guard !Task.isCancelled else { return [] }
+            let result = decoded.map { UIImage(cgImage:$0) }
+            if !result.isEmpty {
+                let cost = decoded.reduce(0) { $0+$1.bytesPerRow*$1.height }
+                images.setObject(result as NSArray,forKey:key,cost:cost)
+            }
+            return result
+        } catch { return [] }
+    }
 }
 
 final class WaveformBox: NSObject {
@@ -33,21 +137,44 @@ enum TimelineWaveformCache {
         cache.totalCostLimit = 16 * 1024 * 1024
         return cache
     }()
-    private static var pending: [URL: Task<AudioWaveform?, Never>] = [:]
+    private struct Entry {
+        let id: UUID
+        let task: Task<AudioWaveform?, Never>
+        var waiters: Set<UUID>
+    }
+    private static var pending: [String: Entry] = [:]
 
-    // 분할된 여러 클립이 같은 원본을 표시할 때 디코딩 작업을 공유합니다.
-    static func waveform(for url: URL) async -> AudioWaveform? {
-        let key = url.path as NSString
+    // 같은 원본의 분할 구간은 요청을 공유하고, 모든 표시 뷰가 없어지면 읽기를 취소합니다.
+    static func waveform(for url: URL, window: TimelineWaveformWindow?) async -> AudioWaveform? {
+        let cacheID = url.path + "|" + (window?.key ?? "all")
+        let key = cacheID as NSString
         if let cached = values.object(forKey: key) { return cached.value }
-        if let task = pending[url] { return await task.value }
-        let task = Task.detached(priority: .utility) { try? await AudioWaveform.read(url: url) }
-        pending[url] = task
-        let result = await task.value
-        pending[url] = nil
-        if let result {
-            values.setObject(WaveformBox(result), forKey: key, cost: result.peaks.count * MemoryLayout<Float>.size)
+        let ticket = UUID()
+        let entry: Entry
+        if var current = pending[cacheID] {
+            current.waiters.insert(ticket); pending[cacheID] = current; entry = current
+        } else {
+            let task = Task.detached(priority: .utility) {
+                try? await TimelineDecodeGate.waveforms.run { try await AudioWaveform.read(url: url, sourceRange: window?.range) }
+            }
+            entry = Entry(id:UUID(),task:task,waiters:[ticket])
+            pending[cacheID] = entry
         }
-        return result
+        let result = await withTaskCancellationHandler(operation: {
+            await entry.task.value
+        }, onCancel: { Task { @MainActor in release(cacheID, id: entry.id, ticket: ticket) } })
+        if pending[cacheID]?.id == entry.id, let result {
+            values.setObject(WaveformBox(result), forKey: key, cost: result.cacheByteCount)
+        }
+        release(cacheID, id: entry.id, ticket:ticket)
+        return Task.isCancelled ? nil : result
+    }
+
+    private static func release(_ cacheID: String, id: UUID, ticket: UUID) {
+        guard var current = pending[cacheID], current.id == id else { return }
+        current.waiters.remove(ticket)
+        if current.waiters.isEmpty { current.task.cancel(); pending[cacheID] = nil }
+        else { pending[cacheID] = current }
     }
 }
 
@@ -60,11 +187,12 @@ struct AudioWaveformView: View {
     var tint: Color? = nil
     var barSpacing: CGFloat = 3
     @State private var waveform: AudioWaveform?
+    @State private var loadedURL: URL?
     @State private var failed = false
 
     var body: some View {
         Canvas { context, size in
-            guard let waveform, !waveform.peaks.isEmpty, waveform.duration > 0, sourceLength > 0, size.width > 1 else { return }
+            guard loadedURL == url, let waveform, !waveform.peaks.isEmpty, waveform.duration > 0, sourceLength > 0, size.width > 1 else { return }
             let count = max(1, min(640, Int(size.width / max(1, barSpacing))))
             var path = Path()
             var played = Path()
@@ -92,13 +220,14 @@ struct AudioWaveformView: View {
             }
         }
         .allowsHitTesting(false)
-        .task(id: url) {
-            waveform = nil
+        .task(id: url.path + "|" + (TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)?.key ?? "all")) {
             failed = false
-            let value = await TimelineWaveformCache.waveform(for: url)
+            if loadedURL != url { waveform = nil }
+            let value = await TimelineWaveformCache.waveform(for: url, window: TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength))
             guard !Task.isCancelled else { return }
             guard let value else { failed = true; return }
             waveform = value
+            loadedURL = url
         }
     }
 }
@@ -107,7 +236,12 @@ struct ClipThumbnailStrip: View {
     let url: URL
     let start: Double
     let end: Double
+    let clipStart: Double
+    let clipEnd: Double
     @State private var images: [UIImage] = []
+    private var window: TimelineThumbnailWindow {
+        TimelineThumbnailWindow(start:start,end:end,clipStart:clipStart,clipEnd:clipEnd)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -120,29 +254,11 @@ struct ClipThumbnailStrip: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .clipShape(RoundedRectangle(cornerRadius: 7))
-        .task(id: "\(url.path)-\(start)-\(end)") {
-            let key = "\(url.path)-\(start)-\(end)" as NSString
-            if let cached = TimelineThumbnailCache.images.object(forKey: key) as? [UIImage] {
-                images = cached
-                return
-            }
-            images = []
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 120, height: 120)
-            var decoded: [UIImage] = []
-            for index in 0..<4 {
-                if Task.isCancelled { return }
-                let seconds = start + (end - start) * (Double(index) + 0.5) / 4
-                if let (image, _) = try? await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)), !Task.isCancelled {
-                    decoded.append(UIImage(cgImage: image))
-                }
-            }
-            if !Task.isCancelled && !decoded.isEmpty {
-                images = decoded
-                let cost = decoded.reduce(0) { total, image in total + (image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0) }
-                TimelineThumbnailCache.images.setObject(decoded as NSArray, forKey: key, cost: cost)
-            }
+        .task(id: url.path + "|" + window.key) {
+            // 기존 프리뷰는 새 버킷의 결과가 준비될 때까지 남겨 두되, 오래된 요청 결과는 버립니다.
+            let result = await TimelineThumbnailCache.thumbnails(url:url,window:window)
+            guard !Task.isCancelled, !result.isEmpty else { return }
+            images = result
         }
     }
 }
@@ -166,15 +282,57 @@ struct EditorPlayerView: UIViewRepresentable {
     }
 }
 
+// Read GIF timing metadata once and decode only the frame currently needed.
+final class GIFPreviewSource: @unchecked Sendable {
+    let url: URL
+    let timing: FrameAnimationTiming
+    private let source: CGImageSource
+    private let size: Int
+    private let lock = NSLock()
+    private static let cache: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.countLimit = 32
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    init?(url: URL) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { return nil }
+        self.url = url; self.source = source
+        size = GIFFrames.maximumPixelSize(frameCount: count)
+        timing = FrameAnimationTiming(delays: (0..<count).map { index in
+            let properties = CGImageSourceCopyPropertiesAtIndex(source,index,nil) as? [CFString: Any]
+            let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            return (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
+        })
+    }
+
+    static func clearMemory() { cache.removeAllObjects() }
+
+    func frame(_ index: Int) -> CGImage? {
+        let key = "\(url.path)|\(index)" as NSString
+        if let cached = Self.cache.object(forKey: key) { return cached }
+        lock.lock(); defer { lock.unlock() }
+        if let cached = Self.cache.object(forKey: key) { return cached }
+        guard let image = GIFFrames.thumbnail(source,index:index,maximumPixelSize:size) else { return nil }
+        Self.cache.setObject(image,forKey:key,cost:image.bytesPerRow*image.height)
+        return image
+    }
+}
+
 struct ArtworkPreview: View {
     let item: CanvasOverlay
     let size: CGSize
     let fontSize: CGFloat?
     let gifURL: URL?
     let time: Double
-    @State private var frames: [(CGImage, Double)] = []
+    @State private var source: GIFPreviewSource?
     @State private var loadedGIFURL: URL?
-    // 드래그 중 같은 래스터를 재사용하고, 서식 변경 시 이전 이미지가 남지 않도록 합니다.
+    @State private var frame: CGImage?
+    @State private var frameIndex: Int?
+    private var requestedFrame: Int? { source?.url == gifURL ? source?.timing.index(at:time) : nil }
     private var renderSize: CGSize {
         let width = max(64, (size.width * 2 / 64).rounded(.up) * 64)
         let aspect = size.width > 0 ? size.height / size.width : 1
@@ -184,17 +342,16 @@ struct ArtworkPreview: View {
     var body: some View {
         Color.clear.overlay {
             if let gifURL {
-                if loadedGIFURL == gifURL, let index = GIFFrames.frameIndex(frames, at: time) {
-                    Image(uiImage: OverlayArtwork.previewImage(for: item, size: renderSize, fontSize: nil,
-                                                                importedFrame: frames[index].0, frameIndex: index))
+                if loadedGIFURL == gifURL, let frame, let frameIndex {
+                    Image(uiImage: OverlayArtwork.previewImage(for:item,size:renderSize,fontSize:nil,
+                                                                importedFrame:frame,frameIndex:frameIndex))
                         .resizable().scaledToFit()
-                } else if loadedGIFURL == gifURL {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.white)
+                } else if loadedGIFURL == gifURL && source == nil {
+                    Image(systemName:"exclamationmark.triangle").foregroundStyle(.white)
                 } else {
                     ProgressView().tint(.white)
                 }
             } else {
-                // 비동기 @State 이미지 대신 현재 값에 대응하는 래스터를 즉시 표시합니다.
                 Image(uiImage: OverlayArtwork.previewImage(
                     for: item, size: renderSize,
                     fontSize: fontSize.map { $0 * renderSize.width / max(1, size.width) }
@@ -203,12 +360,21 @@ struct ArtworkPreview: View {
         }
         .frame(width: size.width, height: size.height)
         .task(id: gifURL) {
-            guard let gifURL else { frames = []; loadedGIFURL = nil; return }
-            // 파일 프레임 디코딩은 UI 스레드 밖에서 수행합니다.
-            let decoded = await Task.detached(priority: .userInitiated) { GIFFrames.load(gifURL) }.value
+            source = nil; loadedGIFURL = nil; frame = nil; frameIndex = nil
+            guard let gifURL else { return }
+            let result = try? await TimelineDecodeGate.gifs.run {
+                await Task.detached(priority:.userInitiated) { GIFPreviewSource(url:gifURL) }.value
+            }
             guard !Task.isCancelled else { return }
-            frames = decoded
-            loadedGIFURL = gifURL
+            source = result ?? nil; loadedGIFURL = gifURL
+        }
+        .task(id: "\(gifURL?.path ?? "")|\(requestedFrame ?? -1)") {
+            guard let source, source.url == gifURL, let index = requestedFrame else { return }
+            let result = try? await TimelineDecodeGate.gifs.run {
+                await Task.detached(priority:.userInitiated) { source.frame(index) }.value
+            }
+            guard !Task.isCancelled else { return }
+            frame = result ?? nil; frameIndex = index
         }
     }
 }

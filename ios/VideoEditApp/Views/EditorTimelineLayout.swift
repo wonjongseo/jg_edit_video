@@ -286,11 +286,8 @@ extension EditorView {
 
 extension EditorView {
     var timelineMainSegments: [TimelineMainSegment] {
-        var cursor = 0.0
-        return project.clips.map { clip in
-            defer { cursor += clip.duration }
-            return TimelineMainSegment(clip: clip, start: cursor)
-        }
+        ensureTimelineReadCache()
+        return timelineReadCache.mainSegments
     }
 
     func timelineRangeVisible(_ range: ClosedRange<Double>, width: CGFloat, pps: CGFloat) -> Bool {
