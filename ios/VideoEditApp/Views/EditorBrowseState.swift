@@ -91,6 +91,11 @@ struct EditorBrowseMemory {
         positions.recentTrackToolScopes.removeAll()
     }
 
+    func forgetToolOffset(for mode: String) {
+        positions.toolOffsets.removeValue(forKey: mode)
+        positions.recentTrackToolScopes.removeAll { $0 == mode }
+    }
+
     static func trackToolScope(_ kind: String, id: UUID) -> String { "track.\(kind).\(id.uuidString)" }
 
     static func clampedToolOffset(_ value: CGFloat, maximum: CGFloat) -> CGFloat {
@@ -268,6 +273,10 @@ struct EditorToolScrollMemoryBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: Probe, context: Context) {
+        if context.coordinator.configuration.mode != mode {
+            // UIKit 스크롤 뷰가 재사용되어도 이전 대상의 좌표가 새 ID에 저장되지 않습니다.
+            context.coordinator.restored = false
+        }
         context.coordinator.configuration = self
         context.coordinator.scheduleRestore()
     }

@@ -265,7 +265,7 @@ struct FrameSettingsView: View {
                 } label: { Label("화면 테마", systemImage: "circle.lefthalf.filled") }
             }
             Section("편집 환경") {
-                Picker("영상 클립 터치", selection: $clipTapOpensTools) {
+                Picker("영상·영상 레이어 터치", selection: $clipTapOpensTools) {
                     Text("클립만 선택").tag(false)
                     Text("편집 도구 자동 표시").tag(true)
                 }

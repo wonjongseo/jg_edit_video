@@ -88,6 +88,9 @@ final class ProjectModelTests: XCTestCase {
         memory.rememberToolOffset(20,for:second)
         XCTAssertEqual(memory.toolOffset(for:first),500)
         XCTAssertEqual(memory.toolOffset(for:second),20)
+        memory.forgetToolOffset(for:first)
+        XCTAssertEqual(memory.toolOffset(for:first),0)
+        XCTAssertEqual(memory.toolOffset(for:second),20)
     }
 
     func testPreviewResizeGeometryUsesRotatedLocalEdges() {
@@ -4876,6 +4879,22 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(EditorToolbarMetrics.labelSize, 9)
         XCTAssertEqual(EditorToolbarMetrics.height, 44)
         XCTAssertEqual(EditorToolbarMetrics.width, 64)
+    }
+
+    func testWideToolbarUsesOnlyGenuineRemainingSlots() {
+        XCTAssertEqual(EditorToolbarMetrics.videoShortcutCount(availableWidth: 390, baseCount: 10), 0)
+        XCTAssertEqual(EditorToolbarMetrics.videoShortcutCount(availableWidth: 800, baseCount: 10), 0)
+        XCTAssertEqual(EditorToolbarMetrics.videoShortcutCount(availableWidth: 1024, baseCount: 10), 3)
+        XCTAssertEqual(EditorToolbarMetrics.videoShortcutCount(availableWidth: 1800, baseCount: 10), 7)
+    }
+
+    @MainActor
+    func testEditorCursorRestorationClampsToProjectLength() {
+        XCTAssertEqual(ProjectLibrary.boundedEditorCursor(900, duration: 1200), 900)
+        XCTAssertEqual(ProjectLibrary.boundedEditorCursor(900, duration: 80), 80)
+        XCTAssertEqual(ProjectLibrary.boundedEditorCursor(-1, duration: 1200), 0)
+        XCTAssertEqual(ProjectLibrary.boundedEditorCursor(.nan, duration: 1200), 0)
+        XCTAssertEqual(ProjectLibrary.boundedEditorCursor(10, duration: 0), 0)
     }
 
     func testCenteredTransportKeepsPlaybackAtExactCenter() {

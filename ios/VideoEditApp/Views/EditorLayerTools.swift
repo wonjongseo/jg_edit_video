@@ -25,6 +25,12 @@ extension EditorView {
         finishMotionEditor(save:true)
         mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
         contextualMoreTrack = nil
+        // 선택과 편집은 독립적입니다. 전체 '영상 레이어'는 계속 추가/레이아웃/관리 진입점입니다.
+        if title == "자르기", let id = pipSelection, selectedTrack == .pip(id),
+           project.videoLayers?.contains(where: { $0.id == id }) == true {
+            activeTool = "영상 레이어"; inspectorOpen = true
+            return
+        }
         if title == "텍스트" {
             audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
             audioRevealTrackID = nil
@@ -533,9 +539,11 @@ extension EditorView {
                     pipMoreGrid(layer)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("pip",id:layer.id)) {
-                    sharedVideoActionGrid(layer.clip, layer: layer)
-                }
+                GeometryReader { geometry in
+                    EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("pip",id:layer.id)) {
+                        sharedVideoActionGrid(layer.clip, layer: layer, availableWidth: geometry.size.width)
+                    }
+                }.frame(height: 52)
             }
         }.background(AppTheme.background).accessibilityIdentifier("editor.pipContextPanel")
     }

@@ -240,7 +240,7 @@ private fun FrameApp() {
         deleteProject?.let { project -> AlertDialog(
             onDismissRequest = { deleteProject = null }, title = { Text("프로젝트 삭제") },
             text = { Text("프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 파일은 유지됩니다.") },
-            confirmButton = { TextButton(onClick = { repository.delete(project); projects.removeAll { it.id == project.id }; deleteProject = null }) { Text("삭제") } },
+            confirmButton = { TextButton(onClick = { repository.delete(project); preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }) { Text("삭제") } },
             dismissButton = { TextButton(onClick = { deleteProject = null }) { Text("취소") } },
         ) }
     }
@@ -347,7 +347,19 @@ private fun EditorScreen(
 ) {
     val context = LocalContext.current
     var project by remember(initialProject.id) { mutableStateOf(initialProject) }
-    var selectedId by remember(initialProject.id) { mutableStateOf(initialProject.clips.firstOrNull()?.id) }
+    val cursorPreferences = remember { context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE) }
+    val cursorKey = "cursor.${initialProject.id}"
+    val restoredTime = remember(initialProject.id) {
+        cursorPreferences.getFloat(cursorKey, 0f).takeIf { it.isFinite() }?.coerceIn(0f, initialProject.duration.toFloat()) ?: 0f
+    }
+    val restoredClip = remember(initialProject.id) {
+        var offset = 0.0
+        initialProject.clips.firstOrNull { clip ->
+            offset += clip.duration
+            restoredTime.toDouble() < offset
+        } ?: initialProject.clips.lastOrNull()
+    }
+    var selectedId by remember(initialProject.id) { mutableStateOf(restoredClip?.id) }
     var activeTool by remember(initialProject.id) { mutableStateOf(if (clipTapOpensTools) "편집" else "") }
     var textDialog by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("") }
@@ -357,9 +369,15 @@ private fun EditorScreen(
     var animationPreviewSeconds by remember { mutableFloatStateOf(0f) }
     var showPause by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
-    var playhead by remember { mutableFloatStateOf(0f) }
+    var playhead by remember(initialProject.id) { mutableFloatStateOf(restoredTime) }
     var zoom by remember { mutableFloatStateOf(1f) }
-    var previewPositionMs by remember(initialProject.id) { mutableStateOf(((initialProject.clips.firstOrNull()?.start ?: 0.0) * 1000).toLong()) }
+    var previewPositionMs by remember(initialProject.id) {
+        val source = restoredClip?.let { clip ->
+            val offset = initialProject.clips.takeWhile { it.id != clip.id }.sumOf(EditClip::duration)
+            clip.start + (restoredTime.toDouble() - offset).coerceIn(0.0, clip.duration) * clip.speed
+        } ?: 0.0
+        mutableStateOf((source * 1000).toLong())
+    }
     val undoStack = remember(initialProject.id) { ArrayDeque<List<EditClip>>() }
     val redoStack = remember(initialProject.id) { ArrayDeque<List<EditClip>>() }
     LaunchedEffect(initialProject.id) {
@@ -398,7 +416,22 @@ private fun EditorScreen(
         } else player.clearMediaItems()
     }
 
-    DisposableEffect(player) { onDispose { player.release() } }
+    val latestCursor = rememberUpdatedState(playhead.coerceIn(0f, project.duration.toFloat()))
+    val latestTextDialog = rememberUpdatedState(textDialog)
+    LaunchedEffect(initialProject.id) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            if (!latestTextDialog.value && cursorPreferences.getFloat(cursorKey, -1f) != latestCursor.value) {
+                cursorPreferences.edit().putFloat(cursorKey, latestCursor.value).apply()
+            }
+        }
+    }
+    DisposableEffect(player) {
+        onDispose {
+            if (!latestTextDialog.value) cursorPreferences.edit().putFloat(cursorKey, latestCursor.value).apply()
+            player.release()
+        }
+    }
     LaunchedEffect(project.id, selected?.id) {
         val clip = selected ?: return@LaunchedEffect
         val file = repository.mediaFile(project, clip)

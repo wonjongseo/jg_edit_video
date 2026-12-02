@@ -204,6 +204,8 @@ extension EditorView {
         project.clips.remove(at: index)
         let nextIndex = min(index, project.clips.count - 1)
         let nextClip = project.clips[nextIndex]
+        browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: clip.id))
+        browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: nextClip.id))
         selectedClipID = nextClip.id
         selectedTrack = nil; pipSelection = nil; overlaySelection = nil
         timelineViewportOffset = 0

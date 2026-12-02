@@ -15,39 +15,76 @@ extension EditorView {
     var mediaMetadataKey: String {
         let video = (project.videoLayers ?? []).map { $0.id.uuidString + $0.clip.fileName }
         let audio = project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 }
-        return (video + audio).joined(separator: "|")
+        return project.id.uuidString + "|" + Set(video + audio).sorted().joined(separator: "|")
+    }
+
+    // 화면 접근 순서대로 작업을 제출하고 동시에 세 원본까지만 메타데이터를 읽습니다.
+    // 재생 시작/정지와 독립적으로 타임라인의 원본 소리 행을 준비합니다.
+    nonisolated static func readTimelineAudioMetadata(_ url: URL) async -> (start: Double?, end: Double?, silent: Bool) {
+        for attempt in 0..<2 {
+            if Task.isCancelled { break }
+            do {
+                let asset = AVURLAsset(url: url)
+                guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+                    return (nil, nil, true)
+                }
+                let range = try await track.load(.timeRange)
+                guard range.start.seconds.isFinite, range.end.seconds.isFinite, range.duration.seconds > 0 else { continue }
+                return (max(0, range.start.seconds), max(0, range.end.seconds), false)
+            } catch {
+                if attempt == 0 { try? await Task.sleep(for: .milliseconds(250)) }
+            }
+        }
+        return (nil, nil, false)
     }
 
     func loadTrackMetadata() async {
+        var offset = 0.0
+        var ordered: [(file: String, distance: Double)] = []
+        for clip in project.clips {
+            let end = offset + clip.duration
+            ordered.append((clip.fileName, max(0, max(offset - playhead, playhead - end))))
+            offset = end
+        }
+        for cue in project.cues ?? [] { ordered.append((cue.file, abs(cue.start - playhead))) }
+        for layer in project.videoLayers ?? [] { ordered.append((layer.clip.fileName, abs(layer.start - playhead))) }
+        if let music = project.musicFile { ordered.append((music, abs((project.musicStart ?? 0) - playhead))) }
+        var seen = Set<String>()
+        let files = ordered.sorted { $0.distance < $1.distance }.map { $0.file }.filter {
+            audioDurations[$0] == nil && !audioFilesWithoutSound.contains($0) && seen.insert($0).inserted
+        }
+        let urls = files.map { (file: $0, url: library.projectFile($0, projectID: project.id)) }
+        await withTaskGroup(of: (String, Double?, Double?, Bool).self) { group in
+            var next = min(3, urls.count)
+            for item in urls.prefix(next) {
+                group.addTask {
+                    let result = await Self.readTimelineAudioMetadata(item.url)
+                    return (item.file, result.start, result.end, result.silent)
+                }
+            }
+            while let (file, start, end, silent) = await group.next() {
+                if Task.isCancelled { group.cancelAll(); return }
+                if silent { audioFilesWithoutSound.insert(file) }
+                else if let start, let end, end > start {
+                    audioSourceStarts[file] = start
+                    audioSourceEnds[file] = end
+                    audioDurations[file] = end - start
+                }
+                if next < urls.count {
+                    let item = urls[next]; next += 1
+                    group.addTask {
+                        let result = await Self.readTimelineAudioMetadata(item.url)
+                        return (item.file, result.start, result.end, result.silent)
+                    }
+                }
+            }
+        }
         for layer in project.videoLayers ?? [] where pipSizes[layer.id] == nil {
             let asset = AVURLAsset(url: library.mediaURL(for: layer.clip, projectID: project.id))
             if let track = try? await asset.loadTracks(withMediaType: .video).first,
                let size = try? await track.load(.naturalSize),
                let transform = try? await track.load(.preferredTransform), !Task.isCancelled {
                 pipSizes[layer.id] = CGRect(origin: .zero, size: size).applying(transform).standardized.size
-            }
-        }
-        let files = Set(project.clips.map(\.fileName) + (project.videoLayers ?? []).map { $0.clip.fileName }
-                        + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 })
-        for file in files where audioDurations[file] == nil && !audioFilesWithoutSound.contains(file) {
-            let asset = AVURLAsset(url: library.projectFile(file, projectID: project.id))
-            do {
-                let tracks = try await asset.loadTracks(withMediaType: .audio)
-                guard !Task.isCancelled else { return }
-                guard let track = tracks.first else {
-                    audioFilesWithoutSound.insert(file)
-                    continue
-                }
-                let range = try await track.load(.timeRange)
-                guard !Task.isCancelled else { return }
-                guard range.start.seconds.isFinite, range.end.seconds.isFinite, range.duration.seconds.isFinite,
-                      range.duration.seconds > 0 else { continue }
-                audioSourceStarts[file] = max(0, range.start.seconds)
-                audioSourceEnds[file] = max(0, range.end.seconds)
-                audioDurations[file] = range.duration.seconds
-            } catch {
-                // 취소 또는 일시적 읽기 오류는 무음 영상으로 확정하지 않습니다.
-                if Task.isCancelled { return }
             }
         }
     }
@@ -285,7 +322,7 @@ extension EditorView {
             timelineScrubDirectionRejected = false
             DispatchQueue.main.async {
                 // 시스템이 제스처를 취소해도 마지막 커서에 정확한 프레임을 준비합니다.
-                if !timelineScrubActive, scrubStart != nil { finishTimelineScrub(at: playhead) }
+                if !timelineScrubActive, scrubStart != nil, trackDrag?.leading == nil { finishTimelineScrub(at: playhead) }
             }
         }
     }
@@ -465,8 +502,9 @@ extension EditorView {
                                 if let target = timelinePanTrim {
                                     timelinePanTrim = nil
                                     if cancelled {
-                                        cancelMainTrim(); trackDrag = nil
-                                        if pipTrimID != nil { clearTrimFrameSession() }
+                                        cancelMainTrim()
+                                        cancelTrackTrim()
+                                        if !previewLoading { seekPreview(immediateStill: true) }
                                     } else {
                                         switch target {
                                         case .main(let clip, let leading):
@@ -490,12 +528,30 @@ extension EditorView {
             .onChange(of: studioLanes.map(\.id), initial: true) { _, next in
                 let old = timelineKnownLaneIDs
                 timelineKnownLaneIDs = Set(next)
-                guard let old, let added = next.last(where: { !old.contains($0) }),
-                      let lane = studioLanes.first(where: { $0.id == added }) else { return }
+                // 메타데이터가 늦게 도착해 원본 소리 행이 나타나는 경우에는 사용자의 스크롤을 빼앗지 않습니다.
+                guard let old, let selectedTrack, let lane = studioLanes.first(where: {
+                    !old.contains($0.id) && $0.clips.contains(where: { $0.id == selectedTrack })
+                }) else { return }
                 timelineCollapsedGroups.remove(timelineGroup(lane))
                 Task { @MainActor in
                     await Task.yield()
-                    scrollProxy.scrollTo(added, anchor: .bottom)
+                    guard self.selectedTrack == selectedTrack else { return }
+                    scrollProxy.scrollTo(lane.id)
+                }
+            }
+            .task(id: selectedTrack?.storageID ?? selectedClipID?.uuidString) {
+                guard motionDraft == nil, trackDrag == nil, trimDragClipID == nil, trackRowDrag == nil, timelineHeldClip == nil else { return }
+                let target = selectedTrack
+                if let target, let lane = studioLanes.first(where: { $0.clips.contains(where: { $0.id == target }) }) {
+                    timelineCollapsedGroups.remove(timelineGroup(lane))
+                    await Task.yield()
+                    guard !Task.isCancelled, selectedTrack == target else { return }
+                    // 앵커를 강제하지 않아 이미 보이는 행은 그대로 둡니다.
+                    scrollProxy.scrollTo(lane.id)
+                } else if target == nil, let clipID = selectedClipID {
+                    await Task.yield()
+                    guard !Task.isCancelled, selectedTrack == nil, selectedClipID == clipID else { return }
+                    scrollProxy.scrollTo("motion-main-lane")
                 }
             }
             .task(id: motionDraft?.target) {
@@ -992,10 +1048,14 @@ extension EditorView {
         case .overlay(let id):
             overlaySelection = id
             activeTool = project.canvasOverlays.first(where: { $0.id == id })?.text == nil ? "스티커" : "텍스트"
-        case .pip(let id): pipSelection = id; activeTool = "영상 레이어"
+        case .pip(let id):
+            if wantsPlayback { pausePlayback() }
+            pipSelection = id
+            activeTool = clipTapOpensTools ? "영상 레이어" : "자르기"
         case .cue, .music: activeTool = "오디오"
         }
-        inspectorOpen = true
+        if case .pip = row.id { inspectorOpen = clipTapOpensTools }
+        else { inspectorOpen = true }
     }
 
     func displayRange(_ row: StudioTrack) -> ClosedRange<Double> {
@@ -1495,16 +1555,26 @@ extension EditorView {
     }
 
     func updateTrackTrim(_ row: StudioTrack, leading: Bool, translation: CGFloat, pps: CGFloat) {
-            guard motionDraft == nil, audioTimelineTool != .keyframe, trimDragClipID == nil, scrubStart == nil, clipDragID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
+            guard motionDraft == nil, audioTimelineTool != .keyframe, trimDragClipID == nil,
+                  (scrubStart == nil || (trackDrag?.id == row.id && trackDrag?.leading == leading)),
+                  clipDragID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
                   !(audioTimelineTool == .speed && selectedTrack == row.id) else { return }
             if trackDrag == nil {
                 pausePlayback(); selectTrack(row)
+                trimInitialPlayhead = playhead
+                trimInitialViewportOffset = timelineViewportOffset
                 trackDrag = TrackDrag(id: row.id, start: min(project.duration, max(0, row.start)), end: min(project.duration, max(row.start, row.end)), leading: leading)
+                if case .pip = row.id {} else { beginTimelineScrub() }
             }
             guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
             trackDrag?.delta = Double(translation / pps)
+            let range = displayRange(row)
+            followTrimEdge(start: range.lowerBound, end: range.upperBound, leading: leading,
+                           width: timelineViewportFrame.width, pps: pps)
             if case .pip(let id) = row.id {
                 requestPIPTrimFrame(id: id, row: row, leading: leading)
+            } else {
+                requestScrubPreview()
             }
     }
 
@@ -1513,10 +1583,28 @@ extension EditorView {
             trackDrag?.delta = Double(translation / pps)
             let range = displayRange(row)
             let edge = trackDrag?.leading
+            if scrubStart != nil { stopTimelineScrub() }
             trackDrag = nil
+            placeTrimPlayhead(start: range.lowerBound, end: range.upperBound, leading: leading)
             if pipTrimID != nil { clearTrimFrameSession(keepImage: true) }
-            guard abs(range.lowerBound - row.start) > 0.001 || abs(range.upperBound - row.end) > 0.001 else { return }
+            guard abs(range.lowerBound - row.start) > 0.001 || abs(range.upperBound - row.end) > 0.001 else {
+                seekPreview(immediateStill: true); return
+            }
             applyTrackRange(row, range: range, edge: edge)
+            if case .overlay = row.id { seekPreview(immediateStill: true) }
+            checkpointEditorCursor(force: true)
+    }
+
+    func cancelTrackTrim(restorePreview: Bool = true) {
+        guard trackDrag?.leading != nil else { return }
+        trackDrag = nil
+        if scrubStart != nil { stopTimelineScrub() }
+        clearTrimFrameSession()
+        playhead = min(project.duration, max(0, trimInitialPlayhead))
+        timelineViewportOffset = trimInitialViewportOffset
+        trimPausedBoundary = nil
+        if restorePreview, !previewLoading { seekPreview(immediateStill: true) }
+        else { scrubNeedsResumeSeek = true }
     }
 
     func requestPIPTrimFrame(id: UUID, row: StudioTrack, leading: Bool) {
@@ -1860,8 +1948,25 @@ extension EditorView {
         guard trimDragClipID != nil else { return }
         if let original = trimUndoSnapshot { project.clips = original.clips }
         trimUndoSnapshot = nil; trimDragClipID = nil
+        playhead = min(project.duration, max(0, trimInitialPlayhead))
         timelineViewportOffset = trimInitialViewportOffset
         clearTrimFrameSession()
+        trimPausedBoundary = nil
+    }
+
+    // 위치 표시는 손잡이 경계와 즉시 일치시키되 뷰포트는 별도로 유지하여 드래그 좌표가 뛰지 않게 합니다.
+    func followTrimEdge(start: Double, end: Double, leading: Bool, width: CGFloat, pps: CGFloat) {
+        let center = timelineCenterTime
+        let edge = min(project.duration, max(0, leading ? start : end))
+        var nextCenter = center
+        if width > 0, pps > 0 {
+            let x = width / 2 + CGFloat(edge - center) * pps
+            let margin = min(width * 0.3, max(24, width / 2 - 1))
+            nextCenter += Double((x - min(width - margin, max(margin, x))) / pps)
+        }
+        playhead = edge
+        timelineViewportOffset = nextCenter - edge
+        trimPausedBoundary = leading ? nil : (logical: edge, lower: start)
     }
 
     // 종료 경계는 논리 시간과 실제 디코드 시간을 분리합니다.
@@ -1902,6 +2007,8 @@ extension EditorView {
                     trimDragEnd = project.clips[index].end
                     trimDragSecondsPerPoint = min(10, max(0.25, clip.speed)) / Double(60 * timelineZoom)
                     trimInitialViewportOffset = timelineViewportOffset
+                    trimInitialPlayhead = playhead
+                    trimInitialCenterTime = timelineCenterTime
                     beginTrimPreview(for: clip)
                     trimUndoSnapshot = snapshot()
                 }
@@ -1909,18 +2016,15 @@ extension EditorView {
                 if leading {
                     project.clips[index].start = min(trimDragEnd - 0.1, max(project.clips[index].sourceStart ?? 0, trimDragStart + delta))
                     // 앞부분을 줄이면 뒤 클립의 시간도 당겨지므로 화면 중심을 함께 이동합니다.
-                    timelineViewportOffset = trimInitialViewportOffset - (project.clips[index].start - trimDragStart) / max(0.25, min(10, clip.speed))
+                    timelineViewportOffset = trimInitialCenterTime - playhead - (project.clips[index].start - trimDragStart) / max(0.25, min(10, clip.speed))
                 } else {
                     project.clips[index].end = max(trimDragStart + 0.1, min(project.clips[index].sourceDuration, trimDragEnd + delta))
                 }
                 // 손잡이가 중앙 근처의 표시 영역을 벗어나면 타임라인을 함께 이동합니다.
                 let pps = 60 * timelineZoom
                 let edited = project.clips[index]
-                let edgeTime = clipStart(edited) + (leading ? 0 : edited.duration)
-                let edgeX = timelineWidth / 2 + CGFloat(edgeTime - timelineCenterTime) * pps
-                let margin = min(timelineWidth * 0.3, max(24, timelineWidth / 2 - 1))
-                let clampedX = min(timelineWidth - margin, max(margin, edgeX))
-                timelineViewportOffset += Double((edgeX - clampedX) / pps)
+                let start = clipStart(edited)
+                followTrimEdge(start: start, end: start + edited.duration, leading: leading, width: timelineWidth, pps: pps)
                 let hitLimit = leading ? (edited.start <= (edited.sourceStart ?? 0) + 0.0001 || edited.start >= trimDragEnd - 0.1001) : (edited.end >= edited.sourceDuration - 0.0001 || edited.end <= trimDragStart + 0.1001)
                 if hitLimit && !trimLimitReached { UISelectionFeedbackGenerator().selectionChanged() }
                 trimLimitReached = hitLimit
@@ -1958,6 +2062,7 @@ extension EditorView {
                     placeTrimPlayhead(start: start, end: start + edited.duration, leading: leading)
                 }
                 clearTrimFrameSession(keepImage: true)
+                checkpointEditorCursor(force: true)
                 persist()
                 refreshPreview()
     }

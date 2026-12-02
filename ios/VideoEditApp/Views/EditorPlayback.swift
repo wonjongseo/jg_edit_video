@@ -31,7 +31,11 @@ extension EditorView {
         trimPausedBoundary = nil
         if audioMode && auditionEntry != nil { stopAudioAudition() }
         timelineViewportOffset = 0
-        let target = min(project.duration, max(0, value.isFinite ? value : playhead))
+        let scope = detailPlaybackRange ?? (0...project.duration)
+        let target = min(scope.upperBound, max(scope.lowerBound, value.isFinite ? value : playhead))
+        if detailPlaybackRange != nil, target == scope.upperBound {
+            trimPausedBoundary = (logical: target, lower: scope.lowerBound)
+        }
         if playhead != target { playhead = target }
         if advancedVisualUsesFastPreview { cancelMotionFastFrame() }
         if motionDraft != nil {
@@ -206,6 +210,14 @@ extension EditorView {
     // 상세 애니메이션은 선택 레이어 구간, 페이드는 선택 오디오 구간에서 한 번만 재생합니다.
     var detailPlaybackRange: ClosedRange<Double>? {
         if let range = fadeAuditionRange { return range }
+        if let draft = effectDraft {
+            let start = clipStart(draft.original)
+            return start...min(project.duration, start + draft.original.duration)
+        }
+        if let draft = colorDraft {
+            let start = clipStart(draft.original)
+            return start...min(project.duration, start + draft.original.duration)
+        }
         if audioTimelineTool == .fade, let cue = selectedAudioCue, let range = audioRange(cue),
            range.end > range.start { return range.start...range.end }
         if animationDraftPreview, let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
@@ -221,10 +233,21 @@ extension EditorView {
         if motionDraft != nil { toggleMotionPlayback(); return }
         if transitionDraft != nil { playTransitionPreview(); return }
         if wantsPlayback || player.timeControlStatus != .paused {
-            pausePlayback()
+            let wasSeeking = isSeeking
             let stoppedAt = player.currentTime().seconds
-            if stoppedAt.isFinite && !isSeeking { playhead = min(project.duration, max(0, stoppedAt)) }
-            if let item = player.currentItem { schedulePreviewStill(item: item, logicalTime: playhead) }
+            let range = detailPlaybackRange ?? (0...project.duration)
+            pausePlayback()
+            if !wasSeeking && stoppedAt.isFinite {
+                playhead = min(range.upperBound, max(range.lowerBound, stoppedAt))
+                // 정상적인 정지는 AVPlayerLayer의 마지막 실제 화면을 그대로 유지합니다.
+                // 다른 디코더로 다시 그리면 키/전환/반올림 시 이전 프레임이 잠깐 노출될 수 있습니다.
+            } else {
+                seekGeneration = UUID()
+                pendingPreviewSeek = nil; isSeeking = false; playAfterPreviewSeek = false
+                player.currentItem?.cancelPendingSeeks()
+                seekPreview(immediateStill: true)
+            }
+            checkpointEditorCursor(force: true)
         } else {
             guard player.currentItem != nil, !previewLoading, previewError == nil, recorder == nil, !preparingRecording,
                   !audioMode || !audioBusy else { return }
@@ -505,6 +528,7 @@ extension EditorView {
                                     let end = range.upperBound
                                     pausePlayback()
                                     playhead = end
+                                    trimPausedBoundary = (logical: end, lower: range.lowerBound)
                                     seekPreview(immediateStill: true)
                                 } else {
                                     timelineViewportOffset = 0

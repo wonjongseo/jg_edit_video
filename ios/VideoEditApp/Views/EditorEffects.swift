@@ -220,7 +220,7 @@ extension EditorView {
 
     var effectPreviewTransport: some View {
         VStack(spacing: 1) {
-            if animationDraftPreview, let range = detailPlaybackRange {
+            if let range = detailPlaybackRange {
                 standardSelectionTimeStrip(range: range)
             } else {
                 Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },

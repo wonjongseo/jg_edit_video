@@ -13,7 +13,7 @@ import Vision
 // 하나의 편집 화면에서 동시 디코더 수를 제한합니다. FIFO 대기 중 취소는 즉시 제거합니다.
 actor TimelineDecodeGate {
     static let thumbnails = TimelineDecodeGate(limit:2)
-    static let waveforms = TimelineDecodeGate(limit:1)
+    static let waveforms = TimelineDecodeGate(limit:2)
     static let gifs = TimelineDecodeGate(limit:2)
     private var available: Int
     init(limit: Int) { available = max(1,limit) }
@@ -211,6 +211,8 @@ struct AudioWaveformView: View {
             for index in 0..<count {
                 let lower = sourceStart + sourceLength * Double(index) / Double(count)
                 let upper = sourceStart + sourceLength * Double(index + 1) / Double(count)
+                // 새 분석 구간 준비 중 이전 캐시 범위 밖을 무음으로 잘못 그리지 않습니다.
+                guard upper > waveform.start, lower < waveform.start + waveform.duration else { continue }
                 let peak = waveform.peak(from: lower, to: upper)
                 let height = max(1, CGFloat(sqrt(max(0, peak))) * max(1, size.height - 6))
                 let x = (CGFloat(index) + 0.5) * size.width / CGFloat(count)
@@ -233,7 +235,7 @@ struct AudioWaveformView: View {
         }
         .overlay {
             if showsStatus && waveform == nil {
-                Text(failed ? "표시할 음성이 없습니다" : "파형 불러오는 중…").font(.system(size: 11))
+                Text(failed ? "파형을 불러오지 못했어요" : "파형 불러오는 중…").font(.system(size: 11))
                     .foregroundStyle(AppTheme.secondaryText)
             }
         }
@@ -241,11 +243,18 @@ struct AudioWaveformView: View {
         .task(id: url.path + "|" + (TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)?.key ?? "all")) {
             failed = false
             if loadedURL != url { waveform = nil }
-            let value = await TimelineWaveformCache.waveform(for: url, window: TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength))
-            guard !Task.isCancelled else { return }
-            guard let value else { failed = true; return }
-            waveform = value
-            loadedURL = url
+            let window = TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)
+            for attempt in 0..<3 {
+                let value = await TimelineWaveformCache.waveform(for: url, window: window)
+                guard !Task.isCancelled else { return }
+                if let value {
+                    waveform = value; loadedURL = url
+                    return
+                }
+                if attempt < 2 { try? await Task.sleep(for: .milliseconds(350 * (attempt + 1))) }
+                guard !Task.isCancelled else { return }
+            }
+            failed = true
         }
     }
 }

@@ -105,6 +105,8 @@ struct EditorView: View {
     @State var subtitleDocument = SubtitleDocument(text: "")
     @Environment(\.scenePhase) var scenePhase
     @State var playhead: Double = 0
+    @State var editorCursorRestored = false
+    @State var lastCursorCheckpoint: Date = .distantPast
     @State var motionDraft: VisualMotionDraft?
     @State var motionSelectedTime: Double?
     @State var motionCopiedValue: VisualMotionValue?
@@ -429,6 +431,8 @@ struct EditorView: View {
     @State var trimDragSecondsPerPoint: Double = 0
     @State var timelineViewportOffset: Double = 0
     @State var trimInitialViewportOffset: Double = 0
+    @State var trimInitialPlayhead: Double = 0
+    @State var trimInitialCenterTime: Double = 0
     var timelineCenterTime: Double {
         TimelineZoomLayout.center(playhead: playhead, offset: timelineViewportOffset,
             duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom)
@@ -476,6 +480,9 @@ struct EditorView: View {
                 return
             }
             let end = detailPlaybackRange?.upperBound ?? project.duration
+            if let range = detailPlaybackRange {
+                trimPausedBoundary = (logical: end, lower: range.lowerBound)
+            }
             pausePlayback()
             playhead = end
             schedulePreviewStill(item: item, logicalTime: playhead)
@@ -487,6 +494,7 @@ struct EditorView: View {
             previewError = failure.map { compositionErrorDetails($0) } ?? "영상 재생 중 합성 오류가 발생했습니다."
         }
         .task(id: mediaMetadataKey) { await loadTrackMetadata() }
+        .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
         .onChange(of: audioTimelineTool) { _, tool in
             if tool != .fade, audioSoloPreviewCueID != nil {
                 audioSoloPreviewCueID = nil; fadeAuditionRange = nil
@@ -513,7 +521,9 @@ struct EditorView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
+                if trimDragClipID != nil { scrubNeedsResumeSeek = true }
                 cancelMainTrim()
+                cancelTrackTrim(restorePreview: false)
                 if pipTrimID != nil { clearTrimFrameSession() }
                 if scrubStart != nil {
                     scrubNeedsResumeSeek = true
@@ -531,6 +541,7 @@ struct EditorView: View {
                 resetClipDrag(); resetTimelineMoveEdge()
                 stopAudioAudition()
                 pausePlayback(); finishRecording()
+                checkpointEditorCursor(force: true)
             } else if phase == .active && recordingNeedsPreviewRefresh {
                 recordingNeedsPreviewRefresh = false
                 do { try configurePlaybackAudio() }
@@ -547,7 +558,12 @@ struct EditorView: View {
         .onAppear {
             editorViewVisible = true
             guard playerTimeObserver == nil else { return }
-            selectedClipID = project.clips.first?.id
+            if !editorCursorRestored {
+                playhead = library.editorCursor(for: project)
+                timelineViewportOffset = 0
+                editorCursorRestored = true
+            }
+            selectedClipID = project.clips.first(where: { playhead < clipStart($0) + $0.duration })?.id ?? project.clips.last?.id
             let savedHistory = library.loadHistory(projectID: project.id)
             history = savedHistory.undo
             redoHistory = savedHistory.redo
@@ -567,6 +583,7 @@ struct EditorView: View {
         }
         .onDisappear {
             cancelMainTrim()
+            cancelTrackTrim(restorePreview: false)
             if pipTrimID != nil { clearTrimFrameSession() }
             editorSnackbar = nil
             resetOverlayMove()
@@ -582,6 +599,7 @@ struct EditorView: View {
             scrubNeedsResumeSeek = false
             // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
             guard !showFullPreview else { return }
+            checkpointEditorCursor(force: true)
             editorViewVisible = false
             finishMotionEditor(save:true, rebuild:false)
             advancedVisualRefresh?.cancel()
@@ -1064,7 +1082,7 @@ struct EditorView: View {
 
     var topBar: some View {
         HStack(spacing: 4) {
-            Button { finishMotionEditor(save:true,rebuild:false); persist(); dismiss() } label: {
+            Button { checkpointEditorCursor(force: true); finishMotionEditor(save:true,rebuild:false); persist(); dismiss() } label: {
                 Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44)
             }.disabled(importing).accessibilityLabel("프로젝트 목록으로")
             VStack(alignment: .leading, spacing: 3) {

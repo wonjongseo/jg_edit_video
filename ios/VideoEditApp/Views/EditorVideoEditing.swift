@@ -230,9 +230,11 @@ extension EditorView {
     @ViewBuilder
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
         if tool == .actions {
-            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("main",id:clip.id)) {
-                mainClipActionGrid(clip)
-            }.accessibilityIdentifier("editor.mainClipPanel")
+            GeometryReader { geometry in
+                EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("main",id:clip.id)) {
+                    sharedVideoActionGrid(clip, layer: nil, availableWidth: geometry.size.width)
+                }
+            }.frame(height: 52).accessibilityIdentifier("editor.mainClipPanel")
         } else {
         VStack(spacing: 2) {
             mainClipPanelHeader(clip, tool: tool)
@@ -305,9 +307,22 @@ extension EditorView {
         sharedVideoActionGrid(clip, layer: nil)
     }
 
-    func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
-        HStack(spacing: EditorToolbarMetrics.spacing) {
+    func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?, availableWidth: CGFloat = 0) -> some View {
+        let shortcuts = EditorToolbarMetrics.videoShortcutCount(availableWidth: availableWidth, baseCount: SharedVideoTool.allCases.count)
+        let visual: [(AdvancedVisualTab, String)] = [(.opacity, "circle.lefthalf.filled"), (.animation, "sparkles"), (.mask, "circle.dashed"), (.chroma, "eyedropper"), (.cutout, "person.crop.rectangle")]
+        return HStack(spacing: EditorToolbarMetrics.spacing) {
             ForEach(SharedVideoTool.allCases) { tool in
+                if tool == .more, shortcuts > 0 {
+                    if layer == nil && shortcuts >= 1 {
+                        mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }.disabled(audioBusy || importing)
+                    }
+                    if layer == nil && shortcuts >= 2 {
+                        mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }.disabled(audioBusy || importing)
+                    }
+                    ForEach(Array(visual.prefix(max(0, shortcuts - (layer == nil ? 2 : 0))).enumerated()), id: \.offset) { _, entry in
+                        sharedVisualAction(entry.0, icon: entry.1, layer: layer)
+                    }
+                }
                 mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete) {
                     performSharedVideoTool(tool, clip: clip, layer: layer)
                 }

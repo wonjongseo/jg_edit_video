@@ -26,6 +26,22 @@ final class ProjectLibrary: ObservableObject {
         root.appendingPathComponent(projectID.uuidString, isDirectory: true).appendingPathComponent(clip.fileName)
     }
 
+    // 로컬 UI 상태를 별도 저장합니다. 프로젝트 수정일·내보내기·Undo에는 영향이 없습니다.
+    private func cursorKey(_ id: UUID) -> String { "frame.editor.cursor." + id.uuidString }
+
+    static func boundedEditorCursor(_ value: Double, duration: Double) -> Double {
+        guard value.isFinite, duration.isFinite, duration > 0 else { return 0 }
+        return min(duration, max(0, value))
+    }
+
+    func editorCursor(for project: EditProject) -> Double {
+        Self.boundedEditorCursor(UserDefaults.standard.double(forKey: cursorKey(project.id)), duration: project.duration)
+    }
+
+    func saveEditorCursor(_ value: Double, for project: EditProject) {
+        UserDefaults.standard.set(Self.boundedEditorCursor(value, duration: project.duration), forKey: cursorKey(project.id))
+    }
+
     func soundEffect(_ name: String, projectID: UUID) throws -> String {
         let entry = AudioCatalog.effects.first { $0.title == name } ?? AudioCatalog.effects[0]
         try Self.writeBuiltInAudio(entry, to: projectFile(entry.fileName, projectID: projectID))
@@ -480,6 +496,7 @@ final class ProjectLibrary: ObservableObject {
         }
         try? FileManager.default.removeItem(at: root.appendingPathComponent(project.id.uuidString))
         try? FileManager.default.removeItem(at: historyURL(for: project.id))
+        UserDefaults.standard.removeObject(forKey: cursorKey(project.id))
     }
 
     func retryLoadIndex() {

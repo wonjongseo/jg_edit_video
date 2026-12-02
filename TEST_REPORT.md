@@ -147,3 +147,10 @@
 - 검증 대상: 설정 재실행 후 지속, 동일/새 클립 스크롤, 공통 수치 초기화, 내 스타일/선택 자막 보호, 긴 텍스트/패딩/수동 폭·높이, 애니메이션 실제 구간 재생 및 저장 후 키 편집, 녹음과 페이드 -11800 오류, 원본/적용 파형과 실제 믹스·출력, PIP/스티커 드래그·크기 조절 중 프레임 보존, 4K/장시간/다중 트랙, iPhone/iPad/Catalyst 창 크기.
 - 현재 작업 환경에 Apple SDK/Xcode 및 Android SDK/Gradle 없음. XCTest·Gradle·실기기·실제 출력 및 가청 결과는 미검증. Android 고급 합성 미구현.
 - 정적 검증 결과: `git diff --check` 통과, `python3 ios/scripts/verify_editor_architecture.py` 통과. Xcode 컴파일을 대신하지 않는다.
+
+## 2026-12-03 — v1.1.37
+
+- 추가/갱신 XCTest: 대상별 도구 스크롤 제거 및 격리, 화면 폭별 남는 실제 슬롯, 15분 재개/축소된 프로젝트·잘못된 시간 클램프.
+- 정적 검증: git diff --check 및 python3 ios/scripts/verify_editor_architecture.py 통과(최종 검증 후 기록).
+- 실기기 QA: 재생 전 다중 영상 파형, 유·무음 및 일시 읽기 오류, 스크롤/확대 중 요청 취소, 선택된 숨은 행 자동 노출, 삭제 후 새로운 도구 위치, 메인/PIP 설정, 2개 영상 효과/필터 구간(끝 경계 포함), iPad 창 크기별 도구, 메인/레이어/텍스트/오디오 양쪽 트림·취소·Undo, 20분 영상 15분 위치 저장·복원, 일반 재생 반복 정지. Android 단일 메인 클립 위치 복원 확인.
+- Apple SDK/Xcode, Android SDK/Gradle 및 기기 미가용: 실제 컴파일·XCTest·Gradle 실행 및 프레임/파형 성능 측정 미검증.
