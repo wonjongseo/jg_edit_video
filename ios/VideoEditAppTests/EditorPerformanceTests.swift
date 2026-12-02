@@ -138,6 +138,22 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(try first.image().width,try second.image().width)
     }
 
+    func testLayoutSplitRatioUsesEntireCanvasWithoutOverlap() throws {
+        for preset in [VideoLayoutPreset.sideBySide,.stacked] {
+            let cells = preset.cells(splitRatio:0.35)
+            XCTAssertEqual(cells.count,2)
+            if preset == .sideBySide {
+                XCTAssertEqual(cells[0].width,0.35,accuracy:0.0001)
+                XCTAssertEqual(cells[0].x+cells[0].width/2,cells[1].x-cells[1].width/2,accuracy:0.0001)
+                XCTAssertEqual(cells.map(\.width).reduce(0,+),1,accuracy:0.0001)
+            } else {
+                XCTAssertEqual(cells[0].height,0.35,accuracy:0.0001)
+                XCTAssertEqual(cells[0].y+cells[0].height/2,cells[1].y-cells[1].height/2,accuracy:0.0001)
+                XCTAssertEqual(cells.map(\.height).reduce(0,+),1,accuracy:0.0001)
+            }
+        }
+    }
+
     func testStoragePreflightRejectsImpossibleCapacity() throws {
         let directory = FileManager.default.temporaryDirectory
         guard (try? directory.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage != nil else {

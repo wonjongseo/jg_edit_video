@@ -65,9 +65,24 @@ enum VideoLayoutPreset: String, CaseIterable, Identifiable {
     }
     var requiredMediaCount: Int? { self == .free ? nil : cells.count }
 
+    func cells(splitRatio: Double) -> [VideoLayoutCell] {
+        let ratio = splitRatio.isFinite ? min(0.8,max(0.2,splitRatio)) : 0.5
+        switch self {
+        case .sideBySide:
+            return [VideoLayoutCell(x:ratio/2,y:0.5,width:ratio,height:1,fill:true),
+                    VideoLayoutCell(x:(1+ratio)/2,y:0.5,width:1-ratio,height:1,fill:true)]
+        case .stacked:
+            return [VideoLayoutCell(x:0.5,y:ratio/2,width:1,height:ratio,fill:true),
+                    VideoLayoutCell(x:0.5,y:(1+ratio)/2,width:1,height:1-ratio,fill:true)]
+        default: return cells
+        }
+    }
+
+    var supportsSplitRatio: Bool { self == .sideBySide || self == .stacked }
+
     // 프리셋은 메인 트랙과 원본 파일은 건드리지 않고 독립 편집 가능한 레이어만 생성합니다.
     // 셀 레이아웃은 같은 시작/끝 시각을 사용하여 짧은 소스가 끝났을 때 빈 칸이 생기지 않습니다.
-    func layers(from clips: [EditClip], start: Double, projectDuration: Double) -> [VideoLayer]? {
+    func layers(from clips: [EditClip], start: Double, projectDuration: Double, splitRatio: Double = 0.5) -> [VideoLayer]? {
         guard !clips.isEmpty, start.isFinite, projectDuration.isFinite, start >= 0,
               projectDuration-start > 0.02,
               clips.allSatisfy({ $0.duration.isFinite && $0.duration > 0.02 }) else { return nil }
@@ -78,7 +93,7 @@ enum VideoLayoutPreset: String, CaseIterable, Identifiable {
             clip.volume = 0
             if self != .free {
                 clip.end = min(clip.end,clip.start + common*min(10,max(0.25,clip.speed)))
-                let cell = cells[index]
+                let cell = cells(splitRatio:splitRatio)[index]
                 var layer = VideoLayer(clip:clip,start:start)
                 layer.layoutCell = cell
                 layer.x = cell.center.x; layer.y = cell.center.y

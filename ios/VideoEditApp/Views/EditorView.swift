@@ -194,6 +194,8 @@ struct EditorView: View {
     @State var overlayBoxDrag: (id: UUID, initialWidth: Double, width: Double, initialHeight: Double, height: Double, changedWidth: Bool, changedHeight: Bool)?
     @State var addingVideoLayer = false
     @State var pendingVideoLayout: VideoLayoutPreset = .free
+    @State var pendingVideoLayoutRatio: Double = 0.5
+    @State var panZoomPrecisionExpanded = false
     @State var videoLayoutInsertionTime: Double?
     @State var mainInsertionBeforeID: UUID?
     @State var titleDraft = ""
@@ -691,11 +693,19 @@ struct EditorView: View {
         .sheet(isPresented: $showAddPicker, onDismiss: {
             if !importing { addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil }
         }) {
-            MediaSelectionView(selectionCount: addingVideoLayer ? pendingVideoLayout.requiredMediaCount : nil) { assets in
-                guard !assets.isEmpty, !importing else { return }
-                importing = true
-                Task { await appendAssets(assets) }
-            }
+            MediaSelectionView(selectionCount: addingVideoLayer ? pendingVideoLayout.requiredMediaCount : nil,
+                layoutPreset: addingVideoLayer && pendingVideoLayout != .free ? pendingVideoLayout : nil,
+                layoutAspect: Double(previewCanvas.width / max(1,previewCanvas.height)),
+                onLayoutSelect: { assets, preset, ratio in
+                    guard !assets.isEmpty, !importing else { return }
+                    pendingVideoLayout = preset; pendingVideoLayoutRatio = ratio
+                    importing = true
+                    Task { await appendAssets(assets) }
+                }) { assets in
+                    guard !assets.isEmpty, !importing else { return }
+                    importing = true
+                    Task { await appendAssets(assets) }
+                }
         }
         .background {
             Color.clear.frame(width: 1, height: 1)

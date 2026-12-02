@@ -359,7 +359,14 @@ struct MediaSelectionView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     var selectionCount: Int? = nil
+    var layoutPreset: VideoLayoutPreset? = nil
+    var layoutAspect: Double = 1
+    var onLayoutSelect: (([PHAsset], VideoLayoutPreset, Double) -> Void)? = nil
     let onSelect: ([PHAsset]) -> Void
+    @State private var chosenLayout: VideoLayoutPreset?
+    @State private var splitRatio = 0.5
+    private var activeLayout: VideoLayoutPreset? { chosenLayout ?? layoutPreset }
+    private var requiredCount: Int? { activeLayout?.requiredMediaCount ?? selectionCount }
     @State private var authorization: PHAuthorizationStatus = .notDetermined
     @State private var assets: [PHAsset] = []
     @State private var selected: [PHAsset] = []
@@ -376,7 +383,7 @@ struct MediaSelectionView: View {
     private func toggleSelection(_ asset: PHAsset) {
         if let index = selected.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }) {
             selected.remove(at: index)
-        } else if selectionCount.map({ selected.count < $0 }) ?? true { selected.append(asset) }
+        } else if requiredCount.map({ selected.count < $0 }) ?? true { selected.append(asset) }
     }
 
     private func loadAssets() {
@@ -456,6 +463,67 @@ struct MediaSelectionView: View {
             }.padding(.horizontal, 12).padding(.top, 8)
         }
     }
+    private var layoutChooser: some View {
+        VStack(alignment:.leading,spacing:8) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:8) {
+                    ForEach(VideoLayoutPreset.allCases.filter { $0 != .free }) { preset in
+                        Button {
+                            chosenLayout = preset; splitRatio = 0.5
+                            if let count = preset.requiredMediaCount, selected.count > count {
+                                selected = Array(selected.prefix(count))
+                            }
+                        } label: {
+                            VStack(spacing:4) {
+                                Image(systemName:preset.icon).font(.title3)
+                                Text(preset.title).font(.caption2)
+                            }.frame(width:76,height:52)
+                                .background(activeLayout == preset ? AppTheme.accent.opacity(0.2) : AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal,12)
+            }
+            if let preset = activeLayout {
+                HStack(alignment:.center,spacing:12) {
+                    GeometryReader { geo in
+                        let aspect = layoutAspect.isFinite ? min(4,max(0.25,layoutAspect)) : 1
+                        let w = min(geo.size.width,geo.size.height*aspect)
+                        let h = w/aspect
+                        ZStack(alignment:.topLeading) {
+                            Rectangle().fill(Color.black)
+                            if !preset.supportsSplitRatio && preset != .grid {
+                                Text("메인 영상").font(.caption2).foregroundStyle(.white.opacity(0.8))
+                                    .frame(width:w,height:h)
+                            }
+                            ForEach(Array(preset.cells(splitRatio:splitRatio).enumerated()),id:\.offset) { index, cell in
+                                ZStack {
+                                    Rectangle().fill(AppTheme.elevated)
+                                    if selected.indices.contains(index) {
+                                        MediaAssetThumbnail(asset:selected[index],position:nil)
+                                            .frame(width:w*cell.safeWidth,height:h*cell.safeHeight)
+                                            .clipped()
+                                    } else {
+                                        Text("\(index+1)").font(.caption.bold()).foregroundStyle(AppTheme.secondaryText)
+                                    }
+                                    Rectangle().strokeBorder(AppTheme.line,lineWidth:1)
+                                }.frame(width:w*cell.safeWidth,height:h*cell.safeHeight)
+                                    .position(x:w*cell.center.x,y:h*cell.center.y)
+                            }
+                        }.frame(width:w,height:h).clipped().position(x:geo.size.width/2,y:geo.size.height/2)
+                    }.frame(width:140,height:104)
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(preset.title).font(.subheadline.weight(.semibold))
+                        Text("선택 순서대로 배치 · 메인 영상과 소리 유지").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                        if preset.supportsSplitRatio {
+                            Text("분할 \(Int(splitRatio*100)) : \(100-Int(splitRatio*100))").font(.caption)
+                            Slider(value:$splitRatio,in:0.2...0.8,step:0.05)
+                        }
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                }.padding(.horizontal,12)
+            }
+        }.padding(.bottom,8)
+    }
+
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
 
     var body: some View {
@@ -467,6 +535,7 @@ struct MediaSelectionView: View {
                     Text("전체").tag("전체")
                 }.pickerStyle(.segmented).padding(12)
                 if authorization == .authorized || authorization == .limited {
+                    if activeLayout != nil { layoutChooser }
                     if authorization == .limited {
                         Text("선택한 사진에만 접근할 수 있습니다. 설정에서 접근 범위를 변경할 수 있습니다.")
                             .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
@@ -500,13 +569,15 @@ struct MediaSelectionView: View {
                     }
                     if !selected.isEmpty { Divider(); selectedStrip }
                     HStack {
-                        Text(selectionCount.map { "선택 \(selected.count)/\($0)개" } ?? "선택 \(selected.count)개").foregroundStyle(.secondary)
+                        Text(requiredCount.map { "선택 \(selected.count)/\($0)개" } ?? "선택 \(selected.count)개").foregroundStyle(.secondary)
                         Spacer()
                         Button("추가 (\(selected.count)개)") {
                             let result = selected
+                            if let preset = activeLayout, let onLayoutSelect {
+                                onLayoutSelect(result,preset,splitRatio)
+                            } else { onSelect(result) }
                             dismiss()
-                            onSelect(result)
-                        }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || (selectionCount.map { selected.count != $0 } ?? false))
+                        }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || (requiredCount.map { selected.count != $0 } ?? false))
                     }.padding(14)
                 } else if authorization == .notDetermined {
                     Spacer(); ProgressView(); Spacer()
@@ -517,7 +588,7 @@ struct MediaSelectionView: View {
                     Spacer()
                 }
             }
-            .navigationTitle("미디어 선택")
+            .navigationTitle(activeLayout == nil ? "미디어 선택" : "영상 레이아웃")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
             .task {

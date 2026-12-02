@@ -620,7 +620,7 @@ extension EditorView {
         beginMotionEditor(target:.main(clip.id))
         guard let draft = motionDraft else { return }
         let settings = PanZoomSettings(draft:draft)
-        panZoomSettings = settings; panZoomEndSelected = false
+        panZoomSettings = settings; panZoomEndSelected = false; panZoomPrecisionExpanded = false
         // 키가 없는 새 클립은 기본 확대를 제안합니다. 기존 키는 실제 수정 전까지 유지합니다.
         if !draft.hasPositionScaleKeys {
             motionDraft = settings.applying(to:draft)
@@ -671,26 +671,36 @@ extension EditorView {
                             Text("조절하면 적용 시작~종료 사이의 위치·크기 키만 교체합니다. 구간 밖 키와 다른 속성은 유지됩니다.")
                                 .font(.caption).foregroundStyle(.orange)
                         }
-                        HStack {
-                            Menu {
-                                ForEach(VisualMotionPreset.allCases,id: \.self) { preset in
-                                    Button(preset.title,systemImage:preset.icon) {
+                        ScrollView(.horizontal,showsIndicators:false) {
+                            HStack(spacing:8) {
+                                ForEach(VisualMotionPreset.allCases,id:\.self) { preset in
+                                    Button {
                                         var next = settings; next.choose(preset); updatePanZoom(next)
-                                    }
+                                    } label: {
+                                        VStack(spacing:4) {
+                                            Image(systemName:preset.icon).font(.title3)
+                                            Text(preset.title).font(.caption2)
+                                        }.frame(width:76,height:54)
+                                            .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+                                    }.buttonStyle(.plain)
                                 }
-                            } label: {
-                                Label("움직임 프리셋",systemImage:"sparkles")
+                                Button("A ↔ B") {
+                                    var next = settings; let a = next.first; next.first = next.last; next.last = a
+                                    updatePanZoom(next)
+                                }.buttonStyle(.bordered)
                             }
-                            Spacer()
-                            Button("A ↔ B") {
-                                var next = settings; let a = next.first; next.first = next.last; next.last = a
-                                updatePanZoom(next)
-                            }
-                        }.font(.subheadline).disabled(!motionCanEdit)
+                        }.disabled(!motionCanEdit)
                         HStack(spacing:6) {
                             fxTabButton("A 시작",icon:"1.circle",active:!panZoomEndSelected) { selectPanZoomEndpoint(end:false) }
                             fxTabButton("B 종료",icon:"2.circle",active:panZoomEndSelected) { selectPanZoomEndpoint(end:true) }
                         }
+                        Text("미리보기에서 드래그하여 위치 이동 · 두 손가락으로 확대")
+                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        if !panZoomCursorAtEndpoint {
+                            Button("선택한 A/B 구도로 돌아가기") { selectPanZoomEndpoint(end:panZoomEndSelected) }
+                                .buttonStyle(.bordered)
+                        }
+                        DisclosureGroup("정밀 위치·확대 설정",isExpanded:$panZoomPrecisionExpanded) {
                         let pose = panZoomEndSelected ? settings.last : settings.first
                         motionSlider("가로 위치",value:pose.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:nil) { value in
                             var next = settings
@@ -706,6 +716,7 @@ extension EditorView {
                             var next = settings
                             if panZoomEndSelected { next.last.scale = value } else { next.first.scale = value }
                             updatePanZoom(next)
+                        }
                         }
                         Divider()
                         Text("움직임 적용 구간").font(.subheadline.weight(.semibold))
