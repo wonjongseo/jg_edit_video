@@ -106,3 +106,6 @@
 
 ## Mac Catalyst 시작점 (2026-12-02)
 - 모든 대상 Catalyst 빌드 설정, 일반 Undo/Redo 단축키 및 공통 엔진 상속. macOS/Xcode 부재로 데스크톱 빌드와 실행 검증 전.
+
+## Android 동등 모델 시작점 (2026-12-02)
+- Kotlin 구간 배치, 종횡비, 원본 시간 A/B 보간 JUnit 세 가지 추가. Android SDK/Gradle 미가용, 실행 안 함. Android 프리뷰 및 출력 연결 전.
