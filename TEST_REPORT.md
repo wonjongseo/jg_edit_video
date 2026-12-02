@@ -116,3 +116,8 @@
 - 확인 필요: 재생 1초마다 메인 클립/썸네일 이동, 짧은 전체 보기 재생헤드 이동, 10분 이상 영상 스크럽, 클립 경계/트림/자동 스크롤, 오디오/텍스트 행, Pan & Zoom 적용 구간 밖 키와 Undo, 더보기 복귀, GIF/전환 프리뷰 및 4K 출력. 전용 레이아웃/Pan & Zoom UX 재설계 및 GIF 선행 처리 제거 남음.
 
 - 레이아웃 선택/정적 썸네일/분할 비율과 Pan & Zoom 직접 조작 진입 개선, 분할 경계 XCTest 1개 추가(미실행). 기존 메인 셀 재사용과 실제 프리뷰/출력 검증은 남음.
+
+## Apple 파형 컴파일 오류 대응
+
+- `fix/ios-editor-stability-recovery`의 `79bb2ad` 기준. 사용자 보고 `AudioWaveform.read`의 `CMTimeRangeGetIntersection(available,window)`를 Swift `available.intersection(window)`로 수정. Apple CoreMedia 공식 문서에서 Swift 시그니처 확인; 해당 호출 한 줄 외 파형 로직 변경 없음.
+- Xcode 및 Apple SDK가 없는 Linux 환경이므로 실제 컴파일, XCTest, 실기기 검증 미실행. iPhone/iPad/Catalyst 빌드와 원본 범위 내·부분 교집합·겹치지 않는 범위·전체 파형 및 확대/축소/트림 회귀 확인 필요. Android 코드는 변경하지 않음.

@@ -251,7 +251,7 @@ struct AudioWaveform: Sendable {
             guard requested.lowerBound.isFinite, requested.upperBound.isFinite else { throw ProjectError.cannotReadSelectedMedia }
             let window = CMTimeRange(start:CMTime(seconds:requested.lowerBound,preferredTimescale:600),
                                      end:CMTime(seconds:requested.upperBound,preferredTimescale:600))
-            range = CMTimeRangeGetIntersection(available,window)
+            range = available.intersection(window)
         } else { range = available }
         let start = range.start.seconds, duration = range.duration.seconds
         let binCount = bins ?? recommendedBinCount(duration: duration)
