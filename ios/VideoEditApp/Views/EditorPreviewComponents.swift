@@ -236,30 +236,38 @@ struct ClipThumbnailStrip: View {
     let url: URL
     let start: Double
     let end: Double
-    let clipStart: Double
-    let clipEnd: Double
+    let viewportStart: Double
+    let viewportWidth: CGFloat
     @State private var images: [UIImage] = []
-    private var window: TimelineThumbnailWindow {
-        TimelineThumbnailWindow(start:start,end:end,clipStart:clipStart,clipEnd:clipEnd)
-    }
+    @State private var loadedWindow: TimelineThumbnailWindow?
+    @State private var loadedURL: URL?
 
     var body: some View {
         GeometryReader { geometry in
-            HStack(spacing: 0) {
-                ForEach(Array(images.enumerated()), id: \.offset) { _, image in
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: geometry.size.width / CGFloat(max(images.count, 1)), height: geometry.size.height)
-                        .clipped()
+            let width = max(1,Double(geometry.size.width))
+            let duration = max(0.000001,end-start)
+            let left = min(1,max(0,viewportStart/width))
+            let right = min(1,max(left,(viewportStart+Double(viewportWidth))/width))
+            let window = TimelineThumbnailWindow(start:start+duration*left,end:start+duration*right,clipStart:start,clipEnd:end)
+            ZStack(alignment: .leading) {
+                if let loaded = loadedWindow, loadedURL == url, !images.isEmpty {
+                    let origin = (loaded.start-start)/duration*width
+                    let cell = (loaded.end-loaded.start)/duration*width/Double(images.count)
+                    ForEach(Array(images.enumerated()), id: \.offset) { index, image in
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width:max(1,CGFloat(cell)),height:geometry.size.height)
+                            .clipped()
+                            .offset(x:CGFloat(origin+Double(index)*cell))
+                    }
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-        .task(id: url.path + "|" + window.key) {
-            // 기존 프리뷰는 새 버킷의 결과가 준비될 때까지 남겨 두되, 오래된 요청 결과는 버립니다.
-            let result = await TimelineThumbnailCache.thumbnails(url:url,window:window)
-            guard !Task.isCancelled, !result.isEmpty else { return }
-            images = result
-        }
+            }.frame(width:geometry.size.width,height:geometry.size.height,alignment:.leading)
+            .task(id:url.path+"|"+window.key) {
+                guard right > left else { return }
+                let result = await TimelineThumbnailCache.thumbnails(url:url,window:window)
+                guard !Task.isCancelled, !result.isEmpty else { return }
+                loadedURL = url; loadedWindow = window; images = result
+            }
+        }.clipped().clipShape(RoundedRectangle(cornerRadius: 7))
     }
 }
 

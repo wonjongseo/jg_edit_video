@@ -113,6 +113,12 @@ extension EditorView {
         }
     }
 
+    var dedicatedWorkspaceIsMenu: Bool {
+        if showLayerManagementPanel || contextualMoreTrack != nil { return contextualOption == nil && advancedVisualDraft == nil }
+        if case .main(_, let tool) = standardToolRoute { return tool == .more || tool == .order }
+        return false
+    }
+
     func dedicatedTrackWorkspace(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         let range: ClosedRange<Double> = {
@@ -130,8 +136,10 @@ extension EditorView {
             save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
-                standardSelectionTimeStrip(range: range)
-                playbackBar
+                if !dedicatedWorkspaceIsMenu {
+                    standardSelectionTimeStrip(range: range)
+                    playbackControls(showKeyframe: false)
+                }
             }, panel: GeometryReader { geometry in
                 standardToolPanel(height: geometry.size.height)
             })
@@ -961,19 +969,7 @@ extension EditorView {
     }
 
     var videoLayoutPresetMenu: some View {
-        Menu {
-            Section("PIP 위치") {
-                ForEach([VideoLayoutPreset.topLeft,.topRight,.bottomLeft,.bottomRight]) { preset in
-                    Button(preset.title,systemImage:preset.icon) { openVideoLayerPicker(preset) }
-                }
-            }
-            Section("분할 · 콜라주") {
-                ForEach([VideoLayoutPreset.sideBySide,.stacked,.grid]) { preset in
-                    Button("\(preset.title) · \(preset.requiredMediaCount ?? 1)개",systemImage:preset.icon) { openVideoLayerPicker(preset) }
-                }
-                Text("선택한 미디어를 같은 시간에 배치합니다. 메인 영상과 소리는 유지됩니다.")
-            }
-        } label: {
+        Button { openVideoLayerPicker(.topRight) } label: {
             EditorActionTile(title:"레이아웃",icon:"square.grid.2x2",toolbar:true)
         }.buttonStyle(.plain).disabled(importing || audioBusy || project.duration-playhead <= 0.02)
             .accessibilityIdentifier("editor.videoLayoutPresets")

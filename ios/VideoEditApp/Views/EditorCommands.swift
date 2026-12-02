@@ -105,7 +105,7 @@ extension EditorView {
     func openVideoLayerPicker(_ preset: VideoLayoutPreset = .free) {
         guard !importing,!audioBusy,project.duration-playhead > 0.02 else { return }
         pausePlayback()
-        addingVideoLayer = true; pendingVideoLayout = preset
+        addingVideoLayer = true; pendingVideoLayout = preset; pendingVideoLayoutRatio = 0.5
         videoLayoutInsertionTime = min(playhead,max(0,project.duration-0.021))
         mainInsertionBeforeID = nil
         showAddPicker = true
@@ -113,7 +113,7 @@ extension EditorView {
 
     private func insertVideoLayers(_ clips: [EditClip]) -> Bool {
         let start = videoLayoutInsertionTime ?? min(playhead,max(0,project.duration-0.1))
-        guard let layers = pendingVideoLayout.layers(from:clips,start:start,projectDuration:project.duration),
+        guard let layers = pendingVideoLayout.layers(from:clips,start:start,projectDuration:project.duration,splitRatio:pendingVideoLayoutRatio),
               let first = layers.first else {
             importError = "레이아웃에 필요한 미디어 개수와 삽입 시간을 확인해 주세요."
             return false

@@ -441,6 +441,7 @@ extension EditorView {
                                     playhead = range.lowerBound
                                     seekPreview(playAfter: true)
                                 } else {
+                                    timelineViewportOffset = 0
                                     playhead = min(project.duration, max(0, time.seconds))
                                 }
                             }

@@ -327,18 +327,22 @@ struct VisualMotionTracks: Codable, Equatable {
         }
     }
 
-    mutating func replacePan(start: Double, end: Double, first: VisualMotionValue, last: VisualMotionValue, in range: ClosedRange<Double>) {
+    mutating func replacePan(start: Double, end: Double, first: VisualMotionValue, last: VisualMotionValue, in range: ClosedRange<Double>, preservingOutsideKeys: Bool = false) {
         guard end > start, range.contains(start), range.contains(end) else { return }
         let channels: [VisualMotionChannel] = hasIndependentPosition ? [.positionX, .positionY, .scale] : [.position, .scale]
         for channel in channels {
             let a = channel.point(first)
             let b = channel.point(last)
-            var points = (self[channel] ?? []).filter { !range.contains($0.time) }
-            // 지정 범위 바깥쪽은 A/B 프레임을 유지합니다.
-            if start > range.lowerBound { points.append(MotionPoint(time:range.lowerBound,x:a.x,y:a.y,easing:"hold")) }
+            let replaced = preservingOutsideKeys ? start...end : range
+            var points = (self[channel] ?? []).filter { !replaced.contains($0.time) }
+            // Preserve authored keys before/after the applied interval. Add hold endpoints
+            // only when no authored key exists on that side within the playable range.
+            let hasBefore = points.contains { range.contains($0.time) && $0.time < start }
+            let hasAfter = points.contains { range.contains($0.time) && $0.time > end }
+            if start > range.lowerBound && !hasBefore { points.append(MotionPoint(time:range.lowerBound,x:a.x,y:a.y,easing:"hold")) }
             points.append(MotionPoint(time:start,x:a.x,y:a.y,easing:"easeInOut"))
-            points.append(MotionPoint(time:end,x:b.x,y:b.y,easing:"hold"))
-            if end < range.upperBound { points.append(MotionPoint(time:range.upperBound,x:b.x,y:b.y)) }
+            points.append(MotionPoint(time:end,x:b.x,y:b.y,easing:hasAfter ? "linear" : "hold"))
+            if end < range.upperBound && !hasAfter { points.append(MotionPoint(time:range.upperBound,x:b.x,y:b.y)) }
             self[channel] = points
         }
     }
@@ -444,7 +448,7 @@ struct PanZoomSettings: Equatable {
         let start = storageTime(end:false,draft:draft), end = storageTime(end:true,draft:draft)
         // 매 조절마다 원래 값을 기준으로 작업해 범위 밖 키와 다른 채널을 보존합니다.
         updated.tracks = draft.original
-        updated.tracks.replacePan(start:start,end:end,first:first,last:last,in:draft.storageRange)
+        updated.tracks.replacePan(start:start,end:end,first:first,last:last,in:draft.storageRange,preservingOutsideKeys:true)
         updated.panRange = VisualPanRange(start:start,end:end)
         return updated
     }

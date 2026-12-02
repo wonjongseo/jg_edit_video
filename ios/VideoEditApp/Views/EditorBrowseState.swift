@@ -208,7 +208,7 @@ struct EditorToolScrollMemoryBridge: UIViewRepresentable {
                     self?.scheduleRestore()
                 }
             }
-            guard !target.isDragging, !target.isDecelerating, target.bounds.width > 0, target.contentSize.width > 0,
+            guard !target.isTracking, !target.isDragging, !target.isDecelerating, target.bounds.width > 0, target.contentSize.width > 0,
                   probe.bounds.width > 0,
                   target.contentSize.width + 1 >= probe.bounds.width else { return }
             let inset = target.adjustedContentInset
