@@ -27,7 +27,10 @@ struct ExportSheet: View {
             VStack(spacing: 20) {
                 Capsule().fill(.white.opacity(0.2)).frame(width: 38, height: 5).padding(.top, 10)
                 EditorWorkspaceHeader(title: "영상 내보내기") {
-                    EditorHeaderActionButton(.cancel, label: "내보내기 닫기") { cancelExport(); dismiss() }
+                    EditorHeaderActionButton(.cancel, label: "내보내기 닫기") {
+                        if exporter.isExporting || exportTask != nil { cancelExport() }
+                        else if !saving { dismiss() }
+                    }.disabled(saving || exporter.stage == .cancelling && exporter.isExporting)
                 } trailing: {
                     EmptyView()
                 }
@@ -59,14 +62,34 @@ struct ExportSheet: View {
                     }.pickerStyle(.segmented).disabled(exporter.isExporting || outputURL != nil)
                 }
                 if exporter.isExporting {
-                    if exporter.isPreparing {
-                        ProgressView().tint(AppTheme.accent)
-                        Text("영상·오디오 합성 준비 중…").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
-                    } else {
+                    if exporter.stage == .encoding {
                         ProgressView(value: exporter.progress).tint(AppTheme.accent)
-                        Text("내보내는 중… \(Int(exporter.progress * 100))%").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
+                        Text(exporter.progressLabel).font(.system(size: 20, weight: .semibold, design: .monospaced))
+                    } else {
+                        ProgressView().tint(AppTheme.accent)
                     }
+                    Text(exporter.stage.title).font(.system(size: 13, weight: .semibold))
+                    Text("경과 \(elapsedLabel) · 기록 \(ByteCountFormatter.string(fromByteCount: exporter.writtenBytes, countStyle: .file))")
+                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                    if exporter.composedRequests > 0 {
+                        Text("합성 요청 완료 \(exporter.composedRequests)회 · 위치 \(exporter.composedTime.timeLabel)")
+                            .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    }
+                    if let estimate = exporter.estimatedBytes {
+                        Text("예상 파일 크기 약 \(ByteCountFormatter.string(fromByteCount: estimate, countStyle: .file))")
+                            .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    }
+                    if exporter.waitingForProgress {
+                        Text("새 진행 상태를 기다리고 있습니다. 긴 영상이나 복잡한 효과는 준비에 시간이 걸릴 수 있습니다. 취소하고 다시 시도할 수 있습니다.")
+                            .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
+                    }
+                    ForEach([exporter.storageWarning, exporter.thermalWarning].compactMap { $0 }, id: \.self) { warning in
+                        Text(warning).font(.system(size: 12)).foregroundStyle(.orange).multilineTextAlignment(.center)
+                    }
+                    Text("내보내기가 끝날 때까지 앱을 열어 두세요.")
+                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     Button("취소", role: .cancel) { cancelExport() }.foregroundStyle(AppTheme.primaryText)
+                        .disabled(exporter.stage == .cancelling)
                 } else if let outputURL {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)
                     Text("영상이 준비됐어요").font(.system(size: 17, weight: .semibold))
@@ -80,18 +103,23 @@ struct ExportSheet: View {
                 .frame(maxWidth: .infinity)
             }.scrollIndicators(.visible)
         }
-        .interactiveDismissDisabled(exporter.isExporting || saving)
+        .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving)
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
         .sheet(isPresented: $showShare) { if let outputURL { ShareView(items: [outputURL]) } }
         .alert("내보내기 실패", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("확인", role: .cancel) {} } message: { Text(error ?? "") }
+    }
+
+    private var elapsedLabel: String {
+        let seconds = Int(max(0, exporter.elapsed))
+        return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
 
     private func qualityCard(_ title: String, detail: String, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 7) { Text(title).font(.system(size: 14, weight: .semibold)); Text(detail).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText) }.foregroundStyle(AppTheme.primaryText).frame(maxWidth: .infinity, alignment: .leading).padding(12).background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.surface, in: RoundedRectangle(cornerRadius: 13)).overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
     }
 
-    private func render() async { do { outputURL = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate) } catch is CancellationError { return } catch { if !Task.isCancelled { self.error = error.localizedDescription } } }
-    private func cancelExport() { exportTask?.cancel(); exporter.cancel() }
+    private func render() async { do { outputURL = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate) } catch is CancellationError { return } catch { if !Task.isCancelled { self.error = compositionErrorDetails(error) } } }
+    private func cancelExport() { if exporter.isExporting { exporter.cancel() } else { exportTask?.cancel() } }
     private func save(_ url: URL) async { saving = true; defer { saving = false }; do { try await exporter.saveToPhotos(url); savedToPhotos = true } catch { self.error = error.localizedDescription } }
 }
 

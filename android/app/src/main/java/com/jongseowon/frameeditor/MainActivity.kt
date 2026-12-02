@@ -103,6 +103,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import com.jongseowon.frameeditor.media.ExportProgress
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -152,7 +154,14 @@ private fun FrameApp() {
     var error by remember { mutableStateOf<String?>(null) }
     var exportFile by remember { mutableStateOf<File?>(null) }
     var exporting by remember { mutableStateOf(false) }
-    var exportProgress by remember { mutableFloatStateOf(0f) }
+    var exportProgress by remember { mutableStateOf(ExportProgress()) }
+    val screen = LocalView.current
+    DisposableEffect(exporting, screen) {
+        val previous = screen.keepScreenOn
+        if (exporting) screen.keepScreenOn = true
+        onDispose { screen.keepScreenOn = previous }
+    }
+    DisposableEffect(renderer) { onDispose { renderer.cancel() } }
     var renameProject by remember { mutableStateOf<EditProject?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteProject by remember { mutableStateOf<EditProject?>(null) }
@@ -186,6 +195,7 @@ private fun FrameApp() {
                 repository = repository,
                 landscape = landscape,
                 clipTapOpensTools = clipTapOpensTools,
+                exportSuspended = exporting,
                 onPreferences = { showPreferences = true },
                 onBack = { current?.let(repository::save); projects.clear(); projects.addAll(repository.projects()); current = null },
                 onProjectChange = { current = it },
@@ -196,8 +206,12 @@ private fun FrameApp() {
                         return@EditorScreen
                     }
                     exporting = true
-                    exportProgress = 0f
-                    val output = File(context.cacheDir, "FRAME-${System.currentTimeMillis()}.mp4")
+                    exportProgress = ExportProgress()
+                    val directory = File(context.cacheDir, "FRAME-Exports-v2")
+                    directory.mkdirs()
+                    val cutoff = System.currentTimeMillis() - 86_400_000L
+                    directory.listFiles()?.filter { it.extension == "mp4" && it.lastModified() < cutoff }?.forEach { it.delete() }
+                    val output = File(directory, "FRAME-${java.util.UUID.randomUUID()}.mp4")
                     runCatching { renderer.export(project, output, { exportProgress = it }) { result ->
                         exporting = false
                         result.onSuccess { exportFile = it; exporterPicker.launch("${project.name}.mp4") }
@@ -227,7 +241,19 @@ private fun FrameApp() {
         if (exporting) AlertDialog(
             onDismissRequest = {},
             title = { Text("MP4 내보내기") },
-            text = { Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(progress = { exportProgress }, color = Accent); Spacer(Modifier.height(12.dp)); Text("${(exportProgress * 100).toInt()}%") } },
+            text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val fraction = exportProgress.fraction
+                if (fraction == null) {
+                    CircularProgressIndicator(color = Accent)
+                    Text("합성·인코더 준비 중…")
+                } else {
+                    CircularProgressIndicator(progress = { fraction }, color = Accent)
+                    Text(String.format(Locale.getDefault(), "%.1f%%", fraction * 100))
+                }
+                Text("경과 ${exportProgress.elapsedSeconds}초 · ${android.text.format.Formatter.formatFileSize(context, exportProgress.bytes)}", fontSize = 12.sp)
+                if (exportProgress.waiting) Text("새 진행 상태를 기다리고 있습니다. 긴 영상은 준비에 시간이 걸릴 수 있습니다.", fontSize = 12.sp)
+                Text("내보내기가 끝날 때까지 앱을 열어 두세요.", fontSize = 11.sp, color = SecondaryText)
+            } },
             confirmButton = { TextButton(onClick = { renderer.cancel(); exporting = false }) { Text("취소") } },
         )
         error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text("문제가 발생했습니다") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("확인") } }) }
@@ -338,6 +364,7 @@ private fun EditorScreen(
     repository: ProjectRepository,
     landscape: Boolean,
     clipTapOpensTools: Boolean,
+    exportSuspended: Boolean,
     onPreferences: () -> Unit,
     onBack: () -> Unit,
     onProjectChange: (EditProject) -> Unit,
@@ -433,7 +460,14 @@ private fun EditorScreen(
             player.release()
         }
     }
-    LaunchedEffect(project.id, selected?.id) {
+    LaunchedEffect(project.id, selected?.id, exportSuspended) {
+        if (exportSuspended) {
+            previewPositionMs = player.currentPosition.coerceAtLeast(0L)
+            player.pause()
+            player.stop()
+            player.clearMediaItems()
+            return@LaunchedEffect
+        }
         val clip = selected ?: return@LaunchedEffect
         val file = repository.mediaFile(project, clip)
         if (file.exists()) {

@@ -2,6 +2,65 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+// 프로젝트 revision마다 한 번 구성합니다. 수천 클립에서 커서 탐색/ID 조회가 선형·제곱으로 증가하지 않습니다.
+struct MainClipTimeIndex {
+    private let clips: [EditClip]
+    private let ends: [Double]
+    private let offsets: [UUID: Double]
+    private let indexes: [UUID: Int]
+    private let repeatBoundaries: [(time: Double, nextDuration: Double)]
+    let duration: Double
+
+    init(clips: [EditClip]) {
+        self.clips = clips
+        var cursor = 0.0
+        var ends: [Double] = []
+        var offsets: [UUID: Double] = [:]
+        var indexes: [UUID: Int] = [:]
+        var boundaries: [(Double, Double)] = []
+        for (index, clip) in clips.enumerated() {
+            if offsets[clip.id] == nil { offsets[clip.id] = cursor; indexes[clip.id] = index }
+            if index > 0 {
+                let left = clips[index - 1]
+                if left.fileName == clip.fileName && abs(left.end - clip.start) > 1.0 / 600.0 {
+                    boundaries.append((cursor, clip.duration))
+                }
+            }
+            cursor += clip.duration
+            ends.append(cursor)
+        }
+        self.ends = ends; self.offsets = offsets; self.indexes = indexes
+        repeatBoundaries = boundaries; duration = cursor
+    }
+
+    func start(of id: UUID) -> Double? { offsets[id] }
+    func clip(id: UUID?) -> EditClip? { id.flatMap { indexes[$0] }.map { clips[$0] } }
+
+    func clip(at time: Double) -> EditClip? {
+        guard time.isFinite, time >= 0, time < duration else { return nil }
+        var lo = 0, hi = ends.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if ends[mid] <= time { lo = mid + 1 } else { hi = mid }
+        }
+        return clips.indices.contains(lo) ? clips[lo] : nil
+    }
+
+    func decodeBoundary(_ time: Double, frameDuration: Double) -> Double {
+        guard time.isFinite else { return time }
+        let tolerance = 0.000001
+        var lo = 0, hi = repeatBoundaries.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if repeatBoundaries[mid].time <= time - tolerance { lo = mid + 1 } else { hi = mid }
+        }
+        guard repeatBoundaries.indices.contains(lo), abs(repeatBoundaries[lo].time - time) < tolerance else { return time }
+        let boundary = repeatBoundaries[lo]
+        let frame = frameDuration.isFinite && frameDuration > 0 ? frameDuration : 1.0 / 30
+        return boundary.time + min(frame / 2, boundary.nextDuration / 2)
+    }
+}
+
 // 논리적인 커서는 끝점에 놓일 수 있지만 디코더에는 유효한 마지막 프레임 시점을 전달합니다.
 enum PreviewFrameTime {
     // 반복된 원본의 접점에서는 실제 합성 타임스케일 반올림을 피해 다음 구간 안에서 디코딩합니다.

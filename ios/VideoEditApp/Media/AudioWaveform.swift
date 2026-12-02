@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreGraphics
+import Foundation
 
 struct AudioWaveform: Sendable {
     let start: Double
@@ -19,6 +20,13 @@ struct AudioWaveform: Sendable {
     }
 
     var cacheByteCount: Int { (peaks.count + blockPeaks.count) * MemoryLayout<Float>.size }
+
+    // 아직 읽지 않은 구간을 0으로 채워서 무음으로 표시하지 않습니다.
+    static func completedPrefix(start: Double, duration: Double, peaks: [Float], bins: Int) -> AudioWaveform? {
+        guard duration.isFinite, duration > 0, !peaks.isEmpty, bins > 0, bins <= peaks.count else { return nil }
+        return AudioWaveform(start: start, duration: duration * Double(bins) / Double(peaks.count),
+                             peaks: Array(peaks.prefix(bins)))
+    }
 
     // 길이에 비례한 해상도를 사용하되, 긴 음원의 메모리 사용량은 제한합니다.
     static func recommendedBinCount(duration: Double) -> Int {
@@ -242,7 +250,7 @@ struct AudioWaveform: Sendable {
     }
 
     // 오디오를 모두 메모리에 올리지 않고 디코딩한 구간별 최대 진폭만 보관합니다.
-    static func read(url: URL, bins: Int? = nil, sourceRange: Range<Double>? = nil) async throws -> AudioWaveform {
+    static func read(url: URL, bins: Int? = nil, sourceRange: Range<Double>? = nil, onPartial: (@Sendable (AudioWaveform) async -> Void)? = nil) async throws -> AudioWaveform {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw ProjectError.cannotReadSelectedMedia }
         let available = try await track.load(.timeRange)
@@ -274,36 +282,75 @@ struct AudioWaveform: Sendable {
         defer { reader.cancelReading() }
         guard reader.startReading() else { throw reader.error ?? ProjectError.cannotReadSelectedMedia }
         var peaks = [Float](repeating: 0, count: binCount)
+        var lastPartial = ProcessInfo.processInfo.systemUptime
+        var publishedBins = 0
+        var readSamples = false
+        let binsPerSecond = Double(binCount) / duration
         while let sample = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); throw CancellationError() }
             guard let description = CMSampleBufferGetFormatDescription(sample),
                   let format = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
                   format.mSampleRate > 0, format.mChannelsPerFrame > 0,
-                  let block = CMSampleBufferGetDataBuffer(sample) else { continue }
+                  let block = CMSampleBufferGetDataBuffer(sample) else { throw ProjectError.cannotReadSelectedMedia }
             let frames = CMSampleBufferGetNumSamples(sample)
             let channels = Int(format.mChannelsPerFrame)
             let bufferTime = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-            guard bufferTime.isFinite else { continue }
+            guard bufferTime.isFinite, format.mBitsPerChannel == 16 else { throw ProjectError.cannotReadSelectedMedia }
+            let (sampleCount, overflow) = frames.multipliedReportingOverflow(by: channels)
+            let (byteCount, byteOverflow) = sampleCount.multipliedReportingOverflow(by: MemoryLayout<Int16>.size)
+            guard !overflow, !byteOverflow, byteCount >= 0, byteCount <= CMBlockBufferGetDataLength(block) else {
+                throw ProjectError.cannotReadSelectedMedia
+            }
+            if byteCount == 0 { continue }
+            readSamples = true
+            let firstBin = (bufferTime - start) * binsPerSecond
+            let binStep = binsPerSecond / format.mSampleRate
+            func accumulate(_ bytes: UnsafeRawPointer) {
+                for frame in stride(from: 0, to: frames, by: 4) {
+                    let position = firstBin + Double(frame) * binStep
+                    guard position >= 0 && position < Double(binCount) else { continue }
+                    let bin = min(binCount - 1, Int(position))
+                    for channel in 0..<channels {
+                        let offset = (frame * channels + channel) * MemoryLayout<Int16>.size
+                        let value = bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self)
+                        peaks[bin] = max(peaks[bin], min(1, Float(abs(Int(value))) / 32768))
+                    }
+                }
+            }
             var contiguousLength = 0
             var pointer: UnsafeMutablePointer<Int8>?
-            guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: &contiguousLength,
-                                              totalLengthOut: nil, dataPointerOut: &pointer) == noErr,
-                  let pointer else { continue }
-            let bytes = UnsafeRawPointer(pointer)
-            for frame in stride(from: 0, to: frames, by: 4) {
-                let time = bufferTime + Double(frame) / format.mSampleRate
-                let position = (time - start) / duration
-                guard position >= 0 && position < 1 else { continue }
-                let bin = min(binCount - 1, Int(position * Double(binCount)))
-                for channel in 0..<channels {
-                    let offset = (frame * channels + channel) * MemoryLayout<Int16>.size
-                    guard offset + 2 <= contiguousLength else { continue }
-                    let value = bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self)
-                    peaks[bin] = max(peaks[bin], min(1, Float(abs(Int(value))) / 32768))
+            if CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: &contiguousLength,
+                totalLengthOut: nil, dataPointerOut: &pointer) == noErr, let pointer, contiguousLength >= byteCount {
+                accumulate(UnsafeRawPointer(pointer))
+            } else {
+                // 분리된 PCM 블록도 전체 샘플을 읽습니다. 실패를 무음으로 간주하지 않습니다.
+                var data = Data(count: byteCount)
+                let status = data.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) -> OSStatus in
+                    guard let base = buffer.baseAddress else { return -1 }
+                    return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: byteCount, destination: base)
+                }
+                guard status == noErr else { throw ProjectError.cannotReadSelectedMedia }
+                data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+                    if let base = buffer.baseAddress { accumulate(base) }
+                }
+            }
+            // 차례대로 디코딩한 완전한 bin까지만 공개합니다. 미분석 나머지는 무음처럼 그리지 않습니다.
+            if let onPartial {
+                let now = ProcessInfo.processInfo.systemUptime
+                if now - lastPartial >= 0.75 {
+                    let end = bufferTime + Double(frames) / format.mSampleRate
+                    let complete = Int(max(0, min(Double(binCount), floor((end - start) * binsPerSecond))))
+                    if complete > publishedBins && complete < binCount,
+                       let partial = completedPrefix(start: start, duration: duration, peaks: peaks, bins: complete) {
+                        publishedBins = complete
+                        lastPartial = now
+                        await onPartial(partial)
+                    }
                 }
             }
         }
-        guard reader.status == .completed else { throw reader.error ?? ProjectError.cannotReadSelectedMedia }
+        try Task.checkCancellation()
+        guard reader.status == .completed, readSamples else { throw reader.error ?? ProjectError.cannotReadSelectedMedia }
         return AudioWaveform(start: start, duration: duration, peaks: peaks)
     }
 }

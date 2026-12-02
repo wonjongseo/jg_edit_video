@@ -64,7 +64,7 @@ enum AudioCompositionBuilder {
     @MainActor
     static func make(project: EditProject, library: ProjectLibrary,
                      composition: AVMutableComposition, cursor: CMTime,
-                     videoAudio: [AudioCompositionInput], soloCueID: UUID? = nil) async throws -> AVAudioMix {
+                     videoAudio: [AudioCompositionInput], soloCueID: UUID? = nil, preparationProgress: ((String) -> Void)? = nil) async throws -> AVAudioMix {
         let mix = AVMutableAudioMix()
         var inputs = videoAudio
         for cue in project.cues ?? [] {
@@ -95,8 +95,9 @@ enum AudioCompositionBuilder {
         }
 
         var prepared: [Prepared] = []
-        for input in inputs {
+        for (index, input) in inputs.enumerated() {
             try Task.checkCancellation()
+            preparationProgress?("오디오 확인 중… \(index + 1)/\(inputs.count)")
             let cue = input.cue
             if cue.muted == true { continue }
             guard cue.sourceStart.isFinite, cue.sourceStart >= 0, cue.speed.isFinite, cue.speed > 0,
@@ -141,8 +142,10 @@ enum AudioCompositionBuilder {
             $0.element.span.destination == $1.element.span.destination
                 ? $0.offset < $1.offset : $0.element.span.destination < $1.element.span.destination
         }
-        for (_, item) in ordered {
+        for (index, entry) in ordered.enumerated() {
+            let (_, item) = entry
             try Task.checkCancellation()
+            preparationProgress?("오디오 합성 중… \(index + 1)/\(ordered.count)")
             let cue = item.input.cue
             if let soloCueID, cue.id != soloCueID { continue }
             let span = item.span

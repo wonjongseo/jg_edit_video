@@ -1,6 +1,8 @@
 import XCTest
 import UIKit
 import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
@@ -297,4 +299,139 @@ final class EditorPerformanceTests: XCTestCase {
         }
         XCTAssertThrowsError(try VideoExporter.checkAvailableSpace(directory,minimum:Int64.max))
     }
+    func testExportActivityTracksSubPercentFileGrowthAndCompositorHeartbeat() {
+        var state = ExportActivity(now: 0)
+        XCTAssertEqual(state.percent, "0.0%")
+        state.observe(progress: 0.00003, bytes: 0, now: 4)
+        XCTAssertEqual(state.percent, "0.1% 미만")
+        XCTAssertFalse(state.isWaiting(now: 93))
+        XCTAssertTrue(state.isWaiting(now: 94))
+        state.observe(progress: .nan, bytes: 2048, now: 96)
+        XCTAssertFalse(state.isWaiting(now: 100))
+        state.observe(progress: 0, bytes: 0, renderedRequests: 10, now: 130)
+        XCTAssertFalse(state.isWaiting(now: 219))
+        XCTAssertTrue(state.isWaiting(now: 220))
+        state.observe(progress: 0.105, bytes: 1024, now: 221)
+        XCTAssertEqual(state.percent, "10.5%")
+        XCTAssertEqual(state.bytes, 2048)
+        state.observe(progress: 1, bytes: 2048, now: 230)
+        XCTAssertEqual(state.percent, "100%")
+    }
+
+    func testExportStorageBudgetFor177MinutesOf4K60IsFiniteAndScales() throws {
+        let pixels = 3840.0 * 2160.0, duration = 177.0 * 60
+        let high = try XCTUnwrap(VideoExporter.estimatedStorageBudget(duration: duration, pixels: pixels, fps: 60))
+        let low = try XCTUnwrap(VideoExporter.estimatedStorageBudget(duration: duration, pixels: pixels / 4, fps: 30))
+        XCTAssertGreaterThan(high, low)
+        XCTAssertGreaterThan(high, 1_000_000_000)
+        XCTAssertNil(VideoExporter.estimatedStorageBudget(duration: .nan, pixels: pixels, fps: 60))
+        XCTAssertNil(VideoExporter.estimatedStorageBudget(duration: 0, pixels: pixels, fps: 60))
+        XCTAssertNil(VideoExporter.estimatedStorageBudget(duration: duration, pixels: pixels, fps: 0))
+    }
+
+    func testExportTelemetryRetainsLatestTimeAcrossOutOfOrderRequests() {
+        let telemetry = ExportRenderTelemetry()
+        telemetry.record(time: 10)
+        telemetry.record(time: 2)
+        telemetry.record(time: .nan)
+        let snapshot = telemetry.snapshot()
+        XCTAssertEqual(snapshot.count, 3)
+        XCTAssertEqual(snapshot.time, 10)
+    }
+
+    func testMainClipTimeIndexMatchesLongTimelineAndRepeatedSourceCorrection() {
+        let clips = (0..<10_000).map { index in
+            EditClip(fileName: "file-\(index / 2).mp4", sourceDuration: 2, end: 2)
+        }
+        let index = MainClipTimeIndex(clips: clips)
+        XCTAssertEqual(index.duration, 20_000)
+        for offset in stride(from: 0, to: clips.count, by: 53) {
+            let time = Double(offset) * 2
+            XCTAssertEqual(index.start(of: clips[offset].id), time)
+            XCTAssertEqual(index.clip(at: time)?.id, clips[offset].id)
+            XCTAssertEqual(index.clip(id: clips[offset].id)?.id, clips[offset].id)
+            XCTAssertEqual(index.decodeBoundary(time, frameDuration: 1.0 / 60),
+                           PreviewFrameTime.repeatedSourceBoundary(time, clips: clips, frameDuration: 1.0 / 60), accuracy: 0.0000001)
+        }
+        XCTAssertNil(index.clip(at: index.duration))
+        XCTAssertNil(index.clip(at: .nan))
+    }
+
+    func testPartialWaveformPublishesOnlyCompletedBinsAtOriginalTime() throws {
+        let waveform = try XCTUnwrap(AudioWaveform.completedPrefix(start: 100, duration: 12, peaks: [0.1, 0.5, 0.2, 0.9, 0, 0], bins: 4))
+        XCTAssertEqual(waveform.start, 100)
+        XCTAssertEqual(waveform.duration, 8)
+        XCTAssertEqual(waveform.peaks, [0.1, 0.5, 0.2, 0.9])
+        XCTAssertEqual(waveform.peak(from: 106, to: 108), 0.9)
+        XCTAssertNil(AudioWaveform.completedPrefix(start: 0, duration: 1, peaks: [1], bins: 0))
+        XCTAssertNil(AudioWaveform.completedPrefix(start: 0, duration: 1, peaks: [1], bins: 2))
+    }
+
+    func testProxyPreparationKeepsClosestDuplicateFirst() {
+        let a = URL(fileURLWithPath: "/a.mp4"), b = URL(fileURLWithPath: "/b.mp4"), c = URL(fileURLWithPath: "/c.mp4")
+        XCTAssertEqual(ProxyPreparationOrder.prioritized([(a, 200), (b, 5), (a, 0), (c, 30), (b, 300)]), [a, b, c])
+    }
+
+    @MainActor
+    func testLazyGIFFramesMatchSharedStylingAndLoopAfterMemoryClear() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 40, height: 40)
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, 2, nil))
+        let properties = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.25]] as CFDictionary
+        for color in [UIColor.red, UIColor.blue] {
+            let frame = renderer.image { context in
+                color.setFill(); context.fill(CGRect(x: 0, y: 0, width: 20, height: 40))
+            }
+            CGImageDestinationAddImage(destination, try XCTUnwrap(frame.cgImage), properties)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let lazy = try LazyGIFArtwork(url: url, size: size, style: .init(flipX: true, flipY: false, shadow: true))
+        let first = try lazy.frame(at: 0)
+        let second = try lazy.frame(at: 0.3)
+        let firstData = try XCTUnwrap(UIImage(cgImage: first).pngData())
+        XCTAssertNotEqual(firstData, UIImage(cgImage: second).pngData())
+        LazyGIFArtwork.clearMemory()
+        XCTAssertEqual(firstData, UIImage(cgImage: try lazy.frame(at: 0.5)).pngData())
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let raw = try XCTUnwrap(GIFFrames.thumbnail(source, index: 0, maximumPixelSize: GIFFrames.maximumPixelSize(frameCount: 2)))
+        var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, gifFile: url.lastPathComponent)
+        item.stickerFlipX = true; item.stickerShadow = true
+        XCTAssertEqual(firstData, OverlayArtwork.image(for: item, size: size, importedFrame: raw).pngData())
+    }
+
+    @MainActor
+    func testExporterRejectsInvalidFPSAndCanRetryWithValidatedMP4() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        var project = EditProject(name: "Export QA", clips: [], canvas: "16:9")
+        let file = library.projectFile("fixture.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 90)).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 160, height: 90))
+        }
+        let duration = try await StillImageMovieWriter.write(frame: try XCTUnwrap(image.cgImage), to: file, duration: 1)
+        project.clips = [EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration)]
+        let exporter = VideoExporter()
+        do {
+            _ = try await exporter.export(project: project, library: library, quality: .p720, frameRate: 0)
+            XCTFail("지원하지 않는 FPS는 성공할 수 없습니다.")
+        } catch { XCTAssertFalse(exporter.isExporting) }
+        let output = try await exporter.export(project: project, library: library, quality: .p720, frameRate: 30)
+        defer { try? FileManager.default.removeItem(at: output) }
+        XCTAssertEqual(exporter.stage, .finished)
+        XCTAssertEqual(exporter.progress, 1)
+        let asset = AVURLAsset(url: output)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let fps = try await track.load(.nominalFrameRate)
+        let renderedDuration = try await track.load(.timeRange).duration.seconds
+        XCTAssertEqual(Double(fps), 30, accuracy: 0.5)
+        XCTAssertEqual(renderedDuration, duration, accuracy: 2.0 / 30)
+    }
+
 }

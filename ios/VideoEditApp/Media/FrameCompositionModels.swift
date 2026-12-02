@@ -111,20 +111,110 @@ struct FrameTransition {
     }
 }
 
+// GIF 준비 단계에서 전체 프레임을 디코딩하거나 PNG로 복사하지 않습니다.
+final class LazyGIFArtwork: @unchecked Sendable {
+    struct Style: Sendable {
+        let flipX: Bool
+        let flipY: Bool
+        let shadow: Bool
+    }
+    private let id = UUID().uuidString
+    private let source: CGImageSource
+    private let size: CGSize
+    private let pixelLimit: Int
+    private let style: Style
+    let timing: FrameAnimationTiming
+    private let lock = NSLock()
+    private static let cache: NSCache<NSString, CGImage> = {
+        let value = NSCache<NSString, CGImage>()
+        value.countLimit = 48
+        value.totalCostLimit = 48 * 1024 * 1024
+        return value
+    }()
+
+    init(url: URL, size: CGSize, style: Style) throws {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            throw CompositionError.missingMedia(url.lastPathComponent)
+        }
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { throw CompositionError.missingMedia(url.lastPathComponent) }
+        self.source = source
+        self.style = style
+        pixelLimit = GIFFrames.maximumPixelSize(frameCount: count)
+        let side = min(CGFloat(pixelLimit), max(1, min(size.width, size.height)))
+        self.size = CGSize(width: side, height: side)
+        var delays: [Double] = []
+        delays.reserveCapacity(count)
+        for index in 0..<count {
+            try Task.checkCancellation()
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+            let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            delays.append((gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ??
+                          (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1)
+        }
+        timing = FrameAnimationTiming(delays: delays)
+    }
+
+    static func clearMemory() { cache.removeAllObjects() }
+
+    func frame(at time: Double) throws -> CGImage {
+        guard let index = timing.index(at: time) else { throw ExportError.rasterStorageFailed }
+        let key = "\(id)|\(index)" as NSString
+        if let cached = Self.cache.object(forKey: key) { return cached }
+        lock.lock(); defer { lock.unlock() }
+        if let cached = Self.cache.object(forKey: key) { return cached }
+        let image = try autoreleasepool { () throws -> CGImage in
+            guard let raw = GIFFrames.thumbnail(source, index: index, maximumPixelSize: pixelLimit),
+                  let styled = Self.render(raw, size: size, style: style) else { throw ExportError.rasterStorageFailed }
+            return styled
+        }
+        let cost = image.bytesPerRow * image.height
+        if cost <= 48 * 1024 * 1024 { Self.cache.setObject(image, forKey: key, cost: cost) }
+        return image
+    }
+
+    // UIKit/View 없이 합성 큐에서 실행 가능. 미리보기의 가져온 GIF도 같은 렌더 함수를 사용합니다.
+    static func render(_ image: CGImage, size: CGSize, style: Style) -> CGImage? {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+              size.width <= 8192, size.height <= 8192,
+              let context = CGContext(data: nil, width: Int(ceil(size.width)), height: Int(ceil(size.height)),
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let rect = CGRect(origin: .zero, size: size)
+        let edge = min(size.width, size.height)
+        if style.shadow {
+            context.setShadow(offset: CGSize(width: edge * 0.035, height: -edge * 0.045),
+                blur: edge * 0.055, color: CGColor(gray: 0, alpha: 0.65))
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        context.translateBy(x: rect.midX, y: rect.midY)
+        context.scaleBy(x: style.flipX ? -1 : 1, y: style.flipY ? -1 : 1)
+        context.translateBy(x: -rect.midX, y: -rect.midY)
+        let area = style.shadow ? rect.insetBy(dx: edge * 0.1, dy: edge * 0.1) : rect
+        let factor = min(area.width / CGFloat(image.width), area.height / CGFloat(image.height))
+        let width = CGFloat(image.width) * factor, height = CGFloat(image.height) * factor
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height))
+        if style.shadow { context.endTransparencyLayer() }
+        return context.makeImage()
+    }
+}
+
 struct FrameArtwork {
     let overlay: CanvasOverlay
-    let raster: FrameRaster
-    let frames: [FrameRaster]
-    let timing: FrameAnimationTiming
+    let raster: FrameRaster?
+    var animation: LazyGIFArtwork? = nil
     var opacityVariants: [FrameRaster] = []
 
     func animatedFrame(at time: Double) throws -> CGImage? {
-        guard let index = timing.index(at: time), frames.indices.contains(index) else { return nil }
-        return try frames[index].image()
+        try animation?.frame(at: time)
     }
 
     func image(at time: Double) throws -> CIImage {
-        guard opacityVariants.count == 4 else { return CIImage(cgImage: try raster.image()) }
+        guard opacityVariants.count == 4 else {
+            guard let raster else { throw ExportError.rasterStorageFailed }
+            return CIImage(cgImage: try raster.image())
+        }
         let value = overlay.motionValue(at: time)
         let fill = value.scalar(.textFillOpacity), background = value.scalar(.textBackgroundOpacity)
         // 필요한 끝점만 로드합니다. 최종 alpha 보간식은 기존과 같습니다.
@@ -145,6 +235,24 @@ struct FrameArtwork {
     }
 }
 
+// AVAssetExportSession 진행률이 아직 0이어도 커스텀 합성 요청은 실제로 완료될 수 있습니다.
+final class ExportRenderTelemetry: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    private var latestTime: Double = 0
+
+    func record(time: Double) {
+        lock.lock(); defer { lock.unlock() }
+        count += 1
+        if time.isFinite { latestTime = max(latestTime, time) }
+    }
+
+    func snapshot() -> (count: Int, time: Double) {
+        lock.lock(); defer { lock.unlock() }
+        return (count, latestTime)
+    }
+}
+
 final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let timeRange: CMTimeRange
     let planes: [FramePlane]
@@ -154,17 +262,19 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     var containsTweening: Bool { true }
     var passthroughTrackID: CMPersistentTrackID { kCMPersistentTrackID_Invalid }
     let transition: FrameTransition?
+    let exportTelemetry: ExportRenderTelemetry?
     var allPlanes: [FramePlane] { planes + (transition.map { [$0.other] } ?? []) }
     // 정지 경계 이미지는 별도 AVFoundation 소스 트랙을 요구하지 않습니다.
     let requiredSourceTrackIDs: [NSValue]?
     init(range: CMTimeRange, planes: [FramePlane], artwork: FrameIntervalIndex<FrameArtwork>, duration: Double,
-         transition: FrameTransition? = nil) {
+         transition: FrameTransition? = nil, exportTelemetry: ExportRenderTelemetry? = nil) {
         timeRange = range
         self.planes = planes
         requiredSourceTrackIDs = planes.map { NSNumber(value: $0.track) }
         self.artwork = artwork
         self.duration = duration
         self.transition = transition
+        self.exportTelemetry = exportTelemetry
     }
 }
 

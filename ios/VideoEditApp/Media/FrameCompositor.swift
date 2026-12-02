@@ -8,9 +8,19 @@ import UIKit
     // 직렬 처리합니다. seek/취소 후 묵은 프레임은 현재 요청보다 앞서 렌더링하지 않습니다.
     private let renderingQueue = DispatchQueue(label: "FRAME.VideoCompositor", qos: .userInitiated)
     private let queueKey = DispatchSpecificKey<Bool>()
+    private var memoryObserver: NSObjectProtocol?
     override init() {
         super.init()
         renderingQueue.setSpecific(key: queueKey, value: true)
+        memoryObserver = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.renderingQueue.async { [weak self] in self?.context.clearCaches() }
+        }
+    }
+
+    deinit {
+        if let memoryObserver { NotificationCenter.default.removeObserver(memoryObserver) }
     }
     private let generationLock = NSLock()
     private var generation: UInt64 = 0
@@ -59,7 +69,10 @@ import UIKit
                     }
                     guard token == currentGeneration else { request.finishCancelledRequest(); return }
                     context.render(output, to: buffer, bounds: bounds, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-                    if token == currentGeneration { request.finish(withComposedVideoFrame: buffer) }
+                    if token == currentGeneration {
+                        scene.exportTelemetry?.record(time: request.compositionTime.seconds)
+                        request.finish(withComposedVideoFrame: buffer)
+                    }
                     else { request.finishCancelledRequest() }
                 } catch {
                     if token == currentGeneration { request.finish(with: error) }

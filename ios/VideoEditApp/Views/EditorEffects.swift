@@ -48,7 +48,7 @@ extension EditorView {
 
     func beginEffectMode() {
         guard !overlayDraftMode, !canvasMode, !audioMode, !audioBusy, !importing, effectDraft == nil, colorDraft == nil else { return }
-        let atPlayhead = project.clips.first { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }
+        let atPlayhead = editorProject.mainClipIndex.clip(at: playhead)
         guard let clip = (selectedTrack == nil ? selectedClip : atPlayhead) ?? atPlayhead ?? selectedClip ?? project.clips.last,
               clip.duration > 0 else { return }
         pausePlayback()
