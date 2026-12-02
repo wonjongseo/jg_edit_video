@@ -280,6 +280,7 @@ struct AudioFadeSettings: View {
     @State private var draftOut: Double?
     @State private var editingIn = false
     @State private var editingOut = false
+    @GestureState private var handleDragging = false
 
     private var envelope: AudioFadeEnvelope {
         AudioFadeEnvelope(incoming: draftIn ?? fadeIn, outgoing: draftOut ?? fadeOut, duration: range.duration,
@@ -344,6 +345,15 @@ struct AudioFadeSettings: View {
             Text("길이와 곡선은 손을 떼거나 확인할 때 소리에 적용됩니다. 두 구간의 합은 클립 길이를 넘지 않습니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+         .onChange(of: handleDragging) { _, active in
+             guard !active else { return }
+             // 시스템 제스처 취소는 onEnded가 호출되지 않습니다. 저장하지 않고 원래 값을 표시합니다.
+             DispatchQueue.main.async {
+                 guard !handleDragging, !editingIn, !editingOut, draftIn != nil || draftOut != nil else { return }
+                 draftIn = nil; draftOut = nil
+                 preview(fadeIn, fadeOut)
+             }
+         }
     }
 
     private var waveform: some View {
@@ -378,6 +388,7 @@ struct AudioFadeSettings: View {
             .frame(width: 15, height: 15).frame(width: 32, height: 32)
             .contentShape(Rectangle()).position(x: min(max(16, width-16), max(16, width*fraction)), y: y)
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("fade.waveform"))
+                .updating($handleDragging) { _, state, _ in state = true }
                 .onChanged { event in
                     let part = Double(min(1, max(0, event.location.x/width)))
                     update(range.duration * (leading ? part : 1-part), leading: leading)

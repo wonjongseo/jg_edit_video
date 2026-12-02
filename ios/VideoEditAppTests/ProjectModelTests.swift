@@ -3995,7 +3995,9 @@ final class ProjectModelTests: XCTestCase {
         let canvas = CGSize(width: 360, height: 640)
         var item = CanvasOverlay(text: "FRAME", x: 0.5, y: 0.5)
         let small = OverlayArtwork.layout(for: item, in: canvas)
-        item.fontScale = 2
+        var design = item.effectiveTextDesign
+        design.fontScale = 2
+        item.textDesign = design
         let large = OverlayArtwork.layout(for: item, in: canvas)
         XCTAssertGreaterThan(large.size.width, small.size.width)
         XCTAssertGreaterThan(large.size.height, small.size.height)

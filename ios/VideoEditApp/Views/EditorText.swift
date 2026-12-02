@@ -560,7 +560,8 @@ extension EditorView {
         let minimum = min(0.1, limit)
         let value = loop ? OverlayAnimationState.loopSpeed(for: item) : OverlayAnimationState.span(for: item, duration: project.duration, entering: entering)
         return textDesignSlider(loop ? "반복 속도" : "효과 길이", value: value,
-            range: loop ? 0.5...2.0 : minimum...max(minimum + 0.00001, limit), step: 0.01,
+            range: loop ? 0.5...2.0 : minimum...max(minimum + 0.00001, limit),
+            step: loop ? 0.01 : min(0.01, max(0.00001, limit - minimum)),
             format: loop ? "%.2f×" : "%.2f초", resetValue: loop ? 1 : min(0.5, limit)) { next in
                 updateOverlayDraft {
                     if loop { $0.animationLoopSpeed = next }
