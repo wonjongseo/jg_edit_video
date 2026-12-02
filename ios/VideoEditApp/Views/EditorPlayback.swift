@@ -80,7 +80,7 @@ extension EditorView {
         cancelPreviewStill(clear: false)
         // 앞서 진행하던 정밀 seek와 콜백이 드래그 중 커서를 덮어쓰지 않게 합니다.
         seekGeneration = UUID()
-        pendingPreviewSeek = nil; playAfterPreviewSeek = false; isSeeking = false
+        pendingPreviewSeek = nil; playAfterPreviewSeek = false; isSeeking = false; previewSeekInFlight = nil
         player.currentItem?.cancelPendingSeeks()
         resetScrubFrameRequests()
     }
@@ -158,13 +158,20 @@ extension EditorView {
             else { requestScrubPreview(); return }
         }
         guard player.currentItem != nil else {
-            pendingPreviewSeek = nil; isSeeking = false; playAfterPreviewSeek = false
+            pendingPreviewSeek = nil; isSeeking = false; previewSeekInFlight = nil; playAfterPreviewSeek = false
             return
         }
         if playAfter { cancelPreviewStill(clear: false) }
         else if let item = player.currentItem {
             // 합성 정지 프레임은 seek 완료 콜백보다 먼저 독립적으로 요청합니다.
             schedulePreviewStill(item: item, logicalTime: playhead, immediate: immediateStill)
+        }
+        // 동일한 정밀 seek가 이미 진행 중이면 같은 위치를 다시 디코딩하지 않습니다.
+        if isSeeking, let inFlight = previewSeekInFlight,
+           let item = player.currentItem, abs(inFlight - previewDecodeTime(playhead, item: item)) < 0.000001 {
+            pendingPreviewSeek = nil
+            playAfterPreviewSeek = playAfter
+            return
         }
         pendingPreviewSeek = playhead
         playAfterPreviewSeek = playAfter
@@ -174,13 +181,14 @@ extension EditorView {
     // 정밀 탐색 요청도 한 번에 하나씩 처리합니다. 스크럽은 별도 디코더를 사용합니다.
     func performPendingPreviewSeek() {
         guard let target = pendingPreviewSeek, let item = player.currentItem else {
-            pendingPreviewSeek = nil; isSeeking = false; return
+            pendingPreviewSeek = nil; isSeeking = false; previewSeekInFlight = nil; return
         }
         pendingPreviewSeek = nil
         let token = UUID()
         seekGeneration = token
         isSeeking = true
         let decodeTime = previewDecodeTime(target, item: item)
+        previewSeekInFlight = decodeTime
         player.seek(to: CMTime(seconds: decodeTime, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { finished in
             Task { @MainActor in
@@ -189,7 +197,7 @@ extension EditorView {
                     performPendingPreviewSeek()
                     return
                 }
-                isSeeking = false
+                isSeeking = false; previewSeekInFlight = nil
                 if playAfterPreviewSeek && wantsPlayback {
                     if finished {
                         cancelPreviewStill(clear:true)
@@ -243,7 +251,7 @@ extension EditorView {
                 // 다른 디코더로 다시 그리면 키/전환/반올림 시 이전 프레임이 잠깐 노출될 수 있습니다.
             } else {
                 seekGeneration = UUID()
-                pendingPreviewSeek = nil; isSeeking = false; playAfterPreviewSeek = false
+                pendingPreviewSeek = nil; isSeeking = false; previewSeekInFlight = nil; playAfterPreviewSeek = false
                 player.currentItem?.cancelPendingSeeks()
                 seekPreview(immediateStill: true)
             }
@@ -270,7 +278,23 @@ extension EditorView {
                 refreshPreview()
                 return
             }
-            wantsPlayback = true
+            startPreparedPlayback()
+        }
+    }
+
+    // 현재 위치의 플레이어 준비 상태를 재사용합니다. 진행 중 정밀 탐색은
+    // 중복 제출하지 않고 완료 콜백에서 재생하도록 전환합니다.
+    func startPreparedPlayback() {
+        guard let item = player.currentItem, item.status == .readyToPlay else { return }
+        wantsPlayback = true
+        let target = previewDecodeTime(playhead, item: item)
+        let current = player.currentTime().seconds
+        let frame = item.videoComposition?.frameDuration.seconds ?? 1.0 / 30.0
+        if !isSeeking, pendingPreviewSeek == nil, current.isFinite,
+           abs(current - target) < max(0.001, frame / 2) {
+            cancelPreviewStill(clear: true)
+            player.play()
+        } else {
             seekPreview(playAfter: true)
         }
     }
@@ -284,7 +308,7 @@ extension EditorView {
             let safeFrame = frame.isFinite && frame > 0 ? frame : 1.0 / 30.0
             return PreviewFrameTime.decodable(max(edge.lower, edge.logical - safeFrame), duration: duration, frameDuration: safeFrame)
         }
-        let target = PreviewFrameTime.repeatedSourceBoundary(time, clips: project.clips, frameDuration: frame)
+        let target = editorProject.mainClipIndex.decodeBoundary(time, frameDuration: frame)
         return PreviewFrameTime.decodable(target, duration: duration, frameDuration: frame)
     }
 
@@ -361,32 +385,68 @@ extension EditorView {
     }
 
     func preparePreviewProxies() {
-        guard advancedTask == nil, previewProxiesEnabled else { return }
+        guard advancedTask == nil, previewProxiesEnabled, !showExport else { return }
         pausePlayback()
         previewTask?.cancel()
         cancelPreviewStill(clear: true)
         player.replaceCurrentItem(with: nil)
-        let urls = Set((project.clips + (project.videoLayers ?? []).map(\.clip))
-            .map { library.mediaURL(for: $0, projectID: project.id) }).sorted { $0.path < $1.path }
+        var candidates: [(URL, Double)] = []
+        var cursor = 0.0
+        for clip in project.clips {
+            let end = cursor + clip.duration
+            candidates.append((library.mediaURL(for: clip, projectID: project.id), max(0, max(cursor - playhead, playhead - end))))
+            cursor = end
+        }
+        for layer in project.videoLayers ?? [] {
+            let end = layer.start + layer.clip.duration
+            candidates.append((library.mediaURL(for: layer.clip, projectID: project.id), max(0, max(layer.start - playhead, playhead - end))))
+        }
+        let urls = ProxyPreparationOrder.prioritized(candidates)
         advancedProcessing = "프록시 미리보기"
         advancedProgress = 0
         advancedTask = Task { @MainActor in
-            var prepared = 0
+            var prepared = Set<URL>()
             defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil }
             for (index, url) in urls.enumerated() {
                 if Task.isCancelled { break }
-                if (try? await PreviewProxyCache.prepare(url)) == true { prepared += 1 }
+                if (try? await PreviewProxyCache.prepare(url, preserving: prepared)) == true { prepared.insert(url) }
                 advancedProgress = Double(index + 1) / Double(max(1, urls.count))
             }
             // 취소해도 사용 가능한 원본/완성 프록시로 재생할 수 있습니다.
             if !Task.isCancelled {
-                showEditorSnackbar("프록시 \(prepared)개 준비 · 나머지는 원본 사용", icon: "film")
+                showEditorSnackbar("프록시 \(prepared.count)/\(urls.count)개 준비 · 나머지는 원본 사용", icon: "film")
             }
             refreshPreview()
         }
     }
 
+    // 내보내기 중 미리보기 인코더/디코더와 4K 합성이 경쟁하지 않도록 자원을 해제합니다.
+    func suspendPreviewForExport() {
+        pausePlayback()
+        resetScrubFrameRequests()
+        previewTask?.cancel(); previewTask = nil
+        cancelMotionFastFrame()
+        cancelMotionWarmup()
+        cancelPreviewStill(clear: true)
+        seekGeneration = UUID()
+        pendingPreviewSeek = nil; isSeeking = false; previewSeekInFlight = nil; playAfterPreviewSeek = false
+        player.currentItem?.cancelPendingSeeks()
+        player.replaceCurrentItem(with: nil)
+        previewLoading = false
+        motionBuiltDraft = nil
+        TimelineThumbnailCache.images.removeAllObjects()
+        TimelineWaveformCache.values.removeAllObjects()
+        OverlayArtwork.clearLayoutCache()
+        GIFPreviewSource.clearMemory()
+        LazyGIFArtwork.clearMemory()
+        FrameRasterStore.clearMemory()
+        FrameRenderPipeline.clearCaches()
+        Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
+    }
+
     func refreshPreview() {
+        guard !showExport else { return }
+        let warmup = takeMotionWarmup()
         if previewObjectDraft != nil { cancelDirectPreviewTransform(restoreFrame:false) }
         // 새 AVPlayerItem에 이전 합성 결과가 덮이지 않도록 세대를 폐기합니다.
         resetScrubFrameRequests()
@@ -399,12 +459,11 @@ extension EditorView {
         seekGeneration = UUID()
         pendingPreviewSeek = nil
         playAfterPreviewSeek = false
-        isSeeking = false
+        isSeeking = false; previewSeekInFlight = nil
         player.currentItem?.cancelPendingSeeks()
         playhead = min(playhead, project.duration)
         if selectedClip == nil && selectedTrack == nil {
-            selectedClipID = project.clips.first(where: { playhead < clipStart($0) + $0.duration })?.id
-                ?? project.clips.last?.id
+            selectedClipID = editorProject.mainClipIndex.clip(at: playhead)?.id ?? project.clips.last?.id
         }
         previewError = nil
         guard !project.clips.isEmpty else {
@@ -442,7 +501,14 @@ extension EditorView {
         previewTask = Task { @MainActor in
             do {
                 let result: CompositionResult
-                if previewProxiesEnabled && !directEditing {
+                if let warmup {
+                    do {
+                        result = try await withTaskCancellationHandler(operation: { try await warmup.value }, onCancel: { warmup.cancel() })
+                    } catch {
+                        try Task.checkCancellation()
+                        result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: true, soloAudioCueID: soloID)
+                    }
+                } else if previewProxiesEnabled && !directEditing {
                     do {
                         result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, usePreviewProxies: true, soloAudioCueID: soloID)
                     } catch {
@@ -480,7 +546,9 @@ extension EditorView {
                 player.replaceCurrentItem(with: item)
                 player.actionAtItemEnd = .pause
                 // player status/seek가 지연되더라도 새 효과의 정지 프레임은 바로 준비합니다.
-                schedulePreviewStill(item: item, logicalTime: playhead, immediate: true)
+                if !motionPlayAfterBuild && !advancedVisualPlayAfterBuild && !canvasPlayAfterBuild {
+                    schedulePreviewStill(item: item, logicalTime: playhead, immediate: true)
+                }
                 try await awaitPreviewItemReady(item)
                 try Task.checkCancellation()
                 guard player.currentItem === item else { return }

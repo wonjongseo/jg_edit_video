@@ -451,6 +451,11 @@ enum OverlayArtwork {
     @MainActor
     static func image(for item: CanvasOverlay, size: CGSize, fontSize suppliedFontSize: CGFloat? = nil, importedFrame: CGImage? = nil) -> UIImage {
         let size = CGSize(width: max(1, size.width), height: max(1, size.height))
+        if item.text == nil, let importedFrame,
+           let image = LazyGIFArtwork.render(importedFrame, size: size,
+               style: .init(flipX: item.stickerFlipX == true, flipY: item.stickerFlipY == true, shadow: item.stickerShadow == true)) {
+            return UIImage(cgImage: image)
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false

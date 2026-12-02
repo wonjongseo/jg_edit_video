@@ -160,3 +160,12 @@
 - 회귀 XCTest 소스 추가: `testDraftHistoryGroupsContinuousChangesAndClearsRedoOnNewEdit`, `testDefaultTextPaddingIncreasesWithoutChangingLegacyOrCustomStyles`, `testAnimationSamplesStopWithoutChangingTimelineLoop`, `testTextHoldHorizontalDirectionAndIntentionalVerticalMove`.
 - 정적 아키텍처 검사 및 git diff --check 수행. SDK/실기기 미가용으로 XCTest, Xcode/Gradle 컴파일, 레이어 재생 시작 시간, 제스처 충돌 및 화면 크기별 검증은 미수행.
 - 기기 QA: 신규/기존 상자 패딩 및 출력, 연속 조절과 추가·삭제·Undo/Redo·취소·확정, 텍스트/스티커 재생 첫 버튼 및 반복 재생 지연, 모션 변경 후 메인/PIP 실제 합성, 시작/종료/반복 샘플 1회 및 다시 보기·출력, 짧은/선택 텍스트 홀드 좌우 및 세로 이동, 경계·잠금·키 시간 보존. Android 지원되는 미리보기 여백/샘플 반복 여부.
+
+## v1.1.39 — P0 장시간 출력 및 편집 성능
+
+- 기준 원격 main `02c0d6c`, 작업 브랜치 `fix/p0-editor-performance-stability`.
+- 정적 검사: `git diff --check`, `python3 ios/scripts/verify_editor_architecture.py`, `python3 ios/scripts/verify_build_resources.py` 통과. Full 모티프 225종/GIF 60개, Lite 모티프 10종/GIF 5개.
+- 추가 XCTest 8개(작성, 실행 전): 실제 진행·파일 바이트·합성 신호/0.1% 미만 표기, 177분 4K60 잠정 용량 계산, 불순서 합성 신호, 10,000 클립 검색 및 반복 소스 경계, 파형 완료 prefix, 프록시 우선순위, GIF 스타일/루프/캐시 제거 후 재디코딩, 잘못된 FPS 거부 및 짧은 실제 MP4 재시도/검증.
+- QA-23c: 사용자 기기의 기존 177분 소스와 동일 설정(4K, 60fps), 충분한 저장 공간·발열 확인. 단일 영상 및 PIP/GIF/텍스트/오디오/전환 복합 케이스에서 준비·진행·바이트와 최대 RSS/발열/시간, 완성 파일의 크기·FPS·길이·오디오 동기·재생을 확인. 준비 중/인코딩 중 취소, 재시도, 저장공간 부족 및 백그라운드 유예 만료에서 부분 출력 정리 확인. 완성 영상 저장/공유 및 프로젝트·원본 보호 확인.
+- QA-17/23a~b: 재생 버튼 첫 입력/반복/스크럽/초안 변경 직후 정합성 및 지연 p50/p95, 메인/PIP/텍스트/스티커, 1,000+ 클립 연속 스크롤/확대, 긴 음원 파형 부분 진행·취소/다시 표시, 여러 GIF의 캐시 정리·동일 스타일, 프록시 경로 및 공간 제한/원본 폴백, 출력 후 동일 커서 복귀. 기존 UX/Undo/Redo 포함.
+- 환경: Xcode/Apple SDK, Android SDK/Gradle 및 실기기 없음. Apple 5개 구성 컴파일·XCTest 및 Android Gradle, 실측·177분 완성·저용량/백그라운드·결과 동등성 검증 전. 실제 인코더 병목 확정이나 4K60 성공 보장은 하지 않음.

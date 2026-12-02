@@ -28,7 +28,7 @@ extension EditorView {
         case .some(.cue(_)), .some(.music): break
         default:
             selectedTrack = nil; overlaySelection = nil; pipSelection = nil
-            if let clip = project.clips.first(where: { playhead < clipStart($0) + $0.duration }) ?? project.clips.last {
+            if let clip = editorProject.mainClipIndex.clip(at: playhead) ?? project.clips.last {
                 selectedClipID = clip.id
             }
         }

@@ -26,7 +26,7 @@ extension EditorView {
     func beginCanvasMode() {
         guard !overlayDraftMode, !audioMode, !audioBusy, !importing, !canvasMode, effectDraft == nil,
               colorDraft == nil, !project.clips.isEmpty else { return }
-        let atPlayhead = project.clips.first { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }
+        let atPlayhead = editorProject.mainClipIndex.clip(at: playhead)
         guard let clip = (selectedTrack == nil ? selectedClip : atPlayhead) ?? atPlayhead ?? project.clips.last,
               clip.duration > 0 else { return }
         pausePlayback()
@@ -106,7 +106,7 @@ extension EditorView {
 
     func ensureCanvasPreviewTarget() {
         guard let draft = canvasDraft else { return }
-        let current = project.clips.first { playhead >= clipStart($0) && playhead < clipStart($0) + $0.duration }
+        let current = editorProject.mainClipIndex.clip(at: playhead)
         if current.map({ draft.affects($0) }) != true {
             playhead = clipStart(draft.original) + min(0.1, draft.original.duration / 2)
         }

@@ -226,6 +226,7 @@ extension EditorView {
             persist()
         }
         cancelMotionFastFrame()
+        cancelMotionWarmup()
         motionDraft = nil; motionDraftHistory = .init(); motionBuiltDraft = nil
         motionSelectedTime = nil; motionPresetConfirm = false; motionPendingPreset = nil
         panZoomSettings = nil; panZoomEndSelected = false
@@ -322,6 +323,43 @@ extension EditorView {
         return target
     }
 
+    // 마지막 편집 뒤 잠깐 쉬는 동안 메인/PIP 합성을 준비합니다. 변경 중에는
+    // 현재 정지 프레임 경로를 유지하며, 정확히 같은 revision의 결과만 재생에 사용합니다.
+    func cancelMotionWarmup() {
+        motionWarmTask?.cancel()
+        motionWarmTask = nil; motionWarmDraft = nil; motionWarmProject = nil; motionWarmStarted = false
+    }
+
+    func scheduleMotionWarmup() {
+        guard let draft = motionDraft, !isOverlayMotionDraft, draft != motionBuiltDraft,
+              !previewLoading, !wantsPlayback, !motionPlayAfterBuild, !showExport, scenePhase == .active else { return }
+        if motionWarmDraft == draft, motionWarmProject == editorProject, motionWarmTask != nil { return }
+        cancelMotionWarmup()
+        let revision = editorProject
+        let snapshot = draft.applying(to: project)
+        motionWarmDraft = draft; motionWarmProject = revision
+        motionWarmTask = Task { @MainActor in
+            try await Task.sleep(for: .milliseconds(400))
+            try Task.checkCancellation()
+            guard motionWarmDraft == draft, motionWarmProject == revision,
+                  motionDraft == draft, editorProject == revision, !wantsPlayback,
+                  !previewLoading, !showExport, scenePhase == .active else { throw CancellationError() }
+            motionWarmStarted = true
+            return try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720,
+                                                        forceCustomVideoComposition: true)
+        }
+    }
+
+    func takeMotionWarmup() -> Task<CompositionResult, Error>? {
+        guard motionPlayAfterBuild, motionWarmStarted, motionDraft != nil, motionWarmDraft == motionDraft,
+              motionWarmProject == editorProject, let task = motionWarmTask else {
+            cancelMotionWarmup()
+            return nil
+        }
+        motionWarmTask = nil; motionWarmDraft = nil; motionWarmProject = nil; motionWarmStarted = false
+        return task
+    }
+
     func updateMotionStill() {
         pausePlayback(); motionPlayAfterBuild = false
         motionFastRevision = UUID()
@@ -334,6 +372,7 @@ extension EditorView {
         }
         cancelPreviewStill(clear:false)
         requestMotionFastFrame()
+        scheduleMotionWarmup()
     }
 
     func requestMotionFastFrame() {
@@ -557,10 +596,7 @@ extension EditorView {
         trimPausedBoundary = nil
         if (isOverlayMotionDraft || motionBuiltDraft == motionDraft), player.currentItem?.status == .readyToPlay {
             cancelMotionFastFrame()
-            wantsPlayback = true
-            if !isSeeking, abs(player.currentTime().seconds - playhead) < motionFrameDuration / 2 {
-                cancelPreviewStill(clear: true); player.play()
-            } else { seekPreview(playAfter: true) }
+            startPreparedPlayback()
             return
         }
         motionPlayAfterBuild = true

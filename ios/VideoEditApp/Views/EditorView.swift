@@ -21,7 +21,7 @@ struct EditorView: View {
 
     var project: EditProject {
         get { editorProject.project }
-        nonmutating set { editorProject = EditorProjectState(project: newValue) }
+        nonmutating set { editorProject = EditorProjectState(project: newValue, previous: editorProject) }
     }
 
     init(project: EditProject) {
@@ -33,6 +33,7 @@ struct EditorView: View {
     @State var isSeeking = false
     @State var seekGeneration = UUID()
     @State var pendingPreviewSeek: Double?
+    @State var previewSeekInFlight: Double?
     @State var playAfterPreviewSeek = false
     @State var selectedTrack: TrackKind?
     @State var trackDrag: TrackDrag?
@@ -110,6 +111,10 @@ struct EditorView: View {
     @State var motionDraft: VisualMotionDraft?
     @State var motionDraftHistory = DraftEditHistory<VisualMotionDraft>()
     @State var motionBuiltDraft: VisualMotionDraft?
+    @State var motionWarmTask: Task<CompositionResult, Error>?
+    @State var motionWarmDraft: VisualMotionDraft?
+    @State var motionWarmProject: EditorProjectState?
+    @State var motionWarmStarted = false
     @State var motionSelectedTime: Double?
     @State var motionCopiedValue: VisualMotionValue?
     @State var motionChannel: VisualMotionChannel?
@@ -470,6 +475,7 @@ struct EditorView: View {
     // SwiftUI 타입 추론 부담을 줄이기 위해 화면과 프레젠테이션을 나눕니다.
     var editorLifecycleContent: some View {
         editorScreen
+        .environment(\.timelineMediaSuspended, showExport || scenePhase == .background)
         .onPreferenceChange(EditingPreviewSizeKey.self) { size in
             if motionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil && size.width > 0 && size.height > 0 { editingPreviewSize = size }
         }
@@ -497,7 +503,10 @@ struct EditorView: View {
             let failure = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) ?? item.error
             previewError = failure.map { compositionErrorDetails($0) } ?? "영상 재생 중 합성 오류가 발생했습니다."
         }
-        .task(id: mediaMetadataKey) { await loadTrackMetadata() }
+        .task(id: mediaMetadataKey + "|" + String(showExport || scenePhase == .background)) {
+            guard !showExport, scenePhase != .background else { return }
+            await loadTrackMetadata()
+        }
         .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
         .onChange(of: audioTimelineTool) { _, tool in
             if tool != .fade, audioSoloPreviewCueID != nil {
@@ -516,10 +525,13 @@ struct EditorView: View {
             if let draft = mainClipRotationDraft, !clips.contains(draft.original) { discardMainClipRotationDraft() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            cancelMotionWarmup()
             TimelineThumbnailCache.images.removeAllObjects()
             TimelineWaveformCache.values.removeAllObjects()
             FrameRasterStore.clearMemory()
             GIFPreviewSource.clearMemory()
+            LazyGIFArtwork.clearMemory()
+            OverlayArtwork.clearLayoutCache()
             FrameRenderPipeline.clearCaches()
             Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
         }
@@ -536,7 +548,7 @@ struct EditorView: View {
                 if motionDraft != nil {
                     motionResumeRefresh = true
                 }
-                motionPlayAfterBuild = false; cancelMotionFastFrame()
+                motionPlayAfterBuild = false; cancelMotionFastFrame(); cancelMotionWarmup()
                 resetOverlayMove()
                 trackRowGestureID = nil
                 trackRowDrag = nil
@@ -567,7 +579,7 @@ struct EditorView: View {
                 timelineViewportOffset = 0
                 editorCursorRestored = true
             }
-            selectedClipID = project.clips.first(where: { playhead < clipStart($0) + $0.duration })?.id ?? project.clips.last?.id
+            selectedClipID = editorProject.mainClipIndex.clip(at: playhead)?.id ?? project.clips.last?.id
             let savedHistory = library.loadHistory(projectID: project.id)
             history = savedHistory.undo
             redoHistory = savedHistory.redo
@@ -895,7 +907,9 @@ struct EditorView: View {
                 }
             }
         }
-        .sheet(isPresented: $showExport) { ExportSheet(project: project, library: library) }
+        .sheet(isPresented: $showExport, onDismiss: {
+            if editorViewVisible { refreshPreview() }
+        }) { ExportSheet(project: project, library: library) }
         .onChange(of: showFullPreview) { _, showing in
             if showing { stopAudioAudition() }
         }
@@ -1141,7 +1155,7 @@ struct EditorView: View {
             }.accessibilityLabel("프로젝트 더보기")
                 .accessibilityValue(editorToolMode == "easy" ? "간편" : "PRO")
                 .accessibilityIdentifier("editor.projectMenu")
-            Button { finishMotionEditor(save:true); pausePlayback(); showExport = true } label: {
+            Button { finishMotionEditor(save:true, rebuild:false); showExport = true; suspendPreviewForExport() } label: {
                 Group {
                     if horizontalSizeClass == .compact {
                         Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .bold)).frame(width: 44)

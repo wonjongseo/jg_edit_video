@@ -61,7 +61,7 @@ extension EditorView {
         if ["자르기", "캔버스", "효과", "필터"].contains(title) {
             selectedTrack = nil; pipSelection = nil; overlaySelection = nil
             if selectedClip == nil {
-                selectedClipID = project.clips.first(where: { playhead < clipStart($0) + $0.duration })?.id ?? project.clips.last?.id
+                selectedClipID = editorProject.mainClipIndex.clip(at: playhead)?.id ?? project.clips.last?.id
             }
             if title == "자르기", selectedClip != nil { mainClipTool = .actions }
         } else if title == "텍스트" || title == "스티커" {
