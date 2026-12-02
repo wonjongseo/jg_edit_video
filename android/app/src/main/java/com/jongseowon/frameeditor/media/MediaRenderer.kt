@@ -10,6 +10,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.Effects
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -71,7 +73,12 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                 })
                 .build()
         }
-        val composition = Composition.Builder(EditedMediaItemSequence.Builder(sequenceItems).build()).build()
+        val compositionBuilder = Composition.Builder(EditedMediaItemSequence.Builder(sequenceItems).build())
+        if (project.overlays.isNotEmpty()) {
+            // 전체 Composition 시간축에서 텍스트 및 키를 평가합니다.
+            compositionBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(ProjectTextOverlay(project.overlays))))))
+        }
+        val composition = compositionBuilder.build()
         val settings = VideoEncoderSettings.Builder().setBitrate(12_000_000).build()
         val encoderFactory = DefaultEncoderFactory.Builder(appContext)
             .setRequestedVideoEncoderSettings(settings)
