@@ -93,3 +93,10 @@
 | 기존 UX 회귀 | 세부 편집·배경 전환·스크롤 기억·연속 텍스트 추가·크롭 | 이전 합의 동작 유지, 트림/드래그/Undo·Redo |
 
 장시간/동시 레이어에서 제한 기기의 최고 해상도 60fps 실시간 재생 및 내보내기를 보장하지 않는다. 기존 1GiB 프록시 예산 및 서라운드 밸런스 미지원은 그대로다. 이 보고서에는 최신 iOS 실측 결과를 기재하지 않았다.
+
+
+## 2026-12-02 — 레이아웃 프리셋 및 Pan & Zoom
+- 기준: 복구한 9e0cd1e 위 feature/ios-layout-motion-presets.
+- `ProjectModelTests.swift`에 레이아웃 레이어 생성·공통 구간·JSON 왕복·4분할 종횡비/크롭·기존 자유 PIP·Pan & Zoom 원본 시간/다른 키 보존 검증 4개 추가. Xcode 및 기기 미가용으로 미실행.
+- 실기기: PIP 네 모서리, 2/4분할 각각 사진/영상 혼합·세로/가로 혼합·다른 길이·출력·트림·크롭·잠금·이동·음소거·Undo/Redo, Pan & Zoom A/B 설정·적용 범위·프리셋·기존 키 교체/취소·배속·백그라운드 및 출력 동등성.
+- `git diff --check`, `python ios/scripts/verify_editor_architecture.py`는 정적 검사로만 기록.

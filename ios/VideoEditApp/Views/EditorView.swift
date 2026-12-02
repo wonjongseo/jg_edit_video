@@ -141,6 +141,8 @@ struct EditorView: View {
     @AppStorage("mainDetailLandscapePanelFraction") var mainDetailLandscapePanelFraction = 0.55
     @State var motionPresetConfirm = false
     @State var motionPendingPreset: VisualMotionPreset?
+    @State var panZoomSettings: PanZoomSettings?
+    @State var panZoomEndSelected = false
     @State var motionDragOrigin: CGPoint?
     @State var motionPinchBase: Double?
     @State var motionSnap = CanvasCenterSnap.Axes()
@@ -191,6 +193,8 @@ struct EditorView: View {
     @GestureState var overlayMoveGestureActive = false
     @State var overlayBoxDrag: (id: UUID, initialWidth: Double, width: Double, initialHeight: Double, height: Double, changedWidth: Bool, changedHeight: Bool)?
     @State var addingVideoLayer = false
+    @State var pendingVideoLayout: VideoLayoutPreset = .free
+    @State var videoLayoutInsertionTime: Double?
     @State var mainInsertionBeforeID: UUID?
     @State var titleDraft = ""
     @State var showTitleEditor = false
@@ -684,8 +688,10 @@ struct EditorView: View {
 
     var editorMediaContent: some View {
         editorAudioLinkContent
-        .sheet(isPresented: $showAddPicker) {
-            MediaSelectionView { assets in
+        .sheet(isPresented: $showAddPicker, onDismiss: {
+            if !importing { addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil }
+        }) {
+            MediaSelectionView(selectionCount: addingVideoLayer ? pendingVideoLayout.requiredMediaCount : nil) { assets in
                 guard !assets.isEmpty, !importing else { return }
                 importing = true
                 Task { await appendAssets(assets) }

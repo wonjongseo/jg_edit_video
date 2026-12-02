@@ -434,6 +434,9 @@ extension EditorView {
                 mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
             }.id("color")
             EditorActionSection(title: "시간 및 움직임") {
+                mainClipAction("Pan & Zoom", icon: "viewfinder") {
+                    if let clip = selectedClip { beginPanZoomEditor(clip) }
+                }.disabled(selectedClip == nil || importing)
                 mainClipAction("키프레임 편집", icon: "diamond") {
                     if let clip = selectedClip { beginMotionEditor(target: .main(clip.id)) }
                 }.disabled(selectedClip == nil)
@@ -885,7 +888,9 @@ extension EditorView {
         let source = layer.clip.start + elapsed * min(10, max(0.25, layer.clip.speed))
         cropEditingTime = min(max(layer.clip.start, layer.clip.end - 1.0/30), source)
         cropEditingLayer = layer
-        cropEditingClip = layer.clip
+        var edited = layer.clip
+        if let source = pipSizes[layer.id] { edited.crop = layer.resolvedCrop(in:previewCanvas,source:source) }
+        cropEditingClip = edited
     }
 
     func finishMainClipCrop(_ updated: EditClip?, _ allClips: Bool) {
@@ -947,11 +952,31 @@ extension EditorView {
         HStack(spacing: EditorToolbarMetrics.spacing) {
             if activeTool == "영상 레이어" {
                 mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
-                    pausePlayback(); addingVideoLayer = true; showAddPicker = true
-                }.disabled(importing || project.duration <= playhead)
+                    openVideoLayerPicker()
+                }.disabled(importing || project.duration-playhead <= 0.02)
+                videoLayoutPresetMenu
                 layerManagementMenu
             }
         }
+    }
+
+    var videoLayoutPresetMenu: some View {
+        Menu {
+            Section("PIP 위치") {
+                ForEach([VideoLayoutPreset.topLeft,.topRight,.bottomLeft,.bottomRight]) { preset in
+                    Button(preset.title,systemImage:preset.icon) { openVideoLayerPicker(preset) }
+                }
+            }
+            Section("분할 · 콜라주") {
+                ForEach([VideoLayoutPreset.sideBySide,.stacked,.grid]) { preset in
+                    Button("\(preset.title) · \(preset.requiredMediaCount ?? 1)개",systemImage:preset.icon) { openVideoLayerPicker(preset) }
+                }
+                Text("선택한 미디어를 같은 시간에 배치합니다. 메인 영상과 소리는 유지됩니다.")
+            }
+        } label: {
+            EditorActionTile(title:"레이아웃",icon:"square.grid.2x2",toolbar:true)
+        }.buttonStyle(.plain).disabled(importing || audioBusy || project.duration-playhead <= 0.02)
+            .accessibilityIdentifier("editor.videoLayoutPresets")
     }
 
     var toolNavigation: some View {

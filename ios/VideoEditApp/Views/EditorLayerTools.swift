@@ -556,8 +556,9 @@ extension EditorView {
             }.id("stack")
             EditorActionSection(title: "레이어 관리") {
             mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
-                pausePlayback(); addingVideoLayer = true; showAddPicker = true
-            }.disabled(importing || project.duration <= playhead)
+                openVideoLayerPicker()
+            }.disabled(importing || project.duration-playhead <= 0.02)
+            videoLayoutPresetMenu
             layerManagementMenu
             }.id("manage")
         }.scrollTargetLayout().padding(.bottom, 2)

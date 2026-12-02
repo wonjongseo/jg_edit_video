@@ -92,6 +92,7 @@ extension EditorView {
         finishMotionEditor(save: true)
         pausePlayback()
         addingVideoLayer = false
+        pendingVideoLayout = .free; videoLayoutInsertionTime = nil
         mainInsertionBeforeID = rightID
         showAddPicker = true
     }
@@ -101,19 +102,37 @@ extension EditorView {
         openMainMediaPicker(before: index < project.clips.count ? project.clips[index].id : nil)
     }
 
+    func openVideoLayerPicker(_ preset: VideoLayoutPreset = .free) {
+        guard !importing,!audioBusy,project.duration-playhead > 0.02 else { return }
+        pausePlayback()
+        addingVideoLayer = true; pendingVideoLayout = preset
+        videoLayoutInsertionTime = min(playhead,max(0,project.duration-0.021))
+        mainInsertionBeforeID = nil
+        showAddPicker = true
+    }
+
+    private func insertVideoLayers(_ clips: [EditClip]) -> Bool {
+        let start = videoLayoutInsertionTime ?? min(playhead,max(0,project.duration-0.1))
+        guard let layers = pendingVideoLayout.layers(from:clips,start:start,projectDuration:project.duration),
+              let first = layers.first else {
+            importError = "레이아웃에 필요한 미디어 개수와 삽입 시간을 확인해 주세요."
+            return false
+        }
+        pushUndo()
+        project.videoLayers = (project.videoLayers ?? []) + layers
+        activeTool = "영상 레이어"; inspectorOpen = true
+        pipSelection = first.id; selectedTrack = .pip(first.id); overlaySelection = nil
+        contextualMoreTrack = nil
+        return true
+    }
+
     func appendAssets(_ assets: [PHAsset]) async {
-        defer { importing = false; addingVideoLayer = false; mainInsertionBeforeID = nil }
+        defer { importing = false; addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil; mainInsertionBeforeID = nil }
         do {
             let clips = try await library.importClips(fromAssets: assets, projectID: project.id)
             guard !clips.isEmpty else { return }
             if addingVideoLayer {
-                pushUndo()
-                let layers = clips.map { clip -> VideoLayer in
-                    var muted = clip; muted.volume = 0
-                    return VideoLayer(clip: muted, start: min(playhead, max(0, project.duration - 0.1)))
-                }
-                project.videoLayers = (project.videoLayers ?? []) + layers
-                if let first = layers.first { pipSelection = first.id; selectedTrack = .pip(first.id) }
+                guard insertVideoLayers(clips) else { return }
             } else {
                 var updated = project
                 guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID) else {
@@ -131,19 +150,12 @@ extension EditorView {
     }
 
     func appendMedia(_ items: [PhotosPickerItem]) async {
-        defer { importing = false; addItems = []; addingVideoLayer = false; mainInsertionBeforeID = nil }
+        defer { importing = false; addItems = []; addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil; mainInsertionBeforeID = nil }
         do {
             let clips = try await library.importClips(from: items, projectID: project.id)
             guard !clips.isEmpty else { return }
             if addingVideoLayer {
-                pushUndo()
-                let layers = clips.map { clip -> VideoLayer in
-                    var muted = clip
-                    muted.volume = 0
-                    return VideoLayer(clip: muted, start: min(playhead, max(0, project.duration - 0.1)))
-                }
-                project.videoLayers = (project.videoLayers ?? []) + layers
-                if let first = layers.first { pipSelection = first.id; selectedTrack = .pip(first.id) }
+                guard insertVideoLayers(clips) else { return }
                 persist()
                 refreshPreview()
                 return

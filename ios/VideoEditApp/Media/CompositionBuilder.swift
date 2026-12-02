@@ -432,7 +432,7 @@ enum CompositionBuilder {
             let bounds = CGRect(origin: .zero, size: naturalSize).applying(native).standardized
             guard bounds.width > 0, bounds.height > 0 else { continue }
             let stage = ClipCropGeometry.stageSize(source: bounds.size, degrees: layer.clip.rotationDegrees ?? 0)
-            let crop = layer.clip.crop?.normalized
+            let crop = layer.resolvedCrop(in:renderSize,source:bounds.size)
             let region = crop?.rect(in: stage) ?? CGRect(origin: .zero, size: stage)
             guard region.width > 0, region.height > 0 else { continue }
             let fitted = layer.fittedSize(in: renderSize, source: bounds.size)

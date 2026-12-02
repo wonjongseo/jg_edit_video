@@ -391,6 +391,65 @@ enum VisualMotionPreset: String, CaseIterable {
     }
 }
 
+// Pan & Zoom은 별도 UI만 사용하되, 기존 모션 키와 원본 시간 저장 규약을 공유합니다.
+struct PanZoomSettings: Equatable {
+    var startFraction: Double
+    var endFraction: Double
+    var first: VisualMotionValue
+    var last: VisualMotionValue
+
+    init(draft: VisualMotionDraft) {
+        let range = draft.storageRange
+        let span = range.upperBound - range.lowerBound
+        let saved = draft.panRange
+        if let saved, span > 0, saved.start >= range.lowerBound,
+           saved.end <= range.upperBound, saved.end > saved.start {
+            startFraction = (saved.start-range.lowerBound)/span
+            endFraction = (saved.end-range.lowerBound)/span
+        } else {
+            startFraction = 0; endFraction = 1
+        }
+        first = draft.tracks.value(at:range.lowerBound+span*startFraction,fallback:draft.fallback)
+        last = draft.tracks.value(at:range.lowerBound+span*endFraction,fallback:draft.fallback)
+        if !draft.hasPositionScaleKeys { (first,last) = VisualMotionPreset.zoomIn.endpoints }
+    }
+
+    func minimumFraction(duration: Double) -> Double {
+        min(0.5,max(0.001,1.0/30.0/max(0.02,duration)))
+    }
+
+    func storageTime(end: Bool, draft: VisualMotionDraft) -> Double {
+        let fraction = end ? endFraction : startFraction
+        return draft.origin + draft.duration*draft.rate*fraction
+    }
+
+    mutating func choose(_ preset: VisualMotionPreset) {
+        let (a,b) = preset.endpoints
+        first.position = a.position; first.scale = a.scale
+        last.position = b.position; last.scale = b.scale
+    }
+
+    mutating func setFraction(_ value: Double, end: Bool, duration: Double) {
+        guard value.isFinite else { return }
+        let minimum = minimumFraction(duration:duration)
+        if end { endFraction = min(1,max(startFraction+minimum,value)) }
+        else { startFraction = max(0,min(endFraction-minimum,value)) }
+    }
+
+    func applying(to draft: VisualMotionDraft) -> VisualMotionDraft {
+        var updated = draft
+        guard case .main = draft.target, draft.duration > 0.02, draft.rate.isFinite,
+              draft.rate > 0, startFraction.isFinite, endFraction.isFinite,
+              startFraction >= 0, endFraction <= 1, endFraction > startFraction else { return draft }
+        let start = storageTime(end:false,draft:draft), end = storageTime(end:true,draft:draft)
+        // 매 조절마다 원래 값을 기준으로 작업해 범위 밖 키와 다른 채널을 보존합니다.
+        updated.tracks = draft.original
+        updated.tracks.replacePan(start:start,end:end,first:first,last:last,in:draft.storageRange)
+        updated.panRange = VisualPanRange(start:start,end:end)
+        return updated
+    }
+}
+
 struct VisualMotionDraft: Equatable {
     let target: VisualMotionTarget
     let label: String
