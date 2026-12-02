@@ -45,3 +45,16 @@ enum CompositionError: LocalizedError {
         }
     }
 }
+
+ // AVFoundation -11800 같은 일반 오류의 실제 하위 원인을 보존합니다.
+func compositionErrorDetails(_ error: Error) -> String {
+    let first = error as NSError
+    var current: NSError? = first
+    var codes: [String] = []
+    for _ in 0..<5 {
+        guard let value = current else { break }
+        codes.append("\(value.domain) \(value.code)")
+        current = value.userInfo[NSUnderlyingErrorKey] as? NSError
+    }
+    return first.localizedDescription + "\n(" + codes.joined(separator: " → ") + ")"
+}

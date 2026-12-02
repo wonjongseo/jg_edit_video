@@ -306,6 +306,9 @@ extension EditorView {
                 }
             }
             Section("시간축") {
+                Toggle(isOn: $keyframeSnapEnabled) {
+                    Label("키프레임 스냅", systemImage: "diamond")
+                }
                 Text("현재 \(playhead.timeLabel) / 전체 \(project.duration.timeLabel)")
                 Button { zoomTimeline(by: 1 / 1.5) } label: { Label("축소", systemImage: "minus.magnifyingglass") }
                 Button { zoomTimeline(by: 1.5) } label: { Label("확대", systemImage: "plus.magnifyingglass") }
@@ -454,7 +457,7 @@ extension EditorView {
                                     case .track(let row, let leading): updateTrackTrim(row, leading: leading, translation: translation, pps: pps)
                                     }
                                 } else if let start = scrubStart {
-                                    updateSeekPosition(start - Double(translation / pps))
+                                    updateSeekPosition(snappedTimelineCursor(start - Double(translation / pps), pps: pps))
                                     requestScrubPreview()
                                 }
                             },
@@ -473,7 +476,7 @@ extension EditorView {
                                         }
                                     }
                                 } else if let start = scrubStart {
-                                    finishTimelineScrub(at: cancelled ? playhead : start - Double(translation / pps))
+                                    finishTimelineScrub(at: cancelled ? playhead : snappedTimelineCursor(start - Double(translation / pps), pps: pps))
                                 }
                             })
                             .frame(width: 1, height: 1)
@@ -899,7 +902,11 @@ extension EditorView {
         }.frame(width: width).contentShape(Rectangle())
             .gesture(scrubGesture(pps: pps))
             .simultaneousGesture(SpatialTapGesture().onEnded { event in
-                seek(to: timelineCenterTime + Double((event.location.x - width / 2) / pps))
+                let raw = timelineCenterTime + Double((event.location.x - width / 2) / pps)
+                var snap = TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes)
+                let target = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled)
+                if snap.latched != nil { UISelectionFeedbackGenerator().selectionChanged() }
+                seek(to: target)
             })
     }
 
@@ -926,13 +933,13 @@ extension EditorView {
                 beginTimelineScrub()
             }
             guard let start = scrubStart else { return }
-            updateSeekPosition(start - Double(value.translation.width / pps))
+            updateSeekPosition(snappedTimelineCursor(start - Double(value.translation.width / pps), pps: pps))
             requestScrubPreview()
         }.onEnded { value in
             timelineScrubDirectionRejected = false
             guard let start = scrubStart else { return }
             let target = pps.isFinite && pps > 0 ? start - Double(value.translation.width / pps) : playhead
-            finishTimelineScrub(at: target)
+            finishTimelineScrub(at: snappedTimelineCursor(target, pps: pps))
         }
     }
 
@@ -1714,7 +1721,7 @@ extension EditorView {
                 ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
                                    start: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.start ?? clip.start) : clip.start,
                                    end: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.end ?? clip.end) : clip.end,
-                                   viewportStart: max(0, (timelineCenterTime - segmentStart) * Double(clipWidth) / max(0.000001,clip.duration) - Double(timelineWidth)/2),
+                                   viewportStart: (timelineCenterTime - segmentStart) * Double(clipWidth) / max(0.000001,clip.duration) - Double(timelineWidth)/2,
                                    viewportWidth: timelineWidth)
                 Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
             }.overlay(alignment: .topTrailing) {

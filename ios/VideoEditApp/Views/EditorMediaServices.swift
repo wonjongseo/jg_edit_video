@@ -274,7 +274,7 @@ enum OnDeviceCaptions {
         guard let exporter = AVAssetExportSession(asset: result.composition, presetName: AVAssetExportPresetAppleM4A),
               exporter.supportedFileTypes.contains(.m4a) else { throw CaptionRecognitionError.audioExport }
         exporter.outputURL = url; exporter.outputFileType = .m4a
-        exporter.audioMix = result.audioMix
+        exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
         exporter.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
                                          duration: CMTime(seconds: duration, preferredTimescale: 600))
         await exporter.export()

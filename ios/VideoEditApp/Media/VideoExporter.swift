@@ -36,7 +36,7 @@ final class VideoExporter: ObservableObject {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName.isEmpty ? "FRAME" : safeName)-\(UUID().uuidString).mp4")
         exporter.outputURL = output
         exporter.outputFileType = .mp4
-        exporter.audioMix = result.audioMix
+        exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
         exporter.videoComposition = result.videoComposition
         exporter.shouldOptimizeForNetworkUse = true
         // The estimate can be unavailable for complex compositions. Do not downscale or

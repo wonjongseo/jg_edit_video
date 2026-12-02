@@ -179,8 +179,7 @@ enum CompositionBuilder {
         let renderSize = CGSize(width: evenDimension(rawSize.width), height: evenDimension(rawSize.height))
 
         let composition = AVMutableComposition()
-        guard let primaryVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
-              let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+        guard let primaryVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw ExportError.cannotCreateTrack
         }
 
@@ -194,10 +193,9 @@ enum CompositionBuilder {
             secondaryVideoTrack = nil
         }
 
-        let audioParameters = AVMutableAudioMixInputParameters(track: audioTrack)
         var planes: [CMPersistentTrackID: [FramePlane]] = [:]
         var transitionMedia: [TransitionTrackMedia] = []
-        var linkedOriginalAudio: [AudioCue] = []
+        var videoAudio: [AudioCompositionInput] = []
         var cursor = CMTime.zero
         var instructions: [AVMutableVideoCompositionInstruction] = []
 
@@ -235,9 +233,11 @@ enum CompositionBuilder {
             }
 
             let speed = min(10, max(0.25, clip.speed))
-            let outputDuration = CMTime(seconds: sourceRange.duration.seconds / speed, preferredTimescale: 600)
+            let outputDuration = speed == 1 ? sourceRange.duration :
+                CMTime(seconds: sourceRange.duration.seconds / speed, preferredTimescale: 60000)
+            guard outputDuration.isNumeric, outputDuration > .zero else { throw CompositionError.invalidClipRange(clip.fileName) }
             try videoTrack.insertTimeRange(sourceRange, of: sourceVideo, at: cursor)
-            if abs(speed - 1) > 0.001 {
+            if outputDuration != sourceRange.duration {
                 videoTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: sourceRange.duration), toDuration: outputDuration)
             }
 
@@ -315,29 +315,11 @@ enum CompositionBuilder {
             instruction.layerInstructions = [layerInstruction]
             instructions.append(instruction)
 
-            if clip.originalAudioDetached != true, let sourceAudio = tracks.first(where: { $0.mediaType == .audio }) {
-                if clip.originalAudioSettings != nil {
-                    // 편집된 원본 소리는 일반 오디오와 같은 페이드/키프레임 경로로 합성합니다.
-                    if let cue = clip.linkedOriginalCue(at: cursor.seconds, laneID: project.id,
-                                                        sourceStart: sourceStart.seconds, sourceEnd: sourceEnd.seconds) {
-                        linkedOriginalAudio.append(cue)
-                    }
-                } else {
-                    let audioTimeRange = try await sourceAudio.load(.timeRange)
-                    let audioStart = CMTimeMaximum(sourceStart, audioTimeRange.start)
-                    let audioEnd = CMTimeMinimum(sourceEnd, CMTimeRangeGetEnd(audioTimeRange))
-                    if CMTimeCompare(audioEnd, audioStart) > 0 {
-                        let audioRange = CMTimeRange(start: audioStart, end: audioEnd)
-                        let sourceOffset = CMTimeSubtract(audioStart, sourceStart)
-                        let destinationStart = CMTimeAdd(cursor, CMTimeMultiplyByFloat64(sourceOffset, multiplier: 1 / speed))
-                        audioParameters.setVolume(clip.volume ?? 1, at: destinationStart)
-                        try audioTrack.insertTimeRange(audioRange, of: sourceAudio, at: destinationStart)
-                        if abs(speed - 1) > 0.001 {
-                            let insertedDuration = CMTimeMultiplyByFloat64(audioRange.duration, multiplier: 1 / speed)
-                            audioTrack.scaleTimeRange(CMTimeRange(start: destinationStart, duration: audioRange.duration), toDuration: insertedDuration)
-                        }
-                    }
-                }
+            if tracks.contains(where: { $0.mediaType == .audio }),
+               let cue = clip.linkedOriginalCue(at: cursor.seconds, laneID: project.id,
+                                                sourceStart: sourceStart.seconds, sourceEnd: sourceEnd.seconds) {
+                videoAudio.append(AudioCompositionInput(cue: cue, destination: cursor,
+                    limit: cursor + outputDuration, requestedSource: sourceRange))
             }
 
             cursor = CMTimeAdd(cursor, outputDuration)
@@ -345,9 +327,6 @@ enum CompositionBuilder {
 
         let transitionSpans = try await makeTransitionSpans(media: transitionMedia,
             timings: TransitionTiming.resolved(usableClips), renderSize: renderSize, rasterStore: rasterStore)
-        var pipAudio: [AVMutableAudioMixInputParameters] = []
-        var pipAudioTracks: [AVMutableCompositionTrack] = []
-        var pipAudioSlots = CompositionTrackSlots()
         var pipVideoTracks: [AVMutableCompositionTrack] = []
         var pipVideoSlots = CompositionTrackSlots()
         var pipLayers: [(range: CMTimeRange, instruction: AVMutableVideoCompositionLayerInstruction, order: Int)] = []
@@ -399,33 +378,17 @@ enum CompositionBuilder {
             }
             let track = pipVideoTracks[slot]
             try track.insertTimeRange(CMTimeRange(start: sourceStart, duration: sourceDuration), of: source, at: start)
-            if abs(speed - 1) > 0.001 {
+            if duration != sourceDuration {
                 track.scaleTimeRange(CMTimeRange(start: start, duration: sourceDuration), toDuration: duration)
             }
-            // PIP 오디오도 독립된 트랙으로 믹스합니다. 새 PIP는 기본 음소거합니다.
-            if let sourceAudio = original.tracks.first(where: { $0.mediaType == .audio }),
-               let volume = layer.clip.volume, volume > 0 {
-                let available = try await sourceAudio.load(.timeRange)
-                let a = CMTimeMaximum(sourceStart, available.start)
-                let b = CMTimeMinimum(sourceStart + sourceDuration, available.end)
-                if b > a {
-                    let destination = start + CMTimeMultiplyByFloat64(a - sourceStart, multiplier: 1 / speed)
-                    let outputLength = abs(speed - 1) > 0.001 ? CMTimeMultiplyByFloat64(b-a, multiplier: 1/speed) : b-a
-                    let audioSlot = pipAudioSlots.reserve(start: destination, end: destination+outputLength)
-                    if audioSlot == pipAudioTracks.count {
-                        guard let newTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-                            throw ExportError.cannotCreateTrack
-                        }
-                        pipAudioTracks.append(newTrack)
-                        pipAudio.append(AVMutableAudioMixInputParameters(track: newTrack))
-                    }
-                    let audio = pipAudioTracks[audioSlot]
-                    try audio.insertTimeRange(CMTimeRange(start: a, end: b), of: sourceAudio, at: destination)
-                    if abs(speed - 1) > 0.001 {
-                        audio.scaleTimeRange(CMTimeRange(start: destination, duration: b - a), toDuration: CMTimeMultiplyByFloat64(b - a, multiplier: 1 / speed))
-                    }
-                    pipAudio[audioSlot].setVolume(volume, at: destination)
-                }
+            // PIP와 메인 원본, 추가 음원을 동일한 오디오 시간/믹스 경로로 처리합니다.
+            if original.tracks.contains(where: { $0.mediaType == .audio }),
+               let volume = layer.clip.volume, volume.isFinite, volume > 0 {
+                let cue = AudioCue(file: layer.clip.fileName, label: "영상 레이어 원본 소리",
+                    start: start.seconds, sourceStart: sourceStart.seconds, length: sourceDuration.seconds,
+                    speed: speed, volume: volume, kind: "pip")
+                videoAudio.append(AudioCompositionInput(cue: cue, destination: start,
+                    limit: start + duration, requestedSource: CMTimeRange(start: sourceStart, duration: sourceDuration)))
             }
             let native = video.transform
             let naturalSize = video.size
@@ -536,8 +499,7 @@ enum CompositionBuilder {
             videoComposition.instructions = instructions
         }
         let mix = try await AudioCompositionBuilder.make(project: project, library: library,
-            composition: composition, cursor: cursor, audioParameters: audioParameters,
-            pipAudio: pipAudio, linkedOriginalAudio: linkedOriginalAudio)
+            composition: composition, cursor: cursor, videoAudio: videoAudio)
         return CompositionResult(composition: composition, audioMix: mix, videoComposition: videoComposition)
     }
 

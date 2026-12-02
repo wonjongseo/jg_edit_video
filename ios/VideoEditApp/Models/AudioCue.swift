@@ -59,6 +59,24 @@ struct AudioCue: Identifiable, Codable, Equatable {
         balancePoints = points.sorted { $0.sourceTime < $1.sourceTime }
     }
 
+    // 일반 화면의 마름모는 현재 시각의 음량/밸런스 표식을 함께 다룹니다.
+    mutating func toggleTimelineKey(at global: Double, range: AudioEditorRange, frameDuration: Double) {
+        guard global.isFinite, global >= range.start, global <= range.end else { return }
+        if let key = range.keyframe(at: global, cue: self, frameDuration: frameDuration) {
+            volumePoints?.removeAll { abs($0.sourceTime - key) <= 0.000001 }
+            balancePoints?.removeAll { abs($0.sourceTime - key) <= 0.000001 }
+            if volumePoints?.isEmpty == true { volumePoints = nil }
+            if balancePoints?.isEmpty == true { balancePoints = nil }
+        } else {
+            let source = range.sourceStart + range.sourceLength * range.fraction(at: global)
+            let value = volumeMultiplier(at: source)
+            guard source.isFinite, value.isFinite else { return }
+            var points = volumePoints ?? []
+            points.append(AudioVolumePoint(sourceTime: source, value: min(1, max(0, value))))
+            volumePoints = points.sorted { $0.sourceTime < $1.sourceTime }
+        }
+    }
+
     func fadeDurations(for duration: Double) -> (Double, Double) {
         let half = max(0, duration) / 2
         let incoming = fadeInDuration ?? 0

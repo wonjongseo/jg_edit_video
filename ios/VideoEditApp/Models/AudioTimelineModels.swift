@@ -33,6 +33,23 @@ struct AudioEditorRange: Equatable {
     func time(at fraction: Double) -> Double {
         start + duration * min(1, max(0, fraction.isFinite ? fraction : 0))
     }
+
+    func keyframeSourceTimes(for cue: AudioCue) -> [Double] {
+        let times = (cue.volumePoints ?? []).map(\.sourceTime) + (cue.balancePoints ?? []).map(\.sourceTime)
+        return Array(Set(times.filter { $0.isFinite && $0 >= sourceStart && $0 <= sourceStart + sourceLength })).sorted()
+    }
+
+    func keyframeTimes(for cue: AudioCue) -> [Double] {
+        keyframeSourceTimes(for: cue).map { time(at: ($0 - sourceStart) / sourceLength) }
+    }
+
+    func keyframe(at global: Double, cue: AudioCue, frameDuration: Double) -> Double? {
+        guard global.isFinite, global >= start, global <= end, sourceLength > 0 else { return nil }
+        let source = sourceStart + sourceLength * fraction(at: global)
+        return keyframeSourceTimes(for: cue).min(by: { abs($0 - source) < abs($1 - source) }).flatMap {
+            abs(time(at: ($0 - sourceStart) / sourceLength) - global) < frameDuration / 2 ? $0 : nil
+        }
+    }
 }
 
 

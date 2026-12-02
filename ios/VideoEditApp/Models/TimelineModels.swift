@@ -65,6 +65,40 @@ enum TimelineMath {
     }
 }
 
+// 손가락으로 커서를 움직일 때에만 선택 대상의 키에 스냅합니다.
+// 화면 포인트 기준 히스테리시스, 정확한 저장 시각, 이웃 키 이진 검색.
+struct TimelineKeyframeSnap {
+    private(set) var keys: [Double]
+    private(set) var latched: Double?
+    init(keys: [Double] = []) {
+        self.keys = Array(Set(keys.filter(\.isFinite))).sorted()
+    }
+
+    mutating func resolve(_ raw: Double, pixelsPerSecond: Double, enabled: Bool) -> Double {
+        guard enabled, raw.isFinite, pixelsPerSecond.isFinite, pixelsPerSecond > 0 else {
+            latched = nil
+            return raw
+        }
+        if let latched, abs(raw - latched) * pixelsPerSecond <= 16 { return latched }
+        latched = nil
+        var lo = 0, hi = keys.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if keys[mid] < raw { lo = mid + 1 } else { hi = mid }
+        }
+        let previous = lo > 0 ? keys[lo - 1] : nil
+        let next = lo < keys.count ? keys[lo] : nil
+        let nearest: Double?
+        if let previous, let next { nearest = abs(previous - raw) <= abs(next - raw) ? previous : next }
+        else { nearest = previous ?? next }
+        if let nearest, abs(nearest - raw) * pixelsPerSecond <= 8 {
+            latched = nearest
+            return nearest
+        }
+        return raw
+    }
+}
+
 // 정규화 좌표(0...1)의 중앙을 미리보기 화면 포인트 기준으로 스냅합니다.
 // 진입/이탈 문턱을 다르게 두어 중앙 근처에서 가이드가 깜빡이지 않게 합니다.
 enum CanvasCenterSnap {

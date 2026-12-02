@@ -243,14 +243,17 @@ struct AudioWaveform: Sendable {
 
     // 오디오를 모두 메모리에 올리지 않고 디코딩한 구간별 최대 진폭만 보관합니다.
     static func read(url: URL, bins: Int? = nil, sourceRange: Range<Double>? = nil) async throws -> AudioWaveform {
-        let asset = AVURLAsset(url: url)
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw ProjectError.cannotReadSelectedMedia }
         let available = try await track.load(.timeRange)
+        guard available.isValid, available.start.seconds.isFinite, available.duration.seconds.isFinite,
+              available.duration > .zero else { throw ProjectError.cannotReadSelectedMedia }
         let range: CMTimeRange
         if let requested = sourceRange {
             guard requested.lowerBound.isFinite, requested.upperBound.isFinite else { throw ProjectError.cannotReadSelectedMedia }
-            let window = CMTimeRange(start:CMTime(seconds:requested.lowerBound,preferredTimescale:600),
-                                     end:CMTime(seconds:requested.upperBound,preferredTimescale:600))
+            let scale = max(60000, available.start.timescale, available.duration.timescale)
+            let window = CMTimeRange(start:CMTime(seconds:requested.lowerBound,preferredTimescale:scale),
+                                     end:CMTime(seconds:requested.upperBound,preferredTimescale:scale))
             range = available.intersection(window)
         } else { range = available }
         let start = range.start.seconds, duration = range.duration.seconds

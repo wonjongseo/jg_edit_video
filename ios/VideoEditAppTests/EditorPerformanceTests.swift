@@ -76,16 +76,152 @@ final class EditorPerformanceTests: XCTestCase {
     }
 
     func testViewportWindowsCoverRequestedRangesWithoutLeavingClip() {
-        let thumbnail = TimelineThumbnailWindow(start:3501,end:3510,clipStart:3499,clipEnd:3515)
-        XCTAssertGreaterThanOrEqual(thumbnail.start,3499)
-        XCTAssertLessThanOrEqual(thumbnail.end,3515)
-        XCTAssertLessThanOrEqual(thumbnail.start,3501)
-        XCTAssertGreaterThanOrEqual(thumbnail.end,3510)
+        let cells = TimelineThumbnailGrid.visible(start:3499,end:3515,width:1600,viewportStart:200,viewportWidth:900)
+        XCTAssertGreaterThanOrEqual(cells.first!.start,3499)
+        XCTAssertLessThanOrEqual(cells.last!.end,3515)
+        XCTAssertLessThanOrEqual(cells.first!.start,3501)
+        XCTAssertGreaterThanOrEqual(cells.last!.end,3510)
         let wave = TimelineWaveformWindow.visible(start:7199,length:30)
         XCTAssertNotNil(wave)
         XCTAssertLessThanOrEqual(wave!.start,7199)
         XCTAssertGreaterThanOrEqual(wave!.end,7229)
         XCTAssertNil(TimelineWaveformWindow.visible(start:0,length:7200))
+    }
+
+    func testThumbnailDensityAndStableScrollIdentity() {
+        for pps in [5.0, 30, 120, 600] {
+            let width = pps * 7200
+            let a = TimelineThumbnailGrid.visible(start: 10, end: 7210, width: width,
+                viewportStart: width / 2, viewportWidth: 400)
+            let b = TimelineThumbnailGrid.visible(start: 10, end: 7210, width: width,
+                viewportStart: width / 2 + 30, viewportWidth: 400)
+            XCTAssertGreaterThan(a.count, 3)
+            XCTAssertLessThan(a.count, 16)
+            XCTAssertFalse(Set(a).intersection(Set(b)).isEmpty)
+            for (first, second) in zip(a, a.dropFirst()) {
+                XCTAssertEqual(first.end, second.start)
+                XCTAssertTrue((40...86).contains((first.end-first.start)*pps))
+            }
+        }
+        XCTAssertTrue(TimelineThumbnailGrid.visible(start:0,end:10,width:600,viewportStart:-500,viewportWidth:300).isEmpty)
+        XCTAssertEqual(TimelineThumbnailGrid.visible(start:0,end:0.01,width:4,viewportStart:-2,viewportWidth:100).count,1)
+    }
+
+    func testKeyframeSnapHysteresisAndToggle() {
+        var snap = TimelineKeyframeSnap(keys: [3, 1, 3, .nan])
+        XCTAssertEqual(snap.resolve(1.07,pixelsPerSecond:100,enabled:true),1)
+        XCTAssertEqual(snap.resolve(1.14,pixelsPerSecond:100,enabled:true),1)
+        XCTAssertEqual(snap.resolve(1.17,pixelsPerSecond:100,enabled:true),1.17)
+        XCTAssertEqual(snap.resolve(2.95,pixelsPerSecond:100,enabled:true),3)
+        XCTAssertEqual(snap.resolve(2.95,pixelsPerSecond:100,enabled:false),2.95)
+        XCTAssertNil(snap.latched)
+        XCTAssertEqual(snap.resolve(1.02,pixelsPerSecond:600,enabled:true),1.02)
+    }
+
+    func testAudioSpanClampsNativeSampleRangeAndPreservesDelay() throws {
+        let start = CMTime(value: 1024, timescale: 44100)
+        let available = CMTimeRange(start:start,duration:CMTime(value:44100,timescale:44100))
+        let span = try XCTUnwrap(AudioCompositionSpan.make(available:available,requestedStart:.zero,
+            requestedEnd:nil,destination:.zero,speed:1,limit:CMTime(value:22050,timescale:44100)))
+        XCTAssertEqual(span.source.start,start)
+        XCTAssertEqual(span.destination,start)
+        XCTAssertEqual(span.source.end,CMTime(value:22050,timescale:44100))
+        XCTAssertEqual(span.destination + span.outputDuration,CMTime(value:22050,timescale:44100))
+        let fast = try XCTUnwrap(AudioCompositionSpan.make(available:available,requestedStart:start,
+            requestedEnd:nil,destination:.zero,speed:2,limit:CMTime(value:1,timescale:4)))
+        XCTAssertEqual(fast.outputDuration.seconds,0.25,accuracy:0.0001)
+        XCTAssertLessThanOrEqual(fast.source.end,available.end)
+        XCTAssertNil(AudioCompositionSpan.make(available:available,requestedStart:available.end,
+            requestedEnd:nil,destination:.zero,speed:1,limit:CMTime(value:2,timescale:1)))
+        XCTAssertNil(AudioCompositionSpan.make(available:available,requestedStart:.zero,
+            requestedEnd:nil,destination:.zero,speed:0,limit:CMTime(value:2,timescale:1)))
+    }
+
+    func testAudioTrackSlotsRequireCompatibleFormat() {
+        var slots = CompositionTrackSlots()
+        let one = CMTime(value:1,timescale:1)
+        let two = CMTime(value:2,timescale:1)
+        XCTAssertEqual(slots.reserve(start:.zero,end:one),0)
+        XCTAssertEqual(slots.reserve(start:one,end:two,compatible:{ _ in false }),1)
+        XCTAssertEqual(slots.reserve(start:two,end:two+one,compatible:{ $0 == 0 }),0)
+    }
+
+    func testAudioTimelineTogglePreservesOtherKeysAtSlowSpeed() {
+        let range = AudioEditorRange(start:0,duration:4,sourceStart:0,sourceLength:1)
+        var cue = AudioCue(file:"audio.m4a",label:"Audio",start:0)
+        cue.setVolumePoint(at:0.5,value:0.6)
+        cue.setBalancePoint(at:0.5,value:-0.2)
+        cue.toggleTimelineKey(at:2.04,range:range,frameDuration:1.0/30)
+        XCTAssertEqual(cue.volumePoints?.count,2)
+        cue.toggleTimelineKey(at:2,range:range,frameDuration:1.0/30)
+        XCTAssertEqual(cue.volumePoints?.count,1)
+        XCTAssertNil(cue.balancePoints)
+        XCTAssertEqual(cue.volumePoints!.first!.sourceTime,0.51,accuracy:0.00001)
+    }
+
+    @MainActor
+    func testAudioCompositionMixedAACPCMAndFadesCanDecode() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let library = ProjectLibrary(documentsDirectory:directory)
+        var project = EditProject(name:"Audio regression",clips:[])
+        func writeAudio(_ name: String, rate: Double, compressed: Bool) throws {
+            let url = library.projectFile(name,projectID:project.id)
+            try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+            let settings: [String: Any]
+            if compressed {
+                settings = [AVFormatIDKey:kAudioFormatMPEG4AAC, AVSampleRateKey:rate, AVNumberOfChannelsKey:1]
+            } else {
+                settings = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate:rate,channels:1)).settings
+            }
+            let file = try AVAudioFile(forWriting:url,settings:settings)
+            let count = AVAudioFrameCount(rate)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:count))
+            buffer.frameLength = count
+            let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+            for frame in 0..<Int(count) { samples[frame] = Float(sin(Double(frame)*0.06)*0.2) }
+            try file.write(from:buffer)
+        }
+        try writeAudio("voice.m4a",rate:44100,compressed:true)
+        try writeAudio("music.caf",rate:48000,compressed:false)
+        var voice = AudioCue(file:"voice.m4a",label:"내레이션",start:0.25,length:0.6,kind:"voice")
+        voice.fadeInDuration = 0.1
+        voice.fadeOutDuration = 0.15
+        project.cues = [voice]
+        var original = AudioCue(file:"music.caf",label:"원본 소리",start:0,length:0.8,kind:"original")
+        original.fadeOutDuration = 0.25
+        original.setVolumePoint(at:0.3,value:0.6)
+        let composition = AVMutableComposition()
+        let limit = CMTime(value:1,timescale:1)
+        let mix = try await AudioCompositionBuilder.make(project:project,library:library,composition:composition,cursor:limit,
+            videoAudio:[AudioCompositionInput(cue:original,destination:.zero,limit:limit)])
+        let tracks = composition.tracks(withMediaType:.audio)
+        XCTAssertEqual(tracks.count,2)
+        XCTAssertEqual(mix.inputParameters.count,2)
+        XCTAssertTrue(tracks.allSatisfy { !$0.segments.isEmpty })
+        let reader = try AVAssetReader(asset:composition)
+        let output = AVAssetReaderAudioMixOutput(audioTracks:tracks,audioSettings:[AVFormatIDKey:kAudioFormatLinearPCM])
+        output.audioMix = mix
+        XCTAssertTrue(reader.canAdd(output))
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var samples = 0
+        while let buffer = output.copyNextSampleBuffer() { samples += CMSampleBufferGetNumSamples(buffer) }
+        XCTAssertGreaterThan(samples,0)
+        XCTAssertEqual(reader.status,.completed)
+    }
+
+    @MainActor
+    func testSilentCompositionDoesNotCreateEmptyAudioTrack() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let library = ProjectLibrary(documentsDirectory:directory)
+        let composition = AVMutableComposition()
+        let project = EditProject(name:"Silent video",clips:[])
+        let mix = try await AudioCompositionBuilder.make(project:project,library:library,composition:composition,
+            cursor:CMTime(value:1,timescale:1),videoAudio:[])
+        XCTAssertTrue(composition.tracks(withMediaType:.audio).isEmpty)
+        XCTAssertTrue(mix.inputParameters.isEmpty)
     }
 
     @MainActor

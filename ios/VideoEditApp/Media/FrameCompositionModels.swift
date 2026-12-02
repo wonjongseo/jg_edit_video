@@ -223,8 +223,8 @@ struct FrameIntervalIndex<Value> {
 // 반드시 별도 슬롯을 사용하며, 뒤에 이미 삽입한 구간을 이동시키지 않습니다.
 struct CompositionTrackSlots {
     private(set) var ends: [CMTime] = []
-    mutating func reserve(start: CMTime, end: CMTime) -> Int {
-        if let index = ends.indices.filter({ ends[$0] <= start }).max(by: { ends[$0] < ends[$1] }) {
+    mutating func reserve(start: CMTime, end: CMTime, compatible: (Int) -> Bool = { _ in true }) -> Int {
+        if let index = ends.indices.filter({ ends[$0] <= start && compatible($0) }).max(by: { ends[$0] < ends[$1] }) {
             ends[index] = end
             return index
         }

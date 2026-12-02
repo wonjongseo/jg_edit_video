@@ -316,6 +316,8 @@ struct EditorView: View {
     @State var recorder: AVAudioRecorder?
     @State var recordingStart = 0.0
     @State var preparingRecording = false
+    @State var recordingNeedsPreviewRefresh = false
+    @State var editorViewVisible = false
     @State var audioMode = false
     @State var audioTab: AudioEditorTab = .home
     @State var audioTimelineTool: AudioEditTool?
@@ -442,6 +444,8 @@ struct EditorView: View {
     @GestureState var workspaceSideTranslation: CGFloat = 0
     @GestureState var workspaceUpperTranslation: CGFloat = 0
     @GestureState var workspaceLowerTranslation: CGFloat = 0
+    @AppStorage("editor.timeline.keyframeSnap") var keyframeSnapEnabled = true
+    @State var timelineKeyframeSnap = TimelineKeyframeSnap()
     @State var scrubStart: Double?
     @GestureState var timelineScrubActive = false
     @State var scrubFrameState = TimelineScrubFrameState()
@@ -478,8 +482,8 @@ struct EditorView: View {
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
             guard let item = notification.object as? AVPlayerItem, item === player.currentItem else { return }
             pausePlayback()
-            previewError = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
-                ?? item.error?.localizedDescription ?? "영상 재생 중 합성 오류가 발생했습니다."
+            let failure = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) ?? item.error
+            previewError = failure.map { compositionErrorDetails($0) } ?? "영상 재생 중 합성 오류가 발생했습니다."
         }
         .task(id: mediaMetadataKey) { await loadTrackMetadata() }
         .onChange(of: mainClipTool) { _, tool in
@@ -519,6 +523,11 @@ struct EditorView: View {
                 resetClipDrag(); resetTimelineMoveEdge()
                 stopAudioAudition()
                 pausePlayback(); finishRecording()
+            } else if phase == .active && recordingNeedsPreviewRefresh {
+                recordingNeedsPreviewRefresh = false
+                do { try configurePlaybackAudio() }
+                catch { importError = compositionErrorDetails(error) }
+                refreshPreview()
             } else if phase == .active && motionResumeRefresh {
                 motionResumeRefresh = false; scrubNeedsResumeSeek = false
                 refreshPreview()
@@ -528,6 +537,7 @@ struct EditorView: View {
             }
         }
         .onAppear {
+            editorViewVisible = true
             guard playerTimeObserver == nil else { return }
             selectedClipID = project.clips.first?.id
             let savedHistory = library.loadHistory(projectID: project.id)
@@ -564,6 +574,7 @@ struct EditorView: View {
             scrubNeedsResumeSeek = false
             // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
             guard !showFullPreview else { return }
+            editorViewVisible = false
             finishMotionEditor(save:true, rebuild:false)
             advancedVisualRefresh?.cancel()
             advancedTask?.cancel()
