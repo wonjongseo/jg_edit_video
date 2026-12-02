@@ -358,6 +358,7 @@ private struct ProjectCard: View {
 struct MediaSelectionView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    var selectionCount: Int? = nil
     let onSelect: ([PHAsset]) -> Void
     @State private var authorization: PHAuthorizationStatus = .notDetermined
     @State private var assets: [PHAsset] = []
@@ -375,7 +376,7 @@ struct MediaSelectionView: View {
     private func toggleSelection(_ asset: PHAsset) {
         if let index = selected.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }) {
             selected.remove(at: index)
-        } else { selected.append(asset) }
+        } else if selectionCount.map({ selected.count < $0 }) ?? true { selected.append(asset) }
     }
 
     private func loadAssets() {
@@ -499,13 +500,13 @@ struct MediaSelectionView: View {
                     }
                     if !selected.isEmpty { Divider(); selectedStrip }
                     HStack {
-                        Text("선택 \(selected.count)개").foregroundStyle(.secondary)
+                        Text(selectionCount.map { "선택 \(selected.count)/\($0)개" } ?? "선택 \(selected.count)개").foregroundStyle(.secondary)
                         Spacer()
                         Button("추가 (\(selected.count)개)") {
                             let result = selected
                             dismiss()
                             onSelect(result)
-                        }.buttonStyle(.borderedProminent).disabled(selected.isEmpty)
+                        }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || (selectionCount.map { selected.count != $0 } ?? false))
                     }.padding(14)
                 } else if authorization == .notDetermined {
                     Spacer(); ProgressView(); Spacer()

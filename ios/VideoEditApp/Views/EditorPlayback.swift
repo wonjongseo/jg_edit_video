@@ -388,6 +388,8 @@ extension EditorView {
                     canvasBuiltRevision = buildingCanvasRevision
                     canvasRenderedRevision = nil
                 }
+                // 로컬 파일 미리보기의 디코딩 대기를 짧게 유지합니다.
+                item.preferredForwardBufferDuration = 2
                 item.audioMix = result.audioMix
                 item.videoComposition = result.videoComposition
                 player.replaceCurrentItem(with: item)

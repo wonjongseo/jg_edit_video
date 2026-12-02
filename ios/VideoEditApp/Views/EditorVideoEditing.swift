@@ -103,6 +103,40 @@ extension EditorView {
         activeTool = "자르기"; inspectorOpen = false
     }
 
+    var usesDedicatedTrackWorkspace: Bool {
+        guard motionDraft == nil else { return false }
+        if advancedVisualDraft != nil || showLayerManagementPanel || contextualOption != nil { return true }
+        switch standardToolRoute {
+        case .main(_, let tool): return tool != .actions
+        case .overlay, .pip: return contextualMoreTrack != nil
+        default: return false
+        }
+    }
+
+    func dedicatedTrackWorkspace(size: CGSize) -> some View {
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
+        let range: ClosedRange<Double> = {
+            if showLayerManagementPanel || contextualOption == .timing { return 0...max(0,project.duration) }
+            if let track = selectedTrack, let row = studioTracks.first(where: { $0.id == track }) {
+                return row.start...max(row.start,row.end)
+            }
+            if let clip = selectedClip, let segment = timelineMainSegments.first(where: { $0.clip.id == clip.id }) {
+                return segment.start...max(segment.start,segment.start + clip.duration)
+            }
+            return 0...max(0,project.duration)
+        }()
+        return EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: "상세 편집 영역",
+            save: { saveSharedDetailFraction($0, landscape: landscape) },
+            preview: VStack(spacing: 0) {
+                AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
+                standardSelectionTimeStrip(range: range)
+                playbackBar
+            }, panel: GeometryReader { geometry in
+                standardToolPanel(height: geometry.size.height)
+            })
+    }
+
     // 단일 행은 고정 높이, 실제 설정 및 더보기는 기존 상세 편집 패널을 유지합니다.
     func standardToolPanel(height: CGFloat) -> some View {
         return Group {
@@ -174,7 +208,7 @@ extension EditorView {
         } else {
             switch standardToolRoute {
             case let .main(clip, tool): mainClipPanel(clip, tool: tool)
-            case let .audio(cue): audioTimelinePanel(cue).id(cue.id)
+            case let .audio(cue): audioTimelinePanel(cue)
             case let .legacyAudio(file): audioLegacyTimelinePanel(file)
             case let .overlay(item): contextualOverlayPanel(item, expanded: true)
             case .textCreation: textCreationPanel
@@ -188,7 +222,7 @@ extension EditorView {
     @ViewBuilder
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
         if tool == .actions {
-            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
+            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: "track.main") {
                 mainClipActionGrid(clip)
             }.accessibilityIdentifier("editor.mainClipPanel")
         } else {
@@ -400,6 +434,9 @@ extension EditorView {
                 mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
             }.id("color")
             EditorActionSection(title: "시간 및 움직임") {
+                mainClipAction("Pan & Zoom", icon: "viewfinder") {
+                    if let clip = selectedClip { beginPanZoomEditor(clip) }
+                }.disabled(selectedClip == nil || importing)
                 mainClipAction("키프레임 편집", icon: "diamond") {
                     if let clip = selectedClip { beginMotionEditor(target: .main(clip.id)) }
                 }.disabled(selectedClip == nil)
@@ -851,7 +888,9 @@ extension EditorView {
         let source = layer.clip.start + elapsed * min(10, max(0.25, layer.clip.speed))
         cropEditingTime = min(max(layer.clip.start, layer.clip.end - 1.0/30), source)
         cropEditingLayer = layer
-        cropEditingClip = layer.clip
+        var edited = layer.clip
+        if let source = pipSizes[layer.id] { edited.crop = layer.resolvedCrop(in:previewCanvas,source:source) }
+        cropEditingClip = edited
     }
 
     func finishMainClipCrop(_ updated: EditClip?, _ allClips: Bool) {
@@ -901,7 +940,7 @@ extension EditorView {
     @ViewBuilder
     var generalToolPanel: some View {
         if hasContextualInspectorActions {
-            EditorSingleRowActions(back: { leaveContextualTools() }) {
+            EditorSingleRowActions(back: { leaveContextualTools() }, memory: browseMemory, scope: "track.layer") {
                 inspectorActions
             }
         } else {
@@ -913,11 +952,31 @@ extension EditorView {
         HStack(spacing: EditorToolbarMetrics.spacing) {
             if activeTool == "영상 레이어" {
                 mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
-                    pausePlayback(); addingVideoLayer = true; showAddPicker = true
-                }.disabled(importing || project.duration <= playhead)
+                    openVideoLayerPicker()
+                }.disabled(importing || project.duration-playhead <= 0.02)
+                videoLayoutPresetMenu
                 layerManagementMenu
             }
         }
+    }
+
+    var videoLayoutPresetMenu: some View {
+        Menu {
+            Section("PIP 위치") {
+                ForEach([VideoLayoutPreset.topLeft,.topRight,.bottomLeft,.bottomRight]) { preset in
+                    Button(preset.title,systemImage:preset.icon) { openVideoLayerPicker(preset) }
+                }
+            }
+            Section("분할 · 콜라주") {
+                ForEach([VideoLayoutPreset.sideBySide,.stacked,.grid]) { preset in
+                    Button("\(preset.title) · \(preset.requiredMediaCount ?? 1)개",systemImage:preset.icon) { openVideoLayerPicker(preset) }
+                }
+                Text("선택한 미디어를 같은 시간에 배치합니다. 메인 영상과 소리는 유지됩니다.")
+            }
+        } label: {
+            EditorActionTile(title:"레이아웃",icon:"square.grid.2x2",toolbar:true)
+        }.buttonStyle(.plain).disabled(importing || audioBusy || project.duration-playhead <= 0.02)
+            .accessibilityIdentifier("editor.videoLayoutPresets")
     }
 
     var toolNavigation: some View {

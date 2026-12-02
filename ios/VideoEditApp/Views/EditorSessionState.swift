@@ -188,3 +188,22 @@ final class TimelineScrubFrameState {
     var generation = UUID()
     var usedDecoder = false
 }
+
+
+// 프로젝트 내용 revision 또는 원본 메타데이터가 바뀔 때만 다시 구성되는 읽기 전용 타임라인 색인.
+// playhead / 스크럽 / 화면 스크롤은 이 캐시를 무효화하지 않습니다.
+final class TimelineReadCache {
+    var state: EditorProjectState?
+    var audioStarts: [String: Double] = [:]
+    var audioEnds: [String: Double] = [:]
+    var audioDurations: [String: Double] = [:]
+    var tracks: [StudioTrack] = []
+    var rowByID: [TrackKind: StudioTrack] = [:]
+    var lanes: [StudioLane] = []
+    var cues: [AudioCue] = []
+    var cueByID: [UUID: AudioCue] = [:]
+    var mainSegments: [TimelineMainSegment] = []
+    var mainIndex = FrameIntervalIndex<TimelineMainSegment>([]) { ($0.start, $0.start+$0.clip.duration) }
+    var laneIndexes: [TrackKind: FrameIntervalIndex<StudioTrack>] = [:]
+    var duration: Double = 0
+}

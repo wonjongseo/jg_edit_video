@@ -169,9 +169,9 @@ extension EditorView {
             Divider()
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
-                    ForEach([("컬렉션", "square.grid.2x2"), ("가져오기", "square.and.arrow.down"),
-                             ("색상", "paintpalette"), ("조절", "slider.horizontal.3"),
-                             ("애니메이션", "sparkles")], id: \.0) { tab, icon in
+                    ForEach([("컬렉션", "square.grid.2x2"),
+                             ("조절", "slider.horizontal.3"), ("색상", "paintpalette"),
+                             ("애니메이션", "sparkles"), ("가져오기", "square.and.arrow.down")], id: \.0) { tab, icon in
                         Button {
                             stickerSearchFocused = false
                             stickerTab = tab

@@ -6,6 +6,20 @@ struct AudioWaveform: Sendable {
     let duration: Double
     let peaks: [Float]
 
+    private static let peakBlockSize = 128
+    private let blockPeaks: [Float]
+
+    init(start: Double, duration: Double, peaks: [Float]) {
+        self.start = start
+        self.duration = duration
+        self.peaks = peaks
+        blockPeaks = stride(from:0,to:peaks.count,by:Self.peakBlockSize).map {
+            peaks[$0..<min(peaks.count,$0+Self.peakBlockSize)].max() ?? 0
+        }
+    }
+
+    var cacheByteCount: Int { (peaks.count + blockPeaks.count) * MemoryLayout<Float>.size }
+
     // 길이에 비례한 해상도를 사용하되, 긴 음원의 메모리 사용량은 제한합니다.
     static func recommendedBinCount(duration: Double) -> Int {
         guard duration.isFinite, duration > 0 else { return 256 }
@@ -19,7 +33,14 @@ struct AudioWaveform: Sendable {
         let count = Double(peaks.count)
         let first = Int(min(count - 1, max(0, floor((lower - start) / duration * count))))
         let end = Int(min(count, max(Double(first + 1), ceil((upper - start) / duration * count))))
-        return peaks[first..<end].max() ?? 0
+        let block = Self.peakBlockSize
+        let fullStart = (first+block-1)/block
+        let fullEnd = end/block
+        guard fullStart < fullEnd else { return peaks[first..<end].max() ?? 0 }
+        let left = peaks[first..<fullStart*block].max() ?? 0
+        let middle = blockPeaks[fullStart..<fullEnd].max() ?? 0
+        let right = peaks[fullEnd*block..<end].max() ?? 0
+        return max(left,middle,right)
     }
 
     // 원본 시간축 피크를 사용하여 후보만 계산합니다. 음성/음악 분류 모델이 아닙니다.
@@ -221,14 +242,22 @@ struct AudioWaveform: Sendable {
     }
 
     // 오디오를 모두 메모리에 올리지 않고 디코딩한 구간별 최대 진폭만 보관합니다.
-    static func read(url: URL, bins: Int? = nil) async throws -> AudioWaveform {
+    static func read(url: URL, bins: Int? = nil, sourceRange: Range<Double>? = nil) async throws -> AudioWaveform {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw ProjectError.cannotReadSelectedMedia }
-        let range = try await track.load(.timeRange)
+        let available = try await track.load(.timeRange)
+        let range: CMTimeRange
+        if let requested = sourceRange {
+            guard requested.lowerBound.isFinite, requested.upperBound.isFinite else { throw ProjectError.cannotReadSelectedMedia }
+            let window = CMTimeRange(start:CMTime(seconds:requested.lowerBound,preferredTimescale:600),
+                                     end:CMTime(seconds:requested.upperBound,preferredTimescale:600))
+            range = CMTimeRangeGetIntersection(available,window)
+        } else { range = available }
         let start = range.start.seconds, duration = range.duration.seconds
         let binCount = bins ?? recommendedBinCount(duration: duration)
         guard start.isFinite, duration.isFinite, duration > 0, binCount > 0, binCount <= 48_000 else { throw ProjectError.cannotReadSelectedMedia }
         let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = range
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVLinearPCMBitDepthKey: 16,
@@ -239,6 +268,7 @@ struct AudioWaveform: Sendable {
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw ProjectError.cannotReadSelectedMedia }
         reader.add(output)
+        defer { reader.cancelReading() }
         guard reader.startReading() else { throw reader.error ?? ProjectError.cannotReadSelectedMedia }
         var peaks = [Float](repeating: 0, count: binCount)
         while let sample = output.copyNextSampleBuffer() {

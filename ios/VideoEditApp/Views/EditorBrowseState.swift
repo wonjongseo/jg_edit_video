@@ -205,23 +205,25 @@ struct EditorToolScrollMemoryBridge: UIViewRepresentable {
                     self?.recordUserOffset()
                 }
                 sizeObservation = target.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
-                    if self?.restored == false { self?.scheduleRestore() }
+                    self?.scheduleRestore()
                 }
             }
-            guard !restored, target.bounds.width > 0, target.contentSize.width > 0,
+            guard !target.isDragging, !target.isDecelerating, target.bounds.width > 0, target.contentSize.width > 0,
                   probe.bounds.width > 0,
                   target.contentSize.width + 1 >= probe.bounds.width else { return }
             let inset = target.adjustedContentInset
             let maximum = target.contentSize.width + inset.left + inset.right - target.bounds.width
             let value = EditorBrowseMemory.clampedToolOffset(configuration.memory.toolOffset(for: configuration.mode), maximum: maximum)
             // 복원 자체는 사용자 스크롤로 기록하지 않습니다.
-            target.setContentOffset(CGPoint(x: value - inset.left, y: target.contentOffset.y), animated: false)
+            if !restored || abs(target.contentOffset.x + inset.left - value) > 1 {
+                target.setContentOffset(CGPoint(x: value - inset.left, y: target.contentOffset.y), animated: false)
+            }
             restored = true
         }
 
         func recordUserOffset() {
             guard !detached, restored, probe?.window != nil, let scroll,
-                  scroll.isTracking || scroll.isDragging || scroll.isDecelerating else { return }
+                  scroll.isDragging || scroll.isDecelerating else { return }
             let inset = scroll.adjustedContentInset
             let maximum = scroll.contentSize.width + inset.left + inset.right - scroll.bounds.width
             let value = EditorBrowseMemory.clampedToolOffset(scroll.contentOffset.x + inset.left, maximum: maximum)

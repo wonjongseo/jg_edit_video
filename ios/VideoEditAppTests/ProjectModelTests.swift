@@ -6,6 +6,78 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testFullWidthTimelineFollowsAvailableWindowNotDeviceName() {
+        XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1194,height:834)))
+        XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1024,height:768)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:844,height:390)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:500,height:1000)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1100,height:430)))
+    }
+
+    func testVideoLayoutPresetsKeepOriginalClipsAndUseOneCommonRange() throws {
+        let original = [EditClip(fileName:"a.mov",sourceDuration:8,end:8),
+                        EditClip(fileName:"b.mov",sourceDuration:3,end:3)]
+        let result = try XCTUnwrap(VideoLayoutPreset.sideBySide.layers(from:original,start:4,projectDuration:20))
+        XCTAssertEqual(result.map(\.start),[4,4])
+        XCTAssertEqual(result.map { $0.clip.duration },[3,3])
+        XCTAssertEqual(result.map { $0.clip.volume },[0,0])
+        XCTAssertEqual(result.map { $0.x },[0.25,0.75])
+        XCTAssertEqual(original[0].end,8)
+        XCTAssertNil(VideoLayoutPreset.grid.layers(from:original,start:0,projectDuration:10))
+        XCTAssertNil(VideoLayoutPreset.sideBySide.layers(from:original,start:20,projectDuration:20))
+        let restored = try JSONDecoder().decode([VideoLayer].self,from:JSONEncoder().encode(result))
+        XCTAssertEqual(restored,result)
+    }
+
+    func testLayoutCellFillsPortraitAndLandscapeWithoutDistortion() throws {
+        let sources = [CGSize(width:1920,height:1080),CGSize(width:1080,height:1920)]
+        for canvas in [CGSize(width:1920,height:1080),CGSize(width:1080,height:1920)] {
+            let inputs = (0..<4).map { EditClip(fileName:"\($0).mov",sourceDuration:5,end:5) }
+            let layers = try XCTUnwrap(VideoLayoutPreset.grid.layers(from:inputs,start:0,projectDuration:5))
+            for (index,layer) in layers.enumerated() {
+                let source = sources[index%2]
+                let box = layer.fittedSize(in:canvas,source:source)
+                XCTAssertEqual(box.width,canvas.width/2,accuracy:0.001)
+                XCTAssertEqual(box.height,canvas.height/2,accuracy:0.001)
+                let crop = try XCTUnwrap(layer.resolvedCrop(in:canvas,source:source))
+                XCTAssertEqual(crop.rect(in:source).width/crop.rect(in:source).height,canvas.width/canvas.height,accuracy:0.001)
+            }
+        }
+    }
+
+    func testFreePIPLayoutHasNoNewCellAndNoCountLimit() throws {
+        let clips = (0..<5).map { EditClip(fileName:"\($0).mov",sourceDuration:4,end:4) }
+        let layers = try XCTUnwrap(VideoLayoutPreset.free.layers(from:clips,start:1,projectDuration:6))
+        XCTAssertEqual(layers.count,5)
+        XCTAssertTrue(layers.allSatisfy { $0.layoutCell == nil })
+        let corner = try XCTUnwrap(VideoLayoutPreset.bottomRight.layers(from:[clips[0]],start:1,projectDuration:6)?.first)
+        XCTAssertEqual(corner.x,0.815)
+        XCTAssertEqual(corner.y,0.83)
+        XCTAssertNil(corner.resolvedCrop(in:CGSize(width:1920,height:1080),source:CGSize(width:1920,height:1080)))
+    }
+
+    func testPanZoomDraftStoresSourceTimesAndKeepsOtherKeys() {
+        var tracks = VisualMotionTracks()
+        tracks[.rotation] = [MotionPoint(time:11,x:22,y:0)]
+        tracks[.position] = [MotionPoint(time:5,x:0.3,y:0.3),MotionPoint(time:10,x:0.5,y:0.5)]
+        let original = VisualMotionDraft(target:.main(UUID()),label:"영상",timelineStart:4,duration:5,
+            origin:10,rate:2,fallback:VisualMotionValue(),tracks:tracks)
+        var settings = PanZoomSettings(draft:original)
+        settings.choose(.zoomIn)
+        settings.setFraction(0.2,end:false,duration:5)
+        settings.setFraction(0.8,end:true,duration:5)
+        let updated = settings.applying(to:original)
+        XCTAssertEqual(updated.panRange,VisualPanRange(start:12,end:18))
+        XCTAssertEqual(updated.tracks[.rotation],tracks[.rotation])
+        XCTAssertTrue(updated.tracks[.position]?.contains(where:{$0.time == 5}) == true)
+        XCTAssertEqual(updated.value(at:4).scale,1,accuracy:0.00001)
+        XCTAssertEqual(updated.value(at:9).scale,1.8,accuracy:0.00001)
+        XCTAssertFalse(original.hasChanges)
+        let reopened = PanZoomSettings(draft:updated)
+        XCTAssertEqual(reopened.startFraction,0.2,accuracy:0.00001)
+        XCTAssertEqual(reopened.endFraction,0.8,accuracy:0.00001)
+    }
+
     func testPreviewSelectionPolicyHidesDesignGuidesAndKeepsResize() {
         func mode(_ tab: String?, selected: Bool = true, playing: Bool = false,
                   fullScreen: Bool = false, animating: Bool = false, moving: Bool = false,

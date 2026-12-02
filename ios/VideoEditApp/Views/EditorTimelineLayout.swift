@@ -62,7 +62,9 @@ extension EditorView {
 
     // 같은 뷰의 정체성을 유지하고 축/배치만 전환합니다. 프로젝트와 초안은 EditorView가 소유합니다.
     func responsiveWorkspace(size: CGSize) -> some View {
-        let landscape = EditorAdaptiveLayout.isLandscape(size)
+        // 폭이 충분한 iPad/Mac 창은 하단 전폭 타임라인을 사용합니다.
+        // 작은 분할 창과 iPhone 가로 화면은 기존 좌우 작업 공간을 유지합니다.
+        let landscape = EditorAdaptiveLayout.isLandscape(size) && !EditorAdaptiveLayout.usesFullWidthTimeline(size)
         let axis = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         return VStack(spacing: 0) {
             topBar.disabled(advancedVisualDraft != nil || textMode)
@@ -286,11 +288,8 @@ extension EditorView {
 
 extension EditorView {
     var timelineMainSegments: [TimelineMainSegment] {
-        var cursor = 0.0
-        return project.clips.map { clip in
-            defer { cursor += clip.duration }
-            return TimelineMainSegment(clip: clip, start: cursor)
-        }
+        ensureTimelineReadCache()
+        return timelineReadCache.mainSegments
     }
 
     func timelineRangeVisible(_ range: ClosedRange<Double>, width: CGFloat, pps: CGFloat) -> Bool {
@@ -711,6 +710,9 @@ enum EditorAdaptiveLayout {
     // 좁은 분할 창과 키보드가 열린 세로 iPhone은 넓은 화면으로 오인하지 않습니다.
     static func isLandscape(_ size: CGSize) -> Bool {
         size.width >= 560 && size.width > size.height
+    }
+    static func usesFullWidthTimeline(_ size: CGSize) -> Bool {
+        size.width >= 960 && size.height >= 560
     }
 }
 

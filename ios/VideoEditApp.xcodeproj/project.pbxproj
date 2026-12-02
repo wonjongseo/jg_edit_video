@@ -33,6 +33,7 @@
 		A00000000000000000000009 /* ExportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* ExportSheet.swift */; };
 		A0000000000000000000000A /* StillImageMovieWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* StillImageMovieWriter.swift */; };
 		A0000000000000000000000B /* ProjectModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* ProjectModelTests.swift */; };
+		A0F000000000000000000001 /* EditorPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F000000000000000000001 /* EditorPerformanceTests.swift */; };
 		A0000000000000000000000C /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* XCTest.framework */; };
 		800000000000000000000001 /* EditorMediaServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000001 /* EditorMediaServices.swift */; };
 		800000000000000000000002 /* EditorSubtitleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000002 /* EditorSubtitleViews.swift */; };
@@ -135,6 +136,7 @@
 		B00000000000000000000012 /* StillImageMovieWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillImageMovieWriter.swift; sourceTree = "<group>"; };
 		B00000000000000000000013 /* VideoEditAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VideoEditAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000014 /* ProjectModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectModelTests.swift; sourceTree = "<group>"; };
+		B0F000000000000000000001 /* EditorPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPerformanceTests.swift; sourceTree = "<group>"; };
 		B00000000000000000000015 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
 		900000000000000000000001 /* EditorMediaServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMediaServices.swift; sourceTree = "<group>"; };
 		900000000000000000000002 /* EditorSubtitleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSubtitleViews.swift; sourceTree = "<group>"; };
@@ -336,6 +338,7 @@
 			isa = PBXGroup;
 			children = (
 				B00000000000000000000014 /* ProjectModelTests.swift */,
+				B0F000000000000000000001 /* EditorPerformanceTests.swift */,
 			);
 			path = VideoEditAppTests;
 			sourceTree = "<group>";
@@ -445,6 +448,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A0000000000000000000000B /* ProjectModelTests.swift in Sources */,
+				A0F000000000000000000001 /* EditorPerformanceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -578,13 +582,16 @@
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -598,11 +605,14 @@
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_VERSION = 5.0;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -617,7 +627,9 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
 			};
 			name = Debug;
@@ -632,7 +644,9 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
 			};
 			name = Release;
@@ -677,13 +691,16 @@
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = "Debug Lite";
 		};
@@ -697,11 +714,14 @@
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_VERSION = 5.0;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = "Release Lite";
@@ -716,7 +736,9 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
 			};
 			name = "Debug Lite";
@@ -731,7 +753,9 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
 			};
 			name = "Release Lite";
@@ -762,11 +786,14 @@
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_VERSION = 5.0;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = "Development Lite";
@@ -781,7 +808,9 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = YES;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
 			};
 			name = "Development Lite";

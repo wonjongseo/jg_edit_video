@@ -17,6 +17,7 @@ struct EditorView: View {
     // 편집 상태마다 새로운 revision을 부여해 SwiftUI가 즉시 화면을 갱신하도록 합니다.
     @State var editorProject: EditorProjectState
     @State var browseMemory = EditorBrowseMemory()
+    @State var timelineReadCache = TimelineReadCache()
 
     var project: EditProject {
         get { editorProject.project }
@@ -125,7 +126,7 @@ struct EditorView: View {
     @State var motionPresetName = ""
     @AppStorage("frame.motion.userPresets.v1") var motionPresetData = Data()
 
-    @State var motionTab = "변형"
+    @State var motionTab = "속성 조절"
     @State var motionResetConfirm = false
     @State var motionResumeRefresh = false
     @AppStorage("motionPortraitPanelFraction") var motionPortraitPanelFraction = 0.68
@@ -140,6 +141,8 @@ struct EditorView: View {
     @AppStorage("mainDetailLandscapePanelFraction") var mainDetailLandscapePanelFraction = 0.55
     @State var motionPresetConfirm = false
     @State var motionPendingPreset: VisualMotionPreset?
+    @State var panZoomSettings: PanZoomSettings?
+    @State var panZoomEndSelected = false
     @State var motionDragOrigin: CGPoint?
     @State var motionPinchBase: Double?
     @State var motionSnap = CanvasCenterSnap.Axes()
@@ -190,6 +193,8 @@ struct EditorView: View {
     @GestureState var overlayMoveGestureActive = false
     @State var overlayBoxDrag: (id: UUID, initialWidth: Double, width: Double, initialHeight: Double, height: Double, changedWidth: Bool, changedHeight: Bool)?
     @State var addingVideoLayer = false
+    @State var pendingVideoLayout: VideoLayoutPreset = .free
+    @State var videoLayoutInsertionTime: Double?
     @State var mainInsertionBeforeID: UUID?
     @State var titleDraft = ""
     @State var showTitleEditor = false
@@ -484,6 +489,14 @@ struct EditorView: View {
         .onChange(of: project.clips) { _, clips in
             if let draft = mainClipRotationDraft, !clips.contains(draft.original) { discardMainClipRotationDraft() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            TimelineThumbnailCache.images.removeAllObjects()
+            TimelineWaveformCache.values.removeAllObjects()
+            FrameRasterStore.clearMemory()
+            GIFPreviewSource.clearMemory()
+            FrameRenderPipeline.clearCaches()
+            Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 cancelMainTrim()
@@ -493,7 +506,6 @@ struct EditorView: View {
                     stopTimelineScrub()
                 }
                 if motionDraft != nil {
-                    finishMotionEditor(save:true, rebuild:false)
                     motionResumeRefresh = true
                 }
                 motionPlayAfterBuild = false; cancelMotionFastFrame()
@@ -676,8 +688,10 @@ struct EditorView: View {
 
     var editorMediaContent: some View {
         editorAudioLinkContent
-        .sheet(isPresented: $showAddPicker) {
-            MediaSelectionView { assets in
+        .sheet(isPresented: $showAddPicker, onDismiss: {
+            if !importing { addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil }
+        }) {
+            MediaSelectionView(selectionCount: addingVideoLayer ? pendingVideoLayout.requiredMediaCount : nil) { assets in
                 guard !assets.isEmpty, !importing else { return }
                 importing = true
                 Task { await appendAssets(assets) }
@@ -871,6 +885,8 @@ struct EditorView: View {
                     AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
                 } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: geometry.size))
+                } else if usesDedicatedTrackWorkspace {
+                    AnyView(dedicatedTrackWorkspace(size: geometry.size))
                 } else {
                     responsiveWorkspace(size: geometry.size)
                 }

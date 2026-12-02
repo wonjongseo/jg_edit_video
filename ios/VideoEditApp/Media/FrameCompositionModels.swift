@@ -1,6 +1,8 @@
 import AVFoundation
 import CoreImage
 import UIKit
+import ImageIO
+import UniformTypeIdentifiers
 
 enum LayerMask {
     static func make(for layer: VideoLayer) -> CIImage? {
@@ -97,7 +99,7 @@ struct TransitionTrackMedia {
 struct FrameTransition {
     let range: CMTimeRange
     let other: FramePlane
-    let heldFrame: CGImage
+    let heldFrame: FrameRaster
     let kind: String
     let primaryIsIncoming: Bool
     let progressFrom: Double
@@ -111,29 +113,42 @@ struct FrameTransition {
 
 struct FrameArtwork {
     let overlay: CanvasOverlay
-    let image: CIImage
-    let frames: [(CGImage, Double)]
-    var opacityVariants: [CIImage] = []
+    let raster: FrameRaster
+    let frames: [FrameRaster]
+    let timing: FrameAnimationTiming
+    var opacityVariants: [FrameRaster] = []
 
-    func image(at time: Double) -> CIImage {
-        guard opacityVariants.count == 4 else { return image }
+    func animatedFrame(at time: Double) throws -> CGImage? {
+        guard let index = timing.index(at: time), frames.indices.contains(index) else { return nil }
+        return try frames[index].image()
+    }
+
+    func image(at time: Double) throws -> CIImage {
+        guard opacityVariants.count == 4 else { return CIImage(cgImage: try raster.image()) }
         let value = overlay.motionValue(at: time)
         let fill = value.scalar(.textFillOpacity), background = value.scalar(.textBackgroundOpacity)
+        // 필요한 끝점만 로드합니다. 최종 alpha 보간식은 기존과 같습니다.
+        func row(_ base: Int) throws -> CIImage {
+            if fill <= 0 { return CIImage(cgImage: try opacityVariants[base].image()) }
+            if fill >= 1 { return CIImage(cgImage: try opacityVariants[base+1].image()) }
+            return blend(CIImage(cgImage: try opacityVariants[base].image()), CIImage(cgImage: try opacityVariants[base+1].image()), fill)
+        }
         func blend(_ a: CIImage, _ b: CIImage, _ fraction: Double) -> CIImage {
             if fraction <= 0 { return a }; if fraction >= 1 { return b }
             return a.applyingFilter("CIDissolveTransition", parameters: [
                 kCIInputTargetImageKey: b, kCIInputTimeKey: fraction
             ]).cropped(to: a.extent)
         }
-        return blend(blend(opacityVariants[0], opacityVariants[1], fill),
-                     blend(opacityVariants[2], opacityVariants[3], fill), background)
+        if background <= 0 { return try row(0) }
+        if background >= 1 { return try row(2) }
+        return blend(try row(0), try row(2), background)
     }
 }
 
 final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let timeRange: CMTimeRange
     let planes: [FramePlane]
-    let artwork: [FrameArtwork]
+    let artwork: FrameIntervalIndex<FrameArtwork>
     let duration: Double
     var enablePostProcessing: Bool { true }
     var containsTweening: Bool { true }
@@ -141,13 +156,176 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let transition: FrameTransition?
     var allPlanes: [FramePlane] { planes + (transition.map { [$0.other] } ?? []) }
     // 정지 경계 이미지는 별도 AVFoundation 소스 트랙을 요구하지 않습니다.
-    var requiredSourceTrackIDs: [NSValue]? { planes.map { NSNumber(value: $0.track) } }
-    init(range: CMTimeRange, planes: [FramePlane], artwork: [FrameArtwork], duration: Double,
+    let requiredSourceTrackIDs: [NSValue]?
+    init(range: CMTimeRange, planes: [FramePlane], artwork: FrameIntervalIndex<FrameArtwork>, duration: Double,
          transition: FrameTransition? = nil) {
         timeRange = range
         self.planes = planes
+        requiredSourceTrackIDs = planes.map { NSNumber(value: $0.track) }
         self.artwork = artwork
         self.duration = duration
         self.transition = transition
+    }
+}
+
+// 시간 범위 색인: 원래 합성 순서는 유지하면서 무관한 구간을 트리 단위로 건너뜁니다.
+// 끝 시각은 다음 구간 소유(half-open)이며 경계 프레임 중복을 만들지 않습니다.
+struct FrameIntervalIndex<Value> {
+    private struct Entry {
+        let start: Double
+        let end: Double
+        let order: Int
+        let value: Value
+    }
+    private let entries: [Entry]
+    private let maximumEnds: [Double]
+
+    init(_ values: [Value], range: (Value) -> (Double, Double)) {
+        let sorted = values.enumerated().compactMap { index, value -> Entry? in
+            let (start, end) = range(value)
+            guard start.isFinite, end.isFinite, end > start else { return nil }
+            return Entry(start: start, end: end, order: index, value: value)
+        }.sorted { $0.start == $1.start ? $0.order < $1.order : $0.start < $1.start }
+        entries = sorted
+        var ends = Array(repeating: -Double.infinity, count: max(2, sorted.count * 4))
+        func build(_ node: Int, _ lo: Int, _ hi: Int) -> Double {
+            if hi-lo == 1 { ends[node] = sorted[lo].end; return ends[node] }
+            let mid = lo + (hi-lo)/2
+            let left = build(node*2, lo, mid)
+            let right = build(node*2+1, mid, hi)
+            ends[node] = max(left,right)
+            return ends[node]
+        }
+        if !sorted.isEmpty { _ = build(1,0,sorted.count) }
+        maximumEnds = ends
+    }
+
+    func overlapping(from: Double, to: Double) -> [Value] {
+        guard from.isFinite, to.isFinite, from < to, !entries.isEmpty else { return [] }
+        var matches: [Entry] = []
+        func search(_ node: Int, _ lo: Int, _ hi: Int) {
+            guard maximumEnds[node] > from, entries[lo].start < to else { return }
+            if hi-lo == 1 { matches.append(entries[lo]); return }
+            let mid = lo + (hi-lo)/2
+            search(node*2,lo,mid); search(node*2+1,mid,hi)
+        }
+        search(1,0,entries.count)
+        return matches.sorted { $0.order < $1.order }.map(\.value)
+    }
+
+    func at(_ time: Double) -> [Value] {
+        guard time.isFinite else { return [] }
+        return overlapping(from: time, to: time.nextUp)
+    }
+}
+
+// 이전 구간이 끝난 물리 트랙에만 새 구간을 넣습니다. 같은 시간에 겹치는 트랙은
+// 반드시 별도 슬롯을 사용하며, 뒤에 이미 삽입한 구간을 이동시키지 않습니다.
+struct CompositionTrackSlots {
+    private(set) var ends: [CMTime] = []
+    mutating func reserve(start: CMTime, end: CMTime) -> Int {
+        if let index = ends.indices.filter({ ends[$0] <= start }).max(by: { ends[$0] < ends[$1] }) {
+            ends[index] = end
+            return index
+        }
+        ends.append(end)
+        return ends.count-1
+    }
+}
+
+// UI에서 이미 만들어진 래스터를 무손실 파일로 보관합니다. 영상 길이/전환 수/GIF
+// 프레임 수와 비례하여 CGImage를 유지하지 않습니다. 합성 명령이 소유하는 동안만 파일 유지.
+final class FrameRasterStore: @unchecked Sendable {
+    private let directory: URL
+    private let lock = NSLock()
+    private static let activeCache: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.countLimit = 24
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
+
+    private static let cleanAbandonedStores: Void = {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("FRAME-Raster-v2", isDirectory: true)
+        let cutoff = Date().addingTimeInterval(-86400)
+        for entry in (try? FileManager.default.contentsOfDirectory(at:base,includingPropertiesForKeys:[.contentModificationDateKey])) ?? [] {
+            if let date = try? entry.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate, date < cutoff {
+                try? FileManager.default.removeItem(at:entry)
+            }
+        }
+    }()
+
+    init() throws {
+        _ = Self.cleanAbandonedStores
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("FRAME-Raster-v2", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        directory = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+
+    static func clearMemory() { activeCache.removeAllObjects() }
+
+    func write(_ image: CGImage) async throws -> FrameRaster {
+        let job = Task.detached(priority: .userInitiated) { [self] in
+            try Task.checkCancellation()
+            try VideoExporter.checkAvailableSpace(directory,minimum:32 * 1024 * 1024)
+            let url = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
+            try autoreleasepool {
+                guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                    throw ExportError.rasterStorageFailed
+                }
+                CGImageDestinationAddImage(destination, image, nil)
+                guard CGImageDestinationFinalize(destination) else { throw ExportError.rasterStorageFailed }
+            }
+            try Task.checkCancellation()
+            return FrameRaster(store: self, url: url)
+        }
+        return try await withTaskCancellationHandler(operation: { try await job.value }, onCancel: { job.cancel() })
+    }
+
+    fileprivate func image(_ url: URL) throws -> CGImage {
+        let key = url.path as NSString
+        if let cached = Self.activeCache.object(forKey: key) { return cached }
+        // 동일 파일의 동시 디코더 중복 방지; 캐시 자체는 thread-safe입니다.
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = Self.activeCache.object(forKey: key) { return cached }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
+            throw ExportError.rasterStorageFailed
+        }
+        let cost = image.bytesPerRow * image.height
+        if cost <= 64 * 1024 * 1024 { Self.activeCache.setObject(image, forKey: key, cost: cost) }
+        return image
+    }
+}
+
+struct FrameRaster: Sendable {
+    fileprivate let store: FrameRasterStore
+    fileprivate let url: URL
+    func image() throws -> CGImage { try store.image(url) }
+}
+
+// 누적 프레임 종료 시간과 이진 탐색으로 긴 GIF의 프레임 선택 비용을 일정하게 유지합니다.
+struct FrameAnimationTiming {
+    private let ends: [Double]
+    init(delays: [Double]) {
+        var total = 0.0
+        ends = delays.map { delay in
+            total += delay.isFinite ? max(0.02,delay) : 0.1
+            return total
+        }
+    }
+    func index(at time: Double) -> Int? {
+        guard let duration = ends.last, duration > 0 else { return nil }
+        let elapsed = (time.isFinite ? max(0,time) : 0).truncatingRemainder(dividingBy: duration)
+        var low = 0, high = ends.count
+        while low < high {
+            let middle = low+(high-low)/2
+            if elapsed < ends[middle] { high = middle } else { low = middle+1 }
+        }
+        return min(ends.count-1,low)
     }
 }

@@ -34,6 +34,14 @@ actor EditorPausedFrameRenderer {
     private var scrubCompositionGenerator: (asset: AVAsset, composition: AVVideoComposition, generator: AVAssetImageGenerator)?
     private var scrubSourceGenerators: [URL: AVAssetImageGenerator] = [:]
 
+    func releaseCaches() {
+        sourceCache.removeAllObjects()
+        scrubSourceCache.removeAllObjects()
+        scrubCompositionGenerator = nil
+        scrubSourceGenerators.removeAll()
+        context.clearCaches()
+    }
+
     func endScrubSession(_ session: UUID) {
         guard activeScrubSession == session else { return }
         activeScrubSession = nil
@@ -96,9 +104,19 @@ actor EditorPausedFrameRenderer {
             let source = CIImage(cgImage: image)
             return try makeFrame(source, bounds: source.extent, quality: quality, time: time)
         }
-        guard let scene = videoComposition.instructions.compactMap({ $0 as? FrameInstruction }).first(where: {
-            CMTimeRangeContainsTime($0.timeRange, time: target)
-        }) else { throw CompositionError.missingCompositionFrame(time) }
+        // Instructions are disjoint, sorted half-open time ranges. Find one without
+        // allocating or scanning every section for each scrub frame.
+        let instructions = videoComposition.instructions
+        var low = 0, high = instructions.count
+        while low < high {
+            let middle = low+(high-low)/2
+            if instructions[middle].timeRange.start <= target { low = middle+1 }
+            else { high = middle }
+        }
+        guard low > 0, let scene = instructions[low-1] as? FrameInstruction,
+              CMTimeRangeContainsTime(scene.timeRange, time: target) else {
+            throw CompositionError.missingCompositionFrame(time)
+        }
         var sources: [CMPersistentTrackID: CGImage] = [:]
         let cache = quality == .scrub ? scrubSourceCache : sourceCache
         for plane in scene.planes {
@@ -136,7 +154,7 @@ actor EditorPausedFrameRenderer {
         // 전체 합성 좌표계/효과 타이밍은 유지한 채 표시용 출력만 줄입니다.
         var output = image
         var outputBounds = bounds
-        if quality == .scrub, max(bounds.width, bounds.height) > quality.sourceMaxDimension {
+        if max(bounds.width, bounds.height) > quality.sourceMaxDimension {
             let factor = quality.sourceMaxDimension / max(bounds.width, bounds.height)
             let width = max(1, min(quality.sourceMaxDimension, (bounds.width * factor).rounded()))
             let height = max(1, min(quality.sourceMaxDimension, (bounds.height * factor).rounded()))

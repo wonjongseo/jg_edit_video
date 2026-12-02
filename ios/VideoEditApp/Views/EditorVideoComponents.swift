@@ -75,8 +75,8 @@ struct MainClipCropEditor: View {
     let finish: (EditClip?, Bool) -> Void
     let canApplyAll: Bool
     @State private var allClips = false
-    @AppStorage("editor.crop.portraitPanelFraction") private var portraitPanelFraction = 0.46
-    @AppStorage("editor.crop.landscapePanelFraction") private var landscapePanelFraction = 0.56
+    @AppStorage("editor.sharedDetailPortraitFraction") private var portraitPanelFraction = 0.65
+    @AppStorage("editor.sharedDetailLandscapeFraction") private var landscapePanelFraction = 0.55
     @State private var draft: ClipCropDraft
     @State private var frame: UIImage?
     @State private var sourceSize: CGSize = .zero
@@ -101,7 +101,7 @@ struct MainClipCropEditor: View {
                     let landscape = EditorAdaptiveLayout.isLandscape(content.size)
                     EditorResizableSplit(size: content.size,
                         storedFraction: landscape ? landscapePanelFraction : portraitPanelFraction,
-                        defaultFraction: landscape ? 0.56 : 0.46, label: "크롭 편집 영역 크기",
+                        defaultFraction: landscape ? 0.55 : 0.65, label: "크롭 편집 영역 크기",
                         save: { value in
                             if landscape { landscapePanelFraction = Double(value) }
                             else { portraitPanelFraction = Double(value) }
@@ -122,7 +122,7 @@ struct MainClipCropEditor: View {
 
     private var header: some View {
         EditorWorkspaceHeader(title: "영상 크롭", subtitle: "원본 영상 영역 자르기") {
-            EditorHeaderActionButton(.cancel, label: "크롭 편집 취소") { finish(nil, false) }
+            EditorHeaderActionButton(.cancel, label: "크롭 편집 취소") { finish(nil, false) }.accessibilityIdentifier("editor.crop.cancel")
         } trailing: {
             EditorHeaderActionButton(.confirm, label: "크롭 편집 완료") { finish(draft.renderedClip(), allClips) }
                 .disabled(frame == nil)
@@ -340,12 +340,7 @@ struct MainClipCropEditor: View {
 
     private func action(_ title: String, icon: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-            }.foregroundStyle(AppTheme.primaryText)
-                .frame(maxWidth: .infinity).frame(height: 47)
-                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+            EditorActionTile(title: title, icon: icon)
         }.buttonStyle(.plain)
     }
 

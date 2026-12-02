@@ -271,7 +271,7 @@ extension EditorView {
     }
 
     var textCreationPanel: some View {
-        EditorSingleRowActions(back: { leaveContextualTools() }) {
+        EditorSingleRowActions(back: { leaveContextualTools() }, memory: browseMemory, scope: "track.text.create") {
                 mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
                     .disabled(project.duration <= 0)
                 mainClipAction(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble") {
@@ -346,8 +346,10 @@ extension EditorView {
                     overlayMoreGrid(item)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }) {
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: isText ? "track.text" : "track.sticker") {
                     if isText {
+                    mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
+                        .disabled(project.duration <= 0)
                     ForEach(SharedTextTool.allCases) { tool in
                         mainClipAction(tool.rawValue, icon: tool.icon) { beginTextMode(item, tab: tool.rawValue) }
                             .disabled(!editable)
@@ -525,7 +527,7 @@ extension EditorView {
                     pipMoreGrid(layer)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }) {
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: "track.pip") {
                     sharedVideoActionGrid(layer.clip, layer: layer)
                 }
             }
@@ -554,8 +556,9 @@ extension EditorView {
             }.id("stack")
             EditorActionSection(title: "레이어 관리") {
             mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
-                pausePlayback(); addingVideoLayer = true; showAddPicker = true
-            }.disabled(importing || project.duration <= playhead)
+                openVideoLayerPicker()
+            }.disabled(importing || project.duration-playhead <= 0.02)
+            videoLayoutPresetMenu
             layerManagementMenu
             }.id("manage")
         }.scrollTargetLayout().padding(.bottom, 2)

@@ -95,11 +95,13 @@ extension EditorView {
             }.disabled(blocked || (history.isEmpty && motionDraft?.hasChanges != true))
                 .opacity(history.isEmpty && motionDraft?.hasChanges != true ? 0.35 : 1)
                 .accessibilityLabel("실행 취소").accessibilityIdentifier("editor.undo")
+                .keyboardShortcut("z",modifiers:.command)
             Button { finishMotionEditor(save:true); redo() } label: {
                 Image(systemName: "arrow.uturn.forward").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(blocked || redoHistory.isEmpty || motionDraft?.hasChanges == true)
                 .opacity(redoHistory.isEmpty || motionDraft?.hasChanges == true ? 0.35 : 1)
                 .accessibilityLabel("다시 실행").accessibilityIdentifier("editor.redo")
+                .keyboardShortcut("z",modifiers:[.command,.shift])
         }
     }
 

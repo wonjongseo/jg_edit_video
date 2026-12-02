@@ -4,6 +4,20 @@ import UIKit
 
 @objc(FrameVideoCompositor) final class FrameCompositor: NSObject, AVVideoCompositing {
     private let context = CIContext(options: [.cacheIntermediates: false])
+    // 4K BGRA는 프레임 한 장당 32MiB일 수 있으므로 동일 compositor의 GPU 작업을
+    // 직렬 처리합니다. seek/취소 후 묵은 프레임은 현재 요청보다 앞서 렌더링하지 않습니다.
+    private let renderingQueue = DispatchQueue(label: "FRAME.VideoCompositor", qos: .userInitiated)
+    private let queueKey = DispatchSpecificKey<Bool>()
+    override init() {
+        super.init()
+        renderingQueue.setSpecific(key: queueKey, value: true)
+    }
+    private let generationLock = NSLock()
+    private var generation: UInt64 = 0
+    private var currentGeneration: UInt64 {
+        generationLock.lock(); defer { generationLock.unlock() }
+        return generation
+    }
     // 단일 BGRA 입력 계약으로 기기/코덱에 따른 YUV 버퍼 협상 차이를 줄입니다.
     var sourcePixelBufferAttributes: [String: Any]? {
         [kCVPixelBufferPixelFormatTypeKey as String: [NSNumber(value: kCVPixelFormatType_32BGRA)],
@@ -15,26 +29,45 @@ import UIKit
          kCVPixelBufferMetalCompatibilityKey as String: true,
          kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]
     }
-    func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
+    func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {
+        renderingQueue.async { [self] in context.clearCaches() }
+    }
+
+    func cancelAllPendingVideoCompositionRequests() {
+        generationLock.lock()
+        generation &+= 1
+        generationLock.unlock()
+        // AVFoundation 취소 경계의 모든 기존 큐 요청은 완료/취소 처리 후 반환합니다.
+        if DispatchQueue.getSpecific(key: queueKey) == nil { renderingQueue.sync {} }
+    }
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
-        autoreleasepool {
-            guard let scene = request.videoCompositionInstruction as? FrameInstruction,
-                  let buffer = request.renderContext.newPixelBuffer() else {
-                request.finish(with: ExportError.cannotCreateTrack)
-                return
-            }
-            let bounds = CGRect(origin: .zero, size: request.renderContext.size)
-            do {
-                let output = try FrameRenderPipeline.render(scene: scene, time: request.compositionTime.seconds, bounds: bounds) { plane in
-                    request.sourceFrame(byTrackID: plane.track).map { CIImage(cvPixelBuffer: $0) }
+        generationLock.lock()
+        let token = generation
+        renderingQueue.async { [self] in
+            autoreleasepool {
+                guard token == currentGeneration else { request.finishCancelledRequest(); return }
+                guard let scene = request.videoCompositionInstruction as? FrameInstruction,
+                      let buffer = request.renderContext.newPixelBuffer() else {
+                    request.finish(with: ExportError.cannotCreateTrack)
+                    return
                 }
-                context.render(output, to: buffer, bounds: bounds, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-                request.finish(withComposedVideoFrame: buffer)
-            } catch {
-                request.finish(with: error)
+                let bounds = CGRect(origin: .zero, size: request.renderContext.size)
+                do {
+                    let output = try FrameRenderPipeline.render(scene: scene, time: request.compositionTime.seconds, bounds: bounds) { plane in
+                        request.sourceFrame(byTrackID: plane.track).map { CIImage(cvPixelBuffer: $0) }
+                    }
+                    guard token == currentGeneration else { request.finishCancelledRequest(); return }
+                    context.render(output, to: buffer, bounds: bounds, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                    if token == currentGeneration { request.finish(withComposedVideoFrame: buffer) }
+                    else { request.finishCancelledRequest() }
+                } catch {
+                    if token == currentGeneration { request.finish(with: error) }
+                    else { request.finishCancelledRequest() }
+                }
             }
         }
+        generationLock.unlock()
     }
 }
 

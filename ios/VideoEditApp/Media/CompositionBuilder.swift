@@ -2,6 +2,7 @@ import AVFoundation
 import CoreImage
 import UIKit
 import CryptoKit
+import ImageIO
 
 
 struct CompositionResult {
@@ -17,7 +18,7 @@ enum CompositionBuilder {
     // 대신 원본 경계 이미지를 한 번 디코드해 실제 영상 트랙과 독립적으로 합성합니다.
     @MainActor
     private static func makeTransitionSpans(media: [TransitionTrackMedia],
-                                           timings: [TransitionTiming?], renderSize: CGSize) async throws -> [FrameTransition] {
+                                           timings: [TransitionTiming?], renderSize: CGSize, rasterStore: FrameRasterStore) async throws -> [FrameTransition] {
         var result: [FrameTransition] = []
         var previousEnd = CMTime.zero
         for (index, timing) in timings.enumerated() {
@@ -30,13 +31,13 @@ enum CompositionBuilder {
             if hasBefore {
                 let range = CMTimeRange(start: from, end: cut)
                 let (other, image) = try await heldTransitionPlane(right, at: range, first: true, renderSize: renderSize)
-                result.append(FrameTransition(range: range, other: other, heldFrame: image, kind: timing.kind,
+                result.append(FrameTransition(range: range, other: other, heldFrame: try await rasterStore.write(image), kind: timing.kind,
                                               primaryIsIncoming: false, progressFrom: 0, progressTo: hasAfter ? 0.5 : 1))
             }
             if hasAfter {
                 let range = CMTimeRange(start: cut, end: to)
                 let (other, image) = try await heldTransitionPlane(left, at: range, first: false, renderSize: renderSize)
-                result.append(FrameTransition(range: range, other: other, heldFrame: image, kind: timing.kind,
+                result.append(FrameTransition(range: range, other: other, heldFrame: try await rasterStore.write(image), kind: timing.kind,
                                               primaryIsIncoming: true, progressFrom: hasBefore ? 0.5 : 0, progressTo: 1))
             }
             if hasBefore || hasAfter { previousEnd = to }
@@ -144,6 +145,16 @@ enum CompositionBuilder {
             sourceCache[url] = value
             return value
         }
+        var checkedProxies = Set<URL>()
+        var proxyURLs: [URL: URL] = [:]
+        func proxy(for url: URL, source: AVAssetTrack) async -> URL? {
+            if checkedProxies.contains(url) { return proxyURLs[url] }
+            let result = await PreviewProxyCache.cachedURL(for: url, source: source)
+            checkedProxies.insert(url)
+            proxyURLs[url] = result
+            return result
+        }
+        let rasterStore = try FrameRasterStore()
         let first = try await metadata(firstURL, file: firstClip.fileName)
         let firstSize = first.size
         let firstTransform = first.transform
@@ -202,7 +213,7 @@ enum CompositionBuilder {
             var source = original
             var renderURL = url
             if usePreviewProxies, !includeOverlays,
-               let proxyURL = await PreviewProxyCache.cachedURL(for: url, source: original.video),
+               let proxyURL = await proxy(for: url, source: original.video),
                let proxy = try? await metadata(proxyURL, file: clip.fileName) {
                 source = proxy; renderURL = proxyURL
             }
@@ -333,10 +344,20 @@ enum CompositionBuilder {
         }
 
         let transitionSpans = try await makeTransitionSpans(media: transitionMedia,
-            timings: TransitionTiming.resolved(usableClips), renderSize: renderSize)
-        var pipAudio: [AVAudioMixInputParameters] = []
-        var pipLayers: [(range: CMTimeRange, instruction: AVMutableVideoCompositionLayerInstruction)] = []
-        for (index, layer) in (project.videoLayers ?? []).enumerated() {
+            timings: TransitionTiming.resolved(usableClips), renderSize: renderSize, rasterStore: rasterStore)
+        var pipAudio: [AVMutableAudioMixInputParameters] = []
+        var pipAudioTracks: [AVMutableCompositionTrack] = []
+        var pipAudioSlots = CompositionTrackSlots()
+        var pipVideoTracks: [AVMutableCompositionTrack] = []
+        var pipVideoSlots = CompositionTrackSlots()
+        var pipLayers: [(range: CMTimeRange, instruction: AVMutableVideoCompositionLayerInstruction, order: Int)] = []
+        // 삽입 순서는 시간 기준, 합성 순서는 기존 프로젝트 배열 기준입니다.
+        let orderedPIP = (project.videoLayers ?? []).enumerated().sorted {
+            let a = $0.element.start.isFinite ? $0.element.start : 0
+            let b = $1.element.start.isFinite ? $1.element.start : 0
+            return a == b ? $0.offset < $1.offset : a < b
+        }
+        for (index, layer) in orderedPIP {
             try Task.checkCancellation()
             if layer.hidden == true { continue }
             guard layer.start.isFinite, layer.clip.start.isFinite, layer.clip.end.isFinite,
@@ -351,14 +372,12 @@ enum CompositionBuilder {
             var video = original
             var renderURL = layerURL
             if usePreviewProxies, !includeOverlays,
-               let proxyURL = await PreviewProxyCache.cachedURL(for: layerURL, source: original.video),
+               let proxyURL = await proxy(for: layerURL, source: original.video),
                let proxy = try? await metadata(proxyURL, file: layer.clip.fileName) {
                 video = proxy; renderURL = proxyURL
             }
             let source = video.video
-            let asset = original.asset
-            guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ExportError.cannotCreateTrack }
-            let available = try await source.load(.timeRange)
+            let available = video.range
             let requestedStart = CMTime(seconds: layer.clip.start, preferredTimescale: 600)
             let requestedEnd = CMTime(seconds: layer.clip.end, preferredTimescale: 600)
             guard requestedStart.seconds >= available.start.seconds - 0.02,
@@ -371,33 +390,49 @@ enum CompositionBuilder {
             let sourceDuration = CMTimeMinimum(sourceEnd - sourceStart, CMTimeMultiplyByFloat64(cursor - start, multiplier: speed))
             guard sourceDuration > .zero else { throw CompositionError.invalidClipRange(layer.clip.fileName) }
             let duration = CMTimeMinimum(cursor - start, CMTimeMultiplyByFloat64(sourceDuration, multiplier: 1 / speed))
+            let slot = pipVideoSlots.reserve(start: start, end: start + duration)
+            if slot == pipVideoTracks.count {
+                guard let newTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                    throw ExportError.cannotCreateTrack
+                }
+                pipVideoTracks.append(newTrack)
+            }
+            let track = pipVideoTracks[slot]
             try track.insertTimeRange(CMTimeRange(start: sourceStart, duration: sourceDuration), of: source, at: start)
             if abs(speed - 1) > 0.001 {
                 track.scaleTimeRange(CMTimeRange(start: start, duration: sourceDuration), toDuration: duration)
             }
             // PIP 오디오도 독립된 트랙으로 믹스합니다. 새 PIP는 기본 음소거합니다.
-            if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first,
+            if let sourceAudio = original.tracks.first(where: { $0.mediaType == .audio }),
                let volume = layer.clip.volume, volume > 0 {
                 let available = try await sourceAudio.load(.timeRange)
                 let a = CMTimeMaximum(sourceStart, available.start)
                 let b = CMTimeMinimum(sourceStart + sourceDuration, available.end)
-                if b > a, let audio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                if b > a {
                     let destination = start + CMTimeMultiplyByFloat64(a - sourceStart, multiplier: 1 / speed)
+                    let outputLength = abs(speed - 1) > 0.001 ? CMTimeMultiplyByFloat64(b-a, multiplier: 1/speed) : b-a
+                    let audioSlot = pipAudioSlots.reserve(start: destination, end: destination+outputLength)
+                    if audioSlot == pipAudioTracks.count {
+                        guard let newTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                            throw ExportError.cannotCreateTrack
+                        }
+                        pipAudioTracks.append(newTrack)
+                        pipAudio.append(AVMutableAudioMixInputParameters(track: newTrack))
+                    }
+                    let audio = pipAudioTracks[audioSlot]
                     try audio.insertTimeRange(CMTimeRange(start: a, end: b), of: sourceAudio, at: destination)
                     if abs(speed - 1) > 0.001 {
                         audio.scaleTimeRange(CMTimeRange(start: destination, duration: b - a), toDuration: CMTimeMultiplyByFloat64(b - a, multiplier: 1 / speed))
                     }
-                    let params = AVMutableAudioMixInputParameters(track: audio)
-                    params.setVolume(volume, at: destination)
-                    pipAudio.append(params)
+                    pipAudio[audioSlot].setVolume(volume, at: destination)
                 }
             }
-            let native = try await source.load(.preferredTransform)
-            let naturalSize = try await source.load(.naturalSize)
+            let native = video.transform
+            let naturalSize = video.size
             let bounds = CGRect(origin: .zero, size: naturalSize).applying(native).standardized
             guard bounds.width > 0, bounds.height > 0 else { continue }
             let stage = ClipCropGeometry.stageSize(source: bounds.size, degrees: layer.clip.rotationDegrees ?? 0)
-            let crop = layer.clip.crop?.normalized
+            let crop = layer.resolvedCrop(in:renderSize,source:bounds.size)
             let region = crop?.rect(in: stage) ?? CGRect(origin: .zero, size: stage)
             guard region.width > 0, region.height > 0 else { continue }
             let fitted = layer.fittedSize(in: renderSize, source: bounds.size)
@@ -421,23 +456,26 @@ enum CompositionBuilder {
                                    start: start.seconds, sourceURL: renderURL, sourceRange: sourceRange,
                                    sourceSize: naturalSize, pip: layer, chromaData: chromaData, maskImage: maskImage,
                                    cropPlacement: crop == nil ? nil : CGRect(x: x, y: y, width: fitted.width, height: fitted.height))
-            planes[track.trackID] = [plane]
-            pipLayers.append((CMTimeRange(start: start, duration: duration), instruction))
+            planes[track.trackID, default: []].append(plane)
+            pipLayers.append((CMTimeRange(start: start, duration: duration), instruction, index))
         }
 
         if !pipLayers.isEmpty {
-            instructions = instructions.flatMap { base -> [AVMutableVideoCompositionInstruction] in
+            let ordered = pipLayers.sorted { $0.order < $1.order }
+            let pipIndex = FrameIntervalIndex(ordered) { ($0.range.start.seconds, $0.range.end.seconds) }
+            instructions = try instructions.flatMap { base -> [AVMutableVideoCompositionInstruction] in
+                try Task.checkCancellation()
                 let start = base.timeRange.start
                 let end = CMTimeRangeGetEnd(base.timeRange)
-                let edges = ([start, end] + pipLayers.flatMap { [$0.range.start, CMTimeRangeGetEnd($0.range)] })
+                let nearby = pipIndex.overlapping(from: start.seconds, to: end.seconds)
+                let edges = ([start, end] + nearby.flatMap { [$0.range.start, CMTimeRangeGetEnd($0.range)] })
                     .filter { $0 >= start && $0 <= end }.sorted()
                 return zip(edges, edges.dropFirst()).compactMap { from, to -> AVMutableVideoCompositionInstruction? in
                     guard from < to else { return nil }
                     let part = AVMutableVideoCompositionInstruction()
                     part.timeRange = CMTimeRange(start: from, end: to)
                     part.backgroundColor = base.backgroundColor
-                    part.layerInstructions = pipLayers.reversed()
-                        .filter { CMTimeRangeContainsTime($0.range, time: from) }.map(\.instruction) + base.layerInstructions
+                    part.layerInstructions = pipIndex.at(from.seconds).reversed().map(\.instruction) + base.layerInstructions
                     return part
                 }
             }
@@ -449,7 +487,7 @@ enum CompositionBuilder {
         // 내보내기에서는 미리보기와 동일한 텍스트/스티커 이미지를 합성합니다.
         let artwork: [FrameArtwork]
         if includeOverlays {
-            artwork = try makeArtwork(project: project, library: library, renderSize: renderSize)
+            artwork = try await makeArtwork(project: project, library: library, renderSize: renderSize, rasterStore: rasterStore)
         } else {
             artwork = []
         }
@@ -459,23 +497,39 @@ enum CompositionBuilder {
         let needsEffects = !transitionSpans.isEmpty || hasMainMotion || forceCustomVideoComposition
             || !artwork.isEmpty || hasPIP || hasClipEffects
         if needsEffects {
+            let artworkIndex = FrameIntervalIndex(artwork) { art in
+                let interval = art.overlay.interval(duration: cursor.seconds)
+                return (interval.lowerBound, interval.upperBound)
+            }
+            let transitionIndex = FrameIntervalIndex(transitionSpans) { ($0.range.start.seconds, $0.range.end.seconds) }
+            // 같은 트랙을 사용하는 구간들은 시간 오름차순으로 삽입했습니다.
+            func planeAt(_ track: CMPersistentTrackID, _ time: Double) -> FramePlane? {
+                guard let values = planes[track], !values.isEmpty else { return nil }
+                var lo = 0, hi = values.count
+                while lo < hi {
+                    let mid = lo + (hi-lo)/2
+                    if values[mid].start <= time + 0.0000001 { lo = mid+1 } else { hi = mid }
+                }
+                return lo > 0 ? values[lo-1] : nil
+            }
             videoComposition.customVideoCompositorClass = FrameCompositor.self
             videoComposition.instructions = try instructions.flatMap { part -> [FrameInstruction] in
                 let range = part.timeRange
-                let edges = ([range.start, range.end] + transitionSpans.flatMap { [$0.range.start, $0.range.end] })
+                let nearby = transitionIndex.overlapping(from: range.start.seconds, to: range.end.seconds)
+                let edges = ([range.start, range.end] + nearby.flatMap { [$0.range.start, $0.range.end] })
                     .filter { $0 >= range.start && $0 <= range.end }.sorted()
                 return try zip(edges, edges.dropFirst()).compactMap { from, to -> FrameInstruction? in
                     guard from < to else { return nil }
                     let start = from.seconds
                     let active = part.layerInstructions.reversed().compactMap { layer in
-                        planes[layer.trackID]?.last(where: { $0.start <= start + 0.0000001 })
+                        planeAt(layer.trackID, start)
                     }
                     guard active.contains(where: { $0.pip == nil }) else {
                         throw CompositionError.missingCompositionFrame(start)
                     }
-                    let transition = transitionSpans.first { CMTimeRangeContainsTime($0.range, time: from) }
+                    let transition = transitionIndex.at(start).first
                     return FrameInstruction(range: CMTimeRange(start: from, end: to), planes: active,
-                                            artwork: artwork, duration: cursor.seconds, transition: transition)
+                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition)
                 }
             }
         } else {
@@ -512,51 +566,66 @@ enum CompositionBuilder {
 
     @MainActor
     private static func makeArtwork(project: EditProject, library: ProjectLibrary,
-                                    renderSize: CGSize) throws -> [FrameArtwork] {
+                                    renderSize: CGSize, rasterStore: FrameRasterStore) async throws -> [FrameArtwork] {
         var artwork: [FrameArtwork] = []
         for item in project.canvasOverlays where item.hidden != true {
+            try Task.checkCancellation()
+            let interval = item.interval(duration: project.duration)
+            guard interval.upperBound > interval.lowerBound else { continue }
             if let file = item.fontFile {
                 _ = try ProjectFont.register(library.projectFile(file, projectID: project.id))
             }
             let layout = OverlayArtwork.layout(for: item, in: renderSize)
-            let image = OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize)
-            guard let cgImage = image.cgImage else { throw ExportError.exportFailed }
-            let sourceFrames: [(CGImage, Double)]
+            guard let cgImage = autoreleasepool(invoking: {
+                OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize).cgImage
+            }) else { throw ExportError.exportFailed }
+            let raster = try await rasterStore.write(cgImage)
+            var frames: [FrameRaster] = []
+            var delays: [Double] = []
             if let name = item.gifFile {
-                sourceFrames = GIFFrames.load(library.stickerMediaURL(name, projectID: project.id))
-                guard !sourceFrames.isEmpty else { throw CompositionError.missingMedia(name) }
-            } else {
-                sourceFrames = []
+                let url = library.stickerMediaURL(name, projectID: project.id)
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+                    throw CompositionError.missingMedia(name)
+                }
+                let count = CGImageSourceGetCount(source)
+                guard count > 0 else { throw CompositionError.missingMedia(name) }
+                let limit = GIFFrames.maximumPixelSize(frameCount: count)
+                let side = min(CGFloat(limit), max(1,min(layout.size.width, layout.size.height)))
+                let frameSize = CGSize(width: side, height: side)
+                for index in 0..<count {
+                    try Task.checkCancellation()
+                    let prepared: (CGImage, Double)? = autoreleasepool {
+                        guard let frame = GIFFrames.thumbnail(source, index: index, maximumPixelSize: limit),
+                              let styled = OverlayArtwork.image(for: item, size: frameSize, importedFrame: frame).cgImage else { return nil }
+                        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+                        let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+                        let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
+                        return (styled, delay)
+                    }
+                    guard let (styled, delay) = prepared else { throw CompositionError.missingMedia(name) }
+                    frames.append(try await rasterStore.write(styled))
+                    delays.append(delay)
+                }
             }
-            // 가져온 이미지/GIF도 기존 스티커 렌더러로 스타일을 적용합니다.
-            let limit = CGFloat(GIFFrames.maximumPixelSize(frameCount: sourceFrames.count))
-            let actualEdge = min(layout.size.width, layout.size.height)
-            let edge = min(limit, max(1, actualEdge))
-            let frameSize = CGSize(width: edge, height: edge)
-            var frames: [(CGImage, Double)] = []
-            for (frame, delay) in sourceFrames {
-                let styled = OverlayArtwork.image(for: item, size: frameSize, importedFrame: frame)
-                if let rendered = styled.cgImage { frames.append((rendered, delay)) }
-            }
-            if let name = item.gifFile, frames.count != sourceFrames.count {
-                throw CompositionError.missingMedia(name)
-            }
-            var variants: [CIImage] = []
+            var variants: [FrameRaster] = []
             let tracks = item.visualTracks
             if item.text != nil, VisualMotionChannel.textPropertyChannels.contains(where: { tracks[$0]?.isEmpty == false }) {
-                // 네 개의 끝점만 미리 그립니다. 렌더링 스레드에서 UIKit을 호출하지 않습니다.
+                // 각 끝점을 독립적으로 저장하고, 실제 렌더러는 필요한 끝점만 디코딩합니다.
                 for background in [0.0, 1.0] {
                     for fill in [0.0, 1.0] {
+                        try Task.checkCancellation()
                         var variant = item
                         if tracks[.textBackgroundOpacity]?.isEmpty == false { variant.textBackgroundOpacity = background }
                         if tracks[.textFillOpacity]?.isEmpty == false { variant.animatedFillOpacity = fill }
-                        let rendered = OverlayArtwork.image(for: variant, size: layout.size, fontSize: layout.fontSize)
-                        guard let cg = rendered.cgImage else { throw ExportError.exportFailed }
-                        variants.append(CIImage(cgImage: cg))
+                        guard let cg = autoreleasepool(invoking: {
+                            OverlayArtwork.image(for: variant, size: layout.size, fontSize: layout.fontSize).cgImage
+                        }) else { throw ExportError.exportFailed }
+                        variants.append(try await rasterStore.write(cg))
                     }
                 }
             }
-            artwork.append(FrameArtwork(overlay: item, image: CIImage(cgImage: cgImage), frames: frames, opacityVariants: variants))
+            artwork.append(FrameArtwork(overlay: item, raster: raster, frames: frames,
+                                        timing: FrameAnimationTiming(delays: delays), opacityVariants: variants))
         }
         return artwork
     }
@@ -640,7 +709,7 @@ enum PreviewProxyCache {
         exporter.outputURL = temporary
         exporter.outputFileType = .mp4
         exporter.shouldOptimizeForNetworkUse = true
-        await exporter.export()
+        await withTaskCancellationHandler(operation: { await exporter.export() }, onCancel: { exporter.cancelExport() })
         try Task.checkCancellation()
         guard exporter.status == .completed, try await validated(temporary, source: track) else { return false }
         let manager = FileManager.default

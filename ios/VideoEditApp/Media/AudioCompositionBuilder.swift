@@ -29,15 +29,24 @@ enum AudioCompositionBuilder {
             parameters.setVolume(0.25, at: .zero)
             inputs.append(parameters)
         }
+        // 동일 원본에서 나눈 많은 오디오 조각은 메타데이터를 재사용합니다.
+        var metadata: [URL: (track: AVAssetTrack, range: CMTimeRange)] = [:]
+        func audioMetadata(_ url: URL) async throws -> (track: AVAssetTrack, range: CMTimeRange)? {
+            if let cached = metadata[url] { return cached }
+            let asset = AVURLAsset(url: url)
+            guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return nil }
+            let range = try await track.load(.timeRange)
+            metadata[url] = (track,range)
+            return (track,range)
+        }
         var voiceRanges: [Range<Double>] = []
         if (project.cues ?? []).contains(where: { $0.duckUnderVoice == true && $0.muted != true }) {
             for voice in project.cues ?? [] where (voice.kind == "voice" || (voice.kind == nil && voice.label == "내레이션")) && voice.muted != true {
                 guard voice.start.isFinite, voice.sourceStart.isFinite, voice.speed.isFinite, voice.speed > 0 else { continue }
                 let url = library.projectFile(voice.file, projectID: project.id)
                 guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(voice.file) }
-                let asset = AVURLAsset(url: url)
-                guard let track = try await asset.loadTracks(withMediaType: .audio).first else { continue }
-                let available = try await track.load(.timeRange)
+                guard let info = try await audioMetadata(url) else { continue }
+                let available = info.range
                 let from = max(voice.sourceStart, available.start.seconds)
                 let delay = max(0, from - voice.sourceStart) / voice.speed
                 let length = min(available.end.seconds - from, (voice.length ?? available.duration.seconds) - (from - voice.sourceStart))
@@ -46,7 +55,16 @@ enum AudioCompositionBuilder {
                 if start.isFinite, end.isFinite, end > start { voiceRanges.append(start..<end) }
             }
         }
-        for cue in linkedOriginalAudio + (project.cues ?? []) {
+        let duckIndex = FrameIntervalIndex(voiceRanges) { ($0.lowerBound-0.2, $0.upperBound+0.3) }
+        var slots = CompositionTrackSlots()
+        var tracks: [AVMutableCompositionTrack] = []
+        var slotParameters: [AVMutableAudioMixInputParameters] = []
+        let cues = (linkedOriginalAudio + (project.cues ?? [])).enumerated().sorted {
+            let a = $0.element.start.isFinite ? $0.element.start : 0
+            let b = $1.element.start.isFinite ? $1.element.start : 0
+            return a == b ? $0.offset < $1.offset : a < b
+        }
+        for (_, cue) in cues {
             try Task.checkCancellation()
             if cue.muted == true { continue }
             guard cue.start.isFinite, cue.sourceStart.isFinite, cue.speed.isFinite, cue.speed > 0,
@@ -57,12 +75,9 @@ enum AudioCompositionBuilder {
             guard destination < cursor else { continue }
             let url = library.projectFile(cue.file, projectID: project.id)
             guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(cue.file) }
-            let asset = AVURLAsset(url: url)
-            guard let source = try await asset.loadTracks(withMediaType: .audio).first,
-                  let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-                throw ExportError.cannotCreateTrack
-            }
-            let available = try await source.load(.timeRange)
+            guard let info = try await audioMetadata(url) else { throw ExportError.cannotCreateTrack }
+            let source = info.track
+            let available = info.range
             let start = max(cue.sourceStart, available.start.seconds)
             let delay = (start - cue.sourceStart) / cue.speed
             let length = min(available.end.seconds - start, (cue.length ?? available.duration.seconds) - (start - cue.sourceStart),
@@ -71,6 +86,17 @@ enum AudioCompositionBuilder {
             let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
                                     duration: CMTime(seconds: length, preferredTimescale: 600))
             let insertAt = destination + CMTime(seconds: delay, preferredTimescale: 600)
+            let outputDuration = CMTime(seconds: length / cue.speed, preferredTimescale: 600)
+            guard range.duration > .zero, outputDuration > .zero else { continue }
+            let slot = slots.reserve(start: insertAt, end: insertAt + outputDuration)
+            if slot == tracks.count {
+                guard let newTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                    throw ExportError.cannotCreateTrack
+                }
+                tracks.append(newTrack)
+                slotParameters.append(AVMutableAudioMixInputParameters(track: newTrack))
+            }
+            let track = tracks[slot]
             if cue.balancePoints?.isEmpty == false {
                 let balanced = try await AudioBalanceRenderer.asset(url: url, start: range.start.seconds,
                     length: range.duration.seconds, points: cue.balancePoints ?? [])
@@ -82,22 +108,25 @@ enum AudioCompositionBuilder {
                 try track.insertTimeRange(range, of: source, at: insertAt)
             }
             track.scaleTimeRange(CMTimeRange(start: insertAt, duration: range.duration),
-                                 toDuration: CMTime(seconds: length / cue.speed, preferredTimescale: 600))
-            let parameters = AVMutableAudioMixInputParameters(track: track)
+                                 toDuration: outputDuration)
+            let parameters = slotParameters[slot]
             let outputLength = length / cue.speed
             let (fadeIn, fadeOut) = cue.fadeDurations(for: outputLength)
             let pointTimes = (cue.volumePoints ?? []).map { ($0.sourceTime - start) / cue.speed }.filter { $0.isFinite && $0 > 0 && $0 < outputLength }
-            let duckTimes: [Double] = cue.duckUnderVoice == true ? voiceRanges.flatMap { voice in
+            let relevantVoices = cue.duckUnderVoice == true
+                ? duckIndex.overlapping(from: insertAt.seconds, to: insertAt.seconds + outputLength) : []
+            let duckTimes: [Double] = relevantVoices.flatMap { voice in
                 [voice.lowerBound - 0.2, voice.lowerBound, voice.upperBound, voice.upperBound + 0.3].map { $0 - insertAt.seconds }
-            } : []
+            }
             let ticks = Set(([0, outputLength, fadeIn, outputLength - fadeOut] + pointTimes + duckTimes)
                 .filter { $0.isFinite && $0 >= 0 && $0 <= outputLength }
                 .map { CMTime(seconds: $0, preferredTimescale: 600).value }).sorted()
+            let localDuckIndex = FrameIntervalIndex(relevantVoices) { ($0.lowerBound-0.2, $0.upperBound+0.3) }
             func gain(_ seconds: Double) -> Float {
                 let incoming = fadeIn > 0 ? min(1, max(0, seconds / fadeIn)) : 1
                 let outgoing = fadeOut > 0 ? min(1, max(0, (outputLength - seconds) / fadeOut)) : 1
                 let absoluteTime = insertAt.seconds + seconds
-                let duck = cue.duckUnderVoice == true ? voiceRanges.reduce(1.0) { current, voice in
+                let duck = cue.duckUnderVoice == true ? localDuckIndex.at(absoluteTime).reduce(1.0) { current, voice in
                     let level: Double
                     if absoluteTime >= voice.lowerBound && absoluteTime <= voice.upperBound { level = 0.25 }
                     else if absoluteTime >= voice.lowerBound - 0.2 && absoluteTime < voice.lowerBound { level = 1 - 0.75 * (absoluteTime - (voice.lowerBound - 0.2)) / 0.2 }
@@ -107,14 +136,15 @@ enum AudioCompositionBuilder {
                 } : 1
                 return min(1, max(0, cue.volume)) * Float(cue.volumeMultiplier(at: start + seconds * cue.speed) * incoming * outgoing * duck)
             }
+            // The first ramp establishes the reused track's new starting gain.
             if ticks.count < 2 { parameters.setVolume(gain(0), at: insertAt) }
             for (first, last) in zip(ticks, ticks.dropFirst()) where last > first {
                 let begin = CMTime(value: first, timescale: 600)
                 parameters.setVolumeRamp(fromStartVolume: gain(begin.seconds), toEndVolume: gain(CMTime(value: last, timescale: 600).seconds),
                                          timeRange: CMTimeRange(start: insertAt + begin, duration: CMTime(value: last - first, timescale: 600)))
             }
-            inputs.append(parameters)
         }
+        inputs.append(contentsOf: slotParameters)
         mix.inputParameters = inputs
         return mix
     }
@@ -196,8 +226,10 @@ enum AudioBalanceRenderer {
             let rate = stream.mSampleRate
             if format == nil {
                 guard length * rate <= Double(Int64.max/8),
-                      length * rate * 8 <= 536_870_912,
                       let stereo = AVAudioFormat(standardFormatWithSampleRate:rate,channels:2) else { throw ProjectError.cannotReadSelectedMedia }
+                let required = length * rate * 8
+                guard required < Double(Int64.max - 64 * 1024 * 1024) else { throw ExportError.insufficientDiskSpace }
+                try VideoExporter.checkAvailableSpace(output.deletingLastPathComponent(), minimum: Int64(required.rounded(.up)) + 64 * 1024 * 1024)
                 format = stereo; target = Int64((length*rate).rounded())
                 file = try AVAudioFile(forWriting:temporary,settings:stereo.settings)
             }

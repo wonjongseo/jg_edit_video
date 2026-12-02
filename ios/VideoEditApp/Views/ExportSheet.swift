@@ -59,8 +59,13 @@ struct ExportSheet: View {
                     }.pickerStyle(.segmented).disabled(exporter.isExporting || outputURL != nil)
                 }
                 if exporter.isExporting {
-                    ProgressView(value: exporter.progress).tint(AppTheme.accent)
-                    Text("내보내는 중… \(Int(exporter.progress * 100))%").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
+                    if exporter.isPreparing {
+                        ProgressView().tint(AppTheme.accent)
+                        Text("영상·오디오 합성 준비 중…").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
+                    } else {
+                        ProgressView(value: exporter.progress).tint(AppTheme.accent)
+                        Text("내보내는 중… \(Int(exporter.progress * 100))%").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
+                    }
                     Button("취소", role: .cancel) { cancelExport() }.foregroundStyle(AppTheme.primaryText)
                 } else if let outputURL {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)

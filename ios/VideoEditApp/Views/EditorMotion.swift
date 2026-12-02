@@ -147,10 +147,11 @@ extension EditorView {
             selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = draft.label
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil; audioOpenedFromMore = false
-        motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "변형"
+        motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "속성 조절"
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionLoopSelection = false; motionTimeScale = 1
         motionPresetConfirm = false; motionPendingPreset = nil
+        panZoomSettings = nil; panZoomEndSelected = false
         motionPlayAfterBuild = false
         if explicit != nil {
             playhead = min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,playhead))
@@ -183,6 +184,7 @@ extension EditorView {
         }
         cancelMotionFastFrame()
         motionDraft = nil; motionSelectedTime = nil; motionPresetConfirm = false; motionPendingPreset = nil
+        panZoomSettings = nil; panZoomEndSelected = false
         motionDragOrigin = nil; motionPinchBase = nil; motionSnap = .init()
         playhead = min(project.duration,max(0,playhead))
         if rebuild { refreshPreview() }
@@ -382,6 +384,15 @@ extension EditorView {
 
     func changeMotion(_ channel: VisualMotionChannel, point: CGPoint) {
         guard motionCanEdit,var draft = motionDraft else { return }
+        if var settings = panZoomSettings {
+            var pose = panZoomEndSelected ? settings.last : settings.first
+            if channel == .position { pose.position = point }
+            else if channel == .scale { pose.scale = point.x }
+            else { return }
+            if panZoomEndSelected { settings.last = pose } else { settings.first = pose }
+            updatePanZoom(settings)
+            return
+        }
         if channel == .position, draft.tracks.hasIndependentPosition {
             let x = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionX)
             let y = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionY)
@@ -511,7 +522,7 @@ extension EditorView {
                     if motionSnap.y { Rectangle().fill(.red).frame(height:1.5).allowsHitTesting(false) }
                 }.frame(width:size.width,height:size.height)
                 .gesture(DragGesture(minimumDistance:3).onChanged { event in
-                    guard motionCanEdit else { return }
+                    guard motionCanEdit, panZoomSettings == nil || panZoomCursorAtEndpoint else { return }
                     if motionDragOrigin == nil {
                         motionDragOrigin = motionValue.position
                     }
@@ -527,7 +538,7 @@ extension EditorView {
                     changeMotion(.position,point:point)
                 }.onEnded { _ in motionDragOrigin = nil; motionSnap = .init() })
                 .simultaneousGesture(MagnificationGesture().onChanged { factor in
-                    guard motionCanEdit else { return }
+                    guard motionCanEdit, panZoomSettings == nil || panZoomCursorAtEndpoint else { return }
                     if motionPinchBase == nil { motionPinchBase = motionValue.scale }
                     guard let base = motionPinchBase else { return }
                     let value = min(motionScaleRange.upperBound,max(motionScaleRange.lowerBound,base*factor))
@@ -603,6 +614,113 @@ extension EditorView {
         }
     }
 
+    // 전용 모션 기능: 일반 키프레임에 직접 의존하지 않고 A/B 구도를 지정합니다.
+    func beginPanZoomEditor(_ clip: EditClip) {
+        guard motionDraft == nil else { return }
+        beginMotionEditor(target:.main(clip.id))
+        guard let draft = motionDraft else { return }
+        let settings = PanZoomSettings(draft:draft)
+        panZoomSettings = settings; panZoomEndSelected = false
+        // 키가 없는 새 클립은 기본 확대를 제안합니다. 기존 키는 실제 수정 전까지 유지합니다.
+        if !draft.hasPositionScaleKeys { motionDraft = settings.applying(to:draft) }
+        selectPanZoomEndpoint(end:false)
+    }
+
+    var panZoomCursorAtEndpoint: Bool {
+        guard let settings = panZoomSettings,let draft = motionDraft else { return false }
+        let storage = settings.storageTime(end:panZoomEndSelected,draft:draft)
+        return abs(draft.globalTime(storage)-playhead) <= max(0.000001,motionFrameDuration*0.51)
+    }
+
+    func selectPanZoomEndpoint(end: Bool) {
+        guard let settings = panZoomSettings,let draft = motionDraft else { return }
+        pausePlayback()
+        panZoomEndSelected = end
+        let time = settings.storageTime(end:end,draft:draft)
+        motionSeek(draft.globalTime(time),select:time)
+        updateMotionStill()
+    }
+
+    func updatePanZoom(_ settings: PanZoomSettings) {
+        guard let draft = motionDraft else { return }
+        panZoomSettings = settings
+        motionDraft = settings.applying(to:draft)
+        let storage = settings.storageTime(end:panZoomEndSelected,draft:draft)
+        let target = draft.globalTime(storage)
+        if abs(playhead-target) > 0.000001 { motionSeek(target,select:storage) }
+        updateMotionStill()
+    }
+
+    var panZoomPanel: some View {
+        VStack(spacing:0) {
+            EditorWorkspaceHeader(title:"Pan & Zoom",subtitle:"시작 구도와 종료 구도") {
+                EditorHeaderActionButton(.cancel,label:"변경 취소") { finishMotionEditor(save:false) }
+            } trailing: {
+                EditorHeaderActionButton(.confirm,label:"변경 확정") { finishMotionEditor(save:true) }
+            }
+            if let settings = panZoomSettings,let draft = motionDraft {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:12) {
+                        Text("시작과 끝의 위치·크기를 정하면 중간 움직임을 자동으로 만듭니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                        if draft.originalPan == nil && draft.original.times(in:draft.storageRange).isEmpty == false {
+                            Text("확정하면 이 구간의 기존 위치·크기 키를 교체합니다. 회전·투명도 등 다른 속성은 유지됩니다.")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                        HStack {
+                            Menu {
+                                ForEach(VisualMotionPreset.allCases,id: \.self) { preset in
+                                    Button(preset.title,systemImage:preset.icon) {
+                                        var next = settings; next.choose(preset); updatePanZoom(next)
+                                    }
+                                }
+                            } label: {
+                                Label("움직임 프리셋",systemImage:"sparkles")
+                            }
+                            Spacer()
+                            Button("A ↔ B") {
+                                var next = settings; let a = next.first; next.first = next.last; next.last = a
+                                updatePanZoom(next)
+                            }
+                        }.font(.subheadline).disabled(!motionCanEdit)
+                        HStack(spacing:6) {
+                            fxTabButton("A 시작",icon:"1.circle",active:!panZoomEndSelected) { selectPanZoomEndpoint(end:false) }
+                            fxTabButton("B 종료",icon:"2.circle",active:panZoomEndSelected) { selectPanZoomEndpoint(end:true) }
+                        }
+                        let pose = panZoomEndSelected ? settings.last : settings.first
+                        motionSlider("가로 위치",value:pose.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:nil) { value in
+                            var next = settings
+                            if panZoomEndSelected { next.last.position.x = value } else { next.first.position.x = value }
+                            updatePanZoom(next)
+                        }
+                        motionSlider("세로 위치",value:pose.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:nil) { value in
+                            var next = settings
+                            if panZoomEndSelected { next.last.position.y = value } else { next.first.position.y = value }
+                            updatePanZoom(next)
+                        }
+                        motionSlider("확대",value:pose.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:nil) { value in
+                            var next = settings
+                            if panZoomEndSelected { next.last.scale = value } else { next.first.scale = value }
+                            updatePanZoom(next)
+                        }
+                        Divider()
+                        Text("움직임 적용 구간").font(.subheadline.weight(.semibold))
+                        motionSlider("시작",value:settings.startFraction*draft.duration,range:0...draft.duration,format:"%.2f초",multiplier:1,channel:nil) { value in
+                            var next = settings
+                            next.setFraction(value/draft.duration,end:false,duration:draft.duration)
+                            panZoomEndSelected = false; updatePanZoom(next)
+                        }
+                        motionSlider("종료",value:settings.endFraction*draft.duration,range:0...draft.duration,format:"%.2f초",multiplier:1,channel:nil) { value in
+                            var next = settings
+                            next.setFraction(value/draft.duration,end:true,duration:draft.duration)
+                            panZoomEndSelected = true; updatePanZoom(next)
+                        }
+                        Text("적용 구간 앞뒤에서는 A/B 구도를 유지합니다.").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    }.padding(12)
+                }
+            }
+        }.background(AppTheme.surface).accessibilityIdentifier("editor.panZoom")
+    }
+
     var motionEditorHeader: some View {
         EditorWorkspaceHeader(title: "키프레임 편집",
             subtitle: (motionDraft?.label ?? "") + (motionAutoKeyEnabled ? " · 자동 추가 켜짐" : " · 자동 추가 꺼짐")) {
@@ -621,19 +739,7 @@ extension EditorView {
                 Image(systemName: "forward.end.fill").frame(width: 34,height: 44)
             }.disabled(!hasMotionKey(previous: false) || motionPlayAfterBuild).accessibilityLabel("다음 키프레임")
             Spacer(minLength: 0)
-            if motionPresetAvailable {
-                Menu {
-                    Section("선택 영상 전체의 위치·크기 변경") {
-                        ForEach(VisualMotionPreset.allCases,id: \.self) { preset in
-                            Button(preset.title,systemImage: preset.icon) { requestMotionPreset(preset) }
-                        }
-                    }
-                } label: {
-                    Label("움직임 템플릿",systemImage: "sparkles")
-                        .font(.system(size: 11,weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).frame(minHeight: 44)
-                }.disabled(!motionCanEdit)
-                    .accessibilityHint("미리 만들어진 위치와 크기 애니메이션을 선택한 영상 전체에 적용합니다.")
-            }
+
         }.buttonStyle(.plain).padding(.horizontal, 8)
     }
 
@@ -642,7 +748,7 @@ extension EditorView {
         return EditorResizableSplit(size: size,
             storedFraction: sharedDetailFraction(landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: "키프레임 상세 편집 영역",
-            save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(motionDetailPreview), panel: AnyView(motionDetailPanel))
+            save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(motionDetailPreview), panel: panZoomSettings == nil ? AnyView(motionDetailPanel) : AnyView(panZoomPanel))
             .modifier(MotionTemplateConfirmation(show: $motionPresetConfirm,
                 cancel: { motionPendingPreset = nil },
                 apply: {
@@ -682,7 +788,7 @@ extension EditorView {
             Button { motionSeek(playhead+motionFrameDuration) } label: {
                 Image(systemName: "forward.frame.fill").frame(width: 36,height: 40)
             }.disabled(motionPlayAfterBuild || wantsPlayback)
-            if let draft = motionDraft { contextualMotionButton(draft) }
+            if panZoomSettings == nil, let draft = motionDraft { contextualMotionButton(draft) }
         }.padding(.horizontal,8).padding(.top, 8).buttonStyle(.plain).background(AppTheme.surface)
     }
 
@@ -691,18 +797,16 @@ extension EditorView {
             motionEditorHeader
             motionQuickControls
             HStack(spacing: 4) {
-                fxTabButton("변형",icon:"arrow.up.and.down.and.arrow.left.and.right",active:motionTab == "변형") { motionTab = "변형" }
-                fxTabButton("속성",icon:"list.bullet",active:motionTab == "속성") { motionTab = "속성" }
+                fxTabButton("속성 조절",icon:"slider.horizontal.3",active:motionTab == "속성 조절") { motionTab = "속성 조절" }
+                fxTabButton("키프레임",icon:"diamond",active:motionTab == "키프레임") { motionTab = "키프레임" }
                 fxTabButton("곡선",icon:"chart.line.uptrend.xyaxis",active:motionTab == "곡선") { motionTab = "곡선" }
-                fxTabButton("관리",icon:"diamond",active:motionTab == "키 관리") { motionTab = "키 관리" }
             }.padding(.horizontal, 8).padding(.bottom, 5)
             Divider()
             ScrollView(.vertical) {
                 VStack(alignment: .leading,spacing: 12) {
-                    if motionTab == "변형" { motionTransformControls }
+                    if motionTab == "속성 조절" { motionTransformControls }
                     else if motionTab == "곡선" { motionCurveControls }
-                    else if motionTab == "속성" { motionPropertyWorkspace }
-                    else { motionManageControls; motionBatchControls }
+                    else { motionPropertyWorkspace; motionManageControls }
                 }.padding(12).frame(maxWidth: .infinity,alignment: .leading)
             }.scrollIndicators(.visible).frame(maxHeight: .infinity)
                 .id(motionTab)
@@ -733,9 +837,12 @@ extension EditorView {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
             if let draft = motionDraft, !draft.tracks.hasIndependentPosition {
-                Button("X/Y 독립 키프레임 사용", systemImage: "arrow.left.and.right") {
-                    separateMainMotionAxes()
-                }.buttonStyle(.bordered).disabled(!motionCanEdit)
+                DisclosureGroup("고급 위치 설정") {
+                    Button("가로·세로 위치 개별 제어", systemImage: "arrow.left.and.right") {
+                        separateMainMotionAxes()
+                    }.buttonStyle(.bordered).disabled(!motionCanEdit)
+                    Text("가로·세로 위치의 키프레임과 보간을 따로 편집합니다.").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                }
             }
             if motionDraft?.tracks.hasIndependentPosition == true {
                 motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.positionX) {
@@ -805,7 +912,7 @@ extension EditorView {
                 Text(label).font(.system(size:14,weight:.medium))
                 Spacer()
                 EditorNumericValueButton(label: label, value: value, range: range, format: format,
-                    multiplier: multiplier,onChange: change).disabled(!motionCanEdit)
+                    multiplier: multiplier,resetValue: channel?.keyframeResetValue,onChange: change).disabled(!motionCanEdit)
             }
             Slider(value:Binding(get:{ min(range.upperBound,max(range.lowerBound,value)) },set:change),in:range)
                 .tint(AppTheme.accent).disabled(!motionCanEdit).frame(minHeight: 36).accessibilityLabel(label)
@@ -870,8 +977,8 @@ extension EditorView {
                 Text("마름모를 탭하면 시간을 이동할 수 있어요.").font(.system(size:12)).foregroundStyle(AppTheme.secondaryText)
             }
             HStack {
-                Button("복사",systemImage:"doc.on.doc") { motionCopiedValue = motionValue }.buttonStyle(.bordered)
-                Button("붙여넣기",systemImage:"doc.on.clipboard") { if let value = motionCopiedValue { addMotionKey(value:value) } }
+                Button("현재 값 복사",systemImage:"doc.on.doc") { motionCopiedValue = motionValue }.buttonStyle(.bordered)
+                Button("현재 값 붙여넣기",systemImage:"doc.on.clipboard") { if let value = motionCopiedValue { addMotionKey(value:value) } }
                     .buttonStyle(.bordered).disabled(motionCopiedValue == nil)
             }.tint(AppTheme.accent)
             Button("선택 범위 키프레임 초기화",systemImage:"arrow.counterclockwise") { motionResetConfirm = true }

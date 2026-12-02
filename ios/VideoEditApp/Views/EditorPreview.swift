@@ -90,11 +90,11 @@ extension EditorView {
                     .accessibilityAddTraits(showCanvasBoundary ? .isSelected : [])
                     .accessibilityIdentifier("editor.preview.boundary")
                 Spacer(minLength: 4)
-                Button { finishMotionEditor(save:true); showFullPreview = true } label: {
+                Button { showFullPreview = true } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14))
                         .foregroundStyle(.white).frame(width: 44, height: 44)
                         .background(.black.opacity(0.45), in: Circle())
-                }.disabled(advancedVisualDraft != nil || (audioMode && (recorder != nil || audioBusy)))
+                }.disabled(motionDraft != nil || advancedVisualDraft != nil || usesDedicatedTrackWorkspace || (audioMode && (recorder != nil || audioBusy)))
                     .accessibilityLabel("전체 화면 미리보기")
             } }.padding(12)
         }.clipped().accessibilityIdentifier("editor.preview")
@@ -281,7 +281,7 @@ extension EditorView {
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
         }.allowsHitTesting(!showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
-                           !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
+                           !usesDedicatedTrackWorkspace && !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of: overlayMoveGestureActive) { _, active in
             guard !active else { return }
             DispatchQueue.main.async {
