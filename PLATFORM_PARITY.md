@@ -106,3 +106,14 @@ SDK/실기기 및 실제 재생 지연 측정 대기. Apple 공통 코드이며 
 | 기기 QA | iPhone/iPad 및 Catalyst 빌드·177분 4K60·출력 동등성·지연/메모리/발열 미검증 | Gradle 및 기기 검증 미실행; 고급 출력 기능 구현·검증 별도 |
 
 원본/출력 설정 강제 하향 금지. 장시간 처리 중 백그라운드 지속은 플랫폼 제약을 따른다. 90초 무변화는 경고이지 실패 판정이 아니다.
+
+## v1.1.40 — 플랫폼 가지 분리
+
+| 가지 | 범위 | 상세 검증/격차 기록 |
+|---|---|---|
+| fix/restore-p0-merge-content | main의 병합 내용 누락 복구, 공통 기준 | FRAME_SPEC v1.1.39/40 |
+| feature/ipad-parity-v1.1.40 | Apple 공유 엔진 및 iPad 창 적응 | ios/IPAD_PARITY.md |
+| feature/mac-catalyst-parity-v1.1.40 | Apple 공유 엔진 및 Catalyst 환경 | ios/MAC_PARITY.md |
+| feature/android-parity-v1.1.40 | Android 실제 렌더러/편집 기능 확대 | android/ANDROID_PARITY.md |
+
+기존 플랫폼 역사 가지를 덮어쓰지 않는다. 위 3가지의 결과는 각 플랫폼 상세 기록에서 확인하며 미구현 및 미검증을 구분한다.
