@@ -220,6 +220,7 @@ struct AudioValueSlider: View {
     let bounds: ClosedRange<Double>
     let step: Double
     let format: (Double) -> String
+    var resetValue: Double = 1
     let commit: (Double) -> Void
     @State private var draft: Double?
     @State private var editing = false
@@ -234,12 +235,12 @@ struct AudioValueSlider: View {
                 Text(title).font(.system(size: 12, weight: .medium))
                 Spacer()
                 Button {
-                    commit(min(bounds.upperBound, max(bounds.lowerBound, 1)))
+                    commit(min(bounds.upperBound, max(bounds.lowerBound, resetValue)))
                 } label: {
                     Image(systemName: "arrow.counterclockwise").frame(width: 34,height: 34)
                 }.buttonStyle(.plain).accessibilityLabel("음량 기본값")
                 EditorNumericValueButton(label: title,value: displayed,range: bounds,format: "%.0f%%",multiplier: 100,
-                    displayText: format(displayed),onChange: { next in
+                    displayText: format(displayed),resetValue: resetValue,onChange: { next in
                         let snapped = min(bounds.upperBound,max(bounds.lowerBound,(next/step).rounded()*step))
                         if abs(snapped-value)>0.0001 { commit(snapped) }
                     })
@@ -458,6 +459,7 @@ struct EditorNumericValueButton: View {
     let format: String
     let multiplier: Double
     var displayText: String? = nil
+    var resetValue: Double? = nil
     let onChange: (Double) -> Void
     @State private var editing = false
     @State private var input = ""
@@ -478,12 +480,27 @@ struct EditorNumericValueButton: View {
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain)
         .accessibilityLabel(label + " 값 직접 입력")
-        .alert(label + " 직접 입력", isPresented: $editing) {
-            TextField(label, text: $input).keyboardType(.numbersAndPunctuation)
-            Button("취소", role: .cancel) {}
-            Button("적용") { if let parsed { onChange(parsed) } }.disabled(parsed == nil)
-        } message: {
-            Text(String(format: "입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
+        .sheet(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: 16) {
+                EditorWorkspaceHeader(title: label + " 직접 입력") {
+                    EditorHeaderActionButton(.cancel, label: "값 변경 취소") { editing = false }
+                } trailing: {
+                    EditorHeaderActionButton(.confirm, label: "값 적용") {
+                        if let parsed, abs(parsed-value)>0.000001 { onChange(parsed) }
+                        editing = false
+                    }.disabled(parsed == nil)
+                }
+                TextField(label, text: $input).keyboardType(.numbersAndPunctuation)
+                    .textFieldStyle(.roundedBorder)
+                Text(String(format: "입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                if let resetValue {
+                    Button("초기화", systemImage: "arrow.counterclockwise") {
+                        input = String(format: "%.3f", min(range.upperBound,max(range.lowerBound,resetValue))*multiplier)
+                    }.buttonStyle(.bordered)
+                }
+                Spacer(minLength: 0)
+            }.padding(16).presentationDetents([.height(260), .medium])
         }
     }
 }
@@ -638,6 +655,8 @@ extension EnvironmentValues {
 
 struct EditorSingleRowActions<Content: View>: View {
     let back: () -> Void
+    var memory: EditorBrowseMemory? = nil
+    var scope: String = ""
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -649,7 +668,13 @@ struct EditorSingleRowActions<Content: View>: View {
                 }.fixedSize(horizontal: true, vertical: false)
                     .environment(\.editorSingleRowActions, true)
                     .padding(.trailing, 8)
-            }
+                    .background {
+                        if let memory {
+                            EditorToolScrollMemoryBridge(memory: memory, mode: scope)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+            }.id(scope)
         }.padding(.leading, 4).frame(height: 52)
             .background(AppTheme.background)
     }

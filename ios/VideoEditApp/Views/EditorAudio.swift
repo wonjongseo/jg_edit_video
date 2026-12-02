@@ -565,47 +565,20 @@ extension EditorView {
 
     // 공통 툴바 위에 작은 컨트롤을 쌓지 않고 전용 설정 화면으로 교체합니다.
     func audioDetailEditorLayout(size: CGSize, cue: AudioCue, tool: AudioEditTool) -> some View {
-        audioSettingsLayout(size: size, panel: AnyView(audioDetailPanel(cue, tool: tool)))
-            .onAppear { audioRevealTrackID = cue.id }
-    }
-
-    func audioSettingsLayout(size: CGSize, panel: AnyView) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         return EditorResizableSplit(size: size,
             storedFraction: sharedDetailFraction(landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: "오디오 상세 편집 영역",
-            save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(GeometryReader { geometry in
-                let expandedAudio = studioLanes.contains { lane in
-                    isAudioLane(lane.id) && laneHeight(lane) >= TimelineAudioLaneHeight.expanded.points &&
-                        lane.clips.contains(where: { $0.id == selectedTrack })
+            save: { saveSharedDetailFraction($0, landscape: landscape) },
+            preview: VStack(spacing: 0) {
+                AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
+                if tool == .more {
+                    standardSelectionTimeStrip(range: 0...max(0,project.duration))
+                } else if tool != .keyframe, let range = audioRange(cue) {
+                    standardSelectionTimeStrip(range: range.start...max(range.start,range.end))
                 }
-                // 실제 남은 높이에 맞춰 타임라인을 제한하고 작은 영역은 선택 구간 탐색으로 대체합니다.
-                if geometry.size.height < 240, let cue = selectedAudioCue, let range = audioRange(cue) {
-                    VStack(spacing: 0) {
-                        AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
-                        standardSelectionTimeStrip(range: range.start...max(range.start,range.end))
-                        playbackBar
-                    }
-                } else {
-                    let desired = min(expandedAudio ? 270 : 230,
-                        max(80,geometry.size.height*(expandedAudio ? 0.53 : 0.45)))
-                    let minimum = EditorAdaptiveLayout.compactTimelineHeaderHeight +
-                        EditorAdaptiveLayout.compactTimelineRulerHeight + EditorAdaptiveLayout.compactTimelineTopPadding +
-                        mainTimelineLaneHeight
-                    let timelineSpace = landscape
-                        ? min(max(0, geometry.size.height - EditorAdaptiveLayout.compactTransportHeight - 60), max(minimum, desired))
-                        : desired
-                    audioDetailWorkspace(timelineSpace: timelineSpace, compact: landscape)
-                }
-            }),panel: panel)
-    }
-
-    func audioDetailWorkspace(timelineSpace: CGFloat, compact: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
-            AnyView(timelineContent(compact: compact)).frame(height: timelineSpace).clipped()
-            playbackControls(compact: compact)
-        }
+                playbackBar
+            }, panel: audioDetailPanel(cue, tool: tool))
     }
 
     func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> some View {
@@ -692,7 +665,7 @@ extension EditorView {
     }
 
     func audioTimelinePanel(_ cue: AudioCue) -> some View {
-        EditorSingleRowActions(back: returnToGeneralToolsKeepingSelection) {
+        EditorSingleRowActions(back: returnToGeneralToolsKeepingSelection, memory: browseMemory, scope: "track.audio") {
             audioQuickButton("추가", icon: "plus") { beginAudioMode() }.disabled(audioBusy)
             audioQuickActions(cue)
         }.background(AppTheme.background)
@@ -1157,7 +1130,7 @@ extension EditorView {
                 standardSelectionTimeStrip(range:range.start...range.end,keys:balanceTimes.map { range.time(at:($0.sourceTime-range.sourceStart)/range.sourceLength) })
                 AudioValueSlider(title:"좌우 밸런스",value:balance,bounds:-1...1,step:0.01,format:{
                     abs($0)<0.005 ? "중앙" : ($0<0 ? "L " : "R ")+String(Int(abs($0)*100))+"%"
-                }) { next in
+                }, resetValue: 0) { next in
                     editAudioKeyframeDraft(cue) { $0.setBalancePoint(at:balanceKey?.sourceTime ?? sourceTime,value:next) }
                 }.disabled(!inside || (!audioKeyframeAutoAdd && balanceKey == nil))
                 HStack {

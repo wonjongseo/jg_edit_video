@@ -103,6 +103,40 @@ extension EditorView {
         activeTool = "자르기"; inspectorOpen = false
     }
 
+    var usesDedicatedTrackWorkspace: Bool {
+        guard motionDraft == nil else { return false }
+        if advancedVisualDraft != nil || showLayerManagementPanel || contextualOption != nil { return true }
+        switch standardToolRoute {
+        case .main(_, let tool): return tool != .actions
+        case .overlay, .pip: return contextualMoreTrack != nil
+        default: return false
+        }
+    }
+
+    func dedicatedTrackWorkspace(size: CGSize) -> some View {
+        let landscape = EditorAdaptiveLayout.isLandscape(size)
+        let range: ClosedRange<Double> = {
+            if showLayerManagementPanel || contextualOption == .timing { return 0...max(0,project.duration) }
+            if let track = selectedTrack, let row = studioTracks.first(where: { $0.id == track }) {
+                return row.start...max(row.start,row.end)
+            }
+            if let clip = selectedClip, let segment = timelineMainSegments.first(where: { $0.clip.id == clip.id }) {
+                return segment.start...max(segment.start,segment.start + clip.duration)
+            }
+            return 0...max(0,project.duration)
+        }()
+        return EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: "상세 편집 영역",
+            save: { saveSharedDetailFraction($0, landscape: landscape) },
+            preview: VStack(spacing: 0) {
+                AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
+                standardSelectionTimeStrip(range: range)
+                playbackBar
+            }, panel: GeometryReader { geometry in
+                standardToolPanel(height: geometry.size.height)
+            })
+    }
+
     // 단일 행은 고정 높이, 실제 설정 및 더보기는 기존 상세 편집 패널을 유지합니다.
     func standardToolPanel(height: CGFloat) -> some View {
         return Group {
@@ -174,7 +208,7 @@ extension EditorView {
         } else {
             switch standardToolRoute {
             case let .main(clip, tool): mainClipPanel(clip, tool: tool)
-            case let .audio(cue): audioTimelinePanel(cue).id(cue.id)
+            case let .audio(cue): audioTimelinePanel(cue)
             case let .legacyAudio(file): audioLegacyTimelinePanel(file)
             case let .overlay(item): contextualOverlayPanel(item, expanded: true)
             case .textCreation: textCreationPanel
@@ -188,7 +222,7 @@ extension EditorView {
     @ViewBuilder
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
         if tool == .actions {
-            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
+            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: "track.main") {
                 mainClipActionGrid(clip)
             }.accessibilityIdentifier("editor.mainClipPanel")
         } else {
@@ -901,7 +935,7 @@ extension EditorView {
     @ViewBuilder
     var generalToolPanel: some View {
         if hasContextualInspectorActions {
-            EditorSingleRowActions(back: { leaveContextualTools() }) {
+            EditorSingleRowActions(back: { leaveContextualTools() }, memory: browseMemory, scope: "track.layer") {
                 inspectorActions
             }
         } else {

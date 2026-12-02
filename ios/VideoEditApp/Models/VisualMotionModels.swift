@@ -27,6 +27,13 @@ enum VisualMotionChannel: String, CaseIterable {
         default: return 0
         }
     }
+    var keyframeResetValue: Double {
+        switch self {
+        case .position, .positionX, .positionY: return 0.5
+        case .scale, .opacity: return 1
+        default: return defaultScalar
+        }
+    }
     var scalarRange: ClosedRange<Double> {
         switch self {
         case .brightness: return -0.5...0.5

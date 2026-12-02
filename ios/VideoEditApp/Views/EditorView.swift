@@ -125,7 +125,7 @@ struct EditorView: View {
     @State var motionPresetName = ""
     @AppStorage("frame.motion.userPresets.v1") var motionPresetData = Data()
 
-    @State var motionTab = "변형"
+    @State var motionTab = "속성 조절"
     @State var motionResetConfirm = false
     @State var motionResumeRefresh = false
     @AppStorage("motionPortraitPanelFraction") var motionPortraitPanelFraction = 0.68
@@ -493,7 +493,6 @@ struct EditorView: View {
                     stopTimelineScrub()
                 }
                 if motionDraft != nil {
-                    finishMotionEditor(save:true, rebuild:false)
                     motionResumeRefresh = true
                 }
                 motionPlayAfterBuild = false; cancelMotionFastFrame()
@@ -871,6 +870,8 @@ struct EditorView: View {
                     AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
                 } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: geometry.size))
+                } else if usesDedicatedTrackWorkspace {
+                    AnyView(dedicatedTrackWorkspace(size: geometry.size))
                 } else {
                     responsiveWorkspace(size: geometry.size)
                 }

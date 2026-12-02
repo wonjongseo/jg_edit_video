@@ -271,7 +271,7 @@ extension EditorView {
     }
 
     var textCreationPanel: some View {
-        EditorSingleRowActions(back: { leaveContextualTools() }) {
+        EditorSingleRowActions(back: { leaveContextualTools() }, memory: browseMemory, scope: "track.text.create") {
                 mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
                     .disabled(project.duration <= 0)
                 mainClipAction(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble") {
@@ -346,8 +346,10 @@ extension EditorView {
                     overlayMoreGrid(item)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }) {
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: isText ? "track.text" : "track.sticker") {
                     if isText {
+                    mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
+                        .disabled(project.duration <= 0)
                     ForEach(SharedTextTool.allCases) { tool in
                         mainClipAction(tool.rawValue, icon: tool.icon) { beginTextMode(item, tab: tool.rawValue) }
                             .disabled(!editable)
@@ -525,7 +527,7 @@ extension EditorView {
                     pipMoreGrid(layer)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }) {
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: "track.pip") {
                     sharedVideoActionGrid(layer.clip, layer: layer)
                 }
             }

@@ -147,7 +147,7 @@ extension EditorView {
             selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = draft.label
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil; audioOpenedFromMore = false
-        motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "변형"
+        motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "속성 조절"
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionLoopSelection = false; motionTimeScale = 1
         motionPresetConfirm = false; motionPendingPreset = nil
@@ -691,18 +691,16 @@ extension EditorView {
             motionEditorHeader
             motionQuickControls
             HStack(spacing: 4) {
-                fxTabButton("변형",icon:"arrow.up.and.down.and.arrow.left.and.right",active:motionTab == "변형") { motionTab = "변형" }
-                fxTabButton("속성",icon:"list.bullet",active:motionTab == "속성") { motionTab = "속성" }
+                fxTabButton("속성 조절",icon:"slider.horizontal.3",active:motionTab == "속성 조절") { motionTab = "속성 조절" }
+                fxTabButton("키프레임",icon:"diamond",active:motionTab == "키프레임") { motionTab = "키프레임" }
                 fxTabButton("곡선",icon:"chart.line.uptrend.xyaxis",active:motionTab == "곡선") { motionTab = "곡선" }
-                fxTabButton("관리",icon:"diamond",active:motionTab == "키 관리") { motionTab = "키 관리" }
             }.padding(.horizontal, 8).padding(.bottom, 5)
             Divider()
             ScrollView(.vertical) {
                 VStack(alignment: .leading,spacing: 12) {
-                    if motionTab == "변형" { motionTransformControls }
+                    if motionTab == "속성 조절" { motionTransformControls }
                     else if motionTab == "곡선" { motionCurveControls }
-                    else if motionTab == "속성" { motionPropertyWorkspace }
-                    else { motionManageControls; motionBatchControls }
+                    else { motionPropertyWorkspace; motionManageControls }
                 }.padding(12).frame(maxWidth: .infinity,alignment: .leading)
             }.scrollIndicators(.visible).frame(maxHeight: .infinity)
                 .id(motionTab)
@@ -733,9 +731,12 @@ extension EditorView {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
             if let draft = motionDraft, !draft.tracks.hasIndependentPosition {
-                Button("X/Y 독립 키프레임 사용", systemImage: "arrow.left.and.right") {
-                    separateMainMotionAxes()
-                }.buttonStyle(.bordered).disabled(!motionCanEdit)
+                DisclosureGroup("고급 위치 설정") {
+                    Button("가로·세로 위치 개별 제어", systemImage: "arrow.left.and.right") {
+                        separateMainMotionAxes()
+                    }.buttonStyle(.bordered).disabled(!motionCanEdit)
+                    Text("가로·세로 위치의 키프레임과 보간을 따로 편집합니다.").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                }
             }
             if motionDraft?.tracks.hasIndependentPosition == true {
                 motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.positionX) {
@@ -805,7 +806,7 @@ extension EditorView {
                 Text(label).font(.system(size:14,weight:.medium))
                 Spacer()
                 EditorNumericValueButton(label: label, value: value, range: range, format: format,
-                    multiplier: multiplier,onChange: change).disabled(!motionCanEdit)
+                    multiplier: multiplier,resetValue: channel?.keyframeResetValue,onChange: change).disabled(!motionCanEdit)
             }
             Slider(value:Binding(get:{ min(range.upperBound,max(range.lowerBound,value)) },set:change),in:range)
                 .tint(AppTheme.accent).disabled(!motionCanEdit).frame(minHeight: 36).accessibilityLabel(label)
@@ -870,8 +871,8 @@ extension EditorView {
                 Text("마름모를 탭하면 시간을 이동할 수 있어요.").font(.system(size:12)).foregroundStyle(AppTheme.secondaryText)
             }
             HStack {
-                Button("복사",systemImage:"doc.on.doc") { motionCopiedValue = motionValue }.buttonStyle(.bordered)
-                Button("붙여넣기",systemImage:"doc.on.clipboard") { if let value = motionCopiedValue { addMotionKey(value:value) } }
+                Button("현재 값 복사",systemImage:"doc.on.doc") { motionCopiedValue = motionValue }.buttonStyle(.bordered)
+                Button("현재 값 붙여넣기",systemImage:"doc.on.clipboard") { if let value = motionCopiedValue { addMotionKey(value:value) } }
                     .buttonStyle(.bordered).disabled(motionCopiedValue == nil)
             }.tint(AppTheme.accent)
             Button("선택 범위 키프레임 초기화",systemImage:"arrow.counterclockwise") { motionResetConfirm = true }
