@@ -103,3 +103,6 @@
 
 ## iPad 시작점 (2026-12-02)
 - 모든 앱/테스트 구성의 device family 및 iPad 방향 plist 정적 확인. 가용 창 경계 XCTest 1개 추가(미실행). 960×560pt 이상의 창에서 전폭 타임라인, 작은 분할 창의 기존 UI 실제 검수 필요.
+
+## Mac Catalyst 시작점 (2026-12-02)
+- 모든 대상 Catalyst 빌드 설정, 일반 Undo/Redo 단축키 및 공통 엔진 상속. macOS/Xcode 부재로 데스크톱 빌드와 실행 검증 전.
