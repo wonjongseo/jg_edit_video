@@ -78,6 +78,80 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(reopened.endFraction,0.8,accuracy:0.00001)
     }
 
+    func testToolScrollMemoryIsScopedToSelectedClip() {
+        let memory = EditorBrowseMemory()
+        let first = EditorBrowseMemory.trackToolScope("main",id:UUID())
+        let second = EditorBrowseMemory.trackToolScope("main",id:UUID())
+        memory.rememberToolOffset(500,for:first)
+        XCTAssertEqual(memory.toolOffset(for:second),0)
+        XCTAssertEqual(memory.toolOffset(for:first),500)
+        memory.rememberToolOffset(20,for:second)
+        XCTAssertEqual(memory.toolOffset(for:first),500)
+        XCTAssertEqual(memory.toolOffset(for:second),20)
+    }
+
+    func testPreviewResizeGeometryUsesRotatedLocalEdges() {
+        let geometry = PreviewObjectGeometry(center:CGPoint(x:100,y:100),size:CGSize(width:80,height:40),
+            anchor:CGPoint(x:0.5,y:0.5),scaleX:1,scaleY:1,degrees:90)
+        XCTAssertEqual(geometry.point(.trailing).x,100,accuracy:0.0001)
+        XCTAssertEqual(geometry.point(.trailing).y,140,accuracy:0.0001)
+        XCTAssertEqual(geometry.factor(.trailing,translation:CGSize(width:0,height:20)),1.5,accuracy:0.0001)
+        XCTAssertEqual(geometry.factor(.top,translation:CGSize(width:10,height:0)),1.5,accuracy:0.0001)
+        XCTAssertEqual(geometry.factor(.trailing,translation:CGSize(width:20,height:0)),1,accuracy:0.0001)
+    }
+
+    func testPreviewUniformScalePreservesKeysAndPIPPosition() throws {
+        let clip = EditClip(fileName:"video.mov",sourceDuration:4,end:4)
+        var layer = VideoLayer(clip:clip,start:1)
+        layer.scaleMotion = [MotionPoint(time:0,x:0.8,y:0),MotionPoint(time:2,x:1.2,y:0,easing:"easeIn")]
+        let pose = layer.motionValue(at:2,position:CGPoint(x:0.4,y:0.7))
+        let geometry = PreviewObjectGeometry(center:CGPoint(x:40,y:70),size:CGSize(width:80,height:40),
+            anchor:pose.anchor,scaleX:1,scaleY:1,degrees:0)
+        var draft = PreviewObjectDraft(target:.pip(layer.id),operation:.resize(.trailing),time:2,
+            canvas:CGSize(width:100,height:100),geometry:geometry,pose:pose,aspectLocked:true,pip:layer)
+        draft.resize(edge:.trailing,translation:CGSize(width:20,height:0))
+        let updated = try XCTUnwrap(draft.pip)
+        XCTAssertEqual(updated.scale(at:2),pose.scale*1.5,accuracy:0.0001)
+        XCTAssertEqual(updated.scaleMotion?.map(\.time),layer.scaleMotion?.map(\.time))
+        XCTAssertEqual(updated.scaleMotion?.map(\.easing),layer.scaleMotion?.map(\.easing))
+        XCTAssertEqual(updated.x,0.4)
+        XCTAssertEqual(updated.y,0.7)
+        XCTAssertEqual(draft.originalPIP,layer)
+        draft.resize(edge:.trailing,translation:.zero)
+        XCTAssertFalse(draft.changed)
+    }
+
+    func testPreviewUnlockedAxisPersistsWithoutCreatingKeys() throws {
+        let sticker = CanvasOverlay(text:nil,x:0.5,y:0.5)
+        let pose = sticker.motionValue(at:0)
+        let geometry = PreviewObjectGeometry(center:CGPoint(x:100,y:100),size:CGSize(width:80,height:40),
+            anchor:pose.anchor,scaleX:1,scaleY:1,degrees:0)
+        var draft = PreviewObjectDraft(target:.overlay(sticker.id),operation:.resize(.trailing),time:0,
+            canvas:CGSize(width:200,height:200),geometry:geometry,pose:pose,aspectLocked:false,overlay:sticker)
+        draft.resize(edge:.trailing,translation:CGSize(width:20,height:0))
+        let updated = try XCTUnwrap(draft.overlay)
+        XCTAssertTrue(updated.visualTracks.isEmpty)
+        XCTAssertEqual(updated.motionValue(at:3).axisScale.width,1.5,accuracy:0.0001)
+        XCTAssertEqual(updated.motionValue(at:3).axisScale.height,1,accuracy:0.0001)
+        let roundTrip = try JSONDecoder().decode(CanvasOverlay.self,from:JSONEncoder().encode(updated))
+        XCTAssertEqual(roundTrip,updated)
+    }
+
+    func testPreviewTextEdgeResizesBoxWithoutStretchingGlyphs() throws {
+        let item = CanvasOverlay(text:"FRAME",x:0.5,y:0.5)
+        let pose = item.motionValue(at:0)
+        let geometry = PreviewObjectGeometry(center:CGPoint(x:100,y:100),size:CGSize(width:80,height:40),
+            anchor:pose.anchor,scaleX:1,scaleY:1,degrees:0)
+        var draft = PreviewObjectDraft(target:.overlay(item.id),operation:.resize(.bottom),time:0,
+            canvas:CGSize(width:200,height:200),geometry:geometry,pose:pose,aspectLocked:true,overlay:item)
+        draft.resize(edge:.bottom,translation:CGSize(width:0,height:10))
+        let updated = try XCTUnwrap(draft.overlay)
+        XCTAssertEqual(try XCTUnwrap(updated.textBoxHeight),0.3,accuracy:0.0001)
+        XCTAssertNil(updated.textBoxWidth)
+        XCTAssertEqual(updated.safeScale,item.safeScale)
+        XCTAssertEqual(updated.motionValue(at:0).axisScale,CGSize(width:1,height:1))
+    }
+
     func testPreviewSelectionPolicyHidesDesignGuidesAndKeepsResize() {
         func mode(_ tab: String?, selected: Bool = true, playing: Bool = false,
                   fullScreen: Bool = false, animating: Bool = false, moving: Bool = false,
@@ -93,6 +167,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(mode(nil), .resize)
         XCTAssertEqual(mode(nil, canResize: false), .corners)
         XCTAssertEqual(mode("조절", canResize: false), .corners)
+        XCTAssertEqual(mode("조절"), .resize)
         XCTAssertEqual(mode("배경", moving: true), .corners)
         XCTAssertEqual(mode(nil, moving: true), .resize)
         XCTAssertEqual(mode("배치", playing: true), .hidden)

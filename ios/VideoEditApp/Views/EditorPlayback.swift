@@ -14,14 +14,19 @@ import Vision
 extension EditorView {
     func pausePlayback() {
         transitionPlaybackRange = nil
-        wantsPlayback = false
+        let wasPlaying = wantsPlayback || player.timeControlStatus == .playing
         player.pause()
+        // 재생 전에 보관했던 정지 이미지가 정지 직후 새 이미지가 준비될 때까지
+        // 플레이어의 마지막 프레임을 덮어쓰지 않도록 폐기합니다.
+        if wasPlaying { cancelPreviewStill(clear:true) }
+        wantsPlayback = false
     }
 
     func seek(by delta: Double) { seek(to: playhead + delta) }
 
     // 커서는 디코딩 완료를 기다리지 않고 손가락 위치를 즉시 반영합니다.
     func updateSeekPosition(_ value: Double) {
+        if previewObjectDraft != nil { cancelDirectPreviewTransform(restoreFrame:false) }
         trimPausedBoundary = nil
         if audioMode && auditionEntry != nil { stopAudioAudition() }
         timelineViewportOffset = 0
@@ -181,7 +186,10 @@ extension EditorView {
                 }
                 isSeeking = false
                 if playAfterPreviewSeek && wantsPlayback {
-                    if finished { player.play() } else { pausePlayback() }
+                    if finished {
+                        cancelPreviewStill(clear:true)
+                        player.play()
+                    } else { pausePlayback() }
                 } else if !wantsPlayback {
                     // 이미 직접 렌더를 요청했습니다. 동일한 시점의 중복 디코딩은 피합니다.
                     schedulePreviewStill(item: item, logicalTime: target)
@@ -195,6 +203,7 @@ extension EditorView {
     }
 
     func togglePlayback() {
+        guard previewObjectDraft == nil else { return }
         trimPausedBoundary = nil
         if motionDraft != nil { toggleMotionPlayback(); return }
         if transitionDraft != nil { playTransitionPreview(); return }
@@ -340,6 +349,7 @@ extension EditorView {
     }
 
     func refreshPreview() {
+        if previewObjectDraft != nil { cancelDirectPreviewTransform(restoreFrame:false) }
         // 새 AVPlayerItem에 이전 합성 결과가 덮이지 않도록 세대를 폐기합니다.
         resetScrubFrameRequests()
         cancelMotionFastFrame()

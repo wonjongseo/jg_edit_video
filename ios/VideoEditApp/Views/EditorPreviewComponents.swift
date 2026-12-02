@@ -425,10 +425,10 @@ enum PreviewSelectionPolicy {
     static func mode(selected: Bool, playing: Bool, fullScreen: Bool, animating: Bool,
                      tab: String?, moving: Bool, canResize: Bool) -> Mode {
         guard selected, !playing, !fullScreen, !animating else { return .hidden }
-        if moving { return canResize && (tab == "배치" || tab == nil) ? .resize : .corners }
+        if moving { return canResize && (tab == "배치" || tab == "조절" || tab == nil) ? .resize : .corners }
         // 서식 조절 중에는 결과물 자체만 확인할 수 있도록 가이드를 숨깁니다.
         if let tab, tab != "입력", tab != "배치", tab != "조절" { return .hidden }
-        if canResize && (tab == "배치" || tab == nil) { return .resize }
+        if canResize && (tab == "배치" || tab == "조절" || tab == nil) { return .resize }
         return .corners
     }
 }
@@ -462,5 +462,200 @@ struct PreviewSelectionCornerShape: Shape {
         path.move(to: CGPoint(x: x0, y: y1-length)); path.addLine(to: CGPoint(x: x0, y: y1)); path.addLine(to: CGPoint(x: x0+length, y: y1))
         path.move(to: CGPoint(x: x1-length, y: y1)); path.addLine(to: CGPoint(x: x1, y: y1)); path.addLine(to: CGPoint(x: x1, y: y1-length))
         return path
+    }
+}
+
+
+// 미리보기의 회전·앵커·비균등 배율과 동일한 좌표계에서 손잡이 위치 및 드래그 방향을 계산합니다.
+enum PreviewResizeEdge: String, CaseIterable {
+    case leading, trailing, top, bottom
+    var horizontal: Bool { self == .leading || self == .trailing }
+    var sign: CGFloat { self == .leading || self == .top ? -1 : 1 }
+    var title: String {
+        switch self {
+        case .leading: return "왼쪽"
+        case .trailing: return "오른쪽"
+        case .top: return "위쪽"
+        case .bottom: return "아래쪽"
+        }
+    }
+}
+
+struct PreviewObjectGeometry {
+    let center: CGPoint
+    let size: CGSize
+    let anchor: CGPoint
+    let scaleX: CGFloat
+    let scaleY: CGFloat
+    let degrees: Double
+
+    private func rotate(_ point: CGPoint) -> CGPoint {
+        let angle = CGFloat(degrees * .pi / 180)
+        return CGPoint(x: point.x * cos(angle) - point.y * sin(angle),
+                       y: point.x * sin(angle) + point.y * cos(angle))
+    }
+
+    func normal(_ edge: PreviewResizeEdge) -> CGPoint {
+        rotate(CGPoint(x: edge.horizontal ? edge.sign : 0, y: edge.horizontal ? 0 : edge.sign))
+    }
+
+    func point(_ edge: PreviewResizeEdge) -> CGPoint {
+        let x: CGFloat = edge.horizontal ? (edge.sign < 0 ? 0 : 1) : 0.5
+        let y: CGFloat = edge.horizontal ? 0.5 : (edge.sign < 0 ? 0 : 1)
+        let pivot = CGPoint(x: center.x + (anchor.x - 0.5) * size.width,
+                            y: center.y + (anchor.y - 0.5) * size.height)
+        let vector = rotate(CGPoint(x: (x-anchor.x)*size.width*scaleX,
+                                    y: (y-anchor.y)*size.height*scaleY))
+        return CGPoint(x:pivot.x+vector.x,y:pivot.y+vector.y)
+    }
+
+    // 드래그는 화면 좌표이므로 회전된 손잡이의 법선에 투영합니다.
+    func factor(_ edge: PreviewResizeEdge, translation: CGSize) -> Double {
+        let direction = normal(edge)
+        let projected = translation.width*direction.x + translation.height*direction.y
+        let fraction = edge.horizontal ? anchor.x : anchor.y
+        let distance = edge.sign < 0 ? fraction : 1-fraction
+        let length = edge.horizontal ? size.width*scaleX : size.height*scaleY
+        guard projected.isFinite, length.isFinite, length > 0 else { return 1 }
+        return max(0.05, Double(1 + projected/max(12,length*max(0.1,distance))))
+    }
+
+    var handleTouchSize: CGFloat {
+        // 작은 스티커에서는 이웃 손잡이가 중심 이동 영역을 가리지 않도록 합니다.
+        min(44,max(20,min(size.width*scaleX,size.height*scaleY)*0.66))
+    }
+}
+
+struct PreviewObjectResizeHandles: View {
+    let geometry: PreviewObjectGeometry
+    let onChange: (PreviewResizeEdge, CGSize) -> Void
+    let onEnd: (PreviewResizeEdge) -> Void
+    let onCancel: (PreviewResizeEdge) -> Void
+
+    var body: some View {
+        ZStack(alignment:.topLeading) {
+            ForEach(PreviewResizeEdge.allCases, id:\.self) { edge in
+                PreviewObjectResizeHandle(edge:edge, touchSize:geometry.handleTouchSize,
+                    onChange:{ onChange(edge,$0) }, onEnd:{ onEnd(edge) }, onCancel:{ onCancel(edge) })
+                    .position(geometry.point(edge))
+            }
+        }
+    }
+}
+
+private struct PreviewObjectResizeHandle: View {
+    let edge: PreviewResizeEdge
+    let touchSize: CGFloat
+    let onChange: (CGSize) -> Void
+    let onEnd: () -> Void
+    let onCancel: () -> Void
+    @GestureState private var active = false
+
+    var body: some View {
+        Circle().fill(AppTheme.accent)
+            .overlay { Circle().stroke(Color.black.opacity(0.85),lineWidth:1.5) }
+            .frame(width:11,height:11)
+            .frame(width:touchSize,height:touchSize)
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.global)
+                .updating($active) { _,state,transaction in state = true; transaction.disablesAnimations = true }
+                .onChanged { onChange($0.translation) }
+                .onEnded { _ in onEnd() })
+            .onChange(of:active) { _,value in
+                if !value { DispatchQueue.main.async { if !active { onCancel() } } }
+            }
+            .onDisappear { onCancel() }
+            .accessibilityLabel(edge.title + " 크기 조절")
+            .accessibilityHint("드래그하여 크기를 조절합니다.")
+    }
+}
+
+enum PreviewObjectOperation: Equatable {
+    case move, resize(PreviewResizeEdge), transform
+}
+
+// 원본은 제스처 중 변경하지 않으며 최신 초안만 렌더링합니다.
+struct PreviewObjectDraft {
+    let target: TrackKind
+    let operation: PreviewObjectOperation
+    let time: Double
+    let canvas: CGSize
+    let geometry: PreviewObjectGeometry
+    let pose: VisualMotionValue
+    let aspectLocked: Bool
+    let originalPIP: VideoLayer?
+    let originalOverlay: CanvasOverlay?
+    var pip: VideoLayer?
+    var overlay: CanvasOverlay?
+    var pinchFactor: Double = 1
+    var rotationDelta: Double = 0
+
+    init(target: TrackKind, operation: PreviewObjectOperation, time: Double, canvas: CGSize,
+         geometry: PreviewObjectGeometry, pose: VisualMotionValue, aspectLocked: Bool,
+         pip: VideoLayer? = nil, overlay: CanvasOverlay? = nil) {
+        self.target = target; self.operation = operation; self.time = time; self.canvas = canvas
+        self.geometry = geometry; self.pose = pose; self.aspectLocked = aspectLocked
+        self.originalPIP = pip; self.originalOverlay = overlay
+        self.pip = pip; self.overlay = overlay
+    }
+
+    var changed: Bool { pip != originalPIP || overlay != originalOverlay }
+
+    mutating func move(to point: CGPoint) {
+        guard hypot(point.x-pose.position.x,point.y-pose.position.y) > 0.000001 else { pip = originalPIP; overlay = originalOverlay; return }
+        if var layer = originalPIP {
+            layer.setMotionPosition(point,at:time,fallback:pose.position); pip = layer
+        }
+        if var item = originalOverlay {
+            item.setStaticPosition(point,at:time); overlay = item
+        }
+    }
+
+    mutating func resize(edge: PreviewResizeEdge, translation: CGSize) {
+        let factor = geometry.factor(edge,translation:translation)
+        guard abs(factor-1) > 0.000001 else { pip = originalPIP; overlay = originalOverlay; return }
+        if var item = originalOverlay, item.text != nil {
+            // 텍스트는 글자 왜곡 대신 상자 너비/높이를 조절합니다.
+            let reference = edge.horizontal ? canvas.width : canvas.height
+            let measured = edge.horizontal ? geometry.size.width : geometry.size.height
+            let initial = Double(measured / max(1,reference) / item.safeScale)
+            if edge.horizontal {
+                item.textBoxWidth = min(1,max(0.15,initial*factor))
+                item.textDesign?.autoWidth = false
+            } else { item.textBoxHeight = min(1,max(0.05,initial*factor)) }
+            overlay = item
+            return
+        }
+        if aspectLocked { applyTransform(factor:factor, degrees:0); return }
+        let old = edge.horizontal ? pose.axisScale.width : pose.axisScale.height
+        let value = min(4,max(0.25,Double(old)*factor))
+        guard abs(value-Double(old)) > 0.000001 else { pip = originalPIP; overlay = originalOverlay; return }
+        if var layer = originalPIP {
+            layer.setDirectAxisScale(value,horizontal:edge.horizontal,at:time); pip = layer
+        }
+        if var item = originalOverlay {
+            item.setDirectAxisScale(value,horizontal:edge.horizontal,at:time); overlay = item
+        }
+    }
+
+    mutating func applyTransform(factor: Double, degrees: Double) {
+        guard factor.isFinite, factor > 0, degrees.isFinite else { return }
+        if var layer = originalPIP {
+            let scale = min(3,max(0.4,pose.scale*factor))
+            if abs(scale-pose.scale) > 0.000001 {
+                layer.setScale(scale,at:time)
+                // 자동 배치 중심은 정적 크기에 의존하므로 현재 중심을 보존합니다.
+                if layer.x == nil { layer.x = pose.position.x }
+                if layer.y == nil { layer.y = pose.position.y }
+            }
+            if abs(degrees) > 0.000001 { layer.setRotation(pose.rotation+degrees,at:time) }
+            pip = layer
+        }
+        if var item = originalOverlay {
+            let scale = min(2,max(0.35,pose.scale*factor))
+            if abs(scale-pose.scale) > 0.000001 { item.setScale(scale,at:time) }
+            if abs(degrees) > 0.000001 { item.setRotation(pose.rotation+degrees,at:time) }
+            overlay = item
+        }
     }
 }

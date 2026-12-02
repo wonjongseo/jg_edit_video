@@ -607,6 +607,8 @@ extension VideoLayer {
 
     var motionPropertyFallback: [String: Double] {
         var result = clip.motionPropertyFallback
+        result["scaleX"] = axisScaleX ?? 1
+        result["scaleY"] = axisScaleY ?? 1
         result["maskScale"] = clip.advancedMask?.scale ?? maskScale ?? 1
         result["maskX"] = clip.advancedMask?.x ?? maskX ?? 0.5
         result["maskY"] = clip.advancedMask?.y ?? maskY ?? 0.5
@@ -620,6 +622,17 @@ extension VideoLayer {
             rotation: rotation ?? 0, opacity: safeOpacity, colorValues: motionPropertyFallback))
         value.scale = min(3, max(0.4, value.scale)); value.opacity = min(1, max(0, value.opacity))
         return value
+    }
+
+    mutating func setDirectAxisScale(_ value: Double, horizontal: Bool, at time: Double) {
+        let channel: VisualMotionChannel = horizontal ? .scaleX : .scaleY
+        let bounded = min(4, max(0.25, value))
+        var tracks = visualTracks
+        tracks[channel] = MotionPoint.offsetting(tracks[channel], at: time-start,
+            to: CGPoint(x: bounded, y: 0),
+            fallback: CGPoint(x: (horizontal ? axisScaleX : axisScaleY) ?? 1, y: 0), xRange: 0.25...4)
+        visualTracks = tracks
+        if horizontal { axisScaleX = bounded } else { axisScaleY = bounded }
     }
 
     mutating func setMotionPosition(_ value: CGPoint, at time: Double, fallback: CGPoint) {
@@ -645,7 +658,8 @@ extension CanvasOverlay {
     }
 
     var motionPropertyFallback: [String: Double] {
-        ["textBackgroundOpacity": textBackgroundOpacity ?? Double(OverlayArtwork.textBackgroundBaseColor(for: self).cgColor.alpha),
+        ["scaleX": axisScaleX ?? 1, "scaleY": axisScaleY ?? 1,
+         "textBackgroundOpacity": textBackgroundOpacity ?? Double(OverlayArtwork.textBackgroundBaseColor(for: self).cgColor.alpha),
          "textFillOpacity": animatedFillOpacity ?? textDesign?.fillOpacity ?? 1]
     }
 
@@ -654,6 +668,17 @@ extension CanvasOverlay {
             rotation: safeRotation, opacity: safeOpacity, colorValues: motionPropertyFallback))
         value.scale = min(2, max(0.35, value.scale)); value.opacity = min(1, max(0, value.opacity))
         return value
+    }
+
+    mutating func setDirectAxisScale(_ value: Double, horizontal: Bool, at time: Double) {
+        let channel: VisualMotionChannel = horizontal ? .scaleX : .scaleY
+        let bounded = min(4, max(0.25, value))
+        var tracks = visualTracks
+        tracks[channel] = MotionPoint.offsetting(tracks[channel], at: time,
+            to: CGPoint(x: bounded, y: 0),
+            fallback: CGPoint(x: (horizontal ? axisScaleX : axisScaleY) ?? 1, y: 0), xRange: 0.25...4)
+        visualTracks = tracks
+        if horizontal { axisScaleX = bounded } else { axisScaleY = bounded }
     }
 
     func animatedText(at time: Double) -> CanvasOverlay {

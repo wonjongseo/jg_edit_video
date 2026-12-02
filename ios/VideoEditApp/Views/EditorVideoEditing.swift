@@ -99,7 +99,7 @@ extension EditorView {
         mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
         contextualMoreTrack = nil; contextualOption = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
-        audioOpenedFromMore = false; audioRevealTrackID = nil
+        audioRevealTrackID = nil
         activeTool = "자르기"; inspectorOpen = false
     }
 
@@ -230,7 +230,7 @@ extension EditorView {
     @ViewBuilder
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
         if tool == .actions {
-            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: "track.main") {
+            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("main",id:clip.id)) {
                 mainClipActionGrid(clip)
             }.accessibilityIdentifier("editor.mainClipPanel")
         } else {

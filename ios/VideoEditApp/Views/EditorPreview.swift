@@ -76,6 +76,17 @@ extension EditorView {
                 Text(canvasDisplayRatio ?? "원본 비율").font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .padding(7).foregroundStyle(.white).background(.black.opacity(0.6), in: Capsule())
                 Spacer(minLength: 4)
+                if showPreviewAspectControl {
+                    Button { previewAspectLocked.toggle() } label: {
+                        Label("비율", systemImage: previewAspectLocked ? "lock.fill" : "lock.open")
+                            .font(.system(size: 11,weight:.semibold))
+                            .foregroundStyle(previewAspectLocked ? AppTheme.accent : .white)
+                            .padding(.horizontal,8).frame(minHeight:44)
+                    }.buttonStyle(.plain)
+                        .disabled(previewObjectDraft != nil)
+                        .accessibilityLabel("가로세로 비율 유지")
+                        .accessibilityValue(previewAspectLocked ? "켜짐" : "꺼짐")
+                }
                 if colorDraft != nil { colorPreviewCompareControls }
             }; Spacer(); HStack {
                 Button { showCanvasBoundary.toggle() } label: {
@@ -94,7 +105,7 @@ extension EditorView {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14))
                         .foregroundStyle(.white).frame(width: 44, height: 44)
                         .background(.black.opacity(0.45), in: Circle())
-                }.disabled(motionDraft != nil || advancedVisualDraft != nil || usesDedicatedTrackWorkspace || (audioMode && (recorder != nil || audioBusy)))
+                }.disabled(previewObjectDraft != nil || motionDraft != nil || advancedVisualDraft != nil || usesDedicatedTrackWorkspace || (audioMode && (recorder != nil || audioBusy)))
                     .accessibilityLabel("전체 화면 미리보기")
             } }.padding(12)
         }.clipped().accessibilityIdentifier("editor.preview")
@@ -126,224 +137,259 @@ extension EditorView {
     }
 
     var previewOverlays: [CanvasOverlay] {
-        motionPreviewProject.canvasOverlays.map { overlayForTimelinePreview($0) }
+        motionPreviewProject.canvasOverlays.map { item in
+            if let draft = previewObjectDraft?.overlay, draft.id == item.id { return draft }
+            return overlayForTimelinePreview(item)
+        }
+    }
+
+    var showPreviewAspectControl: Bool {
+        guard !wantsPlayback, !showFullPreview, !previewLoading, previewError == nil,
+              advancedVisualDraft == nil, motionDraft == nil, !usesDedicatedTrackWorkspace,
+              !audioMode, !canvasMode, transitionDraft == nil, colorDraft == nil, effectDraft == nil else { return false }
+        if let id = pipSelection, !overlayDraftMode,
+           let layer = project.videoLayers?.first(where:{$0.id == id}), layer.locked != true, layer.hidden != true,
+           playhead >= layer.start, playhead < layer.start+layer.clip.duration { return true }
+        if let item = project.canvasOverlays.first(where:{$0.id == overlaySelection}), item.text == nil,
+           item.locked != true, item.hidden != true, item.interval(duration:project.duration).contains(playhead),
+           !stickerMode || stickerTab == "조절" { return true }
+        return false
     }
 
     var overlayPreview: some View {
         GeometryReader { proxy in
             if previewCanvas.width > 0, previewCanvas.height > 0, !previewLoading, previewError == nil {
                 let scale = min(proxy.size.width / previewCanvas.width, proxy.size.height / previewCanvas.height)
-                let width = previewCanvas.width * scale
-                let height = previewCanvas.height * scale
+                let canvas = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
                 ZStack(alignment: .topLeading) {
                     Color.clear
-                    if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil { pipHandles(canvas: CGSize(width: width, height: height)) }
-                    ForEach(previewOverlays.filter {
-                        $0.hidden != true && ($0.interval(duration: project.duration).contains(trimOverlayTime ?? playhead) || (overlayDraftMode && editingOverlay == $0.id))
-                    }) { item in
-                        let pose = item.motionValue(at: trimOverlayTime ?? playhead)
-                        let storedPosition = pose.position
-                        let position = overlayDragPosition?.id == item.id ? (overlayDragPosition?.point ?? storedPosition) : storedPosition
-                        let layoutItem = itemWithPreviewBox(textPreviewItem(item).animatedText(at: trimOverlayTime ?? playhead))
-                        let layout = OverlayArtwork.layout(for: layoutItem, in: CGSize(width: width, height: height))
-                        let size = layout.size
-                        let animationTime = trimOverlayTime ?? playhead
-                        let isAnimationPreview = animationDraftPreview && editingOverlay == item.id
-                        let selected = motionDraft == nil && overlaySelection == item.id
-                        let moving = overlayDragPosition?.id == item.id || overlayBoxDrag?.id == item.id ||
-                            overlayPinch?.id == item.id || overlayRotate?.id == item.id
-                        let editingTab: String? = editingOverlay == item.id ? (textMode ? textTab : stickerMode ? stickerTab : nil) : nil
-                        let guide = PreviewSelectionPolicy.mode(selected: selected, playing: wantsPlayback,
-                            fullScreen: showFullPreview, animating: isAnimationPreview,
-                            tab: editingTab, moving: moving, canResize: item.text != nil && item.locked != true)
-                        let showsResizeHandle = guide == .resize
-                        let animation: OverlayAnimationState = {
-                            if overlayDraftMode && editingOverlay == item.id {
-                                guard isAnimationPreview else {
-                                    if stickerMode && stickerTab == "컬렉션" && overlayDragStart == nil && overlayPinch == nil && overlayRotate == nil {
-                                        return StickerPackLibrary.motion(for: item, elapsed: textAnimationPreviewTime)
-                                    }
-                                    return OverlayAnimationState()
-                                }
-                                let part: OverlayAnimationState.PreviewPart = animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
-                                return OverlayAnimationState.preview(for: item, elapsed: textAnimationPreviewTime, duration: project.duration, part: part)
-                            }
-                            return OverlayAnimationState.value(for: item, time: animationTime, duration: project.duration)
-                        }()
-                        // 드래그 중에는 텍스트의 일시적인 애니메이션 변위를 제거해
-                        // 표시되는 중심과 저장될 중심 및 가이드선이 일치하게 합니다.
-                        let displayedAnimation = item.text != nil && overlayDragPosition?.id == item.id ? OverlayAnimationState() : animation
-                        ArtworkPreview(item: layoutItem, size: size, fontSize: layout.fontSize, gifURL: item.gifFile.map { library.stickerMediaURL($0, projectID: project.id) }, time: stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : (trimOverlayTime ?? playhead) - (item.visibleFrom ?? 0))
-                        // 기존 수동 불투명도는 텍스트에만 적용하고 선택 영역은 편집 가능하게 유지합니다.
-                        .opacity(item.opacity(at: animationTime))
-                        .overlay {
-                            if guide != .hidden {
-                                PreviewSelectionCorners()
-                            }
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if textMode {
-                                if editingOverlay == item.id { textTab = "입력"; textFocused = true }
-                                return
-                            }
-                            if stickerMode { return }
-                            inspectorOpen = true
-                            overlaySelection = item.id
-                            selectedTrack = .overlay(item.id)
-                            pipSelection = nil
-                            activeTool = item.text == nil ? "스티커" : "텍스트"
-                            if item.locked != true && !overlayDraftMode {
-                                if item.text != nil { beginTextMode(item) }
-                                else { beginStickerMode(item) }
-                            }
-                        }
-                        .gesture(overlayMoveGesture(item: item, position: position, size: size,
-                                                    canvas: CGSize(width: width, height: height), isAnimationPreview: isAnimationPreview))
-                        .overlay(alignment: .bottomTrailing) {
-                            if showsResizeHandle {
-                                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                    .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                                    .frame(width: 30, height: 30).background(AppTheme.accent, in: Circle())
-                                    .frame(width: 44, height: 44).contentShape(Rectangle()).offset(x: 14, y: 14)
-                                    .highPriorityGesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { value in
-                                        if overlayBoxDrag?.id != item.id {
-                                            pausePlayback()
-                                            let defaultWidth = min(width * 0.86, min(width, height) * 0.84) / width
-                                            let initialWidth = item.textDesign?.autoWidth == true
-                                                ? Double(size.width / width / item.safeScale)
-                                                : item.textBoxWidth ?? defaultWidth
-                                            let initialHeight = item.textBoxHeight ?? Double(size.height / height / item.safeScale)
-                                            overlayBoxDrag = (item.id, initialWidth, initialWidth, initialHeight, initialHeight, false, false)
-                                        }
-                                        guard let drag = overlayBoxDrag, drag.id == item.id else { return }
-                                        let nextWidth = min(1, max(0.15, drag.initialWidth + Double(value.translation.width) / width / item.safeScale * 2))
-                                        let nextHeight = min(1, max(0.05, drag.initialHeight + Double(value.translation.height) / height / item.safeScale * 2))
-                                        let changedWidth = abs(value.translation.width) > 2
-                                        let changedHeight = abs(value.translation.height) > 2
-                                        overlayBoxDrag = (item.id, drag.initialWidth, nextWidth, drag.initialHeight, nextHeight, changedWidth, changedHeight)
-                                    }.onEnded { _ in
-                                        defer { overlayBoxDrag = nil }
-                                        guard let drag = overlayBoxDrag, drag.id == item.id,
-                                              drag.changedWidth || drag.changedHeight,
-                                              let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
-                                        if !overlayDraftMode { pushUndo() }
-                                        if drag.changedWidth {
-                                            project.overlays?[index].textBoxWidth = drag.width
-                                            project.overlays?[index].textDesign?.autoWidth = false
-                                        }
-                                        if drag.changedHeight { project.overlays?[index].textBoxHeight = drag.height }
-                                        if !overlayDraftMode { persist() }
-                                    })
-                                    .accessibilityLabel("텍스트 상자 크기 조절")
-                            }
-                        }
-                        .simultaneousGesture(MagnificationGesture().onChanged { value in
-                            guard !isAnimationPreview, item.locked != true, overlaySelection == item.id,
-                                  !overlayDraftMode || editingOverlay == item.id, trimDragClipID == nil,
-                                  let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
-                            if overlayPinch == nil {
-                                if !overlayDraftMode && overlayRotate == nil { pushUndo() }
-                                pausePlayback(); overlayPinch = (item.id, project.overlays?[index].scale(at: playhead) ?? 1)
-                            }
-                            guard let state = overlayPinch, state.id == item.id else { return }
-                            project.overlays?[index].setScale(min(2, max(0.35, state.scale * value)), at: playhead)
-                        }.onEnded { _ in
-                            guard overlayPinch?.id == item.id else { return }
-                            overlayPinch = nil; if !overlayDraftMode { persist() }
-                        })
-                        .simultaneousGesture(RotationGesture().onChanged { value in
-                            guard !isAnimationPreview, item.locked != true, overlaySelection == item.id,
-                                  !overlayDraftMode || editingOverlay == item.id, trimDragClipID == nil,
-                                  let index = project.overlays?.firstIndex(where: { $0.id == item.id }) else { return }
-                            if overlayRotate == nil {
-                                if !overlayDraftMode && overlayPinch == nil { pushUndo() }
-                                pausePlayback(); overlayRotate = (item.id, project.overlays?[index].rotation(at: playhead) ?? 0)
-                            }
-                            guard let state = overlayRotate, state.id == item.id else { return }
-                            project.overlays?[index].setRotation(state.degrees + value.degrees, at: playhead)
-                        }.onEnded { _ in
-                            guard overlayRotate?.id == item.id else { return }
-                            overlayRotate = nil; if !overlayDraftMode { persist() }
-                        })
-                        // 텍스트, 배경, 선택 테두리와 핸들을 하나의 좌표계에서 변환합니다.
-                        // 크기/회전/페이드는 장식을 추가한 뒤 적용해야 서로 어긋나지 않습니다.
-                        .compositingGroup()
-                        .scaleEffect(x: displayedAnimation.scale * item.scale(at: animationTime) / item.safeScale * pose.axisScale.width,
-                                     y: displayedAnimation.scale * item.scale(at: animationTime) / item.safeScale * pose.axisScale.height,
-                                     anchor: UnitPoint(x: pose.anchor.x, y: pose.anchor.y))
-                        .rotationEffect(.degrees(item.rotation(at: animationTime) + displayedAnimation.rotation), anchor: UnitPoint(x: pose.anchor.x, y: pose.anchor.y))
-                        .opacity(displayedAnimation.opacity)
-                        .position(x: (position.x + displayedAnimation.x) * width, y: (position.y + displayedAnimation.y) * height)
+                    if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil {
+                        pipHandles(canvas:canvas)
                     }
-                    overlayCenterGuides(width: width, height: height)
-                }.frame(width: width, height: height)
-                    .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                    ForEach(previewOverlays.filter {
+                        $0.hidden != true && ($0.interval(duration:project.duration).contains(trimOverlayTime ?? playhead) ||
+                            (overlayDraftMode && editingOverlay == $0.id))
+                    }) { item in
+                        previewOverlayObject(item,canvas:canvas)
+                    }
+                    overlayCenterGuides(width:canvas.width,height:canvas.height)
+                }.frame(width:canvas.width,height:canvas.height)
+                    .position(x:proxy.size.width/2,y:proxy.size.height/2)
             }
         }.allowsHitTesting(!showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
                            !usesDedicatedTrackWorkspace && !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
-        .onChange(of: overlayMoveGestureActive) { _, active in
-            guard !active else { return }
-            DispatchQueue.main.async {
-                if !overlayMoveGestureActive { resetOverlayMove() }
+        .onChange(of:previewObjectMoveActive) { _,active in
+            if !active { DispatchQueue.main.async {
+                if !previewObjectMoveActive, previewObjectDraft?.operation == .move { cancelDirectPreviewTransform() }
+            } }
+        }
+        .onChange(of:previewObjectTransformActive) { _,active in
+            if !active { DispatchQueue.main.async {
+                if !previewObjectTransformActive, previewObjectDraft?.operation == .transform { cancelDirectPreviewTransform() }
+            } }
+        }
+    }
+
+    @ViewBuilder
+    func previewOverlayObject(_ item: CanvasOverlay, canvas: CGSize) -> some View {
+        let time = trimOverlayTime ?? playhead
+        let pose = item.motionValue(at:time)
+        let layoutItem = textPreviewItem(item.animatedText(at:time))
+        let layout = OverlayArtwork.layout(for:layoutItem,in:canvas)
+        let target = TrackKind.overlay(item.id)
+        let selected = motionDraft == nil && overlaySelection == item.id
+        let moving = previewObjectDraft?.target == target
+        let editingTab: String? = editingOverlay == item.id ? (textMode ? textTab : stickerMode ? stickerTab : nil) : nil
+        let isAnimationPreview = animationDraftPreview && editingOverlay == item.id
+        let guide = PreviewSelectionPolicy.mode(selected:selected,playing:wantsPlayback,fullScreen:showFullPreview,
+            animating:isAnimationPreview,tab:editingTab,moving:moving,canResize:item.locked != true)
+        let animation: OverlayAnimationState = {
+            if overlayDraftMode && editingOverlay == item.id {
+                if !isAnimationPreview {
+                    if stickerMode && stickerTab == "컬렉션" && !moving {
+                        return StickerPackLibrary.motion(for:item,elapsed:textAnimationPreviewTime)
+                    }
+                    return OverlayAnimationState()
+                }
+                let part: OverlayAnimationState.PreviewPart = animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
+                return OverlayAnimationState.preview(for:item,elapsed:textAnimationPreviewTime,duration:project.duration,part:part)
+            }
+            return OverlayAnimationState.value(for:item,time:time,duration:project.duration)
+        }()
+        let displayed = item.text != nil && moving && previewObjectDraft?.operation == .move ? OverlayAnimationState() : animation
+        let geometry = PreviewObjectGeometry(center:CGPoint(x:(pose.position.x+displayed.x)*canvas.width,
+            y:(pose.position.y+displayed.y)*canvas.height),size:layout.size,anchor:pose.anchor,
+            scaleX:displayed.scale*pose.scale/item.safeScale*pose.axisScale.width,
+            scaleY:displayed.scale*pose.scale/item.safeScale*pose.axisScale.height,
+            degrees:pose.rotation+displayed.rotation)
+        ZStack(alignment:.topLeading) {
+            ArtworkPreview(item:layoutItem,size:layout.size,fontSize:layout.fontSize,
+                gifURL:item.gifFile.map { library.stickerMediaURL($0,projectID:project.id) },
+                time:stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : time-(item.visibleFrom ?? 0))
+                .opacity(item.opacity(at:time))
+                .overlay { if guide != .hidden { PreviewSelectionCorners() } }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if textMode {
+                        if editingOverlay == item.id { textTab = "입력"; textFocused = true }
+                        return
+                    }
+                    if stickerMode { return }
+                    selectPreviewObject(target)
+                }
+                .gesture(directPreviewMoveGesture(target:target,geometry:geometry,pose:pose,canvas:canvas))
+                .simultaneousGesture(directPreviewTransformGesture(target:target,geometry:geometry,pose:pose,canvas:canvas))
+                .compositingGroup()
+                .scaleEffect(x:geometry.scaleX,y:geometry.scaleY,anchor:UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
+                .rotationEffect(.degrees(geometry.degrees),anchor:UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
+                .opacity(displayed.opacity)
+                .position(geometry.center)
+            if guide == .resize {
+                directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas)
+            }
+        }.frame(width:canvas.width,height:canvas.height)
+    }
+
+    func selectPreviewObject(_ target: TrackKind) {
+        guard !overlayDraftMode, previewObjectDraft == nil,
+              let row = studioTracks.first(where:{$0.id == target}) else { return }
+        selectTrack(row)
+    }
+
+    func beginDirectPreviewTransform(target: TrackKind, operation: PreviewObjectOperation,
+                                     geometry: PreviewObjectGeometry, pose: VisualMotionValue, canvas: CGSize) -> Bool {
+        var initialGeometry = geometry
+        var initialPose = pose
+        if let draft = previewObjectDraft {
+            if draft.target == target && draft.operation == operation { return true }
+            // 두 손가락 제스처가 시작되면 아직 저장하지 않은 한 손가락 이동을 대체합니다.
+            guard draft.target == target, draft.operation == .move, operation == .transform else { return false }
+            initialGeometry = draft.geometry; initialPose = draft.pose
+            cancelDirectPreviewTransform(restoreFrame:false)
+        }
+        guard scenePhase == .active, !audioBusy, !importing, !previewLoading, previewError == nil, scrubStart == nil,
+              motionDraft == nil, advancedVisualDraft == nil, !showFullPreview, !usesDedicatedTrackWorkspace,
+              trackDrag == nil, trimDragClipID == nil, canvas.width > 0, canvas.height > 0,
+              geometry.size.width > 0, geometry.size.height > 0 else { return false }
+        let pip: VideoLayer?
+        let overlay: CanvasOverlay?
+        switch target {
+        case .pip(let id):
+            guard !overlayDraftMode, let layer = project.videoLayers?.first(where:{$0.id == id}),
+                  layer.locked != true, layer.hidden != true, playhead >= layer.start, playhead < layer.start+layer.clip.duration else { return false }
+            pip = layer; overlay = nil
+        case .overlay(let id):
+            guard !animationDraftPreview, !overlayDraftMode || editingOverlay == id,
+                  let item = project.canvasOverlays.first(where:{$0.id == id}),
+                  item.locked != true, item.hidden != true,
+                  item.interval(duration:project.duration).contains(playhead) || (overlayDraftMode && editingOverlay == id) else { return false }
+            pip = nil; overlay = item
+        default: return false
+        }
+        if operation != .move && selectedTrack != target { return false }
+        if !overlayDraftMode, (selectedTrack != target || !inspectorOpen) { selectPreviewObject(target) }
+        pausePlayback()
+        overlayCenterSnap = .init()
+        previewObjectDraft = PreviewObjectDraft(target:target,operation:operation,time:playhead,canvas:canvas,
+            geometry:initialGeometry,pose:initialPose,aspectLocked:previewAspectLocked,pip:pip,overlay:overlay)
+        return true
+    }
+
+    func updateDirectPreviewTransform(_ draft: PreviewObjectDraft) {
+        previewObjectDraft = draft
+        if draft.pip != nil { updateMotionStill() }
+    }
+
+    func directPreviewMoveGesture(target: TrackKind, geometry: PreviewObjectGeometry,
+                                  pose: VisualMotionValue, canvas: CGSize) -> some Gesture {
+        DragGesture(minimumDistance:4,coordinateSpace:.global)
+            .updating($previewObjectMoveActive) { _,state,transaction in state = true; transaction.disablesAnimations = true }
+            .onChanged { event in
+                guard beginDirectPreviewTransform(target:target,operation:.move,geometry:geometry,pose:pose,canvas:canvas),
+                      var draft = previewObjectDraft else { return }
+                let raw = CGPoint(x:draft.pose.position.x+event.translation.width/draft.canvas.width,
+                                  y:draft.pose.position.y+event.translation.height/draft.canvas.height)
+                let inset: CGPoint
+                if draft.originalOverlay != nil {
+                    inset = CGPoint(x:min(0.5,draft.geometry.size.width*draft.geometry.scaleX/draft.canvas.width/2),
+                                    y:min(0.5,draft.geometry.size.height*draft.geometry.scaleY/draft.canvas.height/2))
+                } else { inset = .zero }
+                let snapped = CanvasCenterSnap.resolve(raw:raw,canvas:draft.canvas,inset:inset,previous:overlayCenterSnap)
+                if (snapped.axes.x && !overlayCenterSnap.x) || (snapped.axes.y && !overlayCenterSnap.y) {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
+                overlayCenterSnap = snapped.axes
+                draft.move(to:snapped.point)
+                updateDirectPreviewTransform(draft)
+            }
+            .onEnded { _ in finishDirectPreviewTransform(target:target,operation:.move) }
+    }
+
+    func directPreviewTransformGesture(target: TrackKind, geometry: PreviewObjectGeometry,
+                                       pose: VisualMotionValue, canvas: CGSize) -> some Gesture {
+        SimultaneousGesture(MagnificationGesture(),RotationGesture())
+            .updating($previewObjectTransformActive) { _,state,transaction in state = true; transaction.disablesAnimations = true }
+            .onChanged { event in
+                guard beginDirectPreviewTransform(target:target,operation:.transform,geometry:geometry,pose:pose,canvas:canvas),
+                      var draft = previewObjectDraft else { return }
+                if let factor = event.first { draft.pinchFactor = Double(factor) }
+                if let angle = event.second { draft.rotationDelta = angle.degrees }
+                draft.applyTransform(factor:draft.pinchFactor,degrees:draft.rotationDelta)
+                updateDirectPreviewTransform(draft)
+            }
+            .onEnded { _ in finishDirectPreviewTransform(target:target,operation:.transform) }
+    }
+
+    func directPreviewResizeHandles(target: TrackKind, geometry: PreviewObjectGeometry,
+                                     pose: VisualMotionValue, canvas: CGSize) -> some View {
+        PreviewObjectResizeHandles(geometry:geometry,onChange:{ edge,translation in
+            guard beginDirectPreviewTransform(target:target,operation:.resize(edge),geometry:geometry,pose:pose,canvas:canvas),
+                  var draft = previewObjectDraft else { return }
+            draft.resize(edge:edge,translation:translation)
+            updateDirectPreviewTransform(draft)
+        },onEnd:{ edge in
+            finishDirectPreviewTransform(target:target,operation:.resize(edge))
+        },onCancel:{ edge in
+            if previewObjectDraft?.target == target, previewObjectDraft?.operation == .resize(edge) { cancelDirectPreviewTransform() }
+        }).frame(width:canvas.width,height:canvas.height)
+    }
+
+    func finishDirectPreviewTransform(target: TrackKind, operation: PreviewObjectOperation) {
+        guard let draft = previewObjectDraft, draft.target == target, draft.operation == operation else { return }
+        guard draft.changed, selectedTrack == target, abs(playhead-draft.time) < 0.000001 else {
+            cancelDirectPreviewTransform(); return
+        }
+        if let original = draft.originalPIP, let updated = draft.pip,
+           let index = project.videoLayers?.firstIndex(where:{$0.id == original.id}),
+           project.videoLayers?[index] == original {
+            previewObjectDraft = nil; overlayCenterSnap = .init(); cancelMotionFastFrame()
+            pushUndo(); project.videoLayers?[index] = updated
+            persist(); refreshPreview()
+        } else if let original = draft.originalOverlay, let updated = draft.overlay,
+                  let index = project.overlays?.firstIndex(where:{$0.id == original.id}),
+                  project.overlays?[index] == original {
+            previewObjectDraft = nil; overlayCenterSnap = .init()
+            if !overlayDraftMode { pushUndo() }
+            project.overlays?[index] = updated
+            if !overlayDraftMode { persist() }
+        } else { cancelDirectPreviewTransform() }
+    }
+
+    func cancelDirectPreviewTransform(restoreFrame: Bool = true) {
+        let hadPIP = previewObjectDraft?.pip != nil
+        previewObjectDraft = nil; overlayCenterSnap = .init()
+        if hadPIP {
+            cancelMotionFastFrame()
+            cancelPreviewStill(clear:true)
+            if restoreFrame, scenePhase == .active, !previewLoading, previewError == nil {
+                seekPreview(immediateStill:true)
             }
         }
     }
 
-    func overlayMoveGesture(item: CanvasOverlay, position: CGPoint, size: CGSize,
-                                    canvas: CGSize, isAnimationPreview: Bool) -> some Gesture {
-        let width = max(1, canvas.width)
-        let height = max(1, canvas.height)
-        return DragGesture(coordinateSpace: .global)
-            .updating($overlayMoveGestureActive) { _, state, transaction in
-                state = true; transaction.disablesAnimations = true
-            }
-            .onChanged { value in
-                guard !isAnimationPreview, item.locked != true, !overlayDraftMode || editingOverlay == item.id else { return }
-                guard overlayDragPosition == nil || overlayDragPosition?.id == item.id else { return }
-                if overlayDragStart == nil {
-                    pausePlayback()
-                    overlayDragStart = position
-                    overlayCenterSnap = CanvasCenterSnap.Axes()
-                    overlaySelection = item.id
-                    selectedTrack = .overlay(item.id)
-                    pipSelection = nil
-                    activeTool = item.text == nil ? "스티커" : "텍스트"
-                }
-                guard let start = overlayDragStart else { return }
-                let insetX = min(0.5, size.width / width / 2)
-                let insetY = min(0.5, size.height / height / 2)
-                let raw = CGPoint(x: start.x + value.translation.width / width,
-                                  y: start.y + value.translation.height / height)
-                if item.text != nil {
-                    let snapped = CanvasCenterSnap.resolve(raw: raw, canvas: CGSize(width: width, height: height),
-                                                           inset: CGPoint(x: insetX, y: insetY), previous: overlayCenterSnap)
-                    if (snapped.axes.x && !overlayCenterSnap.x) || (snapped.axes.y && !overlayCenterSnap.y) {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    }
-                    if overlayCenterSnap != snapped.axes { overlayCenterSnap = snapped.axes }
-                    if overlayDragPosition?.point != snapped.point { overlayDragPosition = (item.id, snapped.point) }
-                } else {
-                    overlayCenterSnap = CanvasCenterSnap.Axes()
-                    overlayDragPosition = (item.id, CGPoint(x: min(1 - insetX, max(insetX, raw.x)),
-                                                           y: min(1 - insetY, max(insetY, raw.y))))
-                }
-            }
-            .onEnded { _ in
-                guard overlayDragPosition?.id == item.id else { return }
-                defer { resetOverlayMove() }
-                guard let draft = overlayDragPosition, draft.id == item.id,
-                      let index = project.overlays?.firstIndex(where: { $0.id == item.id }),
-                      let start = overlayDragStart, hypot(draft.point.x - start.x, draft.point.y - start.y) > 0.0001 else { return }
-                if !overlayDraftMode { pushUndo() }
-                project.overlays?[index].setStaticPosition(draft.point,at:playhead)
-                if !overlayDraftMode { persist() }
-            }
-    }
-
     @ViewBuilder
     func overlayCenterGuides(width: CGFloat, height: CGFloat) -> some View {
-        if overlayMoveGestureActive && overlayDragPosition != nil && !showFullPreview {
+        if previewObjectMoveActive && previewObjectDraft?.operation == .move && !showFullPreview {
             // 실제 영상 사각형에만 표시되는 편집용 가이드입니다. 내보내기에는 포함되지 않습니다.
             let guideColor = Color(red: 1, green: 0.18, blue: 0.25)
             if overlayCenterSnap.x {
@@ -362,9 +408,7 @@ extension EditorView {
     }
 
     func resetOverlayMove() {
-        overlayDragStart = nil
-        overlayDragPosition = nil
-        overlayCenterSnap = CanvasCenterSnap.Axes()
+        cancelDirectPreviewTransform(restoreFrame:false)
     }
 
     func textPreviewItem(_ item: CanvasOverlay) -> CanvasOverlay {
@@ -375,11 +419,4 @@ extension EditorView {
         return preview
     }
 
-    func itemWithPreviewBox(_ item: CanvasOverlay) -> CanvasOverlay {
-        guard let drag = overlayBoxDrag, drag.id == item.id else { return item }
-        var value = item
-        if drag.changedWidth { value.textBoxWidth = drag.width; value.textDesign?.autoWidth = false }
-        if drag.changedHeight { value.textBoxHeight = drag.height }
-        return value
-    }
 }

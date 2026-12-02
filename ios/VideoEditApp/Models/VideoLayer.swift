@@ -128,6 +128,9 @@ struct VideoLayer: Codable, Identifiable, Equatable {
     var x: Double? = nil
     var y: Double? = nil
     var scale: Double? = nil
+    // 일반 편집의 비율 잠금 해제는 새 키 없이 정적 독립 배율을 저장합니다.
+    var axisScaleX: Double? = nil
+    var axisScaleY: Double? = nil
     var opacity: Double? = nil
     var layoutIndex: Int? = nil
     var layoutCell: VideoLayoutCell? = nil

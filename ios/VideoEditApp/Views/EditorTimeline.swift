@@ -950,7 +950,7 @@ extension EditorView {
         contextualMoreTrack = nil
         selectedClipID = nil; selectedTrack = nil
         overlaySelection = nil; pipSelection = nil
-        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        audioTimelineTool = nil; audioSpeedDraft = nil
         audioFadeDraft = nil; audioRevealTrackID = nil
         mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
         activeTool = "자르기"; inspectorOpen = false
@@ -967,7 +967,7 @@ extension EditorView {
         contextualMoreTrack = nil
         selectedClipID = clip.id; selectedTrack = nil
         pipSelection = nil; overlaySelection = nil
-        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        audioTimelineTool = nil; audioSpeedDraft = nil
         audioFadeDraft = nil; audioRevealTrackID = nil
         activeTool = "자르기"; inspectorOpen = true
     }
@@ -982,7 +982,6 @@ extension EditorView {
             contextualMoreTrack = nil
             audioTimelineTool = nil
             audioSpeedDraft = nil
-            audioOpenedFromMore = false
             audioFadeDraft = nil
         }
         selectedTrack = row.id
@@ -1660,46 +1659,33 @@ extension EditorView {
     }
 
     func pipHandles(canvas: CGSize) -> some View {
-        ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, layer in
-            if layer.hidden != true && playhead >= layer.start && playhead < layer.start + layer.clip.duration,
+        ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, original in
+            let layer = previewObjectDraft?.pip?.id == original.id ? (previewObjectDraft?.pip ?? original) : original
+            if layer.hidden != true && playhead >= layer.start && playhead < layer.start+layer.clip.duration,
                let source = pipSizes[layer.id] {
-                let size = layer.fittedSize(in: canvas, source: source)
-                let pose = layer.motionValue(at: playhead, position: layer.defaultPosition(index:index,in:canvas,size:size))
-                let position = pose.position
-                let shown = pipSelection == layer.id ? pipDragPosition ?? position : position
-                Color.clear
-                    .overlay {
-                        if pipSelection == layer.id && !wantsPlayback {
-                            PreviewSelectionCorners(color: AppTheme.video)
-                        }
+                let size = layer.fittedSize(in:canvas,source:source)
+                let pose = layer.motionValue(at:playhead,position:layer.defaultPosition(index:index,in:canvas,size:size))
+                let target = TrackKind.pip(layer.id)
+                let geometry = PreviewObjectGeometry(center:CGPoint(x:pose.position.x*canvas.width,y:pose.position.y*canvas.height),
+                    size:size,anchor:pose.anchor,scaleX:pose.scale/layer.safeScale*pose.axisScale.width,
+                    scaleY:pose.scale/layer.safeScale*pose.axisScale.height,degrees:pose.rotation)
+                let guide = PreviewSelectionPolicy.mode(selected:pipSelection == layer.id,playing:wantsPlayback,
+                    fullScreen:showFullPreview,animating:false,tab:nil,moving:previewObjectDraft?.target == target,
+                    canResize:layer.locked != true)
+                ZStack(alignment:.topLeading) {
+                    Color.clear
+                        .overlay { if guide != .hidden { PreviewSelectionCorners() } }
+                        .frame(width:size.width,height:size.height).contentShape(Rectangle())
+                        .onTapGesture { selectPreviewObject(target) }
+                        .gesture(directPreviewMoveGesture(target:target,geometry:geometry,pose:pose,canvas:canvas))
+                        .simultaneousGesture(directPreviewTransformGesture(target:target,geometry:geometry,pose:pose,canvas:canvas))
+                        .scaleEffect(x:geometry.scaleX,y:geometry.scaleY,anchor:UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
+                        .rotationEffect(.degrees(geometry.degrees),anchor:UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
+                        .position(geometry.center)
+                    if guide == .resize {
+                        directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas)
                     }
-                    .frame(width: size.width, height: size.height)
-                    .scaleEffect(x: layer.scale(at: playhead) / layer.safeScale * pose.axisScale.width,
-                                 y: layer.scale(at: playhead) / layer.safeScale * pose.axisScale.height,
-                                 anchor: UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
-                    .rotationEffect(.degrees(layer.rotation(at: playhead)), anchor: UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if let row = studioTracks.first(where: { $0.id == .pip(layer.id) }) { selectTrack(row) }
-                    }
-                    .gesture(DragGesture(coordinateSpace: .global).onChanged { event in
-                        guard layer.locked != true else { return }
-                        if pipDragStart == nil {
-                            pausePlayback()
-                            if let row = studioTracks.first(where: { $0.id == .pip(layer.id) }) { selectTrack(row) }
-                            pipDragStart = position
-                        }
-                        guard pipSelection == layer.id, let anchor = pipDragStart else { return }
-                        pipDragPosition = CGPoint(x: min(1, max(0, anchor.x + event.translation.width / canvas.width)),
-                                                  y: min(1, max(0, anchor.y + event.translation.height / canvas.height)))
-                    }.onEnded { _ in
-                        defer { pipDragPosition = nil; pipDragStart = nil }
-                        guard let target = pipDragPosition else { return }
-                        editLayer(layer) { value in
-                            value.setMotionPosition(target, at: playhead, fallback: position)
-                        }
-                    })
-                    .position(x: shown.x * canvas.width, y: shown.y * canvas.height)
+                }.frame(width:canvas.width,height:canvas.height)
             }
         }
     }

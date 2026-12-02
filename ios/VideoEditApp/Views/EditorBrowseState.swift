@@ -44,6 +44,7 @@ struct EditorBrowseMemory {
         var anchors: [EditorBrowseKey: String] = [:]
         var recentKeys: [EditorBrowseKey] = []
         var toolOffsets: [String: CGFloat] = [:]
+        var recentTrackToolScopes: [String] = []
     }
     private let positions = AnchorStore()
     static let maxContexts = 128
@@ -76,7 +77,16 @@ struct EditorBrowseMemory {
     func rememberToolOffset(_ value: CGFloat, for mode: String) {
         guard value.isFinite, value >= 0 else { return }
         positions.toolOffsets[mode] = value
+        if mode.hasPrefix("track.") {
+            positions.recentTrackToolScopes.removeAll { $0 == mode }
+            positions.recentTrackToolScopes.append(mode)
+            while positions.recentTrackToolScopes.count > Self.maxContexts {
+                positions.toolOffsets.removeValue(forKey:positions.recentTrackToolScopes.removeFirst())
+            }
+        }
     }
+
+    static func trackToolScope(_ kind: String, id: UUID) -> String { "track.\(kind).\(id.uuidString)" }
 
     static func clampedToolOffset(_ value: CGFloat, maximum: CGFloat) -> CGFloat {
         guard value.isFinite, maximum.isFinite else { return 0 }

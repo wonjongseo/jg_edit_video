@@ -62,7 +62,6 @@ enum AudioEditorTab: String, CaseIterable {
 enum AudioEditTool: String {
     case volume = "음량", fade = "페이드", speed = "속도"
     case voice = "음성 변조 · 소음 완화", keyframe = "구간별 음량"
-    case more = "오디오 더보기"
 }
 
 // 파형 자체는 실제 진폭을 표시하고, 페이드와 키프레임을 별도의 선/표식으로 그립니다.

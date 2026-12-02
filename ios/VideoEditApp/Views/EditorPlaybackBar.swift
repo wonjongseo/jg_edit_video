@@ -81,11 +81,11 @@ extension EditorView {
                     Image(systemName: "forward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("다음 프레임")
             }
-        }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil)
+        }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil || previewObjectDraft != nil)
     }
 
     func workspaceHistoryButtons(buttonWidth: CGFloat) -> some View {
-        let blocked = advancedVisualDraft != nil || textMode || audioBusy || trimDragClipID != nil ||
+        let blocked = previewObjectDraft != nil || advancedVisualDraft != nil || textMode || audioBusy || trimDragClipID != nil ||
             clipDragID != nil || trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil ||
             importing || mainClipSpeedDraft != nil || mainClipRotationDraft != nil
         return HStack(spacing: 0) {
@@ -110,14 +110,14 @@ extension EditorView {
             !canvasMode && transitionDraft == nil && colorDraft == nil && effectDraft == nil && !audioMode &&
             motionDraft == nil && contextualOption == nil && !showLayerManagementPanel &&
             mainClipTool != .speed && mainClipTool != .rotation &&
-            (audioTimelineTool == nil || audioTimelineTool == .more)
+            audioTimelineTool == nil
     }
 
     var workspaceKeyframeBlocked: Bool {
         !showWorkspaceKeyframeControl || audioBusy || importing || previewLoading || previewError != nil ||
             timelineHeldClip != nil || timelinePanTrim != nil || trackDrag != nil || trackRowDrag != nil ||
             trimDragClipID != nil || clipDragID != nil || scrubStart != nil ||
-            overlayDragPosition != nil || overlayPinch != nil || overlayRotate != nil || pipDragPosition != nil
+            previewObjectDraft != nil
     }
 
     @ViewBuilder

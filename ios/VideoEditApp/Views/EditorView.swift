@@ -35,8 +35,6 @@ struct EditorView: View {
     @State var pendingPreviewSeek: Double?
     @State var playAfterPreviewSeek = false
     @State var selectedTrack: TrackKind?
-    @State var overlayPinch: (id: UUID, scale: Double)?
-    @State var overlayRotate: (id: UUID, degrees: Double)?
     @State var trackDrag: TrackDrag?
     @GestureState var trackClipGestureActive = false
     @State var trackRowDrag: TrackRowDrag?
@@ -69,8 +67,6 @@ struct EditorView: View {
     let trackLaneSpacing: CGFloat = 4
     @State var audioLaneHeights: [TrackKind: TimelineAudioLaneHeight] = [:]
     @State var pipSelection: UUID?
-    @State var pipDragStart: CGPoint?
-    @State var pipDragPosition: CGPoint?
     @State var pipSizes: [UUID: CGSize] = [:]
     @State var audioDurations: [String: Double] = [:]
     @State var audioSourceEnds: [String: Double] = [:]
@@ -187,11 +183,11 @@ struct EditorView: View {
     @AppStorage("showCanvasSafeArea") var showCanvasSafeArea = false
     @State var overlaySelection: UUID?
     @State var editingOverlay: UUID?
-    @State var overlayDragStart: CGPoint?
-    @State var overlayDragPosition: (id: UUID, point: CGPoint)?
     @State var overlayCenterSnap = CanvasCenterSnap.Axes()
-    @GestureState var overlayMoveGestureActive = false
-    @State var overlayBoxDrag: (id: UUID, initialWidth: Double, width: Double, initialHeight: Double, height: Double, changedWidth: Bool, changedHeight: Bool)?
+    @State var previewObjectDraft: PreviewObjectDraft?
+    @GestureState var previewObjectMoveActive = false
+    @GestureState var previewObjectTransformActive = false
+    @AppStorage("editor.preview.aspectLocked") var previewAspectLocked = true
     @State var addingVideoLayer = false
     @State var pendingVideoLayout: VideoLayoutPreset = .free
     @State var pendingVideoLayoutRatio: Double = 0.5
@@ -326,7 +322,6 @@ struct EditorView: View {
     @State var audioKeyframeAutoAdd = true
     @State var audioKeyframeCopiedValue: Double?
     @State var audioVolumeApplyAll = false
-    @State var audioOpenedFromMore = false
     @State var audioEditMessage: String?
     @State var audioReconnectRequest: OriginalAudioReconnectRequest?
     @State var showAudioReconnectConfirmation = false
@@ -912,7 +907,10 @@ struct EditorView: View {
                     responsiveWorkspace(size: geometry.size)
                 }
             }
-            .onChange(of: selectedTrack) { _, _ in contextualOption = nil }
+            .onChange(of: selectedTrack) { _, value in
+                contextualOption = nil
+                if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }
+            }
             .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
                 let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }
@@ -1079,7 +1077,7 @@ struct EditorView: View {
                             .padding(.horizontal, 12)
                     }
                 }.frame(minHeight: 44).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
-            }.accessibilityLabel("내보내기").accessibilityIdentifier("editor.export")
+            }.disabled(previewObjectDraft != nil).accessibilityLabel("내보내기").accessibilityIdentifier("editor.export")
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).padding(.horizontal, 8).padding(.vertical, 5)
             .background(AppTheme.surface)
     }

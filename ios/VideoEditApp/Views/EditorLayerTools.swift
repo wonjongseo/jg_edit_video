@@ -27,7 +27,7 @@ extension EditorView {
         contextualMoreTrack = nil
         if title == "텍스트" {
             audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
-            audioOpenedFromMore = false; audioRevealTrackID = nil
+            audioRevealTrackID = nil
             selectedClipID = nil; selectedTrack = nil; overlaySelection = nil; pipSelection = nil
             activeTool = "텍스트"; inspectorOpen = true
             return
@@ -43,7 +43,7 @@ extension EditorView {
             return
         }
         audioFadeDraft = nil
-        audioTimelineTool = nil; audioSpeedDraft = nil; audioOpenedFromMore = false
+        audioTimelineTool = nil; audioSpeedDraft = nil
         if title == "영상 레이어" {
             // 전체 도구는 항상 추가/레이아웃/관리의 진입점입니다.
             // PIP 자체는 타임라인에서 선택할 때만 컨텍스트 편집 메뉴를 엽니다.
@@ -352,7 +352,7 @@ extension EditorView {
                     overlayMoreGrid(item)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: isText ? "track.text" : "track.sticker") {
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope(isText ? "text" : "sticker",id:item.id)) {
                     if isText {
                     mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
                         .disabled(project.duration <= 0)
@@ -419,7 +419,7 @@ extension EditorView {
                             mainClipAction("왼쪽 15°", icon: "rotate.left") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
                             mainClipAction("오른쪽 15°", icon: "rotate.right") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
                             if option == .transform {
-                                mainClipAction("초기화", icon: "arrow.counterclockwise") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
+                                mainClipAction("초기화", icon: "arrow.counterclockwise") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.axisScaleX = nil; $0.axisScaleY = nil; var tracks = $0.visualTracks; tracks[.scaleX] = nil; tracks[.scaleY] = nil; $0.visualTracks = tracks; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
                             }
                         case .opacity:
                             ForEach([25, 50, 75, 100], id: \.self) { value in
@@ -533,7 +533,7 @@ extension EditorView {
                     pipMoreGrid(layer)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: "track.pip") {
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("pip",id:layer.id)) {
                     sharedVideoActionGrid(layer.clip, layer: layer)
                 }
             }

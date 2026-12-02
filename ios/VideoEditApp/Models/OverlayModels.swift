@@ -118,6 +118,9 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var visibleUntil: Double? = nil
     // 선택형 필드로 기존 프로젝트 JSON을 그대로 읽을 수 있습니다.
     var scale: Double? = nil
+    // 일반 편집의 비율 잠금 해제는 새 키 없이 정적 독립 배율을 저장합니다.
+    var axisScaleX: Double? = nil
+    var axisScaleY: Double? = nil
     var rotation: Double? = nil
     var opacity: Double? = nil
     var style: String? = nil

@@ -103,8 +103,6 @@ extension EditorView {
         stickerModeRedo = []
         editingOverlay = nil
         resetOverlayMove()
-        overlayPinch = nil
-        overlayRotate = nil
         inspectorOpen = true
         persist()
     }
@@ -469,6 +467,8 @@ extension EditorView {
             Button("변형·키프레임 초기화", systemImage: "arrow.counterclockwise") {
                 updateOverlayDraft {
                     $0.scale = nil; $0.rotation = nil; $0.opacity = nil
+                    $0.axisScaleX = nil; $0.axisScaleY = nil
+                    var tracks = $0.visualTracks; tracks[.scaleX] = nil; tracks[.scaleY] = nil; $0.visualTracks = tracks
                     $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil
                     $0.stickerFlipX = nil; $0.stickerFlipY = nil; $0.stickerShadow = nil
                 }

@@ -89,8 +89,7 @@ extension EditorView {
         let active = motionDraft != nil
         let enabled = draft.contains(playhead) && !motionPlayAfterBuild &&
             !previewLoading && previewError == nil && trimDragClipID == nil && trackDrag == nil &&
-            clipDragID == nil && overlayDragPosition == nil && overlayPinch == nil && overlayRotate == nil &&
-            pipDragPosition == nil
+            clipDragID == nil && previewObjectDraft == nil
         let title = active ? (hasKey ? "키 삭제" : "키 추가") : "키프레임"
         return Button {
             guard enabled else { return }
@@ -151,7 +150,7 @@ extension EditorView {
         case .overlay(let id):
             selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = draft.label
         }
-        audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil; audioOpenedFromMore = false
+        audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
         motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "속성 조절"
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionLoopSelection = false; motionTimeScale = 1
@@ -261,6 +260,7 @@ extension EditorView {
         return [id:clip]
     }
     var motionPIPOverrides: [UUID: VideoLayer] {
+        if let layer = previewObjectDraft?.pip { return [layer.id:layer] }
         if advancedVisualUsesFastPreview { return advancedVisualPIPOverrides }
         guard let draft = motionDraft, case .pip(let id) = draft.target,
               let layer = motionPreviewProject.videoLayers?.first(where:{$0.id == id}) else { return [:] }
@@ -291,7 +291,7 @@ extension EditorView {
     }
 
     func requestMotionFastFrame() {
-        guard motionFastTask == nil, (motionDraft != nil || advancedVisualUsesFastPreview), !wantsPlayback,
+        guard motionFastTask == nil, (motionDraft != nil || advancedVisualUsesFastPreview || previewObjectDraft?.pip != nil), !wantsPlayback,
               let item = player.currentItem,let composition = item.videoComposition else { return }
         let token = motionFastGeneration
         motionFastTask = Task { @MainActor in
@@ -310,13 +310,13 @@ extension EditorView {
                 let frame = try await EditorPausedFrameRenderer.shared.frame(asset:item.asset,
                     videoComposition:composition,time:time,canvasOverrides:canvas,pipOverrides:pip,motionPreviewTime:logical)
                 guard !Task.isCancelled,motionFastGeneration == token,player.currentItem === item,
-                      !wantsPlayback, (motionFastRevision == revision || advancedVisualUsesFastPreview),
+                      !wantsPlayback, (motionFastRevision == revision || advancedVisualUsesFastPreview || previewObjectDraft?.pip != nil),
                       abs(playhead-logical)<0.000001 else { return }
                 let image = UIImage(cgImage:frame)
                 previewStillImage = image; previewStillTime = logical; previewStillError = nil
             } catch {
                 guard !Task.isCancelled,motionFastGeneration == token,motionFastRevision == revision else { return }
-                previewStillError = error.localizedDescription
+                if previewObjectDraft == nil { previewStillError = error.localizedDescription }
             }
         }
     }
