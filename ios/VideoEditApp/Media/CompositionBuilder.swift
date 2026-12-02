@@ -109,7 +109,8 @@ enum CompositionBuilder {
     // 프로젝트 라이브러리와 UIKit 글꼴/오버레이 준비는 메인 액터에서 수행합니다.
     // 실제 프레임 합성은 FrameCompositor / EditorPausedFrameRenderer의 기존 경로에 남깁니다.
     @MainActor
-    static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false, usePreviewProxies: Bool = false) async throws -> CompositionResult {
+    static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false, usePreviewProxies: Bool = false,
+                     soloAudioCueID: UUID? = nil) async throws -> CompositionResult {
         try Task.checkCancellation()
         guard [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
         let usableClips = try validatedClips(project.clips)
@@ -499,7 +500,7 @@ enum CompositionBuilder {
             videoComposition.instructions = instructions
         }
         let mix = try await AudioCompositionBuilder.make(project: project, library: library,
-            composition: composition, cursor: cursor, videoAudio: videoAudio)
+            composition: composition, cursor: cursor, videoAudio: videoAudio, soloCueID: soloAudioCueID)
         return CompositionResult(composition: composition, audioMix: mix, videoComposition: videoComposition)
     }
 

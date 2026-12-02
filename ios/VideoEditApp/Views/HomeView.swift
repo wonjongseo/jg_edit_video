@@ -237,12 +237,16 @@ struct HomeView: View {
     }
 }
 
-private struct FrameSettingsView: View {
+struct FrameSettingsView: View {
     @AppStorage("appearanceMode") private var appearance = "dark"
     @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultID = ProjectTemplateChoice.askID
     @AppStorage(ProjectTemplateChoice.titleKey) private var defaultIntro = false
     @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
     @AppStorage("defaultExportQuality") private var exportQuality = ExportQuality.p1080.rawValue
+    @AppStorage("editor.clip.tapOpensTools") private var clipTapOpensTools = false
+    @AppStorage("editor.timeline.keyframeSnap") private var keyframeSnap = true
+    @AppStorage("editor.preview.aspectLocked") private var aspectLocked = true
+    @AppStorage("editor.tools.rememberScroll") private var rememberToolScroll = true
     @State private var showDefaults = false
     @State private var showManage = false
 
@@ -261,6 +265,13 @@ private struct FrameSettingsView: View {
                 } label: { Label("화면 테마", systemImage: "circle.lefthalf.filled") }
             }
             Section("편집 환경") {
+                Picker("영상 클립 터치", selection: $clipTapOpensTools) {
+                    Text("클립만 선택").tag(false)
+                    Text("편집 도구 자동 표시").tag(true)
+                }
+                Toggle("키프레임 자석", isOn: $keyframeSnap)
+                Toggle("크기 조절 비율 유지", isOn: $aspectLocked)
+                Toggle("편집 도구 스크롤 위치 기억", isOn: $rememberToolScroll)
                 Button { showDefaults = true } label: {
                     HStack {
                         Label("기본 템플릿", systemImage: "rectangle.stack")

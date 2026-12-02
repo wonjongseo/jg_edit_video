@@ -153,6 +153,8 @@ struct EditorView: View {
     @State var transitionReturnPosition: (time: Double, offset: Double)?
     @State var transitionRefreshTask: Task<Void, Never>?
     @State var transitionPlaybackRange: ClosedRange<Double>?
+    @State var fadeAuditionRange: ClosedRange<Double>?
+    @State var audioSoloPreviewCueID: UUID?
     @AppStorage("transitionFavorites") var transitionFavoriteIDs = ""
     @AppStorage("transitionSampleAutoplay") var transitionSampleAutoplay = true
     @AppStorage("transitionPortraitFraction") var transitionPortraitFraction = 0.65
@@ -188,6 +190,9 @@ struct EditorView: View {
     @GestureState var previewObjectMoveActive = false
     @GestureState var previewObjectTransformActive = false
     @AppStorage("editor.preview.aspectLocked") var previewAspectLocked = true
+    @AppStorage("editor.clip.tapOpensTools") var clipTapOpensTools = false
+    @AppStorage("editor.tools.rememberScroll") var rememberToolScroll = true
+    @State var showEditorPreferences = false
     @State var addingVideoLayer = false
     @State var pendingVideoLayout: VideoLayoutPreset = .free
     @State var pendingVideoLayoutRatio: Double = 0.5
@@ -465,13 +470,14 @@ struct EditorView: View {
             guard let item = notification.object as? AVPlayerItem, item === player.currentItem,
                   wantsPlayback, !isSeeking, !previewLoading,
                   player.currentTime().seconds >= project.duration - 0.08 else { return }
-            if let range = transitionPlaybackRange {
+            if let range = motionLoopRange ?? transitionPlaybackRange {
                 playhead = range.lowerBound
                 seekPreview(playAfter: true)
                 return
             }
+            let end = detailPlaybackRange?.upperBound ?? project.duration
             pausePlayback()
-            playhead = project.duration
+            playhead = end
             schedulePreviewStill(item: item, logicalTime: playhead)
         }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
@@ -481,6 +487,13 @@ struct EditorView: View {
             previewError = failure.map { compositionErrorDetails($0) } ?? "영상 재생 중 합성 오류가 발생했습니다."
         }
         .task(id: mediaMetadataKey) { await loadTrackMetadata() }
+        .onChange(of: audioTimelineTool) { _, tool in
+            if tool != .fade, audioSoloPreviewCueID != nil {
+                audioSoloPreviewCueID = nil; fadeAuditionRange = nil
+                refreshPreview()
+            }
+        }
+        .onChange(of: rememberToolScroll) { _, _ in browseMemory.clearToolOffsets() }
         .onChange(of: mainClipTool) { _, tool in
             if tool != .rotation { discardMainClipRotationDraft() }
         }
@@ -853,6 +866,13 @@ struct EditorView: View {
                 }
             }
         }
+        .sheet(isPresented: $showEditorPreferences) {
+            NavigationStack {
+                FrameSettingsView().toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("닫기") { showEditorPreferences = false } }
+                }
+            }
+        }
         .sheet(isPresented: $showExport) { ExportSheet(project: project, library: library) }
         .onChange(of: showFullPreview) { _, showing in
             if showing { stopAudioAudition() }
@@ -879,39 +899,61 @@ struct EditorView: View {
 
     var editorScreen: some View {
         GeometryReader { geometry in
-            Group {
+            let wideDetails = EditorAdaptiveLayout.usesFullWidthTimeline(geometry.size) &&
+                advancedProcessing == nil && cropEditingClip == nil && !textFocused &&
+                (transitionDraft != nil || canvasMode || textMode || stickerMode || effectDraft != nil ||
+                 colorDraft != nil || audioMode || audioTimelineTool != nil || motionDraft != nil || usesDedicatedTrackWorkspace)
+            let referenceHeight = wideDetails ? EditorAdaptiveLayout.detailTimelineHeight(geometry.size) : 0
+            let modeSize = CGSize(width: geometry.size.width, height: max(1, geometry.size.height-referenceHeight))
+            VStack(spacing: 0) {
+                Group {
                 if advancedProcessing != nil {
                     AnyView(advancedProcessingView)
                 } else if let clip = cropEditingClip {
                     AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
                                                time: cropEditingTime, canApplyAll: cropEditingLayer == nil && project.clips.count > 1, finish: finishMainClipCrop).id(clip.id))
                 } else if transitionDraft != nil {
-                    AnyView(transitionEditorLayout(size: geometry.size))
+                    AnyView(transitionEditorLayout(size: modeSize))
                 } else if canvasMode {
-                    AnyView(canvasEditorLayout(size: geometry.size))
+                    AnyView(canvasEditorLayout(size: modeSize))
                 } else if textMode {
-                    textEditorLayout(size: geometry.size)
+                    textEditorLayout(size: modeSize)
                 } else if stickerMode {
-                    stickerEditorLayout(size: geometry.size)
+                    stickerEditorLayout(size: modeSize)
                 } else if effectDraft != nil || colorDraft != nil {
-                    AnyView(effectEditorLayout(size: geometry.size))
+                    AnyView(effectEditorLayout(size: modeSize))
                 } else if audioMode {
-                    audioEditorLayout(size: geometry.size)
+                    audioEditorLayout(size: modeSize)
                 } else if activeTool == "오디오", let cue = selectedAudioCue, let tool = audioTimelineTool {
-                    AnyView(audioDetailEditorLayout(size: geometry.size, cue: cue, tool: tool))
+                    AnyView(audioDetailEditorLayout(size: modeSize, cue: cue, tool: tool))
                 } else if motionDraft != nil {
-                    AnyView(motionDetailLayout(size: geometry.size))
+                    AnyView(motionDetailLayout(size: modeSize))
                 } else if usesDedicatedTrackWorkspace {
-                    AnyView(dedicatedTrackWorkspace(size: geometry.size))
+                    AnyView(dedicatedTrackWorkspace(size: modeSize))
                 } else {
-                    responsiveWorkspace(size: geometry.size)
+                    responsiveWorkspace(size: modeSize)
+                }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                if wideDetails {
+                    VStack(spacing: 0) {
+                        Divider()
+                        HStack {
+                            Text("타임라인 · 상세 편집 중").font(.caption2.weight(.semibold))
+                            Spacer()
+                            Text(playhead.timeLabel).font(.caption2.monospacedDigit())
+                        }.foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12).frame(height: 22)
+                        timelineContent(compact: false, streamlined: true)
+                            .allowsHitTesting(false)
+                    }.frame(height: referenceHeight).clipped().background(AppTheme.surface)
+                    .accessibilityHint("상세 편집 중 시간은 위의 선택 구간에서 조절하세요.")
                 }
             }
             .onChange(of: selectedTrack) { _, value in
                 contextualOption = nil
                 if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }
             }
-            .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
+            .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(wantsPlayback)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
+                guard !wantsPlayback else { return }
                 let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }
                 // 프레임 간 실제 경과 시간을 사용해 미리보기 속도가 출력과 달라지지 않게 합니다.
@@ -1053,6 +1095,11 @@ struct EditorView: View {
                         Label("프록시 새로 준비", systemImage: "arrow.clockwise")
                     }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
                 }
+                Button {
+                    pausePlayback(); showEditorPreferences = true
+                } label: {
+                    Label("편집 환경 설정", systemImage: "gearshape")
+                }.disabled(overlayDraftMode || motionDraft != nil || previewObjectDraft != nil || audioBusy || importing)
                 Button {
                     pausePlayback(); showEditingTemplates = true
                 } label: {

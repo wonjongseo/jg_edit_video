@@ -614,7 +614,8 @@ extension EditorView {
     }
 
     func closeAudioDetail(_ cue: AudioCue) {
-        let needsRefresh = audioKeyframeDraft != nil
+        let needsRefresh = audioKeyframeDraft != nil || audioSoloPreviewCueID != nil
+        audioSoloPreviewCueID = nil; fadeAuditionRange = nil
         audioKeyframeDraft = nil
         audioVolumeApplyAll = false
         audioFadeDraft = nil
@@ -814,16 +815,27 @@ extension EditorView {
         case .fade:
             if let range = audioRange(cue) {
                 let fades = cue.fadeDurations(for: range.duration)
-                AudioFadeSettings(range: range, fadeIn: fades.0, fadeOut: fades.1,
-                                  preview: { incoming, outgoing in
-                    audioFadeDraft = (cue.id, incoming, outgoing)
-                }) { incoming, outgoing in
-                    audioFadeDraft = nil
-                    updateAudioCue(cue.id) {
-                        $0.fadeInDuration = incoming > 0 ? incoming : nil
-                        $0.fadeOutDuration = outgoing > 0 ? outgoing : nil
-                    }
-                }.onDisappear { if audioFadeDraft?.id == cue.id { audioFadeDraft = nil } }
+                AudioFadeSettings(range: range,
+                    url: library.projectFile(cue.file, projectID: project.id), playhead: playhead,
+                    fadeIn: fades.0, fadeOut: fades.1, inCurve: cue.fadeInCurve ?? .linear,
+                    outCurve: cue.fadeOutCurve ?? .linear, solo: audioSoloPreviewCueID == cue.id,
+                    playbackReady: !previewLoading && previewError == nil,
+                    seek: { seek(to: $0) }, audition: { playFadeRegion(cue, leading: $0) },
+                    toggleSolo: {
+                        audioSoloPreviewCueID = audioSoloPreviewCueID == cue.id ? nil : cue.id
+                        refreshPreview()
+                    }, preview: { incoming, outgoing in
+                        if wantsPlayback { pausePlayback() }
+                        audioFadeDraft = (cue.id, incoming, outgoing)
+                    }, commit: { incoming, outgoing, inCurve, outCurve in
+                        audioFadeDraft = nil
+                        updateAudioCue(cue.id) {
+                            $0.fadeInDuration = incoming > 0 ? incoming : nil
+                            $0.fadeOutDuration = outgoing > 0 ? outgoing : nil
+                            $0.fadeInCurve = inCurve == .linear ? nil : inCurve
+                            $0.fadeOutCurve = outCurve == .linear ? nil : outCurve
+                        }
+                    }).onDisappear { if audioFadeDraft?.id == cue.id { audioFadeDraft = nil } }
             } else {
                 Text("오디오 길이를 불러온 후 조절할 수 있어요.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
             }
@@ -867,6 +879,17 @@ extension EditorView {
                 }
             }
         }
+    }
+
+    func playFadeRegion(_ cue: AudioCue, leading: Bool) {
+        guard !previewLoading, previewError == nil, let range = audioRange(cue), range.duration > 0 else { return }
+        let fades = cue.fadeEnvelope(for: range.duration)
+        let length = min(range.duration, max(1, (leading ? fades.incoming : fades.outgoing) + 0.75))
+        pausePlayback()
+        let scope: ClosedRange<Double> = leading ? (range.start...(range.start+length)) : ((range.end-length)...range.end)
+        fadeAuditionRange = scope
+        playhead = scope.lowerBound
+        togglePlayback()
     }
 
     func updateAudioCue(_ id: UUID, allowLocked: Bool = false, refresh: Bool = true, _ change: (inout AudioCue) -> Void) {

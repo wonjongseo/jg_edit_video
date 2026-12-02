@@ -439,13 +439,13 @@ extension EditorView {
                 }
                 canvasPlacementAction("초기화", icon: "arrow.counterclockwise") { resetCanvasPlacement() }
             }.id("fit")
-            canvasPrecisionSlider("크기", value: canvasDraft?.clip.canvasScale ?? 1, range: 0.3...3, multiplier: 100) { value in
+            canvasPrecisionSlider("크기", value: canvasDraft?.clip.canvasScale ?? 1, range: 0.3...3, multiplier: 100, resetValue: 1) { value in
                 updateCanvasClip(immediate: false) { $0.canvasScale = value }
             }.id("zoom")
-            canvasPrecisionSlider("가로 위치 (X)", value: Double(canvasPosition.x)*2-1, range: -1...1, multiplier: 100) { value in
+            canvasPrecisionSlider("가로 위치 (X)", value: Double(canvasPosition.x)*2-1, range: -1...1, multiplier: 100, resetValue: 0) { value in
                 setCanvasPosition(x: (value+1)/2)
             }.id("position.x")
-            canvasPrecisionSlider("세로 위치 (Y)", value: Double(canvasPosition.y)*2-1, range: -1...1, multiplier: 100) { value in
+            canvasPrecisionSlider("세로 위치 (Y)", value: Double(canvasPosition.y)*2-1, range: -1...1, multiplier: 100, resetValue: 0) { value in
                 setCanvasPosition(y: (value+1)/2)
             }.id("position.y")
             HStack {
@@ -465,7 +465,7 @@ extension EditorView {
         }.scrollTargetLayout()
     }
 
-    func canvasPrecisionSlider(_ title: String, value: Double, range: ClosedRange<Double>, multiplier: Double,
+    func canvasPrecisionSlider(_ title: String, value: Double, range: ClosedRange<Double>, multiplier: Double, resetValue: Double,
                                change: @escaping (Double) -> Void) -> some View {
         let safe = min(range.upperBound, max(range.lowerBound, value.isFinite ? value : 0))
         return VStack(alignment: .leading, spacing: 8) {
@@ -473,7 +473,7 @@ extension EditorView {
                 Text(title).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: title, value: safe, range: range, format: "%.1f%%",
-                                         multiplier: multiplier, onChange: change)
+                                         multiplier: multiplier, resetValue: resetValue, onChange: change)
             }
             Slider(value: Binding(get: { safe }, set: change), in: range, step: 0.005)
                 .tint(AppTheme.accent).accessibilityLabel(title)

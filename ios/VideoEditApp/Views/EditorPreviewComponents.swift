@@ -196,6 +196,7 @@ struct AudioWaveformView: View {
     var showsStatus = false
     var tint: Color? = nil
     var barSpacing: CGFloat = 3
+    var gain: ((Double) -> Double)? = nil
     @State private var waveform: AudioWaveform?
     @State private var loadedURL: URL?
     @State private var failed = false
@@ -206,6 +207,7 @@ struct AudioWaveformView: View {
             let count = max(1, min(640, Int(size.width / max(1, barSpacing))))
             var path = Path()
             var played = Path()
+            var processed = Path()
             for index in 0..<count {
                 let lower = sourceStart + sourceLength * Double(index) / Double(count)
                 let upper = sourceStart + sourceLength * Double(index + 1) / Double(count)
@@ -214,7 +216,12 @@ struct AudioWaveformView: View {
                 let x = (CGFloat(index) + 0.5) * size.width / CGFloat(count)
                 path.move(to: CGPoint(x: x, y: (size.height - height) / 2))
                 path.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
-                if let progress, Double(x / size.width) <= progress {
+                if let gain {
+                    let level = max(0, min(1, gain(Double(x / size.width))))
+                    let h = height * CGFloat(level)
+                    processed.move(to: CGPoint(x: x, y: (size.height - h) / 2))
+                    processed.addLine(to: CGPoint(x: x, y: (size.height + h) / 2))
+                } else if let progress, Double(x / size.width) <= progress {
                     played.move(to: CGPoint(x: x, y: (size.height - height) / 2))
                     played.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
                 }
@@ -222,6 +229,7 @@ struct AudioWaveformView: View {
             let color = tint ?? (showsStatus ? AppTheme.secondaryText.opacity(0.55) : .white.opacity(0.28))
             context.stroke(path, with: .color(color), lineWidth: min(1.5, barSpacing * 0.7))
             context.stroke(played, with: .color(AppTheme.audio), lineWidth: 1.5)
+            context.stroke(processed, with: .color(AppTheme.audio), lineWidth: 1.5)
         }
         .overlay {
             if showsStatus && waveform == nil {
@@ -425,10 +433,10 @@ enum PreviewSelectionPolicy {
     static func mode(selected: Bool, playing: Bool, fullScreen: Bool, animating: Bool,
                      tab: String?, moving: Bool, canResize: Bool) -> Mode {
         guard selected, !playing, !fullScreen, !animating else { return .hidden }
-        if moving { return canResize && (tab == "배치" || tab == "조절" || tab == nil) ? .resize : .corners }
+        if moving { return canResize && (tab == "텍스트 상자" || tab == "조절" || tab == nil) ? .resize : .corners }
         // 서식 조절 중에는 결과물 자체만 확인할 수 있도록 가이드를 숨깁니다.
-        if let tab, tab != "입력", tab != "배치", tab != "조절" { return .hidden }
-        if canResize && (tab == "배치" || tab == "조절" || tab == nil) { return .resize }
+        if let tab, tab != "입력", tab != "텍스트 상자", tab != "조절" { return .hidden }
+        if canResize && (tab == "텍스트 상자" || tab == "조절" || tab == nil) { return .resize }
         return .corners
     }
 }

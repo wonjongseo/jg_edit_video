@@ -714,6 +714,10 @@ enum EditorAdaptiveLayout {
     static func usesFullWidthTimeline(_ size: CGSize) -> Bool {
         size.width >= 960 && size.height >= 560
     }
+    static func detailTimelineHeight(_ size: CGSize) -> CGFloat {
+        guard usesFullWidthTimeline(size) else { return 0 }
+        return min(220, max(130, size.height * 0.27))
+    }
 }
 
 // 일반 작업 공간의 재생 버튼은 좌우 동일 폭으로 배치합니다.

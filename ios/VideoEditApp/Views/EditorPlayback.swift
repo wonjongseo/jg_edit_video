@@ -14,6 +14,7 @@ import Vision
 extension EditorView {
     func pausePlayback() {
         transitionPlaybackRange = nil
+        fadeAuditionRange = nil
         let wasPlaying = wantsPlayback || player.timeControlStatus == .playing
         player.pause()
         // 재생 전에 보관했던 정지 이미지가 정지 직후 새 이미지가 준비될 때까지
@@ -202,6 +203,18 @@ extension EditorView {
         }
     }
 
+    // 상세 애니메이션은 선택 레이어 구간, 페이드는 선택 오디오 구간에서 한 번만 재생합니다.
+    var detailPlaybackRange: ClosedRange<Double>? {
+        if let range = fadeAuditionRange { return range }
+        if audioTimelineTool == .fade, let cue = selectedAudioCue, let range = audioRange(cue),
+           range.end > range.start { return range.start...range.end }
+        if animationDraftPreview, let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
+            return item.interval(duration: project.duration)
+        }
+        if let draft = motionDraft, case .overlay = draft.target { return draft.timelineRange }
+        return nil
+    }
+
     func togglePlayback() {
         guard previewObjectDraft == nil else { return }
         trimPausedBoundary = nil
@@ -219,7 +232,9 @@ extension EditorView {
             do { try configurePlaybackAudio() }
             catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"; return }
             timelineViewportOffset = 0
-            if playhead >= project.duration - 0.02 { playhead = 0 }
+            if let range = detailPlaybackRange {
+                if !range.contains(playhead) || playhead >= range.upperBound - 0.02 { playhead = range.lowerBound }
+            } else if playhead >= project.duration - 0.02 { playhead = 0 }
             if canvasDraft != nil, canvasBuiltRevision != canvasRevision {
                 // Never play the previous canvas composition after a slider change.
                 canvasPlayAfterBuild = true
@@ -372,11 +387,13 @@ extension EditorView {
         guard !project.clips.isEmpty else {
             player.replaceCurrentItem(with: nil)
             cancelPreviewStill(clear: true)
+            previewCanvas = .zero
             previewLoading = false
             return
         }
         previewLoading = true
         let buildingCanvasRevision = canvasDraft == nil ? nil : canvasRevision
+        let soloID = audioTimelineTool == .fade ? audioSoloPreviewCueID : nil
         var snapshot = project
         // 편집 경계는 유지하되 연속된 원본 구간은 디코더에서 하나로 읽습니다.
         if let draft = effectDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
@@ -403,13 +420,13 @@ extension EditorView {
                 let result: CompositionResult
                 if previewProxiesEnabled && !directEditing {
                     do {
-                        result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, usePreviewProxies: true)
+                        result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, usePreviewProxies: true, soloAudioCueID: soloID)
                     } catch {
                         try Task.checkCancellation()
-                        result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720)
+                        result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, soloAudioCueID: soloID)
                     }
                 } else {
-                    result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: directEditing)
+                    result = try await CompositionBuilder.make(project: snapshot, library: library, quality: .p720, forceCustomVideoComposition: directEditing, soloAudioCueID: soloID)
                 }
                 try Task.checkCancellation()
                 let item = AVPlayerItem(asset: result.composition)
@@ -423,6 +440,19 @@ extension EditorView {
                 item.preferredForwardBufferDuration = 2
                 item.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
                 item.videoComposition = result.videoComposition
+                // 새 합성의 준비 프레임을 먼저 렌더합니다. 기존 플레이어/오버레이를 가리지 않고 교체합니다.
+                if player.currentItem != nil, previewStillImage == nil {
+                    let logical = playhead
+                    let target = previewDecodeTime(logical, item: item)
+                    if let frame = try? await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
+                        videoComposition: result.videoComposition, time: target) {
+                        try Task.checkCancellation()
+                        if abs(playhead - logical) < 0.025 {
+                            previewStillImage = UIImage(cgImage: frame); previewStillTime = logical
+                        }
+                    }
+                    try Task.checkCancellation()
+                }
                 player.replaceCurrentItem(with: item)
                 player.actionAtItemEnd = .pause
                 // player status/seek가 지연되더라도 새 효과의 정지 프레임은 바로 준비합니다.
@@ -471,6 +501,11 @@ extension EditorView {
                                 if let range = motionLoopRange ?? transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
                                     playhead = range.lowerBound
                                     seekPreview(playAfter: true)
+                                } else if let range = detailPlaybackRange, time.seconds >= range.upperBound - 0.012 {
+                                    let end = range.upperBound
+                                    pausePlayback()
+                                    playhead = end
+                                    seekPreview(immediateStill: true)
                                 } else {
                                     timelineViewportOffset = 0
                                     playhead = min(project.duration, max(0, time.seconds))

@@ -13,7 +13,7 @@ import Vision
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 enum SharedTextTool: String, CaseIterable, Identifiable {
     case input = "입력", style = "스타일", font = "글꼴", color = "색상", background = "배경"
-    case spacing = "간격", outline = "외곽선", shadow = "그림자", placement = "배치", advanced = "고급", animation = "애니메이션"
+    case spacing = "간격", outline = "외곽선", shadow = "그림자", placement = "텍스트 상자", advanced = "고급", animation = "애니메이션"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -33,9 +33,14 @@ enum SharedTextTool: String, CaseIterable, Identifiable {
 }
 
 extension EditorView {
-    // 새 텍스트/자막만 실제 캔버스에서 측정한 고정 상자 크기로 시작합니다.
-    // 기존 프로젝트 및 명시적으로 자동 맞춤을 선택한 항목은 변경하지 않습니다.
+    // 새 텍스트/자막은 내용에 맞게 커지는 상자로 시작합니다. 기존 명시적 크기는 보존합니다.
     func initializeTextBox(_ item: CanvasOverlay) -> CanvasOverlay {
+        var result = item
+        result.textDesign = result.effectiveTextDesign
+        return result
+    }
+
+    func measuredTextBox(_ item: CanvasOverlay) -> CanvasOverlay {
         let ratio = CGFloat(CanvasAspectRatio.value(project.canvas) ?? 1)
         let canvas = previewCanvas.width > 0 && previewCanvas.height > 0
             ? previewCanvas : CGSize(width: 1080 * ratio, height: 1080)
@@ -87,6 +92,7 @@ extension EditorView {
     }
 
     func finishTextMode(save: Bool) {
+        if wantsPlayback { pausePlayback() }
         resetOverlayMove()
         textFocused = false
         let value = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,6 +127,7 @@ extension EditorView {
             Divider()
             // 입력 중에는 키보드 공간을 확보하고 나머지 도구는 닫을 때 복원합니다.
             if !textFocused {
+            ScrollViewReader { tabs in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                     ForEach(SharedTextTool.allCases) { tool in
@@ -128,11 +135,18 @@ extension EditorView {
                             textTab = tool.rawValue
                             textColorTarget = tool == .background ? "배경색" : "글자색"
                             textFocused = tool == .input
-                            if tool == .animation { textAnimationPreviewTime = 0 }
+                            if tool == .animation {
+                                textAnimationPreviewTime = 0
+                                if let range = detailPlaybackRange, !range.contains(playhead) { seek(to: range.lowerBound) }
+                            }
                         }.frame(minWidth: 74).id(tool.rawValue)
                     }
                 }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
-            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.tabs"), anchor: .leading)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.tabs"),
+                                   validIDs: SharedTextTool.allCases.map(\.rawValue), anchor: .leading)
+              .onAppear { DispatchQueue.main.async { tabs.scrollTo(textTab) } }
+              .onChange(of: textTab) { _, tab in tabs.scrollTo(tab) }
+            }
             Divider()
             }
             if textTab == "입력" {
@@ -240,14 +254,14 @@ extension EditorView {
                 textOutlineDesignPanel(item).id("outline.design")
             } else if textTab == "그림자" {
                 textShadowDesignPanel(item).id("shadow.design")
-            } else if textTab == "배치" {
+            } else if textTab == "텍스트 상자" {
                 textBoxDesignPanel(item).id("box.design")
             } else if textTab == "고급" {
                 textCurveDesignPanel(item).id("curve.design")
             } else {
                 if textTab == "애니메이션" {
                     HStack(spacing: 6) {
-                        ForEach([("인", "등장"), ("아웃", "퇴장"), ("루프", "반복")], id: \.0) { value, label in
+                        ForEach([("인", "시작"), ("아웃", "종료"), ("루프", "반복")], id: \.0) { value, label in
                             textSegment(label, selected: animationTab == value) {
                                 animationTab = value
                                 browseMemory.textAnimationTab = value
@@ -540,24 +554,21 @@ extension EditorView {
     func textAnimationTiming(_ item: CanvasOverlay) -> some View {
         let loop = animationTab == "루프"
         let entering = animationTab == "인"
-        let requested = entering ? item.animationInDuration : item.animationOutDuration
         let current = loop ? item.animationLoop : entering ? item.animationIn : item.animationOut
-        let display = loop ? String(format: "%.1f×", OverlayAnimationState.loopSpeed(for: item))
-            : String(format: "%.1f초", OverlayAnimationState.span(for: item, duration: project.duration, entering: entering))
-        return HStack(spacing: 10) {
-            Text(loop ? "반복 속도" : "효과 길이").font(.system(size: 12, weight: .medium))
-            Slider(value: Binding(
-                get: { loop ? OverlayAnimationState.loopSpeed(for: item) : min(2, max(0.1, requested ?? 0.5)) },
-                set: { value in
-                    updateOverlayDraft {
-                        if loop { $0.animationLoopSpeed = value }
-                        else if entering { $0.animationInDuration = value }
-                        else { $0.animationOutDuration = value }
-                    }
-                }), in: (loop ? 0.5...2.0 : 0.1...2.0), step: 0.1).tint(AppTheme.accent)
-            Text(display).font(.system(size: 11, design: .monospaced)).frame(width: 48, alignment: .trailing)
-        }.padding(.horizontal, 12)
-            .disabled(current == nil || current == "none")
+        let interval = item.interval(duration: project.duration)
+        let limit = min(2, max(0.001, interval.upperBound - interval.lowerBound) / 2)
+        let minimum = min(0.1, limit)
+        let value = loop ? OverlayAnimationState.loopSpeed(for: item) : OverlayAnimationState.span(for: item, duration: project.duration, entering: entering)
+        return textDesignSlider(loop ? "반복 속도" : "효과 길이", value: value,
+            range: loop ? 0.5...2.0 : minimum...max(minimum + 0.00001, limit), step: 0.01,
+            format: loop ? "%.2f×" : "%.2f초", resetValue: loop ? 1 : min(0.5, limit)) { next in
+                updateOverlayDraft {
+                    if loop { $0.animationLoopSpeed = next }
+                    else if entering { $0.animationInDuration = next }
+                    else { $0.animationOutDuration = next }
+                }
+            }.padding(.horizontal, 12)
+            .disabled(current == nil || current == "none" || (!loop && limit <= minimum))
             .opacity(current == nil || current == "none" ? 0.45 : 1)
     }
 
@@ -565,7 +576,7 @@ extension EditorView {
     // and a resolution-independent design model. No composition rebuild per slider tick.
     func updateTextDesign(_ change: (inout TextDesign) -> Void) {
         updateTextDraft { item in
-            var design = item.textDesign ?? TextDesign()
+            var design = item.effectiveTextDesign
             change(&design)
             item.textDesign = design
         }
@@ -573,6 +584,7 @@ extension EditorView {
 
     func textDesignSlider(_ label: String, value: Double, range: ClosedRange<Double>,
                           step: Double = 0.01, multiplier: Double = 1, format: String = "%.0f%%",
+                          resetValue: Double,
                           change: @escaping (Double) -> Void) -> some View {
         let safe = TextDesign.bound(value, range)
         return VStack(alignment: .leading, spacing: 8) {
@@ -580,7 +592,7 @@ extension EditorView {
                 Text(label).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: label, value: safe, range: range, format: format,
-                                         multiplier: multiplier, onChange: change)
+                                         multiplier: multiplier, resetValue: resetValue, onChange: change)
             }
             Slider(value: Binding(get: { safe }, set: change), in: range, step: step)
                 .tint(AppTheme.accent).accessibilityLabel(label)
@@ -591,7 +603,7 @@ extension EditorView {
                      _ range: ClosedRange<Double>, step: Double = 0.01, multiplier: Double = 100,
                      format: String = "%.0f%%") -> some View {
         textDesignSlider(label, value: design[keyPath: key], range: range, step: step, multiplier: multiplier,
-                         format: format) { value in updateTextDesign { $0[keyPath: key] = value } }
+                         format: format, resetValue: TextDesign()[keyPath: key]) { value in updateTextDesign { $0[keyPath: key] = value } }
     }
 
     func designChoice(_ title: String, _ choices: [(String, String)], value: String,
@@ -653,7 +665,7 @@ extension EditorView {
             }
             Text("고정 상자는 내부 여백이 바뀌며, 내용·줄 단위 배경에서는 배경의 폭도 함께 변합니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            designChoice("패딩 조절 · 글자 크기 기준", [("기본", "basic"), ("상세", "detail")],
+            designChoice("패딩 조절 · 기준 크기", [("기본", "basic"), ("상세", "detail")],
                          value: textPaddingDetailed ? "detail" : "basic") { textPaddingDetailed = $0 == "detail" }
             if textPaddingDetailed {
                 designValue("위 여백", d, \.paddingTop, 0...3)
@@ -661,10 +673,10 @@ extension EditorView {
                 designValue("왼쪽 여백", d, \.paddingLeft, 0...3)
                 designValue("오른쪽 여백", d, \.paddingRight, 0...3)
             } else {
-                textDesignSlider("가로 여백", value: (d.paddingLeft + d.paddingRight)/2, range: 0...3, multiplier: 100) {
+                textDesignSlider("가로 여백", value: (d.paddingLeft + d.paddingRight)/2, range: 0...3, multiplier: 100, resetValue: TextDesign().paddingLeft) {
                     value in updateTextDesign { $0.paddingLeft = value; $0.paddingRight = value }
                 }
-                textDesignSlider("세로 여백", value: (d.paddingTop + d.paddingBottom)/2, range: 0...3, multiplier: 100) {
+                textDesignSlider("세로 여백", value: (d.paddingTop + d.paddingBottom)/2, range: 0...3, multiplier: 100, resetValue: TextDesign().paddingTop) {
                     value in updateTextDesign { $0.paddingTop = value; $0.paddingBottom = value }
                 }
             }
@@ -722,52 +734,57 @@ extension EditorView {
     func textSpacingDesignPanel(_ item: CanvasOverlay) -> some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             textDesignSlider("자간", value: item.letterSpacing ?? 0, range: -10...30, step: 0.1,
-                             format: "%.1f") { value in updateTextDraft { $0.letterSpacing = value; if $0.textDesign == nil { $0.textDesign = TextDesign() } } }
+                             format: "%.1f", resetValue: 0) { value in updateTextDraft { $0.letterSpacing = value; if $0.textDesign == nil { $0.textDesign = $0.effectiveTextDesign } } }
             textDesignSlider("행간", value: item.lineSpacing ?? 0, range: 0...30, step: 0.1,
-                             format: "%.1f") { value in updateTextDraft { $0.lineSpacing = value; if $0.textDesign == nil { $0.textDesign = TextDesign() } } }
+                             format: "%.1f", resetValue: 0) { value in updateTextDraft { $0.lineSpacing = value; if $0.textDesign == nil { $0.textDesign = $0.effectiveTextDesign } } }
             designChoice("가로 정렬", [("왼쪽", "left"), ("가운데", "center"), ("오른쪽", "right")],
                          value: item.textAlignment ?? "center") { value in updateTextDraft { $0.textAlignment = value } }
             designChoice("세로 정렬", [("위", "top"), ("가운데", "center"), ("아래", "bottom")],
                          value: item.textDesign?.verticalAlignment ?? "center") { value in updateTextDesign { $0.verticalAlignment = value } }
-            Text("세로 정렬은 고정 높이의 텍스트 상자에서 여유 공간을 조절합니다.")
+            Text("세로 정렬은 최소 높이를 지정했을 때 여유 공간을 조절합니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             designReset { updateTextDraft { $0.letterSpacing = nil; $0.lineSpacing = nil; $0.textAlignment = nil; $0.textDesign?.verticalAlignment = "center" } }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 
     func textBoxDesignPanel(_ item: CanvasOverlay) -> some View {
-        let d = item.textDesign ?? TextDesign()
-        let measured = initializeTextBox(item)
+        let d = item.effectiveTextDesign
+        let measured = measuredTextBox(item)
+        var automatic = item
+        automatic.textBoxWidth = nil; automatic.textBoxHeight = nil
+        automatic.textDesign = d
+        automatic.textDesign?.autoWidth = true
+        let defaultBox = measuredTextBox(automatic)
         return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             designChoice("너비", [("자동 맞춤", "auto"), ("사용자 지정", "fixed")], value: d.autoWidth ? "auto" : "fixed") {
                 value in
                 updateTextDraft { target in
-                    var design = target.textDesign ?? TextDesign()
+                    var design = target.effectiveTextDesign
                     design.autoWidth = value == "auto"
                     target.textDesign = design
-                    if value == "fixed" { target.textBoxWidth = measured.textBoxWidth }
+                    target.textBoxWidth = value == "fixed" ? measured.textBoxWidth : nil
                 }
             }
             if !d.autoWidth {
                 textDesignSlider("상자 너비 · 캔버스 기준", value: item.textBoxWidth ?? measured.textBoxWidth ?? 0.84, range: 0.15...1,
-                                 multiplier: 100) { value in updateTextDraft { $0.textBoxWidth = value } }
+                                 multiplier: 100, resetValue: defaultBox.textBoxWidth ?? 0.84) { value in updateTextDraft { $0.textBoxWidth = value } }
             }
-            designChoice("높이", [("자동 맞춤", "auto"), ("사용자 지정", "fixed")], value: item.textBoxHeight == nil ? "auto" : "fixed") {
+            designChoice("높이", [("자동 맞춤", "auto"), ("최소 높이", "fixed")], value: item.textBoxHeight == nil ? "auto" : "fixed") {
                 value in updateTextDraft { $0.textBoxHeight = value == "auto" ? nil : measured.textBoxHeight }
             }
             if let height = item.textBoxHeight {
                 textDesignSlider("상자 높이 · 캔버스 기준", value: height, range: 0.05...1,
-                                 multiplier: 100) { value in updateTextDraft { $0.textBoxHeight = value } }
+                                 multiplier: 100, resetValue: defaultBox.textBoxHeight ?? 0.15) { value in updateTextDraft { $0.textBoxHeight = value } }
             }
             designChoice("자동 줄바꿈", [("단어", "word"), ("문자", "character"), ("없음", "none")], value: d.wrapping) {
                 value in updateTextDesign { $0.wrapping = value }
             }
-            Text("고정 영역에 넘치는 내용은 글자 크기를 자동으로 줄여 표시합니다. 직접 입력한 줄바꿈은 유지됩니다.")
+            Text("글자 크기는 유지됩니다. 사용자 지정 너비는 줄바꿈 기준이며, 높이는 내용에 맞게 늘어납니다. 캔버스 밖은 출력에서 잘립니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             designReset {
                 updateTextDraft { target in
                     target.textBoxWidth = nil; target.textBoxHeight = nil
-                    target.textDesign?.autoWidth = false; target.textDesign?.wrapping = "word"
+                    target.textDesign?.autoWidth = true; target.textDesign?.wrapping = "word"
                     target = initializeTextBox(target)
                 }
             }
@@ -828,21 +845,22 @@ extension EditorView {
                 }
             }
             if d.curveMode == "circle" {
-                textDesignSlider("원형 반경", value: d.circleRadius ?? 1, range: 1...3, multiplier: 100) {
+                textDesignSlider("원형 반경", value: d.circleRadius ?? 1, range: 1...3, multiplier: 100, resetValue: 1) {
                     value in updateTextDesign { $0.circleRadius = value }
                 }
-                Text("직접 입력한 여러 줄은 동심원으로 배치됩니다. 원형에서는 자동 줄바꿈 대신 원의 크기에 맞춰 글자 크기를 조절합니다.")
+                Text("직접 입력한 여러 줄은 동심원으로 배치됩니다. 원형과 상자는 글자 크기에 맞춰 확장됩니다.")
                     .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             } else {
                 designValue("곡률", d, \.curvature, -1...1)
             }
-            textDesignSlider("글자 각도", value: d.glyphTilt ?? 0, range: -45...45, step: 1, format: "%.0f°") {
+            textDesignSlider("글자 각도", value: d.glyphTilt ?? 0, range: -45...45, step: 1, format: "%.0f°", resetValue: 0) {
                 value in updateTextDesign { $0.glyphTilt = value }
             }
             Text("곡선, 글자 각도, 외곽선 및 그라데이션을 함께 사용할 수 있습니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             designReset { updateTextDesign { $0.curvature = 0; $0.curveMode = nil; $0.circleRadius = nil; $0.glyphTilt = nil } }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+            .padding(.top, EditorInlinePanelMetrics.contentTop)
     }
 
     var userTextPresets: [UserTextStylePreset] {
@@ -871,7 +889,7 @@ extension EditorView {
                 Text("내 스타일").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button { textPresetName = ""; showTextPresetName = true } label: {
-                    Label("저장", systemImage: "plus").frame(minHeight: 44)
+                    Label("내 스타일에 저장", systemImage: "plus").frame(minHeight: 44)
                 }.foregroundStyle(AppTheme.accent)
             }
             if presets.isEmpty {
@@ -907,11 +925,11 @@ extension EditorView {
             Button {
                 textBatchSelection = Set(captions.map(\.id)); showTextBatchSheet = true
             } label: {
-                Label("선택 자막에 서식 일괄 적용", systemImage: "checklist")
+                Label("다른 자막에 스타일 적용", systemImage: "checklist")
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
             }.disabled(captions.isEmpty)
-            Text("자막 내용, 표시 시간, 위치, 키프레임은 유지됩니다. 잠김·숨김 자막은 제외합니다.")
+            Text("현재 스타일을 선택한 자막에 적용합니다. 내용·표시 시간·위치·키프레임은 유지하며 잠김·숨김 자막은 제외합니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             designReset {
                 updateTextDraft {

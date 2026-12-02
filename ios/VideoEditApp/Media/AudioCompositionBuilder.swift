@@ -64,7 +64,7 @@ enum AudioCompositionBuilder {
     @MainActor
     static func make(project: EditProject, library: ProjectLibrary,
                      composition: AVMutableComposition, cursor: CMTime,
-                     videoAudio: [AudioCompositionInput]) async throws -> AVAudioMix {
+                     videoAudio: [AudioCompositionInput], soloCueID: UUID? = nil) async throws -> AVAudioMix {
         let mix = AVMutableAudioMix()
         var inputs = videoAudio
         for cue in project.cues ?? [] {
@@ -80,6 +80,7 @@ enum AudioCompositionBuilder {
                 destination: CMTime(seconds: start, preferredTimescale: 60000), limit: cursor,
                 startsAtFirstSample: true))
         }
+
 
         var metadata: [URL: Source] = [:]
         func audioMetadata(_ url: URL) async throws -> Source? {
@@ -143,6 +144,7 @@ enum AudioCompositionBuilder {
         for (_, item) in ordered {
             try Task.checkCancellation()
             let cue = item.input.cue
+            if let soloCueID, cue.id != soloCueID { continue }
             let span = item.span
             let start = span.source.start.seconds
             let insertAt = span.destination
@@ -197,7 +199,8 @@ enum AudioCompositionBuilder {
             withExtendedLifetime(balancedAsset) {}
             let parameters = slotParameters[slot]
             let outputLength = outputDuration.seconds
-            let (fadeIn, fadeOut) = cue.fadeDurations(for: outputLength)
+            let envelope = cue.fadeEnvelope(for: outputLength)
+            let fadeIn = envelope.incoming, fadeOut = envelope.outgoing
             let pointTimes = (cue.volumePoints ?? []).map { ($0.sourceTime - start) / cue.speed }
                 .filter { $0.isFinite && $0 > 0 && $0 < outputLength }
             let relevantVoices = cue.duckUnderVoice == true
@@ -205,14 +208,14 @@ enum AudioCompositionBuilder {
             let duckTimes = relevantVoices.flatMap { voice in
                 [voice.lowerBound - 0.2, voice.lowerBound, voice.upperBound, voice.upperBound + 0.3].map { $0 - insertAt.seconds }
             }
-            let values = ([fadeIn, outputLength - fadeOut] + pointTimes + duckTimes)
+            let detailedFade = envelope.inCurve != .linear || envelope.outCurve != .linear || !pointTimes.isEmpty || !duckTimes.isEmpty
+            let values = ((detailedFade ? envelope.sampleTimes : []) + [fadeIn, outputLength - fadeOut] + pointTimes + duckTimes)
                 .filter { $0.isFinite && $0 > 0 && $0 < outputLength }
                 .map { CMTimeMinimum(outputDuration, CMTime(seconds: $0, preferredTimescale: 60000)) }
             let ticks = ([CMTime.zero] + values + [outputDuration]).sorted()
             let localDuckIndex = FrameIntervalIndex(relevantVoices) { ($0.lowerBound-0.2, $0.upperBound+0.3) }
             func gain(_ seconds: Double) -> Float {
-                let incoming = fadeIn > 0 ? min(1, max(0, seconds / fadeIn)) : 1
-                let outgoing = fadeOut > 0 ? min(1, max(0, (outputLength - seconds) / fadeOut)) : 1
+                let fadeGain = envelope.gain(at: seconds)
                 let absoluteTime = insertAt.seconds + seconds
                 let duck = localDuckIndex.at(absoluteTime).reduce(1.0) { current, voice in
                     let level: Double
@@ -222,7 +225,7 @@ enum AudioCompositionBuilder {
                     else { level = 1 }
                     return min(current, level)
                 }
-                return min(1, max(0, cue.volume)) * Float(cue.volumeMultiplier(at: start + seconds * cue.speed) * incoming * outgoing * duck)
+                return min(1, max(0, cue.volume)) * Float(cue.volumeMultiplier(at: start + seconds * cue.speed) * fadeGain * duck)
             }
             if fadeIn == 0, fadeOut == 0, pointTimes.isEmpty, relevantVoices.isEmpty {
                 parameters.setVolume(gain(0), at: insertAt)

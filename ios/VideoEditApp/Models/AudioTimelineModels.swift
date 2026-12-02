@@ -181,12 +181,14 @@ struct TimelineAudioMarker: Equatable {
 struct TimelineAudioAnnotations {
     let fadeInFraction: Double
     let fadeOutFraction: Double
+    let envelope: AudioFadeEnvelope
     let keyframes: [TimelineAudioMarker]
 
     init(cue: AudioCue?, range: AudioEditorRange) {
-        let fades = cue?.fadeDurations(for: range.duration) ?? (0, 0)
-        fadeInFraction = range.duration > 0 ? fades.0 / range.duration : 0
-        fadeOutFraction = range.duration > 0 ? fades.1 / range.duration : 0
+        let fades = cue?.fadeEnvelope(for: range.duration) ?? AudioFadeEnvelope(incoming: 0, outgoing: 0, duration: range.duration)
+        envelope = fades
+        fadeInFraction = range.duration > 0 ? fades.incoming / range.duration : 0
+        fadeOutFraction = range.duration > 0 ? fades.outgoing / range.duration : 0
         let volumeKeys = cue?.volumePoints ?? []
         let balanceKeys = (cue?.balancePoints ?? []).filter { balance in
             !volumeKeys.contains { abs($0.sourceTime - balance.sourceTime) < 0.000001 }
@@ -215,8 +217,6 @@ struct TimelineAudioAnnotations {
 
     func fadeLevel(at fraction: Double) -> Double {
         let position = min(1, max(0, fraction))
-        let incoming = fadeInFraction > 0 ? min(1, position / fadeInFraction) : 1
-        let outgoing = fadeOutFraction > 0 ? min(1, (1 - position) / fadeOutFraction) : 1
-        return max(0, min(incoming, outgoing))
+        return envelope.gain(at: position * envelope.duration)
     }
 }

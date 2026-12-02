@@ -163,17 +163,17 @@ final class ProjectModelTests: XCTestCase {
             XCTAssertEqual(mode(tab), .hidden)
         }
         XCTAssertEqual(mode("입력"), .corners)
-        XCTAssertEqual(mode("배치"), .resize)
+        XCTAssertEqual(mode("텍스트 상자"), .resize)
         XCTAssertEqual(mode(nil), .resize)
         XCTAssertEqual(mode(nil, canResize: false), .corners)
         XCTAssertEqual(mode("조절", canResize: false), .corners)
         XCTAssertEqual(mode("조절"), .resize)
         XCTAssertEqual(mode("배경", moving: true), .corners)
         XCTAssertEqual(mode(nil, moving: true), .resize)
-        XCTAssertEqual(mode("배치", playing: true), .hidden)
-        XCTAssertEqual(mode("배치", fullScreen: true), .hidden)
+        XCTAssertEqual(mode("텍스트 상자", playing: true), .hidden)
+        XCTAssertEqual(mode("텍스트 상자", fullScreen: true), .hidden)
         XCTAssertEqual(mode("입력", animating: true), .hidden)
-        XCTAssertEqual(mode("배치", selected: false), .hidden)
+        XCTAssertEqual(mode("텍스트 상자", selected: false), .hidden)
     }
 
     func testCanvasPrecisionPositionPreservesOtherAxis() {
@@ -202,7 +202,7 @@ final class ProjectModelTests: XCTestCase {
 
     func testSharedTextToolOrder() {
         XCTAssertEqual(SharedTextTool.allCases.map(\.rawValue),
-                       ["입력", "스타일", "글꼴", "색상", "배경", "간격", "외곽선", "그림자", "배치", "고급", "애니메이션"])
+                       ["입력", "스타일", "글꼴", "색상", "배경", "간격", "외곽선", "그림자", "텍스트 상자", "고급", "애니메이션"])
     }
 
     func testAdvancedTextDesignRoundTripAndLegacyCompatibility() throws {
@@ -3971,27 +3971,47 @@ final class ProjectModelTests: XCTestCase {
         let narrow = OverlayArtwork.layout(for: item, in: canvas)
         XCTAssertLessThan(narrow.size.width, standard.size.width)
         XCTAssertGreaterThanOrEqual(narrow.size.height, standard.size.height)
-        let fontSize = narrow.fontSize ?? 0
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byWordWrapping
-        let text = NSAttributedString(string: item.text ?? "", attributes: [.font: UIFont.systemFont(ofSize: fontSize, weight: .bold), .paragraphStyle: paragraph])
-        let height = text.boundingRect(with: CGSize(width: narrow.size.width * 0.91, height: 1_000_000), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height
-        XCTAssertLessThanOrEqual(height, narrow.size.height * 0.88 + 1)
+        XCTAssertEqual(narrow.fontSize, standard.fontSize)
+        XCTAssertLessThanOrEqual(narrow.size.height, canvas.height)
     }
 
     @MainActor
-    func testManualTextBoxHeightIsRespectedAndTextFits() {
+    func testManualTextBoxHeightExpandsWithoutReducingFont() {
         let canvas = CGSize(width: 360, height: 640)
-        var item = CanvasOverlay(text: String(repeating: "긴 문장이 잘리지 않아야 합니다. ", count: 8), x: 0.5, y: 0.5)
+        var item = CanvasOverlay(text: "짧은 문장", x: 0.5, y: 0.5)
         item.textBoxWidth = 0.55
         item.textBoxHeight = 0.20
-        let layout = OverlayArtwork.layout(for: item, in: canvas)
-        XCTAssertEqual(layout.size.height, 128, accuracy: 0.001)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byWordWrapping
-        let text = NSAttributedString(string: item.text ?? "", attributes: [.font: UIFont.systemFont(ofSize: layout.fontSize ?? 1, weight: .bold), .paragraphStyle: paragraph])
-        let measured = text.boundingRect(with: CGSize(width: layout.size.width * 0.91, height: 1_000_000), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height
-        XCTAssertLessThanOrEqual(measured, layout.size.height * 0.88 + 1)
+        let short = OverlayArtwork.layout(for: item, in: canvas)
+        XCTAssertGreaterThanOrEqual(short.size.height, 128)
+        item.text = String(repeating: "긴 문장이 여러 줄로 표시됩니다. ", count: 8)
+        let long = OverlayArtwork.layout(for: item, in: canvas)
+        XCTAssertGreaterThan(long.size.height, short.size.height)
+        XCTAssertEqual(long.fontSize, short.fontSize)
+        XCTAssertLessThanOrEqual(long.size.height, canvas.height)
+    }
+
+    @MainActor
+    func testAutoTextBoxGrowsWhenFontSizeIncreases() {
+        let canvas = CGSize(width: 360, height: 640)
+        var item = CanvasOverlay(text: "FRAME", x: 0.5, y: 0.5)
+        let small = OverlayArtwork.layout(for: item, in: canvas)
+        item.fontScale = 2
+        let large = OverlayArtwork.layout(for: item, in: canvas)
+        XCTAssertGreaterThan(large.size.width, small.size.width)
+        XCTAssertGreaterThan(large.size.height, small.size.height)
+        XCTAssertGreaterThan(large.fontSize ?? 0, small.fontSize ?? 0)
+    }
+
+    func testFadeEnvelopeLongAndNonlinearCurves() {
+        let envelope = AudioFadeEnvelope(incoming: 8, outgoing: 2, duration: 10,
+                                         inCurve: .easeIn, outCurve: .smooth)
+        XCTAssertEqual(envelope.incoming, 8)
+        XCTAssertEqual(envelope.outgoing, 2)
+        XCTAssertEqual(envelope.gain(at: 0), 0)
+        XCTAssertEqual(envelope.gain(at: 4), 0.25, accuracy: 0.000001)
+        XCTAssertEqual(envelope.gain(at: 8), 1)
+        XCTAssertEqual(envelope.gain(at: 9), 0.5, accuracy: 0.000001)
+        XCTAssertEqual(envelope.gain(at: 10), 0)
     }
 
     func testTextBoxWidthSurvivesProjectSerialization() throws {

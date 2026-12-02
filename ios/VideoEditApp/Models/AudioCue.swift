@@ -2,6 +2,63 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+// 동일 곡선을 편집 파형과 AVAudioMix에서 사용합니다. 기존 JSON의 nil은 선형입니다.
+enum AudioFadeCurve: String, Codable, CaseIterable, Identifiable {
+    case linear, easeIn, easeOut, smooth
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .linear: return "선형"
+        case .easeIn: return "완만하게"
+        case .easeOut: return "빠르게"
+        case .smooth: return "S자"
+        }
+    }
+    func gain(_ progress: Double) -> Double {
+        let t = min(1, max(0, progress.isFinite ? progress : 0))
+        switch self {
+        case .linear: return t
+        case .easeIn: return t * t
+        case .easeOut: return 1 - (1-t)*(1-t)
+        case .smooth: return t*t*(3-2*t)
+        }
+    }
+}
+
+struct AudioFadeEnvelope: Equatable {
+    let incoming: Double
+    let outgoing: Double
+    let duration: Double
+    let inCurve: AudioFadeCurve
+    let outCurve: AudioFadeCurve
+
+    init(incoming: Double, outgoing: Double, duration: Double,
+         inCurve: AudioFadeCurve = .linear, outCurve: AudioFadeCurve = .linear) {
+        let length = max(0, duration.isFinite ? duration : 0)
+        let a = min(length, max(0, incoming.isFinite ? incoming : 0))
+        let b = min(length, max(0, outgoing.isFinite ? outgoing : 0))
+        let factor = a+b > length && a+b > 0 ? length/(a+b) : 1
+        self.incoming = a*factor; self.outgoing = b*factor; self.duration = length
+        self.inCurve = inCurve; self.outCurve = outCurve
+    }
+    func gain(at seconds: Double) -> Double {
+        let t = min(duration, max(0, seconds.isFinite ? seconds : 0))
+        return (incoming > 0 ? inCurve.gain(t/incoming) : 1) *
+            (outgoing > 0 ? outCurve.gain((duration-t)/outgoing) : 1)
+    }
+    // 음량 키/덕킹과 곱해진 곡선도 충분히 촘촘한 선형 램프로 근사합니다.
+    var sampleTimes: [Double] {
+        var times: [Double] = []
+        if incoming > 0 {
+            times += (0...64).map { incoming*Double($0)/64 }
+        }
+        if outgoing > 0 {
+            times += (0...64).map { duration-outgoing+outgoing*Double($0)/64 }
+        }
+        return times
+    }
+}
+
 struct AudioCue: Identifiable, Codable, Equatable {
     var id = UUID()
     var file: String
@@ -28,6 +85,8 @@ struct AudioCue: Identifiable, Codable, Equatable {
     // 분리 음원의 시간축에서 원본 영상 시간축으로 되돌릴 때 사용하는 오프셋입니다.
     // 이전 버전의 분리 음원은 nil이며, 실제 오디오 메타데이터에서 추정합니다.
     var originalAudioSourceOffset: Double? = nil
+    var fadeInCurve: AudioFadeCurve? = nil
+    var fadeOutCurve: AudioFadeCurve? = nil
     var laneID: UUID { trackID ?? id }
 
     func volumeMultiplier(at sourceTime: Double) -> Double {
@@ -77,12 +136,14 @@ struct AudioCue: Identifiable, Codable, Equatable {
         }
     }
 
+    func fadeEnvelope(for duration: Double) -> AudioFadeEnvelope {
+        AudioFadeEnvelope(incoming: fadeInDuration ?? 0, outgoing: fadeOutDuration ?? 0, duration: duration,
+                          inCurve: fadeInCurve ?? .linear, outCurve: fadeOutCurve ?? .linear)
+    }
+
     func fadeDurations(for duration: Double) -> (Double, Double) {
-        let half = max(0, duration) / 2
-        let incoming = fadeInDuration ?? 0
-        let outgoing = fadeOutDuration ?? 0
-        return (incoming.isFinite ? min(half, max(0, incoming)) : 0,
-                outgoing.isFinite ? min(half, max(0, outgoing)) : 0)
+        let envelope = fadeEnvelope(for: duration)
+        return (envelope.incoming, envelope.outgoing)
     }
 
     // 이동은 실제 재생 구간을 그대로 보존합니다. 일반적인 음원은 시작 시간만 변경합니다.
@@ -132,14 +193,14 @@ struct AudioCue: Identifiable, Codable, Equatable {
         var left = self
         left.trackID = laneID
         left.length = offset
-        left.fadeOutDuration = nil
+        left.fadeOutDuration = nil; left.fadeOutCurve = nil
         var right = self
         right.trackID = laneID
         right.id = UUID()
         right.start = time
         right.sourceStart += offset
         right.length = originalLength - offset
-        right.fadeInDuration = nil
+        right.fadeInDuration = nil; right.fadeInCurve = nil
         return (left, right)
     }
 }
@@ -148,6 +209,8 @@ struct AudioCue: Identifiable, Codable, Equatable {
 struct LinkedOriginalAudioSettings: Codable, Equatable {
     var fadeInDuration: Double?
     var fadeOutDuration: Double?
+    var fadeInCurve: AudioFadeCurve?
+    var fadeOutCurve: AudioFadeCurve?
     var volumePoints: [AudioVolumePoint]?
     var balancePoints: [AudioBalancePoint]?
     var muted: Bool?
@@ -156,6 +219,7 @@ struct LinkedOriginalAudioSettings: Codable, Equatable {
     init(cue: AudioCue) {
         fadeInDuration = cue.fadeInDuration
         fadeOutDuration = cue.fadeOutDuration
+        fadeInCurve = cue.fadeInCurve; fadeOutCurve = cue.fadeOutCurve
         volumePoints = cue.volumePoints
         balancePoints = cue.balancePoints
         muted = cue.muted == true ? true : nil
@@ -163,13 +227,14 @@ struct LinkedOriginalAudioSettings: Codable, Equatable {
     }
 
     var isEmpty: Bool {
-        fadeInDuration == nil && fadeOutDuration == nil && volumePoints?.isEmpty != false && balancePoints?.isEmpty != false &&
+        fadeInDuration == nil && fadeOutDuration == nil && fadeInCurve == nil && fadeOutCurve == nil && volumePoints?.isEmpty != false && balancePoints?.isEmpty != false &&
         muted != true && locked != true
     }
 
     func apply(to cue: inout AudioCue) {
         cue.fadeInDuration = fadeInDuration
         cue.fadeOutDuration = fadeOutDuration
+        cue.fadeInCurve = fadeInCurve; cue.fadeOutCurve = fadeOutCurve
         cue.volumePoints = volumePoints
         cue.balancePoints = balancePoints
         cue.muted = muted

@@ -393,7 +393,7 @@ extension EditorView {
             HStack {
                 Text(title).font(.system(size:12,weight:.medium)); Spacer()
                 EditorNumericValueButton(label: title,value: value,range: 0...max(0.001,limit),
-                    format: "%.2f초",multiplier: 1,onChange: { next in
+                    format: "%.2f초",multiplier: 1,resetValue: min(limit, 0.25),onChange: { next in
                         if isBefore { setTransitionTime(before: next) } else { setTransitionTime(after: next) }
                         scheduleTransitionPreview(immediate: true)
                     }).disabled(limit <= 0.001)

@@ -49,7 +49,7 @@ extension EditorView {
                 HStack(spacing: 4) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(playhead.timeLabel).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        Text("/ " + project.duration.timeLabel).font(.system(size: 10, design: .monospaced))
+                        Text("/ " + (detailPlaybackRange?.upperBound ?? project.duration).timeLabel).font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(AppTheme.secondaryText)
                     }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel("현재 \(playhead.timeLabel), 전체 \(project.duration.timeLabel)")
@@ -67,7 +67,7 @@ extension EditorView {
     func playbackTransportButtons(precision: Bool, extraDisabled: Bool, buttonWidth: CGFloat = 44) -> some View {
         HStack(spacing: 0) {
             if precision {
-                Button { seek(by: -1.0 / 30.0) } label: {
+                Button { seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - 1.0 / 30.0)) } label: {
                     Image(systemName: "backward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("이전 프레임")
             }
@@ -77,7 +77,7 @@ extension EditorView {
                     .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
             if precision {
-                Button { seek(by: 1.0 / 30.0) } label: {
+                Button { seek(to: min(detailPlaybackRange?.upperBound ?? project.duration, playhead + 1.0 / 30.0)) } label: {
                     Image(systemName: "forward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("다음 프레임")
             }

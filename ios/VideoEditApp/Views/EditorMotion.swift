@@ -502,7 +502,7 @@ extension EditorView {
         }
         guard motionDraft != nil,!previewLoading,previewError == nil,!motionPlayAfterBuild else { return }
         do { try configurePlaybackAudio() } catch { importError = error.localizedDescription; return }
-        if let range = motionLoopRange {
+        if let range = motionLoopRange ?? detailPlaybackRange {
             if !range.contains(playhead) || playhead >= range.upperBound - 0.025 { playhead = range.lowerBound }
         } else if playhead >= project.duration-0.02 { playhead = 0 }
         timelineViewportOffset = 0; motionSelectedTime = nil
@@ -707,17 +707,17 @@ extension EditorView {
                         }
                         DisclosureGroup("정밀 위치·확대 설정",isExpanded:$panZoomPrecisionExpanded) {
                         let pose = panZoomEndSelected ? settings.last : settings.first
-                        motionSlider("가로 위치",value:pose.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:nil) { value in
+                        motionSlider("가로 위치",value:pose.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:nil,resetValue:0.5) { value in
                             var next = settings
                             if panZoomEndSelected { next.last.position.x = value } else { next.first.position.x = value }
                             updatePanZoom(next)
                         }
-                        motionSlider("세로 위치",value:pose.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:nil) { value in
+                        motionSlider("세로 위치",value:pose.position.y,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:nil,resetValue:0.5) { value in
                             var next = settings
                             if panZoomEndSelected { next.last.position.y = value } else { next.first.position.y = value }
                             updatePanZoom(next)
                         }
-                        motionSlider("확대",value:pose.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:nil) { value in
+                        motionSlider("확대",value:pose.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:nil,resetValue:1) { value in
                             var next = settings
                             if panZoomEndSelected { next.last.scale = value } else { next.first.scale = value }
                             updatePanZoom(next)
@@ -730,7 +730,7 @@ extension EditorView {
                             next.setFraction(value/draft.duration,end:false,duration:draft.duration)
                             panZoomEndSelected = false; updatePanZoom(next)
                         }
-                        motionSlider("종료",value:settings.endFraction*draft.duration,range:0...draft.duration,format:"%.2f초",multiplier:1,channel:nil) { value in
+                        motionSlider("종료",value:settings.endFraction*draft.duration,range:0...draft.duration,format:"%.2f초",multiplier:1,channel:nil,resetValue:draft.duration) { value in
                             var next = settings
                             next.setFraction(value/draft.duration,end:true,duration:draft.duration)
                             panZoomEndSelected = true; updatePanZoom(next)
@@ -924,7 +924,7 @@ extension EditorView {
     }
 
     func motionSlider(_ label: String,value: Double,range: ClosedRange<Double>,format: String,multiplier: Double = 1,
-                              channel: VisualMotionChannel? = nil, change: @escaping (Double)->Void) -> some View {
+                              channel: VisualMotionChannel? = nil, resetValue: Double? = nil, change: @escaping (Double)->Void) -> some View {
         VStack(spacing:2) {
             HStack {
                 if let channel {
@@ -933,7 +933,7 @@ extension EditorView {
                 Text(label).font(.system(size:14,weight:.medium))
                 Spacer()
                 EditorNumericValueButton(label: label, value: value, range: range, format: format,
-                    multiplier: multiplier,resetValue: channel?.keyframeResetValue,onChange: change).disabled(!motionCanEdit)
+                    multiplier: multiplier,resetValue: resetValue ?? channel?.keyframeResetValue ?? 0,onChange: change).disabled(!motionCanEdit)
             }
             Slider(value:Binding(get:{ min(range.upperBound,max(range.lowerBound,value)) },set:change),in:range)
                 .tint(AppTheme.accent).disabled(!motionCanEdit).frame(minHeight: 36).accessibilityLabel(label)

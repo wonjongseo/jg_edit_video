@@ -594,12 +594,12 @@ extension EditorView {
     func colorSlider(_ title: String, key: WritableKeyPath<ClipColorGrade, Double?>,
                              normal: Double, range: ClosedRange<Double>, percent: Bool = false) -> some View {
         let value = colorDraft?.grade[keyPath: key] ?? normal
-        return colorValueSlider(title, value: value, range: range, read: {
+        return colorValueSlider(title, value: value, range: range, resetValue: normal, read: {
             colorDraft?.grade[keyPath: key] ?? normal
         }, write: { value in updateColorDraft { $0[keyPath: key] = value } }, percent: percent)
     }
 
-    func colorValueSlider(_ title: String, value: Double, range: ClosedRange<Double>,
+    func colorValueSlider(_ title: String, value: Double, range: ClosedRange<Double>, resetValue: Double,
                                   read: @escaping () -> Double, write: @escaping (Double) -> Void,
                                   percent: Bool = false) -> some View {
         VStack(spacing: 2) {
@@ -607,7 +607,7 @@ extension EditorView {
                 Text(title).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: title,value: value,range: range,
-                    format: percent ? "%.0f%%" : "%.2f",multiplier: percent ? 100 : 1,
+                    format: percent ? "%.0f%%" : "%.2f",multiplier: percent ? 100 : 1, resetValue: resetValue,
                     onChange: { next in write(next); scheduleColorPreview(immediate: true) })
             }
             Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, read())) }, set: write),
@@ -685,7 +685,7 @@ extension EditorView {
     func colorAdvancedSlider(_ title: String, key: WritableKeyPath<AdvancedColorGrade, Double>,
                                      range: ClosedRange<Double>) -> some View {
         let read: () -> Double = { (colorDraft?.grade.advancedColor ?? AdvancedColorGrade())[keyPath: key] }
-        return colorValueSlider(title, value: read(), range: range, read: read, write: { value in
+        return colorValueSlider(title, value: read(), range: range, resetValue: AdvancedColorGrade()[keyPath: key], read: read, write: { value in
             updateColorDraft {
                 var settings = $0.advancedColor ?? AdvancedColorGrade()
                 settings[keyPath: key] = value
@@ -754,7 +754,7 @@ extension EditorView {
             let values = colorDraft?.grade.hslAdjustments?.bands ?? HSLAdjustments().bands
             return values.count == 6 ? values[band][keyPath: key] : 0
         }
-        return colorValueSlider(title, value: read(), range: -1...1, read: read, write: { value in
+        return colorValueSlider(title, value: read(), range: -1...1, resetValue: 0, read: read, write: { value in
             updateColorDraft {
                 var settings = $0.hslAdjustments ?? HSLAdjustments()
                 if settings.bands.count != 6 { settings = HSLAdjustments() }

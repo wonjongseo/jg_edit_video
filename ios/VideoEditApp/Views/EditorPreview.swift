@@ -50,7 +50,8 @@ extension EditorView {
             }
             // 기존 정상 프레임이 있으면 정지 프레임을 교체하는 동안 화면을 가리지 않습니다.
             // 실제 새 합성 준비(초기 불러오기/편집 변경)의 로딩 표시는 유지합니다.
-            if trimDragClipID == nil && pipTrimID == nil && (previewLoading || (scrubStart == nil && !wantsPlayback && previewStillTask != nil && previewStillImage == nil)) {
+            if trimDragClipID == nil && pipTrimID == nil && previewError == nil &&
+                previewLoading && previewStillImage == nil && (previewCanvas.width <= 0 || player.currentItem == nil) {
                 ProgressView().tint(.white).accessibilityLabel("미리보기 준비 중")
             } else if trimDragClipID == nil && pipTrimID == nil, let previewError {
                 VStack(spacing: 10) {
@@ -158,7 +159,7 @@ extension EditorView {
 
     var overlayPreview: some View {
         GeometryReader { proxy in
-            if previewCanvas.width > 0, previewCanvas.height > 0, !previewLoading, previewError == nil {
+            if previewCanvas.width > 0, previewCanvas.height > 0, player.currentItem != nil || previewStillImage != nil {
                 let scale = min(proxy.size.width / previewCanvas.width, proxy.size.height / previewCanvas.height)
                 let canvas = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
                 ZStack(alignment: .topLeading) {
@@ -168,7 +169,7 @@ extension EditorView {
                     }
                     ForEach(previewOverlays.filter {
                         $0.hidden != true && ($0.interval(duration:project.duration).contains(trimOverlayTime ?? playhead) ||
-                            (overlayDraftMode && editingOverlay == $0.id))
+                            (!wantsPlayback && overlayDraftMode && editingOverlay == $0.id))
                     }) { item in
                         previewOverlayObject(item,canvas:canvas)
                     }
@@ -176,7 +177,7 @@ extension EditorView {
                 }.frame(width:canvas.width,height:canvas.height)
                     .position(x:proxy.size.width/2,y:proxy.size.height/2)
             }
-        }.allowsHitTesting(!showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
+        }.allowsHitTesting(!previewLoading && previewError == nil && !showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
                            !usesDedicatedTrackWorkspace && !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of:previewObjectMoveActive) { _,active in
             if !active { DispatchQueue.main.async {
@@ -204,7 +205,7 @@ extension EditorView {
         let guide = PreviewSelectionPolicy.mode(selected:selected,playing:wantsPlayback,fullScreen:showFullPreview,
             animating:isAnimationPreview,tab:editingTab,moving:moving,canResize:item.locked != true)
         let animation: OverlayAnimationState = {
-            if overlayDraftMode && editingOverlay == item.id {
+            if !wantsPlayback && overlayDraftMode && editingOverlay == item.id {
                 if !isAnimationPreview {
                     if stickerMode && stickerTab == "컬렉션" && !moving {
                         return StickerPackLibrary.motion(for:item,elapsed:textAnimationPreviewTime)
@@ -225,7 +226,7 @@ extension EditorView {
         ZStack(alignment:.topLeading) {
             ArtworkPreview(item:layoutItem,size:layout.size,fontSize:layout.fontSize,
                 gifURL:item.gifFile.map { library.stickerMediaURL($0,projectID:project.id) },
-                time:stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : time-(item.visibleFrom ?? 0))
+                time:!wantsPlayback && stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : time-(item.visibleFrom ?? 0))
                 .opacity(item.opacity(at:time))
                 .overlay { if guide != .hidden { PreviewSelectionCorners() } }
                 .contentShape(Rectangle())

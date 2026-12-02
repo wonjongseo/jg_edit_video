@@ -220,10 +220,14 @@ extension EditorView {
 
     var effectPreviewTransport: some View {
         VStack(spacing: 1) {
-            Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },
-                                  set: { seek(to: $0) }), in: 0...max(0.001, project.duration))
-                .tint(AppTheme.accent).frame(height: 18).accessibilityLabel("미리보기 재생 위치")
-                .padding(.horizontal, 10)
+            if animationDraftPreview, let range = detailPlaybackRange {
+                standardSelectionTimeStrip(range: range)
+            } else {
+                Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },
+                                      set: { seek(to: $0) }), in: 0...max(0.001, project.duration))
+                    .tint(AppTheme.accent).frame(height: 18).accessibilityLabel("미리보기 재생 위치")
+                    .padding(.horizontal, 10)
+            }
             playbackControls(showKeyframe: false, extraDisabled: canvasMode && canvasSettleTask != nil, compact: true)
         }.background(AppTheme.surface)
     }
@@ -584,6 +588,7 @@ extension EditorView {
                 Spacer()
                 EditorNumericValueButton(label: label,value: value,range: range,
                     format: isIntensity ? "%.0f%%" : "%.2f초",multiplier: isIntensity ? 100 : 1,
+                    resetValue: isIntensity ? 1 : parameter == .start ? range.lowerBound : range.upperBound,
                     onChange: { newValue in
                         guard var draft = effectDraft else { return }
                         draft.set(parameter, value: newValue, id: id)

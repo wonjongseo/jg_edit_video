@@ -989,8 +989,10 @@ extension EditorView {
                         }
                     }.padding(.horizontal, 12).padding(.vertical, 3)
                     .background {
-                        EditorToolScrollMemoryBridge(memory: browseMemory, mode: editorToolMode)
-                            .allowsHitTesting(false).accessibilityHidden(true)
+                        if rememberToolScroll {
+                            EditorToolScrollMemoryBridge(memory: browseMemory, mode: editorToolMode)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
                     }
                 }.id(editorToolMode)
     }

@@ -647,10 +647,10 @@ enum DerivedClipEdit {
         var result = clip; result.id = id
         let speed = min(10, max(0.25, clip.speed))
         result.start = clip.start+start*speed; result.end = clip.start+end*speed
-        if start > 0 { result.fadeIn = nil; result.originalAudioSettings?.fadeInDuration = nil }
+        if start > 0 { result.fadeIn = nil; result.originalAudioSettings?.fadeInDuration = nil; result.originalAudioSettings?.fadeInCurve = nil }
         if end < clip.duration { result.transitionOut = nil; result.transitionTarget = nil
             result.transitionDuration = nil; result.transitionBefore = nil; result.transitionAfter = nil
-            result.originalAudioSettings?.fadeOutDuration = nil
+            result.originalAudioSettings?.fadeOutDuration = nil; result.originalAudioSettings?.fadeOutCurve = nil
         }
         if let kind = clip.visualEffect {
             if let next = ClipEffect(kind:kind,start:clip.effectStart ?? 0,end:clip.effectEnd ?? clip.duration).slice(start..<end) {

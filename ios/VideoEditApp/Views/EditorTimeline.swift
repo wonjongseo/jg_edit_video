@@ -960,16 +960,18 @@ extension EditorView {
         if audioTimelineTool == .keyframe, audioKeyframeDraft != nil { return }
         if motionDraft?.target == .main(clip.id) { return }
         finishMotionEditor(save:true)
-        if selectedClipID != clip.id || selectedTrack != nil || activeTool != "자르기" || mainClipTool == nil {
+        if !clipTapOpensTools || selectedClipID != clip.id || selectedTrack != nil || activeTool != "자르기" || mainClipTool == nil {
             discardMainClipRotationDraft()
-            mainClipTool = .actions; mainClipSpeedDraft = nil
+            mainClipTool = clipTapOpensTools ? .actions : nil
+            mainClipSpeedDraft = nil
         }
+        if wantsPlayback { pausePlayback() }
         contextualMoreTrack = nil
         selectedClipID = clip.id; selectedTrack = nil
         pipSelection = nil; overlaySelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil
         audioFadeDraft = nil; audioRevealTrackID = nil
-        activeTool = "자르기"; inspectorOpen = true
+        activeTool = "자르기"; inspectorOpen = clipTapOpensTools
     }
 
     func selectTrack(_ row: StudioTrack) {

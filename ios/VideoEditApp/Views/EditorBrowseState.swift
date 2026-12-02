@@ -86,6 +86,11 @@ struct EditorBrowseMemory {
         }
     }
 
+    func clearToolOffsets() {
+        positions.toolOffsets.removeAll()
+        positions.recentTrackToolScopes.removeAll()
+    }
+
     static func trackToolScope(_ kind: String, id: UUID) -> String { "track.\(kind).\(id.uuidString)" }
 
     static func clampedToolOffset(_ value: CGFloat, maximum: CGFloat) -> CGFloat {

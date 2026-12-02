@@ -382,44 +382,7 @@ enum OverlayArtwork {
                             design: item.textDesign, outline: item.outline == true, shadow: item.textShadow == true,
                             canvasWidth: canvas.width, canvasHeight: canvas.height)
         if let cached = layoutCache[key] { return cached }
-        if let design = item.textDesign {
-            let layout = AdvancedTextArtwork.layout(item, design: design, canvas: canvas)
-            if layoutCache.count >= 256 { layoutCache.removeAll(keepingCapacity: true) }
-            layoutCache[key] = layout
-            return layout
-        }
-        let defaultWidth = min(canvas.width * 0.86, edge * 0.84)
-        let baseWidth = item.textBoxWidth.map { min(1, max(0.15, $0)) * canvas.width } ?? defaultWidth
-        let width = min(canvas.width * 0.96, max(1, baseWidth * item.safeScale))
-        let maxHeight = max(1, canvas.height * 0.96)
-        let manualHeight = item.textBoxHeight.map { min(maxHeight, max(canvas.height * 0.05, $0 * canvas.height * item.safeScale)) }
-        let availableHeight = manualHeight ?? maxHeight
-        let desiredFont = max(1, min(edge * 0.16 * 0.43 * item.safeScale, width * 0.14))
-        func textHeight(_ fontSize: CGFloat) -> CGFloat {
-            let weight: UIFont.Weight = item.style == "clean" ? .semibold : item.style == "cinema" ? .regular : .bold
-            let base = item.fontName.flatMap { UIFont(name: $0, size: fontSize) } ?? UIFont.systemFont(ofSize: fontSize, weight: weight)
-            let font: UIFont
-            if item.isItalic == true, let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.traitItalic)) {
-                font = UIFont(descriptor: descriptor, size: fontSize)
-            } else { font = base }
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineBreakMode = .byWordWrapping
-            paragraph.lineSpacing = CGFloat(max(0, item.lineSpacing ?? 0)) * fontSize / 20
-            let string = NSAttributedString(string: text.isEmpty ? " " : text, attributes: [.font: font, .paragraphStyle: paragraph, .kern: (item.letterSpacing ?? 0) * Double(fontSize) / 20])
-            return ceil(string.boundingRect(with: CGSize(width: width * 0.91, height: 1_000_000), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height)
-        }
-        var fontSize = desiredFont
-        if textHeight(fontSize) > availableHeight * 0.84 {
-            var low: CGFloat = 0.1, high = fontSize
-            for _ in 0..<14 {
-                let middle = (low + high) / 2
-                if textHeight(middle) <= availableHeight * 0.84 { low = middle } else { high = middle }
-            }
-            fontSize = low
-        }
-        let automaticHeight = min(maxHeight, max(min(edge * 0.16 * item.safeScale, maxHeight), ceil(textHeight(fontSize) / 0.88) + 2))
-        let height = manualHeight ?? automaticHeight
-        let layout = Layout(size: CGSize(width: width, height: height), fontSize: fontSize)
+        let layout = AdvancedTextArtwork.layout(item, design: item.effectiveTextDesign, canvas: canvas)
         if layoutCache.count >= 256 { layoutCache.removeAll(keepingCapacity: true) }
         layoutCache[key] = layout
         return layout
@@ -493,46 +456,9 @@ enum OverlayArtwork {
         format.opaque = false
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             let rect = CGRect(origin: .zero, size: size)
-            if let value = item.text {
-                if let design = item.textDesign {
-                    AdvancedTextArtwork.draw(item, design: design, rect: rect,
-                        fontSize: suppliedFontSize ?? min(size.height * 0.43, size.width * 0.14), context: context.cgContext)
-                    return
-                }
-                let foreground = textForegroundColor(for: item)
-                let background = textBackgroundColor(for: item)
-                let weight: UIFont.Weight = item.style == "clean" ? .semibold : item.style == "cinema" ? .regular : .bold
-                background.setFill()
-                UIBezierPath(roundedRect: rect, cornerRadius: size.height * 0.16).fill()
-                let para = NSMutableParagraphStyle()
-                para.alignment = item.textAlignment == "left" ? .left : item.textAlignment == "right" ? .right : .center
-                para.lineBreakMode = .byWordWrapping
-                let fontSize = suppliedFontSize ?? min(size.height * 0.43, size.width * 0.14)
-                para.lineSpacing = CGFloat(max(0, item.lineSpacing ?? 0)) * fontSize / 20
-                let baseFont = item.fontName.flatMap { UIFont(name: $0, size: fontSize) } ?? UIFont.systemFont(ofSize: fontSize, weight: weight)
-                let font: UIFont
-                if item.isItalic == true, let descriptor = baseFont.fontDescriptor.withSymbolicTraits(baseFont.fontDescriptor.symbolicTraits.union(.traitItalic)) {
-                    font = UIFont(descriptor: descriptor, size: fontSize)
-                } else { font = baseFont }
-                var attributes: [NSAttributedString.Key: Any] = [
-                    .font: font, .foregroundColor: foreground, .paragraphStyle: para,
-                    .kern: (item.letterSpacing ?? 0) * Double(fontSize) / 20
-                ]
-                if item.isUnderlined == true { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-                if item.outline == true { attributes[.strokeColor] = UIColor.black; attributes[.strokeWidth] = -3.0 }
-                if item.textShadow == true {
-                    let shadow = NSShadow()
-                    shadow.shadowColor = UIColor.black.withAlphaComponent(0.8)
-                    shadow.shadowBlurRadius = fontSize * 0.12
-                    shadow.shadowOffset = CGSize(width: fontSize * 0.06, height: fontSize * 0.08)
-                    attributes[.shadow] = shadow
-                }
-                let inset = rect.insetBy(dx: size.width * 0.045, dy: size.height * 0.06)
-                let string = NSAttributedString(string: value, attributes: attributes)
-                let measured = string.boundingRect(with: inset.size, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-                let height = min(inset.height, ceil(measured.height))
-                string.draw(with: CGRect(x: inset.minX, y: rect.midY - height / 2, width: inset.width, height: height),
-                            options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            if item.text != nil {
+                AdvancedTextArtwork.draw(item, design: item.effectiveTextDesign, rect: rect,
+                    fontSize: suppliedFontSize ?? min(size.height * 0.43, size.width * 0.14), context: context.cgContext)
             } else {
                 drawSticker(item, in: rect, context: context.cgContext, importedFrame: importedFrame)
             }
@@ -816,8 +742,9 @@ enum AdvancedTextArtwork {
         let shadow = item.textShadow == true ? (bound(d.shadowDistance, 0...1.5) + 2 * bound(d.shadowBlur, 0...1)) * font : 0
         // 배경 테두리는 내부 스트로크이므로 텍스트 측정에 포함하지 않습니다.
         let tilt = abs(bound(d.glyphTilt ?? 0, -45...45)) / 45 * font * 0.5
-        return Metrics(top: bound(d.paddingTop, 0...3) * font, bottom: bound(d.paddingBottom, 0...3) * font,
-            left: bound(d.paddingLeft, 0...3) * font, right: bound(d.paddingRight, 0...3) * font,
+        let paddingUnit = font / max(0.25, bound(d.fontScale, 0.25...3, fallback: 1))
+        return Metrics(top: bound(d.paddingTop, 0...3) * paddingUnit, bottom: bound(d.paddingBottom, 0...3) * paddingUnit,
+            left: bound(d.paddingLeft, 0...3) * paddingUnit, right: bound(d.paddingRight, 0...3) * paddingUnit,
             arc: arc, effect: max(stroke, shadow, tilt))
     }
 
@@ -881,42 +808,34 @@ enum AdvancedTextArtwork {
 
     static func layout(_ item: CanvasOverlay, design d: TextDesign, canvas: CGSize) -> OverlayArtwork.Layout {
         let edge = min(canvas.width, canvas.height)
-        let maxWidth = max(1, canvas.width * 0.96), maxHeight = max(1, canvas.height * 0.96)
+        let maxWidth = max(1, canvas.width), maxHeight = max(1, canvas.height)
         let defaultWidth = min(canvas.width * 0.86, edge * 0.84)
         let fixedWidth = min(maxWidth, max(1, (item.textBoxWidth.map { bound($0, 0.15...1) * canvas.width } ?? defaultWidth) * item.safeScale))
-        let manualHeight = item.textBoxHeight.map { min(maxHeight, max(1, bound($0, 0.05...1) * canvas.height * item.safeScale)) }
-        let availableHeight = manualHeight ?? maxHeight
-        let desired = max(0.2, edge * 0.0688 * item.safeScale * bound(d.fontScale, 0.25...3, fallback: 1))
-        func measure(_ size: CGFloat) -> (width: CGFloat, height: CGFloat, fits: Bool) {
-            let metrics = metrics(item, d, size)
-            let text = string(item, d, size, fill: .white)
-            let natural = d.autoWidth || d.wrapping == "none" || d.curveMode == "circle" ? naturalWidth(text) : 0
-            if d.curveMode == "circle" {
-                let block = TextLayout(text, width: max(1, natural + 2), wrapping: "none")
-                let circle = circleGeometry(block, font: size, design: d)
-                let requestedWidth = circle.diameter + metrics.horizontal
-                let width = d.autoWidth ? min(maxWidth, max(1, requestedWidth)) : fixedWidth
-                let height = circle.diameter + metrics.vertical
-                return (width, height, requestedWidth <= width + 0.01 && height <= availableHeight)
-            }
-            let width = d.autoWidth ? min(maxWidth, max(1, natural + metrics.horizontal)) : fixedWidth
-            let innerWidth = max(1, width - metrics.horizontal)
-            let block = TextLayout(text, width: innerWidth, wrapping: d.wrapping)
-            let h = max(size, block.used.height) + metrics.vertical
-            return (width, h, h <= availableHeight && metrics.horizontal < width &&
-                (d.wrapping != "none" || natural <= innerWidth + 0.5))
+        let minimumHeight = item.textBoxHeight.map { min(maxHeight, max(1, bound($0, 0.05...1) * canvas.height * item.safeScale)) } ?? 0
+        // 지정한 글자 크기는 상자/글자 수/간격에 의해 감소하지 않습니다.
+        let size = max(0.2, edge * 0.0688 * item.safeScale * bound(d.fontScale, 0.25...3, fallback: 1))
+        let m = metrics(item, d, size)
+        let text = string(item, d, size, fill: .white)
+        let natural = naturalWidth(text)
+        let width: CGFloat
+        let height: CGFloat
+        if d.curveMode == "circle" {
+            let block = TextLayout(text, width: max(1, natural + 2), wrapping: "none")
+            let circle = circleGeometry(block, font: size, design: d)
+            width = max(d.autoWidth ? 0 : fixedWidth, circle.diameter + m.horizontal)
+            height = circle.diameter + m.vertical
+        } else {
+            // 자동 상자는 내용 폭으로 성장하며 최대 캔버스 폭에서 줄바꿈합니다.
+            // 사용자 지정 폭은 줄바꿈 기준. 줄바꿈 없음은 내용 폭으로 성장합니다.
+            width = d.autoWidth || d.wrapping == "none"
+                ? max(d.autoWidth ? 0 : fixedWidth, natural + m.horizontal + 2)
+                : max(fixedWidth, m.horizontal + size)
+            let block = TextLayout(text, width: max(1, min(maxWidth, width) - m.horizontal), wrapping: d.wrapping)
+            height = max(size, block.used.height) + m.vertical + 2
         }
-        var size = desired
-        if !measure(size).fits {
-            var low: CGFloat = 0.1, high = size
-            for _ in 0..<15 {
-                let mid = (low + high) / 2
-                if measure(mid).fits { low = mid } else { high = mid }
-            }
-            size = low
-        }
-        let final = measure(size)
-        return OverlayArtwork.Layout(size: CGSize(width: final.width, height: manualHeight ?? min(maxHeight, max(1, final.height))), fontSize: size)
+        // 캔버스 밖은 출력에서 클리핑합니다. 과도한 래스터 메모리를 만들거나 글자를 축소하지 않습니다.
+        return OverlayArtwork.Layout(size: CGSize(width: min(maxWidth, max(1, width)),
+            height: min(maxHeight, max(1, minimumHeight, height))), fontSize: size)
     }
 
     private static func gradient(_ context: CGContext, rect: CGRect, from: UIColor, to: UIColor, angle: Double) {

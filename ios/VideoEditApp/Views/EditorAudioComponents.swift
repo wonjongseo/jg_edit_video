@@ -87,7 +87,7 @@ struct TimelineAudioAnnotationsView: View {
             if annotations.fadeInFraction > 0 || annotations.fadeOutFraction > 0 {
                 let corners = [annotations.fadeInFraction, 1 - annotations.fadeOutFraction]
                     .filter { $0 > start && $0 < end }.sorted()
-                let positions = [start] + corners + [end]
+                let positions = ([start] + corners + (1..<48).map { start+(end-start)*Double($0)/48 } + [end]).sorted()
                 let line = Path { path in
                     path.move(to: CGPoint(x: 0, y: y(annotations.fadeLevel(at: start))))
                     for fraction in positions.dropFirst() {
@@ -133,6 +133,7 @@ struct AudioWaveformScrubber: View {
     let sourceLength: Double
     let progress: Double
     var height: CGFloat = 54
+    var gain: ((Double) -> Double)? = nil
     var onScrubbingChanged: (Bool) -> Void = { _ in }
     let seek: (Double) -> Void
     @State private var lastSeek: TimeInterval = 0
@@ -167,7 +168,7 @@ struct AudioWaveformScrubber: View {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 9).fill(AppTheme.background)
                 AudioWaveformView(url: url, sourceStart: sourceStart, sourceLength: sourceLength,
-                                  progress: p, showsStatus: true)
+                                  progress: p, showsStatus: true, gain: gain)
                 Rectangle().fill(AppTheme.accent).frame(width: 2)
                     .offset(x: max(0, min(geometry.size.width - 2, geometry.size.width * p)))
                     .allowsHitTesting(false)
@@ -262,79 +263,163 @@ struct AudioValueSlider: View {
 // 실제 파형 위에 음량의 시작/끝 변화 구간을 표시합니다.
 struct AudioFadeSettings: View {
     let range: AudioEditorRange
+    let url: URL
+    let playhead: Double
     let fadeIn: Double
     let fadeOut: Double
+    let inCurve: AudioFadeCurve
+    let outCurve: AudioFadeCurve
+    let solo: Bool
+    let playbackReady: Bool
+    let seek: (Double) -> Void
+    let audition: (Bool) -> Void
+    let toggleSolo: () -> Void
     let preview: (Double, Double) -> Void
-    let commit: (Double, Double) -> Void
+    let commit: (Double, Double, AudioFadeCurve, AudioFadeCurve) -> Void
     @State private var draftIn: Double?
     @State private var draftOut: Double?
     @State private var editingIn = false
     @State private var editingOut = false
 
-    private var limit: Double { max(0.001, min(10, range.duration / 2)) }
-    private var incoming: Double { min(limit, max(0, draftIn ?? fadeIn)) }
-    private var outgoing: Double { min(limit, max(0, draftOut ?? fadeOut)) }
+    private var envelope: AudioFadeEnvelope {
+        AudioFadeEnvelope(incoming: draftIn ?? fadeIn, outgoing: draftOut ?? fadeOut, duration: range.duration,
+                          inCurve: inCurve, outCurve: outCurve)
+    }
+    private var incoming: Double { envelope.incoming }
+    private var outgoing: Double { envelope.outgoing }
+    private func maximum(_ leading: Bool) -> Double {
+        max(0, range.duration - (leading ? outgoing : incoming))
+    }
+    private func normalized(_ value: Double, leading: Bool) -> Double {
+        // 0.01초 단위, 마지막 정확한 클립 경계는 사용할 수 있습니다.
+        let limit = maximum(leading)
+        return min(limit, max(0, (value * 100).rounded() / 100))
+    }
+    private func update(_ value: Double, leading: Bool) {
+        let next = normalized(value, leading: leading)
+        if leading { draftIn = next } else { draftOut = next }
+        preview(incoming, outgoing)
+    }
+    private func finish(_ leading: Bool) {
+        let a = incoming, b = outgoing
+        draftIn = nil; draftOut = nil
+        editingIn = false; editingOut = false
+        commit(a, b, inCurve, outCurve)
+    }
+    private func apply(_ value: Double, leading: Bool) {
+        update(value, leading: leading); finish(leading)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             HStack {
-                Text("시작 / 끝 음량 변화").font(.system(size: 13, weight: .semibold))
+                Text("페이드 파형").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button {
                     draftIn = nil; draftOut = nil
-                    commit(0, 0)
+                    commit(0, 0, .linear, .linear)
                 } label: {
                     Label("초기화", systemImage: "arrow.counterclockwise")
-                        .font(.system(size: 12, weight: .medium))
-                        .frame(minHeight: 36)
+                        .font(.system(size: 12, weight: .medium)).frame(minHeight: 36)
                 }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             }
+            waveform
+            HStack {
+                Text(range.start.timeLabel); Spacer(); Text(range.end.timeLabel)
+            }.font(.caption2.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
+            Text("회색: 원본 · 색상: 페이드 적용 · 손잡이를 좌우로 이동")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            HStack(spacing: 8) {
+                Button("시작 듣기", systemImage: "play.circle") { audition(true) }
+                Button("종료 듣기", systemImage: "play.circle") { audition(false) }
+                Spacer(minLength: 0)
+            }.font(.system(size: 12, weight: .medium)).buttonStyle(.bordered)
+             .tint(AppTheme.accent).disabled(!playbackReady || draftIn != nil || draftOut != nil)
+            Toggle("선택 오디오만 듣기", isOn: Binding(get: { solo }, set: { _ in toggleSolo() }))
+                .tint(AppTheme.accent).disabled(!playbackReady)
+            Divider()
             fadeSlider(leading: true)
+            Divider()
             fadeSlider(leading: false)
-            Text("타임라인에서 변화를 바로 확인하세요. 손을 떼면 소리에 적용됩니다. 각 길이는 클립의 절반, 최대 10초까지 가능합니다.")
-                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            Text("길이와 곡선은 손을 떼거나 확인할 때 소리에 적용됩니다. 두 구간의 합은 클립 길이를 넘지 않습니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func fadeSlider(leading: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(leading ? "페이드 인 · 서서히 커지기" : "페이드 아웃 · 서서히 작아지기")
-                    .font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 4)
-                EditorNumericValueButton(label: leading ? "페이드 인" : "페이드 아웃",
-                    value: leading ? incoming : outgoing,range: 0...limit,format: "%.2f초",multiplier: 1,
-                    onChange: { value in
-                        draftIn = nil; draftOut = nil
-                        if leading { commit(value, outgoing) } else { commit(incoming, value) }
-                    })
+    private var waveform: some View {
+        GeometryReader { geometry in
+            let width = max(1, geometry.size.width), height = geometry.size.height
+            let length = max(0.001, range.duration)
+            let env = envelope
+            let a = CGFloat(incoming/length), b = CGFloat(1-outgoing/length)
+            ZStack(alignment: .topLeading) {
+                AudioWaveformScrubber(url: url, sourceStart: range.sourceStart, sourceLength: range.sourceLength,
+                    progress: range.fraction(at: playhead), height: height,
+                    gain: { env.gain(at: $0*length) }, seek: { seek(range.time(at: $0)) })
+                Canvas { context, size in
+                    let samples = ([0.0, incoming/length, 1-outgoing/length, 1] +
+                        (1..<120).map { Double($0)/120 }).sorted()
+                    let line = Path { path in
+                        for (index, t) in samples.enumerated() {
+                            let point = CGPoint(x: size.width * t, y: (size.height-16)*(1-env.gain(at:t*length))+8)
+                            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                        }
+                    }
+                    context.stroke(line, with: .color(AppTheme.accent), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                }.allowsHitTesting(false)
+                fadeHandle(leading: true, width: width, fraction: a, y: 16)
+                fadeHandle(leading: false, width: width, fraction: b, y: abs(a-b)*width < 34 ? 45 : 16)
+            }.coordinateSpace(name: "fade.waveform")
+        }.frame(height: 108).clipShape(RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func fadeHandle(leading: Bool, width: CGFloat, fraction: CGFloat, y: CGFloat) -> some View {
+        Circle().fill(AppTheme.accent).overlay(Circle().stroke(AppTheme.background, lineWidth: 2))
+            .frame(width: 15, height: 15).frame(width: 32, height: 32)
+            .contentShape(Rectangle()).position(x: min(max(16, width-16), max(16, width*fraction)), y: y)
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("fade.waveform"))
+                .onChanged { event in
+                    let part = Double(min(1, max(0, event.location.x/width)))
+                    update(range.duration * (leading ? part : 1-part), leading: leading)
+                }.onEnded { event in
+                    let part = Double(min(1, max(0, event.location.x/width)))
+                    update(range.duration * (leading ? part : 1-part), leading: leading); finish(leading)
+                })
+            .accessibilityLabel(leading ? "페이드 인 손잡이" : "페이드 아웃 손잡이")
+            .accessibilityValue(String(format: "%.2f초", leading ? incoming : outgoing))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: apply((leading ? incoming : outgoing)+0.1, leading: leading)
+                case .decrement: apply((leading ? incoming : outgoing)-0.1, leading: leading)
+                @unknown default: break
+                }
             }
-            Slider(value: Binding(
-                get: { leading ? incoming : outgoing },
-                set: { value in
-                    if leading {
-                        if editingIn { draftIn = value; preview(value, outgoing) } else { commit(value, outgoing) }
-                    } else {
-                        if editingOut { draftOut = value; preview(incoming, value) } else { commit(incoming, value) }
-                    }
-                }), in: 0...limit, onEditingChanged: { active in
-                    if leading {
-                        if active { draftIn = incoming; editingIn = true }
-                        else {
-                            let value = incoming
-                            editingIn = false; draftIn = nil
-                            commit(value, outgoing)
-                        }
-                    } else {
-                        if active { draftOut = outgoing; editingOut = true }
-                        else {
-                            let value = outgoing
-                            editingOut = false; draftOut = nil
-                            commit(incoming, value)
-                        }
-                    }
-                }).tint(AppTheme.accent)
-                .accessibilityLabel(leading ? "페이드 인" : "페이드 아웃")
+    }
+
+    private func fadeSlider(leading: Bool) -> some View {
+        let title = leading ? "페이드 인" : "페이드 아웃"
+        let limit = max(0.001, maximum(leading))
+        let value = leading ? incoming : outgoing
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .semibold))
+                Spacer()
+                EditorNumericValueButton(label: title, value: value, range: 0...limit,
+                    format: "%.2f초", multiplier: 1, resetValue: 0, onChange: { apply($0, leading: leading) })
+                    .disabled(maximum(leading) <= 0)
+            }
+            Slider(value: Binding(get: { value }, set: { next in
+                if leading ? editingIn : editingOut { update(next, leading: leading) }
+                else { apply(next, leading: leading) }
+            }), in: 0...limit, step: min(0.01,limit), onEditingChanged: { active in
+                if leading { editingIn = active } else { editingOut = active }
+                if !active { finish(leading) }
+            }).tint(AppTheme.accent).disabled(maximum(leading) <= 0).accessibilityLabel(title)
+            Picker("곡선", selection: Binding(get: { leading ? inCurve : outCurve }, set: { curve in
+                commit(incoming, outgoing, leading ? curve : inCurve, leading ? outCurve : curve)
+            })) {
+                ForEach(AudioFadeCurve.allCases) { curve in Text(curve.title).tag(curve) }
+            }.pickerStyle(.segmented)
         }
     }
 }
@@ -458,7 +543,7 @@ struct EditorNumericValueButton: View {
     let format: String
     let multiplier: Double
     var displayText: String? = nil
-    var resetValue: Double? = nil
+    let resetValue: Double
     let onChange: (Double) -> Void
     @State private var editing = false
     @State private var input = ""
@@ -493,11 +578,9 @@ struct EditorNumericValueButton: View {
                     .textFieldStyle(.roundedBorder)
                 Text(String(format: "입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                if let resetValue {
-                    Button("초기화", systemImage: "arrow.counterclockwise") {
-                        input = String(format: "%.3f", min(range.upperBound,max(range.lowerBound,resetValue))*multiplier)
-                    }.buttonStyle(.bordered)
-                }
+                Button("초기화", systemImage: "arrow.counterclockwise") {
+                    input = String(format: "%.3f", min(range.upperBound,max(range.lowerBound,resetValue))*multiplier)
+                }.buttonStyle(.bordered)
                 Spacer(minLength: 0)
             }.padding(16).presentationDetents([.height(260), .medium])
         }
@@ -677,6 +760,7 @@ struct EditorSingleRowActions<Content: View>: View {
     let back: () -> Void
     var memory: EditorBrowseMemory? = nil
     var scope: String = ""
+    @AppStorage("editor.tools.rememberScroll") var rememberToolScroll = true
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -689,7 +773,7 @@ struct EditorSingleRowActions<Content: View>: View {
                     .environment(\.editorSingleRowActions, true)
                     .padding(.trailing, 8)
                     .background {
-                        if let memory {
+                        if rememberToolScroll, let memory {
                             EditorToolScrollMemoryBridge(memory: memory, mode: scope)
                                 .allowsHitTesting(false).accessibilityHidden(true)
                         }

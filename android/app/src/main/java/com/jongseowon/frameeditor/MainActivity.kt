@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -143,6 +144,9 @@ private fun FrameApp() {
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     val repository = remember { ProjectRepository(context) }
     val renderer = remember { MediaRenderer(context, repository) }
+    val preferences = remember { context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE) }
+    var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", false)) }
+    var showPreferences by remember { mutableStateOf(false) }
     val projects = remember { mutableStateListOf<EditProject>().apply { addAll(repository.projects()) } }
     var current by remember { mutableStateOf<EditProject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -171,6 +175,7 @@ private fun FrameApp() {
         Surface(Modifier.fillMaxSize(), color = Background) {
             if (current == null) HomeScreen(
                 projects = projects,
+                onPreferences = { showPreferences = true },
                 onCreate = { picker.launch(arrayOf("video/*")) },
                 onOpen = { current = it },
                 onRename = { renameProject = it; renameText = it.name },
@@ -180,6 +185,8 @@ private fun FrameApp() {
                 initialProject = current!!,
                 repository = repository,
                 landscape = landscape,
+                clipTapOpensTools = clipTapOpensTools,
+                onPreferences = { showPreferences = true },
                 onBack = { current?.let(repository::save); projects.clear(); projects.addAll(repository.projects()); current = null },
                 onProjectChange = { current = it },
                 onExport = { project ->
@@ -204,6 +211,19 @@ private fun FrameApp() {
                 onError = { error = it },
             )
         }
+        if (showPreferences) AlertDialog(
+            onDismissRequest = { showPreferences = false }, title = { Text("편집 환경") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("클립 선택 시 편집 도구 자동 표시", modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = clipTapOpensTools, onCheckedChange = {
+                        clipTapOpensTools = it
+                        preferences.edit().putBoolean("clipTapOpensTools", it).apply()
+                    })
+                }
+                Text("끄면 클립 선택만 하고 편집 버튼을 눌러 도구를 엽니다.", color = SecondaryText, fontSize = 12.sp)
+            } }, confirmButton = { TextButton(onClick = { showPreferences = false }) { Text("완료") } },
+        )
         if (exporting) AlertDialog(
             onDismissRequest = {},
             title = { Text("MP4 내보내기") },
@@ -228,13 +248,13 @@ private fun FrameApp() {
 
 @Composable
 private fun HomeScreen(
-    projects: List<EditProject>, onCreate: () -> Unit, onOpen: (EditProject) -> Unit,
+    projects: List<EditProject>, onPreferences: () -> Unit, onCreate: () -> Unit, onOpen: (EditProject) -> Unit,
     onRename: (EditProject) -> Unit, onDuplicate: (EditProject) -> Unit, onDelete: (EditProject) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var newestFirst by remember { mutableStateOf(true) }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Spacer(Modifier.height(18.dp)); Text("F R A M E", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(10.dp)); Text("만들고 싶은 순간을\n바로 편집하세요", color = MainText, fontSize = 29.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold) }
+        item { Spacer(Modifier.height(18.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Text("F R A M E", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f)); TextButton(onClick = onPreferences) { Text("설정") } }; Spacer(Modifier.height(10.dp)); Text("만들고 싶은 순간을\n바로 편집하세요", color = MainText, fontSize = 29.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold) }
         item {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Accent).clickable(onClick = onCreate).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x3393C84E)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Color(0xFF12150E), modifier = Modifier.size(34.dp)) }
@@ -317,6 +337,8 @@ private fun EditorScreen(
     initialProject: EditProject,
     repository: ProjectRepository,
     landscape: Boolean,
+    clipTapOpensTools: Boolean,
+    onPreferences: () -> Unit,
     onBack: () -> Unit,
     onProjectChange: (EditProject) -> Unit,
     onExport: (EditProject) -> Unit,
@@ -326,7 +348,7 @@ private fun EditorScreen(
     val context = LocalContext.current
     var project by remember(initialProject.id) { mutableStateOf(initialProject) }
     var selectedId by remember(initialProject.id) { mutableStateOf(initialProject.clips.firstOrNull()?.id) }
-    var activeTool by remember { mutableStateOf("자르기") }
+    var activeTool by remember(initialProject.id) { mutableStateOf(if (clipTapOpensTools) "편집" else "") }
     var textDialog by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("") }
     var draftOverlay by remember { mutableStateOf<TextOverlay?>(null) }
@@ -440,6 +462,15 @@ private fun EditorScreen(
         }
     }
 
+    fun selectTimelineClip(id: String) {
+        player.pause()
+        if (id != selectedId) {
+            project.clips.firstOrNull { it.id == id }?.let { previewPositionMs = (it.start * 1000).toLong() }
+            selectedId = id
+        }
+        activeTool = if (clipTapOpensTools) "편집" else ""
+    }
+
     fun startTextMode(item: TextOverlay? = null) {
         if (project.duration <= 0.0) return
         player.pause()
@@ -544,7 +575,7 @@ private fun EditorScreen(
                 } else {
                     if (textTab == "애니메이션") {
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("인" to "등장", "아웃" to "퇴장", "루프" to "반복").forEach { (part, label) ->
+                            listOf("인" to "시작", "아웃" to "종료", "루프" to "반복").forEach { (part, label) ->
                                 val active = animationTab == part
                                 TextButton(modifier = Modifier.weight(1f).background(if (active) Accent.copy(alpha = 0.12f) else Elevated, RoundedCornerShape(8.dp)),
                                     onClick = { animationTab = part; animationPreviewSeconds = 0f }) {
@@ -612,6 +643,12 @@ private fun EditorScreen(
                         }
                     }
                 }
+                if (textTab == "글꼴") Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("크기", color = MainText, fontSize = 12.sp)
+                    Slider(value = draft.fontSize.coerceIn(8f, 96f), onValueChange = { value -> updateTextDraft { it.copy(fontSize = value) } }, modifier = Modifier.weight(1f), valueRange = 8f..96f)
+                    Text("${draft.fontSize.toInt()}", color = Accent, fontSize = 12.sp)
+                    TextButton(onClick = { updateTextDraft { it.copy(fontSize = 24f) } }) { Text("초기화", fontSize = 11.sp) }
+                }
             }
         }
         if (landscape) Row(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(1f).fillMaxHeight()); panel(Modifier.weight(1f).fillMaxHeight()) }
@@ -623,15 +660,12 @@ private fun EditorScreen(
                 playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline)
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                editorHeader(project, undoStack, redoStack, onBack, onUndo = {
+                editorHeader(project, undoStack, redoStack, onBack, onPreferences, onUndo = {
                     if (undoStack.isNotEmpty()) { redoStack.addLast(project.clips); commit(project.copy(clips = undoStack.removeLast()), false) }
                 }, onRedo = {
                     if (redoStack.isNotEmpty()) { undoStack.addLast(project.clips); commit(project.copy(clips = redoStack.removeLast()), false) }
                 }, onExport = { onExport(project) })
-                timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onZoom = { zoom = it }, onSelect = { id ->
-                    project.clips.firstOrNull { it.id == id }?.let { previewPositionMs = (it.start * 1000).toLong() }
-                    selectedId = id
-                }, onMove = { id, delta ->
+                timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
                     if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
@@ -648,17 +682,14 @@ private fun EditorScreen(
             }
         }
     } else Column(Modifier.fillMaxSize().background(Background)) {
-        editorHeader(project, undoStack, redoStack, onBack, onUndo = {
+        editorHeader(project, undoStack, redoStack, onBack, onPreferences, onUndo = {
             if (undoStack.isNotEmpty()) { redoStack.addLast(project.clips); commit(project.copy(clips = undoStack.removeLast()), false) }
         }, onRedo = {
             if (redoStack.isNotEmpty()) { undoStack.addLast(project.clips); commit(project.copy(clips = redoStack.removeLast()), false) }
         }, onExport = { onExport(project) })
         previewSurface(player, selected, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) })
         playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline)
-        timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onZoom = { zoom = it }, onSelect = { id ->
-            project.clips.firstOrNull { it.id == id }?.let { previewPositionMs = (it.start * 1000).toLong() }
-            selectedId = id
-        }, onMove = { id, delta ->
+        timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
             if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
@@ -750,6 +781,7 @@ private fun editorHeader(
     undoStack: ArrayDeque<List<EditClip>>,
     redoStack: ArrayDeque<List<EditClip>>,
     onBack: () -> Unit,
+    onPreferences: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onExport: () -> Unit,
@@ -759,6 +791,7 @@ private fun editorHeader(
         Column(Modifier.weight(1f)) { Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1); Text("자동 저장됨", color = SecondaryText, fontSize = 10.sp) }
         IconButton(onClick = onUndo, enabled = undoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Undo, "실행 취소", tint = if (undoStack.isNotEmpty()) MainText else SecondaryText) }
         IconButton(onClick = onRedo, enabled = redoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Redo, "다시 실행", tint = if (redoStack.isNotEmpty()) MainText else SecondaryText) }
+        TextButton(onClick = onPreferences, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("설정", fontSize = 11.sp) }
         Button(onClick = onExport, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF12150E))) { Text("내보내기", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
     }
 }
@@ -839,7 +872,7 @@ private fun previewSurface(
             val font = textFontFamily(item.font)
             val alignment = when (item.alignment) { "left" -> TextAlign.Left; "right" -> TextAlign.Right; else -> TextAlign.Center }
             val background = textStyleBackground(item.style)
-            Text(item.text.ifEmpty { " " }, modifier = Modifier.fillMaxWidth(0.8f).offset(x = with(density) { ((item.x + x - 0.5f) * widthPx).toDp() }, y = with(density) { ((item.y + y - 0.5f) * heightPx).toDp() })
+            Text(item.text.ifEmpty { " " }, modifier = Modifier.widthIn(max = maxWidth * 0.96f).offset(x = with(density) { ((item.x + x - 0.5f) * widthPx).toDp() }, y = with(density) { ((item.y + y - 0.5f) * heightPx).toDp() })
                 .graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale }
                 .background(background, RoundedCornerShape(8.dp))
                 .border(if (item.id == editingTextId) 1.dp else 0.dp, if (item.id == editingTextId) Accent else Color.Transparent, RoundedCornerShape(8.dp))
@@ -990,7 +1023,7 @@ private fun toolPanel(
     landscape: Boolean,
 ) {
     Column(Modifier.fillMaxWidth().background(Background).padding(top = 6.dp, bottom = if (landscape) 6.dp else 14.dp)) {
-        AnimatedVisibility(activeTool == "자르기" && selected != null) {
+        AnimatedVisibility(activeTool == "편집" && selected != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
                 Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("분할", fontSize = 10.sp) }
@@ -1009,7 +1042,7 @@ private fun toolPanel(
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            listOf("자르기" to Icons.Rounded.ContentCut, "순서" to Icons.AutoMirrored.Rounded.ArrowForward, "속도" to Icons.Rounded.Speed).forEach { (title, icon) ->
+            listOf("편집" to Icons.Rounded.ContentCut, "순서" to Icons.AutoMirrored.Rounded.ArrowForward, "속도" to Icons.Rounded.Speed).forEach { (title, icon) ->
                 Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { onTool(title) }.padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(icon, null, tint = if (activeTool == title) Accent else SecondaryText, modifier = Modifier.size(20.dp))
                     Text(title, color = if (activeTool == title) Accent else SecondaryText, fontSize = 9.sp)

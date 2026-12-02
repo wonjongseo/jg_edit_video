@@ -68,6 +68,7 @@ extension EditorView {
 
     func finishStickerMode(save: Bool) {
         guard stickerMode else { return }
+        if wantsPlayback { pausePlayback() }
         let final = project.canvasOverlays
         let keep = save && stickerDraft != nil
         let selected = stickerDraft
@@ -386,7 +387,7 @@ extension EditorView {
                 if border {
                     let width = OverlayArtwork.stickerStrokeWidth(for: item)
                     stickerSlider("두께", value: width * 100, bounds: 0...12, step: 0.5,
-                                  display: String(format: "%.1f%%", width * 100)) { value in
+                                  display: String(format: "%.1f%%", width * 100), resetValue: (StickerPackLibrary.design(item.stickerPackID)?.style.defaultStroke ?? 0) * 100) { value in
                         updateOverlayDraft {
                             $0.stickerStrokeWidth = value / 100
                             if value > 0 && $0.stickerStrokeColor == "transparent" { $0.stickerStrokeColor = nil }
@@ -422,13 +423,13 @@ extension EditorView {
     }
 
     func stickerSlider(_ title: String, value: Double, bounds: ClosedRange<Double>, step: Double,
-                               display: String, change: @escaping (Double) -> Void) -> some View {
+                               display: String, resetValue: Double, change: @escaping (Double) -> Void) -> some View {
         VStack(spacing: 2) {
             HStack {
                 Text(title).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: title,value: value,range: bounds,format: "%.2f",multiplier: 1,
-                    displayText: display,onChange: { next in
+                    displayText: display,resetValue: resetValue,onChange: { next in
                         change(min(bounds.upperBound,max(bounds.lowerBound,(next/step).rounded()*step)))
                     })
             }
@@ -444,13 +445,13 @@ extension EditorView {
         let angle = wrapped > 180 ? wrapped - 360 : wrapped < -180 ? wrapped + 360 : wrapped
         let opacity = item.opacity(at: playhead)
         return VStack(spacing: 9) {
-            stickerSlider("크기", value: size * 100, bounds: 35...200, step: 1, display: "\(Int(size * 100))%") { value in
+            stickerSlider("크기", value: size * 100, bounds: 35...200, step: 1, display: "\(Int(size * 100))%", resetValue: 100) { value in
                 updateOverlayDraft { $0.setScale(value / 100, at: playhead) }
             }
-            stickerSlider("회전", value: angle, bounds: -180...180, step: 1, display: "\(Int(angle))°") { value in
+            stickerSlider("회전", value: angle, bounds: -180...180, step: 1, display: "\(Int(angle))°", resetValue: 0) { value in
                 updateOverlayDraft { $0.setRotation(value, at: playhead) }
             }
-            stickerSlider("투명도", value: opacity * 100, bounds: 0...100, step: 1, display: "\(Int(opacity * 100))%") { value in
+            stickerSlider("투명도", value: opacity * 100, bounds: 0...100, step: 1, display: "\(Int(opacity * 100))%", resetValue: 100) { value in
                 updateOverlayDraft { $0.setOpacity(value / 100, at: playhead) }
             }
             HStack(spacing: 6) {
@@ -481,7 +482,7 @@ extension EditorView {
     func stickerAnimationPanel(_ item: CanvasOverlay) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
-                ForEach([("인", "등장"), ("아웃", "퇴장"), ("루프", "반복")], id: \.0) { value, label in
+                ForEach([("인", "시작"), ("아웃", "종료"), ("루프", "반복")], id: \.0) { value, label in
                     textSegment(label, selected: animationTab == value) {
                         animationTab = value; browseMemory.stickerAnimationTab = value; textAnimationPreviewTime = 0
                     }

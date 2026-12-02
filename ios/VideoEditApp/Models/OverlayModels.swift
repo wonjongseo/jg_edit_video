@@ -2,8 +2,8 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
-// All geometry is relative to font size or canvas fractions, never device points.
-// A nil design preserves the original renderer and existing project appearance.
+// 여백은 기준 글꼴/캔버스 비율로 저장하며 글자 크기 슬라이더와 독립적입니다.
+// nil 디자인은 기존 JSON 필드로부터 기본 서식을 사용합니다.
 struct TextDesign: Codable, Hashable {
     var paddingTop: Double = 0.22
     var paddingBottom: Double = 0.22
@@ -14,7 +14,7 @@ struct TextDesign: Codable, Hashable {
     var borderColor: String = "FFFFFF"
     var borderWidth: Double = 0
     var borderOpacity: Double = 1
-    var autoWidth: Bool = false
+    var autoWidth: Bool = true
     var wrapping: String = "word" // word, character, none
     var verticalAlignment: String = "center"
     var fontScale: Double = 1
@@ -175,6 +175,13 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         textShadow = source.textShadow; textBackground = source.textBackground; textBackgroundOpacity = source.textBackgroundOpacity
         isItalic = source.isItalic; isUnderlined = source.isUnderlined; outline = source.outline
         textDesign = source.textDesign
+    }
+
+    var effectiveTextDesign: TextDesign {
+        var design = textDesign ?? TextDesign()
+        // 기존 사용자 지정 너비와 새 자동 상자 모두 같은 규칙으로 읽습니다.
+        if textDesign == nil { design.autoWidth = textBoxWidth == nil }
+        return design
     }
 
     var safeScale: Double { min(2, max(0.35, scale ?? 1)) }

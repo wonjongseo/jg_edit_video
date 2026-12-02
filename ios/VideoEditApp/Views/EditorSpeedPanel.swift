@@ -21,7 +21,7 @@ struct EditorSpeedPanel: View {
             HStack(spacing: 6) {
                 Text("재생 속도").font(.system(size: 12, weight: .semibold))
                 EditorNumericValueButton(label: "재생 속도",value: draft.rate,range: 0.25...10,
-                    format: "%.2f×",multiplier: 1,onChange: onRateChange)
+                    format: "%.2f×",multiplier: 1,resetValue: 1,onChange: onRateChange)
                 Spacer(minLength: 2)
                 Text(String(format: "%.2f초 → %.2f초", draft.originalDuration, draft.proposedDuration))
                     .font(.system(size: 11, weight: .medium, design: .monospaced))

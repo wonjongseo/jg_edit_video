@@ -177,7 +177,7 @@ struct EditProject: Identifiable, Codable, Hashable {
                     var left = cue
                     left.trackID = cue.laneID
                     left.length = (leftEnd - cue.start) * cue.speed
-                    left.fadeOutDuration = nil
+                    left.fadeOutDuration = nil; left.fadeOutCurve = nil
                     parts.append(left)
                 }
                 if rightStart < end - 0.001 {
@@ -187,7 +187,7 @@ struct EditProject: Identifiable, Codable, Hashable {
                     right.start = rightStart - length
                     right.sourceStart += (rightStart - cue.start) * cue.speed
                     right.length = (end - rightStart) * cue.speed
-                    right.fadeInDuration = nil
+                    right.fadeInDuration = nil; right.fadeInCurve = nil
                     parts.append(right)
                 }
                 // 잘린 구간에 완전히 포함된 레이어는 복구할 수 있도록 보존합니다.
@@ -586,8 +586,8 @@ extension EditProject {
                 piece.start = mapped(part.lowerBound)
                 piece.sourceStart += (part.lowerBound - cue.start) * cue.speed
                 piece.length = (part.upperBound - part.lowerBound) * cue.speed
-                if part.lowerBound > cue.start { piece.fadeInDuration = nil }
-                if part.upperBound < finish { piece.fadeOutDuration = nil }
+                if part.lowerBound > cue.start { piece.fadeInDuration = nil; piece.fadeInCurve = nil }
+                if part.upperBound < finish { piece.fadeOutDuration = nil; piece.fadeOutCurve = nil }
                 nextAudio.append(piece)
             }
         }
