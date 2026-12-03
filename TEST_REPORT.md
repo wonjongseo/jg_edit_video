@@ -242,3 +242,11 @@
 - 정적 검사: `git diff --check`, `verify_editor_architecture.py`, `verify_build_resources.py`, `verify_localizations.py`, `verify_backup_contract.py`.
 - 실기기: 초기 iCloud 오프라인/MDM/계정 변경/공간 부족 및 Full/Lite/Catalyst 공용 container signing; 새 프로젝트/이력/사용자 글꼴 및 LUT/GIF/PIP/오디오, A→B→A, 같은 ID 충돌, 편집 재개 커서, 파일/외장 SSD/AirDrop, 삭제와 복원·버전 5/다른 기기 버전 보호, 청크 손상·누락·취소/재시도·앱 강제 종료.
 - QA-23c/d와 함께 동일 177분 4K60 및 8/20/50 논리 트랙 기준으로 OFF vs ON 자동 백업, 앱이 유휴인 첫 원본 staging·증분 후 재생/스크럽/트림·출력: 프레임 FPS 및 seek p50/p95, peak RSS/디스크·발열, 청크 신규/재사용 바이트/합성 준비·인코딩/업로드 대기 시간을 분리 기록. iCloud 자체 전송은 OS 제어이므로 편집 중에도 전송이 계속되는 조건을 포함. 실제 측정값이 아님.
+
+## v1.1.74 — DATA-003 / QA-26e
+
+- 사용자 Xcode 스크린샷: ProjectBackupView.start catch의 암시적 error binding 충돌 2건. 명시적인 failure binding과 self.error 대입으로 수정. Swift 6 전환 경고/콘솔 별도 진단 및 실제 Xcode 빌드는 미실행.
+- XCTest 6개 작성(미실행): clock skew/동시 수정·삭제 DAG 및 merge, 부모 누락·순환·다른 프로젝트·중복, header 재시도/충돌·휴지통 expiry, metadata-only local link reuse·동일 UUID, 변경 파일만 다운로드·손상 방어, 중간 종료 journal 복원.
+- 정적 검사: `git diff --check`, `verify_editor_architecture.py`, `verify_build_resources.py`, `verify_localizations.py`, `verify_backup_contract.py`, `verify_sync_contract.py`. 실제 Swift compiler/Apple SDK/계정/기기 미가용.
+- 실기기 행렬: A 생성/ON 후 B 홈 원격 목록(영상 미다운로드); B 열기·취소·재개; A 수정만→B dirty 없는 동작 및 동일 UUID; B 로컬 offline 수정→A 수정/생성/삭제→B 재연결, 양쪽 head 유지; 동시 삭제/승인 복원·삭제 전 미전송 데이터 보존; 충돌 확정 중 제3기기 분기 추가; 선택되지 않은 버전 독립 복사; 원격-only 삭제; 30일 expiry/로컬 청소·pending/충돌 보존. 개별 OFF·다른 Apple 계정·로그아웃·서명/MDM·용량 부족·네트워크/충전·앱 취소/강제 종료 및 중복 창/편집 중 적용 금지. 기존 백업 삭제가 동기화에 영향 없는지 확인.
+- 177분 4K60·8/20/50 트랙: sync OFF/ON/backup ON+sync ON 각 peak RSS/디스크/온도/스크럽 p95·미디어 새/재사용 바이트와 업로드 대기·원격 다운로드/metadata-only 시간 분리. 실제 측정값 없음.

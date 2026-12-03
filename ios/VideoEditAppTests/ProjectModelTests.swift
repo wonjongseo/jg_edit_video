@@ -6,6 +6,149 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+
+    func testSyncConcurrentEditAndDeleteUseAncestryNotClock() throws {
+        let project = UUID(), manifest = UUID(), a = UUID(), b = UUID()
+        let root = ProjectSyncRevision(projectID: project, deviceID: a, parents: [], name: "Original", bytes: 1, manifestID: manifest)
+        let edit = ProjectSyncRevision(projectID: project, deviceID: b, parents: [root.id], name: "Edited", bytes: 1, manifestID: UUID(),
+            createdAt: Date(timeIntervalSince1970: 100))
+        let deletion = ProjectSyncRevision(projectID: project, deviceID: a, parents: [root.id], name: root.name, bytes: 1,
+            manifestID: manifest, deleted: true, createdAt: .now)
+        let conflict = ProjectSyncGraph([deletion, edit, root])
+        XCTAssertTrue(conflict.complete)
+        XCTAssertEqual(Set(conflict.heads.map(\.id)), Set([edit.id, deletion.id]))
+        XCTAssertTrue(conflict.descends(edit.id, from: root.id))
+        XCTAssertFalse(conflict.descends(deletion.id, from: edit.id))
+        let merge = ProjectSyncRevision(projectID: project, deviceID: a, parents: [edit.id, deletion.id],
+            name: edit.name, bytes: edit.bytes, manifestID: edit.manifestID)
+        let resolved = ProjectSyncGraph([root, edit, deletion, merge])
+        XCTAssertEqual(resolved.heads.map(\.id), [merge.id])
+        XCTAssertEqual(resolved.revisions.count, 4)
+        XCTAssertTrue(resolved.descends(merge.id, from: deletion.id))
+        XCTAssertTrue(resolved.descends(merge.id, from: edit.id))
+    }
+
+    func testSyncInvalidGraphNeverSelectsAHead() {
+        let project = UUID(), other = UUID(), a = UUID(), b = UUID(), device = UUID(), manifest = UUID()
+        func record(_ id: UUID, _ parents: [UUID], projectID: UUID? = nil) -> ProjectSyncRevision {
+            ProjectSyncRevision(id: id, projectID: projectID ?? project, deviceID: device, parents: parents, name: "Revision", bytes: 10, manifestID: manifest)
+        }
+        XCTAssertFalse(ProjectSyncGraph([record(a, [b])]).complete)
+        XCTAssertTrue(ProjectSyncGraph([record(a, [b])]).heads.isEmpty)
+        XCTAssertFalse(ProjectSyncGraph([record(a, [b]), record(b, [a])]).complete)
+        XCTAssertFalse(ProjectSyncGraph([record(a, []), record(b, [a], projectID: other)]).complete)
+        XCTAssertFalse(ProjectSyncGraph([record(a, []), record(a, [])]).complete)
+        XCTAssertEqual(ProjectSyncGraph([record(a, []), record(b, [a])]).heads.map(\.id), [b])
+    }
+
+    func testSyncHeaderReplayAndTrashExpiry() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = ProjectSyncRevision(projectID: UUID(), deviceID: UUID(), parents: [], name: "Name", bytes: 1, manifestID: UUID())
+        try ProjectSyncIO.writeRevision(root, root: folder)
+        try ProjectSyncIO.writeRevision(root, root: folder)
+        XCTAssertEqual(try ProjectSyncIO.readRevision(ProjectSyncIO.recordURL(root.id, root: folder)), root)
+        let different = ProjectSyncRevision(id: root.id, projectID: root.projectID, deviceID: root.deviceID,
+            parents: [], name: "Other", bytes: 1, manifestID: root.manifestID)
+        XCTAssertThrowsError(try ProjectSyncIO.writeRevision(different, root: folder))
+        let old = ProjectSyncRevision(projectID: root.projectID, deviceID: root.deviceID, parents: [root.id],
+            name: root.name, bytes: root.bytes, manifestID: root.manifestID, deleted: true,
+            createdAt: .now.addingTimeInterval(-31 * 86_400))
+        XCTAssertFalse(old.inTrash)
+        let recent = ProjectSyncRevision(projectID: root.projectID, deviceID: root.deviceID, parents: [root.id],
+            name: root.name, bytes: root.bytes, manifestID: root.manifestID, deleted: true)
+        XCTAssertTrue(recent.inTrash)
+    }
+
+    @MainActor
+    func testSyncMetadataUpdateReusesLocalFilesAndPreservesProjectIdentity() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let project = EditProject(name: "Before", clips: [EditClip(fileName: "clip.mov", sourceDuration: 2, end: 2)])
+        let media = library.projectFile("clip.mov", projectID: project.id)
+        try FileManager.default.createDirectory(at: media.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data(repeating: 32, count: 1024)
+        try bytes.write(to: media)
+        XCTAssertTrue(library.save(project))
+        let original = try library.backupInput(for: project.id)
+        let originalFingerprint = try ProjectSyncIO.fingerprint(original)
+        let base = try ProjectBackupIO.build(original, deviceID: UUID(), consume: { _, _ in })
+        var updated = original.project; updated.name = "Remote title"
+        let next = ProjectBackupInput(project: updated, history: original.history, cursor: 1, sources: original.sources)
+        XCTAssertNotEqual(originalFingerprint, try ProjectSyncIO.fingerprint(next))
+        let manifest = try ProjectBackupIO.build(next, deviceID: UUID(), consume: { _, _ in })
+        let staged = library.backupStagingURL()
+        let prepared = try XCTUnwrap(ProjectSyncIO.prepare(manifest, base: base, sources: original.sources,
+            root: folder, staging: staged, allowDownload: false, progress: { _, _ in }))
+        let installed = try library.installSyncUpdate(prepared)
+        XCTAssertEqual(installed.id, project.id)
+        XCTAssertEqual(library.projects.count, 1)
+        XCTAssertEqual(library.projects.first?.name, "Remote title")
+        XCTAssertEqual(try Data(contentsOf: media), bytes)
+        XCTAssertEqual(library.editorCursor(for: installed), 1)
+        XCTAssertEqual(ProjectLibrary(documentsDirectory: folder).projects.first?.name, "Remote title")
+    }
+
+    @MainActor
+    func testSyncDownloadsOnlyChangedMediaAndRejectsCorruption() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let a = folder.appendingPathComponent("a.mov"), b = folder.appendingPathComponent("b.mov")
+        try Data([1, 2, 3]).write(to: a); try Data([4, 5, 6]).write(to: b)
+        let project = EditProject(name: "Original", clips: [EditClip(fileName: "a.mov", sourceDuration: 1, end: 1)])
+        let device = UUID()
+        let base = try ProjectBackupCloud.stage(ProjectBackupInput(project: project, history: EditorHistory(), cursor: 0, sources: ["a.mov": a]),
+            deviceID: device, previous: nil, root: folder, progress: { _, _ in })
+        var updated = project
+        updated.clips.append(EditClip(fileName: "b.mov", sourceDuration: 1, end: 1))
+        let manifest = try ProjectBackupCloud.stage(ProjectBackupInput(project: updated, history: EditorHistory(), cursor: 0, sources: ["a.mov": a, "b.mov": b]),
+            deviceID: device, previous: base, root: folder, progress: { _, _ in })
+        let staging = folder.appendingPathComponent("staging")
+        XCTAssertNil(try ProjectSyncIO.prepare(manifest, base: base, sources: ["a.mov": a], root: folder,
+            staging: staging, allowDownload: false, progress: { _, _ in }))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+        var downloaded: UInt64 = 0
+        _ = try XCTUnwrap(ProjectSyncIO.prepare(manifest, base: base, sources: ["a.mov": a], root: folder,
+            staging: staging, allowDownload: true, progress: { done, _ in downloaded = done }))
+        XCTAssertEqual(downloaded, 3)
+        XCTAssertEqual(try Data(contentsOf: staging.appendingPathComponent("a.mov")), Data([1, 2, 3]))
+        XCTAssertEqual(try Data(contentsOf: staging.appendingPathComponent("b.mov")), Data([4, 5, 6]))
+        try FileManager.default.removeItem(at: staging)
+        let bad = try XCTUnwrap(manifest.files.first { $0.name == "b.mov" }?.chunks.first)
+        try Data([9, 9, 9]).write(to: ProjectBackupCloud.chunkURL(bad, root: folder))
+        XCTAssertThrowsError(try ProjectSyncIO.prepare(manifest, base: base, sources: ["a.mov": a], root: folder,
+            staging: staging, allowDownload: true, progress: { _, _ in }))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+        XCTAssertEqual(try Data(contentsOf: a), Data([1, 2, 3]))
+    }
+
+    @MainActor
+    func testSyncInterruptedReplacementJournalRecoversOriginal() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let project = EditProject(name: "Prior", clips: [EditClip(fileName: "clip.mov", sourceDuration: 2, end: 2)])
+        let media = library.projectFile("clip.mov", projectID: project.id)
+        let projectFolder = media.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: projectFolder, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: media)
+        XCTAssertTrue(library.save(project))
+        let source = try XCTUnwrap(library.projects.first)
+        let journal = projectFolder.deletingLastPathComponent().appendingPathComponent(".sync-journal-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+        try JSONEncoder.projectEncoder.encode(source).write(to: journal.appendingPathComponent("project.json"))
+        try FileManager.default.moveItem(at: projectFolder, to: journal.appendingPathComponent("media"))
+        try FileManager.default.createDirectory(at: projectFolder, withIntermediateDirectories: true)
+        try Data([9, 9, 9]).write(to: media)
+        let reopened = ProjectLibrary(documentsDirectory: folder)
+        XCTAssertEqual(reopened.projects.first?.name, "Prior")
+        XCTAssertEqual(try Data(contentsOf: media), Data([1, 2, 3]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: journal.path))
+    }
+
     @MainActor
     func testBackupArchiveRoundTripPreservesHistoryMediaAndCollision() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

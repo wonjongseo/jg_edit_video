@@ -8,8 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		F1D000000000000000000003 /* ProjectBackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000003 /* ProjectBackupView.swift */; };
+		F1D000000000000000000006 /* ProjectSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000006 /* ProjectSyncView.swift */; };
 		F1D000000000000000000002 /* ProjectBackupCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000002 /* ProjectBackupCloud.swift */; };
+		F1D000000000000000000005 /* ProjectSyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000005 /* ProjectSyncCoordinator.swift */; };
 		F1D000000000000000000001 /* ProjectBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000001 /* ProjectBackup.swift */; };
+		F1D000000000000000000004 /* ProjectSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000004 /* ProjectSync.swift */; };
 		A00000000000000000000034 /* ResourcesLite in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000034 /* ResourcesLite */; };
 		A00000000000000000000032 /* AdvancedEditorPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000032 /* AdvancedEditorPanels.swift */; };
 		A00000000000000000000031 /* AdvancedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000031 /* AdvancedMedia.swift */; };
@@ -113,8 +116,11 @@
 
 /* Begin PBXFileReference section */
 		F1E000000000000000000003 /* ProjectBackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectBackupView.swift; sourceTree = "<group>"; };
+		F1E000000000000000000006 /* ProjectSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSyncView.swift; sourceTree = "<group>"; };
 		F1E000000000000000000002 /* ProjectBackupCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectBackupCloud.swift; sourceTree = "<group>"; };
+		F1E000000000000000000005 /* ProjectSyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSyncCoordinator.swift; sourceTree = "<group>"; };
 		F1E000000000000000000001 /* ProjectBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectBackup.swift; sourceTree = "<group>"; };
+		F1E000000000000000000004 /* ProjectSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSync.swift; sourceTree = "<group>"; };
 		B00000000000000000000034 /* ResourcesLite */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ResourcesLite; sourceTree = "<group>"; };
 		B00000000000000000000032 /* AdvancedEditorPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedEditorPanels.swift; sourceTree = "<group>"; };
 		B00000000000000000000031 /* AdvancedMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedMedia.swift; sourceTree = "<group>"; };
@@ -312,7 +318,9 @@
 				B00000000000000000000020 /* StickerPack.swift */,
 				B00000000000000000000003 /* ProjectLibrary.swift */,
 				F1E000000000000000000002 /* ProjectBackupCloud.swift */,
+				F1E000000000000000000005 /* ProjectSyncCoordinator.swift */,
 				F1E000000000000000000001 /* ProjectBackup.swift */,
+				F1E000000000000000000004 /* ProjectSync.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -354,6 +362,7 @@
 				B00000000000000000000021 /* StickerPackArtwork.swift */,
 				B00000000000000000000007 /* HomeView.swift */,
 				F1E000000000000000000003 /* ProjectBackupView.swift */,
+				F1E000000000000000000006 /* ProjectSyncView.swift */,
 				B00000000000000000000008 /* EditorView.swift */,
 				B00000000000000000000032 /* AdvancedEditorPanels.swift */,
 				B00000000000000000000009 /* ExportSheet.swift */,
@@ -559,8 +568,11 @@
 				A00000000000000000000020 /* StickerPack.swift in Sources */,
 				A00000000000000000000003 /* ProjectLibrary.swift in Sources */,
 				F1D000000000000000000003 /* ProjectBackupView.swift in Sources */,
+				F1D000000000000000000006 /* ProjectSyncView.swift in Sources */,
 				F1D000000000000000000002 /* ProjectBackupCloud.swift in Sources */,
+				F1D000000000000000000005 /* ProjectSyncCoordinator.swift in Sources */,
 				F1D000000000000000000001 /* ProjectBackup.swift in Sources */,
+				F1D000000000000000000004 /* ProjectSync.swift in Sources */,
 				A00000000000000000000004 /* CompositionBuilder.swift in Sources */,
 				A00000000000000000000031 /* AdvancedMedia.swift in Sources */,
 				A00000000000000000000026 /* ColorFilterRenderer.swift in Sources */,

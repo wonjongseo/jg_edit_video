@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ProjectBackupView: View {
     @EnvironmentObject private var library: ProjectLibrary
+    @EnvironmentObject private var sync: ProjectSyncCoordinator
     @EnvironmentObject private var backup: ProjectBackupCoordinator
     @AppStorage(ProjectBackupCoordinator.autoKey) private var enabled = false
     @AppStorage(ProjectBackupCoordinator.wifiKey) private var wifi = true
@@ -24,7 +25,8 @@ struct ProjectBackupView: View {
         self.initialProjectID = initialProjectID; self.incomingArchive = incomingArchive
     }
 
-    private var selectedProject: EditProject? { library.projects.first { $0.id == selected } }
+    private var projects: [EditProject] { library.projects.filter { !sync.trashed($0.id) } }
+    private var selectedProject: EditProject? { projects.first { $0.id == selected } }
     private var locked: Bool { backup.busy || operation != nil }
 
     var body: some View {
@@ -38,7 +40,7 @@ struct ProjectBackupView: View {
         .navigationTitle("백업 및 복원").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(AppTheme.background)
         .onAppear {
-            if selected == nil { selected = initialProjectID ?? library.projects.first?.id }
+            if selected == nil { selected = initialProjectID ?? projects.first?.id }
         }
         .onDisappear {
             operation?.cancel()
@@ -120,7 +122,7 @@ struct ProjectBackupView: View {
         Section("프로젝트 백업 및 이동") {
             Picker("프로젝트", selection: $selected) {
                 Text("프로젝트 선택").tag(nil as UUID?)
-                ForEach(library.projects) { project in Text(project.name).tag(Optional(project.id)) }
+                ForEach(projects) { project in Text(project.name).tag(Optional(project.id)) }
             }.disabled(locked)
             Button { if let project = selectedProject {
                 start { try await backup.backup(project, library: library); try await backup.refresh() }
@@ -224,7 +226,7 @@ struct ProjectBackupView: View {
             defer { operation = nil }
             do { try await run() }
             catch is CancellationError {}
-            catch { error = error.localizedDescription }
+            catch let failure { self.error = failure.localizedDescription }
         }
     }
     private func formatBytes(_ value: UInt64) -> String {

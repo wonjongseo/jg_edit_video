@@ -336,3 +336,13 @@ Apple 앱 빌드 및 QA 전 실제 동작/성능 성공으로 판정하지 않�
 - iPhone/iPad/Mac Catalyst 공통: 계정 iCloud 자동 증분·수동 .frameproject 스트리밍·복원/충돌·설정·7언어. iPhone/iPad 충전 조건, Catalyst 충전 조건 미제공(전원 상태 확인 불가).
 - Full/Lite 공통 컨테이너. 미지원 절차적 스티커는 Full 빌드 안내, GIF 실제 파일 포함. 서명/전송/기기 성능 실제 검증 전.
 - Android 보류/포맷 명세로 설계 기반만 확보.
+
+## v1.1.74 — DATA-003 (선택적 기기 간 동기화)
+
+| 대상 | 상태 | 검증 |
+|---|---|---|
+| iPhone/iPad | Apple 공통 코드; 계정/프로젝트별 opt-in·DAG·충돌·휴지통 | 실제 iCloud 및 Xcode QA-26e 대기 |
+| Mac Catalyst | 동일 구현 및 기존 shared container | entitlement/provisioning 및 실제 빌드 대기 |
+| Android | 사용자 보류 | 별도 동등성/공통 포맷 검토 |
+
+DATA-002 백업/파일 교환 유지. 실시간 공동 편집·원격 이력 자동 물리 GC 없음; 30일 휴지통과 로컬 clean 미디어 회수. 클라우드 이력과 청크는 다른 기기 안전을 위해 보존.

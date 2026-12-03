@@ -7,7 +7,7 @@
 | 항목 | 내용 |
 |---|---|
 | 제품명 | **FRAME** (변경하지 않는다) |
-| 문서 버전 | 1.1.73 |
+| 문서 버전 | 1.1.74 |
 | 최초 작성 / 최종 갱신 | 2026-12-03 (JST) |
 | 저장소 | https://github.com/wonjongseo/jg_edit_video.git |
 | 저장 위치 | 저장소 루트 `FRAME_SPEC.md` |
@@ -710,10 +710,24 @@
 - 현재 확정 프로젝트 및 같은 revision의 Undo/Redo, 재개 커서, 메인/PIP/오디오/사용자 글꼴/배경/LUT/GIF 등 현재와 이력에서 참조하는 미디어를 보존. 가져온 사용자 글꼴도 포함. 썸네일·파형·프록시·편집기 캐시·최종 영상 출력은 제외. 내장 GIF는 원본을 포함, Lite의 미지원 내장 절차적 스티커는 Full 복원 안내로 안전 거부. 플랫폼별 시스템 글꼴/카탈로그 차이는 QA.
 - 물리 미디어는 단일 최대 8MiB 청크로 읽고 SHA-256으로 주소 지정; 같은 해시 청크를 공유하고 수정 시각/길이가 동일한 불변 원본은 기존 청크 목록 재사용. 변경 데이터만 준비, 파일별 stamp를 읽기 전후 확인. 전체 미디어를 메모리에 적재하거나 재인코딩하지 않는다. 최초 백업과 변경 파일 해시 읽기·디스크·OS 전송 비용은 남으므로 실측 필요.
 - iCloud private ubiquity container `iCloud.com.jongseowon.frameeditor`의 `FrameBackupV1` 저장소: `<sha256 앞 2자리>/<sha256>.framechunk`와 `<snapshot UUID>.framebackup.json`. 해시 디렉터리 분산·8MiB 분할로 단일 대형 파일 의존을 제거; iCloud 실제 전체/개별 폴더 용량과 장시간 전송 제한은 실기기 검증. iCloud 공간 부족, 미로그인/MDM 제한, 오프라인·취소·재시도 오류 안내. manifest와 모든 참조 청크의 실제 업로드 상태가 확인되기 전 완료 표시 금지.
-- 같은 기기에서 같은 프로젝트의 최신 완료 백업 5개 유지; 다른 기기/충돌 버전은 보존. 최신 5개 완료 확인 후 오래된 버전 manifest만 정리. 공유 청크 자동 GC는 동시 기기/지연 manifest 보호를 위해 수행하지 않는다. 표시 용량은 선택 버전의 논리 용량 및 표시 목록의 참조 청크 합계로 실제 iCloud 전체 사용량이 아님. 모든 기기의 자동 백업을 끈 후 확인을 거쳐 해당 계정의 전체 FRAME 클라우드 데이터 삭제 가능. 로컬 삭제와 클라우드 삭제는 독립.
+- 같은 기기에서 같은 프로젝트의 최신 완료 백업 5개 유지; 다른 기기/충돌 버전은 보존. 최신 5개 완료 확인 후 오래된 버전 manifest만 정리. 공유 청크 자동 GC는 동시 기기/지연 manifest 보호를 위해 수행하지 않는다. 표시 용량은 선택 버전의 논리 용량 및 표시 목록의 참조 청크 합계로 실제 iCloud 전체 사용량이 아님. 모든 기기의 자동 백업을 끈 후 확인을 거쳐 해당 계정의 FrameBackupV1 백업 데이터 전체 삭제 가능 (DATA-003 동기화 저장소는 유지). 로컬 삭제와 클라우드 삭제는 독립.
 - 수동 이동 형식 `.frameproject` V1은 고정 magic `FRAMEPK1` 8바이트 + manifest 파일 순서의 원본 바이트 + UTF-8 JSON manifest + BE UInt64 JSON 바이트 길이 + SHA256(JSON) 원시 32바이트 + 동일 magic. JSON은 formatVersion=1, id/deviceID UUID, createdAt ISO8601, project/edit schemaVersion, history, cursor, files(name, length UInt64, modified Unix seconds, chunks(hash, length))를 저장. 파일별 청크 SHA256(소문자 hex)과 전체 길이 검증. 숫자는 JSON, 날짜 UTC, 길이는 바이트/시간 초. manifest 128MiB 상한, 파일명 단일 상대 경로/중복·경로 탈출·심볼릭 링크 거부. 새로운 필드 의미가 달라지면 버전 마이그레이션 및 미지원 경고.
 - 폴더 선택으로 파일 앱/Finder/외장 SSD에 직접 스트리밍 저장, 완성 전 .partial 및 취소 시 제거. AirDrop/공유는 별도 임시 파일이므로 로컬 여유 공간 필요. 외부 파일을 열면 명시 복원 선택. 복원은 모든 미디어/manifest 무결성 확인 후 같은 volume staging에서 설치. 충돌 ID는 새 UUID·복사본 이름, 기존 프로젝트·원본 무변경. 설치 실패 및 취소 시 staging 정리/목록 롤백. 충분한 여유 공간 필요.
 - 테스트 전 완성 선언 금지: Apple Developer 계정의 Full/Lite iOS/Catalyst App ID 4개에 공용 iCloud Documents container 연결 및 provisioning 필요. iCloud는 사용자 저장 공간 사용, 프레임워크의 전송 정책 따름. Android는 포맷 사양만 공유하며 구현 보류.
+
+
+### DATA-003 — 프로젝트별 기기 간 양방향 동기화 (v1.1.74, 사용자 승인)
+
+- DATA-002 자동 백업 및 수동 이동과 독립. 전역 사용자 동의 기본 OFF, 개별 프로젝트 연결 기본 OFF. 기존/신규 프로젝트는 홈 메뉴 또는 설정에서 사용자가 ON. 같은 Apple 계정의 iPhone/iPad/Mac Catalyst; 별도 서버/FRAME 계정 없음. 계정 변경 시 동기화 중지·재동의, 이전 로컬 편집은 보존(이전 연결을 해제). 전역 OFF는 일시 중지, 개별 OFF는 로컬 전용으로 분리하며 기존 원격 버전을 삭제하지 않는다.
+- 홈에 로컬 전용/동기화 대기·완료/일시 중지/새 버전/충돌 상태 및 다른 기기의 프로젝트 목록 표시. 클라우드 전용은 제목·용량·시간의 작은 revision header만 자동 조회. 편집 진입 시 필요한 미디어 다운로드/검증 또는 설정에서 수동 다운로드; 로컬 편집본을 명시적으로 열 수 있다. 처음 연결되지 않은 로컬 복원/동일 ID는 원격의 내용으로 강제 덮어쓰지 않는다.
+- `FrameSyncV1` 독립 private ubiquity 저장소. `Revisions/<UUID>.framesync.json`: formatVersion=1, id, projectID, deviceID, 부모 id 배열, createdAt, name, bytes, manifestID, deleted. DATA-002 V1 manifest와 8MiB SHA256 청크를 동기화 저장소에서 별도 재사용. 백업 전체 삭제는 이 저장소에 영향 없음. 두 기능 모두 활성화하여 같은 원본을 백업/동기화하면 두 저장소의 용량을 각각 사용할 수 있다.
+- 프로젝트의 UUID를 유지한다. 변경 순서는 벽시계가 아니라 immutable revision DAG와 기준 부모에 의해 결정한다. 부모 미조회/중복/순환/다른 프로젝트 부모는 자동 적용 금지. 로컬 기준 manifest·프로젝트와 파일 stamp fingerprint와 pending revision 의도를 별도 원자 ledger에 보관한다. 원격 삭제 기준과 실제 로컬 미디어 기준을 분리한다. manifest 및 모든 참조 청크의 실제 업로드 확인 후에만 새 편집 revision header 공개; header도 업로드 확인 전 완료로 표시 금지. 반복·중단 후 같은 ID 재시도.
+- 한 기기만 수정한 경우 홈 유휴에서 안전한 metadata-only 업데이트를 자동 적용. 기준 파일과 동일한 청크는 로컬 immutable 원본을 hard link로 재사용; 새 파일은 명시적 열기/다운로드에서만 전송·SHA 검증. 원격 결과는 준비 및 검증 완료 전 기존 편집본에 적용하지 않는다. 적용 시 journal과 원자 index/이력 저장, 실패/중간 종료 복구. 미사용 캐시는 동기화하지 않는다. 편집/내보내기 중 원격 적용 및 자동 준비 금지(다른 앱 창 포함). 변경은 홈 복귀 후 확인·표시. 명시적 로컬 열기 및 인터넷 없는 편집 지원.
+- 동시/오프라인 수정은 각자의 부모에서 새 가지 생성. 최신 시간으로 덮어쓰기 금지. 하나의 head만 있고 로컬 기준과 조상 관계·fingerprint가 안전한 경우만 자동 적용. 충돌 화면은 양쪽 버전·기기 식별자·시간·용량 제공, 하나 선택 시 모든 확인된 head를 부모로 삼는 merge revision 생성. 검토하지 않은 새 가지는 다시 충돌로 남는다. 선택되지 않은 이력은 복사본으로 가져올 수 있음. 미전송 로컬 변경이 있으면 확정 전 업로드 요구. 실시간 공동 편집/필드 단위 자동 병합은 제외.
+- 연결 프로젝트 삭제는 즉시 UI에서 숨기되 미전송 로컬 데이터는 유지·업로드한 후 tombstone revision을 게시. 다른 기기 clean 상태만 휴지통으로 이동; dirty 상태는 별도 가지. 원격에만 있는 프로젝트는 다운로드하지 않고 삭제 marker를 기록 가능. 30일 동안 휴지통에 복원 표시; 확인된 삭제 head와 clean 상태에서 기기 로컬 미디어 정리. 오프라인 미전송/충돌과 초기 데이터는 30일 경과만으로 제거하지 않는다. 원격 tombstone/조상 이력 및 공유 청크는 지연된 다른 기기/충돌 보호 때문에 자동 제거하지 않는다(30일은 휴지통 UX/clean 로컬 회수 규칙, 원격 물리 삭제 보장 아님). 원격 자동 GC/전체 동기화 저장소 삭제는 별도 안전한 장치 확인 규약 필요. 기존 독립 백업은 계속 보존.
+- 자동 작업은 홈 유휴 30초, Wi-Fi/전원/저전력/온도 조건 및 DATA-002와 동일 직렬 작업 게이트, utility 큐, 편집/미디어 가져오기/백그라운드 시 취소; 시스템이 이미 넘겨받은 iCloud 전송은 계속될 수 있다. 새 프로젝트 목록과 변경 확인은 홈에서 주기적으로 실행되며 앱 종료 상태의 실시간 동기화는 보장하지 않는다.
+- Xcode 스크린샷의 ProjectBackupView.catch 변수 가림으로 인한 String 할당 오류 2건은 명시 error binding으로 수정. 실제 Xcode 및 iCloud 다기기 QA-26e, 177분 4K60 성능과 스토리지·취소/계정 변경·Full/Lite 검증 대기. Android는 이번 작업에서 제외.
+
 
 ### HISTORY-001 — Undo/Redo
 
@@ -837,6 +851,7 @@
 | SMART-001 / AI·자동화 | Δ | R | R | — | 인식 지원·기기 성능·모델·미구현 분리 |
 | DATA-001, HISTORY-001 / 호환·자동 저장·Undo/Redo | C | Δ | R | — | JSON 마이그레이션 |
 | DATA-002 / 프로젝트 백업·이동·복원 | Δ (앱 코드) | 보류 | Δ (Apple 공통) | Δ (Catalyst) | iCloud 서명·실제 업로드/복원, 177분 4K60 백업 ON/OFF 실측; Android 구현 대기 |
+| DATA-003 / 선택적 양방향 동기화·충돌·휴지통 | Δ (앱 코드) | 보류 | Δ (Apple 공통) | Δ (Catalyst) | QA-26e 실제 다기기/오프라인/계정·용량 검증, 백업과 분리된 저장소의 비용 및 4K60 실측 |
 | EXPORT-001 / 출력·저장·공유 | C + Δ | Δ | R | — | Android 텍스트 출력, 기기 해상도·FPS·코덱 |
 | BUILD-001/002 / Full·Lite Debug/Release/Development Lite 및 구조 분리 | C + P | R | Δ (공통 구조 및 PCM 호환 코드, 기기 검증 전) | Δ (Catalyst 스킴, 빌드 전) | Apple 5개 구성 재빌드·타이밍·번들 및 QA-26b/c 확인 필요 |
 | PROD-003, UX-008, SEC-001 / 수익화·글로벌 출시 | Δ/R | R | R | R | 가격/광고정책, 문자열/접근성, 배포 및 라이선스 |
@@ -925,6 +940,7 @@
 | QA-26b | iPad Development Lite(-O) 실제 기기 신규/기존 프로젝트 열기·재진입, iPhone/Mac 및 Debug/Release Lite/Full 회귀, 프로젝트 구성/내보내기/백그라운드 전환 | SwiftUI 생명주기 메타데이터 생성 중 EXC_BAD_ACCESS 재발 없음, 미리보기·시트·파형·PIP 크기·자동 저장 정상, 원본 및 편집 상태 보존, 취소된 메타데이터 작업이 재개/새 프로젝트를 오염시키지 않음 |
 | QA-26c | Mac Catalyst Development Lite 및 Apple 공통 5개 구성 빌드, 마이크 입력 시작/부분 결과/중단/취소·다른 형식 및 다중 채널 PCM | 복사 API의 스코프 컴파일 오류 없음, 독립 PCM 버퍼 및 샘플/채널/프레임 보존, 권한·변환 실패 안내 및 기존 입력 동작 유지; 실제 Xcode 및 기기 검증 필요 |
 | QA-26d | DATA-002 파일 백업·iCloud 증분 및 177분 4K60 다중 트랙, iPhone↔iPad↔Catalyst | SHA/길이/history/커서/파일·기기 간 복원, 충돌·누락·손상/취소/용량/계정 변경·MDM·offline, 완료 상태·보관·삭제, 백업 ON/OFF FPS·스크럽 p95·RSS·디스크/발열 |
+| QA-26e | DATA-003 iPhone↔iPad↔Catalyst 선택적 동기화 | 프로젝트별 ON/OFF·독립 생성·순차/동시/오프라인 수정/삭제·충돌 해결/이력 복사·30일 휴지통·미디어 없는 목록/차분 다운로드·복구 journal·계정/저장 공간·내보내기 우선·177분 4K60 ON/OFF 실측 |
 | QA-27 | 지원하지 않는 신규 프로젝트 속성/자산, 이전 프로젝트 JSON·ID | 데이터 유실 없이 경고 또는 호환 처리 |
 | QA-28 | 광고/결제 검증(출시 단계)·오프라인 편집·실패 처리 | 안내 정확, 핵심 편집/저장 방해 없음, 테스트/실제 환경 분리 |
 
@@ -1558,3 +1574,11 @@
 - 원본 불변·최대 8MiB 청크·SHA256·manifest/단일 파일 무결성, 64비트 파일 크기 및 외장 폴더 직접 저장, 복원 staging/충돌 복사본 및 계정 재동의. iCloud 업로드와 준비 완료를 구분.
 - 7개 언어 각 신규 60문구, 기존 718개 UI 키 및 4개 권한 키. 기존 미번역 96개 직접 UI/동적 문구·카탈로그는 별도.
 - XCTest 5개 및 정적 백업 계약 검사. Xcode/실기기·iCloud signing/대용량 전송 및 동일 기기 ON/OFF 성능 측정은 미실행. 자동 청크 GC·정시 백그라운드 처리·Android 동등성은 위 사양 범위/제한을 따름.
+
+
+### v1.1.74 — 프로젝트별 양방향 동기화 및 백업뷰 컴파일 오류 (DATA-003, QA-26e)
+
+- 기준 main `d2e7efd`, 브랜치 `feature/apple-project-sync`. 기존 DATA-002 자동 백업/파일 이동 보존. Apple 공통만 변경, Android 보류.
+- 버전 DAG 기반 순서·충돌, 실제 업로드 후 header 공개, 계정별 opt-in, 원격 목록/열기 다운로드, 로컬 미디어 재사용/transaction journal, 논리 휴지통 및 미전송 변경 보호. 서로 다른 저장소의 물리 중복 가능·자동 remote GC 제외.
+- `ProjectBackupView.start`의 catch 오류 변수 shadowing 수정. 7개 로케일에 45개 키 추가(763 UI/4 권한; 기존 96 직접 미등록 유지).
+- XCTest 6개 작성 및 정적 동기화 계약 검사. 실제 Swift/Xcode 및 실기기 iCloud 동작, 동시 편집·삭제 경합/강제 종료 반복·177분 4K60 ON/OFF 실측은 미실행.

@@ -117,3 +117,11 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 - [ ] Developer Portal 또는 Xcode iCloud Documents container/App ID 4개 연결·서명, 기기 간 실전 업로드/복원, QA-26d.
 - [ ] 177분 4K60 백업 ON/OFF 비교 및 iCloud 대용량 한계 실측. OS 백그라운드 전송·공유 청크 자동 GC 제한은 DATA-002에 명시.
 - Android 공통 포맷 구현 보류.
+
+## Apple v1.1.74 — DATA-003 기기별 선택적 동기화
+
+- [x] 전역 계정 동의/프로젝트별 opt-in, 로컬/원격 목록과 lazy download, 업로드 검증 및 증분 미디어, DAG 충돌/명시 merge·이력 복사.
+- [x] tombstone 및 휴지통 30일, 오프라인 dirty 보호, 취소/강제 종료 journal 복구 코드, DATA-002 독립 보존.
+- [x] ProjectBackupView Swift catch shadowing 수정, 7개 로케일, 동기화 정적 검사 및 XCTest 6개 작성.
+- [ ] Xcode 실제 빌드 및 XCTest 실행, Developer Portal 공용 iCloud container signing 및 iPhone/iPad/Mac 실제 순차/오프라인/동시 수정 및 삭제·복원 QA-26e.
+- [ ] 177분 4K60 자동 ON/OFF, 디스크/열/전송·대기 성능 실측. 원격 동기화 이력/미디어 자동 GC 및 장치 확인 기반 안전한 정리 향후 검토. Android 보류.

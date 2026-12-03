@@ -9,9 +9,13 @@ import UniformTypeIdentifiers
 struct HomeView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @EnvironmentObject private var backup: ProjectBackupCoordinator
+    @EnvironmentObject private var sync: ProjectSyncCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ProjectBackupCoordinator.autoKey) private var autoBackup = false
     @State private var backupRoute: HomeBackupRoute?
+    @State private var syncRoute: HomeSyncRoute?
+    @State private var syncOpenTask: Task<Void, Never>?
+    @State private var fallbackProjectID: UUID?
     @State private var editorSession = UUID()
     @State private var showPicker = false
     @State private var showMacMediaSource = false
@@ -95,9 +99,9 @@ struct HomeView: View {
                                         .padding(.horizontal, 16).padding(.vertical, 11).background(.white, in: Capsule())
                                 }.foregroundStyle(.white).padding(20)
                             }.frame(height: 196).clipShape(RoundedRectangle(cornerRadius: 26))
-                        }.buttonStyle(.plain).disabled(importing || library.indexLoadFailed).accessibilityIdentifier("home.importVideos")
-                        if let recent = library.projects.max(by: { $0.modifiedAt < $1.modifiedAt }) {
-                            Button { activeProject = recent } label: {
+                        }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil || library.indexLoadFailed).accessibilityIdentifier("home.importVideos")
+                        if let recent = localProjects.max(by: { $0.modifiedAt < $1.modifiedAt }) {
+                            Button { openProject(recent.id) } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
                                         .frame(width: 44, height: 44).background(AppTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
@@ -111,13 +115,13 @@ struct HomeView: View {
                                 }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 17))
                             }.buttonStyle(.plain)
                         }
-                        HStack { Text("최근 프로젝트").font(.system(size: 19, weight: .semibold)); Spacer(); if !library.projects.isEmpty { Button { sortNewestFirst.toggle() } label: { Label(sortNewestFirst ? "최신순" : "이름순", systemImage: "arrow.up.arrow.down").font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.secondaryText) } } }.accessibilityIdentifier("home.recentProjects")
-                        if !library.projects.isEmpty {
+                        HStack { Text("최근 프로젝트").font(.system(size: 19, weight: .semibold)); Spacer(); if !localProjects.isEmpty { Button { sortNewestFirst.toggle() } label: { Label(sortNewestFirst ? "최신순" : "이름순", systemImage: "arrow.up.arrow.down").font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.secondaryText) } } }.accessibilityIdentifier("home.recentProjects")
+                        if !localProjects.isEmpty || !sync.cloudOnly(library: library).isEmpty {
                             HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField("프로젝트 검색", text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                         }
                         if library.indexLoadFailed {
                             EmptyView()
-                        } else if library.projects.isEmpty {
+                        } else if localProjects.isEmpty && sync.cloudOnly(library: library).isEmpty {
                             VStack(spacing: 14) {
                                 Image(systemName: "film.stack").font(.system(size: 34, weight: .light)).foregroundStyle(AppTheme.accent)
                                     .frame(width: 76, height: 76).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 24))
@@ -126,7 +130,7 @@ struct HomeView: View {
                                 Button("영상 선택하기") { startNewProject() }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
                             }.frame(maxWidth: .infinity).padding(.vertical, 44).padding(.horizontal, 20).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 24))
                         } else {
-                            if visibleProjects.isEmpty {
+                            if visibleProjects.isEmpty && !localProjects.isEmpty {
                                 VStack(spacing: 8) {
                                     Image(systemName: "magnifyingglass").font(.title2)
                                     Text("검색 결과가 없어요")
@@ -135,45 +139,12 @@ struct HomeView: View {
                             }
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 14)], spacing: 14) {
                                 ForEach(visibleProjects) { project in
-                                    ZStack(alignment: .topTrailing) {
-                                        Button { activeProject = project } label: {
-                                            ProjectCard(project: project, firstClipURL: project.clips.first.map { library.mediaURL(for: $0, projectID: project.id) })
-                                        }.buttonStyle(.plain)
-
-                                        Menu {
-                                            Button("이름 변경", systemImage: "pencil") {
-                                                editingNameProject = project; projectName = project.name
-                                            }
-                                            Button("복제", systemImage: "plus.square.on.square") {
-                                                do { activeProject = try library.duplicate(project) } catch { errorMessage = error.localizedDescription }
-                                            }
-                                            Button("백업 및 이동", systemImage: "externaldrive.badge.icloud") {
-                                                backup.suspendAutomatic()
-                                                backupRoute = HomeBackupRoute(projectID: project.id)
-                                            }
-                                            Divider()
-                                            Button("삭제", systemImage: "trash", role: .destructive) {
-                                                deletingProject = project
-                                            }
-                                        } label: {
-                                            Image(systemName: "ellipsis")
-                                                .font(.system(size: 18, weight: .semibold))
-                                                .foregroundStyle(.white)
-                                                .frame(width: 32, height: 32)
-                                                .background(.black.opacity(0.65), in: Circle())
-                                                .frame(width: 44, height: 44)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("프로젝트 메뉴")
-                                        .accessibilityHint(project.name)
-                                        .accessibilityIdentifier("home.projectActions")
-                                        .padding(4)
-                                    }
+                                    localProjectTile(project)
                                 }
                             }
                         }
-                        if autoBackup && backup.automatic {
+                        syncProjectsSection
+                        if backup.automatic && (autoBackup || sync.enabled) {
                             HStack(spacing: 10) {
                                 Image(systemName: "icloud.and.arrow.up").foregroundStyle(AppTheme.accent)
                                 Text(LocalizedStringKey(backup.status)).font(.caption)
@@ -181,6 +152,9 @@ struct HomeView: View {
                                 if backup.totalBytes > 0 { ProgressView(value: backup.progress).frame(maxWidth: 100) }
                                 else { ProgressView() }
                             }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        if syncOpenTask != nil {
+                            HStack { ProgressView(value: backup.progress); Button("취소") { syncOpenTask?.cancel(); backup.cancel() } }.padding(10)
                         }
                         if importing { ProgressView("미디어 가져오는 중…").tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
                     }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
@@ -239,36 +213,188 @@ struct HomeView: View {
                             } }
                     }.interactiveDismissDisabled(backup.busy)
                 }
+                .sheet(item: $syncRoute) { route in
+                    NavigationStack {
+                        ProjectSyncView(initialProjectID: route.projectID)
+                            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                                Button("닫기") { syncRoute = nil }.disabled(backup.busy || sync.running)
+                            } }
+                    }.interactiveDismissDisabled(backup.busy || sync.running)
+                }
                 .onOpenURL { url in
                     guard url.pathExtension.lowercased() == "frameproject" else { return }
-                    guard activeProject == nil, !importing, backupRoute == nil, !showSettings else {
+                    guard activeProject == nil, !importing, backupRoute == nil, syncRoute == nil, syncOpenTask == nil, !showSettings else {
                         errorMessage = FrameLocalization.text("편집 또는 다른 작업을 종료한 뒤 프로젝트 파일을 가져오세요."); return
                     }
                     backup.suspendAutomatic()
                     backupRoute = HomeBackupRoute(incomingArchive: url)
                 }
-                .task(id: autoBackupAllowed) {
-                    if autoBackupAllowed { await backup.autoLoop(library: library) }
-                    else { backup.suspendAutomatic() }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background { syncOpenTask?.cancel() }
                 }
-                .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) {} } message: { Text(errorMessage ?? "") }
+                .task(id: autoBackupAllowed) {
+                    if autoBackupAllowed { await backup.autoLoop(library: library, excluded: { sync.hiddenIDs }, canStart: { !sync.running }) }
+                }
+                .task(id: autoSyncAllowed) {
+                    if autoSyncAllowed { await sync.run(library: library, backup: backup) }
+                }
+                .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) { fallbackProjectID = nil }
+                    if let fallbackProjectID { Button("이 기기의 버전으로 열기") { self.fallbackProjectID = nil; openLocalProject(fallbackProjectID) } }
+                } message: { Text(errorMessage ?? "") }
                 .alert("프로젝트 이름 변경", isPresented: Binding(get: { editingNameProject != nil }, set: { if !$0 { editingNameProject = nil } })) {
                     TextField("프로젝트 이름", text: $projectName)
                     Button("취소", role: .cancel) { editingNameProject = nil }
                     Button("저장") { if let project = editingNameProject { library.rename(project, to: projectName) }; editingNameProject = nil }
                 }
                 .confirmationDialog("프로젝트 삭제", isPresented: Binding(get: { deletingProject != nil }, set: { if !$0 { deletingProject = nil } }), titleVisibility: .visible) {
-                    Button("삭제", role: .destructive) { if let project = deletingProject { library.delete(project) }; deletingProject = nil }
+                    Button("삭제", role: .destructive) {
+                        if let project = deletingProject {
+                            if sync.linked(project.id) {
+                                do {
+                                    guard !backup.editing else { throw ProjectBackupError.busy }
+                                    try sync.deleteLocally(project)
+                                } catch { errorMessage = error.localizedDescription }
+                            } else { library.delete(project) }
+                        }
+                        deletingProject = nil
+                    }
                     Button("취소", role: .cancel) { deletingProject = nil }
                 } message: {
-                    Text("프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다.")
+                    Text(LocalizedStringKey(deletingProject.map { sync.linked($0.id) } == true ?
+                        "동기화된 기기에도 삭제가 반영됩니다. 30일 동안 휴지통에서 복원할 수 있으며 다른 기기의 미동기화 편집은 보존됩니다." :
+                        "프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다."))
                 }
         }.tint(AppTheme.accent)
     }
 
-    private var autoBackupAllowed: Bool {
-        autoBackup && scenePhase == .active && activeProject == nil && !showSettings && backupRoute == nil &&
-            !importing && !showPicker && !showMacMediaSource && !showFileImporter && !showNewTemplate
+    private var idleHome: Bool {
+        scenePhase == .active && activeProject == nil && !showSettings && backupRoute == nil && syncRoute == nil &&
+            syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter && !showNewTemplate &&
+            deletingProject == nil && editingNameProject == nil
+    }
+    private var autoBackupAllowed: Bool { autoBackup && idleHome }
+    private var autoSyncAllowed: Bool { sync.ledger.enabled && idleHome }
+    private var localProjects: [EditProject] { library.projects.filter { !sync.trashed($0.id) } }
+
+    private func localProjectTile(_ project: EditProject) -> some View {
+        let status = sync.stateKey(project)
+        return ZStack(alignment: .topTrailing) {
+            Button { openProject(project.id) } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    ProjectCard(project: project, firstClipURL: project.clips.first.map { library.mediaURL(for: $0, projectID: project.id) })
+                    Label(LocalizedStringKey(status), systemImage: syncStatusIcon(status))
+                        .font(.caption2).foregroundStyle(status == "충돌 · 버전 선택 필요" ? .orange : status == "동기화 완료" ? AppTheme.accent : AppTheme.secondaryText)
+                        .lineLimit(1)
+                }
+            }.buttonStyle(.plain)
+
+            Menu {
+                Button("이름 변경", systemImage: "pencil") {
+                    editingNameProject = project; projectName = project.name
+                }
+                Button("복제", systemImage: "plus.square.on.square") {
+                    do { activeProject = try library.duplicate(project) } catch { errorMessage = error.localizedDescription }
+                }
+                Button("백업 및 이동", systemImage: "externaldrive.badge.icloud") {
+                    backup.suspendAutomatic()
+                    backupRoute = HomeBackupRoute(projectID: project.id)
+                }
+                Button("기기 간 동기화", systemImage: "arrow.triangle.2.circlepath.icloud") {
+                    backup.suspendAutomatic()
+                    syncRoute = HomeSyncRoute(projectID: project.id)
+                }
+                if sync.hasRemoteUpdate(project) {
+                    Button("이 기기의 버전으로 열기", systemImage: "internaldrive") { openLocalProject(project.id) }
+                }
+                Divider()
+                Button("삭제", systemImage: "trash", role: .destructive) {
+                    deletingProject = project
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(.black.opacity(0.65), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("프로젝트 메뉴")
+            .accessibilityHint(project.name)
+            .accessibilityIdentifier("home.projectActions")
+            .padding(4)
+        }
+    }
+
+    private func syncStatusIcon(_ status: String) -> String {
+        switch status {
+        case "동기화 완료": return "checkmark.icloud"
+        case "충돌 · 버전 선택 필요": return "exclamationmark.icloud"
+        case "새 버전 있음": return "icloud.and.arrow.down"
+        case "동기화 대기": return "icloud.and.arrow.up"
+        case "동기화 일시 중지": return "icloud.slash"
+        default: return "internaldrive"
+        }
+    }
+
+    @ViewBuilder private var syncProjectsSection: some View {
+        if sync.enabled {
+            let remote = sync.cloudOnly(library: library).filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
+            if !remote.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("다른 기기의 프로젝트").font(.headline)
+                    ForEach(remote) { revision in
+                        Button { openProject(revision.projectID) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "icloud.and.arrow.down").foregroundStyle(AppTheme.accent).font(.title2)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText)
+                                    Text("다운로드 필요").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                }
+                                Spacer()
+                                Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: revision.bytes), countStyle: .file))
+                                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                        }.buttonStyle(.plain).disabled(syncOpenTask != nil || !sync.uploaded.contains(revision.id))
+                    }
+                }
+            }
+            let count = sync.graphs.values.filter { $0.complete && $0.heads.count > 1 }.count
+            if count > 0 {
+                Button { backup.suspendAutomatic(); syncRoute = HomeSyncRoute() } label: {
+                    Label("충돌 · 버전 선택 필요", systemImage: "exclamationmark.icloud")
+                        .foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func openLocalProject(_ id: UUID) {
+        guard let project = localProjects.first(where: { $0.id == id }), syncOpenTask == nil else { return }
+        backup.suspendAutomatic()
+        activeProject = project
+    }
+
+    private func openProject(_ id: UUID) {
+        guard syncOpenTask == nil, activeProject == nil else { return }
+        if let local = localProjects.first(where: { $0.id == id }), !sync.hasRemoteUpdate(local) || sync.running || backup.busy {
+            openLocalProject(id); return
+        }
+        guard !sync.running, !backup.busy else { errorMessage = ProjectBackupError.busy.localizedDescription; return }
+        syncOpenTask = Task { @MainActor in
+            defer { syncOpenTask = nil }
+            do {
+                let project = try await sync.open(id, library: library, backup: backup)
+                try Task.checkCancellation()
+                activeProject = project
+            } catch is CancellationError {}
+            catch {
+                if localProjects.contains(where: { $0.id == id }) { fallbackProjectID = id }
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func presentMediaSource() {
@@ -280,7 +406,7 @@ struct HomeView: View {
     }
 
     private func startNewProject() {
-        guard !importing, !library.indexLoadFailed else { return }
+        guard !importing, syncOpenTask == nil, !library.indexLoadFailed else { return }
         pendingTemplate = nil; pendingIntro = false; openPickerAfterTemplate = false
         let users = ProjectTemplateChoice.decodeUsers(userTemplatesData)
         if let choice = ProjectTemplateChoice.resolve(defaultTemplateID, users: users) {
@@ -310,9 +436,14 @@ struct HomeView: View {
     }
 
     private var visibleProjects: [EditProject] {
-        let filtered = library.projects.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
+        let filtered = localProjects.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
         return sortNewestFirst ? filtered.sorted { $0.modifiedAt > $1.modifiedAt } : filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
+}
+
+private struct HomeSyncRoute: Identifiable {
+    let id = UUID()
+    var projectID: UUID? = nil
 }
 
 private struct HomeBackupRoute: Identifiable {
@@ -390,6 +521,9 @@ struct FrameSettingsView: View {
                         Text(quality.title).tag(quality.rawValue)
                     }
                 } label: { Label("기본 내보내기 품질", systemImage: "arrow.up.right.video") }
+            }
+            Section("기기 간 동기화") {
+                NavigationLink { ProjectSyncView() } label: { Label("기기 간 동기화", systemImage: "arrow.triangle.2.circlepath.icloud") }
             }
             Section("백업 및 복원") {
                 NavigationLink { ProjectBackupView() } label: {

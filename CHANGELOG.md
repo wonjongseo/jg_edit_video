@@ -55,3 +55,8 @@
 - DATA-002 Apple 자동 증분 백업 및 수동 파일 이동/복원. 8MiB SHA256 청크 및 manifest, 편집 우선/네트워크·전원·열·계정 동의, 실제 업로드 확인, 이력/충돌·복원/삭제 관리.
 - 설정/홈 프로젝트 메뉴, 파일/Finder/외장 SSD/AirDrop .frameproject 포맷, 7언어 문구 추가. Android 보류.
 - Apple Developer iCloud Documents 설정과 실제 Xcode/기기 검증·4K60 실측 필요.
+
+## 2026-12-03 — v1.1.74
+
+- DATA-003 Apple 선택적 프로젝트 동기화: 원격 목록·lazy download, revision DAG/오프라인 경합/명시 merge, 30일 휴지통 및 삭제 충돌 보호, 기존 로컬/백업 독립 유지.
+- ProjectBackupView.start catch error shadowing으로 인한 컴파일 오류 2건 수정, 7언어 문구 45개 추가, 6개 XCTest 작성. Xcode/실기기/iCloud·177분 4K60 성능 검증 대기. Android 보류.

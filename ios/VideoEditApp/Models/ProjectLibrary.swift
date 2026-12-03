@@ -27,6 +27,7 @@ final class ProjectLibrary: ObservableObject {
             }
         }
         loadIndex()
+        recoverSyncUpdates()
     }
 
     func mediaURL(for clip: EditClip, projectID: UUID) -> URL {
@@ -567,22 +568,16 @@ final class ProjectLibrary: ObservableObject {
     }
 
     @discardableResult
-    func installBackup(_ restored: ProjectBackupRestore) throws -> EditProject {
+    func installBackup(_ restored: ProjectBackupRestore, forceCopy: Bool = false) throws -> EditProject {
         guard !indexLoadFailed, !indexSaveFailed else { throw ProjectError.projectIndexUnavailable }
         try restored.manifest.validate()
         let staging = restored.directory.standardizedFileURL
         guard staging.deletingLastPathComponent() == root.standardizedFileURL,
               staging.lastPathComponent.hasPrefix(".restore-") else { throw ProjectBackupError.invalid }
         var project = restored.manifest.project
-        let snapshots = restored.manifest.history.undo + restored.manifest.history.redo
-        let overlays = (project.overlays ?? []) + snapshots.flatMap { $0.overlays ?? [] }
-        // GIF는 파일로 포함하지만 절차적 내장 스티커의 카탈로그는 Build별로 다를 수 있습니다.
-        // 미지원 디자인을 조용히 삭제한 상태로 설치하지 않습니다.
-        if overlays.contains(where: { item in
-            item.gifFile == nil && item.text == nil && item.stickerPackID != nil && StickerPackLibrary.design(item.stickerPackID) == nil
-        }) { throw ProjectBackupError.unsupportedAssets }
+        try requireSupportedSyncAssets(restored.manifest)
         let manager = FileManager.default
-        let conflicts = projects.contains { $0.id == project.id } ||
+        let conflicts = forceCopy || projects.contains { $0.id == project.id } ||
             manager.fileExists(atPath: root.appendingPathComponent(project.id.uuidString).path) ||
             manager.fileExists(atPath: historyURL(for: project.id).path)
         if conflicts {
@@ -613,8 +608,95 @@ final class ProjectLibrary: ObservableObject {
         }
     }
 
+    private func requireSupportedSyncAssets(_ manifest: ProjectBackupManifest) throws {
+        let snapshots = manifest.history.undo + manifest.history.redo
+        let overlays = (manifest.project.overlays ?? []) + snapshots.flatMap { $0.overlays ?? [] }
+        if overlays.contains(where: { item in
+            item.gifFile == nil && item.text == nil && item.stickerPackID != nil && StickerPackLibrary.design(item.stickerPackID) == nil
+        }) { throw ProjectBackupError.unsupportedAssets }
+    }
+
+    // 다운로드된 검증 파일과 기존 immutable 미디어의 hard link로 구성한 staging을 교체.
+    // 작업 도중 종료되면 journal을 이용해 이전 프로젝트/이력/폴더를 복구한다.
+    func installSyncUpdate(_ restored: ProjectBackupRestore) throws -> EditProject {
+        try restored.manifest.validate()
+        try requireSupportedSyncAssets(restored.manifest)
+        let updated = restored.manifest.project
+        guard !indexLoadFailed, !indexSaveFailed,
+              let index = projects.firstIndex(where: { $0.id == updated.id }),
+              restored.directory.standardizedFileURL.deletingLastPathComponent() == root.standardizedFileURL,
+              restored.directory.lastPathComponent.hasPrefix(".restore-") else { throw ProjectBackupError.invalid }
+        let manager = FileManager.default
+        let previous = projects
+        let original = previous[index]
+        let local = root.appendingPathComponent(updated.id.uuidString, isDirectory: true)
+        let history = historyURL(for: updated.id)
+        let journal = root.appendingPathComponent(".sync-journal-" + UUID().uuidString, isDirectory: true)
+        let priorMedia = journal.appendingPathComponent("media", isDirectory: true)
+        let priorHistory = journal.appendingPathComponent("history.json")
+        let metadata = journal.appendingPathComponent("project.json")
+        let committed = journal.appendingPathComponent("committed")
+        try manager.createDirectory(at: journal, withIntermediateDirectories: false)
+        do {
+            // 기존 원본 파일 디렉터리는 journal로 이동하기 전까지 건드리지 않는다.
+            try JSONEncoder.projectEncoder.encode(original).write(to: metadata, options: .atomic)
+            if manager.fileExists(atPath: history.path) { try manager.copyItem(at: history, to: priorHistory) }
+            try manager.moveItem(at: local, to: priorMedia)
+            try manager.moveItem(at: restored.directory, to: local)
+            try JSONEncoder.projectEncoder.encode(restored.manifest.history).write(to: history, options: .atomic)
+            projects[index] = updated
+            guard persistIndex() else { throw ProjectError.projectIndexUnavailable }
+            try Data([1]).write(to: committed, options: .atomic)
+            saveEditorCursor(restored.manifest.cursor, for: updated)
+            try? manager.removeItem(at: journal)
+            return updated
+        } catch {
+            // marker 없는 journal은 재시작 시에도 복구 가능하도록 실패 시 그대로 남긴다.
+            do { try rollbackSyncJournal(journal) }
+            catch { indexSaveFailed = true }
+            throw error
+        }
+    }
+
+    private func rollbackSyncJournal(_ journal: URL) throws {
+        let manager = FileManager.default
+        let priorMedia = journal.appendingPathComponent("media", isDirectory: true)
+        if manager.fileExists(atPath: journal.appendingPathComponent("committed").path) {
+            try manager.removeItem(at: journal); return
+        }
+        if !manager.fileExists(atPath: priorMedia.path) {
+            // 이전 폴더 이동 이전 실패/종료: 기존 프로젝트는 그대로다.
+            try manager.removeItem(at: journal); return
+        }
+        let project = try JSONDecoder.projectDecoder.decode(EditProject.self, from: Data(contentsOf: journal.appendingPathComponent("project.json")))
+        let local = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
+        let history = historyURL(for: project.id)
+        let priorHistory = journal.appendingPathComponent("history.json")
+        // 이전 index/이력부터 복구한다. 중간 종료 시 priorMedia를 보존해 재시도 가능.
+        if manager.fileExists(atPath: priorHistory.path) {
+            try Data(contentsOf: priorHistory).write(to: history, options: .atomic)
+        } else if manager.fileExists(atPath: history.path) { try manager.removeItem(at: history) }
+        if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = project }
+        else { projects.insert(project, at: 0) }
+        guard persistIndex() else { throw ProjectError.projectIndexUnavailable }
+        if manager.fileExists(atPath: local.path) { try manager.removeItem(at: local) }
+        try manager.moveItem(at: priorMedia, to: local)
+        try manager.removeItem(at: journal)
+    }
+
+    private func recoverSyncUpdates() {
+        guard !indexLoadFailed,
+              let items = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for item in items where item.lastPathComponent.hasPrefix(".sync-journal-") &&
+            UUID(uuidString: String(item.lastPathComponent.dropFirst(".sync-journal-".count))) != nil {
+            do { try rollbackSyncJournal(item) }
+            catch { indexSaveFailed = true; break }
+        }
+    }
+
     func retryLoadIndex() {
         loadIndex()
+        recoverSyncUpdates()
     }
 
     private func loadIndex() {

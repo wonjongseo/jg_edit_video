@@ -43,3 +43,10 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 - `ProjectBackupCloud`: 전용 iCloud ubiquity 저장소 및 NSFileCoordinator/NSMetadataQuery. manifest만으로 완료 판정 금지, 모든 청크 업로드 확인. 공유 청크 삭제는 전체 저장소 명시 삭제에 한정.
 - `ProjectBackupCoordinator`/ `ProjectBackupView`: 홈 유휴에서 utility Task, 표본화 진행률·취소·네트워크/열/전원·계정 동의. UI에서는 파일 I/O/해시 루프 실행하지 않음. iCloud 자체 전송은 OS 제어.
 - iPhone/iPad/Mac Catalyst Full/Lite 동일 container entitlement. Apple Developer 서명 및 실제 기기 검증 필요. Android 소비 포맷/동등 편집 해석은 후속.
+
+## DATA-003 프로젝트별 선택적 양방향 동기화 (v1.1.74)
+
+- `ProjectSyncRevision/Graph`: 불변 header/부모 DAG, 상태와 시간 분리, incomplete/cycle 거부. `ProjectSyncIO`: FrameSyncV1 별도 root, account token 검증, 기존 SHA256 8MiB 청크/manifest 활용, 미디어 재사용 hard link·다운로드 검증.
+- `ProjectSyncCoordinator`: 계정별 명시 동의, 동기화 링크/기준/실제 로컬 콘텐츠/삭제·복원·pending ID의 원자 ledger. header 경량 조회/실제 payload 업로드 후 공개, dirty local 분기 및 명시 merge, 삭제 tombstone/30일 휴지통. 일반 로컬 프로젝트와 백업 루트는 독립.
+- `ProjectLibrary.installSyncUpdate`: 준비된 폴더 교체 전 rollback journal 및 원자 index/이력, 초기 실행에서 미완료 journal 복구. Home/ProjectSyncView는 앱 복귀·상태·원격 다운로드/이력·충돌/휴지통 연결. 기존 ProjectBackupCoordinator transfer gate와 취소 공유.
+- 클라우드 원격 데이터 물리 GC 및 서버 없는 실시간 공동 편집은 제외; 백업과 동기화 양쪽을 사용할 때 별도 용량. 177분 및 실제 iCloud/Xcode 검증은 QA-26e.

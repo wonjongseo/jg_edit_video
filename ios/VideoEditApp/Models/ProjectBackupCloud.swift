@@ -147,7 +147,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     private static let deviceKey = "frame.backup.device"
     private static let consentKey = "frame.backup.consent"
     private static let identityKey = "frame.backup.identity"
-    private let deviceID: UUID
+    let deviceID: UUID
     private let catalogURL: URL
     private let monitor = NWPathMonitor()
     private let catalogQueue = DispatchQueue(label: "FRAME.backup.catalog", qos: .utility)
@@ -260,6 +260,8 @@ final class ProjectBackupCoordinator: ObservableObject {
         }
         return true
     }
+    var automaticTransferAllowed: Bool { networkAllowed && powerAllowed && editorSessions.isEmpty && !busy }
+    var editing: Bool { !editorSessions.isEmpty }
     func cancel() { cancelWork?() }
     func suspendAutomatic() { if automatic { cancel() } }
     func setEditing(_ session: UUID, active: Bool) {
@@ -288,7 +290,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     }
 
     // 한 번에 하나의 작업, 메인 액터 밖에서 I/O 수행. 모든 진입 경로에서 취소를 전달.
-    private func transfer<T: Sendable>(_ title: String, automatic: Bool = false,
+    func transfer<T: Sendable>(_ title: String, automatic: Bool = false, requireBackupEnabled: Bool = true,
                                       operation: @escaping @Sendable (@escaping @Sendable (UInt64, UInt64) -> Void) throws -> T) async throws -> T {
         guard !busy, editorSessions.isEmpty else { throw ProjectBackupError.busy }
         try Task.checkCancellation()
@@ -313,7 +315,7 @@ final class ProjectBackupCoordinator: ObservableObject {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard let self else { return }
-                if automatic && (!self.enabled || !self.networkAllowed || !self.powerAllowed || !self.editorSessions.isEmpty) {
+                if automatic && ((requireBackupEnabled && !self.enabled) || !self.networkAllowed || !self.powerAllowed || !self.editorSessions.isEmpty) {
                     task.cancel(); return
                 }
             }
@@ -395,13 +397,14 @@ final class ProjectBackupCoordinator: ObservableObject {
     }
 
     // 편집기에 들어가면 Home의 task를 취소합니다. 30초 동안 변경이 없는 프로젝트만 처리.
-    func autoLoop(library: ProjectLibrary) async {
+    func autoLoop(library: ProjectLibrary, excluded: @escaping @MainActor () -> Set<UUID> = { [] }, canStart: @escaping @MainActor () -> Bool = { true }) async {
         while !Task.isCancelled {
             do {
-                if enabled, networkAllowed, powerAllowed, !busy, editorSessions.isEmpty, !library.indexLoadFailed, !library.indexSaveFailed,
+                if enabled, canStart(), networkAllowed, powerAllowed, !busy, editorSessions.isEmpty, !library.indexLoadFailed, !library.indexSaveFailed,
                    Date() >= nextAttempt {
                     nextAttempt = Date().addingTimeInterval(30)
-                    let candidates = library.projects.filter { Date().timeIntervalSince($0.modifiedAt) >= 30 }
+                    let hidden = excluded()
+                    let candidates = library.projects.filter { !hidden.contains($0.id) && Date().timeIntervalSince($0.modifiedAt) >= 30 }
                     if let project = candidates.first(where: { candidate in
                         let suppressed = UserDefaults.standard.dictionary(forKey: suppressedKey) as? [String: String] ?? [:]
                         if let digest = revision(candidate), suppressed[candidate.id.uuidString] == digest { return false }
