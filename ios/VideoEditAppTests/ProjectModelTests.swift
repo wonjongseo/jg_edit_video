@@ -673,6 +673,39 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(transcript.apply("틀린 가설", start: 0, end: 1.5, final: false), "안녕하세요 여러분")
     }
 
+    func testLiveDictationDisplaysPartialBeforeFinalizationEvenWithoutTimeRange() {
+        var transcript = TextDictationTranscript(locale: Locale(identifier: "ko-KR"))
+        let original = "기존 문구"
+        XCTAssertEqual(TextDictationPolicy.appending(
+            transcript.apply("오", start: 0, end: 0, final: false), to: original), "기존 문구 오")
+        XCTAssertEqual(TextDictationPolicy.appending(
+            transcript.apply("오늘", start: .nan, end: .nan, final: false), to: original), "기존 문구 오늘")
+        XCTAssertEqual(TextDictationPolicy.appending(
+            transcript.apply("오늘 날씨", start: 0, end: 2, final: false), to: original), "기존 문구 오늘 날씨")
+        XCTAssertEqual(TextDictationPolicy.appending(
+            transcript.apply("오늘 날씨", start: 0, end: 2, final: true), to: original), "기존 문구 오늘 날씨")
+    }
+
+    func testLiveDictationKeepsConfirmedTextAndDoesNotDuplicateFinalResults() {
+        var transcript = TextDictationTranscript(locale: Locale(identifier: "en-US"))
+        XCTAssertEqual(transcript.apply("Hello", start: 0, end: 1, final: true), "Hello")
+        XCTAssertEqual(transcript.apply("Hello", start: 0, end: 1, final: true), "Hello")
+        XCTAssertEqual(transcript.apply("wor", start: 1, end: 1, final: false), "Hello wor")
+        XCTAssertEqual(transcript.apply("world", start: 1, end: 2, final: false), "Hello world")
+        XCTAssertEqual(transcript.apply("", start: 1, end: 2, final: false), "Hello")
+        XCTAssertEqual(transcript.apply("world", start: 1, end: 2, final: true), "Hello world")
+        XCTAssertEqual(transcript.apply("late hypothesis", start: 0, end: 1, final: false), "Hello world")
+        XCTAssertEqual(transcript.apply("", start: 0, end: 1, final: true), "Hello world")
+    }
+
+    func testLiveDictationUntimedFinalAndFollowingSegmentArePreserved() {
+        var transcript = TextDictationTranscript(locale: Locale(identifier: "ja-JP"))
+        XCTAssertEqual(transcript.apply("こん", start: .nan, end: .nan, final: false), "こん")
+        XCTAssertEqual(transcript.apply("こんにちは", start: .nan, end: .nan, final: true), "こんにちは")
+        XCTAssertEqual(transcript.apply("世界", start: 1, end: 2, final: false), "こんにちは世界")
+        XCTAssertEqual(transcript.apply("世界", start: 1, end: 2, final: true), "こんにちは世界")
+    }
+
     func testModernDictationJapaneseSegmentsDoNotInsertSpaces() {
         var transcript = TextDictationTranscript(locale: Locale(identifier: "ja-JP"))
         XCTAssertEqual(transcript.apply("こんにちは", start: 0, end: 1, final: true), "こんにちは")

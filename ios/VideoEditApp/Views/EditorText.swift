@@ -134,6 +134,7 @@ extension EditorView {
             textDictation.start(original: titleDraft, localeIdentifier: textDictationLanguage,
                 onUpdate: { value in
                     guard textMode, editingOverlay == id, project.id == projectID else { return }
+                    guard titleDraft != value else { return }
                     titleDraft = value
                     updateTextDraft { $0.text = value }
                 }, onError: { message in
@@ -158,6 +159,32 @@ extension EditorView {
         .disabled(textDictation.phase == .finishing || generatingCaptions || recorder != nil || preparingRecording)
         .accessibilityLabel(textDictation.isBusy ? "음성 입력 중지" : "음성으로 텍스트 입력")
         .accessibilityIdentifier("editor.textDictation.microphone")
+    }
+
+    private var textDictationInputField: some View {
+        Group {
+            if textDictation.isBusy {
+                // 키보드 편집은 잠그되, 실시간 음성 결과는 일반 Text로 직접 렌더링합니다.
+                Text(titleDraft.isEmpty ? "여기에 입력" : titleDraft)
+                    .foregroundStyle(titleDraft.isEmpty ? AppTheme.secondaryText : Color.primary)
+                    .lineLimit(3)
+                    .truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TextField("여기에 입력", text: Binding(
+                    get: { titleDraft },
+                    set: { value in
+                        guard !textDictation.isBusy else { return }
+                        titleDraft = value
+                        updateTextDraft { $0.text = value }
+                    }), axis: .vertical)
+                    .lineLimit(1...3)
+                    .focused($textFocused)
+            }
+        }
+        .padding(12)
+        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("editor.textDictation.input")
     }
 
     private var textDictationLanguageControls: some View {
@@ -224,16 +251,7 @@ extension EditorView {
             if textTab == "입력" {
                 ScrollView {
                 HStack(alignment: .top, spacing: 8) {
-                    TextField("여기에 입력", text: Binding(
-                        get: { titleDraft },
-                        set: { value in
-                            guard !textDictation.isBusy else { return }
-                            titleDraft = value
-                            updateTextDraft { $0.text = value }
-                        }), axis: .vertical)
-                        .lineLimit(1...3).focused($textFocused)
-                        .disabled(textDictation.isBusy)
-                        .padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+                    textDictationInputField
                     textDictationButton
                 }.padding(.horizontal, 12).padding(.top, 12)
                 textDictationLanguageControls

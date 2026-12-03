@@ -39,28 +39,53 @@ enum TextDictationPolicy {
 // 수정된 가설과 무음(빈 결과)으로 같은 범위의 미확정 결과를 교체합니다.
 struct TextDictationTranscript {
     private struct Piece {
-        let start: Double
-        let end: Double
+        let range: Range<Double>?
         let text: String
-        let final: Bool
     }
-    private var pieces: [Piece] = []
+    // 확정 결과는 전달 순서대로 보존하고, 미확정 결과만 갱신합니다.
+    private var finalized: [Piece] = []
+    private var pending: [Piece] = []
     private let separator: String
     init(locale: Locale) {
         let language = locale.language.languageCode?.identifier
         separator = language == "ja" || language == "zh" ? "" : " "
     }
     mutating func apply(_ text: String, start: Double, end: Double, final: Bool) -> String {
-        guard start.isFinite, end.isFinite, end > start else { return value }
-        let overlaps: (Piece) -> Bool = { $0.start < end && start < $0.end }
-        // 확정 구간은 재생성된 미확정 결과가 덮어쓰지 못하게 합니다.
-        if !final && pieces.contains(where: { $0.final && overlaps($0) }) { return value }
-        pieces.removeAll { overlaps($0) && (final || !$0.final) }
+        let range: Range<Double>? = start.isFinite && end.isFinite && end > start ? start..<end : nil
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { pieces.append(Piece(start: start, end: end, text: trimmed, final: final)) }
+        let piece = Piece(range: range, text: trimmed)
+        if let range {
+            let overlaps: (Piece) -> Bool = { $0.range?.overlaps(range) == true }
+            // 이미 확정된 구간으로 늦게 들어온 미확정 결과는 무시합니다.
+            if !final && finalized.contains(where: overlaps) { return value }
+            pending.removeAll { $0.range == nil || overlaps($0) }
+            if final {
+                // 같은 확정 구간의 재전달은 중복 추가하지 않습니다.
+                if let index = finalized.firstIndex(where: { $0.range == range }) {
+                    if !trimmed.isEmpty { finalized[index] = piece }
+                } else if !trimmed.isEmpty && !finalized.contains(where: overlaps) {
+                    finalized.append(piece)
+                }
+            } else if !trimmed.isEmpty {
+                pending.append(piece)
+            }
+        } else {
+            // 중간 결과의 시간 정보가 아직 비어 있어도 텍스트 입력은 즉시 표시합니다.
+            // 시간 미확정 가설은 이전 미확정 가설을 교체하고, 다음 확정 결과에 병합합니다.
+            pending.removeAll()
+            if !trimmed.isEmpty {
+                if final { finalized.append(piece) }
+                else { pending.append(piece) }
+            }
+        }
         return value
     }
-    var value: String { pieces.sorted { $0.start < $1.start }.map(\.text).joined(separator: separator) }
+    var value: String {
+        let orderedPending = pending.sorted {
+            ($0.range?.lowerBound ?? .infinity) < ($1.range?.lowerBound ?? .infinity)
+        }
+        return (finalized + orderedPending).map(\.text).joined(separator: separator)
+    }
 }
 
 #if compiler(>=6.2)
@@ -79,10 +104,12 @@ private enum TextDictationModernModule: Sendable {
     static func select(locale: Locale) async -> Self? {
         if SpeechTranscriber.isAvailable, let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
             return .speech(SpeechTranscriber(locale: supported, transcriptionOptions: [],
-                                             reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange]))
+                                             reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.audioTimeRange]))
         }
         if let supported = await DictationTranscriber.supportedLocale(equivalentTo: locale) {
-            return .dictation(DictationTranscriber(locale: supported, preset: .progressiveLongDictation))
+            // 텍스트 입력 세션은 최대 60초입니다. 긴 녹음용 모델 설정과 달리
+            // 짧은 실시간 받아쓰기 프리셋은 빈번한 결과 확정을 요청합니다.
+            return .dictation(DictationTranscriber(locale: supported, preset: .progressiveShortDictation))
         }
         return nil
     }
@@ -410,13 +437,13 @@ final class TextDictationController: ObservableObject {
             }
         }
         modernCollector = collector
+        // 파일 전체 분석과 달리 라이브 마이크는 오디오가 들어오는 즉시 독립적으로 분석합니다.
+        try await analyzer.start(inputSequence: sequence)
+        try checkSession(id)
         modernAnalysis = Task { [weak self] in
             do {
-                if let end = try await analyzer.analyzeSequence(sequence) {
-                    try await analyzer.finalizeAndFinish(through: end)
-                } else {
-                    await analyzer.cancelAndFinishNow()
-                }
+                // 입력이 닫히기 전에도 collector는 결과를 받아 초안에 반영합니다.
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
                 try await collector.value
                 guard let self, self.token == id, !Task.isCancelled else { return }
                 self.modernCancel = nil

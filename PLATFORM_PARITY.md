@@ -158,3 +158,13 @@ Apple 정적 확인/Xcode 빌드 대기, Android SDK/Gradle 및 실기기 검증
 | Android | 별도 네이티브 구현 유지 | 이번 Apple API 및 SwiftUI 문제와 다른 구현; Android 코드 변경 없음 |
 
 기존 최소 OS/사용자 데이터/자동 자막/서버 미사용 원칙 유지. 최신 Speech API의 실제 언어 및 모델 지원, 시스템 권한 및 관리 정책 차이는 기기별 확인 필요.
+
+
+## v1.1.45 — 실시간 텍스트 받아쓰기
+
+| 가지 | 대상 / 코드 | 검증 상태 |
+|---|---|---|
+| fix/live-text-dictation-feedback | iPhone/iPad/Mac Catalyst 공통 최신 인식 엔진의 실시간 결과 설정, 입력 스트리밍·중간 문자열 처리·직접 표시 | 정적 검사; Apple SDK 빌드, XCTest 및 QA-08f 실기기 대기 |
+| Android | 기존 별도 음성 입력의 부분 결과 구현 유지 | 이번 사용자 보고는 Apple 동작; Android 코드 변경 없음 |
+
+main `d9fe801`의 실제 파일 내용에서 작업. v1.1.44의 수정은 복구 브랜치로 재반영되었으며 사용자 음성 인식 시작 성공 확인, 이번 변경은 듣는 도중 표시 문제 대응이다.
