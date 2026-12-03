@@ -4,6 +4,7 @@ import UIKit
 
 struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var exporter = VideoExporter()
     let project: EditProject
     let library: ProjectLibrary
@@ -21,6 +22,7 @@ struct ExportSheet: View {
     @State private var analysisID = UUID()
     @State private var settings = ExportVideoSettings()
     @State private var exportTask: Task<Void, Never>?
+    private enum ScrollAnchor: Hashable { case exportActions }
 
     init(project: EditProject, library: ProjectLibrary) {
         self.project = project; self.library = library
@@ -41,99 +43,48 @@ struct ExportSheet: View {
     var body: some View {
         ZStack {
             AppTheme.background.ignoresSafeArea()
-            ScrollView {
-            VStack(spacing: 20) {
-                Capsule().fill(.white.opacity(0.2)).frame(width: 38, height: 5).padding(.top, 10)
-                EditorWorkspaceHeader(title: "영상 내보내기") {
-                    EditorHeaderActionButton(.cancel, label: "내보내기 닫기") {
-                        if exporter.isExporting || exportTask != nil { cancelExport() }
-                        else if !saving { dismiss() }
-                    }.disabled(saving || exporter.stage == .cancelling && exporter.isExporting)
-                } trailing: {
-                    EmptyView()
-                }
-                HStack(spacing: 16) {
-                    Image(systemName: "film.stack").font(.system(size: 26, weight: .light)).foregroundStyle(AppTheme.accent)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(project.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                        Text("\(project.duration.timeLabel) · MP4 · \(settings.codec.title) · \(fpsLabel)").font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
-                    }
-                    Spacer()
-                    Text(project.canvas ?? "원본").font(.system(size: 11, weight: .semibold)).padding(7).background(AppTheme.elevated, in: Capsule())
-                }.padding(14).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                sourceInformation
-                geometryControls.disabled(controlsLocked)
-                ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis)
-                    .disabled(controlsLocked)
-                if exporter.isExporting {
-                    if exporter.stage == .encoding {
-                        ProgressView(value: exporter.progress).tint(AppTheme.accent)
-                        Text(exporter.progressLabel).font(.system(size: 20, weight: .semibold, design: .monospaced))
-                    } else {
-                        ProgressView().tint(AppTheme.accent)
-                    }
-                    Text(LocalizedStringKey(exporter.stage.title)).font(.system(size: 13, weight: .semibold))
-                    Text("경과 \(elapsedLabel) · 기록 \(ByteCountFormatter.string(fromByteCount: exporter.writtenBytes, countStyle: .file))")
-                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
-                    if exporter.composedRequests > 0 {
-                        Text("합성 요청 완료 \(exporter.composedRequests)회 · 위치 \(exporter.composedTime.timeLabel)")
-                            .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                    }
-                    Text("관측 최대 메모리 \(exporter.benchmark.memoryLabel)")
-                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                    if let estimate = exporter.estimatedBytes {
-                        Text("예상 파일 크기 약 \(ByteCountFormatter.string(fromByteCount: estimate, countStyle: .file))")
-                            .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                    }
-                    if exporter.waitingForProgress {
-                        Text("새 진행 상태를 기다리고 있습니다. 긴 영상이나 복잡한 효과는 준비에 시간이 걸릴 수 있습니다. 취소하고 다시 시도할 수 있습니다.")
-                            .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
-                    }
-                    ForEach([exporter.storageWarning, exporter.thermalWarning].compactMap { $0 }, id: \.self) { warning in
-                        Text(LocalizedStringKey(warning)).font(.system(size: 12)).foregroundStyle(.orange).multilineTextAlignment(.center)
-                    }
-                    Text("내보내기가 끝날 때까지 앱을 열어 두세요.")
-                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                    Button("취소", role: .cancel) { cancelExport() }.foregroundStyle(AppTheme.primaryText)
-                        .disabled(exporter.stage == .cancelling)
-                } else if let outputURL {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)
-                    Text("영상이 준비됐어요").font(.system(size: 17, weight: .semibold))
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("내보내기 실측 결과").font(.system(size: 13, weight: .semibold))
-                        Text(exporter.benchmark.summary).font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(AppTheme.secondaryText).textSelection(.enabled)
-                        if let source = exporter.benchmark.sourceBytes, source > 0 {
-                            LabeledContent("원본 대비 실제 용량", value: ExportSizeComparison.format(Double(exporter.benchmark.bytes) / Double(source) - 1))
-                                .font(.caption)
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(spacing: 20) {
+                        Capsule().fill(.white.opacity(0.2)).frame(width: 38, height: 5).padding(.top, 10)
+                        EditorWorkspaceHeader(title: "영상 내보내기") {
+                            EditorHeaderActionButton(.cancel, label: "내보내기 닫기") {
+                                if exporter.isExporting || exportTask != nil { cancelExport() }
+                                else if !saving { dismiss() }
+                            }.disabled(saving || exporter.stage == .cancelling && exporter.isExporting)
+                        } trailing: {
+                            EmptyView()
                         }
-                        if exporter.benchmark.targetSizeExceeded {
-                            Text("실제 파일이 목표 용량을 초과했습니다. 더 낮은 목표 비트레이트로 다시 내보낼 수 있습니다.")
-                                .font(.caption).foregroundStyle(.orange)
-                        }
-                        Button("측정 결과 복사", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = exporter.benchmark.summary
-                        }.buttonStyle(.bordered)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    #if targetEnvironment(macCatalyst)
-                    Button { showFileSave = true } label: {
-                        Label("파일로 저장", systemImage: "folder").frame(maxWidth: .infinity).padding(15)
-                            .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15))
-                    }
-                    ShareLink(item: outputURL) { Label("공유하기", systemImage: "square.and.arrow.up") }
-                    #else
-                    Button { showShare = true } label: { Label("공유하기", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15)) }
-                    #endif
-                    Button("설정 변경 후 다시 내보내기") { self.outputURL = nil; savedToPhotos = false }
-                        .buttonStyle(.bordered).disabled(saving)
-                    Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? "사진 앱에 저장 완료" : (saving ? "사진 앱에 저장 중…" : "사진 앱에 저장"), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos)
-                } else {
-                    Button { exportTask = Task { await render(); exportTask = nil } } label: { Text("내보내기 시작").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
+                        HStack(spacing: 16) {
+                            Image(systemName: "film.stack").font(.system(size: 26, weight: .light)).foregroundStyle(AppTheme.accent)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(project.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text("\(project.duration.timeLabel) · MP4 · \(settings.codec.title) · \(fpsLabel)").font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                            }
+                            Spacer()
+                            Text(project.canvas ?? "원본").font(.system(size: 11, weight: .semibold)).padding(7).background(AppTheme.elevated, in: Capsule())
+                        }.padding(14).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+                        sourceInformation
+                        geometryControls.disabled(controlsLocked)
+                        ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis)
+                            .disabled(controlsLocked)
+                        exportActions.id(ScrollAnchor.exportActions)
+                    }.padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: 620)
+                        .frame(maxWidth: .infinity)
                 }
-                Text("영상은 기기 안에서 처리됩니다. 인터넷 연결이 필요하지 않습니다.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
-            }.padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: 620)
-                .frame(maxWidth: .infinity)
-            }.scrollIndicators(.visible)
+                .scrollIndicators(.visible)
+                .onChange(of: exporter.isExporting) { _, exporting in
+                    guard exporting else { return }
+                    // 상세 영역이 생성된 다음 한 번만 이동하며 이후 수동 스크롤을 존중한다.
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard exporter.isExporting || outputURL != nil else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                            scrollProxy.scrollTo(ScrollAnchor.exportActions, anchor: .top)
+                        }
+                    }
+                }
+            }
         }
         .task(id: analysisID) { await analyzeSource() }
         .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving)
@@ -146,6 +97,76 @@ struct ExportSheet: View {
         .sheet(isPresented: $showShare) { if let outputURL { ShareView(items: [outputURL]) } }
         #endif
         .alert("내보내기 실패", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("확인", role: .cancel) {} } message: { Text(LocalizedStringKey(error ?? "")) }
+    }
+
+    private var exportActions: some View {
+        VStack(spacing: 20) {
+            if exporter.isExporting {
+                if exporter.stage == .encoding {
+                    ProgressView(value: exporter.progress).tint(AppTheme.accent)
+                    Text(exporter.progressLabel).font(.system(size: 20, weight: .semibold, design: .monospaced))
+                } else {
+                    ProgressView().tint(AppTheme.accent)
+                }
+                Text(LocalizedStringKey(exporter.stage.title)).font(.system(size: 13, weight: .semibold))
+                Text("경과 \(elapsedLabel) · 기록 \(ByteCountFormatter.string(fromByteCount: exporter.writtenBytes, countStyle: .file))")
+                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                if exporter.composedRequests > 0 {
+                    Text("합성 요청 완료 \(exporter.composedRequests)회 · 위치 \(exporter.composedTime.timeLabel)")
+                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                }
+                Text("관측 최대 메모리 \(exporter.benchmark.memoryLabel)")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                if let estimate = exporter.estimatedBytes {
+                    Text("예상 파일 크기 약 \(ByteCountFormatter.string(fromByteCount: estimate, countStyle: .file))")
+                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                }
+                if exporter.waitingForProgress {
+                    Text("새 진행 상태를 기다리고 있습니다. 긴 영상이나 복잡한 효과는 준비에 시간이 걸릴 수 있습니다. 취소하고 다시 시도할 수 있습니다.")
+                        .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
+                }
+                ForEach([exporter.storageWarning, exporter.thermalWarning].compactMap { $0 }, id: \.self) { warning in
+                    Text(LocalizedStringKey(warning)).font(.system(size: 12)).foregroundStyle(.orange).multilineTextAlignment(.center)
+                }
+                Text("내보내기가 끝날 때까지 앱을 열어 두세요.")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Button("취소", role: .cancel) { cancelExport() }.foregroundStyle(AppTheme.primaryText)
+                    .disabled(exporter.stage == .cancelling)
+            } else if let outputURL {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)
+                Text("영상이 준비됐어요").font(.system(size: 17, weight: .semibold))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("내보내기 실측 결과").font(.system(size: 13, weight: .semibold))
+                    Text(exporter.benchmark.summary).font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(AppTheme.secondaryText).textSelection(.enabled)
+                    if let source = exporter.benchmark.sourceBytes, source > 0 {
+                        LabeledContent("원본 대비 실제 용량", value: ExportSizeComparison.format(Double(exporter.benchmark.bytes) / Double(source) - 1))
+                            .font(.caption)
+                    }
+                    if exporter.benchmark.targetSizeExceeded {
+                        Text("실제 파일이 목표 용량을 초과했습니다. 더 낮은 목표 비트레이트로 다시 내보낼 수 있습니다.")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
+                    Button("측정 결과 복사", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = exporter.benchmark.summary
+                    }.buttonStyle(.bordered)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            #if targetEnvironment(macCatalyst)
+                Button { showFileSave = true } label: {
+                    Label("파일로 저장", systemImage: "folder").frame(maxWidth: .infinity).padding(15)
+                        .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15))
+                }
+                ShareLink(item: outputURL) { Label("공유하기", systemImage: "square.and.arrow.up") }
+            #else
+                Button { showShare = true } label: { Label("공유하기", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15)) }
+            #endif
+                Button("설정 변경 후 다시 내보내기") { self.outputURL = nil; savedToPhotos = false }
+                    .buttonStyle(.bordered).disabled(saving)
+                Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? "사진 앱에 저장 완료" : (saving ? "사진 앱에 저장 중…" : "사진 앱에 저장"), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos)
+            } else {
+                Button { exportTask = Task { await render(); exportTask = nil } } label: { Text("내보내기 시작").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
+            }
+        }
     }
 
     @ViewBuilder private var sourceInformation: some View {

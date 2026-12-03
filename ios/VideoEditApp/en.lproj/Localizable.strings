@@ -262,7 +262,6 @@
 "영상 효과" = "Video effects";
 "영상·영상 레이어 터치" = "Tap video or video layer";
 "영상으로 흐림 배경 만들기" = "Blur video background";
-"영상은 기기 안에서 처리됩니다. 인터넷 연결이 필요하지 않습니다." = "Video is processed on-device. No internet connection is required.";
 "영상이 준비됐어요" = "Your video is ready";
 "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다." = "Storage may be insufficient. Actual file size depends on the video content.";
 "예상 파일 크기 약 %@" = "Estimated file size: %@";

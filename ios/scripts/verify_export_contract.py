@@ -148,3 +148,15 @@ print(f"QA-23g numerical policy model: {plans} combinations passed, synthetic HE
       f"2K60 HLG {two_k / 1e6:.3f} Mbps / {bytes_for(two_k, 128000, seconds)/1e6:.1f} MB, "
       f"4K60 HLG {four_k / 1e6:.3f} Mbps / {bytes_for(four_k, 128000, seconds)/1e6:.1f} MB; "
       f"previous H.264 synthetic test 1080p30 {bytes_for(old_case_rate, 128000, old_seconds)/1e6:.1f} MB.")
+
+# QA-23h: 진행 UI에 안정적인 스크롤 대상, 시작 이벤트에만 이동, 축소 모션 및 문구 제거.
+assert "ScrollViewReader { scrollProxy in" in sheet
+assert "exportActions.id(ScrollAnchor.exportActions)" in sheet
+assert ".onChange(of: exporter.isExporting) { _, exporting in" in sheet
+assert "guard exporting else { return }" in sheet
+assert "scrollProxy.scrollTo(ScrollAnchor.exportActions, anchor: .top)" in sheet
+assert ".accessibilityReduceMotion" in sheet and "withAnimation(reduceMotion ? nil" in sheet
+assert ".onChange(of: exporter.progress)" not in sheet
+assert "영상은 기기 안에서 처리됩니다. 인터넷 연결이 필요하지 않습니다." not in sheet
+assert ".presentationCornerRadius(" not in sheet
+print("QA-23h static export start scroll and reduced-motion contract passed; actual SwiftUI layout/device remains untested.")
