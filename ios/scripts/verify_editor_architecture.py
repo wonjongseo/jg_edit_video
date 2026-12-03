@@ -55,3 +55,17 @@ assert "layerManagementMenu" not in pip and "videoLayoutPresetMenu" not in pip
 assert "originalAudioVideoButton" not in video
 assert 'mainClipAction("소리 복원"' in more
 print("QA-17j static tool ownership and detail layout check passed.")
+
+# QA-17k: 영상 애니메이션 선택 → 최신 합성 준비 → 한 번 실제 재생.
+playback = (views / "EditorPlayback.swift").read_text()
+animation_panel = (views / "AdvancedEditorPanels.swift").read_text()
+animation_update = between(video, "func updateAdvancedVisualDraft(", "func advancedVisualScopeFooter(")
+assert "selectAnimation(item)" in animation_panel
+assert "advancedVisualPlayAfterBuild = shouldPlay" in animation_update
+assert "previewTask?.cancel()" in animation_update and "seekGeneration = UUID()" in animation_update
+assert "draft.animationPreviewRange(in: editorProject.mainClipIndex)" in playback
+assert "advancedVisualDraft == buildingAdvancedVisualDraft, scenePhase == .active" in playback
+assert "advancedVisualBuiltDraft == advancedVisualDraft" in playback
+assert "layer == nil && preset.isEntrance" in models and "index.precedingClip(of: original.id)" in models
+assert "advancedVisualPlayAfterBuild = false" in between(video, "func finishAdvancedVisual(", "func applyEditingTemplate(")
+print("QA-17k static animation preview routing and isolation check passed.")

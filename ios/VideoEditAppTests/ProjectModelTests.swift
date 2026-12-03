@@ -5244,6 +5244,48 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(applied.clips[0].transitionDuration, 0.5)
     }
 
+    func testMainEntrancePreviewIncludesOnlyPreviousEditedTail() {
+        let first = EditClip(fileName: "first.mov", sourceDuration: 20, start: 2, end: 12)
+        let second = EditClip(fileName: "second.mov", sourceDuration: 8, end: 8)
+        let third = EditClip(fileName: "third.mov", sourceDuration: 4, end: 4)
+        let index = MainClipTimeIndex(clips: [first, second, third])
+        XCTAssertNil(index.precedingClip(of: first.id))
+        XCTAssertEqual(index.precedingClip(of: second.id)?.id, first.id)
+        var firstDraft = AdvancedVisualDraft(clip: first)
+        firstDraft.animate(.fade, seconds: 0.8)
+        XCTAssertEqual(firstDraft.animationPreviewRange(in: index), 0...0.8)
+        var draft = AdvancedVisualDraft(clip: second)
+        for preset in ClipAnimationPreset.allCases.filter({ $0.isEntrance }) {
+            draft.animate(preset, seconds: 0.8)
+            XCTAssertEqual(draft.animationPreviewRange(in: index), 9...10.8, preset.rawValue)
+        }
+        draft.animate(.fadeOut, seconds: 2)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 16...18)
+        draft.animate(.pulse, seconds: 2)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 10...12)
+        draft.animate(.none, seconds: 2)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 10...18)
+    }
+
+    func testEntrancePreviewClampsShortRetimedPreviousClipAndNeverUsesEarlierClip() {
+        let first = EditClip(fileName: "first.mov", sourceDuration: 10, end: 10)
+        let short = EditClip(fileName: "short.mov", sourceDuration: 10, start: 4, end: 6, speed: 4)
+        let last = EditClip(fileName: "last.mov", sourceDuration: 1, end: 1, speed: 2)
+        let index = MainClipTimeIndex(clips: [first, short, last])
+        var draft = AdvancedVisualDraft(clip: last)
+        draft.animate(.fade, seconds: 0.8)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 10...11)
+    }
+
+    func testPIPEntrancePreviewStaysInsideLayerAndProject() {
+        let main = EditClip(fileName: "main.mov", sourceDuration: 10, end: 10)
+        let pip = EditClip(fileName: "pip.mov", sourceDuration: 4, end: 4)
+        let index = MainClipTimeIndex(clips: [main])
+        var draft = AdvancedVisualDraft(clip: pip, layer: VideoLayer(clip: pip, start: 9.5))
+        draft.animate(.fade, seconds: 2)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 9.5...10)
+    }
+
     @MainActor
     func testEditorCursorRestorationClampsToProjectLength() {
         XCTAssertEqual(ProjectLibrary.boundedEditorCursor(900, duration: 1200), 900)

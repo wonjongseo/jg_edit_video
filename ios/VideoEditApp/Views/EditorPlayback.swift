@@ -12,7 +12,8 @@ import Vision
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
-    func pausePlayback() {
+    func pausePlayback(keepAdvancedVisualRequest: Bool = false) {
+        if !keepAdvancedVisualRequest { advancedVisualPlayAfterBuild = false }
         transitionPlaybackRange = nil
         fadeAuditionRange = nil
         let wasPlaying = wantsPlayback || player.timeControlStatus == .playing
@@ -215,20 +216,16 @@ extension EditorView {
         }
     }
 
-    // 상세 애니메이션은 선택 레이어 구간, 페이드는 선택 오디오 구간에서 한 번만 재생합니다.
+    // 메인 시작 애니메이션은 직전 클립 끝 문맥까지, 레이어와 페이드는 선택 구간에서 한 번만 재생합니다.
     var detailPlaybackRange: ClosedRange<Double>? {
         if let range = fadeAuditionRange { return range }
         if let draft = advancedVisualDraft {
+            if advancedVisualTab == .animation {
+                return draft.animationPreviewRange(in: editorProject.mainClipIndex)
+            }
             let start = min(project.duration, max(0, draft.layer?.start ?? clipStart(draft.original)))
             let duration = min(max(0, project.duration-start), max(0, draft.clip.duration))
-            let local = advancedVisualTab == .animation
-                ? (draft.animationPreset ?? .none).previewRange(duration: draft.clip.duration, length: draft.animationSeconds)
-                : 0...duration
-            let lower = min(duration, local.lowerBound)
-            let upper = min(duration, local.upperBound)
-            // 프로젝트 밖으로 잘려 보이지 않는 PIP 종료 효과는 보이는 구간만 재생합니다.
-            guard upper > lower else { return start...(start+duration) }
-            return (start+lower)...(start+upper)
+            return start...(start + duration)
         }
         if let draft = effectDraft {
             let start = clipStart(draft.original)
@@ -287,8 +284,12 @@ extension EditorView {
             }
             if advancedVisualDraft != nil {
                 advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
-                advancedVisualPlayAfterBuild = true
-                refreshPreview()
+                if advancedVisualBuiltDraft == advancedVisualDraft {
+                    startPreparedPlayback()
+                } else {
+                    advancedVisualPlayAfterBuild = true
+                    refreshPreview()
+                }
                 return
             }
             startPreparedPlayback()
@@ -448,6 +449,7 @@ extension EditorView {
         player.replaceCurrentItem(with: nil)
         previewLoading = false
         motionBuiltDraft = nil
+        advancedVisualBuiltDraft = nil
         TimelineThumbnailCache.images.removeAllObjects()
         TimelineWaveformCache.values.removeAllObjects()
         OverlayArtwork.clearLayoutCache()
@@ -469,7 +471,8 @@ extension EditorView {
         if canvasDraft != nil { cancelCanvasPreviewTasks() }
         previewTask?.cancel()
         cancelPreviewStill(clear: false)
-        pausePlayback()
+        pausePlayback(keepAdvancedVisualRequest: true)
+        advancedVisualBuiltDraft = nil
         seekGeneration = UUID()
         pendingPreviewSeek = nil
         playAfterPreviewSeek = false
@@ -510,6 +513,7 @@ extension EditorView {
             snapshot.clips = draft.applying(to: snapshot.clips)
         }
         let buildingMotionDraft = motionDraft
+        let buildingAdvancedVisualDraft = advancedVisualDraft
         let directEditing = colorDraft != nil || canvasDraft != nil || transitionDraft != nil || (motionDraft != nil && !isOverlayMotionDraft) || advancedVisualDraft != nil
         if !directEditing { snapshot.clips = PreviewClipOptimizer.coalesced(snapshot.clips) }
         previewTask = Task { @MainActor in
@@ -567,6 +571,7 @@ extension EditorView {
                 try Task.checkCancellation()
                 guard player.currentItem === item else { return }
                 motionBuiltDraft = buildingMotionDraft
+                advancedVisualBuiltDraft = buildingAdvancedVisualDraft
                 previewLoading = false
                 if motionDraft != nil && motionPlayAfterBuild {
                     motionPlayAfterBuild = false
@@ -574,8 +579,16 @@ extension EditorView {
                     seekPreview(playAfter:true)
                 } else if advancedVisualDraft != nil && advancedVisualPlayAfterBuild {
                     advancedVisualPlayAfterBuild = false
-                    wantsPlayback = true
-                    seekPreview(playAfter: true)
+                    // 최신 초안이 준비됐을 때만 재생합니다. 백그라운드에서는 멈춘 상태로 둡니다.
+                    if advancedVisualDraft == buildingAdvancedVisualDraft, scenePhase == .active {
+                        do {
+                            try configurePlaybackAudio()
+                            startPreparedPlayback()
+                        } catch {
+                            importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"
+                            seekPreview()
+                        }
+                    } else { seekPreview() }
                 } else if advancedVisualUsesFastPreview {
                     // Include input that arrived while the composition was being prepared.
                     cancelPreviewStill(clear: false)

@@ -692,19 +692,33 @@ extension EditorView {
         let start = draft.layer?.start ?? clipStart(draft.original)
         let duration = draft.clip.duration
         let time = min(max(start, start + duration - min(1.0 / 600, duration / 2)), max(start, playhead))
-        return AdvancedVisualControls(draft: Binding(get: { advancedVisualDraft ?? draft }, set: updateAdvancedVisualDraft),
-                                      tab: $advancedVisualTab, time: draft.layer == nil ? time - start : time)
+        return AdvancedVisualControls(draft: Binding(get: { advancedVisualDraft ?? draft }, set: { updateAdvancedVisualDraft($0) }),
+                                      tab: $advancedVisualTab, time: draft.layer == nil ? time - start : time,
+                                      selectAnimation: selectAdvancedAnimation)
     }
 
-    func updateAdvancedVisualDraft(_ updated: AdvancedVisualDraft) {
-        guard let previous = advancedVisualDraft, previous != updated else { return }
+    func selectAdvancedAnimation(_ preset: ClipAnimationPreset) {
+        guard advancedVisualTab == .animation, var updated = advancedVisualDraft else { return }
+        if updated.animationPreset != preset {
+            updated.animate(preset, seconds: min(updated.clip.duration, updated.animationSeconds))
+        }
+        // 이미 선택한 프리셋을 다시 눌러도 같은 키를 새로 생성하지 않고 재생합니다.
+        updateAdvancedVisualDraft(updated, replayAnimation: true)
+    }
+
+    func updateAdvancedVisualDraft(_ updated: AdvancedVisualDraft, replayAnimation: Bool = false) {
+        guard let previous = advancedVisualDraft else { return }
+        let shouldPlay = advancedVisualTab == .animation &&
+            updated.animationPreset.map { $0 != .none } == true &&
+            (replayAnimation || previous.animationPreset != updated.animationPreset ||
+             previous.animationSeconds != updated.animationSeconds)
+        guard previous != updated || shouldPlay else { return }
         advancedVisualDraft = updated
-        advancedVisualPlayAfterBuild = false
         pausePlayback()
         let start = updated.layer?.start ?? clipStart(updated.original)
         let duration = updated.clip.duration
         if advancedVisualTab == .animation, let range = detailPlaybackRange {
-            // 프리셋 선택 뒤에는 해당 시작/종료/반복 구간의 첫 프레임을 표시합니다.
+            // 자동/수동 재생은 동일한 실제 문맥 구간의 처음부터 시작합니다.
             trimPausedBoundary = nil
             playhead = range.lowerBound
             timelineViewportOffset = 0
@@ -712,6 +726,24 @@ extension EditorView {
             seek(to: min(project.duration, start + min(0.03, duration / 2)))
         }
         advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
+        if advancedVisualTab == .animation {
+            // 새 선택 시 진행 중인 합성/seek를 즉시 폐기합니다. debounce 동안에도
+            // 직전 프리셋 완료 콜백이 최신 선택을 자동 재생할 수 없게 합니다.
+            seekGeneration = UUID()
+            pendingPreviewSeek = nil; playAfterPreviewSeek = false; isSeeking = false; previewSeekInFlight = nil
+            player.currentItem?.cancelPendingSeeks()
+            cancelPreviewStill(clear: false)
+            if shouldPlay, previous == updated, advancedVisualBuiltDraft == updated,
+               !previewLoading, previewError == nil, scenePhase == .active {
+                do { try configurePlaybackAudio(); startPreparedPlayback() }
+                catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)" }
+                return
+            }
+            previewTask?.cancel(); previewTask = nil
+            advancedVisualBuiltDraft = nil
+            previewLoading = true
+            advancedVisualPlayAfterBuild = shouldPlay
+        }
         if advancedVisualUsesFastPreview {
             updateMotionStill()
         } else {
@@ -719,6 +751,7 @@ extension EditorView {
             advancedVisualRefresh = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled, advancedVisualDraft != nil else { return }
+                advancedVisualRefresh = nil
                 refreshPreview()
             }
         }

@@ -423,6 +423,7 @@ struct EditorView: View {
     @State var advancedVisualReturn: (time: Double, offset: Double)?
     @State var advancedVisualRefresh: Task<Void, Never>?
     @State var advancedVisualPlayAfterBuild = false
+    @State var advancedVisualBuiltDraft: AdvancedVisualDraft?
     @State var advancedTimeRequest: AdvancedTimeRequest?
     @State var smartEditPlan: SmartClipEditPlan?
     @State var smartEditBase: EditProject?

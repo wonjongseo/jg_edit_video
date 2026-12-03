@@ -32,6 +32,7 @@ struct AdvancedVisualControls: View {
     @Binding var draft: AdvancedVisualDraft
     @Binding var tab: AdvancedVisualTab
     var time: Double = 0
+    let selectAnimation: (ClipAnimationPreset) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
@@ -241,7 +242,7 @@ struct AdvancedVisualControls: View {
             Text("프리셋을 적용하면 해당 클립의 기존 키프레임을 교체합니다.")
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             choice("없음", icon: "slash.circle", selected: draft.animationPreset == ClipAnimationPreset.none) {
-                draft.animate(.none, seconds: draft.animationSeconds)
+                selectAnimation(.none)
             }.frame(maxWidth: 128)
             ForEach(ClipAnimationPreset.menuSections(isLayer: draft.originalLayer != nil), id: \.0) { section in
                 VStack(alignment: .leading, spacing: 6) {
@@ -249,7 +250,7 @@ struct AdvancedVisualControls: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         ForEach(section.1) { item in
                             choice(item.menuTitle, icon: "sparkles", selected: draft.animationPreset == item) {
-                                draft.animate(item, seconds: min(draft.clip.duration, draft.animationSeconds))
+                                selectAnimation(item)
                             }
                         }
                     }
@@ -270,8 +271,12 @@ struct AdvancedVisualControls: View {
                         .tint(AppTheme.accent).accessibilityLabel("애니메이션 길이")
                 }
             }
-            Text("재생 버튼으로 선택한 움직임을 한 번 확인할 수 있어요.")
+            Text("선택하면 한 번 자동 재생되고, 재생 버튼으로 다시 확인할 수 있어요.")
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            if draft.originalLayer == nil {
+                Text("시작 효과는 바로 이전 영상의 마지막 최대 1초부터 재생됩니다. 실제 영상 연결은 변경하지 않아요.")
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            }
         }
     }
 

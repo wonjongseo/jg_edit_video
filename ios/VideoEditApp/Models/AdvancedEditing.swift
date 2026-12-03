@@ -162,6 +162,13 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
 
     var usesLength: Bool { self != .none && self != .pan }
 
+    var isEntrance: Bool {
+        switch self {
+        case .fade, .zoomIn, .zoomOut, .slideLeft, .slideRight, .slideUp, .pop, .spin: return true
+        default: return false
+        }
+    }
+
     // 프리뷰는 한 번만: 시작/종료 효과 또는 반복의 첫 주기.
     // 실제 영상에 저장되는 모션 데이터와 전체 반복 동작은 변경하지 않습니다.
     func previewRange(duration: Double, length: Double) -> ClosedRange<Double> {
@@ -246,6 +253,21 @@ struct AdvancedVisualDraft: Equatable {
     init(clip: EditClip, layer: VideoLayer? = nil, layerBasePosition: CGPoint = CGPoint(x:0.5,y:0.5)) {
         self.original = clip; self.clip = clip
         originalLayer = layer; self.layer = layer; self.layerBasePosition = layerBasePosition
+    }
+
+    // 시작 효과의 실제 연결을 확인하도록 바로 이전 메인 영상의 편집된 끝 구간만
+    // 미리보기 범위에 포함합니다. 원본 트림·전환·키프레임 데이터는 수정하지 않습니다.
+    func animationPreviewRange(in index: MainClipTimeIndex) -> ClosedRange<Double> {
+        let start = min(index.duration, max(0, layer?.start ?? index.start(of: original.id) ?? index.duration))
+        let duration = min(max(0, index.duration - start), max(0, clip.duration))
+        let preset = animationPreset ?? .none
+        let local = preset.previewRange(duration: clip.duration, length: animationSeconds)
+        let lower = min(duration, local.lowerBound)
+        let upper = min(duration, local.upperBound)
+        guard upper > lower else { return start...(start + duration) }
+        let context = layer == nil && preset.isEntrance
+            ? min(1, index.precedingClip(of: original.id)?.duration ?? 0, start) : 0
+        return (start + lower - context)...(start + upper)
     }
     var mask: AdvancedMask {
         get {
