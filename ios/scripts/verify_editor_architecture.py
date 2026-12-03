@@ -208,3 +208,20 @@ assert "editorDuration: Double { editorProject.mainClipIndex.duration }" in edit
 assert "editorProject == revision" in video
 assert "base == editorProject" in video
 print("QA-17y/23d static guide, revision, and indexed-duration routing check passed.")
+
+# QA-26b: some View 분리만으로 깊은 ModifiedContent 런타임 타입이 다시 연결되지 않도록
+# 독립 task 호스트 및 실제 타입 소거 경계를 검사합니다. 실제 기기 크래시 재현은 별도입니다.
+for stage in ("editorPlayerLifecycleContent", "editorTextLifecycleContent", "editorToolLifecycleContent",
+              "editorLifecycleContent", "editorAssetPickerContent", "editorDocumentContent",
+              "editorAudioLinkContent", "editorMediaPickerContent", "editorMediaContent",
+              "editorCaptionPresentationContent", "editorSettingsPresentationContent"):
+    assert f"var {stage}: AnyView" in editor, stage
+player_stage = between(editor, "private var editorPlayerLifecycleContent:", "private var editorTextLifecycleContent:")
+assert "AnyView(AnyView(editorScreen)" in player_stage
+assert "EditorTrackMetadataHost(requestID: editorMetadataRequestID)" in player_stage
+assert ".task(id:" not in player_stage
+host_stage = between(editor, "private struct EditorTrackMetadataHost: View", "extension EditorView")
+assert ".task(id: requestID)" in host_stage and "guard requestID != nil, !Task.isCancelled" in host_stage
+assert "guard !showExport, scenePhase != .background else { return nil }" in editor
+assert "testEditorRuntimeMountAndReopenWithMedia" in (root / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
+print("QA-26b static runtime type boundaries, metadata task isolation and smoke-test registration check passed.")

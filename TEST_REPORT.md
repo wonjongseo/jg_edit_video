@@ -212,3 +212,10 @@
 | 실패 F | 공간 부족·온도 상승·취소·재시도·화면 잠금/백그라운드 및 종료 이후 복귀 | 오류 안내, 임시 파일 정리, 원본/Undo/저장 상태, 의도치 않은 하향 변환 없음 |
 
 인코딩 측정은 같은 원본/출력·발열 초기 조건·저장공간에서 비교한다. p50/p95는 고정 버킷 상한이며 UI FPS 또는 터치부터 실제 화면 표시까지의 지연이 아니다. 실측 표는 실제 실행 뒤 채운다.
+
+## v1.1.70 — iPad Development Lite 런타임 진입 충돌 (QA-26b)
+
+- 사용자 스택: `swift_getTypeByMangledNameImpl` → `specialized View.task` → `EditorView.editorPlayerLifecycleContent`. 코드 검토상 긴 중첩 타입의 런타임 메타데이터 생성이 의심되며 원인 확정은 실제 재현 필요.
+- `EditorPerformanceTests.testEditorRuntimeMountAndReopenWithMedia`: 번들 영상 복사본·임시 프로젝트 라이브러리로 UIKit 테스트 윈도우에 SwiftUI 편집기를 실제 마운트 및 제거하고 재진입한다. Xcode/Apple 기기가 없어 실행하지 못함.
+- 실기기에서 기존 충돌 프로젝트 및 신규 짧은 영상으로 편집 진입/닫기 3회, 회전·전체화면·내보내기 시트 열기/닫기·백그라운드 복귀, 미리보기/파형/PIP·시트/기존 이력 확인. Development Lite의 -O 최적화 유지. 동일 충돌 시 전체 심볼화 스택 및 Exception Codes로 원인 추가 분석.
+- Mac에서 최적화된 구성의 단일 테스트: `xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -configuration 'Development Lite' -destination 'platform=iOS,id=<DEVICE_UDID>' -only-testing:VideoEditAppTests/EditorPerformanceTests/testEditorRuntimeMountAndReopenWithMedia test`. 실제 사용 중인 기기의 UDID로 치환한다. 기존 5개 구성 컴파일 및 XCTest 별도.

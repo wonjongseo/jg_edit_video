@@ -38,22 +38,25 @@ extension EditorView {
         return (nil, nil, false)
     }
 
+    @MainActor
     func loadTrackMetadata() async {
+        guard !Task.isCancelled else { return }
+        let metadataProject = project
         var offset = 0.0
         var ordered: [(file: String, distance: Double)] = []
-        for clip in project.clips {
+        for clip in metadataProject.clips {
             let end = offset + clip.duration
             ordered.append((clip.fileName, max(0, max(offset - playhead, playhead - end))))
             offset = end
         }
-        for cue in project.cues ?? [] { ordered.append((cue.file, abs(cue.start - playhead))) }
-        for layer in project.videoLayers ?? [] { ordered.append((layer.clip.fileName, abs(layer.start - playhead))) }
-        if let music = project.musicFile { ordered.append((music, abs((project.musicStart ?? 0) - playhead))) }
+        for cue in metadataProject.cues ?? [] { ordered.append((cue.file, abs(cue.start - playhead))) }
+        for layer in metadataProject.videoLayers ?? [] { ordered.append((layer.clip.fileName, abs(layer.start - playhead))) }
+        if let music = metadataProject.musicFile { ordered.append((music, abs((metadataProject.musicStart ?? 0) - playhead))) }
         var seen = Set<String>()
         let files = ordered.sorted { $0.distance < $1.distance }.map { $0.file }.filter {
             audioDurations[$0] == nil && !audioFilesWithoutSound.contains($0) && seen.insert($0).inserted
         }
-        let urls = files.map { (file: $0, url: library.projectFile($0, projectID: project.id)) }
+        let urls = files.map { (file: $0, url: library.projectFile($0, projectID: metadataProject.id)) }
         await withTaskGroup(of: (String, Double?, Double?, Bool).self) { group in
             var next = min(3, urls.count)
             for item in urls.prefix(next) {
@@ -65,7 +68,7 @@ extension EditorView {
             var pending: [(String, Double?, Double?, Bool)] = []
             var lastPublish = 0.0
             func publish() {
-                guard !pending.isEmpty else { return }
+                guard !Task.isCancelled, !pending.isEmpty, !showExport, scenePhase != .background else { return }
                 var starts = audioSourceStarts, ends = audioSourceEnds, durations = audioDurations
                 var silentFiles = audioFilesWithoutSound
                 for (file,start,end,silent) in pending {
@@ -93,11 +96,14 @@ extension EditorView {
             }
             if !Task.isCancelled { publish() }
         }
-        for layer in project.videoLayers ?? [] where pipSizes[layer.id] == nil {
-            let asset = AVURLAsset(url: library.mediaURL(for: layer.clip, projectID: project.id))
+        for layer in metadataProject.videoLayers ?? [] where pipSizes[layer.id] == nil {
+            guard !Task.isCancelled, !showExport, scenePhase != .background else { return }
+            let asset = AVURLAsset(url: library.mediaURL(for: layer.clip, projectID: metadataProject.id))
             if let track = try? await asset.loadTracks(withMediaType: .video).first,
                let size = try? await track.load(.naturalSize),
-               let transform = try? await track.load(.preferredTransform), !Task.isCancelled {
+               let transform = try? await track.load(.preferredTransform), !Task.isCancelled,
+               !showExport, scenePhase != .background,
+               project.videoLayers?.contains(where: { $0.id == layer.id && $0.clip.fileName == layer.clip.fileName }) == true {
                 pipSizes[layer.id] = CGRect(origin: .zero, size: size).applying(transform).standardized.size
             }
         }

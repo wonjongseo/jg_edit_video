@@ -495,10 +495,16 @@ struct EditorView: View {
         return tools.filter { basic.contains($0.1) || $0.1 == activeTool }
     }
 
-    // opaque View 경계마다 타입 검사를 분리합니다. 뷰 ID와 @State 소유권은 그대로 유지합니다.
-    // 알림/생명주기 클로저의 복잡한 본문은 일반 함수에서 독립적으로 타입 검사합니다.
-    private var editorPlayerLifecycleContent: some View {
-        editorScreen
+    // some View만 분리하면 실제 ModifiedContent 제네릭 타입은 계속 중첩됩니다.
+    // 화면/생명주기/프레젠테이션 경계에서 실제 타입을 지워 Swift 런타임의
+    // 타입 메타데이터 깊이를 제한합니다. 동일한 정적 경계에서 @State 및 뷰 ID는 유지합니다.
+    private var editorMetadataRequestID: String? {
+        guard !showExport, scenePhase != .background else { return nil }
+        return mediaMetadataKey
+    }
+
+    private var editorPlayerLifecycleContent: AnyView {
+        AnyView(AnyView(editorScreen)
             .environment(\.timelineMediaSuspended, showExport || scenePhase == .background)
             .onPreferenceChange(EditingPreviewSizeKey.self) { size in
                 if motionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil && size.width > 0 && size.height > 0 {
@@ -512,25 +518,27 @@ struct EditorView: View {
             .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
                 handleEditorPlaybackFailure(notification)
             }
-            .task(id: mediaMetadataKey + "|" + String(showExport || scenePhase == .background)) {
-                guard !showExport, scenePhase != .background else { return }
-                await loadTrackMetadata()
+            .background {
+                EditorTrackMetadataHost(requestID: editorMetadataRequestID) {
+                    guard !showExport, scenePhase != .background, !Task.isCancelled else { return }
+                    await loadTrackMetadata()
+                }
             }
-            .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
+            .onChange(of: playhead) { _, _ in checkpointEditorCursor() })
     }
 
-    private var editorTextLifecycleContent: some View {
-        editorPlayerLifecycleContent
+    private var editorTextLifecycleContent: AnyView {
+        AnyView(editorPlayerLifecycleContent
             .onChange(of: textTab) { _, tab in if tab != "입력" { textDictation.cancel() } }
             .onChange(of: textMode) { _, active in if !active { textDictation.cancel() } }
             .onChange(of: editingOverlay) { _, _ in if textDictation.isBusy { textDictation.cancel() } }
             .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
                 handleEditorAudioInterruption(notification)
-            }
+            })
     }
 
-    private var editorToolLifecycleContent: some View {
-        editorTextLifecycleContent
+    private var editorToolLifecycleContent: AnyView {
+        AnyView(editorTextLifecycleContent
             .onChange(of: audioTimelineTool) { _, tool in
                 if tool != .fade, audioSoloPreviewCueID != nil {
                     audioSoloPreviewCueID = nil; fadeAuditionRange = nil
@@ -546,17 +554,17 @@ struct EditorView: View {
             }
             .onChange(of: project.clips) { _, clips in
                 if let draft = mainClipRotationDraft, !clips.contains(draft.original) { discardMainClipRotationDraft() }
-            }
+            })
     }
 
-    var editorLifecycleContent: some View {
-        editorToolLifecycleContent
+    var editorLifecycleContent: AnyView {
+        AnyView(editorToolLifecycleContent
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 handleEditorMemoryWarning()
             }
             .onChange(of: scenePhase) { _, phase in handleEditorScenePhase(phase) }
             .onAppear { handleEditorAppear() }
-            .onDisappear { handleEditorDisappear() }
+            .onDisappear { handleEditorDisappear() })
     }
 
     private func handleEditorPlaybackEnd(_ notification: Notification) {
@@ -718,8 +726,8 @@ struct EditorView: View {
         persist()
     }
 
-    var editorAssetPickerContent: some View {
-        editorLifecycleContent
+    var editorAssetPickerContent: AnyView {
+        AnyView(editorLifecycleContent
         .background {
             Color.clear.frame(width: 1, height: 1)
                 .sheet(isPresented: $showStickerImporter, onDismiss: {
@@ -761,11 +769,11 @@ struct EditorView: View {
                 } message: {
                     Text(fontImportError ?? "")
                 }
-        }
+        })
     }
 
-    var editorDocumentContent: some View {
-        editorAssetPickerContent
+    var editorDocumentContent: AnyView {
+        AnyView(editorAssetPickerContent
         .fileImporter(isPresented: $showLUTImporter, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .plainText, .plainText]) { result in
             do { try importColorLUT(result.get()) }
             catch {
@@ -798,11 +806,11 @@ struct EditorView: View {
         .onChange(of: backgroundItem) { _, item in
             guard let item, canvasDraft != nil, !canvasImporting else { return }
             importCanvasBackground(item)
-        }
+        })
     }
 
-    var editorAudioLinkContent: some View {
-        editorDocumentContent
+    var editorAudioLinkContent: AnyView {
+        AnyView(editorDocumentContent
         .background {
             Color.clear.frame(width: 1, height: 1)
                 .alert("원본 오디오 연결", isPresented: $showAudioReconnectConfirmation, presenting: audioReconnectRequest) { request in
@@ -819,12 +827,12 @@ struct EditorView: View {
                 )) {
                     Button("확인", role: .cancel) { audioLinkError = nil }
                 } message: { Text(audioLinkError ?? "") }
-        }
+        })
     }
 
-    var editorMediaContent: some View {
-        editorAudioLinkContent
+    private var editorMediaImportContent: AnyView {
         #if targetEnvironment(macCatalyst)
+        return AnyView(editorAudioLinkContent
         .confirmationDialog("미디어 가져오기", isPresented: $showMacAddSource, titleVisibility: .visible) {
             Button("Finder에서 선택") { showMacAddImporter = true }
             Button("사진 보관함") { showAddPicker = true }
@@ -840,8 +848,14 @@ struct EditorView: View {
                 resetMacMediaInsertion()
                 importError = error.localizedDescription
             }
-        }
+        })
+        #else
+        return editorAudioLinkContent
         #endif
+    }
+
+    private var editorMediaPickerContent: AnyView {
+        AnyView(editorMediaImportContent
         .sheet(isPresented: $showAddPicker, onDismiss: {
             if !importing { addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil }
         }) {
@@ -901,6 +915,11 @@ struct EditorView: View {
                 applyEditingTemplate(choice, addTitle: selection.addTitle)
             }
         }
+        )
+    }
+
+    var editorMediaContent: AnyView {
+        AnyView(editorMediaPickerContent
         .background {
             Color.clear.frame(width:1,height:1)
                 .alert("고급 편집", isPresented: Binding(get:{ advancedError != nil },set:{ if !$0 { advancedError = nil } })) {
@@ -945,7 +964,7 @@ struct EditorView: View {
                 project.overlays = overlays
                 persist()
             }
-        }
+        })
     }
 
     var audioImportContentTypes: [UTType] {
@@ -990,8 +1009,8 @@ struct EditorView: View {
         }
     }
 
-    var body: some View {
-        editorMediaContent
+    private var editorCaptionPresentationContent: AnyView {
+        AnyView(editorMediaContent
         .fileImporter(isPresented: $showMusicPicker,
                       allowedContentTypes: audioImportContentTypes,
                       onCompletion: handleAudioImport)
@@ -1023,6 +1042,11 @@ struct EditorView: View {
             unavailableSubtitleTranslationSheet
             #endif
         }
+        )
+    }
+
+    private var editorSettingsPresentationContent: AnyView {
+        AnyView(editorCaptionPresentationContent
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
                 FrameSettingsView().toolbar {
@@ -1032,7 +1056,11 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showExport, onDismiss: {
             if editorViewVisible { refreshPreview() }
-        }) { ExportSheet(project: project, library: library) }
+        }) { ExportSheet(project: project, library: library) })
+    }
+
+    var body: some View {
+        editorSettingsPresentationContent
         .onChange(of: showFullPreview) { _, showing in
             if showing { stopAudioAudition() }
         }
@@ -1061,7 +1089,7 @@ struct EditorView: View {
             // 일반 편집만 전체 타임라인을 소유합니다. 전용 조절 화면은
             // 필요한 경우 자체 선택 구간 탐색만 제공하고 화면 폭과 무관하게 복제하지 않습니다.
             let modeSize = geometry.size
-            VStack(spacing: 0) {
+            AnyView(VStack(spacing: 0) {
                 Group {
                 if advancedProcessing != nil {
                     AnyView(advancedProcessingView)
@@ -1073,13 +1101,13 @@ struct EditorView: View {
                 } else if canvasMode {
                     AnyView(canvasEditorLayout(size: modeSize))
                 } else if textMode {
-                    textEditorLayout(size: modeSize)
+                    AnyView(textEditorLayout(size: modeSize))
                 } else if stickerMode {
-                    stickerEditorLayout(size: modeSize)
+                    AnyView(stickerEditorLayout(size: modeSize))
                 } else if effectDraft != nil || colorDraft != nil {
                     AnyView(effectEditorLayout(size: modeSize))
                 } else if audioMode {
-                    audioEditorLayout(size: modeSize)
+                    AnyView(audioEditorLayout(size: modeSize))
                 } else if activeTool == "오디오", let cue = selectedAudioCue, let tool = audioTimelineTool {
                     AnyView(audioDetailEditorLayout(size: modeSize, cue: cue, tool: tool))
                 } else if motionDraft != nil {
@@ -1087,10 +1115,10 @@ struct EditorView: View {
                 } else if usesDedicatedTrackWorkspace {
                     AnyView(dedicatedTrackWorkspace(size: modeSize))
                 } else {
-                    responsiveWorkspace(size: modeSize)
+                    AnyView(responsiveWorkspace(size: modeSize))
                 }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-            }
+            })
             .onChange(of: selectedTrack) { _, value in
                 contextualOption = nil
                 if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }
@@ -1306,6 +1334,24 @@ struct EditorView: View {
 
 
     var textPalette: [String] { SharedTextColorSwatches.palette }
+}
+
+// 메타데이터 읽기의 수명은 편집 화면에 연결하되, SwiftUI의 큰 화면 타입에는
+// 직접 .task를 붙이지 않습니다. 요청 변경/화면 제거 시 SwiftUI가 이전 작업을 취소합니다.
+private struct EditorTrackMetadataHost: View {
+    let requestID: String?
+    let load: @MainActor () async -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: requestID) {
+                guard requestID != nil, !Task.isCancelled else { return }
+                await load()
+            }
+    }
 }
 
 extension EditorView {

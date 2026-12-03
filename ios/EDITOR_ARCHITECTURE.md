@@ -45,6 +45,13 @@ xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentL
 
 ## v1.1.43: 편집기 타입 검사 및 미디어 취소
 
-- EditorView의 생명주기 연결은 player → text → tool → lifecycle 순의 독립 `some View` 속성으로 유지한다. 긴 시작/종료·메모리·scenePhase·폰트 복원 콜백은 일반 함수로 분리하고 @State 저장소 및 뷰 식별자는 변경하지 않는다.
+- EditorView의 생명주기 연결은 player → text → tool → lifecycle 순으로 유지한다. v1.1.43에서는 독립 `some View` 속성으로 타입 검사를 분리했으며, v1.1.70부터 실제 `AnyView` 경계로 반환 타입까지 제한한다. 긴 시작/종료·메모리·scenePhase·폰트 복원 콜백은 일반 함수로 분리하고 @State 저장소는 유지한다.
 - AVAssetExportSession을 `withTaskCancellationHandler`의 @Sendable 취소 클로저에서 직접 캡처하지 않는다. MainActorAssetExportOperation 및 AdvancedMediaProcessor actor가 세션 시작·완료·취소를 소유한다. 인코딩 자체는 비동기로 진행하고, 취소 전/중/후 경쟁 및 이전 작업과의 격리를 검증한다.
 - iPad DevelopmentLite 컴파일 차단 보고에 대한 소스 수정. 실제 Xcode 빌드 및 XCTest 검증은 QA-26a로 기록한다.
+
+## v1.1.70: 편집기 런타임 메타데이터 과중첩 대응
+
+- iPad Development Lite에서 `swift_getTypeByMangledNameImpl` → `View.task` → `editorPlayerLifecycleContent` EXC_BAD_ACCESS 보고. 스택만으로 근본 원인은 확정할 수 없지만 `some View` 속성의 분리는 컴파일러 타입 검사 경계일 뿐 런타임 제네릭 타입 소거는 아니다.
+- 기존 생명주기/프레젠테이션 등록 순서와 단일 상태 소유자를 유지하면서 안정적인 화면 경계만 `AnyView`로 소거한다. 시간/커서/재생 상태에 따른 새로운 뷰 ID는 부여하지 않는다.
+- 원본 트랙 메타데이터는 가벼운 `EditorTrackMetadataHost`의 `.task(id:)`로 관리, 비활성 시 요청 ID nil, 작업 취소 후 PIP 읽기 및 게시 제한. 원래 최대 3개 병렬 읽기 및 묶음 게시를 유지한다.
+- 사용자 데이터와 독립된 번들 영상/임시 저장소로 실제 앱 호스트에서 편집기 마운트·재진입하는 XCTest 추가. Xcode 최적화 구성 및 실기기에서 QA-26b 실행 전 해결 판정 금지.

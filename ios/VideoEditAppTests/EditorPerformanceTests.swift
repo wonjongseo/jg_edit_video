@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import SwiftUI
 import AVFoundation
 import ImageIO
 import CoreImage
@@ -7,6 +8,55 @@ import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
+    // 실제 앱 호스트에서 EditorView의 body와 생명주기/메타데이터 task를
+    // 최초 진입 및 재진입 시 평가합니다. 사용자 프로젝트에는 접근하지 않습니다.
+    @MainActor
+    func testEditorRuntimeMountAndReopenWithMedia() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        var project = EditProject(name: "Editor runtime QA", clips: [], canvas: "16:9")
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let duration = try await AVURLAsset(url: sample).load(.duration).seconds
+        XCTAssertTrue(duration.isFinite && duration > 0)
+        guard duration.isFinite, duration > 0 else { return }
+        let destination = library.projectFile("fixture.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sample, to: destination)
+        project.clips = [EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration)]
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first)
+        let previousWindow = scene.windows.first(where: { $0.isKeyWindow })
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AnyView(Color.clear))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousWindow?.makeKeyAndVisible()
+            UserDefaults.standard.removeObject(forKey: "frame.editor.cursor." + project.id.uuidString)
+        }
+        for _ in 0..<2 {
+            var appeared = false
+            host.rootView = AnyView(NavigationStack {
+                EditorView(project: project)
+                    .environmentObject(library)
+                    .onAppear { appeared = true }
+            })
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            for _ in 0..<30 {
+                if appeared { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertTrue(appeared, "편집기 실제 View 생성 및 진입에 성공해야 합니다.")
+            try await Task.sleep(for: .milliseconds(500))
+            host.rootView = AnyView(Color.clear)
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
     func testBoundedLatencyHistogramForLongExports() {
         var histogram = PerformanceLatencyHistogram()
         for _ in 0..<950 { histogram.record(seconds: 0.012) }
