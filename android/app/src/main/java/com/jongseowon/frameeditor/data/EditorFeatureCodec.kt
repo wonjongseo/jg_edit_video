@@ -1,0 +1,61 @@
+package com.jongseowon.frameeditor.data
+
+import com.jongseowon.frameeditor.model.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal object EditorFeatureCodec {
+    private fun pose(value: ClipPose) = JSONObject().put("x", value.x).put("y", value.y)
+        .put("scale", value.scale).put("rotation", value.rotation)
+    private fun pose(json: JSONObject?) = ClipPose(json?.optDouble("x", 0.0)?.toFloat() ?: 0f,
+        json?.optDouble("y", 0.0)?.toFloat() ?: 0f, json?.optDouble("scale", 1.0)?.toFloat() ?: 1f,
+        json?.optDouble("rotation", 0.0)?.toFloat() ?: 0f)
+    fun appearance(value: ClipAppearance) = JSONObject().apply {
+        put("pose", pose(value.pose))
+        put("keys", JSONArray().apply { value.keys.forEach { put(JSONObject().put("time", it.sourceTime).put("pose", pose(it.pose))) } })
+        value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
+        put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
+        put("blur", value.blur); put("mosaic", value.mosaic); put("mirror", value.mirror); put("mask", value.mask)
+        put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds)
+        put("transition", value.transition); put("transitionSeconds", value.transitionSeconds)
+        put("volume", value.volume); put("fadeIn", value.fadeIn); put("fadeOut", value.fadeOut)
+    }
+    fun appearance(json: JSONObject?): ClipAppearance {
+        if (json == null) return ClipAppearance()
+        return ClipAppearance(pose = pose(json.optJSONObject("pose")), keys = json.optJSONArray("keys")?.objects()?.map {
+            ClipMotionKey(it.getDouble("time"), pose(it.optJSONObject("pose"))) } ?: emptyList(),
+            panZoomStart = json.optDouble("panZoomStart").takeIf { it.isFinite() },
+            panZoomEnd = json.optDouble("panZoomEnd").takeIf { it.isFinite() },
+            filter = json.optString("filter", "none"), brightness = json.optDouble("brightness", 0.0).toFloat(),
+            contrast = json.optDouble("contrast", 0.0).toFloat(), blur = json.optDouble("blur", 0.0).toFloat(), mosaic = json.optDouble("mosaic", 0.0).toFloat(),
+            mirror = json.optBoolean("mirror"), mask = json.optString("mask", "none"),
+            animationIn = json.optString("animationIn", "none"), animationOut = json.optString("animationOut", "none"),
+            animationSeconds = json.optDouble("animationSeconds", 0.5),
+            transition = json.optString("transition", "none"), transitionSeconds = json.optDouble("transitionSeconds", 0.5),
+            volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0))
+    }
+    fun audio(items: List<AudioLayer>) = JSONArray().apply { items.forEach { item ->
+        put(JSONObject().put("id", item.id).put("fileName", item.fileName).put("name", item.name)
+            .put("sourceDuration", item.sourceDuration).put("sourceStart", item.sourceStart).put("sourceEnd", item.sourceEnd)
+            .put("start", item.start).put("volume", item.volume).put("fadeIn", item.fadeIn).put("fadeOut", item.fadeOut))
+    } }
+    fun audio(json: JSONArray) = json.objects().map {
+        AudioLayer(it.getString("id"), it.getString("fileName"), it.getString("name"), it.getDouble("sourceDuration"),
+            it.optDouble("sourceStart", 0.0), it.optDouble("sourceEnd", it.getDouble("sourceDuration")),
+            it.optDouble("start", 0.0), it.optDouble("volume", 1.0).toFloat(), it.optDouble("fadeIn", 0.0), it.optDouble("fadeOut", 0.0))
+    }
+    fun videos(items: List<VideoLayer>, encodeClip: (EditClip) -> JSONObject) = JSONArray().apply {
+        items.forEach { item -> put(JSONObject().put("id", item.id).put("clip", encodeClip(item.clip)).put("start", item.start)
+            .put("x", item.x).put("y", item.y).put("scale", item.scale).put("opacity", item.opacity).apply {
+                item.layout?.let { put("layout", JSONObject().put("x", it.x).put("y", it.y).put("width", it.width).put("height", it.height).put("fill", it.fill)) }
+            }) }
+    }
+    fun videos(json: JSONArray, decodeClip: (JSONObject) -> EditClip) = json.objects().map {
+        VideoLayer(it.getString("id"), decodeClip(it.getJSONObject("clip")), it.getDouble("start"),
+            it.optDouble("x", 0.65).toFloat(), it.optDouble("y", 0.65).toFloat(), it.optDouble("scale", 0.35).toFloat(), it.optDouble("opacity", 1.0).toFloat(),
+            it.optJSONObject("layout")?.let { cell -> LayoutCell(cell.getDouble("x"), cell.getDouble("y"), cell.getDouble("width"), cell.getDouble("height"), cell.optBoolean("fill")) })
+    }
+    fun export(value: ExportOptions) = JSONObject().put("height", value.height).put("fpsLimit", value.fpsLimit).put("bitrateMbps", value.bitrateMbps)
+    fun export(json: JSONObject) = ExportOptions(json.optInt("height", 1080), json.optInt("fpsLimit", 0), json.optInt("bitrateMbps", 12))
+    private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+}

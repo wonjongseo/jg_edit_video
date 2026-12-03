@@ -3,6 +3,7 @@ package com.jongseowon.frameeditor.data
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import com.jongseowon.frameeditor.model.AudioLayer
 import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.TextOverlay
@@ -16,6 +17,7 @@ import java.time.Instant
 import java.util.UUID
 
 class ProjectRepository(context: Context) {
+    private val proxyRoot = File(context.cacheDir, "FRAME-Proxies").apply { mkdirs() }
     private val root = File(context.filesDir, "Projects").apply { mkdirs() }
     private val index = File(context.filesDir, "projects.json")
 
@@ -26,7 +28,74 @@ class ProjectRepository(context: Context) {
         (0 until array.length()).map { decode(array.getJSONObject(it)) }.sortedByDescending { it.modifiedAt }
     }.getOrDefault(emptyList())
 
-    fun mediaFile(project: EditProject, clip: EditClip) = File(File(root, project.id), clip.fileName)
+    fun mediaFile(project: EditProject, clip: EditClip) = assetFile(project, clip.fileName)
+
+    private val ratioCache = android.util.LruCache<String, Double>(32)
+    fun canvasSize(project: EditProject, shortSide: Int): androidx.media3.common.util.Size {
+        val first = mediaFile(project, project.clips.first())
+        val key = "${first.absolutePath}|${first.lastModified()}"
+        val ratio = ratioCache.get(key) ?: run {
+            if (project.clips.first().isImage) {
+                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(first.absolutePath, options)
+                val orientation = runCatching { android.media.ExifInterface(first.absolutePath).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
+                val value = if (orientation in 5..8) options.outHeight.toDouble() / options.outWidth.coerceAtLeast(1)
+                    else options.outWidth.toDouble() / options.outHeight.coerceAtLeast(1)
+                value.coerceIn(.25,4.0).also { ratioCache.put(key, it) }
+            } else {
+            val retriever = MediaMetadataRetriever()
+            val value = try {
+                retriever.setDataSource(first.absolutePath)
+                val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 16
+                val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 9
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                if (rotation % 180 == 90) h.toDouble() / w.coerceAtLeast(1) else w.toDouble() / h.coerceAtLeast(1)
+            } finally { retriever.release() }
+            value.coerceIn(.25, 4.0).also { ratioCache.put(key, it) }
+            }
+        }
+        fun even(value: Double) = ((value / 2).toInt().coerceAtLeast(1) * 2).coerceAtMost(7680)
+        return if (ratio >= 1.0) androidx.media3.common.util.Size(even(shortSide * ratio), even(shortSide.toDouble()))
+        else androidx.media3.common.util.Size(even(shortSide.toDouble()), even(shortSide / ratio))
+    }
+
+    fun proxyFile(project: EditProject, clip: EditClip): File {
+        val source = mediaFile(project, clip)
+        return File(proxyRoot, "proxy_${project.id}_${source.name}_${source.length()}_${source.lastModified()}.mp4")
+    }
+    fun previewFile(project: EditProject, clip: EditClip): File {
+        val proxy = proxyFile(project, clip)
+        return if (clip.fileName in project.proxySources && proxy.isFile && proxy.length() > 0) proxy else mediaFile(project, clip)
+    }
+    fun cleanProxyCache(exclude: File) {
+        val files = proxyRoot.listFiles()?.filter { it.isFile && it != exclude }?.sortedBy { it.lastModified() }.orEmpty()
+        var bytes = files.sumOf { it.length() } + exclude.length()
+        for (file in files) if (bytes > 1_073_741_824L) { val length = file.length(); if (file.delete()) bytes -= length }
+    }
+
+    fun assetFile(project: EditProject, name: String): File {
+        require(File(name).name == name && name != "." && name != "..")
+        return File(File(root, project.id), name)
+    }
+
+    fun importAsset(context: Context, project: EditProject, uri: Uri): File {
+        val folder = File(root, project.id).apply { mkdirs() }
+        val file = File(folder, "asset_${UUID.randomUUID()}.${extension(context, uri)}")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use(input::copyTo) } ?: error("파일을 열 수 없습니다.")
+            require(file.length() > 0)
+            return file
+        } catch (error: Throwable) { file.delete(); throw error }
+    }
+
+    fun audioAsset(project: EditProject, file: File, start: Double): AudioLayer {
+        val retriever = MediaMetadataRetriever()
+        val duration = try { retriever.setDataSource(file.absolutePath); (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0 } finally { retriever.release() }
+        require(duration > 0 && start < project.duration) { "재생 가능한 오디오가 아닙니다." }
+        return AudioLayer(fileName = file.name, name = file.name, sourceDuration = duration, sourceEnd = minOf(duration, project.duration - start), start = start)
+    }
+
+    fun recordingFile(project: EditProject): File = File(File(root, project.id).apply { mkdirs() }, "recording_${UUID.randomUUID()}.m4a")
 
     fun history(projectId: String): History = runCatching {
         val json = JSONObject(File(root, "history_$projectId.json").readText())
@@ -45,6 +114,9 @@ class ProjectRepository(context: Context) {
         values.forEach { snapshot -> put(JSONObject().apply {
             put("clips", JSONArray().apply { snapshot.clips.forEach { put(encodeClip(it)) } })
             snapshot.overlays?.let { overlays -> put("textOverlays", JSONArray().apply { overlays.forEach { put(encodeOverlay(it)) } }) }
+            snapshot.audio?.let { put("audio", EditorFeatureCodec.audio(it)) }
+            snapshot.videoLayers?.let { put("videoLayers", EditorFeatureCodec.videos(it, ::encodeClip)) }
+            snapshot.exportOptions?.let { put("exportOptions", EditorFeatureCodec.export(it)) }
         }) }
     }
 
@@ -53,7 +125,10 @@ class ProjectRepository(context: Context) {
             val value = array.get(index)
             val clips = if (value is JSONArray) value else (value as JSONObject).getJSONArray("clips")
             val overlays = (value as? JSONObject)?.optJSONArray("textOverlays")?.let(::decodeOverlays)
-            ProjectSnapshot((0 until clips.length()).map { decodeClip(clips.getJSONObject(it)) }, overlays)
+            ProjectSnapshot((0 until clips.length()).map { decodeClip(clips.getJSONObject(it)) }, overlays,
+                (value as? JSONObject)?.optJSONArray("audio")?.let(EditorFeatureCodec::audio),
+                (value as? JSONObject)?.optJSONArray("videoLayers")?.let { EditorFeatureCodec.videos(it, ::decodeClip) },
+                (value as? JSONObject)?.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export))
         }
     } ?: emptyList()
 
@@ -77,6 +152,12 @@ class ProjectRepository(context: Context) {
                 created.add(destination)
                 context.contentResolver.openInputStream(uri)?.use { input -> destination.outputStream().use(input::copyTo) }
                     ?: error("선택한 파일을 열 수 없습니다.")
+                if (context.contentResolver.getType(uri)?.startsWith("image/") == true) {
+                    val info = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(destination.absolutePath, info)
+                    require(info.outWidth > 0 && info.outHeight > 0 && info.outMimeType != "image/gif") { "사진은 정적 이미지 파일을 선택해 주세요. GIF는 스티커에서 추가할 수 있습니다." }
+                    return@map EditClip(fileName = name, end = 3.0, sourceDuration = 3.0, isImage = true)
+                }
                 val retriever = MediaMetadataRetriever()
                 val duration = try {
                     retriever.setDataSource(destination.absolutePath)
@@ -134,22 +215,27 @@ class ProjectRepository(context: Context) {
         put("createdAt", project.createdAt); put("modifiedAt", project.modifiedAt)
         put("clips", JSONArray().apply { project.clips.forEach { put(encodeClip(it)) } })
         put("textOverlays", JSONArray().apply { project.overlays.forEach { put(encodeOverlay(it)) } })
+        put("audio", EditorFeatureCodec.audio(project.audio))
+        put("videoLayers", EditorFeatureCodec.videos(project.videoLayers, ::encodeClip))
+        put("exportOptions", EditorFeatureCodec.export(project.exportOptions))
+        put("proxySources", JSONArray(project.proxySources.toList()))
     }
 
     private fun encodeClip(clip: EditClip) = JSONObject().apply {
         put("id", clip.id); put("fileName", clip.fileName); put("start", clip.start); put("end", clip.end)
         put("speed", clip.speed); put("sourceDuration", clip.sourceDuration)
+        put("appearance", EditorFeatureCodec.appearance(clip.appearance)); put("isImage", clip.isImage)
     }
 
     private fun decodeClip(clip: JSONObject) = EditClip(
         clip.getString("id"), clip.getString("fileName"), clip.getDouble("start"), clip.getDouble("end"),
-        clip.optDouble("speed", 1.0), clip.getDouble("sourceDuration"),
+        clip.optDouble("speed", 1.0), clip.getDouble("sourceDuration"), EditorFeatureCodec.appearance(clip.optJSONObject("appearance")), clip.optBoolean("isImage"),
     )
 
     private fun encodeOverlay(item: TextOverlay) = JSONObject().apply {
         put("id", item.id); put("text", item.text); put("x", item.x); put("y", item.y)
         put("color", item.color); put("fontSize", item.fontSize); put("start", item.start); put("end", item.end)
-        put("scale", item.scale)
+        put("scale", item.scale); put("sticker", item.sticker); item.imageFile?.let { put("imageFile", it) }
         put("style", item.style); put("font", item.font); put("alignment", item.alignment)
         put("animationIn", item.animationIn); put("animationOut", item.animationOut); put("animationLoop", item.animationLoop)
         put("keyframes", JSONArray().apply { item.keyframes.forEach { key -> put(JSONObject().apply {
@@ -170,13 +256,17 @@ class ProjectRepository(context: Context) {
             item.optLong("color", 0xFFFFFFFF), item.optDouble("fontSize", 24.0).toFloat(), item.optDouble("start", 0.0),
             item.optDouble("end", 3.0), item.optString("style", "default"), item.optString("font", "system"),
             item.optString("alignment", "center"), item.optString("animationIn", "none"), item.optString("animationOut", "none"),
-            item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat())
+            item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat(), item.optString("imageFile").takeIf { it.isNotBlank() }, item.optBoolean("sticker", item.optString("imageFile").isNotBlank()))
     }
 
     private fun decode(json: JSONObject): EditProject {
         val clipsJson = json.getJSONArray("clips")
         val clips = (0 until clipsJson.length()).map { index -> decodeClip(clipsJson.getJSONObject(index)) }
         val overlays = json.optJSONArray("textOverlays")?.let(::decodeOverlays) ?: emptyList()
-        return EditProject(json.getString("id"), json.optInt("schemaVersion", 1), json.getString("name"), json.getString("createdAt"), json.optString("modifiedAt", json.getString("createdAt")), clips, overlays)
+        return EditProject(json.getString("id"), json.optInt("schemaVersion", 1), json.getString("name"), json.getString("createdAt"), json.optString("modifiedAt", json.getString("createdAt")), clips, overlays,
+            json.optJSONArray("audio")?.let(EditorFeatureCodec::audio) ?: emptyList(),
+            json.optJSONArray("videoLayers")?.let { EditorFeatureCodec.videos(it, ::decodeClip) } ?: emptyList(),
+            json.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export) ?: com.jongseowon.frameeditor.model.ExportOptions(),
+            json.optJSONArray("proxySources")?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() } ?: emptySet())
     }
 }

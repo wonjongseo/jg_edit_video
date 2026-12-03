@@ -134,7 +134,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.transformer.CompositionPlayer
+import androidx.media3.effect.MultipleInputVideoGraph
+import com.jongseowon.frameeditor.media.ProjectComposition
+import com.jongseowon.frameeditor.model.*
+import androidx.media3.common.PlaybackException
 import androidx.media3.ui.PlayerView
 import com.jongseowon.frameeditor.data.ProjectRepository
 import com.jongseowon.frameeditor.media.MediaRenderer
@@ -172,6 +176,7 @@ private fun FrameApp() {
     val preferences = remember { context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE) }
     var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", false)) }
     var showPreferences by remember { mutableStateOf(false) }
+    var snapStrength by remember { mutableStateOf(runCatching { SnapStrength.valueOf(preferences.getString("keyframeSnap", "NORMAL") ?: "NORMAL") }.getOrDefault(SnapStrength.NORMAL)) }
     val projects = remember { mutableStateListOf<EditProject>().apply { addAll(repository.projects()) } }
     var current by remember { mutableStateOf<EditProject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -231,7 +236,7 @@ private fun FrameApp() {
             if (current == null) HomeScreen(
                 projects = projects,
                 onPreferences = { showPreferences = true },
-                onCreate = { picker.launch(arrayOf("video/*")) },
+                onCreate = { picker.launch(arrayOf("video/*", "image/*")) },
                 onOpen = { current = it },
                 onRename = { renameProject = it; renameText = it.name },
                 onDuplicate = { project -> runCatching { repository.duplicate(project) }.onSuccess { projects.add(0, it) }.onFailure { error = it.message } },
@@ -241,6 +246,7 @@ private fun FrameApp() {
                 repository = repository,
                 landscape = landscape,
                 clipTapOpensTools = clipTapOpensTools,
+                snapStrength = snapStrength,
                 exportSuspended = exporting,
                 onPreferences = { showPreferences = true },
                 onBack = { current?.let(repository::save); projects.clear(); projects.addAll(repository.projects()); current = null },
@@ -263,7 +269,7 @@ private fun FrameApp() {
                         error = it.message ?: "내보내기를 시작하지 못했습니다."
                     }
                 },
-                onImport = { picker.launch(arrayOf("video/*")) },
+                onImport = { picker.launch(arrayOf("video/*", "image/*")) },
                 onError = { error = it },
             )
         }
@@ -278,6 +284,10 @@ private fun FrameApp() {
                     })
                 }
                 Text("끄면 클립 선택만 하고 편집 버튼을 눌러 도구를 엽니다.", color = SecondaryText, fontSize = 12.sp)
+                Text("키프레임 스냅 감도")
+                Row(Modifier.horizontalScroll(rememberScrollState())) { SnapStrength.entries.forEach { strength ->
+                    androidx.compose.material3.FilterChip(selected = snapStrength == strength, onClick = { snapStrength = strength; preferences.edit().putString("keyframeSnap", strength.name).apply() }, label = { Text(when(strength) { SnapStrength.OFF -> "끄기"; SnapStrength.WEAK -> "약함"; SnapStrength.NORMAL -> "보통"; SnapStrength.STRONG -> "강함" }) })
+                } }
             } }, confirmButton = { TextButton(onClick = { showPreferences = false }) { Text("완료") } },
         )
         if (importing || savingExport) AlertDialog(onDismissRequest = {}, title = { Text(if (importing) "미디어 가져오기" else "영상 파일 저장") },
@@ -408,6 +418,7 @@ private fun EditorScreen(
     repository: ProjectRepository,
     landscape: Boolean,
     clipTapOpensTools: Boolean,
+    snapStrength: SnapStrength,
     exportSuspended: Boolean,
     onPreferences: () -> Unit,
     onBack: () -> Unit,
@@ -431,6 +442,9 @@ private fun EditorScreen(
         } ?: initialProject.clips.lastOrNull()
     }
     var selectedId by remember(initialProject.id) { mutableStateOf(restoredClip?.id) }
+    var requestExport by remember { mutableStateOf(false) }
+    var requestAudio by remember { mutableStateOf<String?>(null) }
+    var requestPip by remember { mutableStateOf<String?>(null) }
     var activeTool by remember(initialProject.id) { mutableStateOf(if (clipTapOpensTools) "편집" else "") }
     var textDialog by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("") }
@@ -452,13 +466,6 @@ private fun EditorScreen(
     var isPlaying by remember { mutableStateOf(false) }
     var playhead by remember(initialProject.id) { mutableFloatStateOf(restoredTime) }
     var zoom by remember { mutableFloatStateOf(1f) }
-    var previewPositionMs by remember(initialProject.id) {
-        val source = restoredClip?.let { clip ->
-            val offset = initialProject.clips.takeWhile { it.id != clip.id }.sumOf(EditClip::duration)
-            clip.start + (restoredTime.toDouble() - offset).coerceIn(0.0, clip.duration) * clip.speed
-        } ?: 0.0
-        mutableStateOf((source * 1000).toLong())
-    }
     val undoStack = remember(initialProject.id) { ArrayDeque<ProjectSnapshot>() }
     val redoStack = remember(initialProject.id) { ArrayDeque<ProjectSnapshot>() }
     LaunchedEffect(initialProject.id) {
@@ -467,35 +474,27 @@ private fun EditorScreen(
         redoStack.clear(); redoStack.addAll(history.redo.takeLast(50))
     }
     val player = remember(initialProject.id) {
-        ExoPlayer.Builder(context).apply {
-            setSeekBackIncrementMs(33L)
-            setSeekForwardIncrementMs(33L)
-        }.build()
+        CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build()
     }
     val selected = project.clips.firstOrNull { it.id == selectedId } ?: project.clips.firstOrNull()
     val index = remember(project.clips) { MainClipIndex(project.clips) }
     var previewClipId by remember(initialProject.id) { mutableStateOf(restoredClip?.id) }
     val previewClip = project.clips.firstOrNull { it.id == previewClipId } ?: selected
-    var preparedClip by remember { mutableStateOf<EditClip?>(null) }
-
+    var preparedProject by remember { mutableStateOf<EditProject?>(null) }
+    fun previewModel(value: EditProject) = value.copy(overlays = emptyList(), exportOptions = ExportOptions())
     fun prepareClip(clip: EditClip, sourceMs: Long, resume: Boolean = false) {
-        val localMs = (sourceMs - (clip.start * 1000).toLong()).coerceIn(0, ((clip.end - clip.start) * 1000).toLong())
-        previewPositionMs = sourceMs
+        if (exportSuspended) return
+        val position = ((MainClipIndex(project.clips).global(clip.id, sourceMs / 1000.0) ?: 0.0) * 1000).toLong()
         previewClipId = clip.id
-        if (preparedClip != clip || player.currentMediaItem == null) {
-            val file = repository.mediaFile(project, clip)
-            if (!file.isFile) { onError("프로젝트 영상 파일을 찾을 수 없습니다."); return }
-            val media = MediaItem.Builder().setUri(Uri.fromFile(file)).setMediaId(clip.id)
-                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs((clip.start * 1000).toLong()).setEndPositionMs((clip.end * 1000).toLong()).build()).build()
-            player.setMediaItem(media, localMs)
-            player.setPlaybackSpeed(clip.speed.coerceIn(0.25, 2.0).toFloat())
-            preparedClip = clip
-            player.prepare()
-        } else if (kotlin.math.abs(player.currentPosition - localMs) > 2L) {
-            player.seekTo(localMs)
-        }
-        player.playWhenReady = resume
+        val model = previewModel(project)
+        try {
+            if (preparedProject != model) {
+                player.setComposition(ProjectComposition.build(model, repository, preview = true), position)
+                preparedProject = model
+                player.prepare()
+            } else if (kotlin.math.abs(player.currentPosition - position) > 2L) player.seekTo(position)
+            player.playWhenReady = resume
+        } catch (failure: Exception) { preparedProject = null; player.stop(); onError(failure.message ?: "미리보기를 준비하지 못했습니다.") }
     }
 
     fun commit(updated: EditProject, recordUndo: Boolean = true) {
@@ -506,20 +505,21 @@ private fun EditorScreen(
             while (undoStack.size > 50) undoStack.removeFirst()
             redoStack.clear()
         }
-        val oldClips = project.clips
+        val oldPreview = previewModel(project)
         project = updated
         repository.save(updated)
         repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList())
         onProjectChange(updated)
         selectedId = updated.clips.firstOrNull { it.id == selectedId }?.id ?: updated.clips.firstOrNull()?.id
-        if (oldClips != updated.clips) {
+        if (oldPreview != previewModel(updated)) {
             val location = MainClipIndex(updated.clips).locate(playhead.toDouble())
             if (location != null) {
                 playhead = location.time.toFloat()
+            if (!textDialog) selectedId = location.clip.id
                 prepareClip(location.clip, (location.source * 1000).toLong())
             } else {
-                previewClipId = null; preparedClip = null; playhead = 0f
-                player.clearMediaItems()
+                previewClipId = null; preparedProject = null; playhead = 0f
+                player.stop()
             }
         }
     }
@@ -547,7 +547,7 @@ private fun EditorScreen(
     }
     LaunchedEffect(project.id, exportSuspended) {
         if (exportSuspended) {
-            player.pause(); player.stop(); player.clearMediaItems(); preparedClip = null
+            player.pause(); player.stop(); preparedProject = null
         } else {
             index.locate(playhead.toDouble())?.let { prepareClip(it.clip, (it.source * 1000).toLong()) }
         }
@@ -558,26 +558,22 @@ private fun EditorScreen(
                 showPause = player.playWhenReady && player.playbackState != Player.STATE_ENDED
             }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onPlayerError(error: PlaybackException) { showPause = false; preparedProject = null; onError(error.message ?: "미리보기 재생에 실패했습니다.") }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
     LaunchedEffect(project.clips, exportSuspended) {
         while (!exportSuspended) {
-            val clip = preparedClip
-            if (clip != null && player.currentMediaItem?.mediaId == clip.id) {
-                if (player.playWhenReady && player.playbackState == Player.STATE_ENDED) {
-                    val next = index.next(clip.id)
-                    if (next != null) {
-                        playhead = (index.start(next.id) ?: playhead.toDouble()).toFloat()
-                        prepareClip(next, (next.start * 1000).toLong(), resume = true)
-                    } else { player.pause(); playhead = index.duration.toFloat() }
-                } else if (player.isPlaying) {
-                    previewPositionMs = (clip.start * 1000).toLong() + player.currentPosition
-                    playhead = (index.global(clip.id, previewPositionMs / 1000.0) ?: playhead.toDouble()).toFloat()
+            if (preparedProject != null && (player.isPlaying || player.playbackState == Player.STATE_ENDED)) {
+                val t = if (player.playbackState == Player.STATE_ENDED) index.duration else player.currentPosition / 1000.0
+                index.locate(t)?.let { location ->
+                    playhead = location.time.toFloat(); previewClipId = location.clip.id
+                    if (!textDialog) selectedId = location.clip.id
                 }
+                if (player.playbackState == Player.STATE_ENDED) player.pause()
             }
-            kotlinx.coroutines.delay(60)
+            kotlinx.coroutines.delay(33)
         }
     }
 
@@ -585,6 +581,7 @@ private fun EditorScreen(
         val location = index.locate(fraction.coerceIn(0f, 1f) * index.duration)
         if (location != null) {
             playhead = location.time.toFloat()
+            if (!textDialog) selectedId = location.clip.id
             prepareClip(location.clip, (location.source * 1000).toLong())
         }
     }
@@ -694,7 +691,7 @@ private fun EditorScreen(
         pendingDictationTarget = null; dictation.cancel(); dictationError = null
         showDictationLanguages = false
         val final = draftOverlay?.copy(text = textDraft.trim())
-        if (save && final != null && final.text.isNotBlank()) {
+        if (save && final != null && (final.text.isNotBlank() || final.imageFile != null)) {
             // 기존 텍스트의 레이어 순서를 그대로 유지합니다.
             val overlays = if (project.overlays.any { it.id == final.id })
                 project.overlays.map { if (it.id == final.id) final else it }
@@ -780,7 +777,7 @@ private fun EditorScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { focusManager.clearFocus(); closeTextMode(false) }) { Text("취소", color = SecondaryText) }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("텍스트 편집", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(if (draft.sticker) "스티커 편집" else "텍스트 편집", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         Text("실시간 미리보기", color = SecondaryText, fontSize = 10.sp)
                     }
                     Button(enabled = !dictation.busy && pendingDictationTarget == null,
@@ -790,7 +787,7 @@ private fun EditorScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("입력" to "⌨", "스타일" to "✦", "색상" to "◉", "글꼴" to "Aa", "정렬" to "☰", "애니메이션" to "◌", "키프레임" to "◇", "시간" to "◷").forEach { (tab, icon) ->
+                    (if (draft.sticker) listOf("입력" to "↔", "애니메이션" to "◌", "키프레임" to "◇", "시간" to "◷") else listOf("입력" to "⌨", "스타일" to "✦", "색상" to "◉", "글꼴" to "Aa", "정렬" to "☰", "애니메이션" to "◌", "키프레임" to "◇", "시간" to "◷")).forEach { (tab, icon) ->
                         val active = textTab == tab
                         Column(Modifier.clip(RoundedCornerShape(10.dp))
                             .background(if (active) Accent.copy(alpha = 0.14f) else Color.Transparent)
@@ -805,12 +802,19 @@ private fun EditorScreen(
                             }.semantics { this.selected = active }.padding(horizontal = 8.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(icon, color = if (active) Accent else SecondaryText, fontSize = 20.sp)
-                            Text(tab, color = if (active) Accent else SecondaryText, fontSize = 11.sp)
+                            Text(if (draft.sticker && tab == "입력") "조절" else tab, color = if (active) Accent else SecondaryText, fontSize = 11.sp)
                         }
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
-                if (textTab == "입력") {
+                if (textTab == "입력" && draft.sticker) {
+                    Column {
+                        KeyValueSlider("크기", draft.scale, .35f..10f, { value -> updateTextDraft { it.copy(scale = value) } }, {})
+                        KeyValueSlider("X", draft.x, 0f..1f, { value -> updateTextDraft { it.copy(x = value) } }, {})
+                        KeyValueSlider("Y", draft.y, 0f..1f, { value -> updateTextDraft { it.copy(y = value) } }, {})
+                        TextButton(onClick = { updateTextDraft { it.copy(x = .5f, y = .5f, scale = 1f) } }) { Text("초기화") }
+                    }
+                } else if (textTab == "입력") {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.OutlinedTextField(value = textDraft, onValueChange = { value ->
@@ -933,7 +937,7 @@ private fun EditorScreen(
                         TextButton(onClick = { resetPose() }) { Text("값 초기화") }
                         KeyValueSlider("X", pose.x, 0f..1f, { value -> adjustKey { it.copy(x = value) } }, ::finishKeyAdjustment)
                         KeyValueSlider("Y", pose.y, 0f..1f, { value -> adjustKey { it.copy(y = value) } }, ::finishKeyAdjustment)
-                        KeyValueSlider("크기", pose.scale, 0.35f..2f, { value -> adjustKey { it.copy(scale = value) } }, ::finishKeyAdjustment)
+                        KeyValueSlider("크기", pose.scale, 0.35f..(if (draft.sticker) 10f else 2f), { value -> adjustKey { it.copy(scale = value) } }, ::finishKeyAdjustment)
                         KeyValueSlider("회전", pose.rotation, -360f..360f, { value -> adjustKey { it.copy(rotation = value) } }, ::finishKeyAdjustment)
                         KeyValueSlider("불투명도", pose.opacity, 0f..1f, { value -> adjustKey { it.copy(opacity = value) } }, ::finishKeyAdjustment)
                     }
@@ -1045,19 +1049,30 @@ private fun EditorScreen(
                     if (undoStack.isNotEmpty()) { redoStack.addLast(ProjectSnapshot.of(project)); commit(undoStack.removeLast().applyTo(project), false) }
                 }, onRedo = {
                     if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
-                }, onExport = { onExport(project) })
+                }, onExport = { requestExport = true })
+                AdvancedEditorTools(project, selected, playhead, repository, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
                 timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
                     if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
-                }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) },
+                }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) }, snapStrength = snapStrength, onAudioSelect = { requestAudio = it }, onPipSelect = { requestPip = it },
+                    onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
+                    onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     modifier = Modifier.weight(1f))
                 toolPanel(project, selected, activeTool, onTool = { activeTool = it }, onImport = onImport, onSplit = {
                     selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
-                }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
+                }, onDuplicate = { selected?.let { clip ->
+                    val i = project.clips.indexOf(clip)
+                    if (i >= 0) commit(project.copy(clips = project.clips.toMutableList().apply { add(i + 1, clip.copy(id = java.util.UUID.randomUUID().toString().uppercase())) }))
+                } }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
                     selected?.let { clip -> commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
-                }, onSpeed = { clip, speed -> commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })) }, onUndo = {
+                }, onSpeed = { clip, speed ->
+                    val source = index.locate(playhead.toDouble())
+                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
+                    source?.let { playhead = (MainClipIndex(updated.clips).global(it.clip.id, it.source) ?: 0.0).toFloat() }
+                    commit(updated)
+                }, onUndo = {
                     if (undoStack.isNotEmpty()) { redoStack.addLast(ProjectSnapshot.of(project)); commit(undoStack.removeLast().applyTo(project), false) }
                 }, onRedo = {
                     if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
@@ -1069,21 +1084,32 @@ private fun EditorScreen(
             if (undoStack.isNotEmpty()) { redoStack.addLast(ProjectSnapshot.of(project)); commit(undoStack.removeLast().applyTo(project), false) }
         }, onRedo = {
             if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
-        }, onExport = { onExport(project) })
+        }, onExport = { requestExport = true })
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) })
         playbackControls(player, showPause, playhead, project, previewClip, onSeek = seekToTimeline)
+        AdvancedEditorTools(project, selected, playhead, repository, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
         timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
             if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
-        }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) },
+        }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) }, snapStrength = snapStrength, onAudioSelect = { requestAudio = it }, onPipSelect = { requestPip = it },
+                    onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
+                    onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
             modifier = Modifier.fillMaxWidth().weight(0.75f))
         toolPanel(project, selected, activeTool, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
-        }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
+        }, onDuplicate = { selected?.let { clip ->
+                    val i = project.clips.indexOf(clip)
+                    if (i >= 0) commit(project.copy(clips = project.clips.toMutableList().apply { add(i + 1, clip.copy(id = java.util.UUID.randomUUID().toString().uppercase())) }))
+                } }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
             selected?.let { clip -> commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
-        }, onSpeed = { clip, speed -> commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })) }, onUndo = {
+        }, onSpeed = { clip, speed ->
+                    val source = index.locate(playhead.toDouble())
+                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
+                    source?.let { playhead = (MainClipIndex(updated.clips).global(it.clip.id, it.source) ?: 0.0).toFloat() }
+                    commit(updated)
+                }, onUndo = {
             if (undoStack.isNotEmpty()) { redoStack.addLast(ProjectSnapshot.of(project)); commit(undoStack.removeLast().applyTo(project), false) }
         }, onRedo = {
             if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
@@ -1112,11 +1138,11 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
         Row(Modifier.fillMaxSize()) {
             repeat(count) { index ->
                 val sourceTime = clip.start + (clip.end - clip.start) * (index + 0.5) / count
-                ClipThumbnail(media, sourceTime, Modifier.weight(1f).fillMaxHeight())
+                ClipThumbnail(media, sourceTime, Modifier.weight(1f).fillMaxHeight(), clip.isImage)
             }
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 6.dp, vertical = 4.dp)) {
-            Text("${clip.duration.timeLabel()} · ${String.format(Locale.US, "%.2g", clip.speed)}×",
+            Text("${clip.duration.timeLabel()} · ${String.format(Locale.US, "%.2g", clip.speed)}×${if (clip.appearance != ClipAppearance()) "  ✦" else ""}",
                 color = MainText, fontSize = 9.sp, maxLines = 1)
         }
     }
@@ -1129,8 +1155,8 @@ private val clipFrameCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024)
 }
 
 @Composable
-private fun ClipThumbnail(media: File, sourceTime: Double, modifier: Modifier) {
-    val timeUs = (sourceTime * 1_000_000).toLong().coerceAtLeast(0L)
+private fun ClipThumbnail(media: File, sourceTime: Double, modifier: Modifier, isImage: Boolean = false) {
+    val timeUs = if (isImage) 0L else (sourceTime * 1_000_000).toLong().coerceAtLeast(0L)
     val key = "${media.absolutePath}|${media.lastModified()}|$timeUs"
     var bitmap by remember(key) { mutableStateOf(clipFrameCache.get(key)) }
     LaunchedEffect(key) {
@@ -1138,15 +1164,22 @@ private fun ClipThumbnail(media: File, sourceTime: Double, modifier: Modifier) {
             bitmap = withContext(Dispatchers.IO) {
                 clipFrameGate.withPermit {
                     clipFrameCache.get(key) ?: run {
-                        val retriever = MediaMetadataRetriever()
-                        try {
-                            retriever.setDataSource(media.absolutePath)
-                            retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 120)
-                                ?.also { clipFrameCache.put(key, it) }
-                        } catch (_: RuntimeException) {
-                            null
-                        } finally {
-                            runCatching { retriever.release() }
+                        if (isImage) {
+                            val info = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeFile(media.absolutePath, info)
+                            val sample = generateSequence(1) { it * 2 }.first { maxOf(info.outWidth, info.outHeight) / it <= 256 }
+                            android.graphics.BitmapFactory.decodeFile(media.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })?.also { clipFrameCache.put(key, it) }
+                        } else {
+                            val retriever = MediaMetadataRetriever()
+                            try {
+                                retriever.setDataSource(media.absolutePath)
+                                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 120)
+                                    ?.also { clipFrameCache.put(key, it) }
+                            } catch (_: RuntimeException) {
+                                null
+                            } finally {
+                                runCatching { retriever.release() }
+                            }
                         }
                     }
                 }
@@ -1227,7 +1260,7 @@ private fun TextFormatCard(label: String, active: Boolean, onClick: () -> Unit, 
 
 @Composable
 private fun previewSurface(
-    player: ExoPlayer,
+    player: Player,
     selected: EditClip?,
     project: EditProject,
     repository: ProjectRepository,
@@ -1259,7 +1292,7 @@ private fun previewSurface(
             player.addListener(listener)
             onDispose { player.removeListener(listener) }
         }
-        val artworkRenderer = remember { TextArtworkRenderer() }
+        val artworkRenderer = remember(project.id) { TextArtworkRenderer { repository.assetFile(project, it) } }
         val latestOnOverlayMove = rememberUpdatedState(onOverlayMove)
         val latestSelect = rememberUpdatedState(onOverlaySelect)
         val latestResize = rememberUpdatedState(onOverlayResize)
@@ -1325,7 +1358,7 @@ private fun previewSurface(
 
 @Composable
 private fun playbackControls(
-    player: ExoPlayer,
+    player: Player,
     isPlaying: Boolean,
     playhead: Float,
     project: EditProject,
@@ -1361,9 +1394,18 @@ private fun timelinePanel(
     onSeek: (Float) -> Unit,
     onTextSelect: (TextOverlay) -> Unit,
     onTextMove: (TextOverlay, Double) -> Unit,
+    snapStrength: SnapStrength,
+    onAudioSelect: (String) -> Unit,
+    onPipSelect: (String) -> Unit,
+    onAudioMove: (AudioLayer, Double) -> Unit,
+    onPipMove: (VideoLayer, Double) -> Unit,
     modifier: Modifier,
 ) {
     val latestZoom = rememberUpdatedState(zoom)
+    val density = LocalDensity.current.density
+    val anchors = remember(project) { project.timelineAnchors() }
+    val latestAnchors = rememberUpdatedState(anchors)
+    val latestSnap = rememberUpdatedState(snapStrength)
     val latestOnZoom = rememberUpdatedState(onZoom)
     val latestOnSeek = rememberUpdatedState(onSeek)
     Column(modifier.background(SurfaceColor).padding(vertical = 8.dp)) {
@@ -1376,18 +1418,33 @@ private fun timelinePanel(
         Box(
             Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 14.dp)
                 .pointerInput(project.id, project.clips) {
-                    detectTapGestures { position -> latestOnSeek.value(position.x / size.width.coerceAtLeast(1).toFloat()) }
+                    detectTapGestures { position ->
+                        val raw = position.x / size.width.coerceAtLeast(1).toFloat() * project.duration
+                        latestOnSeek.value((snapTimelineTime(raw, latestAnchors.value, project.duration / size.width.coerceAtLeast(1), density, 0f, latestSnap.value) / project.duration.coerceAtLeast(.001)).toFloat())
+                    }
                 }
                 .pointerInput(project.id, project.clips) {
-                    detectDragGestures(onDragStart = { position -> latestOnSeek.value(position.x / size.width.coerceAtLeast(1).toFloat()) }) { change, _ ->
+                    var lastTime = 0L
+                    detectDragGestures(onDragStart = { lastTime = android.os.SystemClock.uptimeMillis() }) { change, amount ->
+                        val now = change.uptimeMillis; val velocity = amount.x * 1000f / (now - lastTime).coerceAtLeast(1); lastTime = now
                         change.consume()
-                        latestOnSeek.value(change.position.x / size.width.coerceAtLeast(1).toFloat())
+                        val step = project.duration / size.width.coerceAtLeast(1)
+                        val t = snapTimelineTime(change.position.x * step, latestAnchors.value, step, density, velocity, latestSnap.value)
+                        latestOnSeek.value((t / project.duration.coerceAtLeast(.001)).toFloat())
                     }
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
             Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Elevated))
             Box(Modifier.fillMaxWidth(progress.coerceAtLeast(0.003f)).height(6.dp).clip(CircleShape).background(Accent))
+            Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+                if (project.duration > 0) anchors.forEach { t ->
+                    val x = (t / project.duration).toFloat().coerceIn(0f, 1f) * size.width
+                    val y = size.height / 2; val r = 3.dp.toPx()
+                    val diamond = androidx.compose.ui.graphics.Path().apply { moveTo(x,y-r); lineTo(x+r,y); lineTo(x,y+r); lineTo(x-r,y); close() }
+                    drawPath(diamond, Color.White)
+                }
+            }
             Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(progress.coerceAtLeast(0.003f)), contentAlignment = Alignment.CenterEnd) {
                 Box(Modifier.width(3.dp).height(24.dp).background(Color.White, CircleShape))
             }
@@ -1412,6 +1469,12 @@ private fun timelinePanel(
             }
             items(project.overlays, key = { it.id }) { overlay ->
                 TextTimelineLane(overlay, project.duration, onTextSelect, onTextMove)
+            }
+            items(project.audio, key = { it.id }) { item ->
+                MediaTimelineLane("오디오", item.id, item.start, item.end, project.duration, Color(0xFF356B58), { onAudioSelect(item.id) }, { onAudioMove(item, it) })
+            }
+            items(project.videoLayers, key = { it.id }) { item ->
+                MediaTimelineLane("PIP", item.id, item.start, item.end, project.duration, Color(0xFF3F6197), { onPipSelect(item.id) }, { onPipMove(item, it) })
             }
         }
     }
@@ -1463,8 +1526,8 @@ private fun splitClip(project: EditProject, clip: EditClip, playhead: Float): Ed
     val clipStart = project.clips.take(index).sumOf(EditClip::duration)
     val sourceTime = clip.start + (playhead - clipStart) * clip.speed
     if (sourceTime <= clip.start + 0.05 || sourceTime >= clip.end - 0.05) return null
-    val first = clip.copy(end = sourceTime)
-    val second = clip.copy(id = java.util.UUID.randomUUID().toString().uppercase(), start = sourceTime)
+    val first = clip.copy(end = sourceTime, appearance = clip.appearance.copy(transition = "none", animationOut = "none", fadeOut = 0.0))
+    val second = clip.copy(id = java.util.UUID.randomUUID().toString().uppercase(), start = sourceTime, appearance = clip.appearance.copy(animationIn = "none", fadeIn = 0.0))
     return project.copy(clips = project.clips.toMutableList().apply { removeAt(index); add(index, second); add(index, first) })
 }
 
@@ -1476,6 +1539,7 @@ private fun toolPanel(
     onTool: (String) -> Unit,
     onImport: () -> Unit,
     onSplit: () -> Unit,
+    onDuplicate: () -> Unit,
     onTrimStart: () -> Unit,
     onTrimEnd: () -> Unit,
     onDelete: () -> Unit,
@@ -1490,6 +1554,7 @@ private fun toolPanel(
                 Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
                 Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("분할", fontSize = 10.sp) }
                 Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
+                IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
                 IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
             }
         }
@@ -1498,26 +1563,9 @@ private fun toolPanel(
                 var speed by remember(selected?.id, selected?.speed) { mutableFloatStateOf((selected?.speed ?: 1.0).toFloat()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("속도", color = MainText, fontSize = 11.sp)
-                    Slider(value = speed, onValueChange = { speed = it }, modifier = Modifier.weight(1f), valueRange = 0.25f..2f, onValueChangeFinished = { selected?.let { onSpeed(it, speed) } })
+                    Slider(value = speed, onValueChange = { speed = it }, modifier = Modifier.weight(1f), valueRange = 0.25f..10f, onValueChangeFinished = { selected?.let { onSpeed(it, speed) } })
                     Text("${String.format(Locale.US, "%.2g", speed)}×", color = Accent, fontSize = 11.sp, modifier = Modifier.width(40.dp))
                 }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            listOf("편집" to Icons.Rounded.ContentCut, "순서" to Icons.AutoMirrored.Rounded.ArrowForward, "속도" to Icons.Rounded.Speed).forEach { (title, icon) ->
-                Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { onTool(title) }.padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, null, tint = if (activeTool == title) Accent else SecondaryText, modifier = Modifier.size(20.dp))
-                    Text(title, color = if (activeTool == title) Accent else SecondaryText, fontSize = 9.sp)
-                }
-            }
-            Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onImport).padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Add, null, tint = SecondaryText, modifier = Modifier.size(20.dp)); Text("추가", color = SecondaryText, fontSize = 9.sp)
-            }
-            Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onUndo).padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Undo, null, tint = SecondaryText, modifier = Modifier.size(20.dp)); Text("실행취소", color = SecondaryText, fontSize = 9.sp)
-            }
-            Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onRedo).padding(horizontal = 11.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Redo, null, tint = SecondaryText, modifier = Modifier.size(20.dp)); Text("다시실행", color = SecondaryText, fontSize = 9.sp)
             }
         }
     }
@@ -1531,3 +1579,30 @@ private fun Double.timeLabel(): String {
     return String.format(Locale.US, "%02d:%02d.%02d", minutes, seconds, centiseconds)
 }
 
+
+@Composable
+private fun MediaTimelineLane(label: String, id: String, start: Double, end: Double, duration: Double,
+                              color: Color, select: () -> Unit, move: (Double) -> Unit) {
+    if (duration <= 0 || start >= duration || end <= start) return
+    var delta by remember(id) { mutableStateOf(0.0) }
+    val latestMove = rememberUpdatedState(move)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(34.dp).background(Elevated, RoundedCornerShape(5.dp))) {
+        val totalWidth = maxWidth
+        val density = LocalDensity.current
+        val pixels = with(density) { totalWidth.toPx() }.coerceAtLeast(1f)
+        val next = (start + delta).coerceIn(0.0, (duration - (end-start)).coerceAtLeast(0.0))
+        val x = totalWidth * (next / duration).toFloat().coerceIn(0f,1f)
+        val w = totalWidth * ((end-start)/duration).toFloat().coerceIn(0f,1f)
+        Box(Modifier.offset(x = x).width(w.coerceAtLeast(8.dp).coerceAtMost((totalWidth-x).coerceAtLeast(1.dp)))
+            .fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(color)
+            .clickable(onClick = select)
+            .pointerInput(id, start, end, duration, pixels) {
+                detectDragGesturesAfterLongPress(onDragStart = { delta = 0.0 },
+                    onDragEnd = { latestMove.value(delta); delta = 0.0 }, onDragCancel = { delta = 0.0 }) { change, amount ->
+                    change.consume(); delta += amount.x / pixels * duration
+                }
+            }, contentAlignment = Alignment.CenterStart) {
+            Text(label, Modifier.padding(horizontal = 4.dp), color = Color.White, fontSize = 10.sp, maxLines = 1)
+        }
+    }
+}

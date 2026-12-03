@@ -1,6 +1,10 @@
 package com.jongseowon.frameeditor.media
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Movie
 import android.graphics.Canvas
+import java.io.File
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -19,7 +23,25 @@ import kotlin.math.ceil
 import kotlin.math.min
 
 // 출력/미리보기 동일 좌표·글꼴·줄바꿈·서식·키프레임. 화면 DPI가 아닌 영상의 짧은 변을 기준으로 합니다.
-class TextArtworkRenderer {
+class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
+    private data class Sticker(val bitmap: Bitmap?, val movie: Movie?, val width: Int, val height: Int)
+    private val stickers = object : android.util.LruCache<String, Sticker>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Sticker): Int = value.bitmap?.allocationByteCount ?: (value.width.toLong() * value.height * 4).coerceIn(1L, 16L * 1024 * 1024).toInt()
+    }
+    private fun sticker(name: String): Sticker? {
+        stickers.get(name)?.let { return it }
+        val file = asset(name)?.takeIf { it.isFile } ?: return null
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+        val movie = if (options.outMimeType == "image/gif" && maxOf(options.outWidth, options.outHeight) <= 1024) Movie.decodeFile(file.absolutePath) else null
+        val result = if (movie != null) Sticker(null, movie, movie.width(), movie.height()) else {
+            val sample = generateSequence(1) { it * 2 }.first { maxOf(options.outWidth, options.outHeight) / it <= 1024 }
+            val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+            Sticker(bitmap, null, bitmap.width, bitmap.height)
+        }
+        stickers.put(name, result); return result
+    }
     private data class Key(val text: String, val font: String, val style: String, val alignment: String,
                            val color: Long, val fontSize: Float, val width: Int, val height: Int)
     private data class Artwork(val layout: StaticLayout, val paddingX: Float, val paddingY: Float)
@@ -76,6 +98,7 @@ class TextArtworkRenderer {
         canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         for (item in items) {
             if (item.id != editingId && (time < item.start || time >= item.end)) continue
+            val image = item.imageFile?.let(::sticker)
             val art = artwork(item, width, height)
             val pose = item.poseAt(time)
             val effect = item.animationPose(time, suppressAnimation)
@@ -83,8 +106,9 @@ class TextArtworkRenderer {
             val y = (pose.y + effect.y) * height
             val scale = pose.scale * effect.scale
             val alpha = (pose.opacity * effect.alpha).coerceIn(0f, 1f)
-            val halfWidth = art.layout.width / 2f + art.paddingX
-            val halfHeight = art.layout.height / 2f + art.paddingY
+            val imageUnit = if (image != null) min(width, height) * .2f / maxOf(image.width, image.height).coerceAtLeast(1) else 0f
+            val halfWidth = if (image != null) image.width * imageUnit / 2 else art.layout.width / 2f + art.paddingX
+            val halfHeight = if (image != null) image.height * imageUnit / 2 else art.layout.height / 2f + art.paddingY
             val bounds = RectF(-halfWidth, -halfHeight, halfWidth, halfHeight)
             val saved = canvas.save()
             canvas.translate(x, y); canvas.rotate(pose.rotation); canvas.scale(scale, scale)
@@ -94,6 +118,7 @@ class TextArtworkRenderer {
                 "clean", "cinema" -> Color.TRANSPARENT
                 else -> 0xA6000000.toInt()
             }
+            if (image == null) {
             paint.style = Paint.Style.FILL
             paint.color = background
             paint.alpha = (Color.alpha(background) * alpha).toInt()
@@ -103,6 +128,16 @@ class TextArtworkRenderer {
             art.layout.paint.alpha = (Color.alpha(item.color.toInt()) * alpha).toInt()
             art.layout.draw(canvas)
             canvas.restoreToCount(textOrigin)
+            } else {
+                paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true; paint.alpha = (alpha * 255).toInt()
+                image.bitmap?.let { canvas.drawBitmap(it, null, bounds, paint) }
+                image.movie?.let { movie ->
+                    val save = canvas.save()
+                    canvas.translate(bounds.left, bounds.top); canvas.scale(imageUnit, imageUnit)
+                    movie.setTime((((time - item.start).coerceAtLeast(0.0) * 1000).toLong() % movie.duration().coerceAtLeast(1)).toInt())
+                    movie.draw(canvas, 0f, 0f, paint); canvas.restoreToCount(save)
+                }
+            }
             val selected = preview && showSelection && item.id == editingId
             if (selected) drawSelectionCorners(canvas, bounds, scale, guideUnit)
             if (hits != null) {
@@ -150,8 +185,8 @@ class TextArtworkRenderer {
 }
 
 @UnstableApi
-class ProjectTextOverlay(private val overlays: List<TextOverlay>) : CanvasOverlay(true) {
-    private val renderer = TextArtworkRenderer()
+class ProjectTextOverlay(private val overlays: List<TextOverlay>, asset: (String) -> File? = { null }) : CanvasOverlay(true) {
+    private val renderer = TextArtworkRenderer(asset)
     override fun onDraw(canvas: Canvas, presentationTimeUs: Long) {
         canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
         renderer.draw(canvas, canvas.width, canvas.height, overlays, presentationTimeUs / 1_000_000.0)

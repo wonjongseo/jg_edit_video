@@ -1,20 +1,13 @@
 package com.jongseowon.frameeditor.media
 
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
-import androidx.media3.transformer.Effects
-import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -50,38 +43,20 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
         val directory = requireNotNull(output.parentFile)
         check(directory.isDirectory || directory.mkdirs()) { "내보내기 폴더를 만들지 못했습니다." }
         val reserve = 128L * 1024 * 1024
-        check(directory.usableSpace >= reserve) { "내보내기에 필요한 저장 공간이 부족합니다." }
+        val estimatedBytes = (project.duration * (project.exportOptions.bitrateMbps * 1_000_000L + 256_000) / 8).toLong()
+        check(directory.usableSpace >= reserve + estimatedBytes) { "예상 출력 파일을 저장할 공간이 부족합니다." }
         val start = SystemClock.elapsedRealtime()
         var lastActivity = start
         var lastProgress: Float? = null
         var lastBytes = 0L
         var nextDiskCheck = start
         onProgress(ExportProgress())
-        val sequenceItems = project.clips.map { clip ->
-            val file = repository.mediaFile(project, clip)
-            check(file.isFile) { "프로젝트 영상 파일을 찾을 수 없습니다: ${clip.fileName}" }
-            val mediaItem = MediaItem.Builder().setUri(Uri.fromFile(file)).setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs((clip.start * 1000).toLong())
-                    .setEndPositionMs((clip.end * 1000).toLong())
-                    .build(),
-            ).build()
-            EditedMediaItem.Builder(mediaItem)
-                .setSpeed(object : SpeedProvider {
-                    override fun getSpeed(timeUs: Long): Float = clip.speed.toFloat()
-                    override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = androidx.media3.common.C.TIME_UNSET
-                })
-                .build()
-        }
-        val compositionBuilder = Composition.Builder(EditedMediaItemSequence.Builder(sequenceItems).build())
-        if (project.overlays.isNotEmpty()) {
-            // 전체 Composition 시간축에서 텍스트 및 키를 평가합니다.
-            compositionBuilder.setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(ProjectTextOverlay(project.overlays))))))
-        }
-        val composition = compositionBuilder.build()
-        val settings = VideoEncoderSettings.Builder().setBitrate(12_000_000).build()
+        val expectedSize = repository.canvasSize(project, project.exportOptions.height)
+        val composition = ProjectComposition.build(project, repository, preview = false)
+        val settings = VideoEncoderSettings.Builder().setBitrate(project.exportOptions.bitrateMbps * 1_000_000).build()
         val encoderFactory = DefaultEncoderFactory.Builder(appContext)
             .setRequestedVideoEncoderSettings(settings)
+            .setEnableFallback(false)
             .build()
         val current = Transformer.Builder(appContext)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
@@ -92,12 +67,12 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                     if (pendingOutput != output) return
                     transformer = null
                     pendingOutput = null
-                    if (output.isFile && output.length() > 0) {
+                    if (output.isFile && output.length() > 0 && exportResult.videoFrameCount > 0 && exportResult.width == expectedSize.width && exportResult.height == expectedSize.height && kotlin.math.abs(exportResult.approximateDurationMs - project.duration * 1000) < maxOf(1000.0, project.duration * 5.0)) {
                         onProgress(ExportProgress(1f, (SystemClock.elapsedRealtime() - start) / 1000, output.length()))
                         onComplete(Result.success(output))
                     } else {
                         output.delete()
-                        onComplete(Result.failure(IllegalStateException("출력 영상 파일이 비어 있습니다.")))
+                        onComplete(Result.failure(IllegalStateException("출력 영상의 프레임 또는 재생 길이가 올바르지 않습니다.")))
                     }
                 }
 
