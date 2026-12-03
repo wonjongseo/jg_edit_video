@@ -48,6 +48,7 @@ struct EditorView: View {
     @State var trackRowDrag: TrackRowDrag?
     @State var trackRowGestureID: TrackKind?
     @State var timelineHeaderFrames: [TrackKind: CGRect] = [:]
+    @State var timelineTextClipFrames: [TrackKind: CGRect] = [:]
     @State var timelineHeldClip: TimelineHeldClip?
     @State var timelinePanTrim: TimelinePanTrim?
     @State var timelineTextDropTarget: TimelineTextDropTarget?
@@ -615,6 +616,7 @@ struct EditorView: View {
             trackRowGestureID = nil
             trackRowDrag = nil
             trackDrag = nil
+            if let hold = timelineHeldClip { timelineViewportOffset = hold.viewportOffset }
             timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropTarget = nil
             resetClipDrag(); resetTimelineMoveEdge()
             stopAudioAudition()
@@ -674,6 +676,7 @@ struct EditorView: View {
         trackRowGestureID = nil
         trackRowDrag = nil
         trackDrag = nil
+        if let hold = timelineHeldClip { timelineViewportOffset = hold.viewportOffset }
         timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropTarget = nil
         resetClipDrag(); resetTimelineMoveEdge()
         if scrubStart != nil {

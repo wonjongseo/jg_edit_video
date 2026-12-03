@@ -203,6 +203,24 @@ enum TimelineWorkspaceMath {
         return abs(dx) > 0 && abs(dx) > abs(dy) * 1.15
     }
 
+    // 렌더링과 홀드 판정이 동일한 시간축 원점과 실제 막대 폭을 사용합니다.
+    static func clipStartX(time: Double, center: Double, width: CGFloat, pps: CGFloat) -> CGFloat {
+        width / 2 + CGFloat(time - center) * pps
+    }
+
+    static func standardClipWidth(duration: Double, pps: CGFloat, grouped: Bool) -> CGFloat {
+        let actual = CGFloat(duration) * pps
+        return grouped && actual > 0 ? max(1, actual - 1) : max(12, actual)
+    }
+
+    // 실제 막대 히트가 최소 터치 영역과 겹칠 때 우선할 수 있도록 거리를 반환합니다.
+    static func clipHitDistance(x: CGFloat, start: CGFloat, width: CGFloat, minimumHitWidth: CGFloat) -> CGFloat? {
+        guard x.isFinite, start.isFinite, width.isFinite, width > 0, minimumHitWidth.isFinite else { return nil }
+        let distance = max(0, max(start - x, x - (start + width)))
+        let margin = max(0, (minimumHitWidth - width) / 2)
+        return distance <= margin ? distance : nil
+    }
+
     static func isVisible(_ range: ClosedRange<Double>, center: Double, width: CGFloat, pps: CGFloat) -> Bool {
         guard center.isFinite, width.isFinite, pps.isFinite, pps > 0 else { return true }
         let half = Double((max(0, width) / 2 + 80) / pps)

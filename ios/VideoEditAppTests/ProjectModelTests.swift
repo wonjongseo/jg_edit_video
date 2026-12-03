@@ -536,6 +536,66 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(TimelineWorkspaceMath.prefersHorizontalPan(dx: .infinity, dy: 1))
     }
 
+    func testLandscapeTextHoldUsesTheRenderedTimelineCenterAndWidth() {
+        let duration = 18.0
+        let playhead = 13.0
+        for width: CGFloat in [300, 540, 1200] {
+            for fit in [false, true] {
+                let zoom = TimelineZoomLayout.resolvedZoom(duration: duration, width: width, requested: 1, fitActive: fit)
+                let pps = 60 * zoom
+                let center = TimelineZoomLayout.center(playhead: playhead, offset: 0,
+                    duration: duration, width: width, zoom: zoom)
+                let startX = TimelineWorkspaceMath.clipStartX(time: 12, center: center, width: width, pps: pps)
+                let tileWidth = TimelineWorkspaceMath.standardClipWidth(duration: 2, pps: pps, grouped: true)
+                let x = startX + tileWidth / 2
+                XCTAssertEqual(TimelineWorkspaceMath.clipHitDistance(x: x, start: startX, width: tileWidth, minimumHitWidth: 16), 0)
+                let time = center + Double((x - width / 2) / pps)
+                XCTAssertGreaterThan(time, 12)
+                XCTAssertLessThan(time, 14)
+            }
+        }
+    }
+
+    func testGroupedShortTextClipHasAnIndependentHoldTarget() {
+        let tile = TimelineWorkspaceMath.standardClipWidth(duration: 0.1, pps: 20, grouped: true)
+        XCTAssertEqual(tile, 1, accuracy: 0.001)
+        XCTAssertEqual(TimelineWorkspaceMath.clipHitDistance(x: 100.5, start: 100, width: tile, minimumHitWidth: 16), 0)
+        XCTAssertEqual(TimelineWorkspaceMath.clipHitDistance(x: 96, start: 100, width: tile, minimumHitWidth: 16), 4)
+        XCTAssertNil(TimelineWorkspaceMath.clipHitDistance(x: 80, start: 100, width: tile, minimumHitWidth: 16))
+        let neighbor = TimelineWorkspaceMath.clipHitDistance(x: 106.5, start: 106, width: 1, minimumHitWidth: 16)
+        let expanded = TimelineWorkspaceMath.clipHitDistance(x: 106.5, start: 100, width: tile, minimumHitWidth: 16)
+        XCTAssertEqual(neighbor, 0)
+        XCTAssertEqual(expanded, 5.5)
+    }
+
+    func testHorizontalHoldAxisDoesNotIncludeVerticalScrollOffset() {
+        let movement = TimelineHoldMovement(finger: CGPoint(x: 35, y: 2), scrollDelta: 80)
+        XCTAssertEqual(movement.content, CGPoint(x: 35, y: 82))
+        XCTAssertEqual(TimelineHeldClip.movementAxis(movement.finger, allowsVertical: true), false)
+        XCTAssertEqual(TimelineHeldClip.movementAxis(movement.content, allowsVertical: true), true)
+        let vertical = TimelineHoldMovement(finger: CGPoint(x: 2, y: 16), scrollDelta: 40)
+        XCTAssertEqual(TimelineHeldClip.movementAxis(vertical.finger, allowsVertical: true), true)
+        XCTAssertEqual(vertical.content.y, 56)
+    }
+
+    func testHorizontalTextHoldMovesTimeWithoutChangingDurationOrKeysRelativePosition() {
+        let item = CanvasOverlay(text: "텍스트", x: 0.5, y: 0.5,
+            motion: [MotionPoint(time: 3, x: 0.5, y: 0.5)],
+            visibleFrom: 2, visibleUntil: 5)
+        var drag = TrackDrag(id: .overlay(item.id), start: 2, end: 5)
+        drag.delta = 4
+        let range = drag.displayRange(duration: 18)
+        XCTAssertEqual(range, 6...9)
+        let moved = item.applyingTimelineRange(range, movingFrom: 2)
+        XCTAssertEqual(moved.interval(duration: 18), 6...9)
+        XCTAssertEqual(moved.motion?.first?.time, 7)
+        XCTAssertEqual(item.interval(duration: 18), 2...5)
+        drag.delta = -100
+        XCTAssertEqual(drag.displayRange(duration: 18), 0...3)
+        drag.delta = 100
+        XCTAssertEqual(drag.displayRange(duration: 18), 15...18)
+    }
+
     func testTimelineWorkspaceVisibilityAndEdgeScroll() {
         XCTAssertTrue(TimelineWorkspaceMath.isVisible(4...6, center: 5, width: 200, pps: 60))
         XCTAssertFalse(TimelineWorkspaceMath.isVisible(15...16, center: 5, width: 200, pps: 60))

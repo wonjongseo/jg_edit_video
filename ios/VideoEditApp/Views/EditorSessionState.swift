@@ -154,6 +154,13 @@ enum TimelineTextDropLayout {
     }
 }
 
+// 화면에서 움직인 손가락과 세로 스크롤된 콘텐츠의 이동량은 다른 값입니다.
+struct TimelineHoldMovement {
+    let finger: CGPoint
+    let scrollDelta: CGFloat
+    var content: CGPoint { CGPoint(x: finger.x, y: finger.y + scrollDelta) }
+}
+
 struct TimelineHeldClip {
     enum Target {
         case main(UUID)
@@ -161,6 +168,7 @@ struct TimelineHeldClip {
     }
     let target: Target
     let anchor: CGPoint
+    let viewportOffset: Double
     var vertical: Bool? = nil
 
     // 초기 손떨림을 무시하고 실제 이동 방향이 확인될 때만 축을 고정합니다.
