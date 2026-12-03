@@ -243,6 +243,41 @@ struct FrameArtwork {
     }
 }
 
+// 고정 버킷으로 장시간 내보내기에서도 샘플 개수에 따라 메모리가 증가하지 않습니다.
+struct PerformanceLatencyHistogram {
+    private static let bounds: [Double] = [1,2,4,8,12,16.7,24,33.4,50,67,100,150,250,500,1000,2000,5000]
+    private var buckets = Array(repeating: 0, count: PerformanceLatencyHistogram.bounds.count + 1)
+    private(set) var count = 0
+    private(set) var maximum = 0.0
+
+    mutating func record(seconds: Double) {
+        guard seconds.isFinite, seconds >= 0 else { return }
+        let ms = seconds * 1000
+        guard ms.isFinite else { return }
+        let index = Self.bounds.firstIndex { ms <= $0 } ?? Self.bounds.count
+        buckets[index] += 1
+        count += 1
+        maximum = max(maximum, ms)
+    }
+
+    func percentile(_ fraction: Double) -> Double {
+        guard count > 0, fraction.isFinite else { return 0 }
+        let target = max(1, Int(ceil(Double(count) * min(1, max(0,fraction)))))
+        var accumulated = 0
+        for (index, value) in buckets.enumerated() {
+            accumulated += value
+            if accumulated >= target {
+                return index < Self.bounds.count ? min(maximum, Self.bounds[index]) : maximum
+            }
+        }
+        return maximum
+    }
+
+    var summary: String {
+        count == 0 ? "측정 없음" : String(format: "%d회 · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.1fms", count, percentile(0.5), percentile(0.95), maximum)
+    }
+}
+
 // AVAssetExportSession 진행률이 아직 0이어도 커스텀 합성 요청은 실제로 완료될 수 있습니다.
 final class ExportRenderTelemetry: @unchecked Sendable {
     private let lock = NSLock()
@@ -250,6 +285,7 @@ final class ExportRenderTelemetry: @unchecked Sendable {
     private var latestTime: Double = 0
     private var renderSeconds = 0.0
     private var longestRender = 0.0
+    private var latency = PerformanceLatencyHistogram()
 
     func record(time: Double, renderDuration: Double = 0) {
         lock.lock(); defer { lock.unlock() }
@@ -258,12 +294,14 @@ final class ExportRenderTelemetry: @unchecked Sendable {
         if renderDuration.isFinite, renderDuration >= 0 {
             renderSeconds += renderDuration
             longestRender = max(longestRender, renderDuration)
+            latency.record(seconds: renderDuration)
         }
     }
 
-    func snapshot() -> (count: Int, time: Double, meanRenderSeconds: Double, longestRenderSeconds: Double) {
+    func snapshot() -> (count: Int, time: Double, meanRenderSeconds: Double, longestRenderSeconds: Double, p50MS: Double, p95MS: Double) {
         lock.lock(); defer { lock.unlock() }
-        return (count, latestTime, count > 0 ? renderSeconds / Double(count) : 0, longestRender)
+        return (count, latestTime, count > 0 ? renderSeconds / Double(count) : 0, longestRender,
+                latency.percentile(0.5), latency.percentile(0.95))
     }
 }
 
@@ -334,7 +372,9 @@ struct FrameIntervalIndex<Value> {
     }
 
     func overlapping(from: Double, to: Double) -> [Value] {
-        guard from.isFinite, to.isFinite, from < to, !entries.isEmpty else { return [] }
+        guard from.isFinite, to.isFinite, from < to, !entries.isEmpty,
+              maximumEnds[1] > from, entries[0].start < to else { return [] }
+        if entries.count == 1 { return [entries[0].value] }
         var matches: [Entry] = []
         func search(_ node: Int, _ lo: Int, _ hi: Int) {
             guard maximumEnds[node] > from, entries[lo].start < to else { return }
@@ -343,6 +383,7 @@ struct FrameIntervalIndex<Value> {
             search(node*2,lo,mid); search(node*2+1,mid,hi)
         }
         search(1,0,entries.count)
+        if matches.count <= 1 { return matches.map(\.value) }
         return matches.sorted { $0.order < $1.order }.map(\.value)
     }
 

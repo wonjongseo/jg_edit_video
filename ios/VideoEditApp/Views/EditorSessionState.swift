@@ -260,6 +260,24 @@ final class TimelineScrubFrameState {
 
 // 프로젝트 내용 revision 또는 원본 메타데이터가 바뀔 때만 다시 구성되는 읽기 전용 타임라인 색인.
 // playhead / 스크럽 / 화면 스크롤은 이 캐시를 무효화하지 않습니다.
+// MainActor에서만 기록합니다. Observable 상태를 프레임마다 갱신하지 않습니다.
+final class EditorInteractionMetrics {
+    var scrub = PerformanceLatencyHistogram()
+    var seek = PerformanceLatencyHistogram()
+
+    func reset() { scrub = PerformanceLatencyHistogram(); seek = PerformanceLatencyHistogram() }
+    func summary(project: EditProject) -> String {
+        let memory = ExportBenchmark.currentMemory().map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "측정 불가"
+        return """
+        편집 성능 · \(project.duration.timeLabel) · 메인 \(project.clips.count)개 · PIP \((project.videoLayers ?? []).count)개 · 오버레이 \(project.canvasOverlays.count)개 · 오디오 \((project.cues ?? []).count)개
+        스크럽 프레임 렌더: \(scrub.summary)
+        정밀 seek 완료: \(seek.summary)
+        현재 메모리: \(memory) · 발열 상태: \(ProcessInfo.processInfo.thermalState.rawValue)
+        지연은 완료된 요청의 관측 시간이며 화면 표시 FPS 또는 입력-디스플레이 지연이 아닙니다.
+        """
+    }
+}
+
 final class TimelineReadCache {
     var state: EditorProjectState?
     var audioStarts: [String: Double] = [:]

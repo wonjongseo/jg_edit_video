@@ -590,11 +590,12 @@ extension EditorView {
             return
         }
         pausePlayback()
-        smartEditPlan = nil
+        smartEditPlan = nil; smartEditBase = nil
         advancedProcessing = mode.rawValue
         advancedProgress = nil
         let url = library.mediaURL(for: clip, projectID: project.id)
-        let snapshot = project
+        let revision = editorProject
+        let snapshot = revision.project
         let offset = clipStart(clip)
         let ends = audioSourceEnds, starts = audioSourceStarts
         advancedTask = Task { @MainActor in
@@ -607,22 +608,25 @@ extension EditorView {
                     defer { try? FileManager.default.removeItem(at: temporary) }
                     try await OnDeviceCaptions.exportMixedAudio(project: snapshot, library: library, to: temporary,
                                                                 start: offset, duration: clip.duration)
-                    let waveform = try await AudioWaveform.read(url: temporary)
-                    try Task.checkCancellation()
-                    let end = min(clip.duration, waveform.duration)
-                    if let issue = waveform.smartEditInputIssue(clipStart: waveform.start, clipEnd: waveform.start + end, speed: 1, mode: mode) {
-                        advancedError = issue
-                        return
+                    let asset = AVURLAsset(url: temporary)
+                    guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+                        throw ProjectError.cannotReadSelectedMedia
                     }
-                    if let parts = waveform.smartEditRanges(clipStart: waveform.start, clipEnd: waveform.start + end, speed: 1, mode: mode) {
+                    let available = try await track.load(.timeRange)
+                    try Task.checkCancellation()
+                    let end = min(clip.duration, available.duration.seconds)
+                    if let parts = try await AudioWaveform.analyzeSelection(url: temporary, start: available.start.seconds,
+                        duration: end, speed: 1, mode: mode) {
                         // AAC 끝 패딩/반올림 차이는 마지막 구간에만 흡수합니다.
                         ranges = parts.last.map { Array(parts.dropLast()) + [$0.lowerBound..<clip.duration] }
                     } else { ranges = nil }
                 } else if mode == .highlights {
-                    let waveform = try? await AudioWaveform.read(url: url)
+                    let waveform = try? await AudioWaveform.read(url: url, sourceRange: clip.start..<clip.end)
                     try Task.checkCancellation()
                     ranges = try await AudioWaveform.activityHighlights(url: url, start: clip.start,
-                        duration: clip.duration, speed: min(10, max(0.25, clip.speed)), waveform: waveform)
+                        duration: clip.duration, speed: min(10, max(0.25, clip.speed)), waveform: waveform) {
+                            advancedProgress = $0
+                        }
                 } else {
                     let asset = AVURLAsset(url: url)
                     let audioTracks = try await asset.loadTracks(withMediaType: .audio)
@@ -631,17 +635,12 @@ extension EditorView {
                         advancedError = "선택한 영상에 원본 오디오 트랙이 없습니다. 이 기능은 원본 오디오가 있는 영상에서 사용할 수 있습니다."
                         return
                     }
-                    let waveform = try await AudioWaveform.read(url: url)
-                    try Task.checkCancellation()
                     let speed = min(10, max(0.25, clip.speed))
-                    if let issue = waveform.smartEditInputIssue(clipStart: clip.start, clipEnd: clip.end, speed: speed, mode: mode) {
-                        advancedError = issue
-                        return
-                    }
-                    ranges = waveform.smartEditRanges(clipStart: clip.start, clipEnd: clip.end, speed: speed, mode: mode)
+                    ranges = try await AudioWaveform.analyzeSelection(url: url, start: clip.start,
+                        duration: clip.duration, speed: speed, mode: mode)
                 }
                 try Task.checkCancellation()
-                guard project == snapshot else {
+                guard editorProject == revision else {
                     advancedError = "분석 중 프로젝트가 변경되었습니다. 다시 분석해 주세요."
                     return
                 }
@@ -659,7 +658,7 @@ extension EditorView {
                     advancedError = "분석 후보를 찾았지만 현재 클립·레이어에 안전하게 적용할 수 없습니다. 프로젝트는 변경되지 않았습니다."
                     return
                 }
-                smartEditBase = snapshot
+                smartEditBase = revision
                 smartEditPlan = plan
             } catch is CancellationError {
                 return
@@ -682,7 +681,7 @@ extension EditorView {
         smartEditPlan = nil
         let base = smartEditBase; smartEditBase = nil
         var updated = project
-        guard base == project, updated.applySmartClipEdit(plan, audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else {
+        guard base == editorProject, updated.applySmartClipEdit(plan, audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else {
             advancedError = "프로젝트가 변경되었습니다. 다시 분석해 주세요."
             return
         }

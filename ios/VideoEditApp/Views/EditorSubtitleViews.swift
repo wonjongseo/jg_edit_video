@@ -326,13 +326,31 @@ struct SubtitleTranslationView: View {
                     results[item.id] = response.targetText
                 }
             } else {
-                let requests = batch.map { TranslationSession.Request(sourceText: $0.text ?? "", clientIdentifier: $0.id.uuidString) }
-                for try await response in session.translate(batch: requests) {
+                // Bound the in-flight request size for thousands of captions. Partial
+                // responses are staged by ID; a missing result is retried individually.
+                for offset in stride(from: 0, to: batch.count, by: 24) {
                     try Task.checkCancellation()
                     guard activeAttempt == attempt else { return }
-                    if let identifier = response.clientIdentifier, let id = UUID(uuidString: identifier) {
-                        results[id] = response.targetText
+                    let window = batch[offset..<min(batch.count,offset+24)]
+                    let ids = Set(window.map(\.id))
+                    let requests = window.map { TranslationSession.Request(sourceText: $0.text ?? "", clientIdentifier: $0.id.uuidString) }
+                    var completed: [UUID: String] = [:]
+                    for try await response in session.translate(batch: requests) {
+                        try Task.checkCancellation()
+                        guard activeAttempt == attempt else { return }
+                        if let identifier = response.clientIdentifier, let id = UUID(uuidString: identifier),
+                           ids.contains(id), !response.targetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            completed[id] = response.targetText
+                        }
                     }
+                    for item in window where completed[item.id] == nil {
+                        try Task.checkCancellation()
+                        guard activeAttempt == attempt else { return }
+                        let response = try await session.translate(item.text ?? "")
+                        guard activeAttempt == attempt, !Task.isCancelled else { return }
+                        completed[item.id] = response.targetText
+                    }
+                    results.merge(completed) { _, latest in latest }
                 }
             }
             guard activeAttempt == attempt, !Task.isCancelled else { return }

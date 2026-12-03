@@ -7,6 +7,35 @@ import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
+    func testBoundedLatencyHistogramForLongExports() {
+        var histogram = PerformanceLatencyHistogram()
+        for _ in 0..<950 { histogram.record(seconds: 0.012) }
+        for _ in 0..<49 { histogram.record(seconds: 0.050) }
+        histogram.record(seconds: 6)
+        histogram.record(seconds: .nan)
+        XCTAssertEqual(histogram.count, 1000)
+        XCTAssertEqual(histogram.percentile(0.5), 12, accuracy: 0.001)
+        XCTAssertEqual(histogram.percentile(0.95), 12, accuracy: 0.001)
+        XCTAssertEqual(histogram.percentile(0.99), 50, accuracy: 0.001)
+        XCTAssertEqual(histogram.maximum, 6000, accuracy: 0.001)
+    }
+
+    func testAnalysisWindowsCover177MinutesWithoutGaps() {
+        let duration = 177.0*60
+        let windows = AudioWaveform.smartEditWindows(duration: duration)
+        XCTAssertEqual(windows.first?.lowerBound, 0)
+        XCTAssertEqual(windows.last?.upperBound, duration)
+        XCTAssertTrue(windows.allSatisfy { $0.upperBound-$0.lowerBound <= 240 })
+        for (a,b) in zip(windows,windows.dropFirst()) { XCTAssertEqual(a.upperBound,b.lowerBound) }
+        XCTAssertTrue(AudioWaveform.smartEditWindows(duration: .infinity).isEmpty)
+    }
+
+    func testWideInspectorNeedsRoomForPreviewAndDetails() {
+        XCTAssertTrue(EditorAdaptiveLayout.usesWideInspector(CGSize(width: 1200,height: 700)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesWideInspector(CGSize(width: 800,height: 900)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesWideInspector(CGSize(width: 1200,height: 400)))
+    }
+
     func testPlainMainFastPathMatchesFullRenderingWithRotationAndLetterbox() throws {
         let clip = EditClip(fileName:"video.mp4",sourceDuration:1,end:1)
         let sourceSize = CGSize(width:12,height:8)

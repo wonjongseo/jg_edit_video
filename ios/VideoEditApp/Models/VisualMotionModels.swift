@@ -681,6 +681,65 @@ struct VisualMotionDraft: Equatable {
     }
 }
 
+// 속성 그래프는 실제 편집 좌표와 같은 단위를 사용합니다. 결합 위치는 두 축을 모두 제공합니다.
+struct MotionGraphSeries: Equatable {
+    let title: String
+    let unit: String
+    let values: [Double]
+
+    static func samples(channel: VisualMotionChannel, from a: MotionPoint, to b: MotionPoint,
+                        rate: Double, speed: Bool, steps: Int = 60) -> [Self] {
+        guard steps > 1, rate.isFinite, rate > 0, b.time > a.time else { return [] }
+        let points = (0...steps).map { MotionInterpolation.sample(from: a, to: b, progress: Double($0)/Double(steps)) }
+        func series(_ title: String, _ unit: String, _ values: [Double]) -> Self {
+            let interval = (b.time-a.time)/rate/Double(steps)
+            let result = speed ? zip(values.dropFirst(),values).map { ($0.0-$0.1)/interval } : values
+            return Self(title:title,unit:speed ? unit + "/초" : unit,values:result)
+        }
+        if channel == .position {
+            return [series("위치 X","%",points.map { EditorPositionCoordinates.offset(Double($0.x))*100 }),
+                    series("위치 Y","%",points.map { EditorPositionCoordinates.offset(Double($0.y))*100 })]
+        }
+        if channel == .positionX || channel == .positionY {
+            return [series(channel.title,"%",points.map { EditorPositionCoordinates.offset(Double($0.x))*100 })]
+        }
+        if [.scale,.scaleX,.scaleY,.anchorX,.anchorY,.opacity].contains(channel) {
+            return [series(channel.title,"%",points.map { Double($0.x)*100 })]
+        }
+        return [series(channel.title,channel == .rotation ? "°" : "",points.map { Double($0.x) })]
+    }
+}
+
+// 재생 커서와 무관한 읽기 전용 경로. 실제 트림 범위에서 위치 채널만 평가합니다.
+struct MotionPathSamples: Equatable {
+    let points: [CGPoint]
+    let markers: [CGPoint]
+
+    init(draft: VisualMotionDraft) {
+        let tracks = draft.tracks, range = draft.storageRange
+        let channels: [VisualMotionChannel] = tracks.hasIndependentPosition ? [.positionX,.positionY] : [.position]
+        let keyTimes = channels.flatMap { tracks[$0] ?? [] }.map(\.time).filter { $0.isFinite }
+        guard !keyTimes.isEmpty, range.upperBound > range.lowerBound else {
+            points = []; markers = []; return
+        }
+        let keys = Array(Set(keyTimes.filter { range.contains($0) })).sorted()
+        let times = Array(Set(keys + [range.lowerBound,range.upperBound])).sorted()
+        func position(_ time: Double) -> CGPoint {
+            let coupled = MotionPoint.position(tracks.position, at:time, fallback:draft.fallback.position)
+            return CGPoint(x:MotionPoint.position(tracks.positionX,at:time,fallback:CGPoint(x:coupled.x,y:0)).x,
+                           y:MotionPoint.position(tracks.positionY,at:time,fallback:CGPoint(x:coupled.y,y:0)).x)
+        }
+        // 많은 키에서도 각 구간에 최소 시작/끝을 보존하고 불필요한 중간 샘플을 제한합니다.
+        let steps = max(1,min(24,2048/max(1,times.count-1)))
+        var result = [position(times[0])]
+        for (a,b) in zip(times,times.dropFirst()) {
+            for i in 1...steps { result.append(position(a+(b-a)*Double(i)/Double(steps))) }
+        }
+        points = result
+        markers = keys.map(position)
+    }
+}
+
 extension EditClip {
     // 메인 영상은 정적 캔버스 배치 이후 모션을 적용합니다. 트림/속도/분할 후에도
     // 같은 원본 프레임에 같은 키가 대응하도록 편집 시간을 원본 시간으로 변환합니다.

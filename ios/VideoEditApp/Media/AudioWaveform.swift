@@ -34,6 +34,55 @@ struct AudioWaveform: Sendable {
         return Int(min(48_000, max(256, ceil(duration * 160))))
     }
 
+    // Long selections use independent, bounded windows rather than lowering beat/onset resolution.
+    // Each window retains its boundary; joins cannot remove an unanalysed section.
+    static func smartEditWindows(duration: Double) -> [Range<Double>] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        var result: [Range<Double>] = []
+        var cursor = 0.0
+        while cursor < duration {
+            let end = min(duration, cursor + 240)
+            guard end > cursor else { break }
+            result.append(cursor..<end)
+            cursor = end
+        }
+        return result
+    }
+
+    static func analyzeSelection(url: URL, start: Double, duration: Double, speed: Double,
+                                 mode: SmartClipEditMode) async throws -> [Range<Double>]? {
+        guard start.isFinite, speed.isFinite, speed >= 0.25, speed <= 10 else { return nil }
+        let windows = smartEditWindows(duration: duration)
+        var all: [Range<Double>] = []
+        var effective = false
+        for window in windows {
+            try Task.checkCancellation()
+            let from = start + window.lowerBound*speed, to = start + window.upperBound*speed
+            let length = window.upperBound-window.lowerBound
+            let waveform = try await read(url: url, bins: recommendedBinCount(duration: length),
+                                          sourceRange: from..<to)
+            // A source with missing time cannot be safely ripple-edited.
+            guard from >= waveform.start-0.001, to <= waveform.start+waveform.duration+0.001 else {
+                throw ProjectError.cannotReadSelectedMedia
+            }
+            let local = waveform.smartEditRanges(clipStart: from, clipEnd: to, speed: speed, mode: mode)
+            if let local, !local.isEmpty {
+                effective = effective || (mode.removesTime
+                    ? local.reduce(0.0) { $0+$1.upperBound-$1.lowerBound } < length-0.05 : local.count > 1)
+            }
+            for range in local ?? [0..<length] {
+                let next = (window.lowerBound+range.lowerBound)..<(window.lowerBound+range.upperBound)
+                // Join analysis-window boundaries for removal modes. For split modes only
+                // join across artificial boundaries, keeping the genuine interior split times.
+                if let previous = all.last, abs(previous.upperBound-next.lowerBound) < 0.001,
+                   mode.removesTime || (abs(next.lowerBound-window.lowerBound) < 0.001) {
+                    all[all.count-1] = previous.lowerBound..<next.upperBound
+                } else { all.append(next) }
+            }
+        }
+        return effective && !all.isEmpty ? all : nil
+    }
+
     // 확대/축소한 픽셀이 대표하는 원본 시간 구간의 최대 진폭을 보존합니다.
     func peak(from lower: Double, to upper: Double) -> Float {
         guard !peaks.isEmpty, duration.isFinite, duration > 0, lower.isFinite, upper.isFinite,
@@ -206,7 +255,7 @@ struct AudioWaveform: Sendable {
     // 최대 600개의 작은 회색 프레임과 오디오 활동도로 장면 변화/움직임 후보를 점수화합니다.
     // 의미 기반 장면 분류는 아니며, 음성이 없는 영상에서도 동작합니다.
     static func activityHighlights(url: URL, start: Double, duration: Double, speed: Double,
-                                   waveform: AudioWaveform?) async throws -> [Range<Double>]? {
+                                   waveform: AudioWaveform?, progress: (@MainActor (Double) -> Void)? = nil) async throws -> [Range<Double>]? {
         guard start.isFinite, duration.isFinite, duration >= 4, speed.isFinite, speed > 0 else { return nil }
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
@@ -228,6 +277,8 @@ struct AudioWaveform: Sendable {
         var candidates: [(Range<Double>, Double)] = []
         var previous: [UInt8]? = nil
         var cursor = 0.0
+        var decoded = 0
+        var previousSound: Double? = nil
         while cursor < duration - 0.4 {
             try Task.checkCancellation()
             let end = min(duration, cursor + step)
@@ -236,6 +287,7 @@ struct AudioWaveform: Sendable {
                 let t = start + (cursor + (end - cursor)*fraction)*speed
                 if let result = try? await generator.image(at: CMTime(seconds: t, preferredTimescale: 600)),
                    let frame = pixels(result.image) {
+                    decoded += 1
                     if let last = previous {
                         motion += zip(last,frame).reduce(0.0) { $0 + abs(Double($1.0)-Double($1.1))/255 } / Double(frame.count)
                         count += 1
@@ -245,10 +297,15 @@ struct AudioWaveform: Sendable {
                 try Task.checkCancellation()
             }
             let sound = Double(waveform?.peak(from: start + cursor*speed, to: start + end*speed) ?? 0)
-            let score = 0.7 * min(1, motion / Double(max(1,count)) * 4) + 0.3 * min(1, max(0,sound))
-            if score >= 0.025 { candidates.append((cursor..<end,score)) }
+            let soundChange = abs(sound - (previousSound ?? sound))
+            previousSound = sound
+            // Constant loudness alone is not an activity highlight.
+            let score = 0.8 * min(1, motion / Double(max(1,count)) * 4) + 0.2 * min(1, soundChange*2)
+            if count > 0, score >= 0.025 { candidates.append((cursor..<end,score)) }
             cursor = end
+            await progress?(min(1,cursor/duration))
         }
+        guard decoded >= 2 else { throw ProjectError.cannotReadSelectedMedia }
         guard !candidates.isEmpty else { return nil }
         var budget = max(2, duration*0.4), selected: [Range<Double>] = []
         for (range, _) in candidates.sorted(by: { $0.1 > $1.1 }) where budget > 0 && selected.count < 120 {

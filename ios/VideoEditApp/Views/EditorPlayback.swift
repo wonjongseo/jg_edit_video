@@ -32,7 +32,7 @@ extension EditorView {
         trimPausedBoundary = nil
         if audioMode && auditionEntry != nil { stopAudioAudition() }
         timelineViewportOffset = 0
-        let scope = detailPlaybackRange ?? (0...project.duration)
+        let scope = detailPlaybackRange ?? (0...editorDuration)
         let target = min(scope.upperBound, max(scope.lowerBound, value.isFinite ? value : playhead))
         if detailPlaybackRange != nil, target == scope.upperBound {
             trimPausedBoundary = (logical: target, lower: scope.lowerBound)
@@ -150,10 +150,10 @@ extension EditorView {
         timelineKeyframeSnap = makeTimelineKeyframeSnap(includeOtherTracks: includeOtherTracks, width: width)
         timelineScrubPPS = pps
         if let width, let pps {
-            scrubStart = TimelineZoomLayout.fits(duration: project.duration, width: width, zoom: pps / 60) ?
+            scrubStart = TimelineZoomLayout.fits(duration: editorDuration, width: width, zoom: pps / 60) ?
                 playhead : timelineRenderCenter(width: width, pps: pps)
         } else {
-            scrubStart = TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
+            scrubStart = TimelineZoomLayout.fits(duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
         }
         pausePlayback()
         cancelMotionFastFrame()
@@ -211,6 +211,7 @@ extension EditorView {
                 let motionTime = (motionDraft != nil || advancedVisualUsesFastPreview) ? logical : nil
                 do {
                     scrubFrameState.usedDecoder = true
+                    let started = ProcessInfo.processInfo.systemUptime
                     let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
                         videoComposition: composition, time: time, canvasOverrides: canvasOverrides,
                         pipOverrides: pipOverrides, motionPreviewTime: motionTime, quality: .scrub, scrubSession: token)
@@ -218,6 +219,7 @@ extension EditorView {
                           player.currentItem === item, !wantsPlayback, !previewLoading else { return }
                     // 이동 중에 완료된 프레임도 즉시 표시합니다. 최신 요청과 일치할 때까지 기다리면
                     // 계속 움직이는 동안 미리보기가 멈추므로 직전에 완성된 화면을 유지합니다.
+                    interactionMetrics.scrub.record(seconds: ProcessInfo.processInfo.systemUptime - started)
                     previewStillImage = UIImage(cgImage: frame)
                     previewStillTime = logical
                     previewStillError = nil
@@ -270,10 +272,12 @@ extension EditorView {
         isSeeking = true
         let decodeTime = previewDecodeTime(target, item: item)
         previewSeekInFlight = decodeTime
+        let started = ProcessInfo.processInfo.systemUptime
         player.seek(to: CMTime(seconds: decodeTime, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { finished in
             Task { @MainActor in
                 guard seekGeneration == token, item === player.currentItem else { return }
+                if finished { interactionMetrics.seek.record(seconds: ProcessInfo.processInfo.systemUptime - started) }
                 if pendingPreviewSeek != nil {
                     performPendingPreviewSeek()
                     return
@@ -308,22 +312,22 @@ extension EditorView {
             if advancedVisualTab == .animation {
                 return draft.animationPreviewRange(in: editorProject.mainClipIndex)
             }
-            let start = min(project.duration, max(0, draft.layer?.start ?? clipStart(draft.original)))
-            let duration = min(max(0, project.duration-start), max(0, draft.clip.duration))
+            let start = min(editorDuration, max(0, draft.layer?.start ?? clipStart(draft.original)))
+            let duration = min(max(0, editorDuration-start), max(0, draft.clip.duration))
             return start...(start + duration)
         }
         if let draft = effectDraft {
             let start = clipStart(draft.original)
-            return start...min(project.duration, start + draft.original.duration)
+            return start...min(editorDuration, start + draft.original.duration)
         }
         if let draft = colorDraft {
             let start = clipStart(draft.original)
-            return start...min(project.duration, start + draft.original.duration)
+            return start...min(editorDuration, start + draft.original.duration)
         }
         if audioTimelineTool == .fade, let cue = selectedAudioCue, let range = audioRange(cue),
            range.end > range.start { return range.start...range.end }
         if animationDraftPreview, let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
-            return item.interval(duration: project.duration)
+            return item.interval(duration: editorDuration)
         }
         if let draft = motionDraft, case .overlay = draft.target { return draft.timelineRange }
         return nil
@@ -337,7 +341,7 @@ extension EditorView {
         if wantsPlayback || player.timeControlStatus != .paused {
             let wasSeeking = isSeeking
             let stoppedAt = player.currentTime().seconds
-            let range = detailPlaybackRange ?? (0...project.duration)
+            let range = detailPlaybackRange ?? (0...editorDuration)
             pausePlayback()
             if !wasSeeking && stoppedAt.isFinite {
                 playhead = min(range.upperBound, max(range.lowerBound, stoppedAt))
@@ -360,7 +364,7 @@ extension EditorView {
             if let range = detailPlaybackRange {
                 if (advancedVisualDraft != nil && advancedVisualTab == .animation) ||
                     !range.contains(playhead) || playhead >= range.upperBound - 0.02 { playhead = range.lowerBound }
-            } else if playhead >= project.duration - 0.02 { playhead = 0 }
+            } else if playhead >= editorDuration - 0.02 { playhead = 0 }
             if canvasDraft != nil, canvasBuiltRevision != canvasRevision {
                 // Never play the previous canvas composition after a slider change.
                 canvasPlayAfterBuild = true
@@ -402,7 +406,7 @@ extension EditorView {
     // 프로젝트 끝은 유효한 프레임의 뒤쪽 경계입니다. 커서 표시는 그대로 두고 실제 디코드만 마지막 프레임으로 맞춥니다.
     func previewDecodeTime(_ time: Double, item: AVPlayerItem) -> Double {
         let mediaDuration = item.duration.seconds
-        let duration = mediaDuration.isFinite && mediaDuration > 0 ? min(mediaDuration, project.duration) : project.duration
+        let duration = mediaDuration.isFinite && mediaDuration > 0 ? min(mediaDuration, editorDuration) : editorDuration
         let frame = item.videoComposition?.frameDuration.seconds ?? 1.0 / 30.0
         if !wantsPlayback, let edge = trimPausedBoundary, abs(time - edge.logical) < 0.000001 {
             let safeFrame = frame.isFinite && frame > 0 ? frame : 1.0 / 30.0
@@ -563,7 +567,7 @@ extension EditorView {
         playAfterPreviewSeek = false
         isSeeking = false; previewSeekInFlight = nil
         player.currentItem?.cancelPendingSeeks()
-        playhead = min(playhead, project.duration)
+        playhead = min(playhead, editorDuration)
         if selectedClip == nil && selectedTrack == nil {
             selectedClipID = editorProject.mainClipIndex.clip(at: playhead)?.id ?? project.clips.last?.id
         }
@@ -714,7 +718,7 @@ extension EditorView {
                                     seekPreview(immediateStill: true)
                                 } else {
                                     timelineViewportOffset = 0
-                                    playhead = min(project.duration, max(0, time.seconds))
+                                    playhead = min(editorDuration, max(0, time.seconds))
                                 }
                             }
                         }

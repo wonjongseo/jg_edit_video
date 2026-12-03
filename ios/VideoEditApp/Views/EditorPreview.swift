@@ -39,6 +39,11 @@ extension EditorView {
                 }.allowsHitTesting(false)
             }
             overlayPreview.allowsHitTesting(advancedVisualDraft == nil)
+            // 이동 경로는 편집 핸들과 독립적인 읽기 전용 가이드입니다.
+            if motionPathVisible, !showFullPreview, let draft = motionDraft {
+                MotionPathGuide(draft: draft, canvas: previewCanvas)
+                    .equatable().allowsHitTesting(false).accessibilityHidden(true)
+            }
             // 프레임 준비 중에도 현재 초안의 앵커/선택 가이드는 계속 표시합니다.
             if motionDraft != nil && !showFullPreview && !wantsPlayback {
                 motionPreviewGestureSurface.allowsHitTesting(motionCanEdit && scrubStart == nil)

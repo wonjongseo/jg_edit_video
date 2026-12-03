@@ -34,6 +34,7 @@ struct MainClipTimeIndex {
     }
 
     func start(of id: UUID) -> Double? { offsets[id] }
+    func index(of id: UUID) -> Int? { indexes[id] }
     func clip(id: UUID?) -> EditClip? { id.flatMap { indexes[$0] }.map { clips[$0] } }
     func precedingClip(of id: UUID) -> EditClip? {
         guard let index = indexes[id], index > 0 else { return nil }

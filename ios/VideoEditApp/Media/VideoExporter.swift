@@ -14,6 +14,7 @@ struct ExportBenchmark: Equatable {
     var renderRequests = 0
     var meanRenderSeconds = 0.0
     var longestRenderSeconds = 0.0
+    var p50RenderMS = 0.0, p95RenderMS = 0.0
     var width = 0, height = 0
     var actualFPS = 0.0, duration = 0.0
     var bytes: Int64 = 0
@@ -30,7 +31,7 @@ struct ExportBenchmark: Equatable {
         let thermal = ["정상","주의","높음","위험"][min(3, max(0, highestThermalState))]
         let speed = encodingSeconds > 0 ? duration / encodingSeconds : 0
         let output = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        let render = renderRequests > 0 ? String(format: "합성 요청 %d회 · 평균 %.2fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, longestRenderSeconds*1000) : "시스템 합성 경로 (커스텀 요청 없음)"
+        let render = renderRequests > 0 ? String(format: "합성 요청 %d회 · 평균 %.2fms · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : "시스템 합성 경로 (커스텀 요청 없음)"
         return """
         결과: \(width)×\(height) · \(String(format:"%.2f",actualFPS))fps · \(String(format:"%.2f",duration))초 · \(output)
         준비 \(String(format:"%.1f",preparationSeconds))초 · 인코딩/대기 \(String(format:"%.1f",encodingSeconds))초 · 검증 \(String(format:"%.1f",validationSeconds))초
@@ -394,6 +395,8 @@ final class VideoExporter: ObservableObject {
         benchmark.renderRequests = render.count
         benchmark.meanRenderSeconds = render.meanRenderSeconds
         benchmark.longestRenderSeconds = render.longestRenderSeconds
+        benchmark.p50RenderMS = render.p50MS
+        benchmark.p95RenderMS = render.p95MS
         benchmark.width = Int(dimensions.width); benchmark.height = Int(dimensions.height)
         benchmark.actualFPS = Double(outputFPS); benchmark.duration = outputDuration
         benchmark.bytes = Int64((try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)

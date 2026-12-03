@@ -535,10 +535,11 @@ enum SmartClipEditMode: String {
     }
 }
 
-struct SmartClipEditPlan {
+struct SmartClipEditPlan: Identifiable {
     let original: EditClip
     let mode: SmartClipEditMode
     let ranges: [Range<Double>]
+    var id: UUID { original.id }
     var removedDuration: Double {
         max(0, original.duration - ranges.reduce(0) { $0 + $1.upperBound - $1.lowerBound })
     }

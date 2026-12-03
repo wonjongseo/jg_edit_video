@@ -146,7 +146,7 @@ assert begin_pan.index("let returnPosition = (time: playhead, offset: timelineVi
 assert begin_pan.index("guard let draft = motionDraft else { return }") < begin_pan.index("panZoomReturnPosition = returnPosition")
 assert "let returnPosition = panZoomReturnPosition" in finish_motion
 assert finish_motion.index("motionDraft = nil") < finish_motion.index("if let position = returnPosition") < finish_motion.index("if rebuild && !wasOverlay { refreshPreview() }")
-assert "playhead = ProjectLibrary.boundedEditorCursor(position.time, duration: project.duration)" in finish_motion
+assert "playhead = ProjectLibrary.boundedEditorCursor(position.time, duration: editorDuration)" in finish_motion
 assert "timelineViewportOffset = position.offset" in finish_motion
 assert "checkpointEditorCursor(force: true)" in finish_motion
 assert "panZoomReturnPosition?.time ??" in persistence
@@ -195,3 +195,16 @@ assert ".position(geometry.guidePoint(edge))" in preview_components and "selecti
 assert "if edge.isCorner {" in preview_components and "cornerAxisFactors" in preview_components
 assert "applyTransform(factor:factor,degrees:0)" in preview_components
 print("QA-17u static corner resize, precision box/PIP preservation and gesture routing check passed.")
+
+# QA-17y / QA-23d: read-only guides and diagnostic routing.
+motion_v169 = (views / "EditorMotion.swift").read_text()
+preview_v169 = (views / "EditorPreview.swift").read_text()
+assert 'DisclosureGroup("고급 · 속성값 및 변화율 그래프"' in motion_v169
+assert "MotionGraphSeries.samples" in motion_v169
+assert "if motionPathVisible, !showFullPreview, let draft = motionDraft" in preview_v169
+assert "if motionDraft != nil && !showFullPreview && !wantsPlayback" in preview_v169
+assert "MotionPathGuide(draft: draft, canvas: previewCanvas)" in preview_v169
+assert "editorDuration: Double { editorProject.mainClipIndex.duration }" in editor
+assert "editorProject == revision" in video
+assert "base == editorProject" in video
+print("QA-17y/23d static guide, revision, and indexed-duration routing check passed.")

@@ -1202,6 +1202,47 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(end.first?.end ?? -1, 34, accuracy: 0.001)
     }
 
+    func testCaptionPunctuationCJKAndOverlappingRecognition() {
+        let chinese = CaptionRecognitionPolicy.cues(segments: [("你好",0,0.4),("世界",0.5,0.5),("。",1,0.1)],
+            sourceStart: 0, sourceEnd: 3, clipStart: 0, clipDuration: 3, speed: 1, cursor: 0, locale: "zh-Hans")
+        XCTAssertEqual(chinese.map(\.text), ["你好世界。"])
+        let english = CaptionRecognitionPolicy.cues(segments: [("Hello",0,0.4),(",",0.4,0.1),("world",0.5,0.5)],
+            sourceStart: 0, sourceEnd: 3, clipStart: 0, clipDuration: 3, speed: 1, cursor: 0, locale: "en-US")
+        XCTAssertEqual(english.map(\.text), ["Hello, world"])
+        let result = CaptionRecognitionPolicy.nonOverlapping([
+            SubtitleCue(start: 0,end: 1,text: "first"), SubtitleCue(start: 0.8,end: 1.2,text: "first"),
+            SubtitleCue(start: 1,end: 2,text: "second")
+        ])
+        XCTAssertEqual(result.map(\.text), ["first","second"])
+        XCTAssertEqual(result[0].end,result[1].start,accuracy:0.001)
+    }
+
+    func testMotionGraphShowsBothAxesAndTimelineRate() {
+        let a = MotionPoint(time: 2,x: 0.5,y: 0.25)
+        let b = MotionPoint(time: 4,x: 0.75,y: 0.75)
+        let values = MotionGraphSeries.samples(channel: .position,from:a,to:b,rate:2,speed:false)
+        XCTAssertEqual(values.count,2)
+        XCTAssertEqual(values[0].values.first ?? -1,0,accuracy:0.001)
+        XCTAssertEqual(values[0].values.last ?? -1,25,accuracy:0.001)
+        XCTAssertEqual(values[1].values.first ?? -1,-25,accuracy:0.001)
+        XCTAssertEqual(values[1].values.last ?? -1,25,accuracy:0.001)
+        let speed = MotionGraphSeries.samples(channel:.position,from:a,to:b,rate:2,speed:true)
+        XCTAssertEqual(speed[0].values.first ?? -1,25,accuracy:0.001)
+        XCTAssertEqual(speed[1].values.first ?? -1,50,accuracy:0.001)
+    }
+
+    func testMotionPathIncludesIndependentAxesAndTrimBoundaries() {
+        var tracks = VisualMotionTracks()
+        tracks[.positionX] = [MotionPoint(time:0,x:0,y:0), MotionPoint(time:4,x:1,y:0)]
+        tracks[.positionY] = [MotionPoint(time:1,x:0.25,y:0), MotionPoint(time:3,x:0.75,y:0)]
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"test",timelineStart:0,duration:2,
+            origin:1,rate:1,fallback:VisualMotionValue(),tracks:tracks)
+        let samples = MotionPathSamples(draft:draft)
+        XCTAssertEqual(samples.points.first,CGPoint(x:0.25,y:0.25))
+        XCTAssertEqual(samples.points.last,CGPoint(x:0.75,y:0.75))
+        XCTAssertEqual(samples.markers.count,2)
+    }
+
     func testAllClipsScopeToggleAloneDoesNotEraseTransitions() throws {
         let first = EditClip(fileName: "first.mov", sourceDuration: 8, end: 8)
         var second = EditClip(fileName: "second.mov", sourceDuration: 4, end: 4)

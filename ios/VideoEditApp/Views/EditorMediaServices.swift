@@ -583,6 +583,8 @@ enum CaptionRecognitionPolicy {
                      clipStart: Double, clipDuration: Double, speed: Double, cursor: Double,
                      locale: String, shortSegments: Bool = false) -> [SubtitleCue] {
         let rate = min(10, max(0.25, speed))
+        let language = locale.lowercased()
+        let compactScript = language.hasPrefix("ja") || language.hasPrefix("zh")
         let chunkEnd = min(cursor + clipDuration, cursor + (sourceEnd - clipStart) / rate)
         var output: [SubtitleCue] = []
         for (raw, time, duration) in segments.sorted(by: { $0.1 < $1.1 }) {
@@ -592,15 +594,46 @@ enum CaptionRecognitionPolicy {
             let end = min(chunkEnd, start + max(0.1, duration / rate))
             guard start.isFinite, end.isFinite, end > start else { continue }
             if !shortSegments, let last = output.last, start >= last.start, start - last.end <= 0.45,
-               end - last.start <= 4, last.text.count + text.count <= (locale.hasPrefix("ja") ? 32 : 64),
+               end - last.start <= 4, last.text.count + text.count <= (compactScript ? 32 : 64),
                ![".", "!", "?", "。", "！", "？"].contains(where: { last.text.hasSuffix($0) }) {
+                let punctuation = text.first.map { ",.!?;:、。！？：；）】」』".contains($0) } ?? false
                 output[output.count - 1] = SubtitleCue(start: last.start, end: max(last.end, end),
-                    text: last.text + (locale.hasPrefix("ja") ? "" : " ") + text)
+                    text: last.text + (compactScript || punctuation ? "" : " ") + text)
             } else {
                 output.append(SubtitleCue(start: start, end: end, text: text))
             }
         }
-        return output
+        return nonOverlapping(output)
+    }
+
+    // Recognition can return overlapping segments. Keep text and genuine timestamps while
+    // ensuring one automatic caption is active at a time.
+    static func nonOverlapping(_ cues: [SubtitleCue]) -> [SubtitleCue] {
+        var result: [SubtitleCue] = []
+        for var cue in cues.sorted(by: { $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start }) {
+            guard cue.start.isFinite, cue.end.isFinite, cue.end > cue.start, !cue.text.isEmpty else { continue }
+            if var last = result.last, cue.start < last.end {
+                if last.text == cue.text {
+                    last.end = max(last.end,cue.end)
+                    result[result.count-1] = last
+                    continue
+                }
+                let boundary = min(last.end,cue.end)
+                if cue.start > last.start && cue.end > last.end {
+                    last.end = cue.start+(boundary-cue.start)/2
+                    cue.start = last.end
+                    result[result.count-1] = last
+                } else {
+                    // Contained/simultaneous words cannot be split without invented time.
+                    last.end = max(last.end,cue.end)
+                    last.text += "\n" + cue.text
+                    result[result.count-1] = last
+                    continue
+                }
+            }
+            result.append(cue)
+        }
+        return result
     }
 }
 
@@ -816,7 +849,7 @@ enum OnDeviceCaptions {
         }
         guard hasAudio else { throw CaptionRecognitionError.noAudio }
         guard !output.isEmpty else { throw CaptionRecognitionError.noSpeech }
-        return output
+        return CaptionRecognitionPolicy.nonOverlapping(output)
     }
 
     // 최종 타임라인의 오디오 믹스를 추출하므로 내레이션/PIP/배속/음량이 반영됩니다.
@@ -894,6 +927,7 @@ enum OnDeviceCaptions {
                     try Task.checkCancellation()
                     if !result.isEmpty { return result }
                     completedAttempt = true
+                    lastError = nil
                 } catch is CancellationError { throw CancellationError() }
                 catch { lastError = error }
             }
@@ -912,7 +946,7 @@ enum OnDeviceCaptions {
             }
         }
         #endif
-        if let recognizer {
+        if !shortSegments, let recognizer {
             for url in candidates {
                 do {
                     let result = try await recognizeLegacy(url: url, recognizer: recognizer)

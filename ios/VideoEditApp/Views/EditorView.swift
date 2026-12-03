@@ -18,6 +18,8 @@ struct EditorView: View {
     @State var editorProject: EditorProjectState
     @State var browseMemory = EditorBrowseMemory()
     @State var timelineReadCache = TimelineReadCache()
+    @State var interactionMetrics = EditorInteractionMetrics()
+    var editorDuration: Double { editorProject.mainClipIndex.duration }
 
     var project: EditProject {
         get { editorProject.project }
@@ -135,6 +137,7 @@ struct EditorView: View {
     @State var motionBezier = [0.25, 0.1, 0.75, 0.9]
     @State var motionEditingBezier = false
     @State var motionGraphSpeed = false
+    @State var motionGraphExpanded = false
     @State var motionTimeScale = 1.0
     @State var motionLoopSelection = false
     @State var motionPathVisible = false
@@ -429,7 +432,7 @@ struct EditorView: View {
     @State var advancedVisualBuiltDraft: AdvancedVisualDraft?
     @State var advancedTimeRequest: AdvancedTimeRequest?
     @State var smartEditPlan: SmartClipEditPlan?
-    @State var smartEditBase: EditProject?
+    @State var smartEditBase: EditorProjectState?
     @State var showEditingTemplates = false
     @State var advancedProcessing: String?
     @State var advancedProgress: Double?
@@ -700,7 +703,7 @@ struct EditorView: View {
         captionRecognitionTask?.cancel()
         textDictation.cancel()
         if textMode { finishTextMode(save: false) }
-        smartEditPlan = nil
+        smartEditPlan = nil; smartEditBase = nil
         effectRefreshTask?.cancel()
         transitionRefreshTask?.cancel(); transitionRefreshTask = nil
         motionPlayAfterBuild = false; cancelMotionFastFrame()
@@ -856,15 +859,33 @@ struct EditorView: View {
                     Task { await appendAssets(assets) }
                 }
         }
-        .background {
-            Color.clear.frame(width: 1, height: 1)
-                .alert(smartEditPlan?.mode.rawValue ?? SmartClipEditMode.sectionTitle,
-                       isPresented: Binding(get: { smartEditPlan != nil }, set: { if !$0 { smartEditPlan = nil } })) {
-                    Button("적용") { confirmSmartClipEdit() }
-                    Button("취소", role: .cancel) { smartEditPlan = nil }
-                } message: {
-                    Text(smartEditPlan?.summary ?? "")
+        .sheet(item: $smartEditPlan, onDismiss: { smartEditBase = nil }) { plan in
+            NavigationStack {
+                List {
+                    Section("분석 결과") { Text(plan.summary) }
+                    Section(plan.mode.removesTime ? "유지할 구간" : "분할될 구간") {
+                        ForEach(Array(plan.ranges.enumerated()), id: \.offset) { index, range in
+                            HStack {
+                                Text("\(index + 1).")
+                                Text("\(range.lowerBound.timeLabel) – \(range.upperBound.timeLabel)")
+                                Spacer()
+                                Text(String(format: "%.2f초", range.upperBound - range.lowerBound))
+                                    .foregroundStyle(.secondary)
+                            }.monospacedDigit()
+                        }
+                    }
+                    Section { Text("시간은 선택한 영상의 시작 기준이며, 적용 전에는 원본과 프로젝트가 변경되지 않습니다.").font(.footnote) }
                 }
+                .navigationTitle(plan.mode.rawValue)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("취소") { smartEditPlan = nil; smartEditBase = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("적용") { confirmSmartClipEdit() }
+                    }
+                }
+            }
         }
         .sheet(item: $advancedTimeRequest) { request in
             AdvancedTimePanel(request: request) { choice in
@@ -1252,6 +1273,14 @@ struct EditorView: View {
                 }.disabled(audioBusy || importing || project.clips.isEmpty || motionDraft != nil ||
                            mainClipTool == .speed || mainClipTool == .rotation)
                     .accessibilityIdentifier("editor.templates")
+                Button {
+                    UIPasteboard.general.string = interactionMetrics.summary(project: project)
+                    showEditorSnackbar("성능 측정 기록을 복사했습니다.", icon: "doc.on.doc")
+                } label: { Label("편집 성능 기록 복사", systemImage: "gauge.with.dots.needle.50percent") }
+                Button {
+                    interactionMetrics.reset()
+                    showEditorSnackbar("성능 측정 기록을 초기화했습니다.", icon: "arrow.counterclockwise")
+                } label: { Label("편집 성능 기록 초기화", systemImage: "arrow.counterclockwise") }
             } label: {
                 Image(systemName: "ellipsis")
                     .rotationEffect(.degrees(90))
@@ -1270,6 +1299,7 @@ struct EditorView: View {
                     }
                 }.frame(minHeight: 44).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
             }.disabled(previewObjectDraft != nil).accessibilityLabel("내보내기").accessibilityIdentifier("editor.export")
+                .keyboardShortcut("e", modifiers: .command)
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).padding(.horizontal, 8).padding(.vertical, 5)
             .background(AppTheme.surface)
     }

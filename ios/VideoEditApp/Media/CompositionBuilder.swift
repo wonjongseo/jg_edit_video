@@ -462,7 +462,7 @@ enum CompositionBuilder {
         }
         let hasMainMotion = usableClips.contains { $0.mainMotion?.isEmpty == false }
         let hasClipEffects = usableClips.contains(where: requiresCustomClipRendering)
-        let hasPIP = !(project.videoLayers ?? []).isEmpty
+        let hasPIP = !pipLayers.isEmpty
         let needsEffects = !transitionSpans.isEmpty || hasMainMotion || forceCustomVideoComposition
             || !artwork.isEmpty || hasPIP || hasClipEffects
         if needsEffects {
@@ -537,11 +537,12 @@ enum CompositionBuilder {
     private static func makeArtwork(project: EditProject, library: ProjectLibrary,
                                     renderSize: CGSize, rasterStore: FrameRasterStore, preparationProgress: ((String) -> Void)? = nil) async throws -> [FrameArtwork] {
         var artwork: [FrameArtwork] = []
+        let duration = project.duration
         let visible = project.canvasOverlays.filter { $0.hidden != true }
         for (index, item) in visible.enumerated() {
             try Task.checkCancellation()
             preparationProgress?("텍스트·스티커 준비 중… \(index + 1)/\(visible.count)")
-            let interval = item.interval(duration: project.duration)
+            let interval = item.interval(duration: duration)
             guard interval.upperBound > interval.lowerBound else { continue }
             if let file = item.fontFile {
                 _ = try ProjectFont.register(library.projectFile(file, projectID: project.id))

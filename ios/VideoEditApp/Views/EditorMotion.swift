@@ -71,14 +71,14 @@ extension EditorView {
     func makeMotionDraft(_ target: VisualMotionTarget) -> VisualMotionDraft? {
         switch target {
         case .main(let id):
-            guard let clip = project.clips.first(where:{$0.id == id}), clip.duration > 0.02 else { return nil }
-            let index = project.clips.firstIndex(where:{$0.id == id}) ?? 0
+            guard let clip = editorProject.mainClipIndex.clip(id: id), clip.duration > 0.02,
+                  let index = editorProject.mainClipIndex.index(of: id) else { return nil }
             return VisualMotionDraft(target:target,label:"영상 \(index+1)",timelineStart:clipStart(clip),duration:clip.duration,
                 origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange,storageEnd:clip.end)
         case .pip(let id):
             guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
             let layer = layers[index]
-            let duration = min(layer.clip.duration,project.duration-layer.start)
+            let duration = min(layer.clip.duration,editorDuration-layer.start)
             guard layer.locked != true, layer.hidden != true, duration > 0.02, previewCanvas.width > 0,
                   previewCanvas.height > 0, let source = pipSizes[id] else { return nil }
             let size = layer.fittedSize(in:previewCanvas,source:source)
@@ -88,7 +88,7 @@ extension EditorView {
                 origin:0,rate:1,fallback:fallback,tracks:layer.visualTracks,storageEnd:duration)
         case .overlay(let id):
             guard let item = project.canvasOverlays.first(where:{$0.id == id}),item.locked != true,item.hidden != true else { return nil }
-            let range = item.interval(duration:project.duration)
+            let range = item.interval(duration:editorDuration)
             guard range.upperBound-range.lowerBound > 0.02 else { return nil }
             let fallback = VisualMotionValue(position:CGPoint(x:item.x,y:item.y),scale:item.safeScale,
                 rotation:item.safeRotation,opacity:item.safeOpacity,colorValues:item.motionPropertyFallback)
@@ -154,7 +154,7 @@ extension EditorView {
         if wantsPlayback {
             let stoppedAt = player.currentTime().seconds
             pausePlayback()
-            if stoppedAt.isFinite && !isSeeking { playhead = min(project.duration, max(0, stoppedAt)) }
+            if stoppedAt.isFinite && !isSeeking { playhead = min(editorDuration, max(0, stoppedAt)) }
         }
         if motionCurrentKey != nil { removeMotionKey() }
         else { addMotionKey() }
@@ -186,6 +186,7 @@ extension EditorView {
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
         motionSelectedTime = nil; motionCopiedValue = nil; motionAnchorVisible = false; motionEditingBezier = false; motionTab = "속성 조절"
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
+        motionGraphExpanded = false; motionGraphSpeed = false
         motionLoopSelection = false; motionTimeScale = 1
         motionPresetConfirm = false; motionPendingPreset = nil
         panZoomSettings = nil; panZoomEndSelected = false; panZoomReturnPosition = nil
@@ -235,12 +236,12 @@ extension EditorView {
         if let position = returnPosition {
             // Pan & Zoom A/B 탐색은 임시 탐색입니다. 저장·취소 모두 원래
             // 프로젝트 시각과 타임라인 위치를 먼저 복원하고 새 합성을 준비합니다.
-            playhead = ProjectLibrary.boundedEditorCursor(position.time, duration: project.duration)
+            playhead = ProjectLibrary.boundedEditorCursor(position.time, duration: editorDuration)
             timelineViewportOffset = position.offset
             trimPausedBoundary = nil
             checkpointEditorCursor(force: true)
         } else {
-            playhead = min(project.duration,max(0,playhead))
+            playhead = min(editorDuration,max(0,playhead))
         }
         if rebuild && !wasOverlay { refreshPreview() }
     }
@@ -610,7 +611,7 @@ extension EditorView {
             let stoppedAt = player.currentTime().seconds
             pausePlayback()
             if stoppedAt.isFinite && !isSeeking {
-                playhead = min(project.duration,max(0,stoppedAt))
+                playhead = min(editorDuration,max(0,stoppedAt))
             }
             if !isOverlayMotionDraft { updateMotionStill() }
             else if isSeeking { seekPreview(immediateStill: true) }
@@ -620,7 +621,7 @@ extension EditorView {
         do { try configurePlaybackAudio() } catch { importError = error.localizedDescription; return }
         if let range = motionLoopRange ?? detailPlaybackRange {
             if !range.contains(playhead) || playhead >= range.upperBound - 0.025 { playhead = range.lowerBound }
-        } else if playhead >= project.duration-0.02 { playhead = 0 }
+        } else if playhead >= editorDuration-0.02 { playhead = 0 }
         timelineViewportOffset = 0; motionSelectedTime = nil
         trimPausedBoundary = nil
         if (isOverlayMotionDraft || motionBuiltDraft == motionDraft), player.currentItem?.status == .readyToPlay {
@@ -643,7 +644,6 @@ extension EditorView {
                     if !wantsPlayback, let draft = motionDraft {
                         if case .main = draft.target { PreviewSelectionCorners() }
                         motionTargetOutline(draft,size:size).allowsHitTesting(false)
-                        if motionPathVisible { motionPathOverlay(draft, size: size).allowsHitTesting(false) }
                         if motionAnchorVisible, motionTab == "속성 조절", panZoomSettings == nil, motionCursorInRange {
                             motionAnchorOverlay(draft, size: size).allowsHitTesting(false)
                         }
@@ -1028,9 +1028,9 @@ extension EditorView {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
             HStack {
-                Button(motionCopiedValue == nil ? "현재 값 복사" : "다시 복사", systemImage: "doc.on.doc") { copyCurrentMotionValues() }
+                Button(motionCopiedValue == nil ? "현재 값 복사" : "복사됨 · 다시 복사", systemImage: motionCopiedValue == nil ? "doc.on.doc" : "checkmark.circle") { copyCurrentMotionValues() }
                     .disabled(!motionCursorInRange || wantsPlayback || motionPlayAfterBuild)
-                Button("현재 값 붙여넣기", systemImage: "doc.on.clipboard") { pasteCurrentMotionValues() }
+                Button("이 시점에 붙여넣기", systemImage: "doc.on.clipboard") { pasteCurrentMotionValues() }
                     .disabled(motionCopiedValue == nil || !motionCanEdit)
             }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered)
             if let draft = motionDraft, case .main = draft.target, !draft.tracks.hasIndependentPosition {
@@ -1320,7 +1320,8 @@ extension EditorView {
         guard let draft = motionDraft,
               let copy = MotionKeyClipboard(tracks: draft.tracks, selection: motionActiveSelection, rate: draft.rate) else { return }
         motionClipboard = copy
-        motionManageMessage = "선택한 키프레임을 복사했습니다."
+        motionManageMessage = nil
+        showEditorSnackbar("선택한 키프레임을 복사했습니다.", icon: "doc.on.doc")
     }
 
     func pasteMotionKeys(_ clipboard: MotionKeyClipboard, replace: Bool = false, scale: Double = 1, reverse: Bool = false) {
@@ -1437,10 +1438,6 @@ extension EditorView {
                 Text("전체").tag(Optional<VisualMotionChannel>.none)
                 ForEach(motionAllowedChannels,id: \.self) { channel in Text(channel.title).tag(Optional(channel)) }
             }
-            Picker("그래프",selection: $motionGraphSpeed) {
-                Text("값").tag(false); Text("변화율").tag(true)
-            }.pickerStyle(.segmented)
-            motionSegmentGraph
             Text("현재 보간 곡선 · 사용자 지정 베지어").font(.system(size: 13,weight: .bold))
             if let easing = motionSelectedSegmentEasing {
                 if let handles = MotionInterpolation.editableBezier(easing), !motionEditingBezier {
@@ -1480,6 +1477,12 @@ extension EditorView {
                 }
             }
             Toggle("미리보기에 이동 경로 표시",isOn: $motionPathVisible)
+            DisclosureGroup("고급 · 속성값 및 변화율 그래프", isExpanded: $motionGraphExpanded) {
+                Picker("그래프", selection: $motionGraphSpeed) {
+                    Text("속성값").tag(false); Text("초당 변화율").tag(true)
+                }.pickerStyle(.segmented)
+                motionSegmentGraph
+            }
             if let draft = motionDraft, let key = draft.key(at: playhead,frameDuration: motionFrameDuration,channel:.position),
                let point = draft.tracks.position?.first(where: { abs($0.time-key)<0.000001 }) {
                 HStack {
@@ -1560,76 +1563,67 @@ extension EditorView {
     }
 
     var motionSegmentGraph: some View {
-        let channel = motionChannel ?? motionCurveSegments.first?.0 ?? .scale
-        let points = motionDraft?.tracks[channel] ?? []
-        let key = motionDraft?.key(at:playhead,frameDuration:motionFrameDuration,channel:channel)
-        let index = points.firstIndex(where: { p in key.map { abs(p.time-$0)<0.000001 } ?? false })
-        let values: [Double] = {
-            guard let i = index,i+1 < points.count else { return [] }
-            let a = points[i],b = points[i+1]
-            let samples = (0...60).map { j -> Double in
-                let p = MotionInterpolation.sample(from:a,to:b,progress:Double(j)/60)
-                return Double(p.x)
-            }
-            if !motionGraphSpeed { return samples }
-            let interval = (b.time-a.time)/max(0.000001,motionDraft?.rate ?? 1)/60
-            guard interval > 0 else { return [] }
-            return zip(samples.dropFirst(),samples).map { ($0.0-$0.1)/interval }
+        let series: [MotionGraphSeries] = {
+            guard let draft = motionDraft, let (channel, a) = motionCurveSegments.first,
+                  let points = draft.tracks[channel],
+                  let index = points.firstIndex(where: { abs($0.time-a.time)<0.000001 }), index+1 < points.count else { return [] }
+            return MotionGraphSeries.samples(channel:channel,from:a,to:points[index+1],rate:draft.rate,speed:motionGraphSpeed)
         }()
+        let values = series.flatMap(\.values)
+        let colors: [Color] = [AppTheme.accent, .cyan]
         return VStack(alignment:.leading,spacing:3) {
-            Text(channel.title + (motionGraphSpeed ? " · 초당 변화율" : " · 속성값")).font(.caption)
             if values.count > 1 {
                 Canvas { ctx,size in
                     let lo = values.min() ?? 0, hi = values.max() ?? 1
-                    let range = max(0.000001,hi-lo)
-                    var path = Path()
-                    for (i,v) in values.enumerated() {
-                        let p = CGPoint(x: 5+(size.width-10)*Double(i)/Double(values.count-1),
-                                        y: size.height-5-(size.height-10)*(v-lo)/range)
-                        if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
+                    for (index, item) in series.enumerated() {
+                        var path = Path()
+                        for (i,v) in item.values.enumerated() {
+                            let normalized = hi-lo > 0.000001 ? (v-lo)/(hi-lo) : 0.5
+                            let point = CGPoint(x: 8+max(1,size.width-16)*Double(i)/Double(max(1,item.values.count-1)),
+                                                y: size.height-8-max(1,size.height-16)*normalized)
+                            if i == 0 { path.move(to:point) } else { path.addLine(to:point) }
+                        }
+                        ctx.stroke(path,with:.color(colors[index % colors.count]),lineWidth:2)
                     }
-                    ctx.stroke(path,with:.color(AppTheme.accent),lineWidth:2)
-                }.frame(height:150).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:6))
-                HStack {
-                    Text(String(format:"최소 %.2f",values.min() ?? 0)); Spacer()
-                    Text(String(format:"최대 %.2f",values.max() ?? 0))
-                }.font(.caption2)
+                }.frame(height:120).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:6))
+                ForEach(Array(series.enumerated()), id: \.offset) { index, item in
+                    HStack {
+                        Circle().fill(colors[index % colors.count]).frame(width:8,height:8)
+                        Text(item.title)
+                        Spacer()
+                        Text(String(format:"%.2f ~ %.2f",item.values.min() ?? 0,item.values.max() ?? 0) + item.unit)
+                    }.font(.caption2)
+                }
             } else { Text("다음 키가 있는 속성의 시작 키를 선택하세요.").font(.caption2).foregroundStyle(AppTheme.secondaryText) }
         }
     }
+}
 
-    func motionPathOverlay(_ draft: VisualMotionDraft,size: CGSize) -> some View {
-        let points: [MotionPoint]
-        if draft.tracks.hasIndependentPosition {
-            let times = Array(Set((draft.tracks.times(for: .positionX, in: draft.storageRange) +
-                draft.tracks.times(for: .positionY, in: draft.storageRange)))).sorted()
-            points = times.map { time in
-                let p = draft.value(at: draft.globalTime(time)).position
-                return MotionPoint(time: time, x: p.x, y: p.y)
-            }
-        } else {
-            points = (draft.tracks.position ?? []).filter { draft.storageRange.contains($0.time) }
-        }
-        return Canvas { ctx,_ in
-            guard points.count > 1 else { return }
-            var path = Path()
-            func pixel(_ point: CGPoint) -> CGPoint { CGPoint(x:point.x*size.width,y:point.y*size.height) }
-            path.move(to:pixel(CGPoint(x:points[0].x,y:points[0].y)))
-            for (a,b) in zip(points,points.dropFirst()) {
-                for i in 1...24 {
-                    let fraction = Double(i)/24
-                    let point = draft.tracks.hasIndependentPosition
-                        ? draft.value(at: draft.globalTime(a.time + (b.time-a.time)*fraction)).position
-                        : MotionInterpolation.sample(from:a,to:b,progress:fraction)
-                    path.addLine(to: pixel(point))
+// 커서가 30/60fps로 갱신되어도 같은 초안/캔버스라면 경로 View 계산은 재사용됩니다.
+struct MotionPathGuide: View, Equatable {
+    let draft: VisualMotionDraft
+    let canvas: CGSize
+
+    var body: some View {
+        let samples = MotionPathSamples(draft:draft)
+        GeometryReader { geo in
+            if canvas.width > 0, canvas.height > 0, samples.points.count > 1 {
+                let scale = min(geo.size.width/canvas.width,geo.size.height/canvas.height)
+                let size = CGSize(width:canvas.width*scale,height:canvas.height*scale)
+                Canvas { ctx,_ in
+                    func pixel(_ p: CGPoint) -> CGPoint { CGPoint(x:p.x*size.width,y:p.y*size.height) }
+                    var path = Path()
+                    path.addLines(samples.points.map(pixel))
+                    ctx.stroke(path,with:.color(AppTheme.accent),style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+                    for p in samples.markers {
+                        let center = pixel(p)
+                        ctx.fill(Path(ellipseIn:CGRect(x:center.x-4,y:center.y-4,width:8,height:8)),with:.color(AppTheme.accent))
+                    }
                 }
+                .frame(width:size.width,height:size.height).clipped()
+                .position(x:geo.size.width/2,y:geo.size.height/2)
             }
-            ctx.stroke(path,with:.color(AppTheme.accent),style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
-            for p in points {
-                let center = pixel(CGPoint(x:p.x,y:p.y))
-                ctx.fill(Path(ellipseIn:CGRect(x:center.x-4,y:center.y-4,width:8,height:8)),with:.color(AppTheme.accent))
-            }
-        }.frame(width:size.width,height:size.height)
+        }
     }
 }
 

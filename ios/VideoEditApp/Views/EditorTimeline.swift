@@ -62,14 +62,27 @@ extension EditorView {
                     return (item.file, result.start, result.end, result.silent)
                 }
             }
+            var pending: [(String, Double?, Double?, Bool)] = []
+            var lastPublish = 0.0
+            func publish() {
+                guard !pending.isEmpty else { return }
+                var starts = audioSourceStarts, ends = audioSourceEnds, durations = audioDurations
+                var silentFiles = audioFilesWithoutSound
+                for (file,start,end,silent) in pending {
+                    if silent { silentFiles.insert(file) }
+                    else if let start, let end, end > start {
+                        starts[file] = start; ends[file] = end; durations[file] = end-start
+                    }
+                }
+                audioSourceStarts = starts; audioSourceEnds = ends; audioDurations = durations
+                audioFilesWithoutSound = silentFiles
+                pending.removeAll(keepingCapacity: true)
+                lastPublish = ProcessInfo.processInfo.systemUptime
+            }
             while let (file, start, end, silent) = await group.next() {
                 if Task.isCancelled { group.cancelAll(); return }
-                if silent { audioFilesWithoutSound.insert(file) }
-                else if let start, let end, end > start {
-                    audioSourceStarts[file] = start
-                    audioSourceEnds[file] = end
-                    audioDurations[file] = end - start
-                }
+                pending.append((file,start,end,silent))
+                if pending.count >= 6 || ProcessInfo.processInfo.systemUptime-lastPublish >= 0.08 { publish() }
                 if next < urls.count {
                     let item = urls[next]; next += 1
                     group.addTask {
@@ -78,6 +91,7 @@ extension EditorView {
                     }
                 }
             }
+            if !Task.isCancelled { publish() }
         }
         for layer in project.videoLayers ?? [] where pipSizes[layer.id] == nil {
             let asset = AVURLAsset(url: library.mediaURL(for: layer.clip, projectID: project.id))
@@ -94,7 +108,7 @@ extension EditorView {
         let cache = timelineReadCache
         if cache.state == editorProject, cache.audioStarts == audioSourceStarts,
            cache.audioEnds == audioSourceEnds, cache.audioDurations == audioDurations { return }
-        let duration = project.duration
+        let duration = editorDuration
         let projectChanged = cache.state != editorProject
         cache.duration = duration
         cache.state = editorProject
@@ -117,7 +131,7 @@ extension EditorView {
                 return TimelineMainSegment(clip: clip, start: cursor)
             }
             cache.mainIndex = FrameIntervalIndex(cache.mainSegments) { ($0.start, $0.start+$0.clip.duration) }
-            cache.mainIndices = Dictionary(uniqueKeysWithValues: cache.mainSegments.enumerated().map { ($0.element.id,$0.offset) })
+            cache.mainIndices = Dictionary(cache.mainSegments.enumerated().map { ($0.element.id,$0.offset) }, uniquingKeysWith: { first, _ in first })
         }
         var rows: [StudioTrack] = []
         for (index, layer) in (project.videoLayers ?? []).enumerated() {
@@ -175,7 +189,7 @@ extension EditorView {
     // 렌더링은 비동기로 전달되는 global frame이 아니라 현재 GeometryReader의 폭을 사용합니다.
     func timelineRenderCenter(width: CGFloat, pps: CGFloat) -> Double {
         TimelineZoomLayout.center(playhead: playhead, offset: timelineViewportOffset,
-            duration: project.duration, width: width, zoom: pps / 60)
+            duration: editorDuration, width: width, zoom: pps / 60)
     }
 
     func visibleMainSegments(width: CGFloat, pps: CGFloat) -> [TimelineMainSegment] {
@@ -295,7 +309,7 @@ extension EditorView {
                 let labelWidth: CGFloat = compact ? 78 : 94
                 let width = max(1, proxy.size.width - labelWidth)
                 let zoom = (timelineHeldClip != nil || timelinePanTrim != nil) ? timelineZoom :
-                    TimelineZoomLayout.resolvedZoom(duration: project.duration, width: width,
+                    TimelineZoomLayout.resolvedZoom(duration: editorDuration, width: width,
                                                     requested: timelineZoom, fitActive: timelineFitActive)
                 let pps = timelineScrubPPS ?? (60 * zoom)
                 let center = timelineRenderCenter(width: width, pps: pps)
@@ -326,24 +340,39 @@ extension EditorView {
                 .simultaneousGesture(MagnificationGesture().onChanged { scale in
                     guard timelineHeldClip == nil, timelinePanTrim == nil, trackRowDrag == nil, scrubStart == nil else { return }
                     timelineFitActive = false
-                    timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: project.duration, width: width), lastScale * scale))
+                    timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: editorDuration, width: width), lastScale * scale))
                 }.onEnded { _ in lastScale = timelineZoom })
             }
             if !compact && !streamlined {
                 HStack {
-                    Text("\(playhead.timeLabel) / \(project.duration.timeLabel)").monospacedDigit()
+                    Text("\(playhead.timeLabel) / \(editorDuration.timeLabel)").monospacedDigit()
                     Spacer()
                     Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right").frame(minHeight: 30) }
                 }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
             }
         }.padding(.top, compact ? EditorAdaptiveLayout.compactTimelineTopPadding : 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+        // Keyboard transport is scoped to the focused timeline, not global shortcuts that
+        // would steal Space or arrows from title, caption, numeric and other text inputs.
+        .focusable(!textMode && !textFocused)
+        .onKeyPress(keys: [.space, .leftArrow, .rightArrow], phases: .down) { key in
+            guard !textMode, !textFocused, !previewLoading, previewError == nil,
+                  player.currentItem != nil, previewObjectDraft == nil, advancedVisualDraft == nil,
+                  timelineRenameID == nil, !importing, !audioBusy else { return .ignored }
+            switch key.key {
+            case .space: togglePlayback()
+            case .leftArrow: seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - 1.0/30))
+            case .rightArrow: seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0/30))
+            default: return .ignored
+            }
+            return .handled
+        }
         .alert("트랙 이름 변경", isPresented: Binding(get: { timelineRenameID != nil && !showTimelineManager },
             set: { if !$0 && !showTimelineManager { timelineRenameID = nil } })) {
             TextField("트랙 이름", text: $timelineRenameDraft)
             Button("취소", role: .cancel) { timelineRenameID = nil }
             Button("저장") { saveTimelineTrackName(); timelineRenameID = nil }
         } message: { Text("빈 이름을 저장하면 기본 이름으로 돌아갑니다.") }
-        .onChange(of: project.duration) { _, duration in
+        .onChange(of: editorDuration) { _, duration in
             guard timelineFitActive, timelineHeldClip == nil, timelinePanTrim == nil, timelineViewportFrame.width > 0 else { return }
             timelineZoom = TimelineZoomLayout.fit(duration: duration, width: timelineViewportFrame.width)
             lastScale = timelineZoom
@@ -369,9 +398,9 @@ extension EditorView {
                 let pps = 60 * timelineZoom
                 let center = timelineRenderCenter(width: timelineViewportFrame.width, pps: pps)
                 let step = TimelineWorkspaceMath.edgeScrollSeconds(direction: timelineEdgeDirection, pps: pps, elapsed: elapsed)
-                let next = min(project.duration, max(0, center + step))
+                let next = min(editorDuration, max(0, center + step))
                 let delta = next - center
-                guard !TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
+                guard !TimelineZoomLayout.fits(duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
                 guard abs(delta) > 0.0000001 else { continue }
                 timelineViewportOffset = next - playhead
                 timelineEdgeOffset += delta
@@ -411,9 +440,9 @@ extension EditorView {
                 var held = TimelineHeldClip(target: target, anchor: point, viewportOffset: timelineViewportOffset)
                 if case .track(let row) = target, case .overlay(let id) = row.id,
                    let item = project.canvasOverlays.first(where: { $0.id == id && $0.text != nil && $0.locked != true }) {
-                    let range = item.interval(duration: project.duration)
+                    let range = item.interval(duration: editorDuration)
                     if range.upperBound > range.lowerBound {
-                        held.textMove = TimelineTextTimeMove(id: id, original: range, duration: project.duration,
+                        held.textMove = TimelineTextTimeMove(id: id, original: range, duration: editorDuration,
                             pps: pps, viewportWidth: width, initialCenter: timelineRenderCenter(width: width, pps: pps))
                     }
                 }
@@ -506,7 +535,7 @@ extension EditorView {
                         Text(strength.title).tag(strength)
                     }
                 }.disabled(!keyframeSnapEnabled)
-                Text("현재 \(playhead.timeLabel) / 전체 \(project.duration.timeLabel)")
+                Text("현재 \(playhead.timeLabel) / 전체 \(editorDuration.timeLabel)")
                 Button { zoomTimeline(by: 1 / 1.5) } label: { Label("축소", systemImage: "minus.magnifyingglass") }
                 Button { zoomTimeline(by: 1.5) } label: { Label("확대", systemImage: "plus.magnifyingglass") }
                 Button { zoomTimeline(by: 1, fit: true) } label: { Label("전체 보기", systemImage: "arrow.left.and.right") }
@@ -998,7 +1027,7 @@ extension EditorView {
                             mainClipAction("재생 헤드로 이동", icon: "arrow.right.to.line") {
                                 guard let i = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }
                                 pushUndo(); project.videoLayers?[i].start = playhead; persist(); refreshPreview()
-                            }.disabled(playhead >= project.duration)
+                            }.disabled(playhead >= editorDuration)
                             mainClipAction("삭제", icon: "trash", destructive: true) {
                                 guard layer.locked != true else { return }
                                 pushUndo(); project.videoLayers?.removeAll { $0.id == layer.id }
@@ -1016,8 +1045,8 @@ extension EditorView {
 
     func zoomTimeline(by factor: CGFloat, fit: Bool = false) {
         let width = timelineViewportFrame.width
-        let minimum = TimelineZoomLayout.minimum(duration: project.duration, width: width)
-        timelineZoom = fit ? TimelineZoomLayout.fit(duration: project.duration, width: width) :
+        let minimum = TimelineZoomLayout.minimum(duration: editorDuration, width: width)
+        timelineZoom = fit ? TimelineZoomLayout.fit(duration: editorDuration, width: width) :
             min(TimelineZoomLayout.maximum, max(minimum, timelineZoom * factor))
         timelineFitActive = fit
         if fit { timelineViewportOffset = 0 }
@@ -1038,7 +1067,7 @@ extension EditorView {
             Canvas { context, size in
                 let interval = TimelineZoomLayout.tickInterval(pps: pps)
                 let low = max(0, center - Double(width / 2 / pps))
-                let high = min(project.duration, center + Double(width / 2 / pps))
+                let high = min(editorDuration, center + Double(width / 2 / pps))
                 let first = Int(ceil(low / interval)), last = Int(floor(high / interval))
                 guard first <= last else { return }
                 for tick in first...last {
@@ -1157,7 +1186,7 @@ extension EditorView {
     }
 
     func displayRange(_ row: StudioTrack) -> ClosedRange<Double> {
-        let start = min(project.duration, max(0, row.start)), end = max(start, min(project.duration, row.end))
+        let start = min(editorDuration, max(0, row.start)), end = max(start, min(editorDuration, row.end))
         if case .cue(let id) = row.id, isLinkedOriginalTrack(row.id), mainReorderPlan != nil {
             let offset = mainDragShift(id)
             return (start + offset)...(end + offset)
@@ -1188,10 +1217,10 @@ extension EditorView {
                 let earliest = max(0, start - (layer.clip.start - (layer.clip.sourceStart ?? 0)) / rate)
                 return min(end - minimum, max(earliest, drag.start + drag.delta))...end
             }
-            let latest = min(project.duration, start + (layer.clip.sourceDuration - layer.clip.start) / rate)
+            let latest = min(editorDuration, start + (layer.clip.sourceDuration - layer.clip.start) / rate)
             return start...max(start, min(latest, max(start + minimum, drag.end + drag.delta)))
         }
-        return drag.displayRange(duration: project.duration)
+        return drag.displayRange(duration: editorDuration)
     }
 
     func timelineRow(_ lane: StudioLane, width: CGFloat, pps: CGFloat) -> some View {
@@ -1508,10 +1537,10 @@ extension EditorView {
         case .overlay(let id):
             guard let item = project.canvasOverlays.first(where:{$0.id == id}) else { return [] }
             let preview = overlayForTimelinePreview(item)
-            return TimelineVisualKeyTimes.overlay(preview, projectDuration: project.duration)
+            return TimelineVisualKeyTimes.overlay(preview, projectDuration: editorDuration)
         case .pip(let id):
             guard let layer = project.videoLayers?.first(where:{$0.id == id}) else { return [] }
-            return TimelineVisualKeyTimes.pip(layer, projectDuration: project.duration)
+            return TimelineVisualKeyTimes.pip(layer, projectDuration: editorDuration)
         default: return []
         }
     }
@@ -1540,7 +1569,7 @@ extension EditorView {
                   let gap = audioLaneBounds(cue, range: range) else { return false }
             return gap.upperBound - gap.lowerBound > range.duration + 0.000001
         }
-        return row.end - row.start < project.duration - 0.000001
+        return row.end - row.start < editorDuration - 0.000001
     }
 
     // Only the selected clip's actual trim handles capture a horizontal pan.
@@ -1785,13 +1814,13 @@ extension EditorView {
     func finishHeldTextTimeMove(_ move: TimelineTextTimeMove, fingerX: CGFloat) {
         var overlays = project.canvasOverlays
         guard let index = overlays.firstIndex(where: { $0.id == move.id }),
-              move.matches(overlays[index], duration: project.duration) else { return }
+              move.matches(overlays[index], duration: editorDuration) else { return }
         guard move.hasRoom else {
             showEditorSnackbar("텍스트가 영상 전체 길이입니다. 먼저 표시 시간을 줄여 주세요.", icon: "arrow.left.and.right")
             return
         }
         let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
-        guard let updated = move.applying(to: overlays[index], fingerX: fingerX, center: center, duration: project.duration) else {
+        guard let updated = move.applying(to: overlays[index], fingerX: fingerX, center: center, duration: editorDuration) else {
             let requested = Double(fingerX / move.pps) + center - move.initialCenter
             let atStart = move.original.lowerBound <= 0.000001 && requested < -0.000001
             let atEnd = move.original.upperBound >= move.duration - 0.000001 && requested > 0.000001
@@ -1818,7 +1847,7 @@ extension EditorView {
                 pausePlayback(); selectTrack(row)
                 trimInitialPlayhead = playhead
                 trimInitialViewportOffset = timelineViewportOffset
-                trackDrag = TrackDrag(id: row.id, start: min(project.duration, max(0, row.start)), end: min(project.duration, max(row.start, row.end)), leading: leading)
+                trackDrag = TrackDrag(id: row.id, start: min(editorDuration, max(0, row.start)), end: min(editorDuration, max(row.start, row.end)), leading: leading)
                 if case .pip = row.id {} else { beginTimelineScrub() }
             }
             guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return }
@@ -1855,7 +1884,7 @@ extension EditorView {
         trackDrag = nil
         if scrubStart != nil { stopTimelineScrub() }
         clearTrimFrameSession()
-        playhead = min(project.duration, max(0, trimInitialPlayhead))
+        playhead = min(editorDuration, max(0, trimInitialPlayhead))
         timelineViewportOffset = trimInitialViewportOffset
         trimPausedBoundary = nil
         if restorePreview, !previewLoading { seekPreview(immediateStill: true) }
@@ -1996,7 +2025,7 @@ extension EditorView {
                     project.cues?[index] = cue.moved(to: range.lowerBound, visible: current,
                                                        sourceEnd: audioSourceEnds[cue.file],
                                                        sourceBeginning: audioSourceStarts[cue.file] ?? 0,
-                                                       projectDuration: project.duration)
+                                                       projectDuration: editorDuration)
                 }
             }
             persist(); refreshPreview()
@@ -2204,7 +2233,7 @@ extension EditorView {
         guard trimDragClipID != nil else { return }
         if let original = trimUndoSnapshot { project.clips = original.clips }
         trimUndoSnapshot = nil; trimDragClipID = nil
-        playhead = min(project.duration, max(0, trimInitialPlayhead))
+        playhead = min(editorDuration, max(0, trimInitialPlayhead))
         timelineViewportOffset = trimInitialViewportOffset
         clearTrimFrameSession()
         trimPausedBoundary = nil
@@ -2213,7 +2242,7 @@ extension EditorView {
     // 위치 표시는 손잡이 경계와 즉시 일치시키되 뷰포트는 별도로 유지하여 드래그 좌표가 뛰지 않게 합니다.
     func followTrimEdge(start: Double, end: Double, leading: Bool, width: CGFloat, pps: CGFloat) {
         let center = timelineCenterTime
-        let edge = min(project.duration, max(0, leading ? start : end))
+        let edge = min(editorDuration, max(0, leading ? start : end))
         var nextCenter = center
         if width > 0, pps > 0 {
             let x = width / 2 + CGFloat(edge - center) * pps
@@ -2228,7 +2257,7 @@ extension EditorView {
     // 종료 경계는 논리 시간과 실제 디코드 시간을 분리합니다.
     func placeTrimPlayhead(start: Double, end: Double, leading: Bool) {
         timelineViewportOffset = 0
-        playhead = min(project.duration, max(0, leading ? start : end))
+        playhead = min(editorDuration, max(0, leading ? start : end))
         trimPausedBoundary = leading ? nil : (logical: playhead, lower: start)
     }
 

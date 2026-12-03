@@ -80,6 +80,30 @@ extension EditorView {
                     : workspacePortraitBase(height: budget).movingUpper(by: workspaceUpperTranslation).movingLower(by: usesSingleRowTools ? 0 : -workspaceLowerTranslation)
                 let widths = workspaceLandscapeWidths(width: geometry.size.width).moving(by: workspaceSideTranslation)
                 let previewHeight = typing ? height * 0.27 : heights.preview
+                if !landscape, EditorAdaptiveLayout.usesWideInspector(geometry.size), !usesSingleRowTools, !typing {
+                    // iPad landscape and larger Catalyst windows: preview and details share
+                    // the upper region, while every timeline lane keeps the full width.
+                    let upper = heights.preview + heights.work + EditorWorkspaceHeights.handleHeight
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            AnyView(preview)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(GeometryReader { proxy in
+                                    Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
+                                })
+                                .frame(width: widths.preview, height: upper).clipped()
+                            workspaceSideHandle(width: geometry.size.width)
+                            standardToolPanel(height: upper)
+                                .frame(width: widths.editor, height: upper).clipped()
+                        }.frame(height: upper)
+                        playbackControls(showKeyframe: false, showTimelineSettings: true)
+                            .frame(height: transport).clipped()
+                        workspaceLowerHandle(height: budget, landscape: false)
+                        AnyView(timelineContent(compact: false, streamlined: true))
+                            .frame(height: heights.timeline).clipped()
+                            .allowsHitTesting(advancedVisualDraft == nil && !textMode)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else {
                 axis {
                     AnyView(preview)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -116,6 +140,7 @@ extension EditorView {
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
             }
         }
     }
@@ -624,6 +649,10 @@ enum EditorAdaptiveLayout {
         return (size.width >= 960 && size.height >= 560) ||
                (size.width >= 768 && size.height >= 740)
     }
+
+    static func usesWideInspector(_ size: CGSize) -> Bool {
+        size.width.isFinite && size.height.isFinite && size.width >= 960 && size.height >= 500
+    }
 }
 
 // 일반 작업 공간의 재생 버튼은 좌우 동일 폭으로 배치합니다.
@@ -926,6 +955,9 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             let point = touch.location(in: probe)
             if gestureRecognizer === hold {
                 holdStartPoint = point
+                // Mouse/trackpad button drag has an intentional press; a touch still has
+                // the original 300ms hold so native vertical scrolling stays responsive.
+                hold.minimumPressDuration = touch.type == .indirectPointer ? 0.12 : 0.30
                 return !panStarted && configuration.canBegin(point)
             }
             panStartPoint = point
