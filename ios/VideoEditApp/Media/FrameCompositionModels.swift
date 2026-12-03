@@ -265,12 +265,14 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let exportTelemetry: ExportRenderTelemetry?
     var allPlanes: [FramePlane] { planes + (transition.map { [$0.other] } ?? []) }
     // 정지 경계 이미지는 별도 AVFoundation 소스 트랙을 요구하지 않습니다.
-    let requiredSourceTrackIDs: [NSValue]?
+    // NSValue 대신 값 타입의 트랙 ID를 보관하고 AVFoundation 조회 시 브리지합니다.
+    private let sourceTrackIDs: [CMPersistentTrackID]
+    var requiredSourceTrackIDs: [NSValue]? { sourceTrackIDs.map { NSNumber(value: $0) } }
     init(range: CMTimeRange, planes: [FramePlane], artwork: FrameIntervalIndex<FrameArtwork>, duration: Double,
          transition: FrameTransition? = nil, exportTelemetry: ExportRenderTelemetry? = nil) {
         timeRange = range
         self.planes = planes
-        requiredSourceTrackIDs = planes.map { NSNumber(value: $0.track) }
+        sourceTrackIDs = planes.map(\.track)
         self.artwork = artwork
         self.duration = duration
         self.transition = transition

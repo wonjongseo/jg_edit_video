@@ -2,6 +2,14 @@ import AVFoundation
 import CoreImage
 import UIKit
 
+// Xcode 26 SDK의 AVVideoCompositing은 Sendable 속성 값을 요구합니다.
+// 이전 SDK에는 기존 Any 계약을 유지하며, 두 경우 실제 BGRA/Metal/IOSurface 값은 동일합니다.
+#if compiler(>=6.2)
+typealias FramePixelBufferAttribute = any Sendable
+#else
+typealias FramePixelBufferAttribute = Any
+#endif
+
 @objc(FrameVideoCompositor) final class FrameCompositor: NSObject, AVVideoCompositing {
     private let context = CIContext(options: [.cacheIntermediates: false])
     // 4K BGRA는 프레임 한 장당 32MiB일 수 있으므로 동일 compositor의 GPU 작업을
@@ -29,15 +37,15 @@ import UIKit
         return generation
     }
     // 단일 BGRA 입력 계약으로 기기/코덱에 따른 YUV 버퍼 협상 차이를 줄입니다.
-    var sourcePixelBufferAttributes: [String: Any]? {
-        [kCVPixelBufferPixelFormatTypeKey as String: [NSNumber(value: kCVPixelFormatType_32BGRA)],
+    var sourcePixelBufferAttributes: [String: FramePixelBufferAttribute]? {
+        [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_32BGRA],
          kCVPixelBufferMetalCompatibilityKey as String: true,
-         kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]
+         kCVPixelBufferIOSurfacePropertiesKey as String: [String: Bool]()]
     }
-    var requiredPixelBufferAttributesForRenderContext: [String: Any] {
-        [kCVPixelBufferPixelFormatTypeKey as String: NSNumber(value: kCVPixelFormatType_32BGRA),
+    var requiredPixelBufferAttributesForRenderContext: [String: FramePixelBufferAttribute] {
+        [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
          kCVPixelBufferMetalCompatibilityKey as String: true,
-         kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]
+         kCVPixelBufferIOSurfacePropertiesKey as String: [String: Bool]()]
     }
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {
         renderingQueue.async { [self] in context.clearCaches() }

@@ -911,14 +911,20 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showTimelineManager) { timelineManager }
         .sheet(isPresented: $showSubtitleTranslation) {
-            if #available(iOS 18.0, *) {
+            #if !targetEnvironment(macCatalyst) || compiler(>=6.2)
+            if #available(iOS 18.0, macCatalyst 26.0, *) {
                 SubtitleTranslationView(items: SubtitleTranslationPolicy.eligible(project.canvasOverlays),
                     duration: project.duration, initialSelection: subtitleTranslationSelection,
                     savedLanguages: project.subtitleTranslationLanguages,
                     onLanguageChange: rememberSubtitleTranslationLanguages) { original, translated, options in
                     applyTranslatedCaptions(original: original, translated: translated, options: options)
                 }
+            } else {
+                unavailableSubtitleTranslationSheet
             }
+            #else
+            unavailableSubtitleTranslationSheet
+            #endif
         }
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
@@ -1191,4 +1197,19 @@ struct EditorView: View {
 
 
     var textPalette: [String] { SharedTextColorSwatches.palette }
+}
+
+extension EditorView {
+    // 다른 진입 경로로 미지원 시트가 열려도 빈 화면이나 번역 작업을 만들지 않습니다.
+    var unavailableSubtitleTranslationSheet: some View {
+        NavigationStack {
+            ContentUnavailableView("자막 번역 미지원", systemImage: "character.bubble",
+                                   description: Text(SubtitleTranslationSupport.unavailableReason))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("닫기") { showSubtitleTranslation = false }
+                    }
+                }
+        }
+    }
 }

@@ -169,6 +169,10 @@ extension EditorView {
 
     func openSubtitleTranslation(selection: Set<UUID> = []) {
         guard !generatingCaptions, !overlayDraftMode else { return }
+        guard SubtitleTranslationSupport.isAvailable else {
+            showEditorSnackbar(SubtitleTranslationSupport.unavailableReason, icon: "info.circle")
+            return
+        }
         pausePlayback()
         subtitleTranslationSelection = selection
         showSubtitleTranslation = true
@@ -226,7 +230,7 @@ extension EditorView {
                 persist(); refreshPreview()
                 showEditorSnackbar("자동 자막 \(cues.count)개를 추가했습니다.", icon: "captions.bubble")
                 if translateAfter {
-                    if #available(iOS 18.0, *) {
+                    if SubtitleTranslationSupport.isAvailable {
                         subtitleTranslationSelection = Set(captions.map(\.id))
                         showSubtitleTranslation = true
                     }
@@ -291,18 +295,23 @@ extension EditorView {
                     captionLanguageTranslateAfter = false
                     showCaptionLanguagePicker = true
                 }.disabled(generatingCaptions || project.duration <= 0)
-                if #available(iOS 18.0, *) {
+                if SubtitleTranslationSupport.isAvailable {
                     mainClipAction("자막 번역", icon: "character.bubble") { openSubtitleTranslation() }
                         .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
                 } else {
+                    #if targetEnvironment(macCatalyst)
+                    mainClipAction("자막 번역", icon: "character.bubble") { openSubtitleTranslation() }
+                        .accessibilityHint(SubtitleTranslationSupport.unavailableReason)
+                    #else
                     mainClipAction("자막 번역", icon: "character.bubble") {}
-                        .disabled(true).accessibilityHint("iOS 18 이상에서 지원합니다.")
+                        .disabled(true).accessibilityHint(SubtitleTranslationSupport.unavailableReason)
+                    #endif
                 }
                 mainClipAction("SRT 가져오기", icon: "square.and.arrow.down") { showSubtitleImporter = true }
                     .disabled(project.duration <= 0)
                 mainClipAction("SRT 내보내기", icon: "square.and.arrow.up") { saveTextSRT() }
                     .disabled(!project.canvasOverlays.contains { $0.text != nil })
-                if #available(iOS 18.0, *) {
+                if SubtitleTranslationSupport.isAvailable {
                     mainClipAction("자동 자막 및 번역", icon: "captions.bubble.fill") {
                         pendingCaptionLocale = nil
                         captionLanguageTranslateAfter = true
@@ -474,7 +483,7 @@ extension EditorView {
             if item.text != nil {
                 EditorActionSection(title: "텍스트 및 자막") {
             if item.text != nil {
-                if #available(iOS 18.0, *) {
+                if SubtitleTranslationSupport.isAvailable {
                     mainClipAction("선택 번역", icon: "character.bubble") {
                         openSubtitleTranslation(selection: [item.id])
                     }.disabled(item.locked == true || item.hidden == true || generatingCaptions)

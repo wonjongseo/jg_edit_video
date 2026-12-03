@@ -2,6 +2,27 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+// Mac Catalyst에서는 Apple Translation이 26.0부터 제공됩니다.
+// iPhone/iPad의 기존 iOS 18 조건과 편집기 나머지 기능은 그대로 유지합니다.
+enum SubtitleTranslationSupport {
+    static var isAvailable: Bool {
+        #if targetEnvironment(macCatalyst) && !compiler(>=6.2)
+        return false
+        #else
+        if #available(iOS 18.0, macCatalyst 26.0, *) { return true }
+        return false
+        #endif
+    }
+
+    static var unavailableReason: String {
+        #if targetEnvironment(macCatalyst)
+        return "자막 번역은 macOS 26 이상에서 지원합니다. 일반 편집은 계속 이용할 수 있습니다."
+        #else
+        return "자막 번역은 iOS 18 이상에서 사용할 수 있습니다."
+        #endif
+    }
+}
+
 // Keep regional/script distinctions while deduplicating different spellings of
 // the same identifier returned by Apple's old and new on-device engines.
 enum CaptionLanguageCatalog {
