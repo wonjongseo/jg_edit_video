@@ -744,13 +744,6 @@ enum EditorToolbarMetrics {
     static let labelSize: CGFloat = 9
     static let spacing: CGFloat = 6
     static let contentSpacing: CGFloat = 3
-
-    // 기존 버튼 크기/접근성을 줄이지 않고 실제 남는 슬롯만 직접 도구로 사용합니다.
-    static func videoShortcutCount(availableWidth: CGFloat, baseCount: Int) -> Int {
-        guard availableWidth.isFinite, availableWidth > 0 else { return 0 }
-        let slots = Int(max(0, availableWidth - 60 + spacing) / (width + spacing))
-        return min(7, max(0, slots - baseCount))
-    }
 }
 
 enum EditorActionLayout {

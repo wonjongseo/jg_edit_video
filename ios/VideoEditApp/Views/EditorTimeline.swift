@@ -907,10 +907,14 @@ extension EditorView {
                 Button { openMainMediaPickerAtPlayhead() } label: { Label("현재 위치의 클립 경계에 미디어 추가", systemImage: "plus.rectangle") }
                 Button { openMainMediaPicker() } label: { Label("끝에 미디어 추가", systemImage: "plus") }
                 Button { renameTimelineTrack("main", fallback: "메인 영상") } label: { Label("이름 변경", systemImage: "pencil") }
-                if let clip = selectedClip {
-                    Button { duplicateClip(clip) } label: { Label("선택 영상 복제", systemImage: "plus.square.on.square") }
-                    Button(role: .destructive) { removeClip(clip) } label: { Label("선택 영상 삭제", systemImage: "trash") }
-                        .disabled(project.clips.count <= 1)
+                if selectedTrack == nil, let clip = selectedClip,
+                   let index = project.clips.firstIndex(where: { $0.id == clip.id }) {
+                    Section("선택 영상 순서") {
+                        Button { moveSelectedClip(direction: -1) } label: { Label("왼쪽으로 이동", systemImage: "arrow.left") }
+                            .disabled(index == 0 || audioBusy || importing)
+                        Button { moveSelectedClip(direction: 1) } label: { Label("오른쪽으로 이동", systemImage: "arrow.right") }
+                            .disabled(index >= project.clips.count - 1 || audioBusy || importing)
+                    }
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
@@ -947,9 +951,6 @@ extension EditorView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, layer in
                         EditorActionSection(title: "PIP \(index + 1) · \(layer.start.timeLabel)") {
-                            pipAdjustmentButton(.chroma, icon: "eyedropper", layer: layer)
-                            pipAdjustmentButton(.mask, icon: "circle.dashed", layer: layer)
-                            pipAdjustmentButton(.blend, icon: "square.on.square", layer: layer)
                             mainClipAction("시작으로 이동", icon: "backward.end") { seek(to: layer.start) }
                             mainClipAction("재생 헤드로 이동", icon: "arrow.right.to.line") {
                                 guard let i = project.videoLayers?.firstIndex(where: { $0.id == layer.id }) else { return }

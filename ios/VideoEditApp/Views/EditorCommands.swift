@@ -261,9 +261,11 @@ extension EditorView {
     }
 
     func moveSelectedClip(direction: Int) {
-        guard let id = selectedClipID, let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
+        guard !audioBusy, !importing, selectedTrack == nil,
+              let id = selectedClipID, let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
         let destination = min(project.clips.count - 1, max(0, index + direction))
         guard destination != index else { return }
+        pausePlayback()
         pushUndo(); let clip = project.clips.remove(at: index); project.clips.insert(clip, at: destination); persist(); refreshPreview()
     }
 }

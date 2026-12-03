@@ -60,9 +60,6 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:820,height:740)))
         XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:820,height:600)))
         XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:700,height:1200)))
-        XCTAssertEqual(EditorAdaptiveLayout.detailTimelineHeight(CGSize(width:1024,height:560)), 140)
-        XCTAssertEqual(EditorAdaptiveLayout.detailTimelineHeight(CGSize(width:820,height:1024)), 220)
-        XCTAssertEqual(EditorAdaptiveLayout.detailTimelineHeight(CGSize(width:600,height:900)), 0)
     }
 
     func testVideoLayoutPresetsKeepOriginalClipsAndUseOneCommonRange() throws {
@@ -334,7 +331,7 @@ final class ProjectModelTests: XCTestCase {
 
     func testSharedVideoToolOrder() {
         XCTAssertEqual(SharedVideoTool.allCases.map(\.rawValue),
-                       ["분할", "속도", "회전", "크롭", "크기", "위치", "음량", "복제", "삭제", "더보기"])
+                       ["분할", "속도", "회전", "크롭", "크기", "위치", "음량", "불투명도", "애니메이션", "마스크", "복제", "삭제", "더보기"])
     }
 
     func testPIPSplitPreservesPlacementAndSourceTiming() throws {
@@ -4689,7 +4686,6 @@ final class ProjectModelTests: XCTestCase {
     func testMainClipToolNavigationReturnsToImmediateParent() {
         XCTAssertNil(MainClipTool.actions.parent)
         XCTAssertEqual(MainClipTool.more.parent, .actions)
-        XCTAssertEqual(MainClipTool.order.parent, .more)
         XCTAssertEqual(MainClipTool.speed.parent, .actions)
         XCTAssertEqual(MainClipTool.rotation.parent, .actions)
     }
@@ -5182,11 +5178,70 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(EditorToolbarMetrics.width, 64)
     }
 
-    func testWideToolbarUsesOnlyGenuineRemainingSlots() {
-        XCTAssertEqual(EditorToolbarMetrics.videoShortcutCount(availableWidth: 390, baseCount: 10), 0)
-        XCTAssertEqual(EditorToolbarMetrics.videoShortcutCount(availableWidth: 800, baseCount: 10), 0)
-        XCTAssertEqual(EditorToolbarMetrics.videoShortcutCount(availableWidth: 1024, baseCount: 10), 3)
-        XCTAssertEqual(EditorToolbarMetrics.videoShortcutCount(availableWidth: 1800, baseCount: 10), 7)
+    func testVideoMenusHaveFixedDisjointToolOwnership() {
+        let global = EditorVideoMenuCatalog.globalTools.map { $0.1 }
+        let basic = SharedVideoTool.allCases.map(\.rawValue)
+        let more = EditorVideoMenuCatalog.moreVisualTabs.map(\.rawValue)
+        XCTAssertEqual(Set(global).count, global.count)
+        XCTAssertEqual(Set(basic).count, basic.count)
+        XCTAssertEqual(Set(more).count, more.count)
+        XCTAssertTrue(Set(global).isDisjoint(with: basic))
+        XCTAssertTrue(Set(global).isDisjoint(with: more))
+        XCTAssertTrue(Set(basic).isDisjoint(with: more))
+        XCTAssertEqual(global.filter { $0 == "효과" }.count, 1)
+        XCTAssertTrue(basic.contains("애니메이션"))
+        XCTAssertTrue(basic.contains("마스크"))
+        XCTAssertTrue(basic.contains("불투명도"))
+        XCTAssertEqual(basic.last, "더보기")
+        XCTAssertEqual(more, ["크로마키", "배경 제거"])
+    }
+
+    func testStaticVisualAndAnimationDetailsDoNotUseSelectionTimeStrip() {
+        for tab in [AdvancedVisualTab.animation, .mask, .chroma, .cutout, .blend] {
+            XCTAssertFalse(tab.usesSelectionTimeStrip, tab.rawValue)
+        }
+        for tab in [AdvancedVisualTab.scale, .position, .opacity, .rotation, .volume, .speed] {
+            XCTAssertTrue(tab.usesSelectionTimeStrip, tab.rawValue)
+        }
+    }
+
+    func testAnimationMenuAndPreviewRangesDistinguishStartEndRepeatAndPanZoom() {
+        let mainPresets = ClipAnimationPreset.menuSections(isLayer: false).flatMap { $0.1 }
+        let pipPresets = ClipAnimationPreset.menuSections(isLayer: true).flatMap { $0.1 }
+        XCTAssertEqual(Set(mainPresets).count, mainPresets.count)
+        XCTAssertFalse(mainPresets.contains(.pan))
+        XCTAssertTrue(pipPresets.contains(.pan))
+        XCTAssertEqual(ClipAnimationPreset.zoomIn.previewRange(duration: 18, length: 2), 0...2)
+        XCTAssertEqual(ClipAnimationPreset.slideRight.previewRange(duration: 18, length: 2), 0...2)
+        XCTAssertEqual(ClipAnimationPreset.fadeOut.previewRange(duration: 18, length: 2), 16...18)
+        XCTAssertEqual(ClipAnimationPreset.pulse.previewRange(duration: 18, length: 2), 0...2)
+        XCTAssertEqual(ClipAnimationPreset.pan.previewRange(duration: 18, length: 2), 0...18)
+        XCTAssertEqual(ClipAnimationPreset.zoomOut.previewRange(duration: 1, length: 2), 0...1)
+        XCTAssertEqual(ClipAnimationPreset.none.previewRange(duration: 18, length: 2), 0...18)
+    }
+
+    func testClipAnimationPresetDoesNotChangeAdjacentTransitionOrOriginal() {
+        var first = EditClip(fileName: "first.mov", sourceDuration: 10, end: 10)
+        // 프로젝트 전환 정보와 관계없이 모션 데이터만 초안에서 교체합니다.
+        let second = EditClip(fileName: "second.mov", sourceDuration: 5, end: 5)
+        first.transitionOut = "dissolve"
+        first.transitionTarget = second.id
+        first.transitionDuration = 0.5
+        var draft = AdvancedVisualDraft(clip: first)
+        draft.animate(.zoomIn, seconds: 2)
+        XCTAssertNotNil(draft.clip.mainMotion)
+        XCTAssertNil(first.mainMotion)
+        XCTAssertEqual(draft.clip.duration, first.duration)
+        XCTAssertEqual(draft.clip.id, first.id)
+        let project = EditProject(name: "test", clips: [first, second])
+        let applied = draft.applying(to: project)
+        XCTAssertEqual(applied.clips[1], second)
+        first.mainMotion = draft.clip.mainMotion
+        XCTAssertEqual(applied.clips[0], first)
+        XCTAssertNil(project.clips[0].mainMotion)
+        XCTAssertEqual(applied.clips[0].transitionOut, "dissolve")
+        XCTAssertEqual(applied.clips[0].transitionTarget, second.id)
+        XCTAssertEqual(applied.clips[0].transitionDuration, 0.5)
     }
 
     @MainActor

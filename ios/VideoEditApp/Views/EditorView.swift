@@ -478,7 +478,7 @@ struct EditorView: View {
     @State var scrubFrameState = TimelineScrubFrameState()
     @State var scrubNeedsResumeSeek = false
 
-    let tools = [("scissors", "자르기"), ("speaker.wave.2", "오디오"), ("textformat", "텍스트"), ("star", "스티커"), ("rectangle.on.rectangle", "영상 레이어"), ("camera.filters", "필터"), ("sparkles", "효과"), ("rectangle", "캔버스")]
+    let tools = EditorVideoMenuCatalog.globalTools
 
     var visibleTools: [(String, String)] {
         guard editorToolMode == "easy" else { return tools }
@@ -1031,12 +1031,9 @@ struct EditorView: View {
 
     var editorScreen: some View {
         GeometryReader { geometry in
-            let wideDetails = EditorAdaptiveLayout.usesFullWidthTimeline(geometry.size) &&
-                advancedProcessing == nil && cropEditingClip == nil && !textFocused &&
-                (transitionDraft != nil || canvasMode || textMode || stickerMode || effectDraft != nil ||
-                 colorDraft != nil || audioMode || audioTimelineTool != nil || motionDraft != nil || usesDedicatedTrackWorkspace)
-            let referenceHeight = wideDetails ? EditorAdaptiveLayout.detailTimelineHeight(geometry.size) : 0
-            let modeSize = CGSize(width: geometry.size.width, height: max(1, geometry.size.height-referenceHeight))
+            // 일반 편집만 전체 타임라인을 소유합니다. 전용 조절 화면은
+            // 필요한 경우 자체 선택 구간 탐색만 제공하고 화면 폭과 무관하게 복제하지 않습니다.
+            let modeSize = geometry.size
             VStack(spacing: 0) {
                 Group {
                 if advancedProcessing != nil {
@@ -1066,19 +1063,6 @@ struct EditorView: View {
                     responsiveWorkspace(size: modeSize)
                 }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                if wideDetails {
-                    VStack(spacing: 0) {
-                        Divider()
-                        HStack {
-                            Text("타임라인 · 상세 편집 중").font(.caption2.weight(.semibold))
-                            Spacer()
-                            Text(playhead.timeLabel).font(.caption2.monospacedDigit())
-                        }.foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12).frame(height: 22)
-                        timelineContent(compact: false, streamlined: true)
-                            .allowsHitTesting(false)
-                    }.frame(height: referenceHeight).clipped().background(AppTheme.surface)
-                    .accessibilityHint("상세 편집 중 시간은 위의 선택 구간에서 조절하세요.")
-                }
             }
             .onChange(of: selectedTrack) { _, value in
                 contextualOption = nil

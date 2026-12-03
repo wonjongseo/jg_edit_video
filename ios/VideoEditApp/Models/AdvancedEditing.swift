@@ -131,6 +131,49 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
     case spin = "회전 등장", pulse = "두근", pan = "팬 앤 줌", breathe = "호흡"
     var id: String { rawValue }
 
+    // 기존 저장/템플릿 이름은 유지하고 사용자에게는 움직임과 적용 시점을 명시합니다.
+    var menuTitle: String {
+        switch self {
+        case .none: return "없음"
+        case .fade: return "서서히 등장"
+        case .fadeOut: return "서서히 사라짐"
+        case .zoomIn: return "줌 인 등장"
+        case .zoomOut: return "줌 아웃 등장"
+        case .slideLeft: return "왼쪽에서 등장"
+        case .slideRight: return "오른쪽에서 등장"
+        case .slideUp: return "아래에서 등장"
+        case .pop: return "팝 등장"
+        case .spin: return "회전 등장"
+        case .pulse: return "두근"
+        case .breathe: return "호흡"
+        case .pan: return "천천히 확대·이동"
+        }
+    }
+
+    static func menuSections(isLayer: Bool) -> [(String, [ClipAnimationPreset])] {
+        var sections: [(String, [ClipAnimationPreset])] = [
+            ("시작", [.fade, .zoomIn, .zoomOut, .slideLeft, .slideRight, .slideUp, .pop, .spin]),
+            ("종료", [.fadeOut]), ("반복", [.pulse, .breathe])
+        ]
+        // 메인 영상에는 별도의 Pan & Zoom A/B 편집이 있으므로 중복 프리셋을 숨깁니다.
+        if isLayer { sections.append(("전체 구간", [.pan])) }
+        return sections
+    }
+
+    var usesLength: Bool { self != .none && self != .pan }
+
+    // 프리뷰는 한 번만: 시작/종료 효과 또는 반복의 첫 주기.
+    // 실제 영상에 저장되는 모션 데이터와 전체 반복 동작은 변경하지 않습니다.
+    func previewRange(duration: Double, length: Double) -> ClosedRange<Double> {
+        guard duration.isFinite, duration > 0 else { return 0...0 }
+        let span = min(duration, max(0.001, length.isFinite ? length : 0.8))
+        switch self {
+        case .none, .pan: return 0...duration
+        case .fadeOut: return (duration-span)...duration
+        default: return 0...span
+        }
+    }
+
     func tracks(start: Double, end: Double, length: Double, base: VisualMotionValue = VisualMotionValue()) -> VisualMotionTracks? {
         guard self != .none, end > start else { return nil }
         let span = min(end-start,max(0.001,length))
@@ -174,6 +217,14 @@ enum AdvancedVisualTab: String, CaseIterable, Identifiable {
     case mask = "마스크", chroma = "크로마키", cutout = "배경 제거", blend = "합성", animation = "애니메이션"
     case scale = "크기", rotation = "회전", position = "위치", opacity = "불투명도", volume = "음량", speed = "속도"
     var id: String { rawValue }
+    // 시간 의존 수치 조절만 선택 구간 탐색을 유지합니다.
+    var usesSelectionTimeStrip: Bool {
+        switch self {
+        case .mask, .chroma, .cutout, .blend, .animation: return false
+        default: return true
+        }
+    }
+
     var layerOnly: Bool {
         switch self {
         case .blend, .rotation, .speed: return true
@@ -190,8 +241,8 @@ struct AdvancedVisualDraft: Equatable {
     let layerBasePosition: CGPoint
     var allClips = false
     var allLayerVolumes = false
-    private var animationPreset: ClipAnimationPreset?
-    private var animationSeconds: Double = 0
+    private(set) var animationPreset: ClipAnimationPreset?
+    private(set) var animationSeconds: Double = 0.8
     init(clip: EditClip, layer: VideoLayer? = nil, layerBasePosition: CGPoint = CGPoint(x:0.5,y:0.5)) {
         self.original = clip; self.clip = clip
         originalLayer = layer; self.layer = layer; self.layerBasePosition = layerBasePosition

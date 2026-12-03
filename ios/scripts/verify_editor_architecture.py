@@ -20,3 +20,38 @@ assert scheme.find("ArchiveAction").get("buildConfiguration") == "Release Lite"
 assert scheme.find("TestAction").get("buildConfiguration") == "Debug Lite"
 assert re.search(r'SWIFT_OPTIMIZATION_LEVEL = "-O";\s*SWIFT_COMPILATION_MODE = incremental;', pbx)
 print("Static architecture check passed; Xcode compilation and runtime tests are separate.")
+
+
+# QA-17j: 전체 도구/선택 기본 행/더보기의 소유권과 실제 화면 분기를 확인한다.
+# 이 검사는 UI 빌드·샘플 재생·터치/스크롤 검증을 대체하지 않는다.
+views = app / "Views"
+video = (views / "EditorVideoEditing.swift").read_text()
+layers = (views / "EditorLayerTools.swift").read_text()
+editor = (views / "EditorView.swift").read_text()
+workspace = (views / "EditorTimelineLayout.swift").read_text()
+models = (app / "Models" / "AdvancedEditing.swift").read_text()
+def between(source, start, end):
+    return source.split(start, 1)[1].split(end, 1)[0]
+
+basic = between(video, "func sharedVideoActionGrid(", "func canUseSharedVideoTool(")
+more = between(video, "var mainClipMoreControls:", "func beginSmartClipEdit(")
+more_common = between(video, "func sharedVideoMoreControls(", "func sharedVisualAction(")
+pip = between(layers, "func pipMoreGrid(", "// MARK: - 오디오")
+overlay = between(layers, "func overlayMoreGrid(", "func splitContextualPIP(")
+screen = between(editor, "var editorScreen:", ".onChange(of: selectedTrack)")
+dedicated = between(video, "func dedicatedTrackWorkspace(", "func standardToolPanel(")
+assert "ForEach(SharedVideoTool.allCases)" in basic
+assert "EditorVideoMenuCatalog.moreVisualTabs" in more_common
+assert "videoShortcutCount" not in video
+assert "timelineContent(" not in screen and "타임라인 · 상세 편집 중" not in screen
+assert "timelineContent(" in workspace
+assert "if !dedicatedWorkspaceIsMenu" in dedicated and "advancedVisualTab.usesSelectionTimeStrip" in dedicated
+assert "case .mask, .chroma, .cutout, .blend, .animation: return false" in models
+for block in (basic, more, more_common, pip):
+    assert not any('mainClipAction("' + title + '"' in block for title in ("효과", "필터·보정", "캔버스", "키프레임 편집")), block
+assert 'mainClipAction("순서"' not in more
+assert 'mainClipAction("키프레임 편집"' not in overlay
+assert "layerManagementMenu" not in pip and "videoLayoutPresetMenu" not in pip
+assert "originalAudioVideoButton" not in video
+assert 'mainClipAction("소리 복원"' in more
+print("QA-17j static tool ownership and detail layout check passed.")

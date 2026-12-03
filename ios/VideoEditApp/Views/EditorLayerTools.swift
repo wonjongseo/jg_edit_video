@@ -501,8 +501,6 @@ extension EditorView {
                 }.id("text")
             }
             EditorActionSection(title: "움직임 및 조절") {
-            mainClipAction("키프레임 편집", icon: "diamond") { beginMotionEditor(target: .overlay(item.id)) }
-                .disabled(item.locked == true || item.hidden == true)
             contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
                 .disabled(item.locked == true || trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
             if item.text != nil {
@@ -512,7 +510,7 @@ extension EditorView {
             }.id("motion")
             EditorActionSection(title: "배치") {
                 contextualOptionButton(.timing, icon: "clock").disabled(item.locked == true)
-                overlayOrderButton(item)
+                if item.text != nil { overlayOrderButton(item) }
             }.id("placement")
         }.scrollTargetLayout().padding(.bottom, 2)
     }
@@ -555,26 +553,17 @@ extension EditorView {
                     pipMoreGrid(layer)
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
-                GeometryReader { geometry in
-                    EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("pip",id:layer.id)) {
-                        sharedVideoActionGrid(layer.clip, layer: layer, availableWidth: geometry.size.width)
-                    }
+                EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("pip",id:layer.id)) {
+                    sharedVideoActionGrid(layer.clip, layer: layer)
                 }.frame(height: 52)
             }
         }.background(AppTheme.background).accessibilityIdentifier("editor.pipContextPanel")
-    }
-
-    func pipAdjustmentButton(_ tab: AdvancedVisualTab, icon: String, layer: VideoLayer) -> some View {
-        mainClipAction(tab.rawValue, icon: icon) { beginAdvancedVisual(tab, layer: layer) }
-            .disabled(layer.locked == true || layer.hidden == true || audioBusy)
     }
 
     func pipMoreGrid(_ layer: VideoLayer) -> some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls(layer: layer).id("visual")
             EditorActionSection(title: "레이어 전용") {
-                mainClipAction("키프레임 편집", icon: "diamond") { beginMotionEditor(target: .pip(layer.id)) }
-                    .disabled(layer.locked == true || layer.hidden == true)
                 sharedVisualAction(.blend, icon: "square.on.square", layer: layer)
                 contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
                     .disabled(layer.locked == true || layer.hidden == true || trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
@@ -584,13 +573,6 @@ extension EditorView {
                     pushUndo(); project.videoLayers = (project.videoLayers ?? []).filter { $0.id != layer.id } + [layer]; persist(); refreshPreview()
                 }.disabled(layer.locked == true)
             }.id("stack")
-            EditorActionSection(title: "레이어 관리") {
-            mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
-                openVideoLayerPicker()
-            }.disabled(importing || project.duration-playhead <= 0.02)
-            videoLayoutPresetMenu
-            layerManagementMenu
-            }.id("manage")
         }.scrollTargetLayout().padding(.bottom, 2)
     }
 

@@ -17,3 +17,8 @@
 ## v1.1.42 받아쓰기
 - Apple 공통 음성 입력과 자동 자막 안정성 반영. Full/Lite 5개 Mac Catalyst 앱 구성에만 audio-input 접근 entitlement 지정; 기존 iPhone/iPad 서명/ID 유지. Mac의 Speech 언어 모델/기기 지원과 개인정보 보호 설정을 따름.
 - 실제 Xcode의 My Mac (Mac Catalyst) Development Lite·Debug·Release, 마이크/음성 인식 권한, 내장/외장 마이크, 창 전환·취소 및 재생 복구 검증 대기.
+
+
+## v1.1.48 도구 중복 및 상세 화면
+
+- Apple 공통 도구 소유권/상세 타임라인 정책 동일. 넓은 창의 조작 불가 타임라인 제거, 일반 전폭 시간축 및 실제 상세 시간 편집 기능 보존. Mac 창 폭 변경·마우스/트랙패드 및 Xcode 빌드/QA-17j 대기.

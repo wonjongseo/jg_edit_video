@@ -218,6 +218,18 @@ extension EditorView {
     // 상세 애니메이션은 선택 레이어 구간, 페이드는 선택 오디오 구간에서 한 번만 재생합니다.
     var detailPlaybackRange: ClosedRange<Double>? {
         if let range = fadeAuditionRange { return range }
+        if let draft = advancedVisualDraft {
+            let start = min(project.duration, max(0, draft.layer?.start ?? clipStart(draft.original)))
+            let duration = min(max(0, project.duration-start), max(0, draft.clip.duration))
+            let local = advancedVisualTab == .animation
+                ? (draft.animationPreset ?? .none).previewRange(duration: draft.clip.duration, length: draft.animationSeconds)
+                : 0...duration
+            let lower = min(duration, local.lowerBound)
+            let upper = min(duration, local.upperBound)
+            // 프로젝트 밖으로 잘려 보이지 않는 PIP 종료 효과는 보이는 구간만 재생합니다.
+            guard upper > lower else { return start...(start+duration) }
+            return (start+lower)...(start+upper)
+        }
         if let draft = effectDraft {
             let start = clipStart(draft.original)
             return start...min(project.duration, start + draft.original.duration)
@@ -264,7 +276,8 @@ extension EditorView {
             catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"; return }
             timelineViewportOffset = 0
             if let range = detailPlaybackRange {
-                if !range.contains(playhead) || playhead >= range.upperBound - 0.02 { playhead = range.lowerBound }
+                if (advancedVisualDraft != nil && advancedVisualTab == .animation) ||
+                    !range.contains(playhead) || playhead >= range.upperBound - 0.02 { playhead = range.lowerBound }
             } else if playhead >= project.duration - 0.02 { playhead = 0 }
             if canvasDraft != nil, canvasBuiltRevision != canvasRevision {
                 // Never play the previous canvas composition after a slider change.

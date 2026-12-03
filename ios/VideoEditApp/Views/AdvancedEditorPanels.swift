@@ -32,8 +32,6 @@ struct AdvancedVisualControls: View {
     @Binding var draft: AdvancedVisualDraft
     @Binding var tab: AdvancedVisualTab
     var time: Double = 0
-    @State private var animation: ClipAnimationPreset?
-    @State private var animationDuration = 0.8
 
     var body: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
@@ -237,25 +235,43 @@ struct AdvancedVisualControls: View {
     }
 
     private var animationControls: some View {
-        VStack(alignment:.leading,spacing:10) {
-            Text("프리셋을 적용하면 해당 클립의 기존 키프레임을 교체합니다.").font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) {
-                ForEach(ClipAnimationPreset.allCases) { item in
-                    choice(item.rawValue,icon:"sparkles",selected:animation==item) {
-                        animation=item;draft.animate(item,seconds:animationDuration)
+        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            Text("선택한 영상 자체의 크기·위치·투명도를 움직입니다. 영상 사이를 연결하는 화면 전환과는 달라요.")
+                .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+            Text("프리셋을 적용하면 해당 클립의 기존 키프레임을 교체합니다.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            choice("없음", icon: "slash.circle", selected: draft.animationPreset == ClipAnimationPreset.none) {
+                draft.animate(.none, seconds: draft.animationSeconds)
+            }.frame(maxWidth: 128)
+            ForEach(ClipAnimationPreset.menuSections(isLayer: draft.originalLayer != nil), id: \.0) { section in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(section.0).font(.system(size: 12, weight: .semibold))
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                        ForEach(section.1) { item in
+                            choice(item.menuTitle, icon: "sparkles", selected: draft.animationPreset == item) {
+                                draft.animate(item, seconds: min(draft.clip.duration, draft.animationSeconds))
+                            }
+                        }
                     }
                 }
             }
-            HStack {
-                Text("애니메이션 길이")
-                Spacer()
-                Text(String(format:"%.1f초",animationDuration)).foregroundStyle(AppTheme.accent).monospacedDigit()
-            }.font(.system(size:12,weight:.medium))
-            Slider(value:$animationDuration,in:0.2...3,step:0.1)
-                .tint(AppTheme.accent)
-                .onChange(of:animationDuration) { _, value in
-                    if let animation { draft.animate(animation,seconds:value) }
+            if let animation = draft.animationPreset, animation.usesLength {
+                let effective = min(draft.clip.duration, draft.animationSeconds)
+                let maximum = min(3, draft.clip.duration)
+                HStack {
+                    Text("애니메이션 길이")
+                    Spacer()
+                    Text(String(format: "%.2f초", effective)).foregroundStyle(AppTheme.accent).monospacedDigit()
+                }.font(.system(size: 12, weight: .medium))
+                if maximum > 0.2 {
+                    Slider(value: Binding(get: { min(maximum, max(0.2, draft.animationSeconds)) },
+                                          set: { draft.animate(animation, seconds: $0) }),
+                           in: 0.2...maximum, step: 0.05)
+                        .tint(AppTheme.accent).accessibilityLabel("애니메이션 길이")
                 }
+            }
+            Text("재생 버튼으로 선택한 움직임을 한 번 확인할 수 있어요.")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
         }
     }
 

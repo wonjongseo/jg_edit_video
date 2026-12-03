@@ -14,13 +14,11 @@ enum MainClipTool: String {
     case actions = "영상 편집"
     case speed = "속도"
     case rotation = "회전 · 반전"
-    case order = "클립 순서"
     case more = "더보기"
 
     var parent: MainClipTool? {
         switch self {
         case .actions: return nil
-        case .order: return .more
         case .more, .speed, .rotation: return .actions
         }
     }

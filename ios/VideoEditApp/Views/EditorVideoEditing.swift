@@ -13,7 +13,8 @@ import Vision
 // One source of truth for main and overlay video tool order, names and icons.
 enum SharedVideoTool: String, CaseIterable, Identifiable {
     case split = "분할", speed = "속도", rotation = "회전", crop = "크롭", scale = "크기"
-    case position = "위치", volume = "음량", duplicate = "복제", delete = "삭제", more = "더보기"
+    case position = "위치", volume = "음량", opacity = "불투명도", animation = "애니메이션", mask = "마스크"
+    case duplicate = "복제", delete = "삭제", more = "더보기"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -24,11 +25,22 @@ enum SharedVideoTool: String, CaseIterable, Identifiable {
         case .scale: return "arrow.up.left.and.arrow.down.right"
         case .position: return "arrow.up.and.down.and.arrow.left.and.right"
         case .volume: return "speaker.wave.2"
+        case .opacity: return "circle.lefthalf.filled"
+        case .animation: return "sparkles"
+        case .mask: return "circle.dashed"
         case .duplicate: return "plus.square.on.square"
         case .delete: return "trash"
         case .more: return "ellipsis"
         }
     }
+}
+
+// 화면 폭과 상관없이 한 기능은 하나의 메뉴에만 배치합니다.
+enum EditorVideoMenuCatalog {
+    static let globalTools = [("scissors", "자르기"), ("speaker.wave.2", "오디오"),
+        ("textformat", "텍스트"), ("star", "스티커"), ("rectangle.on.rectangle", "영상 레이어"),
+        ("camera.filters", "필터"), ("sparkles", "효과"), ("rectangle", "캔버스")]
+    static let moreVisualTabs: [AdvancedVisualTab] = [.chroma, .cutout]
 }
 
 private enum EditorStandardToolRoute {
@@ -115,7 +127,7 @@ extension EditorView {
 
     var dedicatedWorkspaceIsMenu: Bool {
         if showLayerManagementPanel || contextualMoreTrack != nil { return contextualOption == nil && advancedVisualDraft == nil }
-        if case .main(_, let tool) = standardToolRoute { return tool == .more || tool == .order }
+        if case .main(_, let tool) = standardToolRoute { return tool == .more }
         return false
     }
 
@@ -137,8 +149,13 @@ extension EditorView {
             preview: VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
                 if !dedicatedWorkspaceIsMenu {
-                    standardSelectionTimeStrip(range: range)
-                    playbackControls(showKeyframe: false)
+                    // 마스크/애니메이션 등 시간축 편집이 목적이 아닌 도구에는
+                    // 선택 구간 눈금조차 추가하지 않고 실제 영상 재생만 제공합니다.
+                    if advancedVisualDraft == nil || advancedVisualTab.usesSelectionTimeStrip {
+                        standardSelectionTimeStrip(range: detailPlaybackRange ?? range)
+                    }
+                    playbackControls(precision: advancedVisualDraft == nil || advancedVisualTab != .animation,
+                                     showKeyframe: false)
                 }
             }, panel: GeometryReader { geometry in
                 standardToolPanel(height: geometry.size.height)
@@ -183,7 +200,8 @@ extension EditorView {
                         .padding(.bottom, EditorInlinePanelMetrics.buttonSpacing)
                     }.scrollIndicators(.visible).id(tool)
                 }
-            } else if usesSingleRowTools {
+            } else if usesSingleRowTools || showLayerManagementPanel || contextualOption != nil {
+                // 자체 ScrollView를 가진 관리/레이어 옵션은 이중 세로 스크롤을 만들지 않습니다.
                 toolPanel.frame(maxWidth: .infinity)
             } else {
                 ScrollView(.vertical) {
@@ -230,10 +248,8 @@ extension EditorView {
     @ViewBuilder
     func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
         if tool == .actions {
-            GeometryReader { geometry in
-                EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("main",id:clip.id)) {
-                    sharedVideoActionGrid(clip, layer: nil, availableWidth: geometry.size.width)
-                }
+            EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("main",id:clip.id)) {
+                sharedVideoActionGrid(clip, layer: nil)
             }.frame(height: 52).accessibilityIdentifier("editor.mainClipPanel")
         } else {
         VStack(spacing: 2) {
@@ -252,8 +268,6 @@ extension EditorView {
                     if let draft = mainClipRotationDraft {
                         mainClipRotationControls(draft)
                     }
-                case .order:
-                    mainClipOrderControls(clip)
                 case .more:
                     mainClipMoreControls
                 }
@@ -307,22 +321,9 @@ extension EditorView {
         sharedVideoActionGrid(clip, layer: nil)
     }
 
-    func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?, availableWidth: CGFloat = 0) -> some View {
-        let shortcuts = EditorToolbarMetrics.videoShortcutCount(availableWidth: availableWidth, baseCount: SharedVideoTool.allCases.count)
-        let visual: [(AdvancedVisualTab, String)] = [(.opacity, "circle.lefthalf.filled"), (.animation, "sparkles"), (.mask, "circle.dashed"), (.chroma, "eyedropper"), (.cutout, "person.crop.rectangle")]
-        return HStack(spacing: EditorToolbarMetrics.spacing) {
+    func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
+        HStack(spacing: EditorToolbarMetrics.spacing) {
             ForEach(SharedVideoTool.allCases) { tool in
-                if tool == .more, shortcuts > 0 {
-                    if layer == nil && shortcuts >= 1 {
-                        mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }.disabled(audioBusy || importing)
-                    }
-                    if layer == nil && shortcuts >= 2 {
-                        mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }.disabled(audioBusy || importing)
-                    }
-                    ForEach(Array(visual.prefix(max(0, shortcuts - (layer == nil ? 2 : 0))).enumerated()), id: \.offset) { _, entry in
-                        sharedVisualAction(entry.0, icon: entry.1, layer: layer)
-                    }
-                }
                 mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete) {
                     performSharedVideoTool(tool, clip: clip, layer: layer)
                 }
@@ -362,6 +363,9 @@ extension EditorView {
             case .scale: beginAdvancedVisual(.scale, layer: layer)
             case .position: beginAdvancedVisual(.position, layer: layer)
             case .volume: beginAdvancedVisual(.volume, layer: layer)
+            case .opacity: beginAdvancedVisual(.opacity, layer: layer)
+            case .animation: beginAdvancedVisual(.animation, layer: layer)
+            case .mask: beginAdvancedVisual(.mask, layer: layer)
             case .duplicate: duplicateContextualPIP(layer)
             case .delete: deleteContextualPIP(layer)
             case .more: contextualMoreTrack = .pip(layer.id)
@@ -376,6 +380,9 @@ extension EditorView {
             case .scale: beginAdvancedVisual(.scale)
             case .position: beginAdvancedVisual(.position)
             case .volume: beginAdvancedVisual(.volume)
+            case .opacity: beginAdvancedVisual(.opacity)
+            case .animation: beginAdvancedVisual(.animation)
+            case .mask: beginAdvancedVisual(.mask)
             case .duplicate: duplicateClip(clip)
             case .delete: removeClip(clip)
             case .more: mainClipTool = .more
@@ -383,14 +390,12 @@ extension EditorView {
         }
     }
 
-    // Both more menus start with exactly the same genuinely supported tools.
+    // 기본 행에 없는 고급 영상 조절만 더보기에 표시합니다.
     func sharedVideoMoreControls(layer: VideoLayer? = nil) -> some View {
-        EditorActionSection(title: "영상 조절") {
-            sharedVisualAction(.opacity, icon: "circle.lefthalf.filled", layer: layer)
-            sharedVisualAction(.mask, icon: "circle.dashed", layer: layer)
-            sharedVisualAction(.chroma, icon: "eyedropper", layer: layer)
-            sharedVisualAction(.cutout, icon: "person.crop.rectangle", layer: layer)
-            sharedVisualAction(.animation, icon: "sparkles", layer: layer)
+        EditorActionSection(title: "고급 영상 조절") {
+            ForEach(EditorVideoMenuCatalog.moreVisualTabs) { tab in
+                sharedVisualAction(tab, icon: tab == .chroma ? "eyedropper" : "person.crop.rectangle", layer: layer)
+            }
         }
     }
 
@@ -434,35 +439,13 @@ extension EditorView {
         }.disabled(audioBusy)
     }
 
-    func mainClipOrderControls(_ clip: EditClip) -> some View {
-        let index = project.clips.firstIndex(where: { $0.id == clip.id }) ?? 0
-        return VStack(spacing: 6) {
-            HStack(spacing: 5) {
-                mainClipAction("왼쪽으로", icon: "arrow.left") { moveSelectedClip(direction: -1) }
-                    .disabled(index == 0).opacity(index == 0 ? 0.4 : 1)
-                mainClipAction("오른쪽으로", icon: "arrow.right") { moveSelectedClip(direction: 1) }
-                    .disabled(index >= project.clips.count - 1).opacity(index >= project.clips.count - 1 ? 0.4 : 1)
-            }
-            Text("클립 \(index + 1)/\(project.clips.count) · 타임라인에서 길게 눌러 이동할 수도 있어요.")
-                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }.disabled(audioBusy)
-    }
-
     var mainClipMoreControls: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls().id("visual")
-            EditorActionSection(title: "필터 및 효과") {
-                mainClipAction("필터·보정", icon: "camera.filters") { openMainClipGlobalTool("필터") }
-                mainClipAction("효과", icon: "sparkles") { openMainClipGlobalTool("효과") }
-            }.id("color")
             EditorActionSection(title: "시간 및 움직임") {
                 mainClipAction("Pan & Zoom", icon: "viewfinder") {
                     if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
-                mainClipAction("키프레임 편집", icon: "diamond") {
-                    if let clip = selectedClip { beginMotionEditor(target: .main(clip.id)) }
-                }.disabled(selectedClip == nil)
                 mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
                 mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
                 mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
@@ -477,14 +460,16 @@ extension EditorView {
                 mainClipAction("활동도 하이라이트", icon: "sparkles") { beginSmartClipEdit(.highlights) }
                     .disabled(selectedClip == nil)
             }.id("smart")
-            EditorActionSection(title: "메인 영상 관리") {
-                mainClipAction("순서", icon: "arrow.left.arrow.right") { mainClipTool = .order }
-                mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
-                if let clip = selectedClip, videoHasOriginalAudio(clip),
-                   clip.originalAudioDetached == true || audioCue(id: clip.id) != nil {
-                    originalAudioVideoButton(clip)
-                }
-            }.id("other")
+            // 연결/재연결은 오디오 행에서 실행합니다. 분리된 행까지 삭제된
+            // 경우에만 메인 영상에서 원본 소리를 복원할 수 있습니다.
+            if let clip = selectedClip, videoHasOriginalAudio(clip),
+               clip.originalAudioDetached == true, project.detachedOriginalAudio(for: clip.id).isEmpty {
+                EditorActionSection(title: "원본 소리") {
+                    mainClipAction("소리 복원", icon: "link.badge.plus") {
+                        requestOriginalAudioReconnect(clipID: clip.id)
+                    }.disabled(audioBusy).accessibilityIdentifier("editor.video.reconnectOriginal")
+                }.id("other")
+            }
         }.scrollTargetLayout().disabled(audioBusy)
             .accessibilityIdentifier("editor.mainClip.more.tools")
     }
@@ -718,7 +703,12 @@ extension EditorView {
         pausePlayback()
         let start = updated.layer?.start ?? clipStart(updated.original)
         let duration = updated.clip.duration
-        if playhead < start || playhead >= start + duration {
+        if advancedVisualTab == .animation, let range = detailPlaybackRange {
+            // 프리셋 선택 뒤에는 해당 시작/종료/반복 구간의 첫 프레임을 표시합니다.
+            trimPausedBoundary = nil
+            playhead = range.lowerBound
+            timelineViewportOffset = 0
+        } else if playhead < start || playhead >= start + duration {
             seek(to: min(project.duration, start + min(0.03, duration / 2)))
         }
         advancedVisualRefresh?.cancel(); advancedVisualRefresh = nil
@@ -781,10 +771,6 @@ extension EditorView {
         // 프로젝트 단위 작업은 현재 선택, 커서, 도구 화면을 건드리지 않습니다.
         pushUndo(); project = updated
         persist(); refreshPreview()
-    }
-
-    func openMainClipGlobalTool(_ tool: String) {
-        chooseTool(tool)
     }
 
     func captureToolReturnRoute() -> EditorToolReturnRoute {

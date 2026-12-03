@@ -1259,24 +1259,6 @@ extension EditorView {
         return state
     }
 
-    @ViewBuilder
-    func originalAudioVideoButton(_ clip: EditClip) -> some View {
-        if clip.originalAudioDetached == true {
-            let related = project.detachedOriginalAudio(for: clip.id)
-            mainClipAction(related.isEmpty ? "소리 복원" : "재연결", icon: "link.badge.plus") {
-                requestOriginalAudioReconnect(clipID: clip.id)
-            }.disabled(audioBusy || related.contains(where: { $0.locked == true }))
-                .accessibilityIdentifier("editor.video.reconnectOriginal")
-        } else if let cue = audioCue(id: clip.id) {
-            mainClipAction(audioExtracting ? "분리 중…" : "연결 해제", icon: "link") {
-                detachOriginalAudio(cue)
-            }.disabled(audioBusy || cue.locked == true)
-                .accessibilityIdentifier("editor.video.detachOriginal")
-        } else {
-            mainClipAction("캔버스", icon: "rectangle") { openMainClipGlobalTool("캔버스") }
-        }
-    }
-
     func makeOriginalAudioReconnectRequest(clipID: UUID, preferredCueID: UUID?) -> OriginalAudioReconnectRequest? {
         guard project.clips.contains(where: { $0.id == clipID && $0.originalAudioDetached == true }),
               let expected = project.originalAudioCandidate(id: clipID),
