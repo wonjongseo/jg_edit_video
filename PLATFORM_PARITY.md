@@ -316,3 +316,8 @@ Apple 앱 빌드 및 QA 전 실제 동작/성능 성공으로 판정하지 않�
 
 - iPad Development Lite 실제 EXC_BAD_ACCESS 보고: SwiftUI 생명주기·프레젠테이션 타입 깊이 제한 및 독립 메타데이터 호스트 적용. iPhone/iPad/Mac 공통 코드, 원래 기능/저장/빌드 구성 불변. 실제 최적화 빌드 및 진입·재진입/시트/트랙 메타데이터 검수 대기.
 - Android 사용자 보류 유지, 코드 변경 없음.
+
+## v1.1.71 — Mac Catalyst 받아쓰기 PCM 호환성 (TEXT-001, BUILD-001, QA-26c)
+
+- 브랜치 `fix/mac-catalyst-dictation-pcm-copy`: iPhone/iPad/Mac 공통 AVAudioPCMBuffer 채널 복사, 기존 변환·권한·오류 처리 유지. Mac Catalyst Development Lite 컴파일 오류에 대한 코드 대응이며 실제 Apple SDK 빌드/마이크 입력은 미검증.
+- Android 사용자 보류 유지, 코드 변경 없음.

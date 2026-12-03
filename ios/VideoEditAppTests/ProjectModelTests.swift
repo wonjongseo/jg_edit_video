@@ -1027,6 +1027,74 @@ final class ProjectModelTests: XCTestCase {
     }
 
 
+    private func assertDictationPCMBufferCopy<T: Equatable>(
+        format commonFormat: AVAudioCommonFormat, values: [T],
+        data: (AVAudioPCMBuffer) -> UnsafePointer<UnsafeMutablePointer<T>>?
+    ) throws {
+        for channelCount in [AVAudioChannelCount(1), AVAudioChannelCount(2)] {
+            for interleaved in [false, true] {
+                let format = try XCTUnwrap(AVAudioFormat(commonFormat: commonFormat, sampleRate: 48_000,
+                                                        channels: channelCount, interleaved: interleaved))
+                let source = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8))
+                let destination = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 6))
+                source.frameLength = 3
+                let sourceData = try XCTUnwrap(data(source))
+                for channel in 0..<Int(channelCount) {
+                    for frame in 0..<3 {
+                        sourceData[channel][frame * source.stride] = values[channel * 3 + frame]
+                    }
+                }
+                XCTAssertTrue(TextDictationPCMBufferCopy.copy(source, to: destination))
+                XCTAssertEqual(destination.frameLength, 3)
+                let destinationData = try XCTUnwrap(data(destination))
+                // 입력 탭의 메모리를 재사용해도 복사한 샘플은 바뀌지 않아야 합니다.
+                sourceData[0][0] = values[5]
+                for channel in 0..<Int(channelCount) {
+                    for frame in 0..<3 {
+                        XCTAssertEqual(destinationData[channel][frame * destination.stride], values[channel * 3 + frame])
+                    }
+                }
+                source.frameLength = 0
+                XCTAssertTrue(TextDictationPCMBufferCopy.copy(source, to: destination))
+                XCTAssertEqual(destination.frameLength, 0)
+            }
+        }
+    }
+
+    func testDictationPCMBufferCopyFloat32() throws {
+        try assertDictationPCMBufferCopy(format: .pcmFormatFloat32,
+                                         values: [Float(0.1), -0.2, 0.3, -0.4, 0.5, -0.6]) { $0.floatChannelData }
+    }
+
+    func testDictationPCMBufferCopyInt16() throws {
+        try assertDictationPCMBufferCopy(format: .pcmFormatInt16,
+                                         values: [Int16(100), -200, 300, -400, 500, -600]) { $0.int16ChannelData }
+    }
+
+    func testDictationPCMBufferCopyInt32() throws {
+        try assertDictationPCMBufferCopy(format: .pcmFormatInt32,
+                                         values: [Int32(100_000), -200_000, 300_000, -400_000, 500_000, -600_000]) { $0.int32ChannelData }
+    }
+
+    func testDictationPCMBufferCopyRejectsIncompatibleDestination() throws {
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                                                channels: 2, interleaved: false))
+        let source = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4))
+        let small = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2))
+        let differentFormat = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 44_100,
+                                                         channels: 2, interleaved: false))
+        let different = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: differentFormat, frameCapacity: 4))
+        source.frameLength = 4
+        small.frameLength = 1
+        different.frameLength = 1
+        XCTAssertFalse(TextDictationPCMBufferCopy.copy(source, to: small))
+        XCTAssertFalse(TextDictationPCMBufferCopy.copy(source, to: different))
+        XCTAssertFalse(TextDictationPCMBufferCopy.copy(source, to: source))
+        XCTAssertEqual(small.frameLength, 1)
+        XCTAssertEqual(different.frameLength, 1)
+        XCTAssertEqual(source.frameLength, 4)
+    }
+
     func testDictationPartialResultsReplaceHypothesisAndPreserveTypedText() {
         XCTAssertEqual(TextDictationPolicy.appending("오늘", to: "제목"), "제목 오늘")
         XCTAssertEqual(TextDictationPolicy.appending("오늘 날씨", to: "제목"), "제목 오늘 날씨")

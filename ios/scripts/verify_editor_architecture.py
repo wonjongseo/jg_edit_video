@@ -225,3 +225,19 @@ assert ".task(id: requestID)" in host_stage and "guard requestID != nil, !Task.i
 assert "guard !showExport, scenePhase != .background else { return nil }" in editor
 assert "testEditorRuntimeMountAndReopenWithMedia" in (root / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
 print("QA-26b static runtime type boundaries, metadata task isolation and smoke-test registration check passed.")
+
+# QA-26c: 플랫폼별 AudioBufferList 포인터 도우미 대신 공통 PCM 채널 API를 사용합니다.
+dictation_media = (views / "EditorMediaServices.swift").read_text()
+assert "UnsafeMutableAudioBufferListPointer" not in dictation_media
+pcm_copy = between(dictation_media, "enum TextDictationPCMBufferCopy", "enum TextDictationPolicy")
+for channel_data in ("floatChannelData", "int16ChannelData", "int32ChannelData"):
+    assert f"source.{channel_data}, destination.{channel_data}" in pcm_copy
+assert "source.frameLength <= destination.frameCapacity" in pcm_copy
+assert "source.stride == stride, destination.stride == stride" in pcm_copy
+assert "let buffers = interleaved ? 1 : channels" in pcm_copy
+assert "TextDictationPCMBufferCopy.copy(buffer, to: converted)" in dictation_media
+assert "AVAudioConverter(from: source, to: format)" in dictation_media
+pcm_tests = (root / "VideoEditAppTests/ProjectModelTests.swift").read_text()
+for name in ("Float32", "Int16", "Int32", "RejectsIncompatibleDestination"):
+    assert f"func testDictationPCMBufferCopy{name}(" in pcm_tests
+print("QA-26c static Catalyst-compatible PCM copy and regression test registration check passed.")

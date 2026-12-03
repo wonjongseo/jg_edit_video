@@ -219,3 +219,9 @@
 - `EditorPerformanceTests.testEditorRuntimeMountAndReopenWithMedia`: 번들 영상 복사본·임시 프로젝트 라이브러리로 UIKit 테스트 윈도우에 SwiftUI 편집기를 실제 마운트 및 제거하고 재진입한다. Xcode/Apple 기기가 없어 실행하지 못함.
 - 실기기에서 기존 충돌 프로젝트 및 신규 짧은 영상으로 편집 진입/닫기 3회, 회전·전체화면·내보내기 시트 열기/닫기·백그라운드 복귀, 미리보기/파형/PIP·시트/기존 이력 확인. Development Lite의 -O 최적화 유지. 동일 충돌 시 전체 심볼화 스택 및 Exception Codes로 원인 추가 분석.
 - Mac에서 최적화된 구성의 단일 테스트: `xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -configuration 'Development Lite' -destination 'platform=iOS,id=<DEVICE_UDID>' -only-testing:VideoEditAppTests/EditorPerformanceTests/testEditorRuntimeMountAndReopenWithMedia test`. 실제 사용 중인 기기의 UDID로 치환한다. 기존 5개 구성 컴파일 및 XCTest 별도.
+
+## v1.1.71 — Mac Catalyst 받아쓰기 컴파일 오류 (QA-26c)
+
+- 기준 main `2174d5c`, 브랜치 `fix/mac-catalyst-dictation-pcm-copy`. 사용자 보고: Development Lite의 EditorMediaServices.swift에서 UnsafeMutableAudioBufferListPointer 미정의 오류 2건. 해당 경로를 AVAudioPCMBuffer 타입별 채널 복사로 대체.
+- XCTest 4개 작성: Float32/Int16/Int32 각각 모노/스테레오·인터리브/비인터리브 PCM, 독립 메모리·프레임 길이·빈 버퍼, 용량 부족/형식 불일치/동일 객체 거부.
+- `git diff --check`, `python3 ios/scripts/verify_editor_architecture.py`, `python3 ios/scripts/verify_build_resources.py` 통과. 이 환경에 Apple SDK/Xcode가 없어 Mac Catalyst 빌드와 XCTest 실행은 미검증. 사용자 Mac에서 Development Lite 및 다른 구성 재빌드, 마이크 권한/부분 받아쓰기/중단·취소·오류 후 재시도, iPhone/iPad 동일 동작 확인 필요. Android 보류.

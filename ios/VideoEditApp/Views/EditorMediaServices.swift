@@ -10,6 +10,57 @@ import Translation
 import AudioToolbox
 import Vision
 
+// 탭의 재사용 PCM 메모리를 독립 버퍼에 복사합니다. Catalyst와 iOS 공통 채널 API만 사용합니다.
+enum TextDictationPCMBufferCopy {
+    static func supports(_ format: AVAudioFormat) -> Bool {
+        switch format.commonFormat {
+        case .pcmFormatFloat32, .pcmFormatInt16, .pcmFormatInt32: return true
+        default: return false
+        }
+    }
+
+    static func copy(_ source: AVAudioPCMBuffer, to destination: AVAudioPCMBuffer) -> Bool {
+        guard source !== destination, source.format == destination.format,
+              supports(source.format), source.frameLength <= source.frameCapacity,
+              source.frameLength <= destination.frameCapacity else { return false }
+        let channels = Int(source.format.channelCount)
+        guard channels > 0 else { return false }
+        let interleaved = source.format.isInterleaved
+        let stride = interleaved ? channels : 1
+        guard source.stride == stride, destination.stride == stride else { return false }
+        let (samples, overflow) = Int(source.frameLength).multipliedReportingOverflow(by: stride)
+        guard !overflow else { return false }
+        let previousLength = destination.frameLength
+        destination.frameLength = source.frameLength
+        guard samples > 0 else { return true }
+        // 인터리브는 첫 채널 포인터에서 전체 프레임을, 비인터리브는 채널별로 복사합니다.
+        let buffers = interleaved ? 1 : channels
+        let copied: Bool
+        switch source.format.commonFormat {
+        case .pcmFormatFloat32:
+            copied = copySamples(source.floatChannelData, destination.floatChannelData, buffers: buffers, samples: samples)
+        case .pcmFormatInt16:
+            copied = copySamples(source.int16ChannelData, destination.int16ChannelData, buffers: buffers, samples: samples)
+        case .pcmFormatInt32:
+            copied = copySamples(source.int32ChannelData, destination.int32ChannelData, buffers: buffers, samples: samples)
+        default:
+            copied = false
+        }
+        if !copied { destination.frameLength = previousLength }
+        return copied
+    }
+
+    private static func copySamples<T>(_ source: UnsafePointer<UnsafeMutablePointer<T>>?,
+                                       _ destination: UnsafePointer<UnsafeMutablePointer<T>>?,
+                                       buffers: Int, samples: Int) -> Bool {
+        guard let source, let destination else { return false }
+        for index in 0..<buffers {
+            destination[index].update(from: UnsafePointer(source[index]), count: samples)
+        }
+        return true
+    }
+}
+
 // 텍스트 받아쓰기는 녹음 파일·오디오 트랙을 만들지 않고 현재 초안에만 문자열을 반영합니다.
 enum TextDictationPolicy {
     static func appending(_ transcript: String, to original: String) -> String {
@@ -159,8 +210,9 @@ private final class TextDictationAudioBridge: @unchecked Sendable {
 
     init?(source: AVAudioFormat, format: AVAudioFormat, input: AsyncStream<AnalyzerInput>.Continuation,
           onFailure: @escaping @Sendable (String) -> Void) {
-        let converter = source == format ? nil : AVAudioConverter(from: source, to: format)
-        guard source == format || converter != nil else { return nil }
+        let canCopy = source == format && TextDictationPCMBufferCopy.supports(format)
+        let converter = canCopy ? nil : AVAudioConverter(from: source, to: format)
+        guard canCopy || converter != nil else { return nil }
         self.converter = converter; self.format = format; self.input = input; self.onFailure = onFailure
     }
 
@@ -186,18 +238,8 @@ private final class TextDictationAudioBridge: @unchecked Sendable {
                 fail("마이크 오디오 형식을 변환하지 못했습니다."); return
             }
         } else {
-            converted.frameLength = buffer.frameLength
-            let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
-            let destination = UnsafeMutableAudioBufferListPointer(converted.mutableAudioBufferList)
-            guard source.count == destination.count else {
-                fail("마이크 오디오 채널을 복사하지 못했습니다."); return
-            }
-            for index in source.indices {
-                guard let from = source[index].mData, let to = destination[index].mData,
-                      destination[index].mDataByteSize >= source[index].mDataByteSize else {
-                    fail("마이크 오디오 버퍼를 복사하지 못했습니다."); return
-                }
-                memcpy(to, from, Int(source[index].mDataByteSize))
+            guard TextDictationPCMBufferCopy.copy(buffer, to: converted) else {
+                fail("마이크 오디오 버퍼를 복사하지 못했습니다."); return
             }
         }
         if converted.frameLength > 0 {
