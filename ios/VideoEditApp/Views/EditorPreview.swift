@@ -246,7 +246,10 @@ extension EditorView {
                 .opacity(displayed.opacity)
                 .position(geometry.center)
             if guide == .resize {
-                directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas)
+                // 텍스트 상자 탭만 기존 폭/높이 손잡이로 정밀 편집합니다.
+                // 일반 선택과 스티커 조절은 네 모서리 자체를 크기 조절 핸들로 사용합니다.
+                directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas,
+                    cornersOnly:editingTab != "텍스트 상자")
             }
         }.frame(width:canvas.width,height:canvas.height)
     }
@@ -342,8 +345,8 @@ extension EditorView {
     }
 
     func directPreviewResizeHandles(target: TrackKind, geometry: PreviewObjectGeometry,
-                                     pose: VisualMotionValue, canvas: CGSize) -> some View {
-        PreviewObjectResizeHandles(geometry:geometry,onChange:{ edge,translation in
+                                     pose: VisualMotionValue, canvas: CGSize, cornersOnly: Bool = false) -> some View {
+        PreviewObjectResizeHandles(geometry:geometry,cornersOnly:cornersOnly,onChange:{ edge,translation in
             guard beginDirectPreviewTransform(target:target,operation:.resize(edge),geometry:geometry,pose:pose,canvas:canvas),
                   var draft = previewObjectDraft else { return }
             draft.resize(edge:edge,translation:translation)

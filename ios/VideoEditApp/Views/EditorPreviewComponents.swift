@@ -542,7 +542,8 @@ struct PreviewSelectionCorners: View {
 
 struct PreviewSelectionCornerShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let bounds = rect.insetBy(dx: 1.75, dy: 1.75)
+        let inset = PreviewObjectGeometry.selectionInset(size:rect.size)
+        let bounds = rect.insetBy(dx: inset, dy: inset)
         guard bounds.width > 0, bounds.height > 0 else { return Path() }
         let length = min(10, min(bounds.width * 0.22, bounds.height * 0.22))
         let x0 = bounds.minX, x1 = bounds.maxX, y0 = bounds.minY, y1 = bounds.maxY
@@ -559,6 +560,21 @@ struct PreviewSelectionCornerShape: Shape {
 // 미리보기의 회전·앵커·비균등 배율과 동일한 좌표계에서 손잡이 위치 및 드래그 방향을 계산합니다.
 enum PreviewResizeEdge: String, CaseIterable {
     case leading, trailing, top, bottom
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    static let sides: [Self] = [.leading, .trailing, .top, .bottom]
+    static let corners: [Self] = [.topLeading, .topTrailing, .bottomLeading, .bottomTrailing]
+
+    var cornerSigns: CGPoint? {
+        switch self {
+        case .topLeading: return CGPoint(x: -1, y: -1)
+        case .topTrailing: return CGPoint(x: 1, y: -1)
+        case .bottomLeading: return CGPoint(x: -1, y: 1)
+        case .bottomTrailing: return CGPoint(x: 1, y: 1)
+        default: return nil
+        }
+    }
+    var isCorner: Bool { cornerSigns != nil }
     var horizontal: Bool { self == .leading || self == .trailing }
     var sign: CGFloat { self == .leading || self == .top ? -1 : 1 }
     var title: String {
@@ -567,6 +583,10 @@ enum PreviewResizeEdge: String, CaseIterable {
         case .trailing: return "오른쪽"
         case .top: return "위쪽"
         case .bottom: return "아래쪽"
+        case .topLeading: return "왼쪽 위 모서리"
+        case .topTrailing: return "오른쪽 위 모서리"
+        case .bottomLeading: return "왼쪽 아래 모서리"
+        case .bottomTrailing: return "오른쪽 아래 모서리"
         }
     }
 }
@@ -579,6 +599,11 @@ struct PreviewObjectGeometry {
     let scaleY: CGFloat
     let degrees: Double
 
+    static func selectionInset(size: CGSize) -> CGFloat {
+        // 아주 작은 대상도 L자 가이드와 그 사이의 이동 영역을 잃지 않도록 합니다.
+        max(0,min(1.75,min(size.width,size.height)*0.125))
+    }
+
     private func rotate(_ point: CGPoint) -> CGPoint {
         let angle = CGFloat(degrees * .pi / 180)
         return CGPoint(x: point.x * cos(angle) - point.y * sin(angle),
@@ -590,8 +615,8 @@ struct PreviewObjectGeometry {
     }
 
     func point(_ edge: PreviewResizeEdge) -> CGPoint {
-        let x: CGFloat = edge.horizontal ? (edge.sign < 0 ? 0 : 1) : 0.5
-        let y: CGFloat = edge.horizontal ? 0.5 : (edge.sign < 0 ? 0 : 1)
+        let x: CGFloat = edge.cornerSigns.map { ($0.x + 1) / 2 } ?? (edge.horizontal ? (edge.sign < 0 ? 0 : 1) : 0.5)
+        let y: CGFloat = edge.cornerSigns.map { ($0.y + 1) / 2 } ?? (edge.horizontal ? 0.5 : (edge.sign < 0 ? 0 : 1))
         let pivot = CGPoint(x: center.x + (anchor.x - 0.5) * size.width,
                             y: center.y + (anchor.y - 0.5) * size.height)
         let vector = rotate(CGPoint(x: (x-anchor.x)*size.width*scaleX,
@@ -599,8 +624,30 @@ struct PreviewObjectGeometry {
         return CGPoint(x:pivot.x+vector.x,y:pivot.y+vector.y)
     }
 
+    func guidePoint(_ edge: PreviewResizeEdge) -> CGPoint {
+        let outer = point(edge)
+        guard let signs = edge.cornerSigns else { return outer }
+        let inset = Self.selectionInset(size:size)
+        let offset = rotate(CGPoint(x:-signs.x*inset*scaleX,y:-signs.y*inset*scaleY))
+        return CGPoint(x:outer.x+offset.x,y:outer.y+offset.y)
+    }
+
     // 드래그는 화면 좌표이므로 회전된 손잡이의 법선에 투영합니다.
     func factor(_ edge: PreviewResizeEdge, translation: CGSize) -> Double {
+        if let signs = edge.cornerSigns {
+            // 두 축을 함께 확대하는 대각선 조작. 회전된 실제 모서리의 방향을 사용하되
+            // 매우 작은 대상이나 앵커와 겹치는 모서리에서는 중앙 기준 대각선을 사용합니다.
+            let corner = point(edge)
+            var vector = CGPoint(x:corner.x-center.x,y:corner.y-center.y)
+            if hypot(vector.x,vector.y) < 1 {
+                vector = rotate(CGPoint(x:signs.x*size.width*scaleX/2,y:signs.y*size.height*scaleY/2))
+            }
+            let length = hypot(vector.x,vector.y)
+            guard length.isFinite, length > 0 else { return 1 }
+            let projected = (translation.width*vector.x + translation.height*vector.y)/length
+            guard projected.isFinite else { return 1 }
+            return max(0.05,Double(1 + projected/max(12,length)))
+        }
         let direction = normal(edge)
         let projected = translation.width*direction.x + translation.height*direction.y
         let fraction = edge.horizontal ? anchor.x : anchor.y
@@ -610,24 +657,47 @@ struct PreviewObjectGeometry {
         return max(0.05, Double(1 + projected/max(12,length*max(0.1,distance))))
     }
 
+    // 비율 잠금이 해제된 스티커 모서리는 회전된 가로/세로 축을 독립적으로 조절합니다.
+    func cornerAxisFactors(_ edge: PreviewResizeEdge, translation: CGSize) -> CGSize {
+        guard let signs = edge.cornerSigns else { return CGSize(width:1,height:1) }
+        let horizontal = rotate(CGPoint(x:signs.x,y:0))
+        let vertical = rotate(CGPoint(x:0,y:signs.y))
+        let dx = translation.width*horizontal.x + translation.height*horizontal.y
+        let dy = translation.width*vertical.x + translation.height*vertical.y
+        let width = size.width*scaleX/2, height = size.height*scaleY/2
+        guard dx.isFinite, dy.isFinite, width.isFinite, height.isFinite, width > 0, height > 0 else {
+            return CGSize(width:1,height:1)
+        }
+        return CGSize(width:max(0.05,1+dx/max(12,width)),height:max(0.05,1+dy/max(12,height)))
+    }
+
     var handleTouchSize: CGFloat {
         // 작은 스티커에서는 이웃 손잡이가 중심 이동 영역을 가리지 않도록 합니다.
         min(44,max(20,min(size.width*scaleX,size.height*scaleY)*0.66))
+    }
+
+    var cornerTouchSize: CGFloat {
+        // 모서리의 시각적 선보다 넓게 잡되 작은 대상의 내부 이동 영역은 남깁니다.
+        let inset = Self.selectionInset(size:size)
+        let width = (size.width-2*inset)*scaleX
+        let height = (size.height-2*inset)*scaleY
+        return max(1,min(44,min(width,height)*0.66))
     }
 }
 
 struct PreviewObjectResizeHandles: View {
     let geometry: PreviewObjectGeometry
+    var cornersOnly: Bool = false
     let onChange: (PreviewResizeEdge, CGSize) -> Void
     let onEnd: (PreviewResizeEdge) -> Void
     let onCancel: (PreviewResizeEdge) -> Void
 
     var body: some View {
         ZStack(alignment:.topLeading) {
-            ForEach(PreviewResizeEdge.allCases, id:\.self) { edge in
-                PreviewObjectResizeHandle(edge:edge, touchSize:geometry.handleTouchSize,
+            ForEach(cornersOnly ? PreviewResizeEdge.corners : PreviewResizeEdge.sides, id:\.self) { edge in
+                PreviewObjectResizeHandle(edge:edge, touchSize:edge.isCorner ? geometry.cornerTouchSize : geometry.handleTouchSize,
                     onChange:{ onChange(edge,$0) }, onEnd:{ onEnd(edge) }, onCancel:{ onCancel(edge) })
-                    .position(geometry.point(edge))
+                    .position(geometry.guidePoint(edge))
             }
         }
     }
@@ -642,9 +712,16 @@ private struct PreviewObjectResizeHandle: View {
     @GestureState private var active = false
 
     var body: some View {
-        Circle().fill(AppTheme.accent)
-            .overlay { Circle().stroke(Color.black.opacity(0.85),lineWidth:1.5) }
-            .frame(width:11,height:11)
+        ZStack {
+            if edge.isCorner {
+                // L자 가이드 자체를 잡습니다. 별도의 원형 표시는 그리지 않습니다.
+                Color.clear
+            } else {
+                Circle().fill(AppTheme.accent)
+                    .overlay { Circle().stroke(Color.black.opacity(0.85),lineWidth:1.5) }
+                    .frame(width:11,height:11)
+            }
+        }
             .frame(width:touchSize,height:touchSize)
             .contentShape(Rectangle())
             .highPriorityGesture(DragGesture(minimumDistance:2,coordinateSpace:.global)
@@ -703,6 +780,21 @@ struct PreviewObjectDraft {
 
     mutating func resize(edge: PreviewResizeEdge, translation: CGSize) {
         let factor = geometry.factor(edge,translation:translation)
+        if edge.isCorner {
+            // 일반 텍스트 크기(글자와 상자를 함께) 조절은 상자 폭/높이 조절과 구분합니다.
+            // 비율 고정과 텍스트는 기존 핀치와 동일한 스케일/키프레임 경로를 사용합니다.
+            if aspectLocked || originalOverlay?.text != nil {
+                applyTransform(factor:factor,degrees:0)
+            } else if var item = originalOverlay {
+                let factors = geometry.cornerAxisFactors(edge,translation:translation)
+                let x = min(4,max(0.25,Double(pose.axisScale.width*factors.width)))
+                let y = min(4,max(0.25,Double(pose.axisScale.height*factors.height)))
+                if abs(x-Double(pose.axisScale.width)) > 0.000001 { item.setDirectAxisScale(x,horizontal:true,at:time) }
+                if abs(y-Double(pose.axisScale.height)) > 0.000001 { item.setDirectAxisScale(y,horizontal:false,at:time) }
+                overlay = item
+            }
+            return
+        }
         guard abs(factor-1) > 0.000001 else { pip = originalPIP; overlay = originalOverlay; return }
         if var item = originalOverlay, item.text != nil {
             // 텍스트는 글자 왜곡 대신 상자 너비/높이를 조절합니다.

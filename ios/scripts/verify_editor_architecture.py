@@ -182,3 +182,16 @@ assert "updated[index].locked != true" in audio_model and "guard end <= duration
 assert "updated[index].start += shift" in audio_model and "spans.filter { $0.laneID == cue.laneID }" in audio_model
 assert "showTimelineManager && audioEditMessage != nil" in workspace and "audioEditMessage != nil && !showTimelineManager" in audio
 print("QA-17t static audio adjacent duplication, collision-only movement and atomic commit check passed.")
+
+# QA-17u: 일반 오버레이만 모서리 드래그로 전환하며 기존 정밀 상자/PIP의 손잡이를 보존합니다.
+preview = (views / "EditorPreview.swift").read_text()
+preview_components = (views / "EditorPreviewComponents.swift").read_text()
+assert 'cornersOnly:editingTab != "텍스트 상자"' in preview
+assert "cornersOnly: Bool = false" in preview
+assert "directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas)" in timeline
+assert "cornersOnly ? PreviewResizeEdge.corners : PreviewResizeEdge.sides" in preview_components
+assert "edge.isCorner ? geometry.cornerTouchSize : geometry.handleTouchSize" in preview_components
+assert ".position(geometry.guidePoint(edge))" in preview_components and "selectionInset(size:" in preview_components
+assert "if edge.isCorner {" in preview_components and "cornerAxisFactors" in preview_components
+assert "applyTransform(factor:factor,degrees:0)" in preview_components
+print("QA-17u static corner resize, precision box/PIP preservation and gesture routing check passed.")
