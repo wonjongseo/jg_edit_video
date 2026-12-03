@@ -41,3 +41,10 @@ xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentL
 8. 실제 초기/증분 빌드 시간 기록 후 main 병합.
 
 자동 검증과 실기기 검증은 별도다. 빌드 시간 개선 폭은 실제 측정 전 확정할 수 없다.
+
+
+## v1.1.43: 편집기 타입 검사 및 미디어 취소
+
+- EditorView의 생명주기 연결은 player → text → tool → lifecycle 순의 독립 `some View` 속성으로 유지한다. 긴 시작/종료·메모리·scenePhase·폰트 복원 콜백은 일반 함수로 분리하고 @State 저장소 및 뷰 식별자는 변경하지 않는다.
+- AVAssetExportSession을 `withTaskCancellationHandler`의 @Sendable 취소 클로저에서 직접 캡처하지 않는다. MainActorAssetExportOperation 및 AdvancedMediaProcessor actor가 세션 시작·완료·취소를 소유한다. 인코딩 자체는 비동기로 진행하고, 취소 전/중/후 경쟁 및 이전 작업과의 격리를 검증한다.
+- iPad DevelopmentLite 컴파일 차단 보고에 대한 소스 수정. 실제 Xcode 빌드 및 XCTest 검증은 QA-26a로 기록한다.

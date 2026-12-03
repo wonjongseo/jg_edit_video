@@ -478,184 +478,225 @@ struct EditorView: View {
         return tools.filter { basic.contains($0.1) || $0.1 == activeTool }
     }
 
-    // SwiftUI 타입 추론 부담을 줄이기 위해 화면과 프레젠테이션을 나눕니다.
-    var editorLifecycleContent: some View {
+    // opaque View 경계마다 타입 검사를 분리합니다. 뷰 ID와 @State 소유권은 그대로 유지합니다.
+    // 알림/생명주기 클로저의 복잡한 본문은 일반 함수에서 독립적으로 타입 검사합니다.
+    private var editorPlayerLifecycleContent: some View {
         editorScreen
-        .environment(\.timelineMediaSuspended, showExport || scenePhase == .background)
-        .onPreferenceChange(EditingPreviewSizeKey.self) { size in
-            if motionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil && size.width > 0 && size.height > 0 { editingPreviewSize = size }
-        }
-        .toolbar(.hidden, for: .navigationBar)
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
-            guard let item = notification.object as? AVPlayerItem, item === player.currentItem,
-                  wantsPlayback, !isSeeking, !previewLoading,
-                  player.currentTime().seconds >= project.duration - 0.08 else { return }
-            if let range = motionLoopRange ?? transitionPlaybackRange {
-                playhead = range.lowerBound
-                seekPreview(playAfter: true)
-                return
-            }
-            let end = detailPlaybackRange?.upperBound ?? project.duration
-            if let range = detailPlaybackRange {
-                trimPausedBoundary = (logical: end, lower: range.lowerBound)
-            }
-            pausePlayback()
-            playhead = end
-            schedulePreviewStill(item: item, logicalTime: playhead)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
-            guard let item = notification.object as? AVPlayerItem, item === player.currentItem else { return }
-            pausePlayback()
-            let failure = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) ?? item.error
-            previewError = failure.map { compositionErrorDetails($0) } ?? "영상 재생 중 합성 오류가 발생했습니다."
-        }
-        .task(id: mediaMetadataKey + "|" + String(showExport || scenePhase == .background)) {
-            guard !showExport, scenePhase != .background else { return }
-            await loadTrackMetadata()
-        }
-        .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
-        .onChange(of: textTab) { _, tab in if tab != "입력" { textDictation.cancel() } }
-        .onChange(of: textMode) { _, active in if !active { textDictation.cancel() } }
-        .onChange(of: editingOverlay) { _, _ in if textDictation.isBusy { textDictation.cancel() } }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
-            if let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-               AVAudioSession.InterruptionType(rawValue: raw) == .began, textDictation.isBusy {
-                textDictation.cancel()
-            }
-        }
-        .onChange(of: audioTimelineTool) { _, tool in
-            if tool != .fade, audioSoloPreviewCueID != nil {
-                audioSoloPreviewCueID = nil; fadeAuditionRange = nil
-                refreshPreview()
-            }
-        }
-        .onChange(of: rememberToolScroll) { _, _ in browseMemory.clearToolOffsets() }
-        .onChange(of: mainClipTool) { _, tool in
-            if tool != .rotation { discardMainClipRotationDraft() }
-        }
-        .onChange(of: selectedClipID) { _, id in
-            if let draft = mainClipRotationDraft, draft.original.id != id { discardMainClipRotationDraft() }
-        }
-        .onChange(of: project.clips) { _, clips in
-            if let draft = mainClipRotationDraft, !clips.contains(draft.original) { discardMainClipRotationDraft() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            cancelMotionWarmup()
-            TimelineThumbnailCache.images.removeAllObjects()
-            TimelineWaveformCache.values.removeAllObjects()
-            FrameRasterStore.clearMemory()
-            GIFPreviewSource.clearMemory()
-            LazyGIFArtwork.clearMemory()
-            OverlayArtwork.clearLayoutCache()
-            FrameRenderPipeline.clearCaches()
-            Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background || (phase == .inactive && textDictation.phase == .listening) {
-                textDictation.cancel()
-            }
-            if phase == .background {
-                captionRecognitionTask?.cancel()
-                if trimDragClipID != nil { scrubNeedsResumeSeek = true }
-                cancelMainTrim()
-                cancelTrackTrim(restorePreview: false)
-                if pipTrimID != nil { clearTrimFrameSession() }
-                if scrubStart != nil {
-                    scrubNeedsResumeSeek = true
-                    stopTimelineScrub()
-                }
-                if motionDraft != nil {
-                    motionResumeRefresh = true
-                }
-                motionPlayAfterBuild = false; cancelMotionFastFrame(); cancelMotionWarmup()
-                resetOverlayMove()
-                trackRowGestureID = nil
-                trackRowDrag = nil
-                trackDrag = nil
-                timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropTarget = nil
-                resetClipDrag(); resetTimelineMoveEdge()
-                stopAudioAudition()
-                pausePlayback(); finishRecording()
-                checkpointEditorCursor(force: true)
-            } else if phase == .active && recordingNeedsPreviewRefresh {
-                recordingNeedsPreviewRefresh = false
-                do { try configurePlaybackAudio() }
-                catch { importError = compositionErrorDetails(error) }
-                refreshPreview()
-            } else if phase == .active && motionResumeRefresh {
-                motionResumeRefresh = false; scrubNeedsResumeSeek = false
-                refreshPreview()
-            } else if phase == .active && scrubNeedsResumeSeek {
-                scrubNeedsResumeSeek = false
-                seek(to: playhead)
-            }
-        }
-        .onAppear {
-            editorViewVisible = true
-            guard playerTimeObserver == nil else { return }
-            if !editorCursorRestored {
-                playhead = library.editorCursor(for: project)
-                timelineViewportOffset = 0
-                editorCursorRestored = true
-            }
-            selectedClipID = editorProject.mainClipIndex.clip(at: playhead)?.id ?? project.clips.last?.id
-            let savedHistory = library.loadHistory(projectID: project.id)
-            history = savedHistory.undo
-            redoHistory = savedHistory.redo
-            if project.overlays == nil { project.overlays = project.canvasOverlays }
-            // 시스템 폰트 목록에는 이후 프로젝트에서 가져온 폰트를 섞지 않습니다.
-            _ = ProjectFont.systemChoices
-            importedTextFonts = ProjectFont.importedChoices(in: library.projectFile("fonts", projectID: project.id).deletingLastPathComponent())
-            let loadedFiles = Set(importedTextFonts.compactMap(\.file))
-            for item in project.canvasOverlays {
-                if let file = item.fontFile, !loadedFiles.contains(file),
-                   let name = try? ProjectFont.register(library.projectFile(file, projectID: project.id)),
-                   !importedTextFonts.contains(where: { $0.file == file }) {
-                    importedTextFonts.append(TextFontChoice(title: name, name: name, file: file))
+            .environment(\.timelineMediaSuspended, showExport || scenePhase == .background)
+            .onPreferenceChange(EditingPreviewSizeKey.self) { size in
+                if motionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil && size.width > 0 && size.height > 0 {
+                    editingPreviewSize = size
                 }
             }
-            refreshPreview()
+            .toolbar(.hidden, for: .navigationBar)
+            .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
+                handleEditorPlaybackEnd(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
+                handleEditorPlaybackFailure(notification)
+            }
+            .task(id: mediaMetadataKey + "|" + String(showExport || scenePhase == .background)) {
+                guard !showExport, scenePhase != .background else { return }
+                await loadTrackMetadata()
+            }
+            .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
+    }
+
+    private var editorTextLifecycleContent: some View {
+        editorPlayerLifecycleContent
+            .onChange(of: textTab) { _, tab in if tab != "입력" { textDictation.cancel() } }
+            .onChange(of: textMode) { _, active in if !active { textDictation.cancel() } }
+            .onChange(of: editingOverlay) { _, _ in if textDictation.isBusy { textDictation.cancel() } }
+            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
+                handleEditorAudioInterruption(notification)
+            }
+    }
+
+    private var editorToolLifecycleContent: some View {
+        editorTextLifecycleContent
+            .onChange(of: audioTimelineTool) { _, tool in
+                if tool != .fade, audioSoloPreviewCueID != nil {
+                    audioSoloPreviewCueID = nil; fadeAuditionRange = nil
+                    refreshPreview()
+                }
+            }
+            .onChange(of: rememberToolScroll) { _, _ in browseMemory.clearToolOffsets() }
+            .onChange(of: mainClipTool) { _, tool in
+                if tool != .rotation { discardMainClipRotationDraft() }
+            }
+            .onChange(of: selectedClipID) { _, id in
+                if let draft = mainClipRotationDraft, draft.original.id != id { discardMainClipRotationDraft() }
+            }
+            .onChange(of: project.clips) { _, clips in
+                if let draft = mainClipRotationDraft, !clips.contains(draft.original) { discardMainClipRotationDraft() }
+            }
+    }
+
+    var editorLifecycleContent: some View {
+        editorToolLifecycleContent
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                handleEditorMemoryWarning()
+            }
+            .onChange(of: scenePhase) { _, phase in handleEditorScenePhase(phase) }
+            .onAppear { handleEditorAppear() }
+            .onDisappear { handleEditorDisappear() }
+    }
+
+    private func handleEditorPlaybackEnd(_ notification: Notification) {
+        guard let item = notification.object as? AVPlayerItem, item === player.currentItem,
+              wantsPlayback, !isSeeking, !previewLoading,
+              player.currentTime().seconds >= project.duration - 0.08 else { return }
+        if let range = motionLoopRange ?? transitionPlaybackRange {
+            playhead = range.lowerBound
+            seekPreview(playAfter: true)
+            return
         }
-        .onDisappear {
+        let end = detailPlaybackRange?.upperBound ?? project.duration
+        if let range = detailPlaybackRange {
+            trimPausedBoundary = (logical: end, lower: range.lowerBound)
+        }
+        pausePlayback()
+        playhead = end
+        schedulePreviewStill(item: item, logicalTime: playhead)
+    }
+
+    private func handleEditorPlaybackFailure(_ notification: Notification) {
+        guard let item = notification.object as? AVPlayerItem, item === player.currentItem else { return }
+        pausePlayback()
+        let failure = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) ?? item.error
+        previewError = failure.map { compositionErrorDetails($0) } ?? "영상 재생 중 합성 오류가 발생했습니다."
+    }
+
+    private func handleEditorAudioInterruption(_ notification: Notification) {
+        if let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+           AVAudioSession.InterruptionType(rawValue: raw) == .began, textDictation.isBusy {
+            textDictation.cancel()
+        }
+    }
+
+    private func handleEditorMemoryWarning() {
+        cancelMotionWarmup()
+        TimelineThumbnailCache.images.removeAllObjects()
+        TimelineWaveformCache.values.removeAllObjects()
+        FrameRasterStore.clearMemory()
+        GIFPreviewSource.clearMemory()
+        LazyGIFArtwork.clearMemory()
+        OverlayArtwork.clearLayoutCache()
+        FrameRenderPipeline.clearCaches()
+        Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
+    }
+
+    private func handleEditorScenePhase(_ phase: ScenePhase) {
+        if phase == .background || (phase == .inactive && textDictation.phase == .listening) {
+            textDictation.cancel()
+        }
+        if phase == .background {
+            captionRecognitionTask?.cancel()
+            if trimDragClipID != nil { scrubNeedsResumeSeek = true }
             cancelMainTrim()
             cancelTrackTrim(restorePreview: false)
             if pipTrimID != nil { clearTrimFrameSession() }
-            editorSnackbar = nil
+            if scrubStart != nil {
+                scrubNeedsResumeSeek = true
+                stopTimelineScrub()
+            }
+            if motionDraft != nil {
+                motionResumeRefresh = true
+            }
+            motionPlayAfterBuild = false; cancelMotionFastFrame(); cancelMotionWarmup()
             resetOverlayMove()
             trackRowGestureID = nil
             trackRowDrag = nil
             trackDrag = nil
             timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropTarget = nil
             resetClipDrag(); resetTimelineMoveEdge()
-            if scrubStart != nil {
-                if showFullPreview { finishTimelineScrub(at: playhead) }
-                else { stopTimelineScrub() }
-            }
-            scrubNeedsResumeSeek = false
-            // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
-            guard !showFullPreview else { return }
-            checkpointEditorCursor(force: true)
-            editorViewVisible = false
-            finishMotionEditor(save:true, rebuild:false)
-            advancedVisualRefresh?.cancel()
-            advancedTask?.cancel()
-            captionRecognitionTask?.cancel()
-            textDictation.cancel()
-            if textMode { finishTextMode(save: false) }
-            smartEditPlan = nil
-            effectRefreshTask?.cancel()
-            transitionRefreshTask?.cancel(); transitionRefreshTask = nil
-            motionPlayAfterBuild = false; cancelMotionFastFrame()
-            if canvasMode { discardCanvasDraft() }
-            cancelColorFastPreview(); colorSourceTask?.cancel(); colorReferenceTask?.cancel()
-            cancelPreviewStill(clear: true)
-            finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
             stopAudioAudition()
-            audioMode = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            if let playerTimeObserver { player.removeTimeObserver(playerTimeObserver); self.playerTimeObserver = nil }
-            persist()
+            pausePlayback(); finishRecording()
+            checkpointEditorCursor(force: true)
+        } else if phase == .active && recordingNeedsPreviewRefresh {
+            recordingNeedsPreviewRefresh = false
+            do { try configurePlaybackAudio() }
+            catch { importError = compositionErrorDetails(error) }
+            refreshPreview()
+        } else if phase == .active && motionResumeRefresh {
+            motionResumeRefresh = false; scrubNeedsResumeSeek = false
+            refreshPreview()
+        } else if phase == .active && scrubNeedsResumeSeek {
+            scrubNeedsResumeSeek = false
+            seek(to: playhead)
         }
+    }
+
+    private func handleEditorAppear() {
+        editorViewVisible = true
+        guard playerTimeObserver == nil else { return }
+        if !editorCursorRestored {
+            playhead = library.editorCursor(for: project)
+            timelineViewportOffset = 0
+            editorCursorRestored = true
+        }
+        selectedClipID = editorProject.mainClipIndex.clip(at: playhead)?.id ?? project.clips.last?.id
+        let savedHistory = library.loadHistory(projectID: project.id)
+        history = savedHistory.undo
+        redoHistory = savedHistory.redo
+        if project.overlays == nil { project.overlays = project.canvasOverlays }
+        restoreEditorFonts()
+        refreshPreview()
+    }
+
+    private func restoreEditorFonts() {
+        // 시스템 폰트 목록에는 이후 프로젝트에서 가져온 폰트를 섞지 않습니다.
+        _ = ProjectFont.systemChoices
+        importedTextFonts = ProjectFont.importedChoices(in: library.projectFile("fonts", projectID: project.id).deletingLastPathComponent())
+        let loadedFiles: Set<String> = Set(importedTextFonts.compactMap { $0.file })
+        for item in project.canvasOverlays {
+            if let file = item.fontFile, !loadedFiles.contains(file),
+               let name = try? ProjectFont.register(library.projectFile(file, projectID: project.id)),
+               !importedTextFonts.contains(where: { $0.file == file }) {
+                importedTextFonts.append(TextFontChoice(title: name, name: name, file: file))
+            }
+        }
+    }
+
+    private func handleEditorDisappear() {
+        cancelMainTrim()
+        cancelTrackTrim(restorePreview: false)
+        if pipTrimID != nil { clearTrimFrameSession() }
+        editorSnackbar = nil
+        resetOverlayMove()
+        trackRowGestureID = nil
+        trackRowDrag = nil
+        trackDrag = nil
+        timelineHeldClip = nil; timelinePanTrim = nil; timelineTextDropTarget = nil
+        resetClipDrag(); resetTimelineMoveEdge()
+        if scrubStart != nil {
+            if showFullPreview { finishTimelineScrub(at: playhead) }
+            else { stopTimelineScrub() }
+        }
+        scrubNeedsResumeSeek = false
+        // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
+        guard !showFullPreview else { return }
+        checkpointEditorCursor(force: true)
+        editorViewVisible = false
+        finishMotionEditor(save:true, rebuild:false)
+        advancedVisualRefresh?.cancel()
+        advancedTask?.cancel()
+        captionRecognitionTask?.cancel()
+        textDictation.cancel()
+        if textMode { finishTextMode(save: false) }
+        smartEditPlan = nil
+        effectRefreshTask?.cancel()
+        transitionRefreshTask?.cancel(); transitionRefreshTask = nil
+        motionPlayAfterBuild = false; cancelMotionFastFrame()
+        if canvasMode { discardCanvasDraft() }
+        cancelColorFastPreview(); colorSourceTask?.cancel(); colorReferenceTask?.cancel()
+        cancelPreviewStill(clear: true)
+        finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
+        stopAudioAudition()
+        audioMode = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if let playerTimeObserver { player.removeTimeObserver(playerTimeObserver); self.playerTimeObserver = nil }
+        persist()
     }
 
     var editorAssetPickerContent: some View {

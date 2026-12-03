@@ -299,6 +299,73 @@ final class EditorPerformanceTests: XCTestCase {
         }
         XCTAssertThrowsError(try VideoExporter.checkAvailableSpace(directory,minimum:Int64.max))
     }
+    @MainActor
+    func testAssetExportOperationCompletesNormally() async throws {
+        var starts = 0
+        var cancellations = 0
+        let operation = MainActorAssetExportOperation(begin: { completion in
+            starts += 1
+            completion()
+        }, cancel: { cancellations += 1 })
+        try await operation.run()
+        XCTAssertEqual(starts, 1)
+        XCTAssertEqual(cancellations, 0)
+    }
+
+    @MainActor
+    func testAssetExportOperationAlreadyCancelledDoesNotStart() async {
+        var starts = 0
+        var cancellations = 0
+        let operation = MainActorAssetExportOperation(begin: { completion in
+            starts += 1
+            completion()
+        }, cancel: { cancellations += 1 })
+        let task = Task { @MainActor in try await operation.run() }
+        // MainActor를 양보하기 전에 취소합니다.
+        task.cancel()
+        do {
+            try await task.value
+            XCTFail("Expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(starts, 0)
+        XCTAssertEqual(cancellations, 0)
+    }
+
+    @MainActor
+    func testAssetExportOperationCancellationReachesRunningExport() async {
+        let started = expectation(description: "export started")
+        let cancelled = expectation(description: "export cancelled")
+        var completion: (@Sendable () -> Void)?
+        var cancellations = 0
+        let operation = MainActorAssetExportOperation(begin: { callback in
+            completion = callback
+            started.fulfill()
+        }, cancel: {
+            cancellations += 1
+            let callback = completion
+            completion = nil
+            callback?()
+            cancelled.fulfill()
+        })
+        let task = Task { @MainActor in try await operation.run() }
+        await fulfillment(of: [started], timeout: 2)
+        task.cancel()
+        await fulfillment(of: [cancelled], timeout: 2)
+        // 회귀로 취소가 전달되지 않아도 테스트가 영구 대기하지 않도록 종료합니다.
+        let leftover = completion
+        completion = nil
+        leftover?()
+        do {
+            try await task.value
+            XCTFail("Expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(cancellations, 1)
+    }
+
     func testExportActivityTracksSubPercentFileGrowthAndCompositorHeartbeat() {
         var state = ExportActivity(now: 0)
         XCTAssertEqual(state.percent, "0.0%")
