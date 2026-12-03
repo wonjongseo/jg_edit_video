@@ -712,11 +712,15 @@ enum EditorAdaptiveLayout {
         size.width >= 560 && size.width > size.height
     }
     static func usesFullWidthTimeline(_ size: CGSize) -> Bool {
-        size.width >= 960 && size.height >= 560
+        guard size.width.isFinite, size.height.isFinite else { return false }
+        // iPad 세로/분할 창도 가용 높이가 충분하면 전폭 문맥 타임라인을 유지합니다.
+        return (size.width >= 960 && size.height >= 560) ||
+               (size.width >= 768 && size.height >= 740)
     }
     static func detailTimelineHeight(_ size: CGSize) -> CGFloat {
         guard usesFullWidthTimeline(size) else { return 0 }
-        return min(220, max(130, size.height * 0.27))
+        // 키보드 또는 Stage Manager 크기 변경 후에도 상세 조절 영역을 먼저 보존합니다.
+        return min(220, max(130, size.height * 0.27), max(0, size.height - 420))
     }
 }
 
