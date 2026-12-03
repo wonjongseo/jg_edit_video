@@ -10,17 +10,6 @@ import Translation
 import AudioToolbox
 import Vision
 
-// 실제 iPad만 감도/입력 시간 보정. Catalyst는 기존 마우스·트랙패드 규칙을 유지합니다.
-extension TimelineKeyframeSnap {
-    @MainActor static var usesIPadInputCalibration: Bool {
-        #if targetEnvironment(macCatalyst)
-        return false
-        #else
-        return UIDevice.current.userInterfaceIdiom == .pad
-        #endif
-    }
-}
-
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     func pausePlayback(keepAdvancedVisualRequest: Bool = false) {
@@ -132,16 +121,12 @@ extension EditorView {
 
     func makeTimelineKeyframeSnap(includeOtherTracks: Bool, width: CGFloat? = nil) -> TimelineKeyframeSnap {
         guard keyframeSnapEnabled else { return TimelineKeyframeSnap() }
-        let correctSparseSamples = UIDevice.current.userInterfaceIdiom != .phone
         if !includeOtherTracks {
-            return TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes, correctSparseSamples: correctSparseSamples,
-                                        ipadInput: TimelineKeyframeSnap.usesIPadInputCalibration)
+            return TimelineKeyframeSnap.editor(keys: selectedTimelineKeyframeTimes)
         }
         let lists = timelineSnapKeyLists(includeOtherTracks: true)
-        return TimelineKeyframeSnap(keys: lists.others, preferredKeys: lists.preferred,
-                                    wideViewport: correctSparseSamples && (width ?? timelineViewportFrame.width) >= 680,
-                                    correctSparseSamples: correctSparseSamples,
-                                    ipadInput: TimelineKeyframeSnap.usesIPadInputCalibration)
+        return TimelineKeyframeSnap.editor(keys: lists.others, preferredKeys: lists.preferred,
+                                           viewportWidth: Double(width ?? timelineViewportFrame.width))
     }
 
     // 드래그 중의 배율을 고정하고 실제 손가락 이동 좌표를 속도 판정에 전달합니다.

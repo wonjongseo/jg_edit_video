@@ -231,6 +231,28 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(updated.panRange,VisualPanRange(start:start,end:end))
     }
 
+    @MainActor
+    func testPanZoomAppliedRangeDoesNotConstrainOriginalProjectCursor() {
+        let first = EditClip(fileName:"first.mov",sourceDuration:6,end:6)
+        let selected = EditClip(fileName:"second.mov",sourceDuration:18,end:18)
+        let project = EditProject(name:"Pan Zoom",clips:[first,selected])
+        let entryCursor = 5.0 // 선택된 영상의 범위 밖에서도 프로젝트 시각은 유효합니다.
+        let draft = VisualMotionDraft(target:.main(selected.id),label:"영상",timelineStart:6,duration:18,
+            origin:0,rate:1,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        var settings = PanZoomSettings(draft:draft)
+        settings.setFraction(2.0/18,end:false,duration:18)
+        settings.setFraction(10.0/18,end:true,duration:18)
+        let updated = settings.applying(to:draft)
+        let saved = updated.applying(to:project)
+        XCTAssertEqual(settings.endpointTimelineTimes(in:updated),[8,16])
+        XCTAssertEqual(saved.clips[1].mainPanRange,VisualPanRange(start:2,end:10))
+        XCTAssertEqual(saved.duration,project.duration)
+        for duration in [saved.duration,project.duration] {
+            XCTAssertEqual(ProjectLibrary.boundedEditorCursor(entryCursor,duration:duration),5)
+        }
+        XCTAssertNil(project.clips[1].mainPanRange)
+    }
+
     func testToolScrollMemoryIsScopedToSelectedClip() {
         let memory = EditorBrowseMemory()
         let first = EditorBrowseMemory.trackToolScope("main",id:UUID())

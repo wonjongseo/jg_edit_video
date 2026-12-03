@@ -17,7 +17,7 @@ extension EditorView {
         guard editorCursorRestored, trimDragClipID == nil, trackDrag == nil,
               force || Date().timeIntervalSince(lastCursorCheckpoint) >= 1 else { return }
         // 임시 효과 샘플 위치는 일반 편집 위치로 덮어쓰지 않습니다.
-        let current = effectReturnPosition?.time ?? colorReturnPosition?.time ?? transitionReturnPosition?.time ?? advancedVisualReturn?.time ?? playhead
+        let current = panZoomReturnPosition?.time ?? effectReturnPosition?.time ?? colorReturnPosition?.time ?? transitionReturnPosition?.time ?? advancedVisualReturn?.time ?? playhead
         library.saveEditorCursor(current, for: project)
         lastCursorCheckpoint = .now
     }

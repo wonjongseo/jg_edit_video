@@ -99,9 +99,9 @@ assert "samplePosition: Double(x)" in time_strip
 assert "CACurrentMediaTime()" in workspace
 assert "timelineScrubPPS ?? (60 * zoom)" in timeline
 assert "timelineScrubPPS = nil" in playback
-assert "otherEnter = ipadInput ? 10 : (wideViewport ? 8 : 4)" in snap_model
-assert "otherRelease = ipadInput ? 14 : (wideViewport ? 10 : 6)" in snap_model
-assert "correctSparseSamples" in playback and "correctSparseSamples" in time_strip
+assert "otherEnter = wideViewport ? 8 : 4" in snap_model
+assert "otherRelease = wideViewport ? 10 : 6" in snap_model
+assert "TimelineKeyframeSnap.editor(" in playback and "TimelineKeyframeSnap.editor(" in time_strip
 assert "measured <= Self.resumeVelocity, lastIntervalWasSlow, !isEnding" in snap_model
 print("QA-17n static device-consistent keyframe snap routing check passed.")
 
@@ -123,19 +123,32 @@ assert "panZoomEndSelected = true; updatePanZoom(next)" in motion_view
 print("QA-17o static Pan & Zoom endpoint-only timeline and storage routing check passed.")
 
 
-# QA-17p: iPad의 좁은 창/빠른 갱신에서만 입력 보정 및 독립적인 감도를 사용한다.
-assert "preferredEnter = ipadInput ? 12 : Self.enterDistance" in snap_model
-assert "preferredRelease = ipadInput ? 18 : Self.releaseDistance" in snap_model
-assert "static let enterDistance = 8.0" in snap_model and "static let releaseDistance = 16.0" in snap_model
-assert "if ipadInput, elapsed < 0.006" in snap_model
-assert "if travel > 3 { fast = true }" in snap_model
-assert "measured > Self.resumeVelocity || (isEnding && !ipadInput)" in snap_model
-assert "if !ipadInput || elapsed > 0.12 { lastIntervalWasSlow = false }" in snap_model
-assert "return UIDevice.current.userInterfaceIdiom == .pad" in playback
-assert "#if targetEnvironment(macCatalyst)" in playback
-assert playback.count("ipadInput: TimelineKeyframeSnap.usesIPadInputCalibration") == 2
-assert time_strip.count("ipadInput: TimelineKeyframeSnap.usesIPadInputCalibration") == 2
-assert "TimelineTimestampedPan(target: self" in workspace
-assert "touches.first?.timestamp ?? event.timestamp" in workspace
-assert "(recognizer as? TimelineTimestampedPan)?.inputTimestamp ?? CACurrentMediaTime()" in workspace
-print("QA-17p static iPad input clock, snap profile and legacy phone routing check passed.")
+# QA-17q: 사용자 확인 원인(기기별 OFF). 실제 iPhone/iPad는 같은 프로필/기본 ON.
+home = (views / "HomeView.swift").read_text()
+persistence = (views / "EditorPersistence.swift").read_text()
+assert 'static let preferenceKey = "editor.timeline.keyframeSnap"' in snap_model
+assert "static let defaultEnabled = true" in snap_model
+assert "@AppStorage(TimelineKeyframeSnap.preferenceKey) var keyframeSnapEnabled = TimelineKeyframeSnap.defaultEnabled" in editor
+assert "@AppStorage(TimelineKeyframeSnap.preferenceKey) private var keyframeSnap = TimelineKeyframeSnap.defaultEnabled" in home
+assert "wideViewport: desktopInput && (viewportWidth ?? 0) >= 680" in snap_model
+assert "correctSparseSamples: desktopInput" in snap_model
+assert "#if targetEnvironment(macCatalyst)" in snap_model
+assert "ipadInput" not in snap_model and "usesIPadInputCalibration" not in playback + workspace + time_strip
+assert playback.count("TimelineKeyframeSnap.editor(") == 2
+assert time_strip.count("TimelineKeyframeSnap.editor(") == 2
+assert "guard keyframeSnapEnabled else" in playback and "guard enabled, raw.isFinite" in snap_model
+print("QA-17q static shared iPhone/iPad snap default and input profile check passed.")
+
+# QA-17r: Pan & Zoom은 임시 탐색 위치를 프로젝트 커서로 남기지 않는다.
+begin_pan = between(motion_view, "func beginPanZoomEditor(", "var panZoomCursorAtEndpoint:")
+finish_motion = between(motion_view, "func finishMotionEditor(", "var motionFrameDuration:")
+assert begin_pan.index("let returnPosition = (time: playhead, offset: timelineViewportOffset)") < begin_pan.index("beginMotionEditor(target:")
+assert begin_pan.index("guard let draft = motionDraft else { return }") < begin_pan.index("panZoomReturnPosition = returnPosition")
+assert "let returnPosition = panZoomReturnPosition" in finish_motion
+assert finish_motion.index("motionDraft = nil") < finish_motion.index("if let position = returnPosition") < finish_motion.index("if rebuild && !wasOverlay { refreshPreview() }")
+assert "playhead = ProjectLibrary.boundedEditorCursor(position.time, duration: project.duration)" in finish_motion
+assert "timelineViewportOffset = position.offset" in finish_motion
+assert "checkpointEditorCursor(force: true)" in finish_motion
+assert "panZoomReturnPosition?.time ??" in persistence
+assert "panZoomReturnPosition = nil" in finish_motion
+print("QA-17r static Pan & Zoom entry cursor snapshot, exit restore and persistence check passed.")

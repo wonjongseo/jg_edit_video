@@ -188,7 +188,7 @@ extension EditorView {
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionLoopSelection = false; motionTimeScale = 1
         motionPresetConfirm = false; motionPendingPreset = nil
-        panZoomSettings = nil; panZoomEndSelected = false
+        panZoomSettings = nil; panZoomEndSelected = false; panZoomReturnPosition = nil
         motionPlayAfterBuild = false
         if explicit != nil {
             playhead = min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,playhead))
@@ -213,6 +213,7 @@ extension EditorView {
     func finishMotionEditor(save: Bool, rebuild: Bool = true) {
         guard let draft = motionDraft else { return }
         let wasOverlay = isOverlayMotionDraft
+        let returnPosition = panZoomReturnPosition
         if scrubStart != nil { stopTimelineScrub() }
         pausePlayback(); motionPlayAfterBuild = false
         if save, draft.hasChanges {
@@ -229,9 +230,18 @@ extension EditorView {
         cancelMotionWarmup()
         motionDraft = nil; motionDraftHistory = .init(); motionBuiltDraft = nil
         motionSelectedTime = nil; motionPresetConfirm = false; motionPendingPreset = nil
-        panZoomSettings = nil; panZoomEndSelected = false
+        panZoomSettings = nil; panZoomEndSelected = false; panZoomReturnPosition = nil
         motionDragOrigin = nil; motionPinchBase = nil; motionSnap = .init()
-        playhead = min(project.duration,max(0,playhead))
+        if let position = returnPosition {
+            // Pan & Zoom A/B 탐색은 임시 탐색입니다. 저장·취소 모두 원래
+            // 프로젝트 시각과 타임라인 위치를 먼저 복원하고 새 합성을 준비합니다.
+            playhead = ProjectLibrary.boundedEditorCursor(position.time, duration: project.duration)
+            timelineViewportOffset = position.offset
+            trimPausedBoundary = nil
+            checkpointEditorCursor(force: true)
+        } else {
+            playhead = min(project.duration,max(0,playhead))
+        }
         if rebuild && !wasOverlay { refreshPreview() }
     }
 
@@ -715,8 +725,11 @@ extension EditorView {
     // 전용 모션 기능: 일반 키프레임에 직접 의존하지 않고 A/B 구도를 지정합니다.
     func beginPanZoomEditor(_ clip: EditClip) {
         guard motionDraft == nil else { return }
+        // beginMotionEditor가 선택 클립 범위로 커서를 제한하기 전에 원래 위치를 기억합니다.
+        let returnPosition = (time: playhead, offset: timelineViewportOffset)
         beginMotionEditor(target:.main(clip.id))
         guard let draft = motionDraft else { return }
+        panZoomReturnPosition = returnPosition
         let settings = PanZoomSettings(draft:draft)
         panZoomSettings = settings; panZoomEndSelected = false; panZoomPrecisionExpanded = false
         // 키가 없는 새 클립은 기본 확대를 제안합니다. 기존 키는 실제 수정 전까지 유지합니다.

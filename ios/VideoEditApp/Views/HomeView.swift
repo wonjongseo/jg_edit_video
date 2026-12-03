@@ -275,7 +275,7 @@ struct FrameSettingsView: View {
     @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
     @AppStorage("defaultExportQuality") private var exportQuality = ExportQuality.p1080.rawValue
     @AppStorage("editor.clip.tapOpensTools") private var clipTapOpensTools = false
-    @AppStorage("editor.timeline.keyframeSnap") private var keyframeSnap = true
+    @AppStorage(TimelineKeyframeSnap.preferenceKey) private var keyframeSnap = TimelineKeyframeSnap.defaultEnabled
     @AppStorage("editor.preview.aspectLocked") private var aspectLocked = true
     @AppStorage("editor.tools.rememberScroll") private var rememberToolScroll = true
     @State private var showDefaults = false

@@ -156,6 +156,7 @@ struct EditorView: View {
     @State var motionPresetConfirm = false
     @State var motionPendingPreset: VisualMotionPreset?
     @State var panZoomSettings: PanZoomSettings?
+    @State var panZoomReturnPosition: (time: Double, offset: Double)?
     @State var panZoomEndSelected = false
     @State var motionDragOrigin: CGPoint?
     @State var motionPinchBase: Double?
@@ -472,7 +473,7 @@ struct EditorView: View {
     @GestureState var workspaceSideTranslation: CGFloat = 0
     @GestureState var workspaceUpperTranslation: CGFloat = 0
     @GestureState var workspaceLowerTranslation: CGFloat = 0
-    @AppStorage("editor.timeline.keyframeSnap") var keyframeSnapEnabled = true
+    @AppStorage(TimelineKeyframeSnap.preferenceKey) var keyframeSnapEnabled = TimelineKeyframeSnap.defaultEnabled
     @State var timelineKeyframeSnap = TimelineKeyframeSnap()
     @State var scrubStart: Double?
     @State var timelineScrubPPS: CGFloat?

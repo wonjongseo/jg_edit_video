@@ -236,3 +236,9 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 | 작업 브랜치 | 플랫폼 | 검증 |
 |---|---|---|
 | fix/ipad-keyframe-snap-input | iPad 실제 입력 시각/짧은 표본 보정 및 독립 거리 12/18pt(다른 행 10/14pt); iPhone 기존 8/16pt 및 4/6pt, Mac 기존 규칙 유지. Android 미변경. | 모델 XCTest 5개 추가, QA-17p Xcode/실기기 대기 |
+
+## v1.1.55 — 모바일 스냅 통일 및 Pan & Zoom 복귀
+
+| 작업 브랜치 | 플랫폼 | 검증 |
+|---|---|---|
+| fix/apple-snap-parity-pan-zoom-return | iPhone/iPad 동일 8/16pt·4/6pt, 기본 ON 및 사용자 OFF 존중; Mac 기존 스냅 유지. Apple 공통 Pan & Zoom 진입 커서/오프셋 확인·취소 복원. Android 미변경. | QA-17q/r 정적·리소스 검사 통과, 모델 XCTest 추가, Xcode/실기기 대기 |
