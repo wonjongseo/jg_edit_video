@@ -630,7 +630,7 @@ struct EditorSelectionTimeStrip: View {
         let raw = range.lowerBound + Double(x / max(1, width)) * duration
         var next = snap
         let previous = next.latched
-        let result = next.resolve(raw, pixelsPerSecond: Double(width) / duration, enabled: snapEnabled, sampleTime: sampleTime, isEnding: isEnding)
+        let result = next.resolve(raw, pixelsPerSecond: Double(width) / duration, enabled: snapEnabled, sampleTime: sampleTime, samplePosition: Double(x), isEnding: isEnding)
         snap = next
         if next.latched != nil, next.latched != previous { UISelectionFeedbackGenerator().selectionChanged() }
         return min(range.upperBound, max(range.lowerBound, result))
@@ -669,7 +669,8 @@ struct EditorSelectionTimeStrip: View {
                         }
                         .onChanged { value in
                             if !liveScrubbing {
-                                snap = TimelineKeyframeSnap(keys: keys.filter { range.contains($0) })
+                                snap = TimelineKeyframeSnap(keys: keys.filter { range.contains($0) },
+                                    correctSparseSamples: UIDevice.current.userInterfaceIdiom != .phone)
                                 liveScrubbing = true
                             }
                             let target = resolveDrag(value.location.x, width: geo.size.width, sampleTime: value.time.timeIntervalSinceReferenceDate)
@@ -677,7 +678,8 @@ struct EditorSelectionTimeStrip: View {
                             onScrub?(target)
                         }
                         .onEnded { value in
-                            if !liveScrubbing { snap = TimelineKeyframeSnap(keys: keys.filter { range.contains($0) }) }
+                            if !liveScrubbing { snap = TimelineKeyframeSnap(keys: keys.filter { range.contains($0) },
+                                    correctSparseSamples: UIDevice.current.userInterfaceIdiom != .phone) }
                             let target = resolveDrag(value.location.x, width: geo.size.width, sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true)
                             liveScrubbing = false; snappedDragTime = nil; snap = TimelineKeyframeSnap()
                             onSeek(target)

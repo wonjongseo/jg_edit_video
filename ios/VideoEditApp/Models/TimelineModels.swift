@@ -65,7 +65,8 @@ enum TimelineMath {
     }
 }
 
-// 수동 탐색 전용: 화면 pt 단위 속도와 거리, 선택 키 우선, 이웃 키 이진 검색.
+// 수동 탐색 전용. 선택 키는 기존 8/16pt, 다른 트랙은 더 작은 자석 영역을 사용합니다.
+// 시간 배율과 무관한 실제 입력 좌표의 이동량으로 드래그 속도를 판단합니다.
 struct TimelineKeyframeSnap {
     static let enterDistance = 8.0
     static let releaseDistance = 16.0
@@ -73,64 +74,150 @@ struct TimelineKeyframeSnap {
     static let resumeVelocity = 350.0
     private(set) var keys: [Double]
     private let preferredKeys: [Double]
+    private let preferredSet: Set<Double>
+    private let otherKeys: [Double]
+    private let otherEnter: Double
+    private let otherRelease: Double
+    private let correctSparseSamples: Bool
     private(set) var latched: Double?
-    private var lastSample: (raw: Double, time: Double)?
+    private var lastSample: (raw: Double, position: Double?, time: Double)?
+    private var lastIntervalWasSlow = false
     private var fast = false
 
-    init(keys: [Double] = [], preferredKeys: [Double] = []) {
-        self.preferredKeys = Array(Set(preferredKeys.filter(\.isFinite))).sorted()
-        self.keys = Array(Set((keys + preferredKeys).filter(\.isFinite))).sorted()
+    // 상세 시간축(keys만 전달)은 모든 키를 선택 대상으로 취급합니다.
+    // 넓은 타임라인에서 다른 행의 표식은 실제 8pt 범위에서도 놓치지 않도록 합니다.
+    init(keys: [Double] = [], preferredKeys: [Double]? = nil, wideViewport: Bool = false,
+         correctSparseSamples: Bool = false) {
+        let preferred = Set((preferredKeys ?? keys).filter(\.isFinite))
+        let all = Set((keys + (preferredKeys ?? [])).filter(\.isFinite))
+        self.preferredSet = preferred
+        self.preferredKeys = preferred.sorted()
+        self.otherKeys = all.subtracting(preferred).sorted()
+        self.keys = all.sorted()
+        otherEnter = wideViewport ? 8 : 4
+        otherRelease = wideViewport ? 10 : 6
+        self.correctSparseSamples = correctSparseSamples || wideViewport
     }
 
     mutating func resolve(_ raw: Double, pixelsPerSecond: Double, enabled: Bool,
-                          velocity: Double? = nil, sampleTime: Double? = nil, isEnding: Bool = false) -> Double {
+                          velocity: Double? = nil, sampleTime: Double? = nil,
+                          samplePosition: Double? = nil, isEnding: Bool = false) -> Double {
         guard enabled, raw.isFinite, pixelsPerSecond.isFinite, pixelsPerSecond > 0 else {
             latched = nil
             lastSample = nil
+            lastIntervalWasSlow = false
             fast = false
             return raw
         }
-        var speed = velocity.map { abs($0) }
+        let nativeSpeed = velocity.flatMap { $0.isFinite ? abs($0) : nil }
+        var speed = nativeSpeed
+        var canResume = !isEnding
+        var slowCrossingStart: Double?
         if let time = sampleTime, time.isFinite {
-            if let previous = lastSample, time > previous.time {
-                if speed == nil { speed = abs(raw - previous.raw) * pixelsPerSecond / (time - previous.time) }
-                lastSample = (raw, time)
-            } else if lastSample == nil {
-                lastSample = (raw, time)
-                // 첫 드래그 이벤트는 속도를 알 수 없습니다. 탭 종료만 예외입니다.
+            let position = samplePosition.flatMap { $0.isFinite ? $0 : nil }
+            if let previous = lastSample {
+                let elapsed = time - previous.time
+                let travel: Double
+                if let position, let priorPosition = previous.position {
+                    travel = abs(position - priorPosition)
+                } else {
+                    travel = abs(raw - previous.raw) * pixelsPerSecond
+                }
+                if elapsed > 0 {
+                    lastSample = (raw, position, time)
+                    if travel > 0.0001 {
+                        // 콜백 간격이 길어도 짧은 급가속을 저속으로 오인하지 않습니다.
+                        let measured = travel / min(elapsed, 0.12)
+                        // UIKit 단독 속도는 초기/불규칙 이벤트에서 튈 수 있습니다.
+                        // 실제 이동이 저속인 경우에는 측정값을 우선하고, 중간/고속에서는
+                        // 네이티브 고속 신호도 반영하여 빠른 드래그 자석을 차단합니다.
+                        speed = measured
+                        if let nativeSpeed, nativeSpeed >= Self.fastVelocity, isEnding || measured > Self.resumeVelocity {
+                            speed = max(measured, nativeSpeed)
+                        }
+                        if correctSparseSamples, measured <= Self.resumeVelocity, lastIntervalWasSlow, !isEnding {
+                            slowCrossingStart = previous.raw
+                        }
+                        lastIntervalWasSlow = speed.map { $0 <= Self.resumeVelocity } == true
+                    } else {
+                        // 손을 떼거나 멈춘 이벤트의 0 속도로 빠른 상태를 해제하지 않습니다.
+                        speed = nil
+                        canResume = false
+                        lastIntervalWasSlow = false
+                    }
+                } else {
+                    // 같은 시간에 들어온 중복 이벤트의 변위는 다음 정상 표본에 합칩니다.
+                    if travel > 0.0001 {
+                        latched = nil
+                        return raw
+                    }
+                    speed = nil
+                    canResume = false
+                }
+            } else {
+                lastSample = (raw, position, time)
                 if speed == nil && !isEnding { return raw }
+                // 첫 표본의 네이티브 속도는 빠른 상태 진입에만 사용합니다.
+                canResume = false
             }
         }
         if let speed, speed.isFinite {
             if speed >= Self.fastVelocity { fast = true }
-            else if !isEnding && speed <= Self.resumeVelocity { fast = false }
+            else if canResume && speed <= Self.resumeVelocity { fast = false }
         }
-        // 빠르게 떼는 경우 종료 이벤트의 0 속도로 다시 스냅하지 않습니다.
         if fast { latched = nil; return raw }
 
         func distance(_ key: Double) -> Double { abs(raw - key) * pixelsPerSecond }
-        func nearest(in sorted: [Double]) -> Double? {
+        func lowerBound(in sorted: [Double]) -> Int {
             var lo = 0, hi = sorted.count
             while lo < hi {
                 let mid = lo + (hi - lo) / 2
                 if sorted[mid] < raw { lo = mid + 1 } else { hi = mid }
             }
+            return lo
+        }
+        func nearest(in sorted: [Double]) -> Double? {
+            let lo = lowerBound(in: sorted)
             let previous = lo > 0 ? sorted[lo - 1] : nil
             let next = lo < sorted.count ? sorted[lo] : nil
             if let previous, let next { return distance(previous) <= distance(next) ? previous : next }
             return previous ?? next
         }
-        var candidate = nearest(in: keys).flatMap { distance($0) <= Self.enterDistance ? $0 : nil }
-        if let key = candidate, let preferred = nearest(in: preferredKeys),
-           distance(preferred) <= Self.enterDistance, distance(preferred) <= distance(key) + 2 {
-            candidate = preferred
-        }
-        if let old = latched, distance(old) <= Self.releaseDistance {
-            // 더 가까운 이웃 키가 진입 거리 안이면 기존 자석이 가로막지 않습니다.
-            if let candidate, candidate != old, distance(candidate) + 0.5 < distance(old) {
-                latched = candidate
+        func crossed(in sorted: [Double], release: Double) -> Double? {
+            guard let from = slowCrossingStart, from != raw else { return nil }
+            let step = abs(raw - from) * pixelsPerSecond
+            // 느린 연속 표본 사이에서만 좁은 자석 범위를 건너뛴 키를 보완합니다.
+            // 먼 거리 점프/빠른 이동/종료 이벤트에서는 교차 스냅을 하지 않습니다.
+            guard step <= 2 * Self.releaseDistance else { return nil }
+            let index = lowerBound(in: sorted)
+            let key: Double?
+            if from < raw {
+                key = index < sorted.count && sorted[index] == raw ? sorted[index] :
+                    (index > 0 ? sorted[index - 1] : nil)
+            } else {
+                key = index < sorted.count ? sorted[index] : nil
             }
-            return latched ?? raw
+            guard let key, key >= min(from, raw), key <= max(from, raw), distance(key) <= release else { return nil }
+            return key
+        }
+        let preferred = nearest(in: preferredKeys).flatMap { distance($0) <= Self.enterDistance ? $0 : nil }
+        let other = nearest(in: otherKeys).flatMap { distance($0) <= otherEnter ? $0 : nil }
+        // 예전 선택 키의 부착 우선권을 보존하고, 나머지 표식은 보조 자석으로 동작합니다.
+        let candidate = preferred ?? crossed(in: preferredKeys, release: Self.releaseDistance) ??
+            other ?? crossed(in: otherKeys, release: otherRelease)
+        if let old = latched {
+            let selected = preferredSet.contains(old)
+            let release = selected ? Self.releaseDistance : otherRelease
+            if distance(old) <= release {
+                if let candidate, candidate != old {
+                    let candidateSelected = preferredSet.contains(candidate)
+                    if (!selected && candidateSelected) ||
+                        (selected == candidateSelected && distance(candidate) + 0.5 < distance(old)) {
+                        latched = candidate
+                    }
+                }
+                return latched ?? raw
+            }
         }
         latched = candidate
         return candidate ?? raw

@@ -475,6 +475,7 @@ struct EditorView: View {
     @AppStorage("editor.timeline.keyframeSnap") var keyframeSnapEnabled = true
     @State var timelineKeyframeSnap = TimelineKeyframeSnap()
     @State var scrubStart: Double?
+    @State var timelineScrubPPS: CGFloat?
     @GestureState var timelineScrubActive = false
     @State var scrubFrameState = TimelineScrubFrameState()
     @State var scrubNeedsResumeSeek = false

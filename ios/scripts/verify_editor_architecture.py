@@ -82,7 +82,7 @@ timeline = (views / "EditorTimeline.swift").read_text()
 time_strip = (views / "EditorAudioComponents.swift").read_text()
 snap_model = (app / "Models" / "TimelineModels.swift").read_text()
 assert "recognizer.velocity(in: scrollView).x" in workspace
-assert "velocity: velocity, isEnding: true" in timeline
+assert "velocity: velocity, sampleTime: sampleTime, isEnding: true" in timeline
 assert "sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true" in timeline
 assert "sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true" in time_strip
 assert "visibleStudioLanes.flatMap" in playback and "preferredKeys: lists.preferred" in playback
@@ -91,3 +91,16 @@ assert "TimelineVisualKeyTimes.x(time: time" in timeline and "TimelineVisualKeyT
 assert "(range.start...range.end).contains(time)" in timeline
 assert "storageEnd:clip.end" in (views / "EditorMotion.swift").read_text()
 print("QA-17m static keyframe snap routing and marker geometry check passed.")
+
+
+# QA-17n: 실제 이동 좌표 및 고정 배율 전달, 이전 선택 키 강도와 넓은 화면 보정.
+assert "samplePosition: Double(translation)" in playback
+assert "samplePosition: Double(x)" in time_strip
+assert "CACurrentMediaTime()" in workspace
+assert "timelineScrubPPS ?? (60 * zoom)" in timeline
+assert "timelineScrubPPS = nil" in playback
+assert "otherEnter = wideViewport ? 8 : 4" in snap_model
+assert "otherRelease = wideViewport ? 10 : 6" in snap_model
+assert "correctSparseSamples" in playback and "correctSparseSamples" in time_strip
+assert "measured <= Self.resumeVelocity, lastIntervalWasSlow, !isEnding" in snap_model
+print("QA-17n static device-consistent keyframe snap routing check passed.")

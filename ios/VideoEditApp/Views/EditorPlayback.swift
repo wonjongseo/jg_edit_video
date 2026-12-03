@@ -119,26 +119,37 @@ extension EditorView {
         return (preferred.filter { scope.contains($0) }, others.filter { scope.contains($0) })
     }
 
-    func makeTimelineKeyframeSnap(includeOtherTracks: Bool) -> TimelineKeyframeSnap {
+    func makeTimelineKeyframeSnap(includeOtherTracks: Bool, width: CGFloat? = nil) -> TimelineKeyframeSnap {
         guard keyframeSnapEnabled else { return TimelineKeyframeSnap() }
-        if !includeOtherTracks { return TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes) }
+        let correctSparseSamples = UIDevice.current.userInterfaceIdiom != .phone
+        if !includeOtherTracks {
+            return TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes, correctSparseSamples: correctSparseSamples)
+        }
         let lists = timelineSnapKeyLists(includeOtherTracks: true)
-        return TimelineKeyframeSnap(keys: lists.others, preferredKeys: lists.preferred)
+        return TimelineKeyframeSnap(keys: lists.others, preferredKeys: lists.preferred,
+                                    wideViewport: correctSparseSamples && (width ?? timelineViewportFrame.width) >= 680,
+                                    correctSparseSamples: correctSparseSamples)
     }
 
-    func snappedTimelineCursor(_ raw: Double, pps: CGFloat, velocity: CGFloat? = nil,
-                               sampleTime: Double? = nil, isEnding: Bool = false) -> Double {
+    // 드래그 중의 배율을 고정하고 실제 손가락 이동 좌표를 속도 판정에 전달합니다.
+    func snappedTimelineDrag(start: Double, translation: CGFloat, pps: CGFloat, velocity: CGFloat? = nil,
+                             sampleTime: Double, isEnding: Bool = false) -> Double {
+        let scale = timelineScrubPPS ?? pps
+        guard scale.isFinite, scale > 0 else { return playhead }
+        let raw = start - Double(translation / scale)
         let previous = timelineKeyframeSnap.latched
         var snap = timelineKeyframeSnap
-        let result = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled,
-                                  velocity: velocity.map { Double($0) }, sampleTime: sampleTime, isEnding: isEnding)
+        let result = snap.resolve(raw, pixelsPerSecond: Double(scale), enabled: keyframeSnapEnabled,
+                                  velocity: velocity.map { Double($0) }, sampleTime: sampleTime,
+                                  samplePosition: Double(translation), isEnding: isEnding)
         timelineKeyframeSnap = snap
         if snap.latched != nil, snap.latched != previous { UISelectionFeedbackGenerator().selectionChanged() }
         return result
     }
 
     func beginTimelineScrub(width: CGFloat? = nil, pps: CGFloat? = nil, includeOtherTracks: Bool = false) {
-        timelineKeyframeSnap = makeTimelineKeyframeSnap(includeOtherTracks: includeOtherTracks)
+        timelineKeyframeSnap = makeTimelineKeyframeSnap(includeOtherTracks: includeOtherTracks, width: width)
+        timelineScrubPPS = pps
         if let width, let pps {
             scrubStart = TimelineZoomLayout.fits(duration: project.duration, width: width, zoom: pps / 60) ?
                 playhead : timelineRenderCenter(width: width, pps: pps)
@@ -170,6 +181,7 @@ extension EditorView {
     func stopTimelineScrub() {
         resetScrubFrameRequests()
         timelineKeyframeSnap = TimelineKeyframeSnap()
+        timelineScrubPPS = nil
         scrubStart = nil
     }
 

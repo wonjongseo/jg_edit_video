@@ -269,7 +269,7 @@ extension EditorView {
                 let zoom = (timelineHeldClip != nil || timelinePanTrim != nil) ? timelineZoom :
                     TimelineZoomLayout.resolvedZoom(duration: project.duration, width: width,
                                                     requested: timelineZoom, fitActive: timelineFitActive)
-                let pps = 60 * zoom
+                let pps = timelineScrubPPS ?? (60 * zoom)
                 let center = timelineRenderCenter(width: width, pps: pps)
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
@@ -296,7 +296,7 @@ extension EditorView {
                 .clipped()
                 .contentShape(Rectangle())
                 .simultaneousGesture(MagnificationGesture().onChanged { scale in
-                    guard timelineHeldClip == nil, timelinePanTrim == nil, trackRowDrag == nil else { return }
+                    guard timelineHeldClip == nil, timelinePanTrim == nil, trackRowDrag == nil, scrubStart == nil else { return }
                     timelineFitActive = false
                     timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: project.duration, width: width), lastScale * scale))
                 }.onEnded { _ in lastScale = timelineZoom })
@@ -413,18 +413,18 @@ extension EditorView {
                 if timelinePanTrim == nil { beginTimelineScrub(width: width, pps: pps, includeOtherTracks: true) }
                 return true
             },
-            onPanChange: { translation, velocity in
+            onPanChange: { translation, velocity, sampleTime in
                 if let target = timelinePanTrim {
                     switch target {
                     case .main(let clip, let leading): updateMainTrim(clip: clip, leading: leading, timelineWidth: width, translation: translation)
                     case .track(let row, let leading): updateTrackTrim(row, leading: leading, translation: translation, pps: pps)
                     }
                 } else if let start = scrubStart {
-                    updateSeekPosition(snappedTimelineCursor(start - Double(translation / pps), pps: pps, velocity: velocity))
+                    updateSeekPosition(snappedTimelineDrag(start: start, translation: translation, pps: pps, velocity: velocity, sampleTime: sampleTime))
                     requestScrubPreview()
                 }
             },
-            onPanFinish: { translation, velocity, cancelled in
+            onPanFinish: { translation, velocity, sampleTime, cancelled in
                 if let target = timelinePanTrim {
                     timelinePanTrim = nil
                     if cancelled {
@@ -441,7 +441,7 @@ extension EditorView {
                         }
                     }
                 } else if let start = scrubStart {
-                    finishTimelineScrub(at: cancelled ? playhead : snappedTimelineCursor(start - Double(translation / pps), pps: pps, velocity: velocity, isEnding: true))
+                    finishTimelineScrub(at: cancelled ? playhead : snappedTimelineDrag(start: start, translation: translation, pps: pps, velocity: velocity, sampleTime: sampleTime, isEnding: true))
                 }
             })
     }
@@ -1015,7 +1015,7 @@ extension EditorView {
             .gesture(scrubGesture(width: width, pps: pps))
             .simultaneousGesture(SpatialTapGesture().onEnded { event in
                 let raw = center + Double((event.location.x - width / 2) / pps)
-                var snap = makeTimelineKeyframeSnap(includeOtherTracks: true)
+                var snap = makeTimelineKeyframeSnap(includeOtherTracks: true, width: width)
                 let target = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled)
                 if snap.latched != nil { UISelectionFeedbackGenerator().selectionChanged() }
                 seek(to: target)
@@ -1045,13 +1045,13 @@ extension EditorView {
                 beginTimelineScrub(width: width, pps: pps, includeOtherTracks: true)
             }
             guard let start = scrubStart else { return }
-            updateSeekPosition(snappedTimelineCursor(start - Double(value.translation.width / pps), pps: pps, sampleTime: value.time.timeIntervalSinceReferenceDate))
+            updateSeekPosition(snappedTimelineDrag(start: start, translation: value.translation.width, pps: pps, sampleTime: value.time.timeIntervalSinceReferenceDate))
             requestScrubPreview()
         }.onEnded { value in
             timelineScrubDirectionRejected = false
             guard let start = scrubStart else { return }
-            let target = pps.isFinite && pps > 0 ? start - Double(value.translation.width / pps) : playhead
-            finishTimelineScrub(at: snappedTimelineCursor(target, pps: pps, sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true))
+            finishTimelineScrub(at: snappedTimelineDrag(start: start, translation: value.translation.width, pps: pps,
+                sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true))
         }
     }
 

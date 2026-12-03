@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import QuartzCore
 import AVKit
 import PhotosUI
 import Photos
@@ -306,6 +307,11 @@ extension EditorView {
             }
             if widthChanged, trackRowGestureActive {
                 finishTrackHeaderReorder(translation: .zero, cancelled: true)
+            }
+            if widthChanged, timelineScrubPPS != nil, scrubStart != nil {
+                // 회전·Split View에서 이전 드래그의 화면 좌표로 계속 탐색하지 않습니다.
+                if timelineScrubActive { timelineScrubDirectionRejected = true }
+                finishTimelineScrub(at: playhead)
             }
             timelineViewportFrame = value
             if widthChanged, value.width > 0, timelineHeldClip == nil, timelinePanTrim == nil {
@@ -782,8 +788,8 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let allowsEdgeScroll: () -> Bool
     let canBeginPan: () -> Bool
     let onPanBegin: (CGPoint) -> Bool
-    let onPanChange: (CGFloat, CGFloat) -> Void
-    let onPanFinish: (CGFloat, CGFloat, Bool) -> Void
+    let onPanChange: (CGFloat, CGFloat, Double) -> Void
+    let onPanFinish: (CGFloat, CGFloat, Double, Bool) -> Void
 
     static func canStartReorder(_ translation: CGPoint) -> Bool {
         translation.x.isFinite && translation.y.isFinite &&
@@ -864,7 +870,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             if started { finishHold(cancelled: true) }
             if panStarted {
                 panStarted = false
-                configuration.onPanFinish(lastPanTranslation, 0, true)
+                configuration.onPanFinish(lastPanTranslation, 0, CACurrentMediaTime(), true)
             }
             displayLink?.invalidate(); displayLink = nil
             scrollView?.removeGestureRecognizer(horizontalPan)
@@ -976,21 +982,22 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             guard let scrollView else { return }
             let translation = recognizer.translation(in: scrollView).x
             let velocity = recognizer.velocity(in: scrollView).x
+            let sampleTime = CACurrentMediaTime()
             switch recognizer.state {
             case .began:
                 guard !started else { return }
                 panStarted = configuration.onPanBegin(panStartPoint)
                 lastPanTranslation = translation
-                if panStarted { configuration.onPanChange(translation, velocity) }
+                if panStarted { configuration.onPanChange(translation, velocity, sampleTime) }
             case .changed:
                 guard panStarted else { return }
                 lastPanTranslation = translation
-                configuration.onPanChange(translation, velocity)
+                configuration.onPanChange(translation, velocity, sampleTime)
             case .ended, .cancelled, .failed:
                 guard panStarted else { return }
                 panStarted = false
                 let cancelled = recognizer.state != .ended
-                configuration.onPanFinish(cancelled ? lastPanTranslation : translation, velocity, cancelled)
+                configuration.onPanFinish(cancelled ? lastPanTranslation : translation, velocity, sampleTime, cancelled)
                 lastPanTranslation = 0
             default: break
             }

@@ -218,3 +218,9 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 | 작업 브랜치 | 공통 적용 및 차이 | 검증 |
 |---|---|---|
 | fix/apple-timeline-keyframe-snap | iPhone/iPad/Mac Catalyst 일반/상세 느린 탐색만 스냅, 정확 좌표·인접 키·선택 우선/다른 펼쳐진 트랙·햅틱/강조; Android 동등 키 표시/스냅 엔진 미구현(변경 없음) | 정적 검사 및 XCTest 추가, Xcode/QA-17m 기기 검증 대기 |
+
+## v1.1.52 — 키프레임 스냅 기기별 감도 회귀
+
+| 작업 브랜치 | 공통 적용 및 차이 | 검증 |
+|---|---|---|
+| fix/apple-keyframe-snap-device-consistency | iPhone/iPad/Mac Catalyst 동일 선택 키 8/16pt와 실제 이동 속도 및 고정 pps; 다른 행 보조 자석 4/6pt, iPad/Mac 전폭 680pt 이상 8/10pt 및 연속 저속 표본 보완(좁은 창 포함). Android 동등 엔진 미구현으로 변경 없음. | QA-17n 정적/리소스 검사 통과, 모델 XCTest 추가, 사용자 보고 iPad 증상 및 Xcode/실기기 검증 대기 |

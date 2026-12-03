@@ -155,6 +155,76 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(snap.resolve(3.2,pixelsPerSecond:100,enabled:false),3.2)
     }
 
+    func testKeyframeSnapRetainsLegacyPhoneStrengthAndWeakerOtherTracks() {
+        // 기존 선택 키 8/16pt는 유지하고, 이전 버전에 없던 다른 행의 자석만 약화합니다.
+        var snap = TimelineKeyframeSnap(keys: [2, 3], preferredKeys: [1])
+        XCTAssertEqual(snap.resolve(0.925,pixelsPerSecond:100,enabled:true),1)
+        XCTAssertEqual(snap.resolve(1.155,pixelsPerSecond:100,enabled:true),1)
+        XCTAssertEqual(snap.resolve(1.165,pixelsPerSecond:100,enabled:true),1.165)
+        XCTAssertEqual(snap.resolve(1.945,pixelsPerSecond:100,enabled:true),1.945)
+        XCTAssertEqual(snap.resolve(1.965,pixelsPerSecond:100,enabled:true),2)
+        XCTAssertEqual(snap.resolve(2.055,pixelsPerSecond:100,enabled:true),2)
+        XCTAssertEqual(snap.resolve(2.065,pixelsPerSecond:100,enabled:true),2.065)
+        // 비선택 키가 더 가까워도 선택 키의 기존 8pt 범위는 그대로입니다.
+        var preference = TimelineKeyframeSnap(keys: [1.06], preferredKeys: [1])
+        XCTAssertEqual(preference.resolve(1.07,pixelsPerSecond:100,enabled:true),1)
+    }
+
+    func testWideTimelineSnapUsesMeasuredMotionRatherThanTransientNativeVelocity() {
+        var snap = TimelineKeyframeSnap(keys: [2], preferredKeys: [], wideViewport: true)
+        XCTAssertEqual(snap.resolve(1.88,pixelsPerSecond:100,enabled:true,velocity:900,
+                                    sampleTime:1,samplePosition:0),1.88)
+        // 넓은 iPad 타임라인에서 실제 느린 5pt 이동은 네이티브 추정치가 튀어도 붙습니다.
+        XCTAssertEqual(snap.resolve(1.93,pixelsPerSecond:100,enabled:true,velocity:900,
+                                    sampleTime:1.1,samplePosition:5),2)
+        XCTAssertEqual(snap.resolve(2.09,pixelsPerSecond:100,enabled:true,velocity:0,
+                                    sampleTime:1.2,samplePosition:21),2)
+        XCTAssertEqual(snap.resolve(2.105,pixelsPerSecond:100,enabled:true,velocity:0,
+                                    sampleTime:1.3,samplePosition:22.5),2.105)
+    }
+
+    func testMeasuredFastDragNeverReattachesOnRelease() {
+        var snap = TimelineKeyframeSnap(keys: [1], correctSparseSamples: true)
+        _ = snap.resolve(0.8,pixelsPerSecond:100,enabled:true,velocity:0,sampleTime:1,samplePosition:0)
+        XCTAssertEqual(snap.resolve(0.97,pixelsPerSecond:100,enabled:true,velocity:0,
+                                    sampleTime:1.01,samplePosition:17),0.97)
+        XCTAssertNil(snap.latched)
+        XCTAssertEqual(snap.resolve(0.98,pixelsPerSecond:100,enabled:true,velocity:0,
+                                    sampleTime:1.1,samplePosition:18,isEnding:true),0.98)
+        XCTAssertNil(snap.latched)
+    }
+
+    func testSparseSlowSamplesRecoverMissedKeyOnlyOnLargeDevice() {
+        // 선택 키를 한 번 건너뛰어 두 표본 모두 8pt 바깥에 있을 때의 재현.
+        for calibrated in [false, true] {
+            var snap = TimelineKeyframeSnap(keys: [1], correctSparseSamples: calibrated)
+            _ = snap.resolve(0.8,pixelsPerSecond:100,enabled:true,sampleTime:1,samplePosition:0)
+            _ = snap.resolve(0.9,pixelsPerSecond:100,enabled:true,sampleTime:1.05,samplePosition:10)
+            XCTAssertEqual(snap.resolve(1.1,pixelsPerSecond:100,enabled:true,sampleTime:1.15,
+                                        samplePosition:30),calibrated ? 1 : 1.1)
+        }
+        var fast = TimelineKeyframeSnap(keys: [1], correctSparseSamples: true)
+        _ = fast.resolve(0.8,pixelsPerSecond:100,enabled:true,sampleTime:1,samplePosition:0)
+        _ = fast.resolve(0.9,pixelsPerSecond:100,enabled:true,sampleTime:1.05,samplePosition:10)
+        XCTAssertEqual(fast.resolve(1.1,pixelsPerSecond:100,enabled:true,sampleTime:1.06,
+                                    samplePosition:30),1.1)
+        XCTAssertEqual(fast.resolve(1.1,pixelsPerSecond:100,enabled:true,sampleTime:1.2,
+                                    samplePosition:30,isEnding:true),1.1)
+    }
+
+    func testSnapSpeedIndependentOfZoomOrEventDensity() {
+        for pps in [60.0, 240.0, 960.0] {
+            for interval in [1.0/60, 1.0/120] {
+                var snap = TimelineKeyframeSnap(keys: [2])
+                let step = 150 * interval
+                let from = 2 - (6 + step) / pps
+                _ = snap.resolve(from,pixelsPerSecond:pps,enabled:true,sampleTime:1,samplePosition:0)
+                XCTAssertEqual(snap.resolve(2-6/pps,pixelsPerSecond:pps,enabled:true,
+                    sampleTime:1+interval,samplePosition:step),2)
+            }
+        }
+    }
+
     func testKeyframeMarkerAndSnapShareExactTrimmedSpeedEndpoints() {
         var clip = EditClip(fileName:"test.mov",sourceDuration:5,start:0.1,end:3.1,speed:0.7)
         var tracks = VisualMotionTracks()
