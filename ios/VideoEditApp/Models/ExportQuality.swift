@@ -27,7 +27,7 @@ enum ExportQuality: String, CaseIterable, Identifiable {
     }
 }
 
-// 역재생 파생 파일은 원본 비율을 유지하며 선택한 해상도 상한/프레임 속도를 사용합니다.
+// 역재생 파생 파일은 원본 비율을 유지하며 선택한 긴 변과 프레임 속도를 사용합니다.
 struct ReverseVideoSettings: Equatable {
     var quality: ExportQuality? = nil
     var frameRate: Int = 0 // 0: 원본
@@ -36,7 +36,7 @@ struct ReverseVideoSettings: Equatable {
     func outputSize(for source: CGSize) -> CGSize? {
         guard source.width.isFinite, source.height.isFinite, source.width > 0, source.height > 0 else { return nil }
         let edge = max(source.width, source.height)
-        let factor = quality.map { min(1, CGFloat($0.longEdge) / edge) } ?? 1
+        let factor = quality.map { CGFloat($0.longEdge) / edge } ?? 1
         // H.264의 짝수 치수. 비율 오차는 최대 1픽셀씩입니다.
         func even(_ value: CGFloat) -> CGFloat { max(2, (value / 2).rounded(.down) * 2) }
         return CGSize(width: even(source.width * factor), height: even(source.height * factor))
@@ -46,5 +46,14 @@ struct ReverseVideoSettings: Equatable {
         guard Self.frameRates.contains(frameRate) else { return nil }
         let value = frameRate == 0 ? sourceFPS : Double(frameRate)
         return value.isFinite && value > 0 && value <= 240 ? value : nil
+    }
+
+    // 실패한 조합보다 작은 설정을 제안할 뿐, 사용자 확인 전에는 실행하지 않습니다.
+    func retrySuggestion(source: CGSize, sourceFPS: Double) -> Self {
+        let edge = quality.map { CGFloat($0.longEdge) } ?? max(source.width, source.height)
+        let smallerQuality = ExportQuality.allCases.last { CGFloat($0.longEdge) < edge - 0.5 } ?? quality
+        let fps = outputFPS(sourceFPS: sourceFPS) ?? max(0,sourceFPS)
+        let smallerFPS = Self.frameRates.last { $0 > 0 && Double($0) < fps - 0.5 } ?? (frameRate == 0 && fps <= 0 ? 30 : frameRate)
+        return Self(quality: smallerQuality, frameRate: smallerFPS)
     }
 }

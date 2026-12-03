@@ -126,7 +126,7 @@ struct EditorView: View {
     @State var motionWarmStarted = false
     @State var motionSelectedTime: Double?
     @State var motionCopiedValue: VisualMotionValue?
-    @State var motionCopyMessage: String?
+    @State var motionAnchorVisible = false
     @State var motionChannel: VisualMotionChannel?
     @State var motionMultiSelect = false
     @State var motionAutoKeyEnabled = true
@@ -438,7 +438,7 @@ struct EditorView: View {
     @State var advancedError: String?
     @State var playerTimeObserver: Any?
     @State var clipDragID: UUID?
-    @State var clipDragOffset: CGSize = .zero
+    @State var mainReorderPlan: TimelineMainReorderPlan?
     // FRAME TL-003 live trim v2
     @GestureState var mainTrimGestureActive = false
     @State var trimActiveLeading: Bool?

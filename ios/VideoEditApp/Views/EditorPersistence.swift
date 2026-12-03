@@ -21,19 +21,21 @@ extension EditorView {
         library.saveEditorCursor(current, for: project)
         lastCursorCheckpoint = .now
     }
-    func resetClipDrag() { clipDragID = nil; clipDragOffset = .zero }
-    func reorderClip(_ id: UUID, translation: CGFloat) {
+    func resetClipDrag() { clipDragID = nil; mainReorderPlan = nil }
+    func reorderClip(_ id: UUID, delta: Double) {
         defer { resetClipDrag() }
-        guard let source = project.clips.firstIndex(where: { $0.id == id }),
-              let clip = project.clips.first(where: { $0.id == id }) else { return }
-        let proposedCenter = clipStart(clip) + clip.duration / 2 + Double(translation / (60 * timelineZoom))
-        var cursor = 0.0
-        var target = 0
-        for other in project.clips {
-            if other.id != id && proposedCenter > cursor + other.duration / 2 { target += 1 }
-            cursor += other.duration
-        }
+        ensureTimelineReadCache()
+        guard let source = timelineReadCache.mainIndices[id],
+              let plan = TimelineMainReorderPlan.make(segments: timelineReadCache.mainSegments, source: source, delta: delta) else { return }
+        let target = plan.target
         guard target != source else { return }
+        // 연결 음성은 메인 클립에 저장되어 순서에서 자동으로 재배치됩니다.
+        // 독립 음원·PIP·텍스트의 시간은 변경하지 않습니다.
+        let affected = min(source,target)...max(source,target)
+        guard !affected.contains(where: { project.clips[$0].originalAudioDetached != true && project.clips[$0].originalAudioSettings?.locked == true }) else {
+            showEditorSnackbar("잠긴 연결 음성이 있어 이동할 수 없습니다.", icon: "lock")
+            return
+        }
         pushUndo()
         let item = project.clips.remove(at: source)
         project.clips.insert(item, at: target)

@@ -38,7 +38,9 @@ class AdvancedEditorParityTest {
     }
     @Test fun reverseSettingsAndTrimmedTimelineLength() {
         assertEquals(2160 to 3840,ReverseVideoSettings(3840,60).outputDimensions(2160,3840))
-        assertEquals(1280 to 720,ReverseVideoSettings(3840,60).outputDimensions(1280,720))
+        assertEquals(3840 to 2160,ReverseVideoSettings(3840,60).outputDimensions(1280,720))
+        assertEquals(1280 to 720,ReverseVideoSettings().outputDimensions(1280,720))
+        assertEquals(ReverseVideoSettings(2048,50),ReverseVideoSettings(3840,60).retrySuggestion(1280,30.0))
         assertEquals(59.94,ReverseVideoSettings().outputFPS(59.94),0.0)
         assertEquals(60.0,ReverseVideoSettings(3840,60).outputFPS(30.0),0.0)
         val source = EditClip(fileName="source.mp4",start=2.0,end=10.0,sourceDuration=12.0,speed=2.0,
@@ -51,6 +53,20 @@ class AdvancedEditorParityTest {
         assertTrue(reversed.isToolApplied("역재생"))
     }
 
+    @Test fun mainDragUsesScrolledContentAndMovesMultipleNeighbors() {
+        val layout = MainTimelineDragLayout(listOf(100f,300f,200f,90f),4f)
+        assertEquals(0,layout.target(2,20f))
+        assertEquals(3,layout.target(0,690f))
+        assertEquals(0,layout.target(0,180f))
+        assertEquals(-104f,layout.neighborOffset(0,3,2),0f)
+        assertEquals(204f,layout.neighborOffset(2,0,0),0f)
+        assertEquals(listOf(1,2),layout.visibleIndices(110f,430f).toList())
+        val close = MainTimelineDragLayout.edgeScroll(10f,400f,1f,.016f)
+        val edge = MainTimelineDragLayout.edgeScroll(0f,400f,1f,.016f)
+        assertTrue(edge < close && close < 0f)
+        assertEquals(-edge,MainTimelineDragLayout.edgeScroll(400f,400f,1f,.016f),.0001f)
+        assertEquals(0f,MainTimelineDragLayout.edgeScroll(200f,400f,1f,.016f),0f)
+    }
     @Test fun expandedCatalogHasRealAnimationSamples() {
         assertEquals(14,ClipAnimationCatalog.starts.size-1)
         assertEquals(10,ClipAnimationCatalog.ends.size-1)

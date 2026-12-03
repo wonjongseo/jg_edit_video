@@ -441,4 +441,11 @@ enum TimelineWorkspaceMath {
         }
         return 0
     }
+
+    // 화면 픽셀 속도 기준으로 확대/축소와 긴 프로젝트에서도 같은 조작감을 유지합니다.
+    static func edgeScrollSeconds(direction: Double, pps: CGFloat, elapsed: Double) -> Double {
+        guard direction.isFinite, pps.isFinite, pps > 0, elapsed.isFinite, elapsed > 0 else { return 0 }
+        let d = min(1, max(-1, direction))
+        return d * (180 + 1020 * abs(d)) * min(elapsed, 0.08) / Double(pps)
+    }
 }

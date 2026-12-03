@@ -314,6 +314,8 @@ struct AdvancedTimeRequest: Identifiable {
     let clip:EditClip
     let action:AdvancedTimeAction
     let localTime:Double
+    var reverseRetry: ReverseVideoSettings? = nil
+    var reverseRetryMessage: String? = nil
 }
 enum AdvancedTimeChoice {
     case curve(SpeedCurve), reverse(ReverseVideoSettings), freeze(Double)
@@ -330,6 +332,7 @@ struct AdvancedTimePanel: View {
     init(request:AdvancedTimeRequest,apply:@escaping (AdvancedTimeChoice)->Void) {
         self.request=request;self.apply=apply
         _curve=State(initialValue:SpeedCurve(rates:Array(repeating:min(4,max(0.25,request.clip.speed)),count:5)))
+        _reverseSettings = State(initialValue: request.reverseRetry ?? ReverseVideoSettings())
     }
     var body: some View {
         NavigationStack {
@@ -340,7 +343,10 @@ struct AdvancedTimePanel: View {
                     case .reverse:
                         info("arrow.uturn.backward","영상을 뒤에서 앞으로 재생합니다.",
                              "한 구간 30초까지 지원합니다. 역재생 영상의 원본 소리는 음소거되며 독립 오디오 트랙은 유지됩니다.")
-                        Text("해상도 (원본보다 크게 하지 않음)").font(.subheadline)
+                        if let message = request.reverseRetryMessage {
+                            Text(message).font(.caption).foregroundStyle(.orange)
+                        }
+                        Text("해상도").font(.subheadline)
                         Picker("해상도", selection: $reverseSettings.quality) {
                             Text("원본").tag(Optional<ExportQuality>.none)
                             ForEach(ExportQuality.allCases) { quality in Text(quality.title).tag(Optional(quality)) }
@@ -351,8 +357,6 @@ struct AdvancedTimePanel: View {
                                 Text(fps == 0 ? "원본" : "\(fps) fps").tag(fps)
                             }
                         }.pickerStyle(.menu)
-                        Text("선택한 설정을 기기가 인코딩하지 못하면 오류를 안내합니다. 낮은 품질로 자동 변경하지 않습니다.")
-                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
                         if request.clip.duration>30 { Text("30초 이하로 분할한 뒤 다시 시도해 주세요.").foregroundStyle(.orange).font(.footnote) }
                     case .freeze:
                         info("snowflake","현재 재생 위치의 프레임을 정지 영상으로 삽입합니다.",

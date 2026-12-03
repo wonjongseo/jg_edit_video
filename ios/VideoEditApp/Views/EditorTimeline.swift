@@ -117,6 +117,7 @@ extension EditorView {
                 return TimelineMainSegment(clip: clip, start: cursor)
             }
             cache.mainIndex = FrameIntervalIndex(cache.mainSegments) { ($0.start, $0.start+$0.clip.duration) }
+            cache.mainIndices = Dictionary(uniqueKeysWithValues: cache.mainSegments.enumerated().map { ($0.element.id,$0.offset) })
         }
         var rows: [StudioTrack] = []
         for (index, layer) in (project.videoLayers ?? []).enumerated() {
@@ -164,7 +165,9 @@ extension EditorView {
     func audioCue(id: UUID) -> AudioCue? { ensureTimelineReadCache(); return timelineReadCache.cueByID[id] }
     func isLinkedOriginalTrack(_ id: TrackKind) -> Bool {
         guard case .cue(let cueID) = id else { return false }
-        return project.isLinkedOriginalAudio(cueID)
+        ensureTimelineReadCache()
+        guard let index = timelineReadCache.mainIndices[cueID] else { return false }
+        return project.clips[index].originalAudioDetached != true
     }
     var studioTracks: [StudioTrack] { ensureTimelineReadCache(); return timelineReadCache.tracks }
     var studioLanes: [StudioLane] { ensureTimelineReadCache(); return timelineReadCache.lanes }
@@ -181,6 +184,11 @@ extension EditorView {
         let half = Double(width / (2*pps))
         let center = timelineRenderCenter(width: width, pps: pps)
         var segments = timelineReadCache.mainIndex.overlapping(from: center-half, to: center+half)
+        if let plan = mainReorderPlan, plan.neighborShift != 0 {
+            let shifted = timelineReadCache.mainIndex.overlapping(from: center-half-plan.neighborShift, to: center+half-plan.neighborShift)
+            var ids = Set(segments.map(\.id))
+            segments += shifted.filter { ids.insert($0.id).inserted }
+        }
         // A held/trimmed clip must keep its identity even as edge autoscroll moves its original range offscreen.
         for id in [selectedClipID, clipDragID, trimDragClipID].compactMap({ $0 }) {
             if !segments.contains(where: { $0.clip.id == id }),
@@ -191,12 +199,32 @@ extension EditorView {
         return segments
     }
 
+    func mainDragShift(_ id: UUID) -> Double {
+        guard let index = timelineReadCache.mainIndices[id], let plan = mainReorderPlan else { return 0 }
+        return plan.offset(index: index)
+    }
+
+    func updateMainReorderPlan(_ id: UUID, delta: Double) {
+        ensureTimelineReadCache()
+        guard let source = timelineReadCache.mainIndices[id] else { return }
+        mainReorderPlan = TimelineMainReorderPlan.make(segments: timelineReadCache.mainSegments, source: source, delta: delta)
+    }
+
     func visibleLaneClips(_ lane: StudioLane, width: CGFloat, pps: CGFloat) -> [StudioTrack] {
         ensureTimelineReadCache()
         guard width > 0, pps > 0 else { return [] }
         let half = Double(width / (2*pps))
         let center = timelineRenderCenter(width: width, pps: pps)
         var clips = timelineReadCache.laneIndexes[lane.id]?.overlapping(from: center-half,to: center+half) ?? []
+        if let plan = mainReorderPlan {
+            var ids = Set(clips.map(\.id))
+            if plan.neighborShift != 0 {
+                let shifted = timelineReadCache.laneIndexes[lane.id]?.overlapping(from:center-half-plan.neighborShift,to:center+half-plan.neighborShift) ?? []
+                clips += shifted.filter { isLinkedOriginalTrack($0.id) && ids.insert($0.id).inserted }
+            }
+            if let id = clipDragID, let row = timelineReadCache.rowByID[.cue(id)], row.rowID == lane.id,
+               isLinkedOriginalTrack(row.id), ids.insert(row.id).inserted { clips.append(row) }
+        }
         // 드래그 대상으로 선택된 클립의 동일 뷰와 제스처를 유지합니다.
         for id in [trackDrag?.id, selectedTrack].compactMap({ $0 }) {
             if let row = timelineReadCache.rowByID[id], row.rowID == lane.id,
@@ -322,25 +350,33 @@ extension EditorView {
         }
         .task(id: timelineMovingID) {
             guard let id = timelineMovingID else { return }
+            var previousTick = ProcessInfo.processInfo.systemUptime
             while !Task.isCancelled, timelineMovingID == id {
-                do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                let elapsed = now - previousTick
+                previousTick = now
                 guard timelineMovingID == id, timelineEdgeDirection != 0 else { continue }
                 if let hold = timelineHeldClip, hold.vertical == false, let move = hold.textMove {
                     guard !TimelineZoomLayout.fits(duration: move.duration, width: move.viewportWidth, zoom: move.pps / 60) else { continue }
                     let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
-                    let next = min(move.duration, max(0, center + timelineEdgeDirection * 0.06))
+                    let next = min(move.duration, max(0, center + timelineEdgeDirection * 0.06 * elapsed / 0.032))
                     guard next != center else { continue }
                     timelineViewportOffset = next - playhead
                     trackDrag = move.previewDrag(center: next)
                     continue
                 }
-                let next = min(project.duration, max(0, timelineCenterTime + timelineEdgeDirection * 0.06))
-                let delta = next - timelineCenterTime
+                let pps = 60 * timelineZoom
+                let center = timelineRenderCenter(width: timelineViewportFrame.width, pps: pps)
+                let step = TimelineWorkspaceMath.edgeScrollSeconds(direction: timelineEdgeDirection, pps: pps, elapsed: elapsed)
+                let next = min(project.duration, max(0, center + step))
+                let delta = next - center
                 guard !TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
-                timelineViewportOffset += delta
+                guard abs(delta) > 0.0000001 else { continue }
+                timelineViewportOffset = next - playhead
                 timelineEdgeOffset += delta
-                if clipDragID != nil {
-                    clipDragOffset = CGSize(width: CGFloat(timelineMoveTranslation + timelineEdgeOffset) * 60 * timelineZoom, height: 0)
+                if let id = clipDragID {
+                    updateMainReorderPlan(id, delta: timelineMoveTranslation + timelineEdgeOffset)
                 } else {
                     trackDrag?.delta = timelineMoveTranslation + timelineEdgeOffset
                 }
@@ -504,9 +540,10 @@ extension EditorView {
                                 ForEach(visibleMainSegments(width: width, pps: pps)) { segment in
                                     let clip = segment.clip
                                     let tileWidth = max(1, pps * clip.duration)
-                                    clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: segment.start, center: center, pps: pps)
+                                    let displayStart = segment.start + mainDragShift(clip.id)
+                                    clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: displayStart, center: center, pps: pps)
                                         .frame(width: tileWidth)
-                                        .offset(x: width / 2 + CGFloat(segment.start - center) * pps)
+                                        .offset(x: width / 2 + CGFloat(displayStart - center) * pps)
                                         .transition(.identity)
                                         .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
                                 }
@@ -1121,6 +1158,10 @@ extension EditorView {
 
     func displayRange(_ row: StudioTrack) -> ClosedRange<Double> {
         let start = min(project.duration, max(0, row.start)), end = max(start, min(project.duration, row.end))
+        if case .cue(let id) = row.id, isLinkedOriginalTrack(row.id), mainReorderPlan != nil {
+            let offset = mainDragShift(id)
+            return (start + offset)...(end + offset)
+        }
         guard let drag = trackDrag, drag.id == row.id else { return start...end }
         if case .cue(let id) = row.id, let cue = audioCue(id: id) {
             guard let actual = audioRange(cue), let gap = audioLaneBounds(cue, range: actual) else { return start...end }
@@ -1162,7 +1203,7 @@ extension EditorView {
             ForEach(visibleLaneClips(lane, width: width, pps: pps)) { clip in
                 timelineClip(clip, width: width, pps: pps, laneHeight: height)
                     .transition(.identity)
-                    .zIndex(trackDrag?.id == clip.id ? 2 : selectedTrack == clip.id ? 1 : 0)
+                    .zIndex(trackDrag?.id == clip.id || (clipDragID.map { clip.id == .cue($0) } == true && isLinkedOriginalTrack(clip.id)) ? 2 : selectedTrack == clip.id ? 1 : 0)
             }
         }.frame(width: width, height: height, alignment: .leading).clipped()
     }
@@ -1683,7 +1724,8 @@ extension EditorView {
             }
             return
         }
-        let location = CGPoint(x: timelineViewportFrame.minX + hold.anchor.x - labelWidth + delta.x, y: 0)
+        let viewportX = movement.viewportPosition?.x ?? (hold.anchor.x + delta.x)
+        let location = CGPoint(x: timelineViewportFrame.minX + viewportX - labelWidth, y: 0)
         switch hold.target {
         case .main(let id):
             if clipDragID == nil {
@@ -1691,7 +1733,7 @@ extension EditorView {
                 clipDragID = id
             }
             updateTimelineMoveEdge(location: location, translation: delta.x, pps: pps)
-            clipDragOffset = CGSize(width: delta.x + CGFloat(timelineEdgeOffset) * pps, height: 0)
+            updateMainReorderPlan(id, delta: timelineMoveTranslation + timelineEdgeOffset)
         case .track(let row):
             guard canMoveTrackClip(row) else { return }
             if trackDrag == nil { trackDrag = TrackDrag(id: row.id, start: row.start, end: row.end, leading: nil) }
@@ -1726,7 +1768,7 @@ extension EditorView {
         switch hold.target {
         case .main(let id):
             guard clipDragID == id else { return }
-            reorderClip(id, translation: delta.x + CGFloat(timelineEdgeOffset) * pps)
+            reorderClip(id, delta: Double(delta.x / pps) + timelineEdgeOffset)
             discardMainClipSpeedDraft()
         case .track(let row):
             guard let drag = trackDrag, drag.id == row.id, canMoveTrackClip(row),
@@ -2011,7 +2053,8 @@ extension EditorView {
                                    start: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.start ?? clip.start) : clip.start,
                                    end: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.end ?? clip.end) : clip.end,
                                    viewportStart: (center - segmentStart) * Double(clipWidth) / max(0.000001,clip.duration) - Double(timelineWidth)/2,
-                                   viewportWidth: timelineWidth)
+                                   viewportWidth: timelineWidth,
+                                   rotation: clip.rotationDegrees ?? 0, mirrored: clip.mirrored == true)
                 Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
             }.overlay(alignment: .topTrailing) {
                 if videoHasOriginalAudio(clip) {
@@ -2033,7 +2076,6 @@ extension EditorView {
                     guard canSelectTimelineClipByTap else { return }
                     selectMainTimelineClip(clip)
                 })
-                .offset(clipDragID == clip.id ? clipDragOffset : .zero)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("영상 클립, 길이 \(clip.duration.timeLabel)" + (videoHasOriginalAudio(clip) ? (linked ? ", 원본 소리 연결됨" : ", 원본 소리 연결 해제됨") : ""))
                 .accessibilityHint("탭하여 선택하고 길게 눌러 순서를 변경합니다.")

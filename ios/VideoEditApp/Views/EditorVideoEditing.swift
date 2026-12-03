@@ -772,7 +772,26 @@ extension EditorView {
                 returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu)
             } catch {
                 returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu)
-                advancedError = error.localizedDescription
+                if case .reverse(let settings) = choice, project.clips.contains(where: { $0 == original }) {
+                    // 파일/코덱/기기 실패 원인을 숨기지 않고, 원래 프로젝트를 보존한 채
+                    // 낮은 조합을 제안합니다. 새 확인 동작에서만 다시 인코딩합니다.
+                    let asset = AVURLAsset(url: url)
+                    var size = CGSize.zero
+                    var fps = 0.0
+                    if let track = (try? await asset.loadTracks(withMediaType: .video))?.first {
+                        let natural = (try? await track.load(.naturalSize)) ?? .zero
+                        let transform = (try? await track.load(.preferredTransform)) ?? .identity
+                        size = CGRect(origin: .zero, size: natural).applying(transform).standardized.size
+                        fps = Double((try? await track.load(.nominalFrameRate)) ?? 0)
+                    }
+                    let suggestion = settings.retrySuggestion(source: size, sourceFPS: fps)
+                    if !Task.isCancelled, project.clips.contains(original) {
+                        advancedTimeRequest = AdvancedTimeRequest(clip: original, action: .reverse, localTime: request.localTime,
+                            reverseRetry: suggestion, reverseRetryMessage: "처리 실패: \(error.localizedDescription)\n설정을 확인한 뒤 다시 시도해 주세요.")
+                    }
+                } else {
+                    advancedError = error.localizedDescription
+                }
             }
         }
     }

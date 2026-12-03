@@ -58,6 +58,8 @@ internal fun AdvancedEditorTools(
     var tool by remember { mutableStateOf<String?>(null) }
     var mediaBusy by remember { mutableStateOf(false) }
     var reverseJob by remember { mutableStateOf<Job?>(null) }
+    var reverseRetry by remember { mutableStateOf<ReverseVideoSettings?>(null) }
+    var reverseRetryMessage by remember { mutableStateOf<String?>(null) }
     var reverseProgress by remember { mutableFloatStateOf(0f) }
     var audioId by remember { mutableStateOf<String?>(null) }
     var videoId by remember { mutableStateOf<String?>(null) }
@@ -165,7 +167,10 @@ internal fun AdvancedEditorTools(
         TextButton(onClick = onImport) { Text("추가", fontSize = 12.sp) }
         listOf("효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "역재생", "오디오", "스티커", "PIP", SmartMode.SECTION_TITLE, "프록시", "자동 자막", "번역").forEach { name ->
             val global = name in listOf("오디오", "스티커", "PIP")
-            TextButton(enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시", "역재생", SmartMode.SECTION_TITLE) || selected?.isImage != true), onClick = { pause(); basicTool(""); tool = name }) {
+            TextButton(enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시", "역재생", SmartMode.SECTION_TITLE) || selected?.isImage != true), onClick = {
+                if (name == "역재생") { reverseRetry = null; reverseRetryMessage = null }
+                pause(); basicTool(""); tool = name
+            }) {
                 if (name in listOf("효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "역재생")) {
                     AppliedToolText(name, selected?.isToolApplied(name) == true)
                 } else Text(name, fontSize = 12.sp)
@@ -182,10 +187,11 @@ internal fun AdvancedEditorTools(
     if (exportRequested) ExportSettings(project.exportOptions, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     when (val active = tool) {
         "역재생" -> selected?.let { clip ->
-            var settings by remember(clip.id) { mutableStateOf(ReverseVideoSettings()) }
+            var settings by remember(clip.id,reverseRetry) { mutableStateOf(reverseRetry ?: ReverseVideoSettings()) }
             AlertDialog(onDismissRequest = { tool = null },title = { Text("역재생") },text = {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("해상도 (원본보다 크게 하지 않음)")
+                    reverseRetryMessage?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
+                    Text("해상도")
                     ChoiceRow(listOf("0" to "원본","854" to "480p","1280" to "720p","1920" to "1080p","2048" to "2K","3840" to "4K"),settings.longEdge.toString()) {
                         settings = settings.copy(longEdge=it.toInt())
                     }
@@ -193,7 +199,7 @@ internal fun AdvancedEditorTools(
                     ChoiceRow(listOf("0" to "원본","24" to "24","25" to "25","30" to "30","50" to "50","60" to "60"),settings.frameRate.toString()) {
                         settings = settings.copy(frameRate=it.toInt())
                     }
-                    Text("한 구간 30초까지 지원합니다. 영상 자체의 원본 소리는 제외되며 별도 오디오 트랙은 유지됩니다. 지원하지 않는 화질로 자동 변경하지 않습니다.",fontSize=11.sp)
+                    Text("한 구간 30초까지 지원합니다. 영상 자체의 원본 소리는 제외되며 별도 오디오 트랙은 유지됩니다.",fontSize=11.sp)
                     if(clip.duration>30.0001) Text("30초 이하로 분할한 뒤 시도해 주세요.",color=MaterialTheme.colorScheme.error)
                 }
             },confirmButton = {
@@ -219,7 +225,16 @@ internal fun AdvancedEditorTools(
                             commit(base.copy(clips=base.clips.map { if(it.id==clip.id)reversed else it }))
                             committed = true
                         } catch (cancel: CancellationException) { throw cancel }
-                        catch (error: Exception) { onError(error.message ?: "역재생 영상 생성 실패") }
+                        catch (error: Exception) {
+                            if (latest.value == base) {
+                                val suggestion = withContext(Dispatchers.IO) { ReverseVideoRenderer.retrySuggestion(repository.mediaFile(base,clip),choice) }
+                                if (latest.value == base) {
+                                    reverseRetry = suggestion
+                                    reverseRetryMessage = "처리 실패: ${error.message ?: "역재생 영상 생성 실패"}\n설정을 확인한 뒤 다시 시도해 주세요."
+                                    tool = "역재생"
+                                } else onError(error.message ?: "역재생 영상 생성 실패")
+                            } else onError(error.message ?: "역재생 영상 생성 실패")
+                        }
                         finally {
                             if(!committed) output.delete()
                             reverseJob = null
@@ -407,7 +422,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var bPose by remember { mutableStateOf(clip.appearance.poseAt(bTime.toDouble())) }
     var keyTime by remember { mutableFloatStateOf((clip.start + (cursor-start).coerceIn(0.0,clip.duration)*clip.speed).toFloat()) }
     var copiedPose by remember { mutableStateOf<ClipPose?>(null) }
-    var copyFeedback by remember { mutableStateOf<String?>(null) }
+    var anchorVisible by remember(clip.id) { mutableStateOf(false) }
     var animationPreviewPart by remember { mutableStateOf(if (draft.animationIn != "none") "시작" else if (draft.animationOut != "none") "종료" else "반복") }
     var animationPreviewRevision by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(mode == "화면전환" || (mode == "애니메이션" &&
@@ -473,7 +488,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             Box(Modifier.fillMaxWidth().height(150.dp)) {
                 AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
                 val aspects = anchorAspects
-                if (mode == "키프레임" && !playing && aspects != null) {
+                if (mode == "키프레임" && anchorVisible && !playing && aspects != null) {
                     val pose = draft.poseAt(keyTime.toDouble())
                     val markColor = MaterialTheme.colorScheme.primary
                     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
@@ -559,14 +574,20 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                         TextButton(onClick = { draft = draft.copy(keys = draft.keys.filter { kotlin.math.abs(it.sourceTime-keyTime) > .001 }) }) { Text("키 삭제") } }
                     Row {
                         TextButton(enabled = !playing, onClick = {
-                            copiedPose = draft.poseAt(keyTime.toDouble()); copyFeedback = "현재 값을 복사했습니다."
+                            copiedPose = draft.poseAt(keyTime.toDouble())
+                            android.widget.Toast.makeText(context,"현재 값을 복사했습니다.",android.widget.Toast.LENGTH_SHORT).show()
                         }) { Text(if (copiedPose == null) "현재 값 복사" else "다시 복사") }
                         TextButton(enabled = !playing && copiedPose != null, onClick = {
-                            copiedPose?.let { draft = draft.withKey(keyTime.toDouble(),it); copyFeedback = "현재 시점에 값을 붙여넣었습니다." }
+                            copiedPose?.let {
+                                draft = draft.withKey(keyTime.toDouble(),it)
+                                android.widget.Toast.makeText(context,"현재 시점에 값을 붙여넣었습니다.",android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         }) { Text("현재 값 붙여넣기") }
                     }
-                    copyFeedback?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary) }
-                    PoseControls(draft.poseAt(keyTime.toDouble()), keyframe=true, aspects = anchorAspects) { draft = draft.withKey(keyTime.toDouble(), it) }
+                    PoseControls(draft.poseAt(keyTime.toDouble()), keyframe=true, aspects = anchorAspects,
+                        anchorVisible=anchorVisible,onAnchorToggle={ anchorVisible = !anchorVisible },onAnchorChange={ anchorVisible = true }) {
+                        draft = draft.withKey(keyTime.toDouble(), it)
+                    }
                     if (!playing) {
                         KeyframeCurveControls(draft.curveAtKey(keyTime.toDouble()), keyTime) { easing ->
                             draft = draft.withCurve(keyTime.toDouble(),easing)
@@ -580,11 +601,11 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
 }
 
 @Composable
-private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, aspects: Pair<Float,Float>? = null, change: (ClipPose) -> Unit) {
-    RangeControl("크기", pose.scale, .25f..5f) { change(pose.copy(scale = it)) }
+private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, aspects: Pair<Float,Float>? = null,
+                         anchorVisible: Boolean = false, onAnchorToggle: () -> Unit = {}, onAnchorChange: () -> Unit = {},
+                         change: (ClipPose) -> Unit) {
     if (aspects != null) {
         val (fx,fy) = ClipPositionCoordinates.fittedFactors(aspects.first,aspects.second)
-        Text("중앙 0% · 화면 너비/높이 기준", fontSize = 11.sp)
         RangeControl("X", ClipPositionCoordinates.displayX(pose.x,fx), -1.5f..1.5f, percent = true, resetValue = 0f) {
             change(pose.copy(x = ClipPositionCoordinates.storedX(it,fx)))
         }
@@ -596,12 +617,19 @@ private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, aspects: Pai
         RangeControl("X", pose.x/2, -1.5f..1.5f, percent = true, resetValue = 0f) { change(pose.copy(x = it*2)) }
         RangeControl("Y", -pose.y/2, -1.5f..1.5f, percent = true, resetValue = 0f) { change(pose.copy(y = -it*2)) }
     }
-    if (keyframe) TextButton(onClick = { change(pose.copy(x=0f,y=0f)) }) { Text("화면 중앙으로 이동") }
+    if (keyframe) {
+        TextButton(onClick = { change(pose.copy(x=0f,y=0f)) }) { Text("화면 중앙으로 이동") }
+        Spacer(Modifier.height(10.dp))
+    }
+    RangeControl("크기", pose.scale, .25f..5f) { change(pose.copy(scale = it)) }
     RangeControl("회전", pose.rotation, -180f..180f) { change(pose.copy(rotation = it)) }
     if (keyframe) {
-        RangeControl("앵커 X", pose.anchorX, 0f..1f, percent = true) { change(pose.copy(anchorX = it)) }
-        RangeControl("앵커 Y", pose.anchorY, 0f..1f, percent = true) { change(pose.copy(anchorY = it)) }
-        Text("앵커 X/Y는 확대·회전의 기준점입니다. 기본값은 50%, 50%입니다.",fontSize=11.sp)
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("앵커 표시",modifier=Modifier.weight(1f))
+            Switch(checked=anchorVisible,onCheckedChange={ onAnchorToggle() })
+        }
+        RangeControl("앵커 X", pose.anchorX, 0f..1f, percent = true, resetValue=.5f) { onAnchorChange(); change(pose.copy(anchorX = it)) }
+        RangeControl("앵커 Y", pose.anchorY, 0f..1f, percent = true, resetValue=.5f) { onAnchorChange(); change(pose.copy(anchorY = it)) }
     }
 }
 
@@ -616,8 +644,14 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
     val color = MaterialTheme.colorScheme.primary
     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(100.dp)) {
         val points = (0..100).map { ClipMotionCurves.progress(easing,it/100.0) }
-        val lo = minOf(0.0,points.minOrNull() ?: 0.0)
-        val hi = maxOf(1.0,points.maxOrNull() ?: 1.0)
+        val lo = minOf(-1.0,points.minOrNull() ?: 0.0)
+        val hi = maxOf(2.0,points.maxOrNull() ?: 1.0)
+        fun point(x: Double,y: Double) = androidx.compose.ui.geometry.Offset((size.width*x).toFloat(),(size.height*(hi-y)/(hi-lo)).toFloat())
+        val dashed = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))
+        ClipMotionCurves.cubicControls(easing)?.let { p ->
+            drawLine(color.copy(alpha=.55f),point(0.0,0.0),point(p[0],p[1]),1.dp.toPx(),pathEffect=dashed)
+            drawLine(color.copy(alpha=.55f),point(1.0,1.0),point(p[2],p[3]),1.dp.toPx(),pathEffect=dashed)
+        }
         val path = androidx.compose.ui.graphics.Path().apply {
             points.forEachIndexed { index,y ->
                 val px = size.width*index/100
@@ -626,6 +660,7 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
             }
         }
         drawPath(path,color=color,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        drawLine(androidx.compose.ui.graphics.Color.Gray,point(0.0,0.0),point(1.0,1.0),1.dp.toPx(),pathEffect=dashed)
     }
     var edit by remember(keyTime,easing) { mutableStateOf(false) }
     var handles by remember(keyTime,easing) { mutableStateOf(ClipMotionCurves.cubicControls(easing) ?: listOf(1.0/3,1.0/3,2.0/3,2.0/3)) }
@@ -633,6 +668,11 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
         val draftCurve = "bezier:" + handles.joinToString(",")
         androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(84.dp)) {
             val samples = (0..100).map { ClipMotionCurves.progress(draftCurve,it/100.0) }
+            fun point(x: Double,y: Double) = androidx.compose.ui.geometry.Offset((size.width*x).toFloat(),(size.height*(2-y)/3).toFloat())
+            val dashed = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))
+            drawLine(color.copy(alpha=.55f),point(0.0,0.0),point(1.0,1.0),1.dp.toPx(),pathEffect=dashed)
+            drawLine(color.copy(alpha=.55f),point(0.0,0.0),point(handles[0],handles[1]),1.dp.toPx(),pathEffect=dashed)
+            drawLine(color.copy(alpha=.55f),point(1.0,1.0),point(handles[2],handles[3]),1.dp.toPx(),pathEffect=dashed)
             val path = androidx.compose.ui.graphics.Path().apply {
                 samples.forEachIndexed { i,v ->
                     val x = size.width*i/100; val y = (size.height*(2-v)/3).toFloat()

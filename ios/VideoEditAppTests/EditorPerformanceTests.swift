@@ -52,10 +52,41 @@ final class EditorPerformanceTests: XCTestCase {
         }
         let settings = ReverseVideoSettings(quality:.p4K,frameRate:60)
         XCTAssertEqual(settings.outputSize(for:CGSize(width:2160,height:3840)),CGSize(width:2160,height:3840))
-        XCTAssertEqual(settings.outputSize(for:CGSize(width:1280,height:720)),CGSize(width:1280,height:720))
+        XCTAssertEqual(settings.outputSize(for:CGSize(width:1280,height:720)),CGSize(width:3840,height:2160))
         XCTAssertEqual(settings.outputFPS(sourceFPS:30),60)
         XCTAssertEqual(ReverseVideoSettings().outputFPS(sourceFPS:59.94),59.94)
         XCTAssertNil(ReverseVideoSettings().outputFPS(sourceFPS:0))
+        XCTAssertEqual(settings.retrySuggestion(source:CGSize(width:1280,height:720),sourceFPS:30),ReverseVideoSettings(quality:.p2K,frameRate:50))
+        XCTAssertEqual(ReverseVideoSettings().outputSize(for:CGSize(width:1280,height:720)),CGSize(width:1280,height:720))
+    }
+
+    func testMainReorderPreviewAndLinkedAudioStayAligned() throws {
+        let a = EditClip(fileName:"a.mp4",sourceDuration:2,end:2)
+        let b = EditClip(fileName:"b.mp4",sourceDuration:6,end:6)
+        var c = EditClip(fileName:"c.mp4",sourceDuration:3,end:3)
+        c.originalAudioDetached = true
+        let independent = AudioCue(id:c.id,file:"c.m4a",label:"독립",start:8,length:3,kind:"originalDetached")
+        var project = EditProject(name:"Drag",clips:[a,b,c],cues:[independent])
+        let segments = [TimelineMainSegment(clip:a,start:0),TimelineMainSegment(clip:b,start:2),TimelineMainSegment(clip:c,start:8)]
+        let left = try XCTUnwrap(TimelineMainReorderPlan.make(segments:segments,source:1,delta:-5))
+        XCTAssertEqual(left.target,0); XCTAssertEqual(left.offset(index:0),6); XCTAssertEqual(left.offset(index:1),-5)
+        let right = try XCTUnwrap(TimelineMainReorderPlan.make(segments:segments,source:0,delta:10))
+        XCTAssertEqual(right.target,2); XCTAssertEqual(right.offset(index:1),-2); XCTAssertEqual(right.offset(index:2),-2)
+        let moved = project.clips.remove(at:0)
+        project.clips.insert(moved,at:right.target)
+        XCTAssertEqual(project.linkedOriginalAudioCues.map(\.id),[b.id,a.id])
+        XCTAssertEqual(project.linkedOriginalAudioCues.map(\.start),[0,9])
+        XCTAssertEqual(project.cues,[independent])
+        XCTAssertEqual(project.duration,11)
+    }
+
+    func testEdgeScrollUsesViewportSpeedAcrossZoomLevels() {
+        let near = TimelineWorkspaceMath.edgeScrollSeconds(direction:0.25,pps:60,elapsed:0.016)
+        let far = TimelineWorkspaceMath.edgeScrollSeconds(direction:1,pps:60,elapsed:0.016)
+        XCTAssertGreaterThan(far,near)
+        XCTAssertEqual(far*60,TimelineWorkspaceMath.edgeScrollSeconds(direction:1,pps:240,elapsed:0.016)*240,accuracy:0.00001)
+        XCTAssertEqual(-far,TimelineWorkspaceMath.edgeScrollSeconds(direction:-1,pps:60,elapsed:0.016),accuracy:0.00001)
+        XCTAssertEqual(TimelineWorkspaceMath.edgeScrollSeconds(direction:0,pps:60,elapsed:0.016),0)
     }
 
     func testExportBenchmarkRecordsSampledPeakAndThermalState() {

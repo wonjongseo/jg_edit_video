@@ -271,6 +271,7 @@ final class TimelineReadCache {
     var cues: [AudioCue] = []
     var cueByID: [UUID: AudioCue] = [:]
     var mainSegments: [TimelineMainSegment] = []
+    var mainIndices: [UUID: Int] = [:]
     var mainIndex = FrameIntervalIndex<TimelineMainSegment>([]) { ($0.start, $0.start+$0.clip.duration) }
     var laneIndexes: [TrackKind: FrameIntervalIndex<StudioTrack>] = [:]
     var duration: Double = 0

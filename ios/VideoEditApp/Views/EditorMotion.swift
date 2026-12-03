@@ -184,7 +184,7 @@ extension EditorView {
             selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = draft.label
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
-        motionSelectedTime = nil; motionCopiedValue = nil; motionCopyMessage = nil; motionEditingBezier = false; motionTab = "속성 조절"
+        motionSelectedTime = nil; motionCopiedValue = nil; motionAnchorVisible = false; motionEditingBezier = false; motionTab = "속성 조절"
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionLoopSelection = false; motionTimeScale = 1
         motionPresetConfirm = false; motionPendingPreset = nil
@@ -483,6 +483,7 @@ extension EditorView {
 
     func changeMotion(_ channel: VisualMotionChannel, point: CGPoint) {
         guard motionCanEdit,var draft = motionDraft else { return }
+        if channel == .anchorX || channel == .anchorY { motionAnchorVisible = true }
         if var settings = panZoomSettings {
             var pose = panZoomEndSelected ? settings.last : settings.first
             if channel == .position { pose.position = point }
@@ -558,7 +559,6 @@ extension EditorView {
     func copyCurrentMotionValues() {
         guard motionCursorInRange, !wantsPlayback, !motionPlayAfterBuild else { return }
         motionCopiedValue = motionValue
-        motionCopyMessage = "현재 값을 복사했습니다. 다른 시간에서 붙여넣으세요."
         showEditorSnackbar("현재 값을 복사했습니다.", icon: "doc.on.doc")
         UISelectionFeedbackGenerator().selectionChanged()
     }
@@ -570,7 +570,6 @@ extension EditorView {
                                  fallback: draft.fallback, allowed: motionAllowedChannels)
         draft.panRange = nil
         replaceMotionDraft(draft); motionSelectedTime = time; playhead = draft.globalTime(time)
-        motionCopyMessage = "현재 시점에 값을 붙여넣었습니다."
         showEditorSnackbar("현재 시점에 값을 붙여넣었습니다.", icon: "doc.on.clipboard")
         updateMotionStill(); UISelectionFeedbackGenerator().selectionChanged()
     }
@@ -645,7 +644,7 @@ extension EditorView {
                         if case .main = draft.target { PreviewSelectionCorners() }
                         motionTargetOutline(draft,size:size).allowsHitTesting(false)
                         if motionPathVisible { motionPathOverlay(draft, size: size).allowsHitTesting(false) }
-                        if motionTab == "속성 조절", panZoomSettings == nil, motionCursorInRange {
+                        if motionAnchorVisible, motionTab == "속성 조절", panZoomSettings == nil, motionCursorInRange {
                             motionAnchorOverlay(draft, size: size).allowsHitTesting(false)
                         }
                     }
@@ -762,18 +761,14 @@ extension EditorView {
         }()
         if let objectSize, size.width > 0, size.height > 0 {
             let point = MainVisualMotion.previewAnchor(value, canvas: size, objectSize: objectSize)
-            let visible = CGPoint(x: min(max(9,point.x),max(9,size.width-9)),
-                                  y: min(max(9,point.y),max(9,size.height-9)))
+            let visible = CGPoint(x: min(max(12,point.x),max(12,size.width-12)),
+                                  y: min(max(12,point.y),max(12,size.height-12)))
             let outside = point.x < 0 || point.y < 0 || point.x > size.width || point.y > size.height
             ZStack {
                 Circle().fill(Color.black.opacity(0.85)).frame(width: 24, height: 24)
                 Circle().strokeBorder(Color.white, lineWidth: 2).frame(width: 21, height: 21)
                 Image(systemName: outside ? "arrow.up.left.and.arrow.down.right" : "plus")
                     .font(.system(size: 14, weight: .bold)).foregroundStyle(AppTheme.accent)
-                Text(outside ? "앵커 · 화면 밖" : "앵커")
-                    .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                    .padding(3).background(.black.opacity(0.8), in: Capsule())
-                    .offset(y: visible.y < 28 ? 23 : -23)
             }.position(visible)
             .accessibilityLabel(outside ? "앵커가 화면 밖에 있습니다" : "현재 앵커 기준점")
         }
@@ -1038,12 +1033,6 @@ extension EditorView {
                 Button("현재 값 붙여넣기", systemImage: "doc.on.clipboard") { pasteCurrentMotionValues() }
                     .disabled(motionCopiedValue == nil || !motionCanEdit)
             }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered)
-            if let message = motionCopyMessage {
-                Text(message).font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    .accessibilityIdentifier("editor.motion.copyFeedback")
-            }
-            Text("위치: 화면 중앙 0% · 화면 너비/높이 기준 ±150%")
-                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             if let draft = motionDraft, case .main = draft.target, !draft.tracks.hasIndependentPosition {
                 DisclosureGroup("고급 위치 설정") {
                     Button("가로·세로 위치 개별 제어", systemImage: "arrow.left.and.right") {
@@ -1073,7 +1062,7 @@ extension EditorView {
                 Button("화면 중앙으로 이동") { changeMotion(.position,point:CGPoint(x:0.5,y:0.5)) }
                     .font(.system(size: 12, weight: .semibold)).disabled(!motionCanEdit)
                     .foregroundStyle(AppTheme.accent)
-            }
+            }.padding(.bottom, 10)
             motionSlider("크기",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
                 changeMotion(.scale,point:CGPoint(x:$0,y:0))
             }
@@ -1084,9 +1073,13 @@ extension EditorView {
                 changeMotion(.opacity,point:CGPoint(x:$0,y:0))
             }
             Divider()
-            Text("가로·세로 배율 및 앵커").font(.system(size:13,weight:.bold))
-            Text("앵커 X/Y는 확대·회전의 기준점입니다. 미리보기의 십자(기본 50%, 50%)로 확인하세요.")
-                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            HStack {
+                Text("가로·세로 배율 및 앵커").font(.system(size:13,weight:.bold))
+                Spacer()
+                Toggle("앵커 표시", isOn: $motionAnchorVisible)
+                    .labelsHidden().tint(AppTheme.accent)
+                    .accessibilityLabel("앵커 표시")
+            }
             ForEach(VisualMotionChannel.extraTransformChannels, id: \.self) { channel in
                 motionSlider(channel.title,value:value.scalar(channel),range:channel.scalarRange,format:"%.0f%%",multiplier:100,channel:channel) {
                     changeMotion(channel,point:CGPoint(x:$0,y:0))
@@ -1504,14 +1497,19 @@ extension EditorView {
     func motionActualCurveGraph(_ easing: String) -> some View {
         GeometryReader { geo in
             let samples = (0...120).map { MotionInterpolation.progress(easing, at: Double($0)/120) }
-            let lo = min(0,samples.min() ?? 0), hi = max(1,samples.max() ?? 1)
+            let lo = min(-1,samples.min() ?? 0), hi = max(2,samples.max() ?? 1)
+            let w = max(1, geo.size.width-32), h = max(1, geo.size.height-24)
+            let point: (Double, Double) -> CGPoint = { x,y in
+                CGPoint(x:16+w*x, y:12+h*(hi-y)/max(0.000001,hi-lo))
+            }
             Path { path in
                 for (i,v) in samples.enumerated() {
-                    let point = CGPoint(x: 8 + max(1,geo.size.width-16)*Double(i)/120,
-                                        y: 8 + max(1,geo.size.height-16)*(hi-v)/max(0.000001,hi-lo))
-                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    let sample = point(Double(i)/120,v)
+                    if i == 0 { path.move(to: sample) } else { path.addLine(to: sample) }
                 }
             }.stroke(AppTheme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            Path { path in path.move(to: point(0,0)); path.addLine(to: point(1,1)) }
+                .stroke(AppTheme.secondaryText.opacity(0.85), style: StrokeStyle(lineWidth: 1, dash: [4,3]))
         }.frame(height: 132).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 6))
             .accessibilityLabel("선택한 구간의 실제 시간 보간 곡선")
     }
@@ -1527,13 +1525,14 @@ extension EditorView {
             let p2 = point(handles[2], handles[3])
             ZStack(alignment: .topLeading) {
                 Path { path in
-                    path.move(to: a); path.addLine(to: b)
                     path.move(to: a); path.addLine(to: p1)
                     path.move(to: b); path.addLine(to: p2)
                 }.stroke(AppTheme.secondaryText.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 Path { path in
                     path.move(to: a); path.addCurve(to: b, control1: p1, control2: p2)
                 }.stroke(AppTheme.accent, lineWidth: 2)
+                Path { path in path.move(to: a); path.addLine(to: b) }
+                    .stroke(AppTheme.secondaryText.opacity(0.85), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 ForEach(0..<2, id: \.self) { i in
                     Circle().fill(AppTheme.accent).frame(width: 16, height: 16)
                         .padding(10).contentShape(Rectangle())

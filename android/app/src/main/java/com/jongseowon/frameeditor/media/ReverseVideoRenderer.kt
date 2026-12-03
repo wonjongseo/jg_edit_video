@@ -32,6 +32,17 @@ import kotlin.math.ceil
  */
 object ReverseVideoRenderer {
     private const val MIME = "video/avc"
+    fun retrySuggestion(source: File, settings: ReverseVideoSettings): ReverseVideoSettings {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(source.absolutePath)
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            settings.retrySuggestion(maxOf(w,h),runCatching { frameRate(source,retriever) }.getOrDefault(0.0))
+        } catch (_: Exception) {
+            settings.retrySuggestion(0,0.0)
+        } finally { runCatching { retriever.release() } }
+    }
     private fun frameRate(file: File, retriever: MediaMetadataRetriever): Double {
         val extractor = MediaExtractor()
         try {

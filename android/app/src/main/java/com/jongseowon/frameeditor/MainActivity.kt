@@ -61,7 +61,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,6 +124,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -1077,7 +1088,7 @@ private fun EditorScreen(
                     if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
                 }, onExport = { requestExport = true })
                 AdvancedEditorTools(project, selected, playhead, repository, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
-                timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
+                timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
                     if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
@@ -1114,7 +1125,7 @@ private fun EditorScreen(
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) })
         playbackControls(player, showPause, playhead, project, previewClip, onSeek = seekToTimeline)
         AdvancedEditorTools(project, selected, playhead, repository, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
-        timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
+        timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
             if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
@@ -1144,27 +1155,19 @@ private fun EditorScreen(
 }
 
 @Composable
-private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp, onSelect: () -> Unit, onMove: (Float) -> Unit) {
-    var dragDistance by remember(clip.id) { mutableFloatStateOf(0f) }
+private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp,
+                     modifier: Modifier = Modifier, onSelect: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     val count = kotlin.math.ceil(width.value / 60f).toInt().coerceIn(1, 8)
     Box(
-        Modifier.width(width).height(68.dp).clip(shape).background(Elevated)
+        modifier.width(width).height(68.dp).clip(shape).background(Elevated)
             .border(if (selected) 2.dp else 0.dp, if (selected) Accent else Color.Transparent, shape)
-            .pointerInput(clip.id) {
-                detectDragGesturesAfterLongPress(onDragEnd = {
-                    if (abs(dragDistance) > 28f) onMove(if (dragDistance > 0) 1f else -1f)
-                    dragDistance = 0f
-                }, onDragCancel = { dragDistance = 0f }) { change, amount ->
-                    change.consume(); dragDistance += amount.x
-                }
-            }
             .clickable(onClick = onSelect),
     ) {
         Row(Modifier.fillMaxSize()) {
             repeat(count) { index ->
                 val sourceTime = clip.start + (clip.end - clip.start) * (index + 0.5) / count
-                ClipThumbnail(media, sourceTime, Modifier.weight(1f).fillMaxHeight(), clip.isImage)
+                ClipThumbnail(media, sourceTime, Modifier.weight(1f).fillMaxHeight(), clip.isImage, clip.appearance.pose.rotation, clip.appearance.mirror)
             }
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -1181,7 +1184,7 @@ private val clipFrameCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024)
 }
 
 @Composable
-private fun ClipThumbnail(media: File, sourceTime: Double, modifier: Modifier, isImage: Boolean = false) {
+private fun ClipThumbnail(media: File, sourceTime: Double, modifier: Modifier, isImage: Boolean = false, rotation: Float = 0f, mirrored: Boolean = false) {
     val timeUs = if (isImage) 0L else (sourceTime * 1_000_000).toLong().coerceAtLeast(0L)
     val key = "${media.absolutePath}|${media.lastModified()}|$timeUs"
     var bitmap by remember(key) { mutableStateOf(clipFrameCache.get(key)) }
@@ -1212,9 +1215,15 @@ private fun ClipThumbnail(media: File, sourceTime: Double, modifier: Modifier, i
             }
         }
     }
-    Box(modifier.background(Elevated), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.background(Elevated).clipToBounds(), contentAlignment = Alignment.Center) {
         bitmap?.let { frame ->
-            Image(frame.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val radians = Math.toRadians(rotation.toDouble())
+            val c = abs(kotlin.math.cos(radians)).toFloat()
+            val sn = abs(kotlin.math.sin(radians)).toFloat()
+            Image(frame.asImageBitmap(), contentDescription = null,
+                modifier = Modifier.requiredSize(maxWidth*c + maxHeight*sn, maxWidth*sn + maxHeight*c)
+                    .graphicsLayer { rotationZ = rotation; scaleX = if (mirrored) -1f else 1f },
+                contentScale = ContentScale.Crop)
         } ?: Icon(Icons.Rounded.Movie, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
     }
 }
@@ -1414,6 +1423,7 @@ private fun timelinePanel(
     zoom: Float,
     playhead: Float,
     landscape: Boolean,
+    onDragBegin: () -> Unit,
     onZoom: (Float) -> Unit,
     onSelect: (String) -> Unit,
     onMove: (String, Int) -> Unit,
@@ -1434,6 +1444,48 @@ private fun timelinePanel(
     val latestSnap = rememberUpdatedState(snapStrength)
     val latestOnZoom = rememberUpdatedState(onZoom)
     val latestOnSeek = rememberUpdatedState(onSeek)
+    val rowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val latestMove = rememberUpdatedState(onMove)
+    val latestDragBegin = rememberUpdatedState(onDragBegin)
+    val widthsDp = remember(project.clips, zoom, landscape) {
+        project.clips.map { (it.duration.toFloat() * (if (landscape) 42f else 34f) * zoom).coerceIn(88f, 420f) }
+    }
+    val spacing = (4 * density).roundToInt().toFloat()
+    val layout = remember(widthsDp, density) { MainTimelineDragLayout(widthsDp.map { (it*density).roundToInt().toFloat() }, spacing) }
+    var dragSource by remember { mutableStateOf<Int?>(null) }
+    var dragTarget by remember { mutableStateOf<Int?>(null) }
+    var fingerX by remember { mutableFloatStateOf(0f) }
+    var grabOffset by remember { mutableFloatStateOf(0f) }
+    var viewportWidth by remember { mutableFloatStateOf(0f) }
+    var originalIndex by remember { mutableStateOf(0) }
+    var originalOffset by remember { mutableStateOf(0) }
+    fun updateTarget() {
+        val source = dragSource ?: return
+        val scroll = layout.starts.getOrElse(rowState.firstVisibleItemIndex) { 0f } + rowState.firstVisibleItemScrollOffset
+        dragTarget = layout.target(source, scroll + fingerX - grabOffset + layout.widths[source]/2)
+    }
+    fun cancelDrag(restore: Boolean) {
+        if (dragSource != null && restore) {
+            val index = originalIndex
+            val offset = originalOffset
+            scope.launch { if (project.clips.isNotEmpty()) rowState.scrollToItem(index.coerceIn(project.clips.indices), offset) }
+        }
+        dragSource = null
+        dragTarget = null
+    }
+    LaunchedEffect(dragSource, layout, rowState) {
+        if (dragSource == null) return@LaunchedEffect
+        var previous = android.os.SystemClock.uptimeMillis()
+        while (dragSource != null) {
+            delay(16)
+            val now = android.os.SystemClock.uptimeMillis()
+            val step = MainTimelineDragLayout.edgeScroll(fingerX, viewportWidth, density, ((now-previous)/1000f).coerceIn(0f,.05f))
+            previous = now
+            if (step != 0f) rowState.scrollBy(step)
+            updateTarget()
+        }
+    }
     Column(modifier.background(SurfaceColor).padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("타임라인", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
@@ -1477,19 +1529,86 @@ private fun timelinePanel(
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
-                Box(Modifier.fillMaxWidth().height(70.dp)
+                Box(Modifier.fillMaxWidth().height(70.dp).clipToBounds()
                     .pointerInput(project.id, project.clips) {
-                        detectTransformGestures { _, _, scale, _ -> latestOnZoom.value((latestZoom.value * scale).coerceIn(0.6f, 4f)) }
+                        // One finger scrolls normally; only a two-finger gesture changes zoom.
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                if (dragSource == null && event.changes.count { it.pressed } >= 2) {
+                                    val scale = event.calculateZoom()
+                                    if (scale != 1f) {
+                                        latestOnZoom.value((latestZoom.value * scale).coerceIn(0.6f, 4f))
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                    .pointerInput(project.id, project.clips, layout) {
+                        try {
+                            detectDragGesturesAfterLongPress(onDragStart = { point ->
+                                val item = rowState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    point.x >= it.offset && point.x < it.offset + it.size
+                                }
+                                if (item != null && item.index in project.clips.indices) {
+                                    originalIndex = rowState.firstVisibleItemIndex
+                                    originalOffset = rowState.firstVisibleItemScrollOffset
+                                    fingerX = point.x
+                                    grabOffset = point.x-item.offset
+                                    viewportWidth = size.width.toFloat()
+                                    dragTarget = item.index
+                                    dragSource = item.index
+                                    latestDragBegin.value()
+                                }
+                            }, onDragEnd = {
+                                updateTarget()
+                                val from = dragSource
+                                val to = dragTarget
+                                cancelDrag(false)
+                                if (from != null && to != null && from != to) latestMove.value(project.clips[from].id, to-from)
+                            }, onDragCancel = { cancelDrag(true) }) { change, _ ->
+                                if (dragSource != null) {
+                                    change.consume()
+                                    fingerX = change.position.x
+                                    updateTarget()
+                                }
+                            }
+                        } finally { cancelDrag(false) }
                     }, contentAlignment = Alignment.CenterStart) {
                     androidx.compose.foundation.lazy.LazyRow(
-                        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Modifier.fillMaxWidth(), state = rowState, userScrollEnabled = dragSource == null,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items(project.clips, key = EditClip::id) { clip ->
-                            val tileWidth = (clip.duration.toFloat() * (if (landscape) 42f else 34f) * zoom).coerceIn(88f, 420f).dp
-                            ClipTile(clip, repository.mediaFile(project, clip), selectedId == clip.id, tileWidth,
-                                onSelect = { onSelect(clip.id) }, onMove = { delta -> onMove(clip.id, delta.toInt()) })
+                        items(project.clips.size, key = { project.clips[it].id }) { index ->
+                            val clip = project.clips[index]
+                            ClipTile(clip, repository.mediaFile(project, clip), selectedId == clip.id, widthsDp[index].dp,
+                                modifier = Modifier.graphicsLayer {
+                                    val source = dragSource
+                                    val target = dragTarget
+                                    alpha = if (source == index || (source != null && target != null && layout.neighborOffset(source,target,index) != 0f)) 0f else 1f
+                                },
+                                onSelect = { onSelect(clip.id) })
                         }
+                    }
+                    dragSource?.let { source ->
+                        val target = dragTarget ?: source
+                        val scroll = layout.starts.getOrElse(rowState.firstVisibleItemIndex) { 0f } + rowState.firstVisibleItemScrollOffset
+                        val shift = layout.neighborOffset(source,target,target)
+                        // Neighbors translated into view may have been virtualized by LazyRow.
+                        // Compose only the shifted interval intersecting the current viewport.
+                        for (index in layout.visibleIndices(scroll-shift,scroll+viewportWidth-shift)) {
+                            if (index != source && layout.neighborOffset(source,target,index) != 0f) key(project.clips[index].id) {
+                                val neighbor = project.clips[index]
+                                ClipTile(neighbor,repository.mediaFile(project,neighbor),selectedId==neighbor.id,widthsDp[index].dp,
+                                    modifier = Modifier.offset { IntOffset((layout.starts[index]+shift-scroll).roundToInt(),0) }.wrapContentWidth(Alignment.Start,unbounded=true),onSelect = {})
+                            }
+                        }
+                        val clip = project.clips.getOrNull(source)
+                        if (clip != null) ClipTile(clip, repository.mediaFile(project, clip), true, widthsDp[source].dp,
+                            modifier = Modifier.offset { IntOffset((fingerX-grabOffset).roundToInt(),0) }.wrapContentWidth(Alignment.Start,unbounded=true), onSelect = {})
                     }
                 }
             }

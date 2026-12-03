@@ -118,11 +118,11 @@ fun EditClip.isToolApplied(tool: String): Boolean {
     }
 }
 
-/** 원본 비율 보존, 선택한 긴 변 상한 및 프레임 속도 적용. 0은 원본. */
+/** 원본 비율 보존, 선택한 긴 변 및 프레임 속도 적용. 0은 원본. */
 data class ReverseVideoSettings(val longEdge: Int = 0, val frameRate: Int = 0) {
     fun outputDimensions(width: Int, height: Int): Pair<Int,Int> {
         require(width > 0 && height > 0 && longEdge in listOf(0,854,1280,1920,2048,3840))
-        val factor = if (longEdge == 0) 1.0 else minOf(1.0,longEdge.toDouble()/maxOf(width,height))
+        val factor = if (longEdge == 0) 1.0 else longEdge.toDouble()/maxOf(width,height)
         fun even(value: Int) = ((value*factor/2).toInt()*2).coerceAtLeast(2)
         return even(width) to even(height)
     }
@@ -131,6 +131,14 @@ data class ReverseVideoSettings(val longEdge: Int = 0, val frameRate: Int = 0) {
         return (if (frameRate == 0) source else frameRate.toDouble()).also {
             require(it.isFinite() && it > 0 && it <= 240) { "원본 FPS를 확인하지 못했습니다. 프레임 속도를 선택해 주세요." }
         }
+    }
+    fun retrySuggestion(sourceLongEdge: Int, sourceFPS: Double): ReverseVideoSettings {
+        val edge = if (longEdge == 0) sourceLongEdge else longEdge
+        val smaller = listOf(854,1280,1920,2048,3840).lastOrNull { it < edge } ?: longEdge
+        val fps = if (frameRate == 0) sourceFPS else frameRate.toDouble()
+        val lowerRate = listOf(24,25,30,50,60).lastOrNull { it < fps-.5 }
+            ?: if (frameRate == 0 && fps <= 0) 30 else frameRate
+        return ReverseVideoSettings(smaller,lowerRate)
     }
 }
 

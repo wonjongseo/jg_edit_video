@@ -538,6 +538,38 @@ struct TimelineMainSegment: Identifiable {
     var id: UUID { clip.id }
 }
 
+// 프로젝트는 놓는 순간에만 변경하고, 이동 중에는 순서 및 연결 음성의 표시 좌표만 계산합니다.
+struct TimelineMainReorderPlan {
+    let source: Int
+    let target: Int
+    let duration: Double
+    let delta: Double
+
+    static func make(segments: [TimelineMainSegment], source: Int, delta: Double) -> Self? {
+        guard segments.indices.contains(source), delta.isFinite else { return nil }
+        let item = segments[source]
+        let center = item.start + item.clip.duration / 2 + delta
+        var low = 0, high = segments.count
+        while low < high {
+            let mid = (low + high) / 2
+            let other = segments[mid]
+            if other.start + other.clip.duration / 2 < center { low = mid + 1 } else { high = mid }
+        }
+        // 원래 배열에서 드래그 대상 자신을 제외한 삽입 인덱스입니다.
+        let target = min(segments.count - 1, max(0, low - (low > source ? 1 : 0)))
+        return Self(source: source, target: target, duration: item.clip.duration, delta: delta)
+    }
+
+    func offset(index: Int) -> Double {
+        if index == source { return delta }
+        if target < source, (target..<source).contains(index) { return duration }
+        if target > source, (source+1...target).contains(index) { return -duration }
+        return 0
+    }
+
+    var neighborShift: Double { target < source ? duration : target > source ? -duration : 0 }
+}
+
 
 // 선택한 트랙과 도구는 일반 편집 화면의 크기를 결정하지 않습니다.
 enum EditorStandardPanelLayout {

@@ -330,6 +330,8 @@ struct ClipThumbnailStrip: View {
     let end: Double
     let viewportStart: Double
     let viewportWidth: CGFloat
+    var rotation: Double = 0
+    var mirrored: Bool = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -340,7 +342,7 @@ struct ClipThumbnailStrip: View {
             ZStack(alignment: .leading) {
                 ForEach(cells) { cell in
                     let cellWidth = (cell.end - cell.start) / duration * width
-                    TimelineThumbnailCell(url: url, cell: cell)
+                    TimelineThumbnailCell(url: url, cell: cell, rotation: rotation, mirrored: mirrored)
                         .frame(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)
                         .offset(x: CGFloat((cell.start - start) / duration * width))
                 }
@@ -353,6 +355,8 @@ private struct TimelineThumbnailCell: View {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
     let url: URL
     let cell: TimelineThumbnailGrid.Cell
+    let rotation: Double
+    let mirrored: Bool
     @State private var image: UIImage?
     @State private var loadedKey: String?
     private var key: String { url.path + "|" + cell.id }
@@ -362,7 +366,16 @@ private struct TimelineThumbnailCell: View {
             ZStack {
                 AppTheme.elevated
                 if loadedKey == key, let image {
+                    // 원본 메타데이터 방향은 이미 디코딩 때 적용됩니다.
+                    // 사용자 회전/반전은 이미지 뷰만 갱신하여 같은 캐시를 재사용합니다.
+                    let angle = ClipCropGeometry.angle(rotation)
+                    let radians = angle * .pi / 180
+                    let w = abs(cos(radians)) * geometry.size.width + abs(sin(radians)) * geometry.size.height
+                    let h = abs(sin(radians)) * geometry.size.width + abs(cos(radians)) * geometry.size.height
                     Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: w, height: h).clipped()
+                        .rotationEffect(.degrees(angle))
+                        .scaleEffect(x: mirrored ? -1 : 1, y: 1)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }
             }.clipped()
