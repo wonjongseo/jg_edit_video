@@ -56,6 +56,13 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:844,height:390)))
         XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:500,height:1000)))
         XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:1100,height:430)))
+        XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:768,height:1024)))
+        XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:820,height:740)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:820,height:600)))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width:700,height:1200)))
+        XCTAssertEqual(EditorAdaptiveLayout.detailTimelineHeight(CGSize(width:1024,height:560)), 140)
+        XCTAssertEqual(EditorAdaptiveLayout.detailTimelineHeight(CGSize(width:820,height:1024)), 220)
+        XCTAssertEqual(EditorAdaptiveLayout.detailTimelineHeight(CGSize(width:600,height:900)), 0)
     }
 
     func testVideoLayoutPresetsKeepOriginalClipsAndUseOneCommonRange() throws {
