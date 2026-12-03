@@ -604,7 +604,7 @@ extension EditorView {
                                   percent: Bool = false) -> some View {
         VStack(spacing: 2) {
             HStack {
-                Text(title).font(.system(size: 12, weight: .medium))
+                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: title,value: value,range: range,
                     format: percent ? "%.0f%%" : "%.2f",multiplier: percent ? 100 : 1, resetValue: resetValue,
@@ -612,7 +612,7 @@ extension EditorView {
             }
             Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, read())) }, set: write),
                    in: range, onEditingChanged: { editing in if !editing { scheduleColorPreview(immediate: true) } })
-                .tint(AppTheme.accent).accessibilityLabel(title)
+                .tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(title)))
         }
     }
 

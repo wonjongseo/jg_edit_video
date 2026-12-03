@@ -1,0 +1,4 @@
+"NSSpeechRecognitionUsageDescription" = "El reconocimiento de voz en el dispositivo crea subtítulos y permite dictar texto.";
+"NSMicrophoneUsageDescription" = "Graba narraciones para el vídeo o dicta texto.";
+"NSPhotoLibraryAddUsageDescription" = "Se necesita permiso para guardar vídeos terminados en Fotos.";
+"NSPhotoLibraryUsageDescription" = "Accede a la fototeca para elegir vídeos y fotos que editar.";

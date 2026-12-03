@@ -330,7 +330,7 @@ struct MainClipCropEditor: View {
                                   style: StrokeStyle(lineWidth: 1.5, dash: preset == .free ? [3, 2] : []))
                     .frame(width: width, height: height)
                     .frame(width: 30, height: 29)
-                Text(preset.rawValue).font(.system(size: 11, weight: .semibold))
+                Text(LocalizedStringKey(preset.rawValue)).font(.system(size: 11, weight: .semibold))
             }.foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .frame(width: 58, height: 60)
                 .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,

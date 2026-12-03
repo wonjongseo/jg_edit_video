@@ -57,3 +57,44 @@ struct ReverseVideoSettings: Equatable {
         return Self(quality: smallerQuality, frameRate: smallerFPS)
     }
 }
+
+// 내보내기 옵션은 실제 인코더 설정과 결과 검사에 함께 사용합니다.
+enum ExportVideoCodec: String, CaseIterable, Identifiable {
+    case h264, hevc
+    var id: String { rawValue }
+    var title: String { self == .h264 ? "H.264" : "HEVC (H.265)" }
+    var avCodec: AVVideoCodecType { self == .h264 ? .h264 : .hevc }
+    var mediaSubtype: FourCharCode { self == .h264 ? kCMVideoCodecType_H264 : kCMVideoCodecType_HEVC }
+}
+enum ExportColorMode: String, CaseIterable, Identifiable {
+    case sdr, hdrHLG
+    var id: String { rawValue }
+    var title: String { self == .sdr ? "SDR (Rec.709)" : "HDR HLG (10-bit)" }
+}
+struct ExportVideoSettings: Equatable {
+    var codec: ExportVideoCodec = .h264
+    var color: ExportColorMode = .sdr
+    // nil은 자동 품질입니다. 직접 선택은 Mbps 단위의 목표 평균 비트레이트입니다.
+    var megabitsPerSecond: Int? = nil
+    static let bitrates = [1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 80, 100, 120, 160]
+    var isValid: Bool {
+        (color != .hdrHLG || codec == .hevc) &&
+            (megabitsPerSecond.map { Self.bitrates.contains($0) } ?? true)
+    }
+    var usesCustomEncoder: Bool { codec == .hevc || megabitsPerSecond != nil || color == .hdrHLG }
+
+    func targetBitrate(size: CGSize, frameRate: Int) -> Int {
+        if let megabitsPerSecond, Self.bitrates.contains(megabitsPerSecond) { return megabitsPerSecond * 1_000_000 }
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0, frameRate > 0 else { return 1_000_000 }
+        let factor = codec == .hevc ? (color == .hdrHLG ? 0.095 : 0.075) : 0.12
+        return Int(min(160_000_000, max(1_000_000, Double(size.width * size.height) * Double(frameRate) * factor)))
+    }
+
+    func estimatedBytes(duration: Double, size: CGSize, frameRate: Int) -> Int64? {
+        guard duration.isFinite, duration > 0, size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0, frameRate > 0 else { return nil }
+        let amount = duration * Double(targetBitrate(size: size, frameRate: frameRate) + 192_000) / 8
+        guard amount.isFinite, amount > 0, amount < Double(Int64.max) else { return nil }
+        return Int64(amount.rounded(.up))
+    }
+}

@@ -1,0 +1,4 @@
+"NSSpeechRecognitionUsageDescription" = "On-device speech recognition creates captions from video audio and lets you dictate text.";
+"NSMicrophoneUsageDescription" = "Record narration for your video or dictate text.";
+"NSPhotoLibraryAddUsageDescription" = "Permission is required to save finished videos to Photos.";
+"NSPhotoLibraryUsageDescription" = "Access your photo library to select videos and photos for editing.";

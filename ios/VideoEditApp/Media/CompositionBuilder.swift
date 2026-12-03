@@ -112,7 +112,7 @@ enum CompositionBuilder {
     @MainActor
     static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false, usePreviewProxies: Bool = false,
                      soloAudioCueID: UUID? = nil, preparationProgress: ((String) -> Void)? = nil,
-                     exportTelemetry: ExportRenderTelemetry? = nil) async throws -> CompositionResult {
+                     exportTelemetry: ExportRenderTelemetry? = nil, exportColor: ExportColorMode? = nil) async throws -> CompositionResult {
         try Task.checkCancellation()
         guard [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
         let usableClips = try validatedClips(project.clips)
@@ -214,7 +214,7 @@ enum CompositionBuilder {
             let original = try await metadata(url, file: clip.fileName)
             var source = original
             var renderURL = url
-            if usePreviewProxies, !includeOverlays,
+            if usePreviewProxies, !includeOverlays, !clip.isStillImage,
                let proxyURL = await proxy(for: url, source: original.video),
                let proxy = try? await metadata(proxyURL, file: clip.fileName) {
                 source = proxy; renderURL = proxyURL
@@ -226,18 +226,18 @@ enum CompositionBuilder {
             // 600 타임스케일 변환으로 생기는 한 틱의 오차는 실제 원본 범위에 맞춥니다.
             let requestedStart = CMTime(seconds: clip.start, preferredTimescale: 600)
             let requestedEnd = CMTime(seconds: clip.end, preferredTimescale: 600)
-            let sourceStart = CMTimeMaximum(videoTimeRange.start, requestedStart)
-            let sourceEnd = CMTimeMinimum(videoTimeRange.end, requestedEnd)
+            let sourceStart = clip.isStillImage ? videoTimeRange.start : CMTimeMaximum(videoTimeRange.start, requestedStart)
+            let sourceEnd = clip.isStillImage ? videoTimeRange.end : CMTimeMinimum(videoTimeRange.end, requestedEnd)
             let sourceRange = CMTimeRange(start: sourceStart, end: sourceEnd)
             guard sourceRange.isValid, sourceRange.duration.seconds.isFinite,
                   sourceRange.duration.seconds > 0,
-                  requestedStart.seconds >= videoTimeRange.start.seconds - 0.02,
-                  requestedEnd.seconds <= videoTimeRange.end.seconds + 0.02 else {
+                  (clip.isStillImage || (requestedStart.seconds >= videoTimeRange.start.seconds - 0.02 &&
+                  requestedEnd.seconds <= videoTimeRange.end.seconds + 0.02)) else {
                 throw CompositionError.invalidClipRange(clip.fileName)
             }
 
             let speed = min(10, max(0.25, clip.speed))
-            let outputDuration = speed == 1 ? sourceRange.duration :
+            let outputDuration = clip.isStillImage ? CMTime(seconds: clip.duration, preferredTimescale: 60000) : speed == 1 ? sourceRange.duration :
                 CMTime(seconds: sourceRange.duration.seconds / speed, preferredTimescale: 60000)
             guard outputDuration.isNumeric, outputDuration > .zero else { throw CompositionError.invalidClipRange(clip.fileName) }
             try videoTrack.insertTimeRange(sourceRange, of: sourceVideo, at: cursor)
@@ -319,7 +319,7 @@ enum CompositionBuilder {
             instruction.layerInstructions = [layerInstruction]
             instructions.append(instruction)
 
-            if tracks.contains(where: { $0.mediaType == .audio }),
+            if !clip.isStillImage, tracks.contains(where: { $0.mediaType == .audio }),
                let cue = clip.linkedOriginalCue(at: cursor.seconds, laneID: project.id,
                                                 sourceStart: sourceStart.seconds, sourceEnd: sourceEnd.seconds) {
                 videoAudio.append(AudioCompositionInput(cue: cue, destination: cursor,
@@ -356,7 +356,7 @@ enum CompositionBuilder {
             let original = try await metadata(layerURL, file: layer.clip.fileName)
             var video = original
             var renderURL = layerURL
-            if usePreviewProxies, !includeOverlays,
+            if usePreviewProxies, !includeOverlays, !layer.clip.isStillImage,
                let proxyURL = await proxy(for: layerURL, source: original.video),
                let proxy = try? await metadata(proxyURL, file: layer.clip.fileName) {
                 video = proxy; renderURL = proxyURL
@@ -365,16 +365,16 @@ enum CompositionBuilder {
             let available = video.range
             let requestedStart = CMTime(seconds: layer.clip.start, preferredTimescale: 600)
             let requestedEnd = CMTime(seconds: layer.clip.end, preferredTimescale: 600)
-            guard requestedStart.seconds >= available.start.seconds - 0.02,
-                  requestedEnd.seconds <= available.end.seconds + 0.02 else {
+            guard layer.clip.isStillImage || (requestedStart.seconds >= available.start.seconds - 0.02 &&
+                  requestedEnd.seconds <= available.end.seconds + 0.02) else {
                 throw CompositionError.invalidClipRange(layer.clip.fileName)
             }
-            let sourceStart = CMTimeMaximum(available.start, requestedStart)
-            let sourceEnd = CMTimeMinimum(CMTimeRangeGetEnd(available), requestedEnd)
+            let sourceStart = layer.clip.isStillImage ? available.start : CMTimeMaximum(available.start, requestedStart)
+            let sourceEnd = layer.clip.isStillImage ? available.end : CMTimeMinimum(CMTimeRangeGetEnd(available), requestedEnd)
             let speed = min(10, max(0.25, layer.clip.speed))
-            let sourceDuration = CMTimeMinimum(sourceEnd - sourceStart, CMTimeMultiplyByFloat64(cursor - start, multiplier: speed))
+            let sourceDuration = layer.clip.isStillImage ? available.duration : CMTimeMinimum(sourceEnd - sourceStart, CMTimeMultiplyByFloat64(cursor - start, multiplier: speed))
             guard sourceDuration > .zero else { throw CompositionError.invalidClipRange(layer.clip.fileName) }
-            let duration = CMTimeMinimum(cursor - start, CMTimeMultiplyByFloat64(sourceDuration, multiplier: 1 / speed))
+            let duration = layer.clip.isStillImage ? CMTimeMinimum(cursor - start, CMTime(seconds: layer.clip.duration, preferredTimescale: 60000)) : CMTimeMinimum(cursor - start, CMTimeMultiplyByFloat64(sourceDuration, multiplier: 1 / speed))
             let slot = pipVideoSlots.reserve(start: start, end: start + duration)
             if slot == pipVideoTracks.count {
                 guard let newTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
@@ -388,7 +388,7 @@ enum CompositionBuilder {
                 track.scaleTimeRange(CMTimeRange(start: start, duration: sourceDuration), toDuration: duration)
             }
             // PIP와 메인 원본, 추가 음원을 동일한 오디오 시간/믹스 경로로 처리합니다.
-            if original.tracks.contains(where: { $0.mediaType == .audio }),
+            if !layer.clip.isStillImage, original.tracks.contains(where: { $0.mediaType == .audio }),
                let volume = layer.clip.volume, volume.isFinite, volume > 0 {
                 let cue = AudioCue(file: layer.clip.fileName, label: "영상 레이어 원본 소리",
                     start: start.seconds, sourceStart: sourceStart.seconds, length: sourceDuration.seconds,
@@ -453,6 +453,13 @@ enum CompositionBuilder {
         let videoComposition = AVMutableVideoComposition()
         videoComposition.renderSize = renderSize
         videoComposition.frameDuration = CMTime(value: 1, timescale: Int32(frameRate))
+        // HDR/SDR는 프리뷰에 영향을 주지 않는 명시적 출력 옵션입니다.
+        if let exportColor {
+            let hdr = exportColor == .hdrHLG
+            videoComposition.colorPrimaries = hdr ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2
+            videoComposition.colorTransferFunction = hdr ? AVVideoTransferFunction_ITU_R_2100_HLG : AVVideoTransferFunction_ITU_R_709_2
+            videoComposition.colorYCbCrMatrix = hdr ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2
+        }
         // 내보내기에서는 미리보기와 동일한 텍스트/스티커 이미지를 합성합니다.
         let artwork: [FrameArtwork]
         if includeOverlays {
@@ -481,7 +488,7 @@ enum CompositionBuilder {
                 }
                 return lo > 0 ? values[lo-1] : nil
             }
-            videoComposition.customVideoCompositorClass = FrameCompositor.self
+            videoComposition.customVideoCompositorClass = exportColor == .hdrHLG ? HDRFrameCompositor.self : FrameCompositor.self
             videoComposition.instructions = try instructions.flatMap { part -> [FrameInstruction] in
                 let range = part.timeRange
                 let nearby = transitionIndex.overlapping(from: range.start.seconds, to: range.end.seconds)

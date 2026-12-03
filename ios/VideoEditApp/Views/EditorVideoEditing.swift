@@ -410,7 +410,7 @@ extension EditorView {
                                 emphasized: Bool = false, multilineTitle: Bool = false, applied: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive, multilineTitle: multilineTitle, applied: applied)
-        }.buttonStyle(.plain).accessibilityLabel(title)
+        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(title)))
             .accessibilityValue(applied ? "적용됨" : "")
     }
 
@@ -544,12 +544,19 @@ extension EditorView {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls().id("visual")
             EditorActionSection(title: "시간 및 움직임") {
+                if let clip = selectedClip, clip.isStillImage || isLegacyPhotoCandidate(clip) {
+                    mainClipAction(clip.isStillImage ? "사진 길이" : "이전 사진 길이", icon: "clock") {
+                        photoDurationClipID = clip.id
+                        photoDurationDraft = String(format: "%.2f", clip.duration)
+                        showPhotoDuration = true
+                    }
+                }
                 mainClipAction("Pan & Zoom", icon: "viewfinder", applied: selectedClip?.mainPanRange != nil) {
                     if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
-                mainClipAction("속도 곡선", icon: "waveform.path", applied: selectedClip?.derivedEditLabel == "속도 곡선") { beginAdvancedTime(.curve) }
-                mainClipAction("역재생", icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditLabel == "역재생") { beginAdvancedTime(.reverse) }
-                mainClipAction("정지 프레임", icon: "snowflake", applied: selectedClip?.derivedEditLabel == "정지 프레임") { beginAdvancedTime(.freeze) }
+                mainClipAction("속도 곡선", icon: "waveform.path", applied: selectedClip?.derivedEditLabel == "속도 곡선") { beginAdvancedTime(.curve) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction("역재생", icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditLabel == "역재생") { beginAdvancedTime(.reverse) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction("정지 프레임", icon: "snowflake", applied: selectedClip?.derivedEditLabel == "정지 프레임") { beginAdvancedTime(.freeze) }.disabled(selectedClip?.isStillImage == true)
             }.id("time")
             EditorActionSection(title: SmartClipEditMode.sectionTitle) {
                 mainClipAction(SmartClipEditMode.silence.rawValue, icon: "waveform.slash", multilineTitle: true) { beginSmartClipEdit(.silence) }
@@ -694,8 +701,55 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
+    func isLegacyPhotoCandidate(_ clip: EditClip) -> Bool {
+        clip.stillImage == nil && clip.derivedEditLabel == nil &&
+            abs(clip.sourceDuration - 3) < 0.08 && !videoHasOriginalAudio(clip)
+    }
+
+    func applyPhotoDuration() {
+        guard let id = photoDurationClipID, let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
+        let old = project.clips[index]
+        guard old.isStillImage || isLegacyPhotoCandidate(old) else { return }
+        let parser = NumberFormatter()
+        parser.locale = FrameLocalization.locale(for: UserDefaults.standard.string(forKey: FrameLocalization.preferenceKey) ?? FrameLocalization.system); parser.numberStyle = .decimal
+        guard let seconds = Double(photoDurationDraft) ?? parser.number(from: photoDurationDraft)?.doubleValue,
+              seconds.isFinite, seconds >= 0.1, seconds * max(0.25, old.speed) < Double(Int64.max) / 60_000 else {
+            advancedError = "유효한 사진 길이를 입력해 주세요."; return
+        }
+        if !old.isStillImage {
+            let url = library.mediaURL(for: old, projectID: project.id)
+            Task { @MainActor in
+                // 이전 사진 후보가 메타데이터 로딩 전 영상으로 오인되지 않도록 실제 트랙을 확인합니다.
+                let asset = AVURLAsset(url: url)
+                guard let audio = try? await asset.loadTracks(withMediaType: .audio), audio.isEmpty,
+                      let duration = try? await asset.load(.duration).seconds,
+                      duration.isFinite, abs(duration - 3) < 0.08 else {
+                    advancedError = FrameLocalization.text("유효한 사진 길이를 입력해 주세요."); return
+                }
+                guard let current = project.clips.firstIndex(where: { $0.id == old.id }),
+                      project.clips[current] == old else { return }
+                updatePhotoDuration(old, index: current, seconds: seconds)
+            }
+            return
+        }
+        updatePhotoDuration(old, index: index, seconds: seconds)
+    }
+
+    private func updatePhotoDuration(_ old: EditClip, index: Int, seconds: Double) {
+        let rate = min(10, max(0.25, old.speed))
+        var edited = old
+        edited.stillImage = true
+        edited.setTrimEnd(old.start + seconds * rate, minimum: 0.1 * rate)
+        guard edited != old else { return }
+        pausePlayback(); pushUndo()
+        let boundary = clipStart(old) + old.duration
+        project.clips[index] = edited
+        project.shiftLayers(startingAt: boundary, by: edited.duration - old.duration)
+        persist(); refreshPreview()
+    }
+
     func beginAdvancedTime(_ action: AdvancedTimeAction) {
-        guard !audioBusy, let clip = selectedClip, selectedTrack == nil, clip.duration > 0.04 else { return }
+        guard !audioBusy, let clip = selectedClip, selectedTrack == nil, clip.duration > 0.04, !clip.isStillImage else { return }
         pausePlayback()
         let local = playhead - clipStart(clip)
         if action == .freeze && (local < -0.001 || local > clip.duration+0.001) {
@@ -1079,7 +1133,7 @@ extension EditorView {
         let elapsed = playhead - clipStart(clip)
         let sourceTime = elapsed >= 0 && elapsed < clip.duration
             ? clip.start + elapsed * min(10, max(0.25, clip.speed)) : clip.start
-        cropEditingTime = min(max(clip.start, clip.end - 1.0/30), max(clip.start, sourceTime))
+        cropEditingTime = clip.physicalSampleTime(min(max(clip.start, clip.end - 1.0/30), max(clip.start, sourceTime)))
         cropEditingLayer = nil
         cropEditingClip = clip
     }
@@ -1089,7 +1143,7 @@ extension EditorView {
         pausePlayback()
         let elapsed = max(0, min(layer.clip.duration, playhead - layer.start))
         let source = layer.clip.start + elapsed * min(10, max(0.25, layer.clip.speed))
-        cropEditingTime = min(max(layer.clip.start, layer.clip.end - 1.0/30), source)
+        cropEditingTime = layer.clip.physicalSampleTime(min(max(layer.clip.start, layer.clip.end - 1.0/30), source))
         cropEditingLayer = layer
         var edited = layer.clip
         if let source = pipSizes[layer.id] { edited.crop = layer.resolvedCrop(in:previewCanvas,source:source) }

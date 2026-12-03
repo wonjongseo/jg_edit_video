@@ -164,7 +164,7 @@ struct SubtitleTranslationView: View {
             }.disabled(languages.isEmpty)
             Section("번역 범위") {
                 Picker("대상", selection: $scope) {
-                    ForEach(SubtitleTranslationScope.allCases) { value in Text(value.rawValue).tag(value) }
+                    ForEach(SubtitleTranslationScope.allCases) { value in Text(LocalizedStringKey(value.rawValue)).tag(value) }
                 }.pickerStyle(.segmented)
                 if scope == .selected {
                     ForEach(SubtitleTranslationPolicy.eligible(items)) { item in

@@ -838,6 +838,45 @@ final class EditorPerformanceTests: XCTestCase {
     }
 
     @MainActor
+    func testExtendedPhotoCompositionAndCustomBitrateExport() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        var project = EditProject(name: "Photo QA", clips: [], canvas: "16:9")
+        let file = library.projectFile("fixture.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 90)).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 160, height: 90))
+        }
+        let physicalDuration = try await StillImageMovieWriter.write(frame: try XCTUnwrap(image.cgImage), to: file, duration: 3)
+        var photo = EditClip.photo(fileName: "fixture.mp4", duration: physicalDuration)
+        photo.setTrimEnd(8)
+        project.clips = [photo]
+        var pip = EditClip.photo(fileName: "fixture.mp4", duration: physicalDuration)
+        pip.setTrimEnd(6)
+        project.videoLayers = [VideoLayer(clip: pip, start: 1)]
+        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480, includeOverlays: true)
+        XCTAssertEqual(result.composition.duration.seconds, 8, accuracy: 0.04)
+        let exporter = VideoExporter()
+        let output = try await exporter.export(project: project, library: library, quality: .p480, frameRate: 24,
+                                               settings: ExportVideoSettings(megabitsPerSecond: 2))
+        defer { try? FileManager.default.removeItem(at: output) }
+        let asset = AVURLAsset(url: output)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let formats = try await track.load(.formatDescriptions)
+        let format = try XCTUnwrap(formats.first)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(format), kCMVideoCodecType_H264)
+        let videoRange = try await track.load(.timeRange)
+        XCTAssertEqual(videoRange.duration.seconds, 8, accuracy: 2.0 / 24)
+        let generator = AVAssetImageGenerator(asset: asset)
+        let (frame, _) = try await generator.image(at: CMTime(seconds: 7, preferredTimescale: 600))
+        XCTAssertGreaterThan(frame.width, 0)
+        let originalDuration = try await AVURLAsset(url: file).load(.duration).seconds
+        XCTAssertEqual(originalDuration, physicalDuration, accuracy: 0.05)
+    }
+
+    @MainActor
     func testExporterRejectsInvalidFPSAndCanRetryWithValidatedMP4() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }

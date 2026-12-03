@@ -70,7 +70,7 @@ struct AudioSpeedSettings: View {
 
     private func durationCell(_ title: String, seconds: Double) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
+            Text(LocalizedStringKey(title)).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
             Text(String(format: "%.2f초", seconds))
                 .font(.system(size: 17, weight: .semibold, design: .monospaced))
         }.padding(9).frame(maxWidth: .infinity, alignment: .leading)

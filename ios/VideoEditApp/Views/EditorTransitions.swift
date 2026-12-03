@@ -322,7 +322,7 @@ extension EditorView {
                     TransitionSampleThumbnail(entry:entry,viewportHeight:viewportHeight,
                         autoplay:transitionSampleAutoplay && selected && !wantsPlayback && !previewLoading)
                     VStack(alignment:.leading,spacing:4) {
-                        Text(entry.title).font(.system(size:13,weight:selected ? .bold : .semibold)).lineLimit(1)
+                        Text(LocalizedStringKey(entry.title)).font(.system(size:13,weight:selected ? .bold : .semibold)).lineLimit(1)
                             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                         Text(entry.detail).font(.system(size:10)).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
                     }
@@ -391,7 +391,7 @@ extension EditorView {
     func transitionSideSlider(_ title: String, value: Double, limit: Double, isBefore: Bool) -> some View {
         VStack(spacing:2) {
             HStack {
-                Text(title).font(.system(size:12,weight:.medium)); Spacer()
+                Text(LocalizedStringKey(title)).font(.system(size:12,weight:.medium)); Spacer()
                 EditorNumericValueButton(label: title,value: value,range: 0...max(0.001,limit),
                     format: "%.2f초",multiplier: 1,resetValue: min(limit, 0.25),onChange: { next in
                         if isBefore { setTransitionTime(before: next) } else { setTransitionTime(after: next) }

@@ -222,7 +222,7 @@ struct EditorHeaderActionButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
+        .accessibilityLabel(Text(LocalizedStringKey(label)))
     }
 }
 
@@ -240,7 +240,7 @@ struct EditorBackButton: View {
                 .frame(width: 44, height: 44)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(label)
+        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(label)))
     }
 }
 
@@ -255,11 +255,11 @@ struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
         HStack(spacing: 4) {
             leading().frame(width: sideWidth, height: 44, alignment: .leading)
             VStack(spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .semibold))
+                Text(LocalizedStringKey(title)).font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
                     .lineLimit(1).minimumScaleFactor(0.75)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 10))
+                    Text(LocalizedStringKey(subtitle)).font(.system(size: 10))
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
@@ -285,7 +285,7 @@ struct AllClipsScopeButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: "square.stack")
-                Text(title).lineLimit(1)
+                Text(LocalizedStringKey(title)).lineLimit(1)
                 Image(systemName: isOn ? "checkmark.square.fill" : "square")
             }
             .font(.system(size: 11, weight: .semibold))
@@ -297,7 +297,7 @@ struct AllClipsScopeButton: View {
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.45)
-        .accessibilityLabel(Text(title))
+        .accessibilityLabel(Text(LocalizedStringKey(title)))
         .accessibilityValue(isOn ? "켜짐" : "꺼짐")
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("editor.scope.all")

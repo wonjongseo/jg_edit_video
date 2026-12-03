@@ -8,6 +8,7 @@ enum ExportError: LocalizedError {
     case unsupportedQuality(String)
     case noClips
     case unsupportedFrameRate
+    case unsupportedVideoSettings
     case outputSettingsMismatch
     case rasterStorageFailed
     case insufficientDiskSpace
@@ -15,15 +16,16 @@ enum ExportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .cannotCreateTrack: "영상 또는 오디오 트랙을 만들지 못했습니다."
-        case .exportFailed: "영상 내보내기에 실패했습니다."
+        case .cannotCreateTrack: FrameLocalization.text("영상 또는 오디오 트랙을 만들지 못했습니다.")
+        case .exportFailed: FrameLocalization.text("영상 내보내기에 실패했습니다.")
         case .unsupportedQuality(let quality): "이 기기에서 \(quality) MP4 출력을 지원하지 않습니다. 다른 해상도를 선택해 주세요."
-        case .noClips: "내보낼 영상 클립이 없습니다."
-        case .unsupportedFrameRate: "지원하지 않는 프레임 속도입니다."
-        case .rasterStorageFailed: "합성용 임시 이미지를 준비하지 못했습니다. 저장 공간을 확인하고 다시 시도하세요."
-        case .insufficientDiskSpace: "내보내기에 필요한 임시 저장 공간이 부족합니다."
-        case .backgroundInterrupted: "백그라운드 실행 시간이 종료되어 내보내기를 중단했습니다. 앱을 열어 두고 다시 시도해 주세요."
-        case .outputSettingsMismatch: "출력 영상의 해상도, 프레임 속도 또는 길이가 설정과 일치하지 않습니다. 다시 시도해 주세요."
+        case .noClips: FrameLocalization.text("내보낼 영상 클립이 없습니다.")
+        case .unsupportedVideoSettings: FrameLocalization.text("선택한 코덱, HDR 또는 비트레이트를 이 기기에서 인코딩하지 못했습니다. 설정을 변경해 다시 시도해 주세요.")
+        case .unsupportedFrameRate: FrameLocalization.text("지원하지 않는 프레임 속도입니다.")
+        case .rasterStorageFailed: FrameLocalization.text("합성용 임시 이미지를 준비하지 못했습니다. 저장 공간을 확인하고 다시 시도하세요.")
+        case .insufficientDiskSpace: FrameLocalization.text("내보내기에 필요한 임시 저장 공간이 부족합니다.")
+        case .backgroundInterrupted: FrameLocalization.text("백그라운드 실행 시간이 종료되어 내보내기를 중단했습니다. 앱을 열어 두고 다시 시도해 주세요.")
+        case .outputSettingsMismatch: FrameLocalization.text("출력 영상의 해상도, 프레임 속도, 길이, 코덱 또는 색상 설정이 일치하지 않습니다. 다시 시도해 주세요.")
         }
     }
 }

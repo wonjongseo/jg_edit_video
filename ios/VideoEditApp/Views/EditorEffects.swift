@@ -410,7 +410,7 @@ extension EditorView {
                                           && scenePhase == .active && !showFullPreview,
                                       tint: tint)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.title)
+                    Text(LocalizedStringKey(entry.title))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                         .lineLimit(2)

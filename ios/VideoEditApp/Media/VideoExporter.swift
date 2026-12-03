@@ -1,7 +1,10 @@
 import AVFoundation
+import CoreVideo
 import Photos
 import UIKit
 import Darwin
+import VideoToolbox
+import AudioToolbox
 
 // 실제 기기 측정값. 최대 메모리는 주기적으로 관측된 프로세스 footprint이며
 // 시스템 전체/GPU 전용 메모리나 이론 피크로 해석하지 않습니다.
@@ -18,6 +21,8 @@ struct ExportBenchmark: Equatable {
     var width = 0, height = 0
     var actualFPS = 0.0, duration = 0.0
     var bytes: Int64 = 0
+    var videoFormat = ""
+    var videoBitrateMbps = 0.0
 
     mutating func observe(memory: Int64?, thermalState: Int) {
         if let memory { peakSampledMemory = max(peakSampledMemory, memory) }
@@ -34,6 +39,7 @@ struct ExportBenchmark: Equatable {
         let render = renderRequests > 0 ? String(format: "합성 요청 %d회 · 평균 %.2fms · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : "시스템 합성 경로 (커스텀 요청 없음)"
         return """
         결과: \(width)×\(height) · \(String(format:"%.2f",actualFPS))fps · \(String(format:"%.2f",duration))초 · \(output)
+        \(videoFormat) · \(String(format:"%.2f",videoBitrateMbps)) Mbps
         준비 \(String(format:"%.1f",preparationSeconds))초 · 인코딩/대기 \(String(format:"%.1f",encodingSeconds))초 · 검증 \(String(format:"%.1f",validationSeconds))초
         인코딩 기준 실시간 대비 \(String(format:"%.2f",speed))배 · 관측 최대 메모리 \(memoryLabel) · 최고 발열 상태 \(thermal)
         \(render)
@@ -161,6 +167,7 @@ final class VideoExporter: ObservableObject {
     @Published private(set) var benchmark = ExportBenchmark()
 
     private var session: AVAssetExportSession?
+    private var advancedEncodingTask: Task<Void, Error>?
     private var cancellationRequested = false
     private var backgroundExpired = false
     private var diskExhausted = false
@@ -181,6 +188,7 @@ final class VideoExporter: ObservableObject {
         stage = .cancelling
         preparationTask?.cancel()
         session?.cancelExport()
+        advancedEncodingTask?.cancel()
     }
 
     private func endBackgroundTask() {
@@ -199,9 +207,10 @@ final class VideoExporter: ObservableObject {
         try Task.checkCancellation()
     }
 
-    func export(project: EditProject, library: ProjectLibrary, quality: ExportQuality, frameRate: Int = 30) async throws -> URL {
+    func export(project: EditProject, library: ProjectLibrary, quality: ExportQuality, frameRate: Int = 30, settings: ExportVideoSettings = ExportVideoSettings()) async throws -> URL {
         try Task.checkCancellation()
         guard !isExporting else { throw ExportError.exportFailed }
+        guard settings.isValid else { throw ExportError.unsupportedVideoSettings }
         cancellationRequested = false; backgroundExpired = false; diskExhausted = false
         isExporting = true; stage = .preparing("미디어 확인 중…"); progress = 0
         elapsed = 0; writtenBytes = 0; composedRequests = 0; composedTime = 0; waitingForProgress = false
@@ -289,6 +298,7 @@ final class VideoExporter: ObservableObject {
             #if !targetEnvironment(macCatalyst)
             UIApplication.shared.isIdleTimerDisabled = wasIdleDisabled
             #endif
+            advancedEncodingTask?.cancel(); advancedEncodingTask = nil
             isExporting = false; session = nil
         }
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -305,7 +315,7 @@ final class VideoExporter: ObservableObject {
                 includeOverlays: true, frameRate: frameRate, preparationProgress: { [weak self] message in
                     guard let self, !self.cancellationRequested else { return }
                     self.stage = .preparing(message)
-                }, exportTelemetry: telemetry)
+                }, exportTelemetry: telemetry, exportColor: settings.color)
         }
         preparationTask = builder
         let result: CompositionResult
@@ -322,47 +332,75 @@ final class VideoExporter: ObservableObject {
 
         let composition = result.composition
         stage = .waiting
-        guard let exporter = AVAssetExportSession(asset: composition, presetName: quality.presetName),
-              exporter.supportedFileTypes.contains(.mp4) else {
-            throw ExportError.unsupportedQuality(quality.title)
-        }
-        session = exporter
         let safeName = project.name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         let destination = directory.appendingPathComponent("\(String(safeName.prefix(80)).isEmpty ? "FRAME" : String(safeName.prefix(80)))-\(UUID().uuidString).mp4")
         output = destination
-        exporter.outputURL = destination
-        exporter.outputFileType = .mp4
-        exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
-        exporter.videoComposition = result.videoComposition
-        // 로컬 저장 목적의 MP4는 네트워크 전송용 재배열을 강제하지 않아 긴 파일의
-        // 추가 디스크 I/O를 피합니다. 영상 품질과 FPS/preset은 그대로 유지합니다.
-        exporter.shouldOptimizeForNetworkUse = false
-        let estimate = exporter.estimatedOutputFileLength
-        if estimate > 0 && estimate <= Int64.max - reserve {
-            estimatedBytes = estimate; storageWarning = nil
-            try Self.checkAvailableSpace(directory, minimum: estimate + reserve)
-        } else {
-            storageWarning = nil
-            // 추정치가 없으면 보수적 예산을 안내하되 압축률을 알 수 없으므로 허위 확정치로 차단하지 않습니다.
-            let size = result.videoComposition.renderSize
-            estimatedBytes = Self.estimatedStorageBudget(duration: composition.duration.seconds,
-                pixels: Double(size.width * size.height), fps: frameRate)
-            if let estimatedBytes, let available = Self.availableSpace(directory),
-               estimatedBytes > max(0, available - reserve) {
+        if settings.usesCustomEncoder {
+            estimatedBytes = settings.estimatedBytes(duration: composition.duration.seconds,
+                size: result.videoComposition.renderSize, frameRate: frameRate)
+            if let estimate = estimatedBytes, let available = Self.availableSpace(directory),
+               estimate > max(0, available - reserve) {
                 storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
             }
-        }
-        try checkCancellation()
-        do {
-            try await MainActorAssetExportOperation(exporter).run()
-        } catch {
+            let job = ConfiguredVideoEncoding(result: result, destination: destination, settings: settings, frameRate: frameRate)
+            let task = Task.detached(priority: .userInitiated) { [weak self] in
+                try await job.encode { value in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isExporting, self.exportID == currentID,
+                              !self.cancellationRequested, self.stage != .validating, self.stage != .finished else { return }
+                        self.stage = .encoding
+                        self.progress = max(self.progress, min(0.999, value))
+                    }
+                }
+            }
+            advancedEncodingTask = task
+            do {
+                try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
+            } catch {
+                try checkCancellation(); throw error
+            }
+            advancedEncodingTask = nil
             try checkCancellation()
-            throw error
-        }
-        try checkCancellation()
-        guard exporter.status == .completed else {
-            if exporter.status == .cancelled { throw CancellationError() }
-            throw exporter.error ?? ExportError.exportFailed
+        } else {
+            guard let exporter = AVAssetExportSession(asset: composition, presetName: quality.presetName),
+                  exporter.supportedFileTypes.contains(.mp4) else {
+                throw ExportError.unsupportedQuality(quality.title)
+            }
+            session = exporter
+            exporter.outputURL = destination
+            exporter.outputFileType = .mp4
+            exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
+            exporter.videoComposition = result.videoComposition
+            // 로컬 저장 목적의 MP4는 네트워크 전송용 재배열을 강제하지 않아 긴 파일의
+            // 추가 디스크 I/O를 피합니다. 영상 품질과 FPS/preset은 그대로 유지합니다.
+            exporter.shouldOptimizeForNetworkUse = false
+            let estimate = exporter.estimatedOutputFileLength
+            if estimate > 0 && estimate <= Int64.max - reserve {
+                estimatedBytes = estimate; storageWarning = nil
+                try Self.checkAvailableSpace(directory, minimum: estimate + reserve)
+            } else {
+                storageWarning = nil
+                // 추정치가 없으면 보수적 예산을 안내하되 압축률을 알 수 없으므로 허위 확정치로 차단하지 않습니다.
+                let size = result.videoComposition.renderSize
+                estimatedBytes = Self.estimatedStorageBudget(duration: composition.duration.seconds,
+                    pixels: Double(size.width * size.height), fps: frameRate)
+                if let estimatedBytes, let available = Self.availableSpace(directory),
+                   estimatedBytes > max(0, available - reserve) {
+                    storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
+                }
+            }
+            try checkCancellation()
+            do {
+                try await MainActorAssetExportOperation(exporter).run()
+            } catch {
+                try checkCancellation()
+                throw error
+            }
+            try checkCancellation()
+            guard exporter.status == .completed else {
+                if exporter.status == .cancelled { throw CancellationError() }
+                throw exporter.error ?? ExportError.exportFailed
+            }
         }
         stage = .validating
         let validationStart = ProcessInfo.processInfo.systemUptime
@@ -375,6 +413,20 @@ final class VideoExporter: ObservableObject {
         let transform = try await track.load(.preferredTransform)
         let dimensions = CGRect(origin: .zero, size: size).applying(transform).standardized.size
         let expected = result.videoComposition.renderSize
+        let formats = try await track.load(.formatDescriptions)
+        guard let outputFormat = formats.first,
+              CMFormatDescriptionGetMediaSubType(outputFormat) == settings.codec.mediaSubtype else {
+            throw ExportError.outputSettingsMismatch
+        }
+        if settings.color == .hdrHLG {
+            let transfer = CMFormatDescriptionGetExtension(outputFormat, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+            let primaries = CMFormatDescriptionGetExtension(outputFormat, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String
+            guard transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String),
+                  primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String),
+                  track.hasMediaCharacteristic(.containsHDRVideo) else { throw ExportError.outputSettingsMismatch }
+        } else if track.hasMediaCharacteristic(.containsHDRVideo) {
+            throw ExportError.outputSettingsMismatch
+        }
         let outputFPS = try await track.load(.nominalFrameRate)
         let outputDuration = try await track.load(.timeRange).duration.seconds
         let expectedDuration = result.composition.duration.seconds
@@ -399,6 +451,8 @@ final class VideoExporter: ObservableObject {
         benchmark.p95RenderMS = render.p95MS
         benchmark.width = Int(dimensions.width); benchmark.height = Int(dimensions.height)
         benchmark.actualFPS = Double(outputFPS); benchmark.duration = outputDuration
+        benchmark.videoFormat = settings.codec.title + " · " + settings.color.title
+        benchmark.videoBitrateMbps = Double(try await track.load(.estimatedDataRate)) / 1_000_000
         benchmark.bytes = Int64((try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         benchmark.validationSeconds = ProcessInfo.processInfo.systemUptime - validationStart
         benchmark.observe(memory: ExportBenchmark.currentMemory(), thermalState: ProcessInfo.processInfo.thermalState.rawValue)
@@ -443,4 +497,127 @@ final class VideoExporter: ObservableObject {
 enum PhotosSaveError: LocalizedError {
     case permissionDenied
     var errorDescription: String? { "사진 보관함 저장 권한이 필요합니다." }
+}
+
+// 합성 결과는 이 작업에서만 읽고 인코더는 단일 백그라운드 작업이 소유합니다.
+// video/audio를 한 샘플씩 공급해 전체 프레임이나 PCM을 메모리에 보관하지 않습니다.
+private final class ConfiguredVideoEncoding: @unchecked Sendable {
+    private let result: CompositionResult
+    private let destination: URL
+    private let settings: ExportVideoSettings
+    private let frameRate: Int
+
+    init(result: CompositionResult, destination: URL, settings: ExportVideoSettings, frameRate: Int) {
+        self.result = result; self.destination = destination; self.settings = settings; self.frameRate = frameRate
+    }
+
+    func encode(progress: @escaping @Sendable (Double) -> Void) async throws {
+        try Task.checkCancellation()
+        let composition = result.composition
+        let duration = composition.duration
+        let reader = try AVAssetReader(asset: composition)
+        let writer = try AVAssetWriter(outputURL: destination, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = false
+        var complete = false
+        defer {
+            if !complete { reader.cancelReading(); writer.cancelWriting() }
+        }
+        let hdr = settings.color == .hdrHLG
+        let pixelFormat = hdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let videoOutput = AVAssetReaderVideoCompositionOutput(videoTracks: composition.tracks(withMediaType: .video),
+            videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: pixelFormat])
+        videoOutput.videoComposition = result.videoComposition
+        videoOutput.alwaysCopiesSampleData = false
+        guard reader.canAdd(videoOutput) else { throw ExportError.unsupportedVideoSettings }
+        reader.add(videoOutput)
+        let size = result.videoComposition.renderSize
+        var compression: [String: Any] = [
+            AVVideoAverageBitRateKey: settings.targetBitrate(size: size, frameRate: frameRate),
+            AVVideoExpectedSourceFrameRateKey: frameRate
+        ]
+        if hdr { compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+        let properties: [String: Any] = [
+            AVVideoCodecKey: settings.codec.avCodec,
+            AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height),
+            AVVideoCompressionPropertiesKey: compression,
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: hdr ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: hdr ? AVVideoTransferFunction_ITU_R_2100_HLG : AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: hdr ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2
+            ]
+        ]
+        guard writer.canApply(outputSettings: properties, forMediaType: .video) else { throw ExportError.unsupportedVideoSettings }
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: properties)
+        videoInput.expectsMediaDataInRealTime = false
+        guard writer.canAdd(videoInput) else { throw ExportError.unsupportedVideoSettings }
+        writer.add(videoInput)
+        var audioOutput: AVAssetReaderAudioMixOutput?
+        var audioInput: AVAssetWriterInput?
+        let tracks = composition.tracks(withMediaType: .audio)
+        if !tracks.isEmpty {
+            let output = AVAssetReaderAudioMixOutput(audioTracks: tracks,
+                audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000,
+                                AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16,
+                                AVLinearPCMIsFloatKey: false, AVLinearPCMIsNonInterleaved: false])
+            output.audioMix = result.audioMix
+            output.alwaysCopiesSampleData = false
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000,
+                AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 192_000
+            ])
+            input.expectsMediaDataInRealTime = false
+            guard reader.canAdd(output), writer.canAdd(input) else { throw ExportError.unsupportedVideoSettings }
+            reader.add(output); writer.add(input)
+            audioOutput = output; audioInput = input
+        }
+        guard writer.startWriting() else { throw writer.error ?? ExportError.unsupportedVideoSettings }
+        writer.startSession(atSourceTime: .zero)
+        guard reader.startReading() else { throw reader.error ?? ExportError.exportFailed }
+        var videoFinished = false, audioFinished = audioOutput == nil
+        var lastProgress = ProcessInfo.processInfo.systemUptime
+        progress(0)
+        while !videoFinished || !audioFinished {
+            try Task.checkCancellation()
+            guard writer.status == .writing, reader.status != .failed, reader.status != .cancelled else {
+                throw writer.error ?? reader.error ?? ExportError.exportFailed
+            }
+            var advanced = false
+            if !videoFinished, videoInput.isReadyForMoreMediaData {
+                let time: Double? = try autoreleasepool {
+                    guard let sample = videoOutput.copyNextSampleBuffer() else { return nil }
+                    if hdr {
+                        guard let buffer = CMSampleBufferGetImageBuffer(sample),
+                              CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange else {
+                            throw ExportError.unsupportedVideoSettings
+                        }
+                    }
+                    guard videoInput.append(sample) else { throw writer.error ?? ExportError.exportFailed }
+                    return CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                }
+                if let time {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if now - lastProgress >= 0.4 { progress(max(0, min(0.999, time / duration.seconds))); lastProgress = now }
+                } else { videoFinished = true; videoInput.markAsFinished() }
+                advanced = true
+            }
+            if !audioFinished, let audioOutput, let audioInput, audioInput.isReadyForMoreMediaData {
+                let appended = try autoreleasepool {
+                    guard let sample = audioOutput.copyNextSampleBuffer() else { return false }
+                    guard audioInput.append(sample) else { throw writer.error ?? ExportError.exportFailed }
+                    return true
+                }
+                if !appended { audioFinished = true; audioInput.markAsFinished() }
+                advanced = true
+            }
+            // 인코더가 샘플을 받을 준비가 될 때까지 대기합니다. 메인 스레드나 큰 큐를 사용하지 않습니다.
+            if !advanced { try await Task.sleep(for: .milliseconds(3)) }
+        }
+        try Task.checkCancellation()
+        guard reader.status == .completed else { throw reader.error ?? ExportError.exportFailed }
+        writer.endSession(atSourceTime: duration)
+        await writer.finishWriting()
+        try Task.checkCancellation()
+        guard writer.status == .completed else { throw writer.error ?? ExportError.exportFailed }
+        complete = true
+    }
 }

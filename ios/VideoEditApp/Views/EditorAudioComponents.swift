@@ -234,7 +234,7 @@ struct AudioValueSlider: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title).font(.system(size: 12, weight: .medium))
+                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
                 Spacer()
                 Button {
                     commit(min(bounds.upperBound, max(bounds.lowerBound, resetValue)))
@@ -257,7 +257,7 @@ struct AudioValueSlider: View {
                     editing = false; draft = nil
                     if abs(next - value) > 0.0001 { commit(next) }
                 }
-            }).tint(AppTheme.accent).accessibilityLabel(title)
+            }).tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(title)))
         }
     }
 }
@@ -415,7 +415,7 @@ struct AudioFadeSettings: View {
         let value = leading ? incoming : outgoing
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(title).font(.system(size: 12, weight: .semibold))
+                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 EditorNumericValueButton(label: title, value: value, range: 0...limit,
                     format: "%.2f초", multiplier: 1, resetValue: 0, onChange: { apply($0, leading: leading) })
@@ -427,11 +427,11 @@ struct AudioFadeSettings: View {
             }), in: 0...limit, step: min(0.01,limit), onEditingChanged: { active in
                 if leading { editingIn = active } else { editingOut = active }
                 if !active { finish(leading) }
-            }).tint(AppTheme.accent).disabled(maximum(leading) <= 0).accessibilityLabel(title)
+            }).tint(AppTheme.accent).disabled(maximum(leading) <= 0).accessibilityLabel(Text(LocalizedStringKey(title)))
             Picker("곡선", selection: Binding(get: { leading ? inCurve : outCurve }, set: { curve in
                 commit(incoming, outgoing, leading ? curve : inCurve, leading ? outCurve : curve)
             })) {
-                ForEach(AudioFadeCurve.allCases) { curve in Text(curve.title).tag(curve) }
+                ForEach(AudioFadeCurve.allCases) { curve in Text(LocalizedStringKey(curve.title)).tag(curve) }
             }.pickerStyle(.segmented)
         }
     }
@@ -544,7 +544,7 @@ struct EditorDetailEntry: View {
                 .foregroundStyle(AppTheme.accent)
                 .padding(.horizontal, 8).frame(minHeight: 44)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(title)
+        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(title)))
     }
 }
 
@@ -579,7 +579,7 @@ struct EditorNumericValueButton: View {
         .accessibilityLabel(label + " 값 직접 입력")
         .sheet(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 16) {
-                EditorWorkspaceHeader(title: label + " 직접 입력") {
+                EditorWorkspaceHeader(title: FrameLocalization.text(label) + " · " + FrameLocalization.text("직접 입력")) {
                     EditorHeaderActionButton(.cancel, label: "값 변경 취소") { editing = false }
                 } trailing: {
                     EditorHeaderActionButton(.confirm, label: "값 적용") {
@@ -825,7 +825,7 @@ struct EditorActionTile: View {
                             .accessibilityHidden(true)
                     }
                 }
-            Text(title).font(.system(size: flat ? EditorToolbarMetrics.labelSize : 10, weight: .medium))
+            Text(LocalizedStringKey(title)).font(.system(size: flat ? EditorToolbarMetrics.labelSize : 10, weight: .medium))
                 .lineLimit(!flat && (multilineTitle || status != nil) ? 2 : 1).minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
             if let status, !flat {
@@ -858,7 +858,7 @@ struct EditorActionSection<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .semibold))
+            Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(AppTheme.secondaryText)
             EditorActionGrid(content: content)
         }
@@ -880,8 +880,8 @@ struct EditorTrackPanelHeader<Trailing: View>: View {
                 EditorBackButton(label: backTitle, action: back)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Text(subtitle).font(.system(size: 10))
+                Text(LocalizedStringKey(title)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(LocalizedStringKey(subtitle)).font(.system(size: 10))
                     .foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -901,7 +901,7 @@ struct EditorControlTab: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon { Image(systemName: icon) }
-                Text(title)
+                Text(LocalizedStringKey(title))
             }.font(.system(size: 12, weight: selected ? .bold : .medium))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, minHeight: 38)
@@ -921,7 +921,7 @@ struct EditorProgressStatus: View {
         let layout = vertical ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
             ProgressView().tint(AppTheme.accent)
-            Text(title).font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+            Text(LocalizedStringKey(title)).font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
         }.accessibilityElement(children: .combine)
     }
 }

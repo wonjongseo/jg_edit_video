@@ -6,6 +6,58 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testPhotoDurationExtendsWithoutChangingFileAndSurvivesJSON() throws {
+        var photo = EditClip.photo(fileName: "photo.mp4", duration: 3)
+        photo.setTrimEnd(120)
+        XCTAssertTrue(photo.isStillImage)
+        XCTAssertEqual(photo.duration, 120)
+        XCTAssertEqual(photo.sourceDuration, 120)
+        XCTAssertEqual(photo.physicalSampleTime(90), 0)
+        XCTAssertEqual(photo.fileName, "photo.mp4")
+        XCTAssertNil(photo.linkedOriginalCue(at: 0, laneID: UUID()))
+        photo.setTrimEnd(10)
+        XCTAssertEqual(photo.duration, 10)
+        XCTAssertEqual(photo.sourceDuration, 120)
+        photo.setTrimEnd(180)
+        XCTAssertEqual(photo.duration, 180)
+        let data = try JSONEncoder().encode(photo)
+        XCTAssertEqual(try JSONDecoder().decode(EditClip.self, from: data), photo)
+        let legacy = Data(#"{"id":"00000000-0000-0000-0000-000000000001","fileName":"old.mp4","start":0,"end":3,"speed":1,"sourceDuration":3}"#.utf8)
+        var video = try JSONDecoder().decode(EditClip.self, from: legacy)
+        XCTAssertFalse(video.isStillImage)
+        video.setTrimEnd(120)
+        XCTAssertEqual(video.duration, 3)
+        XCTAssertEqual(video.physicalSampleTime(2), 2)
+    }
+
+    func testExportSettingsCodecHDRAndAverageBitrate() {
+        let size = CGSize(width: 3840, height: 2160)
+        let original = ExportVideoSettings()
+        XCTAssertTrue(original.isValid)
+        XCTAssertFalse(original.usesCustomEncoder)
+        let hdr = ExportVideoSettings(codec: .hevc, color: .hdrHLG, megabitsPerSecond: 80)
+        XCTAssertTrue(hdr.isValid)
+        XCTAssertTrue(hdr.usesCustomEncoder)
+        XCTAssertEqual(hdr.targetBitrate(size: size, frameRate: 60), 80_000_000)
+        XCTAssertEqual(hdr.estimatedBytes(duration: 60, size: size, frameRate: 60), 601_440_000)
+        XCTAssertFalse(ExportVideoSettings(codec: .h264, color: .hdrHLG).isValid)
+        XCTAssertFalse(ExportVideoSettings(megabitsPerSecond: 3).isValid)
+        XCTAssertNil(hdr.estimatedBytes(duration: .infinity, size: size, frameRate: 60))
+    }
+
+    func testLocalizationResolutionAndResourceKeys() {
+        let available = ["ko", "en", "ja", "zh-Hans", "es", "fr", "de"]
+        XCTAssertEqual(FrameLocalization.resolvedLanguage("ja-JP", available: available), "ja")
+        XCTAssertEqual(FrameLocalization.resolvedLanguage("system", available: available, preferred: ["fr-CA"]), "fr")
+        XCTAssertEqual(FrameLocalization.resolvedLanguage("ru", available: available), "en")
+        for locale in available {
+            XCTAssertTrue(FrameLocalization.supportedLanguages.contains(locale), locale)
+            let translated = FrameLocalization.text("사진 길이", language: locale)
+            XCTAssertFalse(translated.isEmpty)
+            if locale != "ko" { XCTAssertNotEqual(translated, "사진 길이", locale) }
+        }
+    }
+
     func testVideoToolAppliedIndicatorsFollowSavedValuesAndReset() {
         let original = EditClip(fileName: "video.mov", sourceDuration: 10, end: 10)
         XCTAssertFalse(SharedVideoTool.allCases.contains { $0.isApplied(to: original) })

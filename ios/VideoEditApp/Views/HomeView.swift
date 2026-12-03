@@ -269,6 +269,7 @@ struct HomeView: View {
 }
 
 struct FrameSettingsView: View {
+    @AppStorage(FrameLocalization.preferenceKey) private var appLanguage = FrameLocalization.system
     @AppStorage("appearanceMode") private var appearance = "dark"
     @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultID = ProjectTemplateChoice.askID
     @AppStorage(ProjectTemplateChoice.titleKey) private var defaultIntro = false
@@ -290,6 +291,12 @@ struct FrameSettingsView: View {
     var body: some View {
         Form {
             Section("일반") {
+                Picker("언어", selection: $appLanguage) {
+                    Text("시스템 언어").tag(FrameLocalization.system)
+                    ForEach(FrameLocalization.supportedLanguages, id: \.self) { code in
+                        Text(verbatim: FrameLocalization.displayName(for: code)).tag(code)
+                    }
+                }
                 Picker(selection: $appearance) {
                     Text("시스템 설정").tag("system")
                     Text("라이트").tag("light")
@@ -304,7 +311,7 @@ struct FrameSettingsView: View {
                 Toggle("키프레임 스냅", isOn: $keyframeSnap)
                 Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength) {
                     ForEach(TimelineKeyframeSnapStrength.allCases) { strength in
-                        Text(strength.title).tag(strength)
+                        Text(LocalizedStringKey(strength.title)).tag(strength)
                     }
                 }.disabled(!keyframeSnap)
                 Toggle("크기 조절 비율 유지", isOn: $aspectLocked)
@@ -524,7 +531,7 @@ struct MediaSelectionView: View {
                         } label: {
                             VStack(spacing:4) {
                                 Image(systemName:preset.icon).font(.title3)
-                                Text(preset.title).font(.caption2)
+                                Text(LocalizedStringKey(preset.title)).font(.caption2)
                             }.frame(width:76,height:52)
                                 .background(activeLayout == preset ? AppTheme.accent.opacity(0.2) : AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
                         }.buttonStyle(.plain)
@@ -560,7 +567,7 @@ struct MediaSelectionView: View {
                         }.frame(width:w,height:h).clipped().position(x:geo.size.width/2,y:geo.size.height/2)
                     }.frame(width:140,height:104)
                     VStack(alignment:.leading,spacing:6) {
-                        Text(preset.title).font(.subheadline.weight(.semibold))
+                        Text(LocalizedStringKey(preset.title)).font(.subheadline.weight(.semibold))
                         Text("선택 순서대로 배치 · 메인 영상과 소리 유지").font(.caption2).foregroundStyle(AppTheme.secondaryText)
                         if preset.supportsSplitRatio {
                             Text("분할 \(Int(splitRatio*100)) : \(100-Int(splitRatio*100))").font(.caption)

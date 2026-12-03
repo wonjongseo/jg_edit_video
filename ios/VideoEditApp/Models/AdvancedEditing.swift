@@ -746,7 +746,7 @@ enum DerivedClipEdit {
     static func retimed(_ original: EditClip, file: String, duration: Double, label: String,
                         timeMap: (Double) -> Double, silent: Bool = false) -> EditClip {
         var result = original
-        result.fileName = file; result.sourceDuration = duration; result.sourceStart = nil
+        result.fileName = file; result.sourceDuration = duration; result.sourceStart = nil; result.stillImage = nil
         result.start = 0; result.end = duration; result.speed = 1; result.derivedEditLabel = label
         let oldRate = min(10, max(0.25, original.speed))
         func mapped(_ value: Double) -> Double { min(duration,max(0,timeMap(value))) }
@@ -806,7 +806,7 @@ enum DerivedClipEdit {
     static func freeze(_ clip: EditClip, file: String, seconds: Double, duration: Double) -> EditClip {
         let source = clip.start+seconds*min(10, max(0.25, clip.speed))
         var result = retimed(clip,file:file,duration:duration,label:"정지 프레임",timeMap:{ _ in 0 },silent:true)
-        result.id = UUID()
+        result.id = UUID(); result.stillImage = true
         result.visualEffect = nil; result.additionalEffects = nil; result.fadeIn = nil
         result.transitionOut = nil; result.transitionTarget = nil; result.transitionDuration = nil
         result.transitionBefore = nil; result.transitionAfter = nil; result.mainPanRange = nil

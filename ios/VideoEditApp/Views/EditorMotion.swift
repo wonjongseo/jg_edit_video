@@ -844,7 +844,7 @@ extension EditorView {
                                     } label: {
                                         VStack(spacing:4) {
                                             Image(systemName:preset.icon).font(.title3)
-                                            Text(preset.title).font(.caption2)
+                                            Text(LocalizedStringKey(preset.title)).font(.caption2)
                                         }.frame(width:76,height:54)
                                             .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
                                     }.buttonStyle(.plain)
@@ -1122,13 +1122,13 @@ extension EditorView {
                 if let channel {
                     motionChannelKeyButton(channel)
                 }
-                Text(label).font(.system(size:14,weight:.medium))
+                Text(LocalizedStringKey(label)).font(.system(size:14,weight:.medium))
                 Spacer()
                 EditorNumericValueButton(label: label, value: value, range: range, format: format,
                     multiplier: multiplier,resetValue: resetValue ?? channel?.keyframeResetValue ?? 0,onChange: change).disabled(!motionCanEdit)
             }
             Slider(value:Binding(get:{ min(range.upperBound,max(range.lowerBound,value)) },set:change),in:range)
-                .tint(AppTheme.accent).disabled(!motionCanEdit).frame(minHeight: 36).accessibilityLabel(label)
+                .tint(AppTheme.accent).disabled(!motionCanEdit).frame(minHeight: 36).accessibilityLabel(Text(LocalizedStringKey(label)))
         }
     }
 
@@ -1168,7 +1168,7 @@ extension EditorView {
                                     }
                                 }.stroke(active ? AppTheme.accent : AppTheme.secondaryText,style:StrokeStyle(lineWidth:2,lineCap:.round))
                             }.frame(height:35)
-                            Text(title).font(.system(size:11,weight:.semibold))
+                            Text(LocalizedStringKey(title)).font(.system(size:11,weight:.semibold))
                         }.padding(8).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
                             .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(active ? AppTheme.accent : AppTheme.line,lineWidth:active ? 2 : 1) }
                     }.buttonStyle(.plain).disabled(!motionCanEdit || motionCurveSegments.isEmpty)
@@ -1249,7 +1249,7 @@ extension EditorView {
             Button {
                 motionChannel = channel
             } label: {
-                Text(channel.title).font(.system(size: 10, weight: .medium))
+                Text(LocalizedStringKey(channel.title)).font(.system(size: 10, weight: .medium))
                     .foregroundStyle(motionChannel == channel ? AppTheme.accent : AppTheme.primaryText)
                     .lineLimit(1).frame(width: 58, alignment: .leading)
             }.buttonStyle(.plain)
@@ -1436,7 +1436,7 @@ extension EditorView {
         VStack(alignment: .leading,spacing: 8) {
             Picker("속성",selection: $motionChannel) {
                 Text("전체").tag(Optional<VisualMotionChannel>.none)
-                ForEach(motionAllowedChannels,id: \.self) { channel in Text(channel.title).tag(Optional(channel)) }
+                ForEach(motionAllowedChannels,id: \.self) { channel in Text(LocalizedStringKey(channel.title)).tag(Optional(channel)) }
             }
             Text("현재 보간 곡선 · 사용자 지정 베지어").font(.system(size: 13,weight: .bold))
             if let easing = motionSelectedSegmentEasing {

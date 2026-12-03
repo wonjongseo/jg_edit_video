@@ -1,0 +1,4 @@
+"NSSpeechRecognitionUsageDescription" = "動画の音声から字幕を作成したり、マイクでテキストを入力するために端末内音声認識を使用します。";
+"NSMicrophoneUsageDescription" = "動画用のナレーションを録音したり、音声でテキストを入力します。";
+"NSPhotoLibraryAddUsageDescription" = "完成した動画を写真アプリに保存するために権限が必要です。";
+"NSPhotoLibraryUsageDescription" = "編集する動画と写真を選択するために写真ライブラリにアクセスします。";

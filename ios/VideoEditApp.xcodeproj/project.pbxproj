@@ -94,6 +94,8 @@
 		800000000000000000000039 /* FrameRenderPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000039 /* FrameRenderPipeline.swift */; };
 		80000000000000000000003A /* EditorPausedFrameRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000003A /* EditorPausedFrameRenderer.swift */; };
 		80000000000000000000003B /* FrameCompositor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000003B /* FrameCompositor.swift */; };
+		F1A000000000000000000002 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = F1A000000000000000000001 /* Localizable.strings */; };
+		F1A000000000000000000004 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = F1A000000000000000000003 /* InfoPlist.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -197,6 +199,20 @@
 		900000000000000000000039 /* FrameRenderPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRenderPipeline.swift; sourceTree = "<group>"; };
 		90000000000000000000003A /* EditorPausedFrameRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPausedFrameRenderer.swift; sourceTree = "<group>"; };
 		90000000000000000000003B /* FrameCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameCompositor.swift; sourceTree = "<group>"; };
+		F1B000000000000000000001 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		F1B000000000000000000002 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en"; path = "en.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		F1B000000000000000000003 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ja"; path = "ja.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		F1B000000000000000000004 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		F1B000000000000000000005 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "es"; path = "es.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		F1B000000000000000000006 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "fr"; path = "fr.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		F1B000000000000000000007 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "de"; path = "de.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		F1C000000000000000000001 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		F1C000000000000000000002 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en"; path = "en.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		F1C000000000000000000003 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ja"; path = "ja.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		F1C000000000000000000004 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		F1C000000000000000000005 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "es"; path = "es.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		F1C000000000000000000006 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "fr"; path = "fr.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		F1C000000000000000000007 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "de"; path = "de.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -217,6 +233,8 @@
 				C00000000000000000000005 /* Models */,
 				C00000000000000000000006 /* Views */,
 				B00000000000000000000010 /* Info.plist */,
+				F1A000000000000000000003 /* InfoPlist.strings */,
+				F1A000000000000000000001 /* Localizable.strings */,
 				ABCDEF000000000000000002,
 				B00000000000000000000022 /* StickerPack.json */,
 				B00000000000000000000033 /* BuiltInGIFs */,
@@ -408,6 +426,10 @@
 				en,
 				ko,
 				ja,
+				"zh-Hans",
+				es,
+				fr,
+				de,
 				Base,
 			);
 			mainGroup = C00000000000000000000001;
@@ -427,6 +449,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				ABCDEF000000000000000001,
+				F1A000000000000000000004 /* InfoPlist.strings in Resources */,
+				F1A000000000000000000002 /* Localizable.strings in Resources */,
 				A00000000000000000000022 /* StickerPack.json in Resources */,
 				A00000000000000000000033 /* BuiltInGIFs in Resources */,
 				A00000000000000000000034 /* ResourcesLite in Resources */,
@@ -541,6 +565,37 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		F1A000000000000000000001 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F1B000000000000000000001 /* ko */,
+				F1B000000000000000000002 /* en */,
+				F1B000000000000000000003 /* ja */,
+				F1B000000000000000000004 /* zh-Hans */,
+				F1B000000000000000000005 /* es */,
+				F1B000000000000000000006 /* fr */,
+				F1B000000000000000000007 /* de */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		F1A000000000000000000003 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F1C000000000000000000001 /* ko */,
+				F1C000000000000000000002 /* en */,
+				F1C000000000000000000003 /* ja */,
+				F1C000000000000000000004 /* zh-Hans */,
+				F1C000000000000000000005 /* es */,
+				F1C000000000000000000006 /* fr */,
+				F1C000000000000000000007 /* de */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		E00000000000000000000003 /* Debug */ = {

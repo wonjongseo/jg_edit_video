@@ -538,7 +538,7 @@ extension EditorView {
                 }
                 Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength) {
                     ForEach(TimelineKeyframeSnapStrength.allCases) { strength in
-                        Text(strength.title).tag(strength)
+                        Text(LocalizedStringKey(strength.title)).tag(strength)
                     }
                 }.disabled(!keyframeSnapEnabled)
                 Text("현재 \(playhead.timeLabel) / 전체 \(editorDuration.timeLabel)")
@@ -806,7 +806,7 @@ extension EditorView {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.up.and.down").font(.system(size: 10, weight: .semibold))
-                        Text(value.title).font(.system(size: 9, weight: .medium))
+                        Text(LocalizedStringKey(value.title)).font(.system(size: 9, weight: .medium))
                     }.foregroundStyle(AppTheme.accent)
                         .frame(width: width, height: 25).contentShape(Rectangle())
                 }.buttonStyle(.plain)
@@ -1223,7 +1223,7 @@ extension EditorView {
                 let earliest = max(0, start - (layer.clip.start - (layer.clip.sourceStart ?? 0)) / rate)
                 return min(end - minimum, max(earliest, drag.start + drag.delta))...end
             }
-            let latest = min(editorDuration, start + (layer.clip.sourceDuration - layer.clip.start) / rate)
+            let latest = layer.clip.isStillImage ? editorDuration : min(editorDuration, start + (layer.clip.sourceDuration - layer.clip.start) / rate)
             return start...max(start, min(latest, max(start + minimum, drag.end + drag.delta)))
         }
         return drag.displayRange(duration: editorDuration)
@@ -1930,7 +1930,7 @@ extension EditorView {
                                 layer.clip.start = max(layer.clip.sourceStart ?? 0, layer.clip.start + delta * layer.clip.speed)
                                 layer.start = time
                             } else {
-                                layer.clip.end = min(layer.clip.sourceDuration, max(layer.clip.start + 0.05, layer.clip.start + (time + 1.0 / 30.0 - layer.start) * layer.clip.speed))
+                                layer.clip.setTrimEnd(layer.clip.start + (time + 1.0 / 30.0 - layer.start) * layer.clip.speed, minimum: 0.05)
                             }
                             draft.videoLayers?[index] = layer
                             let result = try await CompositionBuilder.make(project: draft, library: library, quality: .p720, forceCustomVideoComposition: true)
@@ -1997,7 +1997,7 @@ extension EditorView {
                         layer.opacityMotion = shifted(layer.opacityMotion)
                         layer.motionExtras?.shiftTimes(by: -delta)
                     } else {
-                        layer.clip.end = min(layer.clip.sourceDuration, max(layer.clip.start + 0.05, layer.clip.start + (range.upperBound - row.start) * layer.clip.speed))
+                        layer.clip.setTrimEnd(layer.clip.start + (range.upperBound - row.start) * layer.clip.speed, minimum: 0.05)
                     }
                 } else { layer.move(to: range) }
                 project.videoLayers?[index] = layer
@@ -2085,8 +2085,8 @@ extension EditorView {
             ZStack(alignment: .bottomLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(AppTheme.elevated)
                 ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
-                                   start: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.start ?? clip.start) : clip.start,
-                                   end: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.end ?? clip.end) : clip.end,
+                                   start: clip.isStillImage ? 0 : (trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.start ?? clip.start) : clip.start),
+                                   end: clip.isStillImage ? 0.05 : (trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.end ?? clip.end) : clip.end),
                                    viewportStart: (center - segmentStart) * Double(clipWidth) / max(0.000001,clip.duration) - Double(timelineWidth)/2,
                                    viewportWidth: timelineWidth,
                                    rotation: clip.rotationDegrees ?? 0, mirrored: clip.mirrored == true)
@@ -2210,7 +2210,7 @@ extension EditorView {
                     if insideOriginal, let compositionGenerator,
                        let (frame, _) = try? await compositionGenerator.image(at: CMTime(seconds: composedTime, preferredTimescale: 600)), !Task.isCancelled {
                         if trimDragClipID == clip.id { trimPreviewImage = UIImage(cgImage: frame); if let edited = project.clips.first(where: { $0.id == clip.id }) { trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.25, edited.speed))) } }
-                    } else if let (frame, _) = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)), !Task.isCancelled {
+                    } else if let (frame, _) = try? await generator.image(at: CMTime(seconds: clip.physicalSampleTime(time), preferredTimescale: 600)), !Task.isCancelled {
                         if trimDragClipID == clip.id {
                             trimPreviewImage = trimFrameImage(frame, clip: clip)
                             if let edited = project.clips.first(where: { $0.id == clip.id }) {
@@ -2309,14 +2309,14 @@ extension EditorView {
                     // 앞부분을 줄이면 뒤 클립의 시간도 당겨지므로 화면 중심을 함께 이동합니다.
                     timelineViewportOffset = trimInitialCenterTime - playhead - (project.clips[index].start - trimDragStart) / max(0.25, min(10, clip.speed))
                 } else {
-                    project.clips[index].end = max(trimDragStart + 0.1, min(project.clips[index].sourceDuration, trimDragEnd + delta))
+                    project.clips[index].setTrimEnd(trimDragEnd + delta)
                 }
                 // 손잡이가 중앙 근처의 표시 영역을 벗어나면 타임라인을 함께 이동합니다.
                 let pps = 60 * timelineZoom
                 let edited = project.clips[index]
                 let start = clipStart(edited)
                 followTrimEdge(start: start, end: start + edited.duration, leading: leading, width: timelineWidth, pps: pps)
-                let hitLimit = leading ? (edited.start <= (edited.sourceStart ?? 0) + 0.0001 || edited.start >= trimDragEnd - 0.1001) : (edited.end >= edited.sourceDuration - 0.0001 || edited.end <= trimDragStart + 0.1001)
+                let hitLimit = leading ? (edited.start <= (edited.sourceStart ?? 0) + 0.0001 || edited.start >= trimDragEnd - 0.1001) : ((!edited.isStillImage && edited.end >= edited.sourceDuration - 0.0001) || edited.end <= trimDragStart + 0.1001)
                 if hitLimit && !trimLimitReached { UISelectionFeedbackGenerator().selectionChanged() }
                 trimLimitReached = hitLimit
                 let target = leading ? edited.start : max(edited.start, edited.end - min(10, max(0.25, edited.speed)) / 30.0)

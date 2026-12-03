@@ -322,7 +322,7 @@ struct ColorWheelControl: View {
                     }.onEnded { _ in finish() })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 110)
-            Text(title).font(.system(size: 11, weight: .medium))
+            Text(LocalizedStringKey(title)).font(.system(size: 11, weight: .medium))
             Button("초기화") { write(ColorWheelValue()); finish() }
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
         }.frame(maxWidth: .infinity)

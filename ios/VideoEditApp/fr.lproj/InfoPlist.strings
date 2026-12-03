@@ -1,0 +1,4 @@
+"NSSpeechRecognitionUsageDescription" = "La reconnaissance vocale locale crée des sous-titres et permet de dicter du texte.";
+"NSMicrophoneUsageDescription" = "Enregistrez une narration ou dictez du texte.";
+"NSPhotoLibraryAddUsageDescription" = "Une autorisation est nécessaire pour enregistrer les vidéos dans Photos.";
+"NSPhotoLibraryUsageDescription" = "Accédez à la photothèque pour choisir les vidéos et photos à monter.";

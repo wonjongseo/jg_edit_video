@@ -221,7 +221,7 @@ extension EditorView {
             VStack(alignment: .leading, spacing: 5) {
                 Image(systemName: tab.icon).font(.system(size: 23, weight: .semibold))
                     .foregroundStyle(AppTheme.accent).frame(height: 27)
-                Text(tab.rawValue).font(.system(size: 14, weight: .semibold))
+                Text(LocalizedStringKey(tab.rawValue)).font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
                 Text(tab.subtitle).font(.system(size: 10))
                     .foregroundStyle(AppTheme.secondaryText).lineLimit(1)
@@ -1246,7 +1246,7 @@ extension EditorView {
     }
 
     func videoHasOriginalAudio(_ clip: EditClip) -> Bool {
-        guard let end = audioSourceEnds[clip.fileName] else { return false }
+        guard !clip.isStillImage, let end = audioSourceEnds[clip.fileName] else { return false }
         return end > clip.start && (audioSourceStarts[clip.fileName] ?? 0) < clip.end
     }
 

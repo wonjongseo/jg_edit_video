@@ -59,6 +59,31 @@ struct EditClip: Identifiable, Codable, Equatable {
 
     var duration: Double { max(0, end - start) / min(10, max(speed, 0.25)) }
     var sourceDuration: Double
+    // 사진의 논리 편집 시간과 짧은 영상 캐리어의 물리 시간을 분리합니다.
+    // 이전 JSON에서 nil은 일반 영상으로 유지합니다.
+    var stillImage: Bool? = nil
+    var isStillImage: Bool { stillImage == true }
+
+    static func photo(fileName: String, duration: Double) -> EditClip {
+        var clip = EditClip(fileName: fileName, sourceDuration: duration, end: duration)
+        clip.stillImage = true
+        return clip
+    }
+
+    mutating func setTrimEnd(_ proposed: Double, minimum: Double = 0.1) {
+        guard proposed.isFinite, start.isFinite, minimum.isFinite, minimum > 0 else { return }
+        let next = max(start + minimum, proposed)
+        guard next < Double(Int64.max) / 60_000 else { return }
+        if isStillImage {
+            // 고정 3초 상한을 사용하지 않습니다. 원본 파일은 그대로 유지합니다.
+            end = next
+            sourceDuration = max(sourceDuration, next)
+        } else {
+            end = min(sourceDuration, next)
+        }
+    }
+
+    func physicalSampleTime(_ time: Double) -> Double { isStillImage ? 0 : time }
     var sourceStart: Double? = nil
     // 연결된 원본 소리의 편집값만 저장합니다. 기존 프로젝트에서는 모두 nil입니다.
     var originalAudioSettings: LinkedOriginalAudioSettings? = nil
@@ -68,7 +93,7 @@ struct EditClip: Identifiable, Codable, Equatable {
                            sourceStart: Double? = nil, sourceEnd: Double? = nil) -> AudioCue? {
         let from = sourceStart ?? start
         let to = sourceEnd ?? end
-        guard originalAudioDetached != true, to > from else { return nil }
+        guard !isStillImage, originalAudioDetached != true, to > from else { return nil }
         var cue = AudioCue(id: id, file: fileName, label: label, start: timelineStart,
                            sourceStart: from, length: to - from, speed: min(10, max(0.25, speed)),
                            volume: volume ?? 1, kind: "original", trackID: laneID)

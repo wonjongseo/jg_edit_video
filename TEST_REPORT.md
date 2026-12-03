@@ -225,3 +225,12 @@
 - 기준 main `2174d5c`, 브랜치 `fix/mac-catalyst-dictation-pcm-copy`. 사용자 보고: Development Lite의 EditorMediaServices.swift에서 UnsafeMutableAudioBufferListPointer 미정의 오류 2건. 해당 경로를 AVAudioPCMBuffer 타입별 채널 복사로 대체.
 - XCTest 4개 작성: Float32/Int16/Int32 각각 모노/스테레오·인터리브/비인터리브 PCM, 독립 메모리·프레임 길이·빈 버퍼, 용량 부족/형식 불일치/동일 객체 거부.
 - `git diff --check`, `python3 ios/scripts/verify_editor_architecture.py`, `python3 ios/scripts/verify_build_resources.py` 통과. 이 환경에 Apple SDK/Xcode가 없어 Mac Catalyst 빌드와 XCTest 실행은 미검증. 사용자 Mac에서 Development Lite 및 다른 구성 재빌드, 마이크 권한/부분 받아쓰기/중단·취소·오류 후 재시도, iPhone/iPad 동일 동작 확인 필요. Android 보류.
+
+
+## v1.1.72 — HEVC/HLG/비트레이트·사진·7개 언어
+
+- XCTest 4개 추가: 사진 논리 길이/기존 JSON/일반 영상 상한, 내보내기 옵션·평균 비트레이트 추정, 언어 fallback/리소스, 3초 사진 8초 연장+PIP/2Mbps H.264 출력 및 7초 프레임 디코딩.
+- 정적 검사: `git diff --check`, `verify_editor_architecture.py`, `verify_build_resources.py`, `verify_localizations.py`. 7개 언어별 658 UI 키 및 4개 권한 키 동등성, placeholder/중복 및 프로젝트 리소스 등록. 96개 직접 UI 리터럴 미등록(동적 문자열/카탈로그 별도 검수).
+- QA-23e: iPhone/iPad/Mac에서 H.264/HEVC SDR, HEVC HLG와 1/16/80/160Mbps, 480p/1080p/4K 24/30/60fps; HDR 원본·SDR 원본/텍스트·PIP·효과 혼합, 실제 10비트·HLG·Rec.2020, 색감 및 평균 데이터율, 결과 재생·오디오 싱크·저장, 취소(설정/준비/인코딩/종료)·공간 부족 및 미지원 오류. 기존 177분 QA-23c/d 진행.
+- 사진 3→8/120초, 1시간 장시간 정지 이미지, 메인/PIP 변환·트림·저장·재진입·복제·분할·Undo/Redo·캔버스 회전/공간/세로; 기존 3초 영상은 자동으로 사진 처리하지 않음.
+- QA-25: 7언어/시스템 자동·미지원 언어 fallback, 실행 중 전환, 저장 데이터·사용자 콘텐츠 유지, 권한 문구·레이아웃·접근성·미번역 및 번역 검수. Xcode/Apple 기기 미가용: 위 XCTest 및 기기 QA 미실행. Android 변경 없음.

@@ -353,7 +353,7 @@ extension EditorView {
                 RoundedRectangle(cornerRadius: 3).strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText, lineWidth: 1.6)
                     .frame(width: width, height: height).frame(height: 44)
                 Text(ratio).font(.system(size: 12, weight: .bold))
-                Text(subtitle).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
+                Text(LocalizedStringKey(subtitle)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
             }.frame(maxWidth: .infinity).padding(.vertical, 7)
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
@@ -412,7 +412,7 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 18))
-                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(LocalizedStringKey(title)).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
             }.frame(maxWidth: .infinity, minHeight: 54)
                 .foregroundStyle(active ? AppTheme.accent : AppTheme.primaryText)
                 .background(active ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
@@ -471,13 +471,13 @@ extension EditorView {
         let safe = min(range.upperBound, max(range.lowerBound, value.isFinite ? value : 0))
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title).font(.system(size: 12, weight: .medium))
+                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: title, value: safe, range: range, format: "%.1f%%",
                                          multiplier: multiplier, resetValue: resetValue, onChange: change)
             }
             Slider(value: Binding(get: { safe }, set: change), in: range, step: 0.005)
-                .tint(AppTheme.accent).accessibilityLabel(title)
+                .tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(title)))
         }
     }
 
@@ -504,7 +504,7 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 4) {
                 thumbnail().frame(height: 44).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 7))
-                Text(label).font(.system(size: 10, weight: selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(LocalizedStringKey(label)).font(.system(size: 10, weight: selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
             }.padding(5).frame(maxWidth: .infinity)
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
@@ -518,7 +518,7 @@ extension EditorView {
                 HStack(spacing: 5) {
                     ForEach(["단색", "그라데이션", "흐림", "패턴", "사진"], id: \.self) { title in
                         Button { canvasBackgroundTab = title } label: {
-                            Text(title).font(.system(size: 12, weight: .medium))
+                            Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
                                 .padding(.horizontal, 10).frame(height: 32)
                                 .foregroundStyle(canvasBackgroundTab == title ? AppTheme.accentForeground : AppTheme.secondaryText)
                                 .background(canvasBackgroundTab == title ? AppTheme.accent : AppTheme.elevated, in: Capsule())

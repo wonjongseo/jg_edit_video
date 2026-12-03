@@ -331,7 +331,7 @@ final class ProjectLibrary: ObservableObject {
                     created.append(destination)
                     let duration = try await StillImageMovieWriter.write(imageData: Data(contentsOf: source), to: destination)
                     guard duration.isFinite, duration > 0 else { throw ProjectError.cannotReadSelectedMedia }
-                    clips.append(EditClip(fileName: destination.lastPathComponent, sourceDuration: duration, end: duration))
+                    clips.append(EditClip.photo(fileName: destination.lastPathComponent, duration: duration))
                 } else {
                     let asset = AVURLAsset(url: source)
                     guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw ProjectError.cannotReadSelectedMedia }
@@ -412,7 +412,7 @@ final class ProjectLibrary: ObservableObject {
                         guard let track = try await generated.loadTracks(withMediaType: .video).first else { throw ProjectError.cannotReadSelectedMedia }
                         let duration = try await track.load(.timeRange).duration.seconds
                         guard duration.isFinite, duration > 0 else { throw ProjectError.cannotReadSelectedMedia }
-                        clips.append(EditClip(fileName: name, sourceDuration: duration, end: duration))
+                        clips.append(EditClip.photo(fileName: name, duration: duration))
                     }
                 } catch {
                     try? FileManager.default.removeItem(at: temp)
@@ -466,7 +466,7 @@ final class ProjectLibrary: ObservableObject {
                     }
                     let duration = try await generatedTrack.load(.timeRange).duration.seconds
                     guard duration.isFinite, duration > 0 else { throw ProjectError.cannotReadSelectedMedia }
-                    clips.append(EditClip(fileName: name, sourceDuration: duration, end: duration))
+                    clips.append(EditClip.photo(fileName: name, duration: duration))
                 }
             }
             guard !clips.isEmpty else { throw ProjectError.noPlayableMedia }

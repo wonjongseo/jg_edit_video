@@ -324,7 +324,7 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 5) {
                 content()
-                Text(label).font(.system(size: 11, weight: selected ? .semibold : .regular))
+                Text(LocalizedStringKey(label)).font(.system(size: 11, weight: selected ? .semibold : .regular))
                     .lineLimit(1)
             }
             .padding(.horizontal, 10).frame(minWidth: 58, minHeight: 58)
@@ -333,7 +333,7 @@ extension EditorView {
                         in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
-        }.buttonStyle(.plain).accessibilityLabel(label)
+        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(label)))
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -444,7 +444,7 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 16, weight: .medium))
-                Text(label).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                Text(LocalizedStringKey(label)).font(.system(size: 10, weight: .medium)).lineLimit(1)
             }.frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
                 .background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
@@ -694,13 +694,13 @@ extension EditorView {
         let safe = TextDesign.bound(value, range)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(label).font(.system(size: 12, weight: .medium))
+                Text(LocalizedStringKey(label)).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: label, value: safe, range: range, format: format,
                                          multiplier: multiplier, resetValue: resetValue, onChange: change)
             }
             Slider(value: Binding(get: { safe }, set: change), in: range, step: step)
-                .tint(AppTheme.accent).accessibilityLabel(label)
+                .tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(label)))
         }
     }
 
@@ -714,7 +714,7 @@ extension EditorView {
     func designChoice(_ title: String, _ choices: [(String, String)], value: String,
                       change: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .semibold))
+            Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold))
             HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                 ForEach(choices, id: \.1) { label, key in
                     textSegment(label, selected: value == key) { change(key) }
@@ -1158,7 +1158,7 @@ private struct TextDesignColorField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 12, weight: .semibold))
+            Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold))
             SharedTextColorControls(current: OverlayArtwork.color(hex: hex) ?? .white,
                 transparent: false, selectedHex: hex, resetLabel: "기본값", isReset: hex == fallback,
                 onColor: change, onHex: { hexDraft = hex; showHex = true }, onReset: { change(fallback) })

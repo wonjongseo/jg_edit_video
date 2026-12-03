@@ -321,3 +321,11 @@ Apple 앱 빌드 및 QA 전 실제 동작/성능 성공으로 판정하지 않�
 
 - 브랜치 `fix/mac-catalyst-dictation-pcm-copy`: iPhone/iPad/Mac 공통 AVAudioPCMBuffer 채널 복사, 기존 변환·권한·오류 처리 유지. Mac Catalyst Development Lite 컴파일 오류에 대한 코드 대응이며 실제 Apple SDK 빌드/마이크 입력은 미검증.
 - Android 사용자 보류 유지, 코드 변경 없음.
+
+
+## v1.1.72 — 출력/사진/언어 (Apple)
+
+- iPhone/iPad/Mac Catalyst 공통 HEVC, HLG HDR(HEVC Main10), 목표 평균 비트레이트 및 예상 파일 크기 구현. 실제 지원 여부·색감·Xcode 컴파일과 4K60 실측 대기.
+- 공통 사진 기본 3초/논리 길이 연장(메인 및 PIP), 명시적 구형 사진 처리. 실기기 재생·합성/Undo 및 저장 재검증.
+- 공통 시스템/7개 언어 설정 및 네이티브 .lproj 리소스. 모든 UI 완전 현지화/레이아웃 검수는 아직 미완료.
+- Android 보류 유지.

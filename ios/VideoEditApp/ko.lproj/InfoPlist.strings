@@ -1,0 +1,4 @@
+"NSSpeechRecognitionUsageDescription" = "영상 속 음성으로 자막을 만들거나 마이크로 텍스트를 입력하기 위해 기기 내 음성 인식을 사용합니다.";
+"NSMicrophoneUsageDescription" = "영상에 넣을 내레이션을 녹음하거나 말로 텍스트를 입력합니다.";
+"NSPhotoLibraryAddUsageDescription" = "완성한 영상을 사진 앱에 저장하기 위해 권한이 필요합니다.";
+"NSPhotoLibraryUsageDescription" = "편집할 영상과 사진을 선택하기 위해 사진 보관함에 접근합니다.";

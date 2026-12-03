@@ -1,0 +1,4 @@
+"NSSpeechRecognitionUsageDescription" = "使用设备端语音识别生成视频字幕或通过麦克风输入文本。";
+"NSMicrophoneUsageDescription" = "录制视频旁白或通过语音输入文本。";
+"NSPhotoLibraryAddUsageDescription" = "需要权限将完成的视频保存到照片应用。";
+"NSPhotoLibraryUsageDescription" = "访问照片图库以选择要编辑的视频和照片。";

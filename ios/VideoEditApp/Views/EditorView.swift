@@ -38,6 +38,10 @@ struct EditorView: View {
     }
 
     @State var player = AVPlayer()
+    @State var showPhotoDuration = false
+    @State var photoDurationClipID: UUID?
+    @State var photoDurationDraft = ""
+
     @State var wantsPlayback = false
     @State var isSeeking = false
     @State var seekGeneration = UUID()
@@ -920,6 +924,20 @@ struct EditorView: View {
 
     var editorMediaContent: AnyView {
         AnyView(editorMediaPickerContent
+        .background {
+            Color.clear.frame(width: 1, height: 1)
+                .alert("사진 길이", isPresented: $showPhotoDuration) {
+                    TextField("길이 (초)", text: $photoDurationDraft).keyboardType(.decimalPad)
+                    Button("취소", role: .cancel) {}
+                    Button("적용") { applyPhotoDuration() }
+                } message: {
+                    if let id = photoDurationClipID, project.clips.first(where: { $0.id == id })?.isStillImage != true {
+                        Text("이전에 가져온 정지 사진에만 사용하세요. 일반 동영상에는 적용하지 마세요.")
+                    } else {
+                        Text("사진이 표시될 시간을 초 단위로 입력하세요.")
+                    }
+                }
+        }
         .background {
             Color.clear.frame(width:1,height:1)
                 .alert("고급 편집", isPresented: Binding(get:{ advancedError != nil },set:{ if !$0 { advancedError = nil } })) {

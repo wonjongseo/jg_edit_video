@@ -1,0 +1,4 @@
+"NSSpeechRecognitionUsageDescription" = "Geräteinterne Spracherkennung erstellt Untertitel und ermöglicht Texteingabe per Sprache.";
+"NSMicrophoneUsageDescription" = "Nimm Kommentare für dein Video auf oder diktiere Text.";
+"NSPhotoLibraryAddUsageDescription" = "Zum Sichern fertiger Videos in Fotos ist eine Berechtigung erforderlich.";
+"NSPhotoLibraryUsageDescription" = "Greife auf die Fotomediathek zu, um Videos und Fotos zur Bearbeitung auszuwählen.";

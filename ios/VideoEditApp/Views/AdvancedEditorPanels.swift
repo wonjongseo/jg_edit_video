@@ -16,7 +16,7 @@ struct EditorLayerValueSlider: View {
     var body: some View {
         VStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
             HStack {
-                Text(title).font(.system(size: 13, weight: .medium))
+                Text(LocalizedStringKey(title)).font(.system(size: 13, weight: .medium))
                 Spacer()
                 if let resetValue {
                     EditorNumericValueButton(label: title, value: value, range: range, format: format,
@@ -29,7 +29,7 @@ struct EditorLayerValueSlider: View {
             }
             Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, value)) }, set: change),
                    in: range, step: step)
-                .tint(AppTheme.accent).frame(minHeight: EditorInlinePanelMetrics.touchHeight).accessibilityLabel(title)
+                .tint(AppTheme.accent).frame(minHeight: EditorInlinePanelMetrics.touchHeight).accessibilityLabel(Text(LocalizedStringKey(title)))
         }
     }
 }
@@ -297,7 +297,7 @@ struct AdvancedVisualControls: View {
         Button(action:action) {
             VStack(spacing:5) {
                 Image(systemName:icon).font(.system(size:18,weight:.medium))
-                Text(title).font(.system(size:11,weight:.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(LocalizedStringKey(title)).font(.system(size:11,weight:.medium)).lineLimit(1).minimumScaleFactor(0.7)
             }.frame(maxWidth:.infinity).frame(height:54)
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .background(selected ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,in:RoundedRectangle(cornerRadius:10))
@@ -452,8 +452,8 @@ struct AdvancedTimePanel: View {
     private func info(_ icon:String,_ title:String,_ detail:String)->some View {
         VStack(alignment:.leading,spacing:12) {
             Image(systemName:icon).font(.system(size:30)).foregroundStyle(AppTheme.accent)
-            Text(title).font(.headline)
-            Text(detail).font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+            Text(LocalizedStringKey(title)).font(.headline)
+            Text(LocalizedStringKey(detail)).font(.subheadline).foregroundStyle(AppTheme.secondaryText)
         }.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:14))
     }
 }

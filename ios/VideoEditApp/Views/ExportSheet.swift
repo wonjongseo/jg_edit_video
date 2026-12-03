@@ -15,6 +15,7 @@ struct ExportSheet: View {
     @State private var savedToPhotos = false
     @State private var selectedQuality: ExportQuality
     @State private var selectedFrameRate = 30
+    @State private var settings = ExportVideoSettings()
     @State private var exportTask: Task<Void, Never>?
 
     init(project: EditProject, library: ProjectLibrary) {
@@ -40,7 +41,7 @@ struct ExportSheet: View {
                     Image(systemName: "film.stack").font(.system(size: 26, weight: .light)).foregroundStyle(AppTheme.accent)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(project.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                        Text("\(project.duration.timeLabel) · MP4 · \(selectedFrameRate) FPS").font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                        Text("\(project.duration.timeLabel) · MP4 · \(settings.codec.title) · \(selectedFrameRate) FPS").font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                     }
                     Spacer()
                     Text(project.canvas ?? "원본").font(.system(size: 11, weight: .semibold)).padding(7).background(AppTheme.elevated, in: Capsule())
@@ -63,6 +64,8 @@ struct ExportSheet: View {
                         ForEach([24, 25, 30, 50, 60], id: \.self) { fps in Text("\(fps)").tag(fps) }
                     }.pickerStyle(.segmented).disabled(exporter.isExporting || outputURL != nil)
                 }
+                ExportEncodingControls(settings: $settings, quality: selectedQuality, frameRate: selectedFrameRate,
+                    duration: project.duration, canvas: project.canvas).disabled(exporter.isExporting || exportTask != nil || outputURL != nil)
                 if exporter.isExporting {
                     if exporter.stage == .encoding {
                         ProgressView(value: exporter.progress).tint(AppTheme.accent)
@@ -70,7 +73,7 @@ struct ExportSheet: View {
                     } else {
                         ProgressView().tint(AppTheme.accent)
                     }
-                    Text(exporter.stage.title).font(.system(size: 13, weight: .semibold))
+                    Text(LocalizedStringKey(exporter.stage.title)).font(.system(size: 13, weight: .semibold))
                     Text("경과 \(elapsedLabel) · 기록 \(ByteCountFormatter.string(fromByteCount: exporter.writtenBytes, countStyle: .file))")
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                     if exporter.composedRequests > 0 {
@@ -88,7 +91,7 @@ struct ExportSheet: View {
                             .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
                     }
                     ForEach([exporter.storageWarning, exporter.thermalWarning].compactMap { $0 }, id: \.self) { warning in
-                        Text(warning).font(.system(size: 12)).foregroundStyle(.orange).multilineTextAlignment(.center)
+                        Text(LocalizedStringKey(warning)).font(.system(size: 12)).foregroundStyle(.orange).multilineTextAlignment(.center)
                     }
                     Text("내보내기가 끝날 때까지 앱을 열어 두세요.")
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
@@ -132,7 +135,7 @@ struct ExportSheet: View {
         #else
         .sheet(isPresented: $showShare) { if let outputURL { ShareView(items: [outputURL]) } }
         #endif
-        .alert("내보내기 실패", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("확인", role: .cancel) {} } message: { Text(error ?? "") }
+        .alert("내보내기 실패", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("확인", role: .cancel) {} } message: { Text(LocalizedStringKey(error ?? "")) }
     }
 
     private var elapsedLabel: String {
@@ -141,12 +144,59 @@ struct ExportSheet: View {
     }
 
     private func qualityCard(_ title: String, detail: String, selected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 7) { Text(title).font(.system(size: 14, weight: .semibold)); Text(detail).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText) }.foregroundStyle(AppTheme.primaryText).frame(maxWidth: .infinity, alignment: .leading).padding(12).background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.surface, in: RoundedRectangle(cornerRadius: 13)).overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
+        VStack(alignment: .leading, spacing: 7) { Text(LocalizedStringKey(title)).font(.system(size: 14, weight: .semibold)); Text(LocalizedStringKey(detail)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText) }.foregroundStyle(AppTheme.primaryText).frame(maxWidth: .infinity, alignment: .leading).padding(12).background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.surface, in: RoundedRectangle(cornerRadius: 13)).overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
     }
 
-    private func render() async { do { outputURL = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate) } catch is CancellationError { return } catch { if !Task.isCancelled { self.error = compositionErrorDetails(error) } } }
+    private func render() async { do { outputURL = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate, settings: settings) } catch is CancellationError { return } catch { if !Task.isCancelled { self.error = compositionErrorDetails(error) } } }
     private func cancelExport() { if exporter.isExporting { exporter.cancel() } else { exportTask?.cancel() } }
     private func save(_ url: URL) async { saving = true; defer { saving = false }; do { try await exporter.saveToPhotos(url); savedToPhotos = true } catch { self.error = error.localizedDescription } }
+}
+
+private struct ExportEncodingControls: View {
+    @Binding var settings: ExportVideoSettings
+    let quality: ExportQuality
+    let frameRate: Int
+    let duration: Double
+    let canvas: String?
+
+    private var estimatedSize: CGSize {
+        let edge = CGFloat(quality.longEdge)
+        let ratio = CGFloat(CanvasAspectRatio.value(canvas) ?? 16.0 / 9.0)
+        return ratio >= 1 ? CGSize(width: edge, height: edge / ratio) : CGSize(width: edge * ratio, height: edge)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("코덱").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+            Picker("코덱", selection: $settings.codec) {
+                ForEach(ExportVideoCodec.allCases) { codec in Text(codec.title).tag(codec) }
+            }.pickerStyle(.segmented)
+            Text("색상 범위").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+            Picker("색상 범위", selection: $settings.color) {
+                ForEach(ExportColorMode.allCases) { color in Text(color.title).tag(color) }
+            }.pickerStyle(.segmented)
+            Text("HDR은 HEVC 10비트 HLG로 출력합니다. 지원하지 않는 기기에서는 오류를 안내하며 품질을 자동으로 낮추지 않습니다.")
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Picker("비트레이트", selection: $settings.megabitsPerSecond) {
+                Text("자동").tag(nil as Int?)
+                ForEach(ExportVideoSettings.bitrates, id: \.self) { value in
+                    Text("\(value) Mbps").tag(Optional(value))
+                }
+            }.pickerStyle(.menu)
+            Text("목표 평균 비트레이트입니다. 실제 파일 크기는 영상 내용에 따라 달라집니다.")
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            if let bytes = settings.estimatedBytes(duration: duration, size: estimatedSize, frameRate: frameRate) {
+                Text("예상 파일 크기 약 \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+        }
+        .onChange(of: settings.color) { _, color in
+            if color == .hdrHLG { settings.codec = .hevc }
+        }
+        .onChange(of: settings.codec) { _, codec in
+            if codec == .h264 { settings.color = .sdr }
+        }
+    }
 }
 
 private struct ShareView: UIViewControllerRepresentable {
