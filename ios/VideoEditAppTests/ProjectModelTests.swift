@@ -5178,6 +5178,60 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.cues?.first, cue)
     }
 
+    func testRecentUsageBoundedDeduplicatesAndKeepsScopesSeparate() {
+        var data = Data()
+        for id in ["ko-KR", "ja-JP", "en-US", "fr-FR", "de-DE", "es-ES", "en-US"] {
+            data = EditorRecentUsage.recording(id, scope: .caption, in: data)
+        }
+        XCTAssertEqual(EditorRecentUsage.ids(.caption, in: data), ["en-US", "es-ES", "de-DE", "fr-FR", "ja-JP"])
+        data = EditorRecentUsage.recording("ja", scope: .translationSource, in: data)
+        XCTAssertEqual(EditorRecentUsage.ids(.translationSource, in: data), ["ja"])
+        XCTAssertTrue(EditorRecentUsage.ids(.translationTarget, in: data).isEmpty)
+        XCTAssertTrue(EditorRecentUsage.ids(.caption, in: Data([0xff])).isEmpty)
+        XCTAssertEqual(EditorRecentUsage.recording("", scope: .caption, in: data), data)
+        XCTAssertEqual(EditorRecentUsage.prioritized(["a", "b", "c"], ids: ["removed", "c", "c"], id: { $0 }), ["c", "a", "b"])
+        XCTAssertEqual(TransitionCatalog.filtered(category: "최근 사용", search: "", favorites: [], recent: ["gone", "dissolve"]).map(\.id), ["dissolve"])
+        XCTAssertEqual(VideoEffectCatalog.entries(in: "최근 사용", recent: ["gone", "glitch"]).map(\.id), ["glitch"])
+    }
+
+    @MainActor
+    func testAutomaticTextWidthKeepsHorizontalPaddingWithoutShrinkingFont() {
+        for canvas in [CGSize(width: 1920, height: 1080), CGSize(width: 1080, height: 1920)] {
+            for role in [nil, "caption", "translation"] as [String?] {
+                var item = CanvasOverlay(text: String(repeating: "한국어 English 日本語 長い字幕 ", count: 24),
+                    x: 0.5, y: 0.85, subtitleRole: role)
+                let automatic = OverlayArtwork.layout(for: item, in: canvas)
+                XCTAssertEqual(automatic.size.width, canvas.width * 0.9, accuracy: 0.001)
+                XCTAssertLessThanOrEqual(automatic.size.height, canvas.height)
+                item.textBoxWidth = 1
+                var design = item.effectiveTextDesign; design.autoWidth = false; item.textDesign = design
+                let fixed = OverlayArtwork.layout(for: item, in: canvas)
+                XCTAssertEqual(fixed.size.width, canvas.width, accuracy: 0.001)
+                XCTAssertEqual(automatic.fontSize, fixed.fontSize)
+                XCTAssertEqual(item.y, 0.85)
+            }
+        }
+    }
+
+    func testProjectThumbnailIdentityTracksFirstRetainedSourceFrame() throws {
+        let url = URL(fileURLWithPath: "/test/video.mov")
+        var clip = EditClip(fileName: "video.mov", sourceDuration: 20, start: 0, end: 20)
+        let original = try XCTUnwrap(ProjectThumbnailRequest(clip: clip, url: url))
+        clip.start = 5
+        let trimmed = try XCTUnwrap(ProjectThumbnailRequest(clip: clip, url: url))
+        XCTAssertNotEqual(original, trimmed)
+        XCTAssertEqual(trimmed.start, 5)
+        clip.id = UUID()
+        XCTAssertNotEqual(trimmed, ProjectThumbnailRequest(clip: clip, url: url))
+        clip.end = 5
+        XCTAssertNil(ProjectThumbnailRequest(clip: clip, url: url))
+        var photo = EditClip.photo(fileName: "photo.mp4", duration: 3)
+        photo.setTrimEnd(40)
+        let photoRequest = try XCTUnwrap(ProjectThumbnailRequest(clip: photo, url: url))
+        XCTAssertEqual(photoRequest.start, 0)
+        XCTAssertEqual(photoRequest.end, 0)
+    }
+
     @MainActor
     func testLongTextWrapsAndFitsAndWidthCanBeAdjusted() {
         let canvas = CGSize(width: 360, height: 640)

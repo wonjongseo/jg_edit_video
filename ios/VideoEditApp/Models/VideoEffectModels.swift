@@ -152,9 +152,9 @@ enum VideoEffectCatalog {
     static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
     static let popularIDs = ["glitch", "shake", "pulse_zoom", "vhs", "bloom", "rgb_split", "dream", "motion_blur",
                              "noise", "light_leak", "teal_orange", "impact_zoom", "kaleidoscope", "floating_bokeh", "cinema_bars"]
-    static let categories = ["인기", "전체"] + Category.allCases.map(\.rawValue)
+    static let categories = ["인기", "최근 사용", "전체"] + Category.allCases.map(\.rawValue)
 
-    static func entries(in category: String, search: String = "") -> [Entry] {
+    static func entries(in category: String, search: String = "", recent: [String] = []) -> [Entry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             // 검색은 카테고리와 무관하게 이름, 영문 ID, 카테고리를 모두 대상으로 합니다.
@@ -163,6 +163,7 @@ enum VideoEffectCatalog {
                 || $0.id.localizedStandardContains(query) || $0.category.rawValue.localizedStandardContains(query)
             }
         }
+        if category == "최근 사용" { return EditorRecentUsage.ordered(entries, ids: recent, id: \.id) }
         if category == "인기" { return popularIDs.compactMap { byID[$0] } }
         if category == "전체" { return entries }
         return entries.filter { $0.category.rawValue == category }

@@ -99,7 +99,12 @@ extension EditorView {
         project.overlays = stickerModeOriginal
         history = stickerModeHistory
         redoHistory = stickerModeRedo
-        if keep && final != stickerModeOriginal { pushUndo(); project.overlays = final }
+        if keep && final != stickerModeOriginal {
+            pushUndo(); project.overlays = final
+            if let selected {
+                rememberOverlayAnimations(selected, original: stickerModeOriginal.first { $0.id == selected.id }, sticker: true)
+            }
+        }
         if keep, let selected {
             overlaySelection = selected.id
             selectedTrack = .overlay(selected.id)

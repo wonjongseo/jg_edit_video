@@ -114,7 +114,17 @@ extension EditorView {
             let final = project.canvasOverlays
             project.overlays = textModeOriginal
             history = textModeHistory; redoHistory = textModeRedo
-            if final != textModeOriginal { pushUndo() }
+            if final != textModeOriginal {
+                pushUndo()
+                if let item = final.first(where: { $0.id == editingOverlay }) {
+                    let original = textModeOriginal.first { $0.id == item.id }
+                    if original?.fontName != item.fontName || original?.fontFile != item.fontFile {
+                        let font = TextFontChoice(title: item.fontName ?? "시스템", name: item.fontName, file: item.fontFile)
+                        rememberRecent(font.id, scope: .font)
+                    }
+                    rememberOverlayAnimations(item, original: original, sticker: false)
+                }
+            }
             project.overlays = final
         }
         textMode = false; editingOverlay = nil; textPreviousSelection = nil
@@ -551,6 +561,7 @@ extension EditorView {
                 overlays[target].fontFile = choice.file
                 project.overlays = overlays
                 persist()
+                rememberRecent(choice.id, scope: .font)
             }
         } catch {
             pendingFontImportError = error.localizedDescription
@@ -561,12 +572,25 @@ extension EditorView {
         updateTextDraft { $0.fontName = choice.name; $0.fontFile = choice.file }
     }
 
+    func rememberOverlayAnimations(_ item: CanvasOverlay, original: CanvasOverlay?, sticker: Bool) {
+        for (value, previous, scope) in [
+            (item.animationIn, original?.animationIn, sticker ? EditorRecentUsage.Scope.stickerIn : .textIn),
+            (item.animationOut, original?.animationOut, sticker ? EditorRecentUsage.Scope.stickerOut : .textOut),
+            (item.animationLoop, original?.animationLoop, sticker ? EditorRecentUsage.Scope.stickerLoop : .textLoop)
+        ] {
+            if let value, value != "none", value != previous { rememberRecent(value, scope: scope) }
+        }
+    }
+
     func quickTextFonts(_ item: CanvasOverlay) -> [TextFontChoice] {
         var choices = [TextFontChoice.system] + importedTextFonts + Array(ProjectFont.recommendedChoices.dropFirst())
         if !choices.contains(where: { $0.matches(item) }), let name = item.fontName {
             choices.insert(TextFontChoice(title: name, name: name, file: item.fontFile), at: 1)
         }
-        return choices
+        let all = [TextFontChoice.system] + importedTextFonts + ProjectFont.systemChoices
+        let recent = EditorRecentUsage.ordered(all, ids: recentIDs(.font), id: \.id)
+        let ids = Set(recent.map(\.id))
+        return recent + choices.filter { !ids.contains($0.id) }
     }
 
     func textFontOptions(_ item: CanvasOverlay) -> some View {
@@ -641,7 +665,20 @@ extension EditorView {
             ("떨림", "wiggle", "waveform")
         ]
         let current = animationTab == "인" ? item.animationIn : animationTab == "아웃" ? item.animationOut : item.animationLoop
-        ForEach(animationTab == "루프" ? loopChoices : transitionChoices, id: \.1) { label, value, icon in
+        let choices = animationTab == "루프" ? loopChoices : transitionChoices
+        let scope: EditorRecentUsage.Scope = stickerMode
+            ? (animationTab == "인" ? .stickerIn : animationTab == "아웃" ? .stickerOut : .stickerLoop)
+            : (animationTab == "인" ? .textIn : animationTab == "아웃" ? .textOut : .textLoop)
+        let recent = EditorRecentUsage.ordered(choices, ids: recentIDs(scope), id: { $0.1 })
+        let ordered = EditorRecentUsage.prioritized(choices, ids: recentIDs(scope), id: { $0.1 })
+        if !recent.isEmpty {
+            Text("최근 사용").font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+        }
+        ForEach(ordered, id: \.1) { label, value, icon in
+            if !recent.isEmpty, value == ordered.dropFirst(recent.count).first?.1 {
+                Divider().frame(height: 38)
+                Text("전체").font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+            }
             textOption(label, selected: (current ?? "none") == value, action: {
                 let selected = value == "none" ? nil : value
                 updateOverlayDraft { overlay in
@@ -860,6 +897,12 @@ extension EditorView {
         automatic.textDesign = d
         automatic.textDesign?.autoWidth = true
         let defaultBox = measuredTextBox(automatic)
+        let ratio = CGFloat(CanvasAspectRatio.value(project.canvas) ?? 1)
+        let canvas = previewCanvas.width > 0 && previewCanvas.height > 0
+            ? previewCanvas : CGSize(width: 1080 * ratio, height: 1080)
+        let textHeight = OverlayArtwork.layout(for: item, in: canvas).size.height
+        let centerY = CGFloat(item.y) * canvas.height
+        let clipsVertically = textHeight >= canvas.height || centerY - textHeight / 2 < 0 || centerY + textHeight / 2 > canvas.height
         return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             designChoice("너비", [("자동 맞춤", "auto"), ("사용자 지정", "fixed")], value: d.autoWidth ? "auto" : "fixed") {
                 value in
@@ -883,6 +926,10 @@ extension EditorView {
             }
             designChoice("자동 줄바꿈", [("단어", "word"), ("문자", "character"), ("없음", "none")], value: d.wrapping) {
                 value in updateTextDesign { $0.wrapping = value }
+            }
+            if clipsVertically {
+                Label("캔버스 밖은 출력에서 잘립니다.", systemImage: "exclamationmark.triangle")
+                    .font(.caption2).foregroundStyle(.orange)
             }
             Text("글자 크기는 유지됩니다. 사용자 지정 너비는 줄바꿈 기준이며, 높이는 내용에 맞게 늘어납니다. 캔버스 밖은 출력에서 잘립니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)

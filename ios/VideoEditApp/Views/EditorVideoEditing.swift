@@ -997,6 +997,9 @@ extension EditorView {
             let updated = draft.applying(to:project)
             if updated.clips != project.clips || updated.videoLayers != project.videoLayers {
                 pushUndo(); project = updated; persist()
+                if let preset = draft.animationPreset, preset != .none {
+                    rememberRecent(preset.rawValue, scope: .clipAnimation)
+                }
             }
         }
         advancedVisualDraft = nil
@@ -1019,6 +1022,7 @@ extension EditorView {
         // 프로젝트 단위 작업은 현재 선택, 커서, 도구 화면을 건드리지 않습니다.
         pushUndo(); project = updated
         persist(); refreshPreview()
+        rememberRecent(template.id, scope: .template)
     }
 
     func captureToolReturnRoute() -> EditorToolReturnRoute {

@@ -14,6 +14,7 @@ struct TextFontBrowser: View {
     let choices: [TextFontChoice]
     let current: CanvasOverlay
     let onSelect: (TextFontChoice) -> Void
+    @AppStorage(EditorRecentUsage.key) private var recentUsageData = Data()
     @Environment(\.dismiss) private var dismiss
     @Binding var search: String
     @Binding var browseMemory: EditorBrowseMemory
@@ -24,12 +25,29 @@ struct TextFontBrowser: View {
         return choices.filter { $0.title.localizedCaseInsensitiveContains(query) || ($0.name ?? "").localizedCaseInsensitiveContains(query) }
     }
 
+    private var recentChoices: [TextFontChoice] {
+        EditorRecentUsage.ordered(visibleChoices, ids: EditorRecentUsage.ids(.font, in: recentUsageData), id: \.id)
+    }
+    private var orderedChoices: [TextFontChoice] {
+        EditorRecentUsage.prioritized(visibleChoices, ids: EditorRecentUsage.ids(.font, in: recentUsageData), id: \.id)
+    }
+
     var body: some View {
-        NavigationStack {
+        let recent = recentChoices
+        let ordered = orderedChoices
+        return NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(visibleChoices) { choice in
+                    ForEach(ordered) { choice in
                         VStack(spacing: 0) {
+                            if choice.id == recent.first?.id {
+                                Text("최근 사용").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                            }
+                            if !recent.isEmpty, choice.id == ordered.dropFirst(recent.count).first?.id {
+                                Text("전체").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                            }
                             Button {
                                 onSelect(choice)
                                 dismiss()

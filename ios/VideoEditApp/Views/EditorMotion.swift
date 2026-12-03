@@ -10,6 +10,13 @@ import Translation
 import AudioToolbox
 import Vision
 
+// 프리셋 선택이 초안 내부 Undo로 사라진 경우 최근 사용에 추가하지 않습니다.
+struct MotionRecentApplication {
+    let id: String
+    let scope: EditorRecentUsage.Scope
+    let draft: VisualMotionDraft
+}
+
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     var motionPreviewProject: EditProject { motionDraft?.applying(to:project) ?? project }
@@ -189,6 +196,7 @@ extension EditorView {
         motionGraphExpanded = false; motionGraphSpeed = false
         motionLoopSelection = false; motionTimeScale = 1
         motionPresetConfirm = false; motionPendingPreset = nil
+        motionRecentApplications = []
         panZoomSettings = nil; panZoomEndSelected = false; panZoomReturnPosition = nil
         motionPlayAfterBuild = false
         if explicit != nil {
@@ -226,7 +234,14 @@ extension EditorView {
             case .overlay(_): project.overlays = updated.overlays
             }
             persist()
+            for application in motionRecentApplications {
+                let kept = application.scope == .panZoom
+                    || application.draft.tracks == draft.tracks
+                    || motionDraftHistory.undoStack.contains(where: { $0.tracks == application.draft.tracks })
+                if kept { rememberRecent(application.id, scope: application.scope) }
+            }
         }
+        motionRecentApplications = []
         cancelMotionFastFrame()
         cancelMotionWarmup()
         motionDraft = nil; motionDraftHistory = .init(); motionBuiltDraft = nil
@@ -602,6 +617,9 @@ extension EditorView {
         guard motionCanEdit, var draft = motionDraft else { return }
         guard draft.applyPreset(preset) else { return }
         replaceMotionDraft(draft)
+        motionRecentApplications.removeAll { $0.id == preset.rawValue && $0.scope == .motionPreset }
+        motionRecentApplications.append(.init(id: preset.rawValue, scope: .motionPreset, draft: draft))
+        motionRecentApplications = Array(motionRecentApplications.suffix(20))
         motionSeek(draft.timelineRange.lowerBound,select:draft.storageRange.lowerBound)
         updateMotionStill()
     }
@@ -838,9 +856,22 @@ extension EditorView {
                         }
                         ScrollView(.horizontal,showsIndicators:false) {
                             HStack(spacing:8) {
-                                ForEach(VisualMotionPreset.allCases,id:\.self) { preset in
+                                let presets = VisualMotionPreset.allCases
+                                let recent = EditorRecentUsage.ordered(presets, ids: recentIDs(.panZoom), id: \.rawValue)
+                                let ordered = EditorRecentUsage.prioritized(presets, ids: recentIDs(.panZoom), id: \.rawValue)
+                                if !recent.isEmpty {
+                                    Text("최근 사용").font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                                }
+                                ForEach(ordered,id:\.self) { preset in
+                                    if !recent.isEmpty, preset == ordered.dropFirst(recent.count).first {
+                                        Divider().frame(height: 44)
+                                        Text("전체").font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                                    }
                                     Button {
                                         var next = settings; next.choose(preset); updatePanZoom(next)
+                                        if let updated = motionDraft {
+                                            motionRecentApplications = [.init(id: preset.rawValue, scope: .panZoom, draft: updated)]
+                                        }
                                     } label: {
                                         VStack(spacing:4) {
                                             Image(systemName:preset.icon).font(.title3)
@@ -1324,7 +1355,7 @@ extension EditorView {
         showEditorSnackbar("선택한 키프레임을 복사했습니다.", icon: "doc.on.doc")
     }
 
-    func pasteMotionKeys(_ clipboard: MotionKeyClipboard, replace: Bool = false, scale: Double = 1, reverse: Bool = false) {
+    func pasteMotionKeys(_ clipboard: MotionKeyClipboard, replace: Bool = false, scale: Double = 1, reverse: Bool = false, recentPresetID: String? = nil) {
         guard motionCanEdit, var draft = motionDraft else { return }
         let selection = replace ? motionActiveSelection : []
         let start = replace ? (selection.map(\.time).min() ?? draft.storageTime(playhead)) :
@@ -1335,6 +1366,11 @@ extension EditorView {
             motionManageMessage = "범위, 속성 호환성 또는 기존 키 충돌을 확인하세요."; return
         }
         draft.panRange = nil; replaceMotionDraft(draft); motionKeySelection = inserted
+        if let recentPresetID {
+            motionRecentApplications.removeAll { $0.id == recentPresetID && $0.scope == .motionPreset }
+            motionRecentApplications.append(.init(id: recentPresetID, scope: .motionPreset, draft: draft))
+            motionRecentApplications = Array(motionRecentApplications.suffix(20))
+        }
         motionMultiSelect = true
         motionManageMessage = nil; updateMotionStill()
     }
@@ -1415,8 +1451,17 @@ extension EditorView {
                     .disabled(motionPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || motionActiveSelection.isEmpty)
             }
             Menu("내 애니메이션 프리셋") {
-                ForEach(motionUserPresets) { preset in
-                    Button(preset.name) { pasteMotionKeys(preset.clipboard) }
+                let recent = EditorRecentUsage.ordered(motionUserPresets, ids: recentIDs(.motionPreset), id: { $0.id.uuidString })
+                let ids = Set(recent.map { $0.id })
+                if !recent.isEmpty {
+                    Section("최근 사용") {
+                        ForEach(recent) { preset in
+                            Button(preset.name) { pasteMotionKeys(preset.clipboard, recentPresetID: preset.id.uuidString) }
+                        }
+                    }
+                }
+                ForEach(motionUserPresets.filter { !ids.contains($0.id) }) { preset in
+                    Button(preset.name) { pasteMotionKeys(preset.clipboard, recentPresetID: preset.id.uuidString) }
                 }
                 if !motionUserPresets.isEmpty {
                     Menu("프리셋 삭제") {

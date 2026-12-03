@@ -16,7 +16,7 @@ extension EditorView {
 
     var visibleEffectKinds: [String] {
         VideoEffectCatalog.entries(in: browseMemory.effect.searchVisible ? "전체" : browseMemory.effect.category,
-                                   search: browseMemory.effect.searchVisible ? browseMemory.effect.query : "").map(\.id)
+                                   search: browseMemory.effect.searchVisible ? browseMemory.effect.query : "", recent: recentIDs(.effect)).map(\.id)
     }
 
     func fxIcon(_ kind: String) -> String {
@@ -84,6 +84,9 @@ extension EditorView {
             if updated != project.clips {
                 let feedback = EditorOperationFeedback.effectChange(before: project.clips, after: updated)
                 pushUndo(); project.clips = updated; persist()
+                for effect in draft.effects where !draft.original.allEffects.contains(effect) {
+                    rememberRecent(effect.kind, scope: .effect)
+                }
                 if let feedback { showEditorSnackbar(feedback.appliedMessage, icon: "checkmark.circle.fill") }
             }
         }
@@ -356,7 +359,7 @@ extension EditorView {
                     HStack(spacing: 6) {
                         ForEach(fxCategories, id: \.self) { category in
                             Button { browseMemory.effect.category = category } label: {
-                                Text(category == "전체" ? "전체 \(VideoEffectCatalog.entries.count)" : category)
+                                Text(LocalizedStringKey(category == "전체" ? "전체 \(VideoEffectCatalog.entries.count)" : category))
                                     .font(.system(size: 12, weight: browseMemory.effect.category == category ? .semibold : .medium))
                                     .padding(.horizontal, 13).frame(minHeight: 34)
                                     .foregroundStyle(browseMemory.effect.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)

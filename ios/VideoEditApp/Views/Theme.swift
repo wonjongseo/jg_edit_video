@@ -813,7 +813,9 @@ enum AdvancedTextArtwork {
 
     static func layout(_ item: CanvasOverlay, design d: TextDesign, canvas: CGSize) -> OverlayArtwork.Layout {
         let edge = min(canvas.width, canvas.height)
-        let maxWidth = max(1, canvas.width), maxHeight = max(1, canvas.height)
+        // 자동 줄바꿈 상자만 좌우 5%씩 확보합니다. 고정 폭·줄바꿈 없음·원형 디자인은 사용자의 명시적 설정을 유지합니다.
+        let safeAutomaticWidth = d.autoWidth && d.wrapping != "none" && d.curveMode != "circle"
+        let maxWidth = max(1, canvas.width * (safeAutomaticWidth ? 0.9 : 1)), maxHeight = max(1, canvas.height)
         let defaultWidth = min(canvas.width * 0.86, edge * 0.84)
         let fixedWidth = min(maxWidth, max(1, (item.textBoxWidth.map { bound($0, 0.15...1) * canvas.width } ?? defaultWidth) * item.safeScale))
         let minimumHeight = item.textBoxHeight.map { min(maxHeight, max(1, bound($0, 0.05...1) * canvas.height * item.safeScale)) } ?? 0
@@ -830,7 +832,7 @@ enum AdvancedTextArtwork {
             width = max(d.autoWidth ? 0 : fixedWidth, circle.diameter + m.horizontal)
             height = circle.diameter + m.vertical
         } else {
-            // 자동 상자는 내용 폭으로 성장하며 최대 캔버스 폭에서 줄바꿈합니다.
+            // 자동 상자는 내용 폭으로 성장하며 캔버스의 가로 안전 폭에서 줄바꿈합니다.
             // 사용자 지정 폭은 줄바꿈 기준. 줄바꿈 없음은 내용 폭으로 성장합니다.
             width = d.autoWidth || d.wrapping == "none"
                 ? max(d.autoWidth ? 0 : fixedWidth, natural + m.horizontal + 2)

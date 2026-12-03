@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""QA-27a: 최근 사용/자동 텍스트 너비/홈 썸네일/내보내기 배치의 정적 연결 확인."""
+from pathlib import Path
+app = Path(__file__).resolve().parents[1] / "VideoEditApp"
+def read(name):
+    return (app / name).read_text()
+history = read("Models/EditorHistory.swift")
+assert "case .caption, .translationSource, .translationTarget, .dictation: 5" in history
+assert "default: 20" in history and "seen.insert" in history
+assert "defaults.set(recording(id, scope: scope, in: data)" in history
+for name, marker in [
+    ("EditorLayerTools.swift", "rememberRecent(CaptionLanguageCatalog.canonicalIdentifier(locale), scope: .caption)"),
+    ("EditorSubtitleViews.swift", "if onApply(requested, translated, options)"),
+    ("EditorTransitions.swift", "rememberRecent(kind, scope: .transition)"),
+    ("EditorEffects.swift", "rememberRecent(effect.kind, scope: .effect)"),
+    ("EditorText.swift", "if final != textModeOriginal"),
+    ("EditorStickers.swift", "if keep && final != stickerModeOriginal"),
+    ("EditorVideoEditing.swift", "rememberRecent(preset.rawValue, scope: .clipAnimation)"),
+    ("EditorMotion.swift", "if save, draft.hasChanges"),
+    ("HomeView.swift", "rememberCreatedTemplate(project)"),
+]:
+    assert marker in read("Views/" + name), (name, marker)
+assert "safeAutomaticWidth ? 0.9 : 1" in read("Views/Theme.swift")
+assert "min(maxHeight, max(1, minimumHeight, height))" in read("Views/Theme.swift")
+home = read("Views/HomeView.swift")
+assert ".task(id: thumbnailRequest)" in home
+assert "start = clip.physicalSampleTime(clip.start)" in home
+assert "requestedTimeToleranceBefore = .zero" in home
+assert "actualTime.seconds < request.end" in home and "try Task.checkCancellation()" in home
+sheet = read("Views/ExportSheet.swift")
+geometry = sheet.split("private var geometryControls", 1)[1].split("@MainActor", 1)[0]
+assert "LazyVGrid" in geometry and "count: 3" in geometry
+assert "ScrollView(.horizontal" not in geometry and "ExportQuality.allCases" in geometry
+print("QA-27a static wiring checks passed; XCTest, frame accuracy and Apple UI require Xcode/device.")

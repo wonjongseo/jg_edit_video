@@ -243,7 +243,15 @@ struct AdvancedVisualControls: View {
         }
     }
 
+    @AppStorage(EditorRecentUsage.key) private var animationRecentUsageData = Data()
+
     private var animationControls: some View {
+        let sections = ClipAnimationPreset.menuSections(isLayer: draft.originalLayer != nil)
+        let recent = EditorRecentUsage.ordered(sections.flatMap { $0.1 },
+            ids: EditorRecentUsage.ids(.clipAnimation, in: animationRecentUsageData), id: \.rawValue)
+        let recentIDs = Set(recent.map(\.rawValue))
+        let remaining = sections.map { ($0.0, $0.1.filter { !recentIDs.contains($0.rawValue) }) }.filter { !$0.1.isEmpty }
+        return
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             Text("선택한 영상 자체의 크기·위치·투명도를 움직입니다. 영상 사이를 연결하는 화면 전환과는 달라요.")
                 .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
@@ -252,9 +260,13 @@ struct AdvancedVisualControls: View {
             choice("없음", icon: "slash.circle", selected: draft.animationPreset == ClipAnimationPreset.none) {
                 selectAnimation(.none)
             }.frame(maxWidth: 128)
-            ForEach(ClipAnimationPreset.menuSections(isLayer: draft.originalLayer != nil), id: \.0) { section in
+            ForEach((recent.isEmpty ? [] : [("최근 사용", recent)]) + remaining, id: \.0) { section in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("\(section.0) · \(section.1.count)종").font(.system(size: 12, weight: .semibold))
+                    if section.0 == "최근 사용" {
+                        Text("최근 사용").font(.system(size: 12, weight: .semibold))
+                    } else {
+                        Text("\(section.0) · \(section.1.count)종").font(.system(size: 12, weight: .semibold))
+                    }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         ForEach(section.1) { item in
                             choice(item.menuTitle, icon: "sparkles", selected: draft.animationPreset == item) {
@@ -477,6 +489,7 @@ struct EditingTemplatesPanel: View {
     @State private var localBrowseMemory = EditorBrowseMemory()
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: ProjectLibrary
+    @AppStorage(EditorRecentUsage.key) private var templateRecentUsageData = Data()
     @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
     @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultID = ProjectTemplateChoice.askID
     @AppStorage(ProjectTemplateChoice.titleKey) private var defaultAddTitle = false
@@ -501,6 +514,13 @@ struct EditingTemplatesPanel: View {
     }
 
     private var users: [UserEditTemplate] { ProjectTemplateChoice.decodeUsers(userData) }
+    private var builtInChoices: [ProjectTemplateChoice] { [.basic] + EditTemplate.catalog.map { .builtIn($0) } }
+    private var recentTemplates: [ProjectTemplateChoice] {
+        guard mode != .manage else { return [] }
+        return EditorRecentUsage.ordered(builtInChoices + users.map { .user($0) },
+            ids: EditorRecentUsage.ids(.template, in: templateRecentUsageData), id: \.id)
+    }
+    private var recentTemplateIDs: Set<String> { Set(recentTemplates.map(\.id)) }
     private var selected: ProjectTemplateChoice? { ProjectTemplateChoice.resolve(selectedID, users: users) }
     private var heading: String {
         switch mode {
@@ -547,10 +567,17 @@ struct EditingTemplatesPanel: View {
                             }.buttonStyle(.plain).accessibilityAddTraits(selectedID == ProjectTemplateChoice.askID ? .isSelected : [])
                         }
                         if mode != .manage {
-                            Text("기본 제공 템플릿").font(.system(size: 13, weight: .bold))
-                            templateGrid([ProjectTemplateChoice.basic] + EditTemplate.catalog.map { .builtIn($0) })
+                            if !recentTemplates.isEmpty {
+                                Text("최근 사용").font(.system(size: 13, weight: .bold))
+                                templateGrid(recentTemplates)
+                            }
+                            let remaining = builtInChoices.filter { !recentTemplateIDs.contains($0.id) }
+                            if !remaining.isEmpty {
+                                Text("기본 제공 템플릿").font(.system(size: 13, weight: .bold))
+                                templateGrid(remaining)
+                            }
                         }
-                        if mode == .manage || !users.isEmpty {
+                        if mode == .manage || users.contains(where: { !recentTemplateIDs.contains(ProjectTemplateChoice.user($0).id) }) {
                             Text("나만의 템플릿").font(.system(size: 13, weight: .bold))
                             if users.isEmpty {
                                 VStack(spacing: 8) {
@@ -559,7 +586,7 @@ struct EditingTemplatesPanel: View {
                                     Text("편집 화면의 템플릿 메뉴에서 현재 스타일을 저장할 수 있습니다.").font(.caption)
                                 }.foregroundStyle(AppTheme.secondaryText)
                                     .frame(maxWidth: .infinity).padding(25)
-                            } else { templateGrid(users.map { .user($0) }) }
+                            } else { templateGrid(users.map { ProjectTemplateChoice.user($0) }.filter { !recentTemplateIDs.contains($0.id) }) }
                         }
                     }.padding(16)
                 }.editorBrowsePosition(sharedBrowseMemory ?? $localBrowseMemory,

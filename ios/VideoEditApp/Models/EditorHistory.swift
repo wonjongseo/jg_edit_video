@@ -212,3 +212,54 @@ struct EditorHistory: Codable, Equatable {
     var redo: [EditorSnapshot] = []
     var revision: UUID? = nil
 }
+
+
+// 최근 사용은 프로젝트 데이터 및 Undo와 분리한 기기별 기록입니다.
+enum EditorRecentUsage {
+    static let key = "frame.editorRecentUsage.v1"
+    enum Scope: String {
+        case caption, translationSource, translationTarget, dictation, font, transition, effect
+        case clipAnimation, textIn, textOut, textLoop, stickerIn, stickerOut, stickerLoop
+        case motionPreset, panZoom, template
+        var limit: Int {
+            switch self {
+            case .caption, .translationSource, .translationTarget, .dictation: 5
+            default: 20
+            }
+        }
+    }
+
+    static func ids(_ scope: Scope, in data: Data) -> [String] {
+        let stored = ((try? JSONDecoder().decode([String: [String]].self, from: data)) ?? [:])[scope.rawValue] ?? []
+        var seen = Set<String>()
+        return Array(stored.filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(scope.limit))
+    }
+
+    static func recording(_ id: String, scope: Scope, in data: Data) -> Data {
+        guard !id.isEmpty else { return data }
+        var stored = (try? JSONDecoder().decode([String: [String]].self, from: data)) ?? [:]
+        stored[scope.rawValue] = Array(([id] + ids(scope, in: data).filter { $0 != id }).prefix(scope.limit))
+        return (try? JSONEncoder().encode(stored)) ?? data
+    }
+
+    // 삭제된 항목/기기에서 사용할 수 없는 항목을 표시하지 않습니다.
+    static func ordered<T>(_ entries: [T], ids: [String], id: (T) -> String) -> [T] {
+        var byID: [String: T] = [:]
+        for entry in entries { byID[id(entry)] = entry }
+        var seen = Set<String>()
+        return ids.compactMap { seen.insert($0).inserted ? byID[$0] : nil }
+    }
+
+    static func prioritized<T>(_ entries: [T], ids: [String], id: (T) -> String) -> [T] {
+        let recent = ordered(entries, ids: ids, id: id)
+        let keys = Set(recent.map(id))
+        return recent + entries.filter { !keys.contains(id($0)) }
+    }
+
+    @MainActor static func remember(_ id: String, scope: Scope, defaults: UserDefaults = .standard) {
+        guard !id.isEmpty else { return }
+        let data = defaults.data(forKey: key) ?? Data()
+        guard ids(scope, in: data).first != id else { return }
+        defaults.set(recording(id, scope: scope, in: data), forKey: key)
+    }
+}

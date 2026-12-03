@@ -230,16 +230,14 @@ struct ExportSheet: View {
     private var geometryControls: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("해상도").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    Button { selectedQuality = nil } label: {
-                        qualityCard("원본", detail: "원본 해상도", selected: selectedQuality == nil).frame(width: 100)
-                    }.accessibilityAddTraits(selectedQuality == nil ? .isSelected : [])
-                    ForEach(ExportQuality.allCases) { quality in
-                        Button { selectedQuality = quality } label: {
-                            qualityCard(quality.title, detail: quality == .p480 || quality == .p720 ? "작은 파일" : "기기 지원 시", selected: selectedQuality == quality).frame(width: 100)
-                        }.accessibilityAddTraits(selectedQuality == quality ? .isSelected : [])
-                    }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 3), spacing: 8) {
+                Button { selectedQuality = nil } label: {
+                    qualityCard("원본", selected: selectedQuality == nil)
+                }.buttonStyle(.plain).accessibilityAddTraits(selectedQuality == nil ? .isSelected : [])
+                ForEach(ExportQuality.allCases) { quality in
+                    Button { selectedQuality = quality } label: {
+                        qualityCard(quality.title, selected: selectedQuality == quality)
+                    }.buttonStyle(.plain).accessibilityAddTraits(selectedQuality == quality ? .isSelected : [])
                 }
             }
             Text("프레임 속도").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
@@ -277,8 +275,12 @@ struct ExportSheet: View {
         return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
 
-    private func qualityCard(_ title: String, detail: String, selected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 7) { Text(LocalizedStringKey(title)).font(.system(size: 14, weight: .semibold)); Text(LocalizedStringKey(detail)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText) }.foregroundStyle(AppTheme.primaryText).frame(maxWidth: .infinity, alignment: .leading).padding(12).background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.surface, in: RoundedRectangle(cornerRadius: 13)).overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
+    private func qualityCard(_ title: String, selected: Bool) -> some View {
+        Text(LocalizedStringKey(title)).font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
     }
 
     private func render() async { do { outputURL = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate, settings: settings, sourceAnalysis: analysis) } catch is CancellationError { return } catch { if !Task.isCancelled { self.error = compositionErrorDetails(error) } } }

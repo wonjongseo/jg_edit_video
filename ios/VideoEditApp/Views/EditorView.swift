@@ -100,6 +100,7 @@ struct EditorView: View {
     @State var captionProgress: Double? = nil
     @State var captionError: String?
     @State var captionRecognitionTask: Task<Void, Never>?
+    @AppStorage(EditorRecentUsage.key) var recentUsageData = Data()
     @AppStorage("editor.captionUseMixedAudio") var captionUseMixedAudio = false
     @AppStorage("editor.captionShortSegments") var captionShortSegments = false
     @State var fontImportRequest: FontImportRequest?
@@ -164,6 +165,7 @@ struct EditorView: View {
     @AppStorage("mainDetailLandscapePanelFraction") var mainDetailLandscapePanelFraction = 0.55
     @State var motionPresetConfirm = false
     @State var motionPendingPreset: VisualMotionPreset?
+    @State var motionRecentApplications: [MotionRecentApplication] = []
     @State var panZoomSettings: PanZoomSettings?
     @State var panZoomReturnPosition: (time: Double, offset: Double)?
     @State var panZoomEndSelected = false
@@ -1384,5 +1386,16 @@ extension EditorView {
                     }
                 }
         }
+    }
+}
+
+
+extension EditorView {
+    func recentIDs(_ scope: EditorRecentUsage.Scope) -> [String] {
+        EditorRecentUsage.ids(scope, in: recentUsageData)
+    }
+
+    func rememberRecent(_ id: String, scope: EditorRecentUsage.Scope) {
+        EditorRecentUsage.remember(id, scope: scope)
     }
 }

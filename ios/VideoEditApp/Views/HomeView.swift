@@ -189,7 +189,11 @@ struct HomeView: View {
                         importing = true
                         Task {
                             defer { importing = false }
-                            do { activeProject = try await library.createProject(from: urls, template: pendingTemplate, addTitle: pendingIntro) }
+                            do {
+                                let project = try await library.createProject(from: urls, template: pendingTemplate, addTitle: pendingIntro)
+                                activeProject = project
+                                rememberCreatedTemplate(project)
+                            }
                             catch { errorMessage = error.localizedDescription }
                         }
                     case .failure(let error): errorMessage = error.localizedDescription
@@ -281,7 +285,9 @@ struct HomeView: View {
         return ZStack(alignment: .topTrailing) {
             Button { openProject(project.id) } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    ProjectCard(project: project, firstClipURL: project.clips.first.map { library.mediaURL(for: $0, projectID: project.id) })
+                    ProjectCard(project: project, thumbnailRequest: project.clips.first(where: { $0.duration > 0 }).flatMap { clip in
+                        ProjectThumbnailRequest(clip: clip, url: library.mediaURL(for: clip, projectID: project.id))
+                    })
                     Label(LocalizedStringKey(status), systemImage: syncStatusIcon(status))
                         .font(.caption2).foregroundStyle(status == "충돌 · 버전 선택 필요" ? .orange : status == "동기화 완료" ? AppTheme.accent : AppTheme.secondaryText)
                         .lineLimit(1)
@@ -422,7 +428,11 @@ struct HomeView: View {
         guard !assets.isEmpty, !importing else { return }
         importing = true
         defer { importing = false }
-        do { activeProject = try await library.createProject(fromAssets: assets, template: pendingTemplate, addTitle: pendingIntro) }
+        do {
+            let project = try await library.createProject(fromAssets: assets, template: pendingTemplate, addTitle: pendingIntro)
+            activeProject = project
+            rememberCreatedTemplate(project)
+        }
         catch { errorMessage = error.localizedDescription }
     }
 
@@ -432,7 +442,14 @@ struct HomeView: View {
         do {
             let project = try await library.createProject(from: items, template: pendingTemplate, addTitle: pendingIntro)
             activeProject = project
+            rememberCreatedTemplate(project)
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    private func rememberCreatedTemplate(_ project: EditProject) {
+        if let id = project.recentTemplateID ?? pendingTemplate?.id {
+            EditorRecentUsage.remember(id, scope: .template)
+        }
     }
 
     private var visibleProjects: [EditProject] {
@@ -555,17 +572,33 @@ struct FrameSettingsView: View {
     }
 }
 
+// 같은 원본을 트림하거나 분할 후 첫 클립을 지워도 요청 ID가 바뀝니다.
+struct ProjectThumbnailRequest: Hashable {
+    let clipID: UUID
+    let url: URL
+    let start: Double
+    let end: Double
+
+    init?(clip: EditClip, url: URL) {
+        guard clip.start.isFinite, clip.end.isFinite, clip.start >= 0, clip.end > clip.start else { return nil }
+        clipID = clip.id; self.url = url
+        start = clip.physicalSampleTime(clip.start)
+        end = clip.physicalSampleTime(clip.end)
+    }
+}
+
 private struct ProjectCard: View {
     let project: EditProject
-    let firstClipURL: URL?
+    let thumbnailRequest: ProjectThumbnailRequest?
     @State private var thumbnail: UIImage?
+    @State private var loadedRequest: ProjectThumbnailRequest?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geometry in
                 ZStack(alignment: .bottomTrailing) {
                     AppTheme.elevated
-                    if let thumbnail {
+                    if let thumbnail, loadedRequest == thumbnailRequest {
                         Image(uiImage: thumbnail).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                     } else {
@@ -584,20 +617,30 @@ private struct ProjectCard: View {
             }.frame(maxWidth: .infinity, alignment: .leading).padding(11)
         }.background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
             .clipShape(RoundedRectangle(cornerRadius: 16))
-            .task(id: firstClipURL) { await loadThumbnail() }
+            .task(id: thumbnailRequest) { await loadThumbnail(thumbnailRequest) }
     }
 
-    private func loadThumbnail() async {
-        guard let firstClipURL, FileManager.default.fileExists(atPath: firstClipURL.path) else { return }
-        let asset = AVURLAsset(url: firstClipURL)
-        let generator = AVAssetImageGenerator(asset: asset)
+    @MainActor private func loadThumbnail(_ request: ProjectThumbnailRequest?) async {
+        guard !Task.isCancelled else { return }
+        thumbnail = nil; loadedRequest = nil
+        guard let request, FileManager.default.fileExists(atPath: request.url.path) else { return }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: request.url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 240, height: 240)
+        // 삭제된 앞 구간의 프레임으로 되돌아가지 않습니다. 첫 유효 영상 프레임을 허용합니다.
+        generator.requestedTimeToleranceBefore = .zero
+        let start = CMTime(seconds: request.start, preferredTimescale: 60_000)
+        let remaining = max(0, request.end - request.start)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: max(0, min(0.5, remaining - 1.0 / 60_000)), preferredTimescale: 60_000)
         do {
-            let (image, _) = try await generator.image(at: .zero)
+            let (image, actualTime) = try await generator.image(at: start)
+            try Task.checkCancellation()
+            guard actualTime.seconds.isFinite, actualTime.seconds + 1.0 / 60_000 >= request.start,
+                  remaining == 0 || actualTime.seconds < request.end else { return }
             thumbnail = UIImage(cgImage: image)
+            loadedRequest = request
         } catch {
-            thumbnail = nil
+            // 취소된 복호화 결과가 새 요청의 썸네일을 지우지 않습니다.
         }
     }
 }

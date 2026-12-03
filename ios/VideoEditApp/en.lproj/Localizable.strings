@@ -812,3 +812,6 @@
 "균형 추천값보다 낮은 비트레이트입니다. 화질이 저하될 수 있습니다." = "The bitrate is below the balanced recommendation. Image quality may be reduced.";
 "자동 비트레이트가 설정 범위의 최댓값(160 Mbps)에 도달했습니다." = "Automatic bitrate has reached the maximum setting (160 Mbps).";
 "자동 비트레이트가 설정 범위의 최솟값(0.1 Mbps)에 도달했습니다." = "Automatic bitrate has reached the minimum setting (0.1 Mbps).";
+
+"최근 사용" = "Recently used";
+"캔버스 밖은 출력에서 잘립니다." = "Content outside the canvas is clipped in the output.";

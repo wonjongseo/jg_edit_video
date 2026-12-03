@@ -235,6 +235,7 @@ extension EditorView {
                 }
                 project.overlays = project.canvasOverlays + captions
                 persist(); refreshPreview()
+                rememberRecent(CaptionLanguageCatalog.canonicalIdentifier(locale), scope: .caption)
                 showEditorSnackbar("자동 자막 \(cues.count)개를 추가했습니다.", icon: "captions.bubble")
                 if translateAfter {
                     if SubtitleTranslationSupport.isAvailable {

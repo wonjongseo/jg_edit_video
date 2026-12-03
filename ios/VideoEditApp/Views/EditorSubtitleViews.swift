@@ -20,6 +20,7 @@ struct SubtitleTranslationView: View {
     let onLanguageChange: (SubtitleTranslationLanguageSettings) -> Void
     let onApply: ([CanvasOverlay], [String], SubtitleTranslationOptions) -> Bool
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(EditorRecentUsage.key) private var recentUsageData = Data()
     @State private var sourceLanguage = ""
     @State private var targetLanguage = ""
     @State private var languages: [Locale.Language] = []
@@ -147,18 +148,14 @@ struct SubtitleTranslationView: View {
                     onLanguageChange(languageSettings)
                 })) {
                     Text("자동 감지").tag("")
-                    ForEach(languages, id: \.minimalIdentifier) { language in
-                        Text(name(language)).tag(language.minimalIdentifier)
-                    }
+                    translationLanguageOptions(.translationSource)
                 }
                 Picker("번역 언어", selection: Binding(get: { targetLanguage }, set: { language in
                     targetLanguage = language
                     onLanguageChange(languageSettings)
                 })) {
                     Text("선택").tag("")
-                    ForEach(languages, id: \.minimalIdentifier) { language in
-                        Text(name(language)).tag(language.minimalIdentifier)
-                    }
+                    translationLanguageOptions(.translationTarget)
                 }
                 if languages.isEmpty { Text("지원 언어 확인 중…").foregroundStyle(.secondary) }
             }.disabled(languages.isEmpty)
@@ -372,9 +369,29 @@ struct SubtitleTranslationView: View {
         ready = false; requested = []; results = [:]
     }
 
+    @ViewBuilder
+    private func translationLanguageOptions(_ scope: EditorRecentUsage.Scope) -> some View {
+        let recent = EditorRecentUsage.ordered(languages, ids: EditorRecentUsage.ids(scope, in: recentUsageData), id: \.minimalIdentifier)
+        let recentIDs = Set(recent.map(\.minimalIdentifier))
+        if !recent.isEmpty {
+            Section("최근 사용") {
+                ForEach(recent, id: \.minimalIdentifier) { language in
+                    Text(name(language)).tag(language.minimalIdentifier)
+                }
+            }
+        }
+        ForEach(languages.filter { !recentIDs.contains($0.minimalIdentifier) }, id: \.minimalIdentifier) { language in
+            Text(name(language)).tag(language.minimalIdentifier)
+        }
+    }
+
     private func apply() {
         let translated = requested.map { results[$0.id] ?? "" }
-        if onApply(requested, translated, options) { dismiss() }
+        if onApply(requested, translated, options) {
+            EditorRecentUsage.remember(sourceLanguage, scope: .translationSource)
+            EditorRecentUsage.remember(targetLanguage, scope: .translationTarget)
+            dismiss()
+        }
         else { errorMessage = "번역 중 원본이 변경되었거나 결과가 비어 있습니다. 다시 번역해 주세요." }
     }
 }
@@ -420,6 +437,7 @@ struct SubtitleDocument: FileDocument {
 
 // 음성 인식 언어는 기기가 제공하는 목록을 사용하며 서버 인식으로 전환하지 않습니다.
 struct CaptionLanguagePicker: View {
+    @AppStorage(EditorRecentUsage.key) private var recentUsageData = Data()
     let translateAfter: Bool
     @Binding var useMixedAudio: Bool
     @Binding var shortSegments: Bool
@@ -449,8 +467,28 @@ struct CaptionLanguagePicker: View {
         }
     }
 
+    private var recentLanguages: [CaptionLanguageCatalog.Entry] {
+        EditorRecentUsage.ordered(filtered.filter(\.offline),
+            ids: EditorRecentUsage.ids(.caption, in: recentUsageData), id: \.id)
+    }
+
+    private func languageRow(_ entry: CaptionLanguageCatalog.Entry) -> some View {
+        Button {
+            onSelect(entry.recognitionIdentifier)
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(displayName(entry))
+                Text(entry.offline ? entry.id : "\(entry.id) · 오프라인 미지원")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.disabled(!entry.offline)
+    }
+
     var body: some View {
-        NavigationStack {
+        let recent = recentLanguages
+        let recentIDs = Set(recent.map(\.id))
+        return NavigationStack {
             List {
                 Section {
                     Text("자동 자막은 기기에서 음성을 처리하며 소음과 작은 목소리를 자동 보정합니다. iOS 26 이상에서는 Apple 음성 모델이 필요할 때 다운로드될 수 있습니다. 인식 자체는 오프라인으로 처리합니다.")
@@ -471,23 +509,17 @@ struct CaptionLanguagePicker: View {
                     Text("음성 인식기가 반환하는 실제 구간별로 짧은 강조 자막을 만듭니다. 기기와 언어에 따라 단어 대신 문구 단위가 될 수 있습니다.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                if !recent.isEmpty {
+                    Section("최근 사용") { ForEach(recent) { languageRow($0) } }
+                }
                 Section("음성 언어") {
                     if !loaded { ProgressView("지원 언어 확인 중…") }
                     else if filtered.isEmpty {
                         Text(search.isEmpty ? "사용 가능한 오프라인 음성 인식 언어가 없습니다." : "검색 결과가 없습니다.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(filtered) { entry in
-                        Button {
-                            onSelect(entry.recognitionIdentifier)
-                            dismiss()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(displayName(entry))
-                                Text(entry.offline ? entry.id : "\(entry.id) · 오프라인 미지원")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }.disabled(!entry.offline)
+                    ForEach(filtered.filter { !recentIDs.contains($0.id) }) { entry in
+                        languageRow(entry)
                     }
                 }
             }
@@ -542,6 +574,7 @@ struct CaptionLanguagePicker: View {
 
 // 텍스트 입력 전용 언어 목록. 실제 지원 언어와 지역만 알려진 미지원 언어를 구분합니다.
 struct TextDictationLanguagePicker: View {
+    @AppStorage(EditorRecentUsage.key) private var recentUsageData = Data()
     @Binding var selection: String
     let onSelect: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -568,6 +601,13 @@ struct TextDictationLanguagePicker: View {
         NavigationStack {
             List {
                 systemLanguageSection
+                if !recentLanguages.isEmpty {
+                    Section("최근 사용") {
+                        ForEach(recentLanguages) { entry in
+                            Button { choose(entry.recognitionIdentifier) } label: { languageRow(entry) }
+                        }
+                    }
+                }
                 supportedLanguageSection
                 unsupportedLanguageSection
             }
@@ -612,14 +652,20 @@ struct TextDictationLanguagePicker: View {
         }
     }
 
+    private var recentLanguages: [CaptionLanguageCatalog.Entry] {
+        EditorRecentUsage.ordered(filtered.filter(\.offline),
+            ids: EditorRecentUsage.ids(.dictation, in: recentUsageData), id: \.id)
+    }
+
     private var supportedLanguageSection: some View {
-        Section("기기 내 음성 인식 지원 언어") {
+        let ids = Set(recentLanguages.map(\.id))
+        return Section("기기 내 음성 인식 지원 언어") {
             if loading { ProgressView("지원 언어 확인 중…") }
             else if filtered.filter(\.offline).isEmpty {
                 Text(search.isEmpty ? "현재 확인된 지원 언어가 없습니다." : "검색 결과가 없습니다.")
                     .foregroundStyle(.secondary)
             }
-            ForEach(filtered.filter(\.offline)) { entry in
+            ForEach(filtered.filter { $0.offline && !ids.contains($0.id) }) { entry in
                 Button { choose(entry.recognitionIdentifier) } label: {
                     languageRow(entry)
                 }
@@ -655,6 +701,7 @@ struct TextDictationLanguagePicker: View {
 
     private func choose(_ identifier: String) {
         selection = identifier
+        EditorRecentUsage.remember(CaptionLanguageCatalog.canonicalIdentifier(identifier), scope: .dictation)
         onSelect()
         dismiss()
     }

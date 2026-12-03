@@ -65,14 +65,15 @@ enum TransitionCatalog {
         .init("ripple","물결","중앙부터 물결 왜곡","효과","water.waves"),
         .init("film_burn","필름 번","따뜻한 필름 빛과 전환","효과","flame")
     ]
-    static let categories = ["인기","전체","기본","이동","와이프","모양","줌·회전","효과","즐겨찾기"]
+    static let categories = ["인기","최근 사용","전체","기본","이동","와이프","모양","줌·회전","효과","즐겨찾기"]
     static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
     static let popular = ["dissolve","fade_black","slide_left","wipe_soft","zoom","blur","flash","iris_open","glitch","spin"]
-    static func filtered(category: String, search: String, favorites: Set<String>) -> [Entry] {
+    static func filtered(category: String, search: String, favorites: Set<String>, recent: [String] = []) -> [Entry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             return entries.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) || $0.detail.localizedCaseInsensitiveContains(query) }
         }
+        if category == "최근 사용" { return EditorRecentUsage.ordered(entries, ids: recent, id: \.id) }
         if category == "인기" { return popular.compactMap { byID[$0] } }
         if category == "전체" { return entries }
         if category == "즐겨찾기" { return entries.filter { favorites.contains($0.id) } }

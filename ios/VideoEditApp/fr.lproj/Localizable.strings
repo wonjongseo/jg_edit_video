@@ -812,3 +812,6 @@
 "균형 추천값보다 낮은 비트레이트입니다. 화질이 저하될 수 있습니다." = "Le débit est inférieur à la recommandation équilibrée. La qualité d’image peut diminuer.";
 "자동 비트레이트가 설정 범위의 최댓값(160 Mbps)에 도달했습니다." = "Le débit automatique a atteint le maximum (160 Mbit/s).";
 "자동 비트레이트가 설정 범위의 최솟값(0.1 Mbps)에 도달했습니다." = "Le débit automatique a atteint le minimum (0,1 Mbit/s).";
+
+"최근 사용" = "Utilisés récemment";
+"캔버스 밖은 출력에서 잘립니다." = "Le contenu hors du cadre est rogné à l’exportation.";

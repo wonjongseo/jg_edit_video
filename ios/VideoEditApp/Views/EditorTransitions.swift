@@ -62,7 +62,10 @@ extension EditorView {
         if save {
             guard draft.index(in: project.clips) != nil else { return }
             let updated = draft.applying(to: project.clips)
-            if updated != project.clips { pushUndo(); project.clips = updated; persist() }
+            if updated != project.clips {
+                pushUndo(); project.clips = updated; persist()
+                if let kind = draft.kind { rememberRecent(kind, scope: .transition) }
+            }
         }
         transitionRefreshTask?.cancel(); transitionRefreshTask = nil
         if let boundary = transitionBrowseBoundary { browseMemory.transitionTabs[boundary] = transitionTab }
@@ -256,7 +259,7 @@ extension EditorView {
                     HStack(spacing: 5) {
                         ForEach(TransitionCatalog.categories,id: \.self) { category in
                             Button { browseMemory.transition.category = category } label: {
-                                Text(category).font(.system(size:12,weight:.medium)).padding(.horizontal,10).frame(height:30)
+                                Text(LocalizedStringKey(category)).font(.system(size:12,weight:.medium)).padding(.horizontal,10).frame(height:30)
                                     .foregroundStyle(browseMemory.transition.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
                                     .background(browseMemory.transition.category == category ? AppTheme.accent : AppTheme.elevated,in: Capsule())
                                     .frame(minHeight:36)
@@ -282,7 +285,7 @@ extension EditorView {
     }
 
     var transitionBrowser: some View {
-        let entries = TransitionCatalog.filtered(category: browseMemory.transition.category, search: browseMemory.transition.query, favorites: transitionFavorites)
+        let entries = TransitionCatalog.filtered(category: browseMemory.transition.category, search: browseMemory.transition.query, favorites: transitionFavorites, recent: recentIDs(.transition))
         let key = EditorBrowseKey(page: "transition.list", category: browseMemory.transition.category, search: browseMemory.transition.query)
         let ids = (browseMemory.transition.query.isEmpty ? ["transition.none"] : []) + entries.map(\.id)
         return VStack(spacing: 2) {
