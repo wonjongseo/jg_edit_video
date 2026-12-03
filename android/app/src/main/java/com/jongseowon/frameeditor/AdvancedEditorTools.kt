@@ -154,9 +154,9 @@ internal fun AdvancedEditorTools(
         TextButton(enabled = selected != null, onClick = { basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
         TextButton(enabled = selected != null, onClick = { basicTool("속도") }) { Text("속도", fontSize = 12.sp) }
         TextButton(onClick = onImport) { Text("추가", fontSize = 12.sp) }
-        listOf("효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "오디오", "스티커", "PIP", "자동 편집", "프록시", "자동 자막", "번역").forEach { name ->
+        listOf("효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "오디오", "스티커", "PIP", SmartMode.SECTION_TITLE, "프록시", "자동 자막", "번역").forEach { name ->
             val global = name in listOf("오디오", "스티커", "PIP")
-            TextButton(enabled = !mediaBusy && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시","자동 편집") || selected?.isImage != true), onClick = { pause(); basicTool(""); tool = name }) { Text(name, fontSize = 12.sp) }
+            TextButton(enabled = !mediaBusy && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시", SmartMode.SECTION_TITLE) || selected?.isImage != true), onClick = { pause(); basicTool(""); tool = name }) { Text(name, fontSize = 12.sp) }
         }
     }
     if (mediaBusy) AlertDialog(onDismissRequest = {}, title = { Text("미디어 가져오는 중") }, text = { CircularProgressIndicator() }, confirmButton = {})
@@ -270,7 +270,7 @@ internal fun AdvancedEditorTools(
         "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> commit(updated); tool = null })
         "번역" -> TranslationDialog(project, { tool = null }, { updated -> commit(updated); tool = null })
         "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> commit(updated); tool = null }) }
-        "자동 편집" -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
+        SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
             if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
         }) }
     }
@@ -449,12 +449,12 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
     var mode by remember { mutableStateOf(SmartMode.SILENCE) }
     val busy = job?.isActive == true
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
-    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text("자동 편집") }, text = {
+    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(SmartMode.SECTION_TITLE) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             SmartMode.entries.forEach { item -> Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = mode == item, enabled = !busy, onClick = { mode = item; result = emptyList(); error = null }); Text(item.title)
             } }
-            Text("무음·소리·활동도는 선택 영상, 비트는 전체 믹스 분석. 비트와 하이라이트는 추정 결과입니다. 시간축의 다른 레이어는 그대로 유지됩니다.", fontSize = 11.sp)
+            Text("무음·저음량과 급상승은 원본 음량, 화면·음량 변화는 선택 영상, 박자는 선택 구간의 전체 오디오 믹스를 분석합니다. 박자와 변화 구간은 추정 결과입니다. 시간축의 다른 레이어는 그대로 유지됩니다.", fontSize = 11.sp)
             if (busy) CircularProgressIndicator()
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (result.isNotEmpty()) {
@@ -465,7 +465,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
                 val selectedMode = mode; result = emptyList(); error = null
                 job = scope.launch {
                     try {
-                        result = withContext(Dispatchers.IO) {
+                        val (spans, reason) = withContext(Dispatchers.IO) {
                             val file = repository.mediaFile(project, clip)
                             val bins = if (selectedMode == SmartMode.BEAT) {
                                 val mixed = AnalysisAudioMix.render(context, repository, project)
@@ -477,16 +477,24 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
                                 } finally { mixed.delete() }
                             } else SmartEditor.envelope(file, clip.start, clip.end)
                             val analysis = if (selectedMode == SmartMode.HIGHLIGHT) SmartEditor.activity(file, clip.start, clip.end, bins) else bins
-                            SmartEditor.propose(analysis, selectedMode, clip.start, clip.end)
+                            val candidates = SmartEditor.propose(analysis, selectedMode, clip.start, clip.end)
+                            candidates to SmartEditor.noChangeReason(analysis, selectedMode, candidates, clip.start, clip.end)
                         }
-                        if (result.isEmpty()) error = "분석에서 적용 가능한 구간을 찾지 못했습니다."
+                        error = reason
+                        result = if (reason == null) spans else emptyList()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) { error = e.message ?: "분석 실패" }
+                    catch (e: Exception) {
+                        error = when (selectedMode) {
+                            SmartMode.BEAT -> "선택 구간의 오디오 믹스를 분석할 수 없습니다. 재생되는 소리가 있는지 확인해 주세요."
+                            SmartMode.HIGHLIGHT -> "선택 영상의 화면·음량을 분석할 수 없습니다. 영상 재생 상태를 확인해 주세요."
+                            else -> "원본 오디오를 읽을 수 없습니다. 영상의 소리가 정상 재생되는지 확인해 주세요."
+                        }
+                    }
                     finally { job = null }
                 }
             }) { Text("분석") }
         }
-    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = { runCatching { SmartEditor.apply(project, clip, result) }.onSuccess(save).onFailure { error = it.message } }) { Text("적용") } },
+    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = { runCatching { SmartEditor.apply(project, clip, result) }.onSuccess(save).onFailure { error = "분석 후보를 현재 영상에 적용할 수 없습니다. 프로젝트는 변경되지 않았습니다." } }) { Text("적용") } },
         dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text("취소") } })
 }
 

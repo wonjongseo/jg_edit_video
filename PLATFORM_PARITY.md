@@ -267,3 +267,4 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 | 작업 브랜치 | 플랫폼 | 검증 |
 |---|---|---|
 | fix/apple-analysis-edit-labels-and-feedback | iPhone/iPad/Mac: SMART-001 명칭 및 분석 조건별 안내. 분석/편집 기준 유지. | XCTest 추가, Xcode/실기기 미실행. Android 별도 작업. |
+| fix/android-analysis-edit-labels-and-feedback (v1.1.62, Apple 작업에 이어서 병합) | Android: 공통 명칭, 오디오 분석 불가/후보 없음/변경 없음/적용 실패 구별. | JUnit 추가, Gradle/SDK 및 실기기 검증 대기. |

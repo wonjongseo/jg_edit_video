@@ -17,10 +17,35 @@ import kotlin.math.roundToInt
 data class AnalysisBin(val start: Double, val end: Double, val rms: Double)
 data class EditSpan(val start: Double, val end: Double)
 enum class SmartMode(val title: String) {
-    SILENCE("무음 구간 제거"), SOUND("소리 기준 분할"), BEAT("음악 비트 분할"), HIGHLIGHT("활동도 하이라이트")
+    SILENCE("무음·저음량 구간 제거"), SOUND("음량 급상승 분할"),
+    BEAT("음악 박자 추정 분할"), HIGHLIGHT("화면·음량 변화 구간 추출");
+
+    companion object {
+        const val SECTION_TITLE = "분석 기반 편집"
+    }
+
+    val noCandidateMessage: String get() = when (this) {
+        SILENCE -> "제거할 무음·저음량 구간을 찾지 못했습니다. 전체가 조용하거나 제거 기준을 충족하지 않으면 삭제하지 않습니다."
+        SOUND -> "분할할 만큼 뚜렷한 음량 급상승 지점을 찾지 못했습니다."
+        BEAT -> "반복되는 박자를 추정할 수 없습니다. 선택 구간에 일정한 리듬이 있는 소리를 넣고 다시 분석해 주세요."
+        HIGHLIGHT -> "추출할 만큼 뚜렷한 화면·음량 변화 구간을 찾지 못했습니다."
+    }
 }
 
 object SmartEditor {
+    /** 분석할 오디오 없음, 후보 없음 및 변경이 없는 후보를 구별합니다. */
+    fun noChangeReason(bins: List<AnalysisBin>, mode: SmartMode, spans: List<EditSpan>, from: Double, to: Double): String? {
+        if (bins.isEmpty() && mode != SmartMode.HIGHLIGHT) {
+            return if (mode == SmartMode.BEAT) "선택 구간의 오디오 믹스에 분석할 소리가 없습니다."
+                else "선택한 영상에서 원본 오디오를 읽을 수 없습니다. 원본 소리가 있는 구간을 선택해 주세요."
+        }
+        if (spans.isEmpty()) return mode.noCandidateMessage
+        val removesTime = mode == SmartMode.SILENCE || mode == SmartMode.HIGHLIGHT
+        val removed = to - from - spans.sumOf { it.end - it.start }
+        if (if (removesTime) removed <= .000001 else spans.size < 2) return mode.noCandidateMessage
+        return null
+    }
+
     /** 전체 PCM을 보관하지 않고 압축 오디오를 순차 디코딩합니다. */
     suspend fun envelope(file: File, from: Double, to: Double, step: Double = .05, pcmFrame: ((Double, Double, Int) -> Unit)? = null): List<AnalysisBin> {
         require(from >= 0 && to > from && step > 0)
@@ -90,6 +115,8 @@ object SmartEditor {
                 check(idle < 1500) { "오디오 디코더가 응답하지 않습니다." }
             }
         } finally { runCatching { decoder?.stop() }; decoder?.release(); extractor.release() }
+        // 실제 디코딩된 샘플이 없다면 무음으로 오인하지 않습니다.
+        if (samples.none { it > 0 }) return emptyList()
         return squares.indices.map { i -> AnalysisBin(from + i * interval, minOf(to, from + (i + 1) * interval),
             if (samples[i] > 0) sqrt(squares[i] / samples[i]) else 0.0) }
     }

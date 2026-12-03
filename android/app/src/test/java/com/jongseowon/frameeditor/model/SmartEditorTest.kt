@@ -8,6 +8,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmartEditorTest {
+    @Test fun feedbackDistinguishesMissingAudioAndNoChange() {
+        val bins = listOf(AnalysisBin(0.0, 5.0, .2))
+        val unchanged = listOf(EditSpan(0.0, 5.0))
+        assertTrue(SmartEditor.noChangeReason(emptyList(), SmartMode.SILENCE, emptyList(), 0.0, 5.0)!!.contains("원본 오디오"))
+        assertEquals(SmartMode.HIGHLIGHT.noCandidateMessage, SmartEditor.noChangeReason(emptyList(), SmartMode.HIGHLIGHT, emptyList(), 0.0, 5.0))
+        for (mode in SmartMode.entries) {
+            assertEquals(mode.noCandidateMessage, SmartEditor.noChangeReason(bins, mode, unchanged, 0.0, 5.0))
+        }
+        assertNull(SmartEditor.noChangeReason(bins, SmartMode.SOUND, listOf(EditSpan(0.0, 2.0), EditSpan(2.0, 5.0)), 0.0, 5.0))
+        assertNull(SmartEditor.noChangeReason(bins, SmartMode.SILENCE, listOf(EditSpan(0.0, 3.0)), 0.0, 5.0))
+    }
     @Test fun silenceProposalDoesNotDeleteAllWhenNoSpeech() {
         val mute = List(100) { i -> AnalysisBin(i * .05, (i + 1) * .05, 0.0) }
         assertTrue(SmartEditor.propose(mute, SmartMode.SILENCE, 0.0, 5.0).isEmpty())
