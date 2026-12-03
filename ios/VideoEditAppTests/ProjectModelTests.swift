@@ -3421,6 +3421,68 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(TimelineTrackOrder.resolved(stored: [key], available: restored.map { "cue:" + $0.laneID.uuidString }), [key])
     }
 
+    func testAudioDuplicateInsertsBetweenSplitPartsAndOnlyPushesCollidingClips() throws {
+        var original = AudioCue(file:"audio.m4a",label:"오디오",start:2,sourceStart:10,length:12,speed:2,volume:0.7)
+        original.volumePoints = [AudioVolumePoint(sourceTime:10,value:0.5),AudioVolumePoint(sourceTime:18,value:0.8)]
+        original.fadeInDuration = 0.4
+        let (left,right) = try XCTUnwrap(original.split(at:5,sourceEnd:22))
+        let next = AudioCue(file:"next.m4a",label:"다음",start:9.5,length:1,trackID:left.laneID)
+        let far = AudioCue(file:"far.m4a",label:"멀리",start:15,length:1,locked:true,trackID:left.laneID)
+        let unrelated = AudioCue(file:"other.m4a",label:"다른 트랙",start:0,length:20)
+        let cues = [left,right,next,far,unrelated]
+        let spans = try cues.map { cue -> AudioLaneSpan in
+            let range = try XCTUnwrap(AudioEditorRange.make(cue:cue,sourceEnd:nil,projectDuration:20))
+            return AudioLaneSpan(id:cue.id,laneID:cue.laneID,start:range.start,end:range.end)
+        }
+        let range = try XCTUnwrap(AudioEditorRange.make(cue:left,sourceEnd:22,projectDuration:20))
+        let result = try AudioLaneLayout.duplicate(left,range:range,in:cues,spans:spans,duration:20).get()
+        XCTAssertEqual(result.cues.count,6)
+        XCTAssertEqual(result.cues[0],left)
+        XCTAssertEqual(result.cues[1],result.copy)
+        XCTAssertNotEqual(result.copy.id,left.id)
+        var expectedCopy = left
+        expectedCopy.id = result.copy.id
+        expectedCopy.start = 5
+        expectedCopy.trackID = left.laneID
+        XCTAssertEqual(result.copy,expectedCopy)
+        var expectedRight = right
+        expectedRight.start = 8
+        XCTAssertEqual(result.cues[2],expectedRight)
+        var expectedNext = next
+        expectedNext.start = 11
+        XCTAssertEqual(result.cues[3],expectedNext)
+        XCTAssertEqual(result.cues[4],far)
+        XCTAssertEqual(result.cues[5],unrelated)
+        XCTAssertEqual(cues,[left,right,next,far,unrelated])
+    }
+
+    func testAudioDuplicateUsesExistingGapAndBlocksLockedOrOutOfBoundsInsertion() throws {
+        let a = AudioCue(file:"a.m4a",label:"A",start:0,length:2)
+        var b = AudioCue(file:"b.m4a",label:"B",start:5,length:2,locked:true,trackID:a.laneID)
+        let range = try XCTUnwrap(AudioEditorRange.make(cue:a,sourceEnd:2,projectDuration:10))
+        func spans(_ cues: [AudioCue], duration: Double) throws -> [AudioLaneSpan] {
+            try cues.map { cue in
+                let range = try XCTUnwrap(AudioEditorRange.make(cue:cue,sourceEnd:nil,projectDuration:duration))
+                return AudioLaneSpan(id:cue.id,laneID:cue.laneID,start:range.start,end:range.end)
+            }
+        }
+        let free = try AudioLaneLayout.duplicate(a,range:range,in:[a,b],
+            spans:spans([a,b],duration:10),duration:10).get()
+        XCTAssertEqual(free.copy.start,2)
+        XCTAssertEqual(free.cues.last,b) // 잠겨 있어도 움직일 필요가 없으면 복제 가능.
+        b.start = 2
+        let locked = AudioLaneLayout.duplicate(a,range:range,in:[a,b],spans:try spans([a,b],duration:10),duration:10)
+        if case .failure(let error) = locked { XCTAssertEqual(error,.blockedClip) }
+        else { XCTFail("잠금 상태의 후속 오디오를 움직이면 안 됩니다.") }
+        b.locked = false
+        let noSpace = AudioLaneLayout.duplicate(a,range:range,in:[a,b],spans:try spans([a,b],duration:5),duration:5)
+        if case .failure(let error) = noSpace { XCTAssertEqual(error,.noSpace) }
+        else { XCTFail("프로젝트 끝을 넘으면 길이를 자르지 말고 실패해야 합니다.") }
+        let missing = AudioLaneLayout.duplicate(a,range:range,in:[a,b],spans:try spans([a],duration:10),duration:10)
+        if case .failure(let error) = missing { XCTAssertEqual(error,.invalidLayout) }
+        else { XCTFail("범위 미확인 클립은 이동시키면 안 됩니다.") }
+    }
+
     func testAudioLaneBoundsIgnoreOtherLanesAndPreventOverlap() throws {
         let lane = UUID()
         let selected = AudioLaneSpan(id: UUID(), laneID: lane, start: 3, end: 5)
@@ -3429,9 +3491,6 @@ final class ProjectModelTests: XCTestCase {
         let unrelated = AudioLaneSpan(id: UUID(), laneID: UUID(), start: 0, end: 12)
         let spans = [selected, left, right, unrelated]
         XCTAssertEqual(AudioLaneLayout.bounds(for: selected, in: spans, duration: 12), 2...8)
-        XCTAssertEqual(AudioLaneLayout.firstFreeStart(after: 5, length: 2, laneID: lane, in: spans, duration: 12), 5)
-        XCTAssertEqual(AudioLaneLayout.firstFreeStart(after: 5, length: 4, laneID: lane, in: spans, duration: 16), 10)
-        XCTAssertNil(AudioLaneLayout.firstFreeStart(after: 5, length: 4, laneID: lane, in: spans, duration: 12))
         let overlapping = AudioLaneSpan(id: UUID(), laneID: lane, start: 4, end: 6)
         XCTAssertNil(AudioLaneLayout.bounds(for: selected, in: spans + [overlapping], duration: 12))
         let adjacent = AudioLaneSpan(id: UUID(), laneID: lane, start: 5, end: 7)

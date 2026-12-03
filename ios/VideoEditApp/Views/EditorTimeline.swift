@@ -465,6 +465,11 @@ extension EditorView {
                 Toggle(isOn: $keyframeSnapEnabled) {
                     Label("키프레임 스냅", systemImage: "diamond")
                 }
+                Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength) {
+                    ForEach(TimelineKeyframeSnapStrength.allCases) { strength in
+                        Text(strength.title).tag(strength)
+                    }
+                }.disabled(!keyframeSnapEnabled)
                 Text("현재 \(playhead.timeLabel) / 전체 \(project.duration.timeLabel)")
                 Button { zoomTimeline(by: 1 / 1.5) } label: { Label("축소", systemImage: "minus.magnifyingglass") }
                 Button { zoomTimeline(by: 1.5) } label: { Label("확대", systemImage: "plus.magnifyingglass") }

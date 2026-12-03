@@ -122,11 +122,12 @@ extension EditorView {
     func makeTimelineKeyframeSnap(includeOtherTracks: Bool, width: CGFloat? = nil) -> TimelineKeyframeSnap {
         guard keyframeSnapEnabled else { return TimelineKeyframeSnap() }
         if !includeOtherTracks {
-            return TimelineKeyframeSnap.editor(keys: selectedTimelineKeyframeTimes)
+            return TimelineKeyframeSnap.editor(keys: selectedTimelineKeyframeTimes, strength: keyframeSnapStrength)
         }
         let lists = timelineSnapKeyLists(includeOtherTracks: true)
         return TimelineKeyframeSnap.editor(keys: lists.others, preferredKeys: lists.preferred,
-                                           viewportWidth: Double(width ?? timelineViewportFrame.width))
+                                           viewportWidth: Double(width ?? timelineViewportFrame.width),
+                                           strength: keyframeSnapStrength)
     }
 
     // 드래그 중의 배율을 고정하고 실제 손가락 이동 좌표를 속도 판정에 전달합니다.

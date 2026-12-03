@@ -264,6 +264,34 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(desktop.resolve(2.11,pixelsPerSecond:100,enabled:true),2.11)
     }
 
+    func testSelectableSnapStrengthChangesDistancesWithoutChangingVelocity() {
+        XCTAssertEqual(TimelineKeyframeSnapStrength.defaultValue,.normal)
+        XCTAssertEqual(TimelineKeyframeSnapStrength.allCases.map(\.factor),[0.5,1,1.5])
+        for strength in TimelineKeyframeSnapStrength.allCases {
+            for width in [320.0,1200.0] {
+                let factor = strength.factor
+                var snap = TimelineKeyframeSnap.editor(keys:[2],preferredKeys:[1],viewportWidth:width,
+                    desktopInput:false,strength:strength)
+                XCTAssertEqual(snap.resolve(1-(8*factor-0.25)/100,pixelsPerSecond:100,enabled:true),1)
+                XCTAssertEqual(snap.resolve(1+(16*factor-0.25)/100,pixelsPerSecond:100,enabled:true),1)
+                let released = 1+(16*factor+0.25)/100
+                XCTAssertEqual(snap.resolve(released,pixelsPerSecond:100,enabled:true),released)
+                XCTAssertEqual(snap.resolve(2-(4*factor-0.25)/100,pixelsPerSecond:100,enabled:true),2)
+                let otherReleased = 2+(6*factor+0.25)/100
+                XCTAssertEqual(snap.resolve(otherReleased,pixelsPerSecond:100,enabled:true),otherReleased)
+                XCTAssertEqual(snap.resolve(0.99,pixelsPerSecond:100,enabled:true,velocity:800),0.99)
+                XCTAssertEqual(snap.resolve(0.99,pixelsPerSecond:100,enabled:true,velocity:0,isEnding:true),0.99)
+                XCTAssertNil(snap.latched)
+                XCTAssertEqual(snap.resolve(1,pixelsPerSecond:100,enabled:false),1)
+                XCTAssertNil(snap.latched)
+            }
+            var detail = TimelineKeyframeSnap.editor(keys:[1],desktopInput:false,strength:strength)
+            let outside = 1 - (8*strength.factor+0.25)/100
+            XCTAssertEqual(detail.resolve(outside,pixelsPerSecond:100,enabled:true),outside)
+            XCTAssertEqual(detail.resolve(0.99,pixelsPerSecond:100,enabled:true),1)
+        }
+    }
+
     func testKeyframeMarkerAndSnapShareExactTrimmedSpeedEndpoints() {
         var clip = EditClip(fileName:"test.mov",sourceDuration:5,start:0.1,end:3.1,speed:0.7)
         var tracks = VisualMotionTracks()

@@ -414,6 +414,14 @@ extension EditorView {
             } message: {
                 Text("빈 이름을 저장하면 기본 이름으로 돌아갑니다.")
             }
+            .alert("오디오 편집", isPresented: Binding(
+                get: { showTimelineManager && audioEditMessage != nil },
+                set: { if !$0 { audioEditMessage = nil } }
+            )) {
+                Button("확인", role: .cancel) { audioEditMessage = nil }
+            } message: {
+                Text(audioEditMessage ?? "")
+            }
         }
     }
 

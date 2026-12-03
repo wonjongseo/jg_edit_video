@@ -99,8 +99,8 @@ assert "samplePosition: Double(x)" in time_strip
 assert "CACurrentMediaTime()" in workspace
 assert "timelineScrubPPS ?? (60 * zoom)" in timeline
 assert "timelineScrubPPS = nil" in playback
-assert "otherEnter = wideViewport ? 8 : 4" in snap_model
-assert "otherRelease = wideViewport ? 10 : 6" in snap_model
+assert "otherEnter = (wideViewport ? 8 : 4) * strength.factor" in snap_model
+assert "otherRelease = (wideViewport ? 10 : 6) * strength.factor" in snap_model
 assert "TimelineKeyframeSnap.editor(" in playback and "TimelineKeyframeSnap.editor(" in time_strip
 assert "measured <= Self.resumeVelocity, lastIntervalWasSlow, !isEnding" in snap_model
 print("QA-17n static device-consistent keyframe snap routing check passed.")
@@ -152,3 +152,33 @@ assert "checkpointEditorCursor(force: true)" in finish_motion
 assert "panZoomReturnPosition?.time ??" in persistence
 assert "panZoomReturnPosition = nil" in finish_motion
 print("QA-17r static Pan & Zoom entry cursor snapshot, exit restore and persistence check passed.")
+
+
+# QA-17s: 홈·타임라인에서 설정하고 모든 스냅 경로에 같은 강도를 전달한다.
+assert 'static let preferenceKey = "editor.timeline.keyframeSnapStrength"' in snap_model
+assert "static let defaultValue: Self = .normal" in snap_model
+assert "preferredEnter = Self.enterDistance * strength.factor" in snap_model
+assert "preferredRelease = Self.releaseDistance * strength.factor" in snap_model
+assert "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in home and "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in editor
+assert 'Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength)' in home and 'Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength)' in timeline
+assert playback.count("strength: keyframeSnapStrength") == 2
+assert time_strip.count("strength: snapStrength") == 2
+assert "snapStrength: keyframeSnapStrength" in layers and "snapStrength: keyframeSnapStrength" in motion_view
+assert "static let fastVelocity = 600.0" in snap_model and "static let resumeVelocity = 350.0" in snap_model
+print("QA-17s static shared snap strength setting and all scrub routes check passed.")
+
+# QA-17t: 같은 오디오 트랙에서 원본 직후 삽입, 충돌하는 후속 클립만 이동, 한 트랜잭션.
+audio = (views / "EditorAudio.swift").read_text()
+audio_model = (app / "Models" / "AudioTimelineModels.swift").read_text()
+duplicate = between(audio, "func duplicateAudioCue(", "func deleteAudioCue(")
+assert "AudioLaneLayout.duplicate(cue, range: range" in duplicate
+assert "firstFreeStart" not in duplicate and "addCue(copy)" not in duplicate
+assert "case .failure(let error):" in duplicate and "audioEditMessage = error.message" in duplicate
+assert duplicate.count("pushUndo()") == 1 and "project.cues = insertion.cues" in duplicate
+assert "selectAddedAudio(insertion.copy)" in duplicate and "persist(); refreshPreview()" in duplicate
+assert "copy.start = range.end" in audio_model and "updated.insert(copy, at: sourceIndex + 1)" in audio_model
+assert "if next.start >= occupiedUntil - tolerance { break }" in audio_model
+assert "updated[index].locked != true" in audio_model and "guard end <= duration + tolerance" in audio_model
+assert "updated[index].start += shift" in audio_model and "spans.filter { $0.laneID == cue.laneID }" in audio_model
+assert "showTimelineManager && audioEditMessage != nil" in workspace and "audioEditMessage != nil && !showTimelineManager" in audio
+print("QA-17t static audio adjacent duplication, collision-only movement and atomic commit check passed.")

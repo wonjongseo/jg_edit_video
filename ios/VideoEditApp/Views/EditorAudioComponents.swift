@@ -608,6 +608,7 @@ struct EditorSelectionTimeStrip: View {
     let time: Double
     var keys: [Double] = []
     var snapEnabled = true
+    var snapStrength: TimelineKeyframeSnapStrength = .defaultValue
     var onScrub: ((Double) -> Void)? = nil
     var onScrubCancelled: (() -> Void)? = nil
     let onSeek: (Double) -> Void
@@ -669,7 +670,7 @@ struct EditorSelectionTimeStrip: View {
                         }
                         .onChanged { value in
                             if !liveScrubbing {
-                                snap = TimelineKeyframeSnap.editor(keys: keys.filter { range.contains($0) })
+                                snap = TimelineKeyframeSnap.editor(keys: keys.filter { range.contains($0) }, strength: snapStrength)
                                 liveScrubbing = true
                             }
                             let target = resolveDrag(value.location.x, width: geo.size.width, sampleTime: value.time.timeIntervalSinceReferenceDate)
@@ -677,7 +678,7 @@ struct EditorSelectionTimeStrip: View {
                             onScrub?(target)
                         }
                         .onEnded { value in
-                            if !liveScrubbing { snap = TimelineKeyframeSnap.editor(keys: keys.filter { range.contains($0) }) }
+                            if !liveScrubbing { snap = TimelineKeyframeSnap.editor(keys: keys.filter { range.contains($0) }, strength: snapStrength) }
                             let target = resolveDrag(value.location.x, width: geo.size.width, sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true)
                             liveScrubbing = false; snappedDragTime = nil; snap = TimelineKeyframeSnap()
                             onSeek(target)

@@ -897,7 +897,7 @@ extension EditorView {
             AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
             if let draft = motionDraft {
                 EditorSelectionTimeStrip(range: draft.timelineRange, time: playhead,
-                    keys: motionDetailTimelineKeyTimes(draft), snapEnabled: keyframeSnapEnabled,
+                    keys: motionDetailTimelineKeyTimes(draft), snapEnabled: keyframeSnapEnabled, snapStrength: keyframeSnapStrength,
                     onScrub: { scrubMotionDetail(to: $0) },
                     onScrubCancelled: {
                         if scrubStart != nil { finishMotionDetailScrub(at: playhead) }

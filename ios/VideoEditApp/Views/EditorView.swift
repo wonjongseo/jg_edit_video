@@ -474,6 +474,7 @@ struct EditorView: View {
     @GestureState var workspaceUpperTranslation: CGFloat = 0
     @GestureState var workspaceLowerTranslation: CGFloat = 0
     @AppStorage(TimelineKeyframeSnap.preferenceKey) var keyframeSnapEnabled = TimelineKeyframeSnap.defaultEnabled
+    @AppStorage(TimelineKeyframeSnapStrength.preferenceKey) var keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
     @State var timelineKeyframeSnap = TimelineKeyframeSnap()
     @State var scrubStart: Double?
     @State var timelineScrubPPS: CGFloat?

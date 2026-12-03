@@ -61,6 +61,23 @@ struct AudioLaneSpan: Equatable {
     let end: Double
 }
 
+struct AudioLaneDuplicateResult {
+    let cues: [AudioCue]
+    let copy: AudioCue
+}
+
+enum AudioLaneDuplicateError: Error, Equatable {
+    case invalidLayout, blockedClip, noSpace
+
+    var message: String {
+        switch self {
+        case .invalidLayout: return "같은 트랙의 클립 범위를 확인할 수 없거나 서로 겹쳐 있어요."
+        case .blockedClip: return "원본 바로 뒤에 복제하려면 잠겨 있거나 연결된 오디오를 이동해야 해요. 먼저 잠금을 풀거나 연결을 해제해 주세요."
+        case .noSpace: return "원본 바로 뒤에 오디오를 복제할 공간이 부족해요. 다른 클립을 이동하거나 영상 길이를 늘려 주세요."
+        }
+    }
+}
+
 enum AudioLaneLayout {
     static let tolerance = 0.000001
 
@@ -82,17 +99,51 @@ enum AudioLaneLayout {
         return lower...upper
     }
 
-    // 선택한 클립 뒤에서 전체 길이가 들어가는 첫 빈 구간을 찾습니다.
-    static func firstFreeStart(after time: Double, length: Double, laneID: UUID,
-                               in spans: [AudioLaneSpan], duration: Double) -> Double? {
-        guard length.isFinite, length > 0, time.isFinite, duration.isFinite else { return nil }
-        var candidate = max(0, time)
-        for other in spans.filter({ $0.laneID == laneID }).sorted(by: { $0.start < $1.start }) {
-            if other.end <= candidate { continue }
-            if candidate + length <= other.start + tolerance { break }
-            candidate = max(candidate, other.end)
+    // 선택 클립 바로 뒤에 같은 길이의 복제본을 삽입합니다. 겹치는 같은 행의
+    // 후속 클립만 필요한 만큼 이동하고 빈 공간이 생기면 이후 클립은 그대로 둡니다.
+    // 원본/후속 클립의 길이·속도·소스 키·페이드·다른 행은 변경하지 않습니다.
+    // 잠금/연결/프로젝트 끝/미확인 범위로 막히면 전체 작업을 거부합니다.
+    static func duplicate(_ cue: AudioCue, range: AudioEditorRange, in cues: [AudioCue],
+                          spans: [AudioLaneSpan], duration: Double) -> Result<AudioLaneDuplicateResult, AudioLaneDuplicateError> {
+        let lane = spans.filter { $0.laneID == cue.laneID }.sorted { $0.start < $1.start }
+        let spanIDs = Set(lane.map(\.id))
+        let source = AudioLaneSpan(id: cue.id, laneID: cue.laneID, start: range.start, end: range.end)
+        let indices = Dictionary(cues.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        guard duration.isFinite, duration > 0, range.duration.isFinite, range.duration > 0,
+              range.sourceStart.isFinite, range.sourceStart >= 0, range.sourceLength.isFinite, range.sourceLength > 0,
+              cue.locked != true, let sourceIndex = indices[cue.id], cues[sourceIndex] == cue,
+              let laneIndex = lane.firstIndex(of: source), spanIDs.count == lane.count,
+              lane.allSatisfy({ $0.start.isFinite && $0.end.isFinite && $0.start >= 0 &&
+                  $0.end > $0.start && $0.end <= duration + tolerance }),
+              cues.allSatisfy({ $0.laneID != cue.laneID || $0.start >= duration || spanIDs.contains($0.id) })
+        else { return .failure(.invalidLayout) }
+        for (left,right) in zip(lane,lane.dropFirst()) where right.start < left.end - tolerance {
+            return .failure(.invalidLayout)
         }
-        return candidate + length <= duration + tolerance ? candidate : nil
+
+        var occupiedUntil = range.end + range.duration
+        guard occupiedUntil <= duration + tolerance else { return .failure(.noSpace) }
+        var updated = cues
+        for next in lane.dropFirst(laneIndex + 1) {
+            if next.start >= occupiedUntil - tolerance { break }
+            guard let index = indices[next.id], updated[index].laneID == cue.laneID,
+                  updated[index].locked != true else { return .failure(.blockedClip) }
+            let shift = occupiedUntil - next.start
+            let end = next.end + shift
+            guard end <= duration + tolerance else { return .failure(.noSpace) }
+            // 저장 시작 시각만 이동: 지연된 원본 오디오, 소스 트림 및 키도 동일한 상태입니다.
+            updated[index].start += shift
+            occupiedUntil = end
+        }
+
+        var copy = cue
+        copy.id = UUID()
+        copy.trackID = cue.laneID
+        copy.start = range.end
+        copy.sourceStart = range.sourceStart
+        copy.length = range.sourceLength
+        updated.insert(copy, at: sourceIndex + 1)
+        return .success(AudioLaneDuplicateResult(cues: updated, copy: copy))
     }
 }
 

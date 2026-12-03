@@ -65,6 +65,27 @@ enum TimelineMath {
     }
 }
 
+enum TimelineKeyframeSnapStrength: String, CaseIterable, Identifiable, Hashable {
+    case weak, normal, strong
+    static let preferenceKey = "editor.timeline.keyframeSnapStrength"
+    static let defaultValue: Self = .normal
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .weak: return "약하게"
+        case .normal: return "보통"
+        case .strong: return "강하게"
+        }
+    }
+    var factor: Double {
+        switch self {
+        case .weak: return 0.5
+        case .normal: return 1
+        case .strong: return 1.5
+        }
+    }
+}
+
 // 수동 탐색 전용. 선택 키는 기존 8/16pt, 다른 트랙은 더 작은 자석 영역을 사용합니다.
 // 시간 배율과 무관한 실제 입력 좌표의 이동량으로 드래그 속도를 판단합니다.
 struct TimelineKeyframeSnap {
@@ -80,6 +101,8 @@ struct TimelineKeyframeSnap {
     private let preferredKeys: [Double]
     private let preferredSet: Set<Double>
     private let otherKeys: [Double]
+    private let preferredEnter: Double
+    private let preferredRelease: Double
     private let otherEnter: Double
     private let otherRelease: Double
     private let correctSparseSamples: Bool
@@ -91,15 +114,17 @@ struct TimelineKeyframeSnap {
     // 상세 시간축(keys만 전달)은 모든 키를 선택 대상으로 취급합니다.
     // 넓은 타임라인에서 다른 행의 표식은 실제 8pt 범위에서도 놓치지 않도록 합니다.
     init(keys: [Double] = [], preferredKeys: [Double]? = nil, wideViewport: Bool = false,
-         correctSparseSamples: Bool = false) {
+         correctSparseSamples: Bool = false, strength: TimelineKeyframeSnapStrength = .defaultValue) {
         let preferred = Set((preferredKeys ?? keys).filter(\.isFinite))
         let all = Set((keys + (preferredKeys ?? [])).filter(\.isFinite))
         self.preferredSet = preferred
         self.preferredKeys = preferred.sorted()
         self.otherKeys = all.subtracting(preferred).sorted()
         self.keys = all.sorted()
-        otherEnter = wideViewport ? 8 : 4
-        otherRelease = wideViewport ? 10 : 6
+        preferredEnter = Self.enterDistance * strength.factor
+        preferredRelease = Self.releaseDistance * strength.factor
+        otherEnter = (wideViewport ? 8 : 4) * strength.factor
+        otherRelease = (wideViewport ? 10 : 6) * strength.factor
         self.correctSparseSamples = correctSparseSamples || wideViewport
     }
 
@@ -115,10 +140,11 @@ struct TimelineKeyframeSnap {
 
     static func editor(keys: [Double], preferredKeys: [Double]? = nil,
                        viewportWidth: Double? = nil,
-                       desktopInput: Bool = TimelineKeyframeSnap.usesDesktopInputProfile) -> TimelineKeyframeSnap {
+                       desktopInput: Bool = TimelineKeyframeSnap.usesDesktopInputProfile,
+                       strength: TimelineKeyframeSnapStrength = .defaultValue) -> TimelineKeyframeSnap {
         TimelineKeyframeSnap(keys: keys, preferredKeys: preferredKeys,
                              wideViewport: desktopInput && (viewportWidth ?? 0) >= 680,
-                             correctSparseSamples: desktopInput)
+                             correctSparseSamples: desktopInput, strength: strength)
     }
 
     mutating func resolve(_ raw: Double, pixelsPerSecond: Double, enabled: Bool,
@@ -210,7 +236,7 @@ struct TimelineKeyframeSnap {
             let step = abs(raw - from) * pixelsPerSecond
             // 느린 연속 표본 사이에서만 좁은 자석 범위를 건너뛴 키를 보완합니다.
             // 먼 거리 점프/빠른 이동/종료 이벤트에서는 교차 스냅을 하지 않습니다.
-            guard step <= 2 * Self.releaseDistance else { return nil }
+            guard step <= 2 * preferredRelease else { return nil }
             let index = lowerBound(in: sorted)
             let key: Double?
             if from < raw {
@@ -222,14 +248,14 @@ struct TimelineKeyframeSnap {
             guard let key, key >= min(from, raw), key <= max(from, raw), distance(key) <= release else { return nil }
             return key
         }
-        let preferred = nearest(in: preferredKeys).flatMap { distance($0) <= Self.enterDistance ? $0 : nil }
+        let preferred = nearest(in: preferredKeys).flatMap { distance($0) <= preferredEnter ? $0 : nil }
         let other = nearest(in: otherKeys).flatMap { distance($0) <= otherEnter ? $0 : nil }
         // 예전 선택 키의 부착 우선권을 보존하고, 나머지 표식은 보조 자석으로 동작합니다.
-        let candidate = preferred ?? crossed(in: preferredKeys, release: Self.releaseDistance) ??
+        let candidate = preferred ?? crossed(in: preferredKeys, release: preferredRelease) ??
             other ?? crossed(in: otherKeys, release: otherRelease)
         if let old = latched {
             let selected = preferredSet.contains(old)
-            let release = selected ? Self.releaseDistance : otherRelease
+            let release = selected ? preferredRelease : otherRelease
             if distance(old) <= release {
                 if let candidate, candidate != old {
                     let candidateSelected = preferredSet.contains(candidate)

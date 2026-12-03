@@ -242,3 +242,9 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 | 작업 브랜치 | 플랫폼 | 검증 |
 |---|---|---|
 | fix/apple-snap-parity-pan-zoom-return | iPhone/iPad 동일 8/16pt·4/6pt, 기본 ON 및 사용자 OFF 존중; Mac 기존 스냅 유지. Apple 공통 Pan & Zoom 진입 커서/오프셋 확인·취소 복원. Android 미변경. | QA-17q/r 정적·리소스 검사 통과, 모델 XCTest 추가, Xcode/실기기 대기 |
+
+## v1.1.56 — 스냅 강도 및 오디오 인접 복제
+
+| 작업 브랜치 | 플랫폼 | 검증 |
+|---|---|---|
+| fix/apple-snap-strength-audio-insert | iPhone/iPad/Mac 공통 강도 설정 및 오디오 같은 행 인접 복제·충돌 후속 최소 이동. Android 동등 엔진 미구현으로 변경 없음. | QA-17s/t 모델 XCTest 추가, 정적/리소스 및 Xcode/실기기 구분 |

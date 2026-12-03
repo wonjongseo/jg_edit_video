@@ -276,6 +276,7 @@ struct FrameSettingsView: View {
     @AppStorage("defaultExportQuality") private var exportQuality = ExportQuality.p1080.rawValue
     @AppStorage("editor.clip.tapOpensTools") private var clipTapOpensTools = false
     @AppStorage(TimelineKeyframeSnap.preferenceKey) private var keyframeSnap = TimelineKeyframeSnap.defaultEnabled
+    @AppStorage(TimelineKeyframeSnapStrength.preferenceKey) private var keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
     @AppStorage("editor.preview.aspectLocked") private var aspectLocked = true
     @AppStorage("editor.tools.rememberScroll") private var rememberToolScroll = true
     @State private var showDefaults = false
@@ -300,7 +301,12 @@ struct FrameSettingsView: View {
                     Text("클립만 선택").tag(false)
                     Text("편집 도구 자동 표시").tag(true)
                 }
-                Toggle("키프레임 자석", isOn: $keyframeSnap)
+                Toggle("키프레임 스냅", isOn: $keyframeSnap)
+                Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength) {
+                    ForEach(TimelineKeyframeSnapStrength.allCases) { strength in
+                        Text(strength.title).tag(strength)
+                    }
+                }.disabled(!keyframeSnap)
                 Toggle("크기 조절 비율 유지", isOn: $aspectLocked)
                 Toggle("편집 도구 스크롤 위치 기억", isOn: $rememberToolScroll)
                 Button { showDefaults = true } label: {

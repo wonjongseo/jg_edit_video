@@ -605,8 +605,8 @@ extension EditorView {
             }.frame(maxHeight: .infinity)
         }.background(AppTheme.surface)
             .alert("오디오 편집", isPresented: Binding(
-                get: { audioEditMessage != nil },
-                set: { if !$0 { audioEditMessage = nil } }
+                get: { audioEditMessage != nil && !showTimelineManager },
+                set: { if !$0 && !showTimelineManager { audioEditMessage = nil } }
             )) {
                 Button("확인", role: .cancel) { audioEditMessage = nil }
             } message: {
@@ -668,8 +668,8 @@ extension EditorView {
             : cue.kind == "original" ? "영상과 함께 이동 · 분할 · 속도 변경"
             : "클립 꾹 누르고 좌우: 위치 이동 · 양끝 손잡이: 길이 조절")
             .alert("오디오 편집", isPresented: Binding(
-                get: { audioEditMessage != nil },
-                set: { if !$0 { audioEditMessage = nil } }
+                get: { audioEditMessage != nil && !showTimelineManager },
+                set: { if !$0 && !showTimelineManager { audioEditMessage = nil } }
             )) {
                 Button("확인", role: .cancel) { audioEditMessage = nil }
             } message: {
@@ -718,7 +718,7 @@ extension EditorView {
                 .disabled(locked || audioBusy)
             audioQuickButton("복제", icon: "plus.square.on.square") { duplicateAudioCue(cue) }
                 .disabled(linked || locked || audioBusy)
-                .accessibilityHint(linked ? "원본 소리를 연결 해제한 후 복제하세요." : "같은 트랙의 비어 있는 뒤쪽 구간에 복제합니다.")
+                .accessibilityHint(linked ? "원본 소리를 연결 해제한 후 복제하세요." : "같은 트랙에서 선택한 오디오 바로 뒤에 복제하며 겹치는 뒤 클립만 이동합니다.")
             if linked {
                 audioQuickButton("연결 해제", icon: "link", selected: true) { detachOriginalAudio(cue) }
                     .disabled(locked || audioBusy)
@@ -934,16 +934,18 @@ extension EditorView {
             audioEditMessage = "같은 트랙의 클립 범위를 확인할 수 없거나 서로 겹쳐 있어요."
             return
         }
-        guard let start = AudioLaneLayout.firstFreeStart(after: range.end, length: range.duration,
-                                                        laneID: cue.laneID, in: audioLaneSpans, duration: project.duration) else {
-            audioEditMessage = "같은 트랙 뒤쪽에 클립 전체를 복제할 공간이 없어요. 다른 클립을 이동하거나 영상 길이를 늘려 주세요."
-            return
+        let result = AudioLaneLayout.duplicate(cue, range: range, in: project.cues ?? [],
+                                               spans: audioLaneSpans, duration: project.duration)
+        switch result {
+        case .failure(let error):
+            audioEditMessage = error.message
+        case .success(let insertion):
+            // 복제와 후속 클립 이동을 하나의 작업으로 저장해 한 번에 실행 취소합니다.
+            pausePlayback(); pushUndo()
+            project.cues = insertion.cues
+            selectAddedAudio(insertion.copy)
+            persist(); refreshPreview()
         }
-        var copy = normalizedAudioCue(cue, range: range)
-        copy.id = UUID()
-        copy.trackID = cue.laneID
-        copy.start = start
-        addCue(copy)
     }
 
     func deleteAudioCue(_ cue: AudioCue) {
