@@ -1,0 +1,539 @@
+package com.jongseowon.frameeditor
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.MultipleInputVideoGraph
+import androidx.media3.transformer.CompositionPlayer
+import androidx.media3.ui.PlayerView
+import androidx.compose.ui.viewinterop.AndroidView
+import com.jongseowon.frameeditor.model.*
+import com.jongseowon.frameeditor.media.*
+import com.jongseowon.frameeditor.data.ProjectRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+/** 전용 도구에서 확정하는 변경은 하나의 이력으로 저장하고 초안과 분석은 원본을 변경하지 않습니다. */
+@OptIn(UnstableApi::class)
+@Composable
+internal fun AdvancedEditorTools(
+    project: EditProject, selected: EditClip?, playhead: Float, repository: ProjectRepository,
+    pause: () -> Unit, commit: (EditProject) -> Unit, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
+    onExport: (EditProject) -> Unit, exportRequested: Boolean, closeExport: () -> Unit,
+    requestedAudio: String?, clearAudioRequest: () -> Unit, requestedPip: String?, clearPipRequest: () -> Unit,
+    basicTool: (String) -> Unit, onImport: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val latest = rememberUpdatedState(project)
+    val latestTime = rememberUpdatedState(playhead.toDouble())
+    var tool by remember { mutableStateOf<String?>(null) }
+    var mediaBusy by remember { mutableStateOf(false) }
+    var audioId by remember { mutableStateOf<String?>(null) }
+    var videoId by remember { mutableStateOf<String?>(null) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+    var recordingStart by remember { mutableStateOf(0.0) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !mediaBusy) {
+            val base = latest.value; val start = latestTime.value.coerceIn(0.0, (base.duration - .01).coerceAtLeast(0.0))
+            mediaBusy = true
+            scope.launch {
+                var file: File? = null
+                try {
+                    val layer = withContext(Dispatchers.IO) {
+                        val imported = repository.importAsset(context, base, uri); file = imported
+                        repository.audioAsset(base, imported, start)
+                    }
+                    check(latest.value == base) { "프로젝트가 변경되었습니다. 다시 가져와 주세요." }
+                    commit(base.copy(audio = base.audio + layer)); audioId = layer.id; tool = "오디오"
+                } catch (e: Exception) { file?.delete(); onError(e.message ?: "오디오를 가져오지 못했습니다.") }
+                finally { mediaBusy = false }
+            }
+        }
+    }
+    val stickerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !mediaBusy) {
+            val base = latest.value; val start = latestTime.value.coerceIn(0.0, (base.duration - .1).coerceAtLeast(0.0))
+            mediaBusy = true; tool = null
+            scope.launch {
+                var file: File? = null
+                try {
+                    val newFile = withContext(Dispatchers.IO) {
+                        repository.importAsset(context, base, uri).also { imported ->
+                            file = imported
+                            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeFile(imported.absolutePath, options)
+                            require(options.outWidth > 0 && options.outHeight > 0) { "지원하는 이미지가 아닙니다." }
+                            require(options.outMimeType != "image/gif" || maxOf(options.outWidth, options.outHeight) <= 1024) { "GIF의 최대 크기는 1024px입니다." }
+                            if (options.outMimeType == "image/gif") require(android.graphics.Movie.decodeFile(imported.absolutePath) != null) { "GIF를 재생할 수 없습니다." }
+                        }
+                    }
+                    check(latest.value == base) { "프로젝트가 변경되었습니다." }
+                    onSticker(TextOverlay(text = "스티커", imageFile = newFile.name, style = "clean", start = start,
+                        end = minOf(base.duration, start + 3.0)))
+                } catch (e: Exception) { file?.delete(); onError(e.message ?: "스티커를 가져오지 못했습니다.") }
+                finally { mediaBusy = false }
+            }
+        }
+    }
+    val pipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !mediaBusy) {
+            val base = latest.value; val start = latestTime.value.coerceIn(0.0, (base.duration - .1).coerceAtLeast(0.0))
+            mediaBusy = true
+            scope.launch {
+                var clip: EditClip? = null
+                try {
+                    val imported = withContext(Dispatchers.IO) { repository.importClips(context, base.id, listOf(uri)).single() }
+                    clip = imported
+                    check(latest.value == base) { "프로젝트가 변경되었습니다." }
+                    val layer = VideoLayer(clip = imported.copy(end = minOf(imported.end, start.let { base.duration - it })), start = start)
+                    commit(base.copy(videoLayers = base.videoLayers + layer)); videoId = layer.id; tool = "PIP"
+                } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(e.message ?: "PIP를 가져오지 못했습니다.") }
+                finally { mediaBusy = false }
+            }
+        }
+    }
+    fun beginRecording() {
+        if (recorder != null) return
+        pause()
+        val base = latest.value
+        val file = repository.recordingFile(base)
+        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
+        try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); r.setAudioSamplingRate(44100)
+            r.setAudioEncodingBitRate(128000); r.setOutputFile(file.absolutePath)
+            r.prepare(); r.start()
+            recorder = r; recordingFile = file
+            recordingStart = latestTime.value.coerceIn(0.0, (base.duration - .01).coerceAtLeast(0.0))
+        } catch (e: Exception) { r.release(); file.delete(); onError(e.message ?: "녹음에 실패했습니다.") }
+    }
+    fun stopRecording(save: Boolean) {
+        val r = recorder ?: return
+        val file = recordingFile
+        recorder = null; recordingFile = null
+        val stopped = runCatching { r.stop() }; r.release()
+        if (file == null) return
+        if (!save || stopped.isFailure) {
+            file.delete(); if (save) onError("녹음이 너무 짧거나 완료되지 않았습니다."); return
+        }
+        val base = latest.value
+        runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
+            commit(base.copy(audio = base.audio + it)); audioId = it.id
+        }.onFailure { file.delete(); onError(it.message ?: "녹음을 저장하지 못했습니다.") }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) beginRecording() else onError("마이크 권한을 허용해 주세요.")
+    }
+    DisposableEffect(Unit) { onDispose { recorder?.let { runCatching { it.stop() }; it.release() }; recordingFile?.delete() } }
+    LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; tool = "오디오"; clearAudioRequest() } }
+    LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        TextButton(enabled = selected != null, onClick = { basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
+        TextButton(enabled = selected != null, onClick = { basicTool("속도") }) { Text("속도", fontSize = 12.sp) }
+        TextButton(onClick = onImport) { Text("추가", fontSize = 12.sp) }
+        listOf("효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "오디오", "스티커", "PIP", "자동 편집", "프록시", "자동 자막", "번역").forEach { name ->
+            val global = name in listOf("오디오", "스티커", "PIP")
+            TextButton(enabled = !mediaBusy && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시","자동 편집") || selected?.isImage != true), onClick = { pause(); basicTool(""); tool = name }) { Text(name, fontSize = 12.sp) }
+        }
+    }
+    if (mediaBusy) AlertDialog(onDismissRequest = {}, title = { Text("미디어 가져오는 중") }, text = { CircularProgressIndicator() }, confirmButton = {})
+    if (exportRequested) ExportSettings(project.exportOptions, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
+    when (val active = tool) {
+        "효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+            ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance ->
+                commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = appearance) else it })); tool = null
+            })
+        }
+        "스티커" -> AlertDialog(onDismissRequest = { tool = null }, title = { Text("스티커") }, text = {
+            Column {
+                Text("기기의 이미지 또는 GIF를 선택하세요.")
+                TextButton(onClick = { stickerPicker.launch(arrayOf("image/png","image/jpeg","image/webp","image/gif")) }) { Text("이미지 / GIF 가져오기") }
+                Row { listOf("❤️","⭐","🎉","👍","✨").forEach { emoji ->
+                    TextButton(onClick = {
+                        val start = playhead.toDouble().coerceIn(0.0, (project.duration - .1).coerceAtLeast(0.0))
+                        tool = null
+                        onSticker(TextOverlay(text = emoji, style = "clean", fontSize = 58f, sticker = true, start = start, end = minOf(project.duration, start+3)))
+                    }) { Text(emoji) }
+                } }
+            }
+        }, confirmButton = { TextButton(onClick = { tool = null }) { Text("닫기") } })
+        "오디오" -> {
+            val layer = project.audio.firstOrNull { it.id == audioId } ?: project.audio.lastOrNull()
+            var draft by remember(layer) { mutableStateOf(layer) }
+            AlertDialog(onDismissRequest = { stopRecording(false); tool = null }, title = { Text("오디오 편집") }, text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row {
+                        TextButton(enabled = recorder == null, onClick = { audioPicker.launch(arrayOf("audio/*")) }) { Text("오디오 추가") }
+                        TextButton(onClick = { if (recorder != null) stopRecording(true) else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording() else permission.launch(Manifest.permission.RECORD_AUDIO) }) {
+                            Text(if (recorder != null) "녹음 정지" else "녹음")
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) { project.audio.forEach { item ->
+                        FilterChip(selected = item.id == layer?.id, onClick = { audioId = item.id }, label = { Text("오디오 ${project.audio.indexOf(item) + 1}") })
+                    } }
+                    draft?.let { a ->
+                        RangeControl("위치", a.start.toFloat(), 0f..maxOf(.001f, (project.duration - a.duration).toFloat())) { draft = a.copy(start = it.toDouble()) }
+                        RangeControl("볼륨", a.volume, 0f..2f) { draft = a.copy(volume = it) }
+                        RangeControl("페이드 인", a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }
+                        RangeControl("페이드 아웃", a.fadeOut.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeOut = it.toDouble()) }
+                        AudioWaveform(repository.assetFile(project, a.fileName), a.sourceStart, a.sourceEnd)
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            TextButton(onClick = {
+                                val split = a.split(playhead.toDouble())
+                                if (split == null) onError("재생 커서를 오디오 안쪽에 놓아 주세요.")
+                                else { commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) })); audioId = split.first.id }
+                            }) { Text("분할") }
+                            TextButton(onClick = {
+                                val updated = project.copy(audio = project.audio.map { if (it.id == a.id) a else it }).duplicateAudio(a.id)
+                                if (updated.audio.size == project.audio.size) onError("복제할 시간 공간이 부족합니다.") else commit(updated)
+                            }) { Text("복제") }
+                            TextButton(onClick = { commit(project.copy(audio = project.audio.filterNot { it.id == a.id })); audioId = null }) { Text("삭제") }
+                        }
+                    }
+                    selected?.let { clip -> TextButton(onClick = {
+                        val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
+                        val detached = AudioLayer(fileName = clip.fileName, name = "원본 오디오", sourceDuration = clip.sourceDuration,
+                            sourceStart = clip.start, sourceEnd = clip.end, start = start)
+                        if (clip.speed != 1.0 || clip.isImage) { onError("원본 오디오 분리는 1배속 클립에서 해 주세요."); return@TextButton }
+                        commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
+                            audio = project.audio + detached)); audioId = detached.id
+                    }) { Text("선택 영상 오디오 분리") } }
+                }
+            }, confirmButton = { TextButton(onClick = {
+                if (recorder != null) stopRecording(true)
+                else draft?.let { a -> commit(project.copy(audio = project.audio.map { if (it.id == a.id) a else it })) }
+                tool = null
+            }) { Text("확인") } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text("닫기") } })
+        }
+        "PIP" -> {
+            val layer = project.videoLayers.firstOrNull { it.id == videoId } ?: project.videoLayers.lastOrNull()
+            var draft by remember(layer) { mutableStateOf(layer) }
+            AlertDialog(onDismissRequest = { tool = null }, title = { Text("PIP 편집") }, text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TextButton(onClick = { pipPicker.launch(arrayOf("video/*","image/*")) }) { Text("영상 추가") }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) { project.videoLayers.forEachIndexed { i, item ->
+                        FilterChip(selected = item.id == layer?.id, onClick = { videoId = item.id }, label = { Text("PIP ${i+1}") })
+                    } }
+                    draft?.let { v ->
+                        Text("레이아웃")
+                        ChoiceRow(listOf("free" to "자유", "topLeft" to "좌상단", "topRight" to "우상단",
+                            "bottomLeft" to "좌하단", "bottomRight" to "우하단", "sideBySide" to "좌우", "stacked" to "상하", "grid" to "4분할"),
+                            if (v.layout == null) "free" else "") { id ->
+                            val preset = VideoLayoutPreset.entries.firstOrNull { it.stableId == id } ?: return@ChoiceRow
+                            if (preset == VideoLayoutPreset.FREE) draft = v.copy(layout = null)
+                            else if (preset.cells.size == 1) draft = v.copy(layout = preset.cells.single())
+                            else {
+                                val group = project.videoLayers.filter { it.start <= playhead && it.end > playhead }
+                                if (group.size != preset.cells.size) onError("현재 커서에 겹치는 PIP 영상 ${preset.cells.size}개가 필요합니다.")
+                                else {
+                                    val cells = group.zip(preset.cells).associate { (layer, cell) -> layer.id to cell }
+                                    commit(project.copy(videoLayers = project.videoLayers.map { layer -> cells[layer.id]?.let { layer.copy(layout = it) } ?: layer }))
+                                }
+                            }
+                        }
+                        RangeControl("위치", v.start.toFloat(), 0f..maxOf(.001f, (project.duration - v.clip.duration).toFloat())) { draft = v.copy(start = it.toDouble()) }
+                        if (v.layout == null) {
+                            RangeControl("X", v.x, 0f..1f) { draft = v.copy(x = it) }
+                            RangeControl("Y", v.y, 0f..1f) { draft = v.copy(y = it) }
+                            RangeControl("크기", v.scale, .1f..2f) { draft = v.copy(scale = it) }
+                        }
+                        RangeControl("불투명도", v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
+                        TextButton(onClick = { commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id })); videoId = null }) { Text("삭제") }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) }; tool = null }) { Text("확인") } },
+                dismissButton = { TextButton(onClick = { tool = null }) { Text("취소") } })
+        }
+        "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> commit(updated); tool = null })
+        "번역" -> TranslationDialog(project, { tool = null }, { updated -> commit(updated); tool = null })
+        "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> commit(updated); tool = null }) }
+        "자동 편집" -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
+            if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
+        }) }
+    }
+}
+
+@Composable
+private fun RangeControl(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.width(64.dp), fontSize = 12.sp)
+        Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = change, valueRange = range, modifier = Modifier.weight(1f))
+        Text(String.format(Locale.US, "%.2f", value), fontSize = 11.sp, modifier = Modifier.width(45.dp))
+    }
+}
+
+@Composable
+private fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.forEach { (id, label) -> FilterChip(selected = id == selected, onClick = { change(id) }, label = { Text(label) }) }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: String, cursor: Double,
+                                 repository: ProjectRepository, dismiss: () -> Unit, save: (ClipAppearance) -> Unit) {
+    val context = LocalContext.current
+    var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
+    val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
+    var aTime by remember { mutableFloatStateOf((clip.appearance.panZoomStart ?: clip.start).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
+    var bTime by remember { mutableFloatStateOf((clip.appearance.panZoomEnd ?: clip.end).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
+    var aPose by remember { mutableStateOf(clip.appearance.poseAt(aTime.toDouble())) }
+    var bPose by remember { mutableStateOf(clip.appearance.poseAt(bTime.toDouble())) }
+    var keyTime by remember { mutableFloatStateOf((clip.start + (cursor-start).coerceIn(0.0,clip.duration)*clip.speed).toFloat()) }
+    var playing by remember { mutableStateOf(mode == "애니메이션" || mode == "화면전환") }
+    var previewError by remember { mutableStateOf<String?>(null) }
+    val player = remember { CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build() }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener { override fun onPlayerError(error: PlaybackException) { previewError = error.message; playing = false } }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener); player.release() }
+    }
+    val effective = if (mode == "Pan & Zoom" && bTime > aTime) draft.panZoom(aTime.toDouble(), bTime.toDouble(), aPose, bPose) else draft
+    val previewStart = when (mode) {
+        "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
+        "키프레임" -> start + (keyTime - clip.start) / clip.speed
+        else -> (start - if (mode == "애니메이션") 2.0 else 0.0).coerceAtLeast(0.0)
+    }
+    val previewEnd = if (mode in listOf("애니메이션","화면전환")) minOf(project.duration, start + clip.duration + 2.0) else minOf(project.duration, start + clip.duration)
+    LaunchedEffect(effective, previewStart) {
+        delay(180)
+        try {
+            val model = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = effective) else it })
+            player.setComposition(ProjectComposition.build(model, repository, preview = true), (previewStart * 1000).toLong())
+            player.prepare(); player.playWhenReady = playing; previewError = null
+        } catch (e: Exception) { previewError = e.message; playing = false }
+    }
+    LaunchedEffect(playing, previewStart, previewEnd) {
+        player.playWhenReady = playing
+        while (playing) {
+            if (player.playbackState == Player.STATE_ENDED || player.currentPosition >= previewEnd * 1000) {
+                player.seekTo((previewStart * 1000).toLong()); player.play()
+            }
+            delay(30)
+        }
+    }
+    AlertDialog(onDismissRequest = dismiss, title = { Text(mode) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxWidth().height(150.dp))
+            previewError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+            Row { TextButton(onClick = { playing = !playing }) { Text(if (playing) "정지" else "재생") }
+                TextButton(onClick = { draft = when (mode) {
+                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), volume = 1f)
+                    "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationSeconds = .5)
+                    "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
+                    "마스크" -> draft.copy(mask = "none")
+                    "키프레임" -> draft.copy(keys = emptyList(), panZoomStart = null, panZoomEnd = null)
+                    else -> draft
+                }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text("초기화") } }
+            when (mode) {
+                "효과" -> {
+                    ChoiceRow(listOf("none" to "없음","mono" to "흑백","warm" to "따뜻함","cool" to "차가움","negative" to "반전"), draft.filter) { draft = draft.copy(filter = it) }
+                    RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
+                    RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
+                    RangeControl("흐림", draft.blur, 0f..15f) { draft = draft.copy(blur = it) }
+                    RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
+                    RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text("좌우 반전"); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
+                    RangeControl("원본 볼륨", draft.volume, 0f..2f) { draft = draft.copy(volume = it) }
+                }
+                "애니메이션" -> {
+                    val choices = listOf("none" to "없음","fade" to "서서히","zoom" to "줌","left" to "왼쪽","right" to "오른쪽","up" to "위","down" to "아래")
+                    Text("시작"); ChoiceRow(choices, draft.animationIn) { draft = draft.copy(animationIn = it); playing = true }
+                    Text("종료"); ChoiceRow(choices, draft.animationOut) { draft = draft.copy(animationOut = it); playing = true }
+                    RangeControl("길이(초)", draft.animationSeconds.toFloat(), .1f..3f) { draft = draft.copy(animationSeconds = it.toDouble()) }
+                }
+                "화면전환" -> {
+                    if (project.clips.lastOrNull()?.id == clip.id) Text("다음 영상이 없어 디졸브는 적용되지 않습니다.")
+                    ChoiceRow(listOf("none" to "없음","dissolve" to "디졸브","black" to "검정 전환"), draft.transition) { draft = draft.copy(transition = it); playing = true }
+                    RangeControl("길이(초)", draft.transitionSeconds.toFloat(), .1f..3f) { draft = draft.copy(transitionSeconds = it.toDouble()) }
+                }
+                "마스크" -> ChoiceRow(listOf("none" to "없음","circle" to "원형","rectangle" to "사각형"), draft.mask) { draft = draft.copy(mask = it) }
+                "Pan & Zoom" -> {
+                    Text("시작 A / 종료 B · 저장 후 진입 커서 유지")
+                    RangeControl("시작 A", aTime, clip.start.toFloat()..maxOf(clip.start.toFloat()+.001f,bTime-.01f)) { aTime = it }
+                    PoseControls(aPose) { aPose = it }
+                    RangeControl("종료 B", bTime, minOf(clip.end.toFloat()-.001f,aTime+.01f)..clip.end.toFloat()) { bTime = it }
+                    PoseControls(bPose) { bPose = it }
+                }
+                "키프레임" -> {
+                    RangeControl("원본 시간", keyTime, clip.start.toFloat()..clip.end.toFloat()) { keyTime = it; playing = false }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) { draft.keys.filter { it.sourceTime in clip.start..clip.end }.forEach { key ->
+                        TextButton(onClick = { keyTime = key.sourceTime.toFloat() }) { Text("◆ %.2f".format(key.sourceTime)) }
+                    } }
+                    Row { TextButton(onClick = { draft = draft.withKey(keyTime.toDouble(), draft.poseAt(keyTime.toDouble())) }) { Text("키 추가") }
+                        TextButton(onClick = { draft = draft.copy(keys = draft.keys.filter { kotlin.math.abs(it.sourceTime-keyTime) > .001 }) }) { Text("키 삭제") } }
+                    PoseControls(draft.poseAt(keyTime.toDouble())) { draft = draft.withKey(keyTime.toDouble(), it) }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(enabled = mode != "Pan & Zoom" || bTime > aTime, onClick = { save(effective) }) { Text("확인") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("취소") } })
+}
+
+@Composable
+private fun PoseControls(pose: ClipPose, change: (ClipPose) -> Unit) {
+    RangeControl("크기", pose.scale, .25f..5f) { change(pose.copy(scale = it)) }
+    RangeControl("X", pose.x, -1f..1f) { change(pose.copy(x = it)) }
+    RangeControl("Y", pose.y, -1f..1f) { change(pose.copy(y = it)) }
+    RangeControl("회전", pose.rotation, -180f..180f) { change(pose.copy(rotation = it)) }
+}
+
+@Composable
+private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: (ExportOptions) -> Unit) {
+    var options by remember { mutableStateOf(initial) }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("내보내기 설정") }, text = {
+        Column {
+            Text("해상도 (짧은 변)")
+            ChoiceRow(listOf("720" to "720p","1080" to "1080p","2160" to "4K"), options.height.toString()) { options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12) }
+            Text("프레임 속도 상한 (원본보다 높이지 않음)")
+            ChoiceRow(listOf("0" to "원본","24" to "24","30" to "30","60" to "60"), options.fpsLimit.toString()) { options = options.copy(fpsLimit = it.toInt()) }
+            RangeControl("Mbps", options.bitrateMbps.toFloat(), 4f..80f) { options = options.copy(bitrateMbps = it.toInt()) }
+            Text("기기의 인코더가 선택한 설정을 지원하지 않으면 내보내기가 실패할 수 있습니다.", fontSize = 11.sp)
+        }
+    }, confirmButton = { TextButton(onClick = { export(options) }) { Text("내보내기") } }, dismissButton = { TextButton(onClick = dismiss) { Text("취소") } })
+}
+
+@Composable
+private fun AudioWaveform(file: File, from: Double, to: Double) {
+    var envelope by remember(file, from, to) { mutableStateOf<List<AnalysisBin>>(emptyList()) }
+    var unavailable by remember(file, from, to) { mutableStateOf(false) }
+    LaunchedEffect(file, from, to) {
+        try { envelope = withContext(Dispatchers.IO) { SmartEditor.envelope(file, from, to, maxOf(.05, (to-from)/160)) }; unavailable = envelope.isEmpty() }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { unavailable = true }
+    }
+    if (unavailable) Text("파형을 읽을 수 없습니다.", fontSize = 11.sp)
+    else if (envelope.isEmpty()) Text("파형 분석 중…", fontSize = 11.sp)
+    else androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+        val dx = size.width / envelope.size
+        val max = envelope.maxOf { it.rms }.coerceAtLeast(.001)
+        envelope.forEachIndexed { i, bin ->
+            val h = (bin.rms / max * size.height / 2).toFloat().coerceAtLeast(.5f)
+            drawLine(androidx.compose.ui.graphics.Color(0xFFB5F36B), androidx.compose.ui.geometry.Offset(i*dx, size.height/2-h),
+                androidx.compose.ui.geometry.Offset(i*dx, size.height/2+h), strokeWidth = dx.coerceAtLeast(1f))
+        }
+    }
+}
+
+@Composable
+private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: ProjectRepository, dismiss: () -> Unit, save: (EditProject) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var result by remember { mutableStateOf<List<EditSpan>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var mode by remember { mutableStateOf(SmartMode.SILENCE) }
+    val busy = job?.isActive == true
+    DisposableEffect(Unit) { onDispose { job?.cancel() } }
+    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text("자동 편집") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SmartMode.entries.forEach { item -> Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = mode == item, enabled = !busy, onClick = { mode = item; result = emptyList(); error = null }); Text(item.title)
+            } }
+            Text("무음·소리·활동도는 선택 영상, 비트는 전체 믹스 분석. 비트와 하이라이트는 추정 결과입니다. 시간축의 다른 레이어는 그대로 유지됩니다.", fontSize = 11.sp)
+            if (busy) CircularProgressIndicator()
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (result.isNotEmpty()) {
+                Text("${result.size}개 구간 · %.2f초 유지".format(result.sumOf { it.end - it.start } / clip.speed))
+                result.take(12).forEach { Text("%.2f ~ %.2f초".format(it.start, it.end), fontSize = 11.sp) }
+            }
+            TextButton(enabled = !busy, onClick = {
+                val selectedMode = mode; result = emptyList(); error = null
+                job = scope.launch {
+                    try {
+                        result = withContext(Dispatchers.IO) {
+                            val file = repository.mediaFile(project, clip)
+                            val bins = if (selectedMode == SmartMode.BEAT) {
+                                val mixed = AnalysisAudioMix.render(context, repository, project)
+                                try {
+                                    val offset = MainClipIndex(project.clips).start(clip.id) ?: 0.0
+                                    SmartEditor.envelope(mixed, offset, offset + clip.duration).map { bin ->
+                                        bin.copy(start = clip.start + (bin.start - offset) * clip.speed, end = minOf(clip.end, clip.start + (bin.end - offset) * clip.speed))
+                                    }
+                                } finally { mixed.delete() }
+                            } else SmartEditor.envelope(file, clip.start, clip.end)
+                            val analysis = if (selectedMode == SmartMode.HIGHLIGHT) SmartEditor.activity(file, clip.start, clip.end, bins) else bins
+                            SmartEditor.propose(analysis, selectedMode, clip.start, clip.end)
+                        }
+                        if (result.isEmpty()) error = "분석에서 적용 가능한 구간을 찾지 못했습니다."
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { error = e.message ?: "분석 실패" }
+                    finally { job = null }
+                }
+            }) { Text("분석") }
+        }
+    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = { runCatching { SmartEditor.apply(project, clip, result) }.onSuccess(save).onFailure { error = it.message } }) { Text("적용") } },
+        dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text("취소") } })
+}
+
+@Composable
+private fun ProxyDialog(project: EditProject, clip: EditClip, repository: ProjectRepository, dismiss: () -> Unit, save: (EditProject) -> Unit) {
+    val context = LocalContext.current
+    val renderer = remember { MediaRenderer(context, repository) }
+    val target = remember(project.id, clip.fileName) { repository.proxyFile(project, clip) }
+    val temporary = remember(target) { File(target.parentFile, target.name + ".tmp.mp4") }
+    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(ExportProgress()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) { onDispose { renderer.cancel(); temporary.delete() } }
+    val enabled = clip.fileName in project.proxySources && target.isFile
+    AlertDialog(onDismissRequest = { renderer.cancel(); dismiss() }, title = { Text("프록시 미리보기") }, text = {
+        Column {
+            Text("선택한 영상의 저해상도 복사본을 미리보기에서만 사용합니다. 최종 출력은 원본을 사용합니다.")
+            if (busy) {
+                if (progress.fraction != null) LinearProgressIndicator(progress = { progress.fraction ?: 0f })
+                else LinearProgressIndicator()
+                Text("${progress.elapsedSeconds}초 · 프록시 생성 중")
+            } else Text(if (enabled) "현재 사용 중" else if (target.isFile) "생성된 프록시 있음" else "프록시 없음")
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }, confirmButton = {
+        TextButton(enabled = !busy, onClick = {
+            if (enabled) { save(project.copy(proxySources = project.proxySources - clip.fileName)); return@TextButton }
+            if (target.isFile) { save(project.copy(proxySources = project.proxySources + clip.fileName)); return@TextButton }
+            busy = true
+            val full = clip.copy(start = 0.0, end = clip.sourceDuration, speed = 1.0, appearance = ClipAppearance())
+            val model = project.copy(clips = listOf(full), overlays = emptyList(), audio = emptyList(), videoLayers = emptyList(),
+                exportOptions = ExportOptions(540, 0, 3), proxySources = emptySet())
+            runCatching {
+                renderer.export(model, temporary, { progress = it }) { result ->
+                    busy = false
+                    result.onSuccess { file ->
+                        val retriever = android.media.MediaMetadataRetriever()
+                        val ms = runCatching { retriever.setDataSource(file.absolutePath); retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L }.getOrDefault(0L)
+                        retriever.release()
+                        if (ms + 50 < clip.sourceDuration * 1000 || !file.renameTo(target)) {
+                            file.delete(); error = "원본과 길이가 다른 프록시이거나 저장에 실패했습니다."
+                        } else {
+                            repository.cleanProxyCache(target); save(project.copy(proxySources = project.proxySources + clip.fileName))
+                        }
+                    }.onFailure { error = it.message ?: "프록시 생성 실패" }
+                }
+            }.onFailure { busy = false; error = it.message }
+        }) { Text(if (enabled) "프록시 끄기" else if (target.isFile) "사용" else "생성") }
+    }, dismissButton = { TextButton(onClick = { renderer.cancel(); dismiss() }) { Text(if (busy) "취소" else "닫기") } })
+}

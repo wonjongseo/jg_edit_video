@@ -9,8 +9,10 @@ data class EditClip(
     val end: Double,
     val speed: Double = 1.0,
     val sourceDuration: Double,
+    val appearance: ClipAppearance = ClipAppearance(),
+    val isImage: Boolean = false,
 ) {
-    val duration: Double get() = (end - start).coerceAtLeast(0.0) / speed.coerceIn(0.25, 2.0)
+    val duration: Double get() = (end - start).coerceAtLeast(0.0) / speed.coerceIn(0.25, 10.0)
 }
 
 data class TextOverlay(
@@ -30,6 +32,8 @@ data class TextOverlay(
     val animationLoop: String = "none",
     val keyframes: List<TextKeyframe> = emptyList(),
     val scale: Float = 1f,
+    val imageFile: String? = null,
+    val sticker: Boolean = imageFile != null,
 )
 
 data class EditProject(
@@ -40,6 +44,10 @@ data class EditProject(
     val modifiedAt: String = createdAt,
     val clips: List<EditClip>,
     val overlays: List<TextOverlay> = emptyList(),
+    val audio: List<AudioLayer> = emptyList(),
+    val videoLayers: List<VideoLayer> = emptyList(),
+    val exportOptions: ExportOptions = ExportOptions(),
+    val proxySources: Set<String> = emptySet(),
 ) {
     val duration: Double get() = clips.sumOf(EditClip::duration)
 }
@@ -62,26 +70,26 @@ class MainClipIndex(val clips: List<EditClip>) {
             if (starts[mid + 1] <= t) low = mid + 1 else high = mid
         }
         val clip = clips[low]
-        return Location(clip, t, (clip.start + (t - starts[low]).coerceIn(0.0, clip.duration) * clip.speed.coerceIn(0.25, 2.0)).coerceIn(clip.start, clip.end))
+        return Location(clip, t, (clip.start + (t - starts[low]).coerceIn(0.0, clip.duration) * clip.speed.coerceIn(0.25, 10.0)).coerceIn(clip.start, clip.end))
     }
     fun global(id: String, source: Double): Double? {
         val index = ids[id] ?: return null
         val clip = clips[index]
-        return starts[index] + (source.coerceIn(clip.start, clip.end) - clip.start) / clip.speed.coerceIn(0.25, 2.0)
+        return starts[index] + (source.coerceIn(clip.start, clip.end) - clip.start) / clip.speed.coerceIn(0.25, 10.0)
     }
 }
 
-data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?) {
+data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null) {
     // 기존 clips 배열 이력은 오늘의 텍스트를 삭제하지 않습니다.
-    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays)
-    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays) }
+    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions)
+    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions) }
 }
 
 data class TextPose(val x: Float, val y: Float, val scale: Float = 1f, val rotation: Float = 0f, val opacity: Float = 1f)
 data class TextKeyframe(val time: Double, val pose: TextPose)
 
 fun TextOverlay.poseAt(time: Double): TextPose {
-    val fallback = TextPose(x, y, scale = scale.takeIf { it.isFinite() }?.coerceIn(0.35f, 2f) ?: 1f)
+    val fallback = TextPose(x, y, scale = scale.takeIf { it.isFinite() }?.coerceIn(0.35f, if (sticker) 10f else 2f) ?: 1f)
     val keys = keyframes.sortedBy { it.time }
     if (keys.isEmpty() || !time.isFinite()) return fallback
     val from = keys.lastOrNull { it.time <= time } ?: return keys.first().pose
@@ -109,17 +117,18 @@ fun TextOverlay.resizedFromCorner(factor: Float, time: Double): TextOverlay {
     if (!factor.isFinite() || factor <= 0f || !time.isFinite() || kotlin.math.abs(factor - 1f) < 0.000001f) return this
     val current = poseAt(time).scale
     if (!current.isFinite()) return this
-    val next = (current * factor).coerceIn(0.35f, 2f)
+    val maxScale = if (sticker) 10f else 2f
+    val next = (current * factor).coerceIn(0.35f, maxScale)
     val delta = next - current
     if (kotlin.math.abs(delta) < 0.000001f) return this
     return copy(scale = next, keyframes = keyframes.map { key ->
-        key.copy(pose = key.pose.copy(scale = (key.pose.scale + delta).coerceIn(0.35f, 2f)))
+        key.copy(pose = key.pose.copy(scale = (key.pose.scale + delta).coerceIn(0.35f, maxScale)))
     })
 }
 
 fun TextOverlay.withKey(time: Double, pose: TextPose): TextOverlay {
     if (!time.isFinite() || time < start || time > end) return this
-    val safe = TextPose(pose.x.coerceIn(0f, 1f), pose.y.coerceIn(0f, 1f), pose.scale.coerceIn(0.35f, 2f),
+    val safe = TextPose(pose.x.coerceIn(0f, 1f), pose.y.coerceIn(0f, 1f), pose.scale.coerceIn(0.35f, if (sticker) 10f else 2f),
         pose.rotation.coerceIn(-360f, 360f), pose.opacity.coerceIn(0f, 1f))
     return copy(keyframes = (keyframes.filter { kotlin.math.abs(it.time - time) > 0.001 } + TextKeyframe(time, safe)).sortedBy { it.time })
 }

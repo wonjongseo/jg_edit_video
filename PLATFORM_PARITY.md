@@ -255,3 +255,9 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 |---|---|---|
 | fix/apple-overlay-corner-resize | iPhone/iPad/Mac Catalyst: 일반 텍스트/자막/스티커 및 스티커 조절의 원형 손잡이 대신 L자 모서리 드래그. 정밀 텍스트 상자/PIP 유지. | QA-17u 모델 XCTest 4개 추가, Xcode/터치/마우스/실기기 및 출력 대기 |
 | fix/android-text-corner-resize (v1.1.59, Apple 작업에 이어서 병합) | Android 기존 텍스트 전용 편집에서 네 모서리 드래그/공유 렌더 배율/초안·취소. 스티커/GIF 엔진과 Apple식 일반 선택 모드 미구현은 그대로. | QA-17u JUnit 3개 추가, Gradle/SDK·실기기 및 출력 대기 |
+
+## v1.1.60 — Android 편집 기능 통합 작업
+
+| 작업 브랜치 | 플랫폼 | 검증 및 남은 차이 |
+|---|---|---|
+| feature/android-complete-editor-parity | Android Compose/Media3 합성·다중 레이어·효과·모션·오디오·자동 편집·오프라인 자막/번역·프록시·출력 경로 확장 | SDK 36/Kotlin 실제 의존성 전체 컴파일, JUnit 23개. Gradle APK 조립 및 단말/장시간 QA 미검증, 세부 미충족 사양은 `android/ANDROID_PARITY.md` v1.1.60. iPhone/iPad/Mac 미변경. |
