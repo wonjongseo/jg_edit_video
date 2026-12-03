@@ -6,10 +6,14 @@ import AVFoundation
 // 편집 화면은 같은 프로젝트의 내용 변경도 새로운 상태로 인식해야 합니다.
 struct EditorProjectState: Equatable {
     let project: EditProject
+    let mainClipIndex: MainClipTimeIndex
     private let revision = UUID()
 
-    init(project: EditProject) {
+    init(project: EditProject, previous: EditorProjectState? = nil) {
         self.project = project
+        if let previous, previous.project.clips == project.clips {
+            mainClipIndex = previous.mainClipIndex
+        } else { mainClipIndex = MainClipTimeIndex(clips: project.clips) }
     }
 
     static func == (lhs: EditorProjectState, rhs: EditorProjectState) -> Bool {

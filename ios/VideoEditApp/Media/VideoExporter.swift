@@ -2,99 +2,304 @@ import AVFoundation
 import Photos
 import UIKit
 
+// 실제 작업 상태와 인코더의 진행률을 분리합니다. 준비/검증을 가짜 퍼센트로 표시하지 않습니다.
+enum ExportStage: Equatable {
+    case preparing(String)
+    case waiting
+    case encoding
+    case validating
+    case cancelling
+    case finished
+
+    var title: String {
+        switch self {
+        case .preparing(let detail): return detail
+        case .waiting: return "인코더 준비 중…"
+        case .encoding: return "영상 내보내는 중…"
+        case .validating: return "결과 영상 확인 중…"
+        case .cancelling: return "내보내기 취소 및 정리 중…"
+        case .finished: return "내보내기 완료"
+        }
+    }
+}
+
+// 0%의 정수 반올림과 실제 무진행을 구별합니다. 장시간 대기는 실패로 단정하지 않습니다.
+struct ExportActivity: Equatable {
+    private(set) var progress: Double = 0
+    private(set) var bytes: Int64 = 0
+    private(set) var renderedRequests = 0
+    private(set) var lastActivity: TimeInterval
+    init(now: TimeInterval) { lastActivity = now }
+
+    mutating func observe(progress value: Double, bytes newBytes: Int64, renderedRequests: Int = 0, now: TimeInterval) {
+        let next = value.isFinite ? min(1, max(0, value)) : progress
+        if next > progress || newBytes > bytes || renderedRequests > self.renderedRequests { lastActivity = now }
+        progress = max(progress, next)
+        bytes = max(bytes, newBytes)
+        self.renderedRequests = max(self.renderedRequests, renderedRequests)
+    }
+
+    func isWaiting(now: TimeInterval, threshold: TimeInterval = 90) -> Bool {
+        now - lastActivity >= threshold
+    }
+
+    var percent: String {
+        if progress >= 1 { return "100%" }
+        if progress > 0 && progress < 0.001 { return "0.1% 미만" }
+        return String(format: "%.1f%%", floor(min(progress, 0.999) * 1000) / 10)
+    }
+}
+
 @MainActor
 final class VideoExporter: ObservableObject {
-    @Published var progress: Double = 0
-    @Published var isExporting = false
-    @Published private(set) var isPreparing = false
-    private var session: AVAssetExportSession?
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var isExporting = false
+    @Published private(set) var stage: ExportStage = .preparing("미디어 확인 중…")
+    @Published private(set) var elapsed: TimeInterval = 0
+    @Published private(set) var writtenBytes: Int64 = 0
+    @Published private(set) var composedRequests = 0
+    @Published private(set) var composedTime: Double = 0
+    @Published private(set) var waitingForProgress = false
+    @Published private(set) var estimatedBytes: Int64?
+    @Published private(set) var storageWarning: String?
+    @Published private(set) var thermalWarning: String?
 
+    private var session: AVAssetExportSession?
     private var cancellationRequested = false
+    private var backgroundExpired = false
+    private var diskExhausted = false
+    private var preparationTask: Task<CompositionResult, Error>?
+    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    private var exportID = UUID()
+    private let reserve: Int64 = 128 * 1024 * 1024
+
+    var progressLabel: String {
+        var activity = ExportActivity(now: 0)
+        activity.observe(progress: progress, bytes: writtenBytes, now: 0)
+        return activity.percent
+    }
 
     func cancel() {
+        guard isExporting else { return }
         cancellationRequested = true
+        stage = .cancelling
+        preparationTask?.cancel()
         session?.cancelExport()
+    }
+
+    private func endBackgroundTask() {
+        if backgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(backgroundTask)
+            backgroundTask = .invalid
+        }
+    }
+
+    private func checkCancellation() throws {
+        if backgroundExpired { throw ExportError.backgroundInterrupted }
+        if diskExhausted { throw ExportError.insufficientDiskSpace }
+        if cancellationRequested { throw CancellationError() }
+        try Task.checkCancellation()
     }
 
     func export(project: EditProject, library: ProjectLibrary, quality: ExportQuality, frameRate: Int = 30) async throws -> URL {
         try Task.checkCancellation()
         guard !isExporting else { throw ExportError.exportFailed }
-        cancellationRequested = false
-        isExporting = true; isPreparing = true; progress = 0
-        defer { isExporting = false; isPreparing = false; session = nil }
-        try Self.checkAvailableSpace(FileManager.default.temporaryDirectory, minimum: 64 * 1024 * 1024)
-        let result = try await CompositionBuilder.make(project: project, library: library, quality: quality, includeOverlays: true, frameRate: frameRate)
-        try Task.checkCancellation()
-        guard !cancellationRequested else { throw CancellationError() }
+        cancellationRequested = false; backgroundExpired = false; diskExhausted = false
+        isExporting = true; stage = .preparing("미디어 확인 중…"); progress = 0
+        elapsed = 0; writtenBytes = 0; composedRequests = 0; composedTime = 0; waitingForProgress = false
+        exportID = UUID()
+        let currentID = exportID
+        let telemetry = ExportRenderTelemetry()
+        estimatedBytes = nil; storageWarning = nil; thermalWarning = nil
+        let start = ProcessInfo.processInfo.systemUptime
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("FRAME-Exports-v2", isDirectory: true)
+        let manager = FileManager.default
+        try? manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        // 이전 비정상 종료 파일만 정리. 다른 임시 파일, 원본 및 프로젝트는 건드리지 않습니다.
+        Self.removeAbandonedExports(in: directory)
+        let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "FRAME export cleanup") { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isExporting, self.exportID == currentID else { return }
+                self.backgroundExpired = true
+                self.cancel()
+                self.endBackgroundTask()
+            }
+        }
+        var output: URL?
+        var succeeded = false
+        var activity = ExportActivity(now: start)
+        var nextDiskCheck = start
+        var lastStage = stage
+        // 합성 준비를 포함하여 시간과 실제 인코더/파일 상태를 갱신합니다.
+        let polling = Task { @MainActor in
+            while !Task.isCancelled {
+                let now = ProcessInfo.processInfo.systemUptime
+                elapsed = max(0, now - start)
+                let bytes: Int64 = output.flatMap { url in
+                    (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
+                } ?? 0
+                writtenBytes = max(writtenBytes, bytes)
+                if !cancellationRequested, let exporter = session {
+                    switch exporter.status {
+                    case .exporting:
+                        if stage != .validating { stage = .encoding }
+                        let raw = Double(exporter.progress)
+                        if raw.isFinite { progress = max(progress, min(0.999, raw)) }
+                    case .waiting, .unknown:
+                        if stage != .validating { stage = .waiting }
+                    default: break
+                    }
+                }
+                if stage != lastStage {
+                    activity = ExportActivity(now: now)
+                    lastStage = stage
+                }
+                let render = telemetry.snapshot()
+                composedRequests = render.count; composedTime = render.time
+                activity.observe(progress: progress, bytes: bytes, renderedRequests: render.count, now: now)
+                waitingForProgress = !cancellationRequested && stage != .validating &&
+                    activity.isWaiting(now: now)
+                switch ProcessInfo.processInfo.thermalState {
+                case .serious, .critical: thermalWarning = "기기가 뜨겁습니다. 처리 속도가 느려질 수 있습니다."
+                default: thermalWarning = nil
+                }
+                if now >= nextDiskCheck, !cancellationRequested {
+                    nextDiskCheck = now + 5
+                    if let capacity = Self.availableSpace(directory), capacity < reserve {
+                        diskExhausted = true
+                        cancel()
+                    }
+                }
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { break }
+            }
+        }
+        defer {
+            polling.cancel()
+            preparationTask?.cancel(); preparationTask = nil
+            if !succeeded, let output { try? manager.removeItem(at: output) }
+            endBackgroundTask()
+            UIApplication.shared.isIdleTimerDisabled = wasIdleDisabled
+            isExporting = false; session = nil
+        }
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Self.checkAvailableSpace(directory, minimum: reserve)
+        // 합성을 시작하기 전에도 큰 작업의 잠정 용량을 표시합니다. 나중에 인코더의 추정치로 교체합니다.
+        let edge = Double(quality.longEdge)
+        estimatedBytes = Self.estimatedStorageBudget(duration: project.duration, pixels: edge * edge * 9 / 16, fps: frameRate)
+        if let estimatedBytes, let available = Self.availableSpace(directory), estimatedBytes > max(0, available - reserve) {
+            storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
+        }
+        // Cancel 버튼 및 background expiration에서 실제 준비 작업까지 취소합니다.
+        let builder = Task { @MainActor in
+            try await CompositionBuilder.make(project: project, library: library, quality: quality,
+                includeOverlays: true, frameRate: frameRate, preparationProgress: { [weak self] message in
+                    guard let self, !self.cancellationRequested else { return }
+                    self.stage = .preparing(message)
+                }, exportTelemetry: telemetry)
+        }
+        preparationTask = builder
+        let result: CompositionResult
+        do {
+            result = try await withTaskCancellationHandler(operation: { try await builder.value },
+                                                          onCancel: { builder.cancel() })
+        } catch {
+            try checkCancellation(); throw error
+        }
+        preparationTask = nil
+        try checkCancellation()
+
         let composition = result.composition
+        stage = .waiting
         guard let exporter = AVAssetExportSession(asset: composition, presetName: quality.presetName),
               exporter.supportedFileTypes.contains(.mp4) else {
             throw ExportError.unsupportedQuality(quality.title)
         }
         session = exporter
         let safeName = project.name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName.isEmpty ? "FRAME" : safeName)-\(UUID().uuidString).mp4")
-        exporter.outputURL = output
+        let destination = directory.appendingPathComponent("\(String(safeName.prefix(80)).isEmpty ? "FRAME" : String(safeName.prefix(80)))-\(UUID().uuidString).mp4")
+        output = destination
+        exporter.outputURL = destination
         exporter.outputFileType = .mp4
         exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
         exporter.videoComposition = result.videoComposition
-        exporter.shouldOptimizeForNetworkUse = true
-        // The estimate can be unavailable for complex compositions. Do not downscale or
-        // guess a bitrate; leave additional filesystem failures to AVFoundation.
+        // 로컬 저장 목적의 MP4는 네트워크 전송용 재배열을 강제하지 않아 긴 파일의
+        // 추가 디스크 I/O를 피합니다. 영상 품질과 FPS/preset은 그대로 유지합니다.
+        exporter.shouldOptimizeForNetworkUse = false
         let estimate = exporter.estimatedOutputFileLength
-        let reserve: Int64 = 64 * 1024 * 1024
-        try Self.checkAvailableSpace(output.deletingLastPathComponent(), minimum: max(reserve, estimate > 0 && estimate <= Int64.max-reserve ? estimate+reserve : reserve))
-        isPreparing = false
-        let polling = Task { @MainActor in
-            while !Task.isCancelled && exporter.status != .completed && exporter.status != .failed && exporter.status != .cancelled {
-                if exporter.status == .exporting { progress = Double(exporter.progress) }
-                try? await Task.sleep(for: .milliseconds(150))
+        if estimate > 0 && estimate <= Int64.max - reserve {
+            estimatedBytes = estimate; storageWarning = nil
+            try Self.checkAvailableSpace(directory, minimum: estimate + reserve)
+        } else {
+            storageWarning = nil
+            // 추정치가 없으면 보수적 예산을 안내하되 압축률을 알 수 없으므로 허위 확정치로 차단하지 않습니다.
+            let size = result.videoComposition.renderSize
+            estimatedBytes = Self.estimatedStorageBudget(duration: composition.duration.seconds,
+                pixels: Double(size.width * size.height), fps: frameRate)
+            if let estimatedBytes, let available = Self.availableSpace(directory),
+               estimatedBytes > max(0, available - reserve) {
+                storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
             }
         }
-        defer { polling.cancel() }
+        try checkCancellation()
         await withTaskCancellationHandler(operation: { await exporter.export() }, onCancel: { exporter.cancelExport() })
-        polling.cancel()
-        if cancellationRequested || Task.isCancelled {
-            try? FileManager.default.removeItem(at: output)
-            throw CancellationError()
-        }
+        try checkCancellation()
         guard exporter.status == .completed else {
-            try? FileManager.default.removeItem(at: output)
             if exporter.status == .cancelled { throw CancellationError() }
             throw exporter.error ?? ExportError.exportFailed
         }
-        do {
-            let asset = AVURLAsset(url: output)
-            guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ExportError.exportFailed }
-            let size = try await track.load(.naturalSize)
-            let transform = try await track.load(.preferredTransform)
-            let dimensions = CGRect(origin: .zero, size: size).applying(transform).standardized.size
-            let expected = result.videoComposition.renderSize
-            let outputFPS = try await track.load(.nominalFrameRate)
-            let outputDuration = try await track.load(.timeRange).duration.seconds
-            let expectedDuration = result.composition.duration.seconds
-            let durationTolerance = max(2.0 / Double(frameRate), 0.01)
-            try Task.checkCancellation()
-            guard !cancellationRequested else { throw CancellationError() }
-            guard abs(dimensions.width - expected.width) <= 2, abs(dimensions.height - expected.height) <= 2,
-                  outputFPS.isFinite, abs(Double(outputFPS) - Double(frameRate)) <= 0.5,
-                  outputDuration.isFinite, expectedDuration.isFinite,
-                  abs(outputDuration - expectedDuration) <= durationTolerance else {
-                throw ExportError.outputSettingsMismatch
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: output)
-            throw error
+        stage = .validating
+        waitingForProgress = false
+        let asset = AVURLAsset(url: destination)
+        guard try await asset.load(.isPlayable) else { throw ExportError.outputSettingsMismatch }
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ExportError.exportFailed }
+        let size = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let dimensions = CGRect(origin: .zero, size: size).applying(transform).standardized.size
+        let expected = result.videoComposition.renderSize
+        let outputFPS = try await track.load(.nominalFrameRate)
+        let outputDuration = try await track.load(.timeRange).duration.seconds
+        let expectedDuration = result.composition.duration.seconds
+        let durationTolerance = max(2.0 / Double(frameRate), 0.01)
+        if !composition.tracks(withMediaType: .audio).isEmpty {
+            guard let audio = try await asset.loadTracks(withMediaType: .audio).first,
+                  try await audio.load(.timeRange).duration.seconds > 0 else { throw ExportError.outputSettingsMismatch }
         }
-        progress = 1
-        session = nil
-        return output
+        try checkCancellation()
+        guard abs(dimensions.width - expected.width) <= 2, abs(dimensions.height - expected.height) <= 2,
+              outputFPS.isFinite, abs(Double(outputFPS) - Double(frameRate)) <= 0.5,
+              outputDuration.isFinite, expectedDuration.isFinite,
+              abs(outputDuration - expectedDuration) <= durationTolerance,
+              ((try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 else {
+            throw ExportError.outputSettingsMismatch
+        }
+        progress = 1; stage = .finished; succeeded = true
+        return destination
+    }
+
+    // 예상치가 없는 경우에만 사용. 인코더 실제 비트레이트나 보장 용량이 아닙니다.
+    nonisolated static func estimatedStorageBudget(duration: Double, pixels: Double, fps: Int) -> Int64? {
+        guard duration.isFinite, duration > 0, pixels.isFinite, pixels > 0, fps > 0 else { return nil }
+        let bytes = duration * (pixels * Double(fps) * 0.10 + 256_000) / 8
+        guard bytes.isFinite, bytes > 0, bytes < Double(Int64.max) else { return nil }
+        return Int64(bytes.rounded(.up))
+    }
+
+    nonisolated static func availableSpace(_ directory: URL) -> Int64? {
+        guard let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) else { return nil }
+        return values.volumeAvailableCapacityForImportantUsage ?? values.volumeAvailableCapacity.map { Int64($0) }
     }
 
     nonisolated static func checkAvailableSpace(_ directory: URL, minimum: Int64) throws {
-        if let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-           let available = values.volumeAvailableCapacityForImportantUsage, available < minimum {
-            throw ExportError.insufficientDiskSpace
+        if let available = availableSpace(directory), available < minimum { throw ExportError.insufficientDiskSpace }
+    }
+
+    nonisolated static func removeAbandonedExports(in directory: URL, now: Date = Date()) {
+        let cutoff = now.addingTimeInterval(-86400)
+        for url in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] where url.pathExtension == "mp4" {
+            if let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               modified < cutoff { try? FileManager.default.removeItem(at: url) }
         }
     }
 
@@ -111,4 +316,3 @@ enum PhotosSaveError: LocalizedError {
     case permissionDenied
     var errorDescription: String? { "사진 보관함 저장 권한이 필요합니다." }
 }
-

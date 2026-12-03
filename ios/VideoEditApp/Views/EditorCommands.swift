@@ -31,7 +31,7 @@ extension EditorView {
         refreshPreview()
     }
 
-    var selectedClip: EditClip? { project.clips.first { $0.id == selectedClipID } }
+    var selectedClip: EditClip? { editorProject.mainClipIndex.clip(id: selectedClipID) }
 
     func updateClip(_ id: UUID, mutation: (inout EditClip) -> Void) {
         guard let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
@@ -72,7 +72,7 @@ extension EditorView {
     }
 
     func clipStart(_ clip: EditClip) -> Double {
-        project.clips.prefix { $0.id != clip.id }.reduce(0) { $0 + $1.duration }
+        editorProject.mainClipIndex.start(of: clip.id) ?? editorProject.mainClipIndex.duration
     }
 
     func localTime(global: Double, clipID: UUID) -> Double? {

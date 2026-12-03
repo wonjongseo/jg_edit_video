@@ -18,12 +18,13 @@ enum CompositionBuilder {
     // 대신 원본 경계 이미지를 한 번 디코드해 실제 영상 트랙과 독립적으로 합성합니다.
     @MainActor
     private static func makeTransitionSpans(media: [TransitionTrackMedia],
-                                           timings: [TransitionTiming?], renderSize: CGSize, rasterStore: FrameRasterStore) async throws -> [FrameTransition] {
+                                           timings: [TransitionTiming?], renderSize: CGSize, rasterStore: FrameRasterStore, preparationProgress: ((String) -> Void)? = nil) async throws -> [FrameTransition] {
         var result: [FrameTransition] = []
         var previousEnd = CMTime.zero
         for (index, timing) in timings.enumerated() {
             try Task.checkCancellation()
             guard let timing, timing.duration > 0.001, index + 1 < media.count else { continue }
+            preparationProgress?("화면 전환 준비 중… \(index + 1)/\(timings.count)")
             let left = media[index], right = media[index + 1], cut = right.range.start
             let from = CMTimeMaximum(previousEnd, CMTimeMaximum(left.range.start, cut - CMTime(seconds: timing.before, preferredTimescale: 600)))
             let to = CMTimeMinimum(right.range.end, cut + CMTime(seconds: timing.after, preferredTimescale: 600))
@@ -110,7 +111,8 @@ enum CompositionBuilder {
     // 실제 프레임 합성은 FrameCompositor / EditorPausedFrameRenderer의 기존 경로에 남깁니다.
     @MainActor
     static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false, usePreviewProxies: Bool = false,
-                     soloAudioCueID: UUID? = nil) async throws -> CompositionResult {
+                     soloAudioCueID: UUID? = nil, preparationProgress: ((String) -> Void)? = nil,
+                     exportTelemetry: ExportRenderTelemetry? = nil) async throws -> CompositionResult {
         try Task.checkCancellation()
         guard [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
         let usableClips = try validatedClips(project.clips)
@@ -202,6 +204,7 @@ enum CompositionBuilder {
 
         for (index, clip) in usableClips.enumerated() {
             try Task.checkCancellation()
+            preparationProgress?("영상 합성 준비 중… \(index + 1)/\(usableClips.count)")
             let videoTrack = index.isMultiple(of: 2) ? primaryVideoTrack : (secondaryVideoTrack ?? primaryVideoTrack)
             let url = library.mediaURL(for: clip, projectID: project.id)
             guard FileManager.default.fileExists(atPath: url.path) else {
@@ -327,7 +330,7 @@ enum CompositionBuilder {
         }
 
         let transitionSpans = try await makeTransitionSpans(media: transitionMedia,
-            timings: TransitionTiming.resolved(usableClips), renderSize: renderSize, rasterStore: rasterStore)
+            timings: TransitionTiming.resolved(usableClips), renderSize: renderSize, rasterStore: rasterStore, preparationProgress: preparationProgress)
         var pipVideoTracks: [AVMutableCompositionTrack] = []
         var pipVideoSlots = CompositionTrackSlots()
         var pipLayers: [(range: CMTimeRange, instruction: AVMutableVideoCompositionLayerInstruction, order: Int)] = []
@@ -337,8 +340,10 @@ enum CompositionBuilder {
             let b = $1.element.start.isFinite ? $1.element.start : 0
             return a == b ? $0.offset < $1.offset : a < b
         }
-        for (index, layer) in orderedPIP {
+        for (ordinal, entry) in orderedPIP.enumerated() {
+            let (index, layer) = entry
             try Task.checkCancellation()
+            preparationProgress?("영상 레이어 준비 중… \(ordinal + 1)/\(orderedPIP.count)")
             if layer.hidden == true { continue }
             guard layer.start.isFinite, layer.clip.start.isFinite, layer.clip.end.isFinite,
                   layer.clip.speed.isFinite, layer.clip.end > layer.clip.start else {
@@ -451,7 +456,7 @@ enum CompositionBuilder {
         // 내보내기에서는 미리보기와 동일한 텍스트/스티커 이미지를 합성합니다.
         let artwork: [FrameArtwork]
         if includeOverlays {
-            artwork = try await makeArtwork(project: project, library: library, renderSize: renderSize, rasterStore: rasterStore)
+            artwork = try await makeArtwork(project: project, library: library, renderSize: renderSize, rasterStore: rasterStore, preparationProgress: preparationProgress)
         } else {
             artwork = []
         }
@@ -493,14 +498,15 @@ enum CompositionBuilder {
                     }
                     let transition = transitionIndex.at(start).first
                     return FrameInstruction(range: CMTimeRange(start: from, end: to), planes: active,
-                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition)
+                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition, exportTelemetry: exportTelemetry)
                 }
             }
         } else {
             videoComposition.instructions = instructions
         }
+        preparationProgress?("오디오 합성 준비 중…")
         let mix = try await AudioCompositionBuilder.make(project: project, library: library,
-            composition: composition, cursor: cursor, videoAudio: videoAudio, soloCueID: soloAudioCueID)
+            composition: composition, cursor: cursor, videoAudio: videoAudio, soloCueID: soloAudioCueID, preparationProgress: preparationProgress)
         return CompositionResult(composition: composition, audioMix: mix, videoComposition: videoComposition)
     }
 
@@ -529,47 +535,35 @@ enum CompositionBuilder {
 
     @MainActor
     private static func makeArtwork(project: EditProject, library: ProjectLibrary,
-                                    renderSize: CGSize, rasterStore: FrameRasterStore) async throws -> [FrameArtwork] {
+                                    renderSize: CGSize, rasterStore: FrameRasterStore, preparationProgress: ((String) -> Void)? = nil) async throws -> [FrameArtwork] {
         var artwork: [FrameArtwork] = []
-        for item in project.canvasOverlays where item.hidden != true {
+        let visible = project.canvasOverlays.filter { $0.hidden != true }
+        for (index, item) in visible.enumerated() {
             try Task.checkCancellation()
+            preparationProgress?("텍스트·스티커 준비 중… \(index + 1)/\(visible.count)")
             let interval = item.interval(duration: project.duration)
             guard interval.upperBound > interval.lowerBound else { continue }
             if let file = item.fontFile {
                 _ = try ProjectFont.register(library.projectFile(file, projectID: project.id))
             }
             let layout = OverlayArtwork.layout(for: item, in: renderSize)
+            if let name = item.gifFile, item.text == nil {
+                let url = library.stickerMediaURL(name, projectID: project.id)
+                let style = LazyGIFArtwork.Style(flipX: item.stickerFlipX == true,
+                    flipY: item.stickerFlipY == true, shadow: item.stickerShadow == true)
+                let size = layout.size
+                let job = Task.detached(priority: .userInitiated) {
+                    try LazyGIFArtwork(url: url, size: size, style: style)
+                }
+                let animation = try await withTaskCancellationHandler(operation: { try await job.value },
+                                                                     onCancel: { job.cancel() })
+                artwork.append(FrameArtwork(overlay: item, raster: nil, animation: animation))
+                continue
+            }
             guard let cgImage = autoreleasepool(invoking: {
                 OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize).cgImage
             }) else { throw ExportError.exportFailed }
             let raster = try await rasterStore.write(cgImage)
-            var frames: [FrameRaster] = []
-            var delays: [Double] = []
-            if let name = item.gifFile {
-                let url = library.stickerMediaURL(name, projectID: project.id)
-                guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
-                    throw CompositionError.missingMedia(name)
-                }
-                let count = CGImageSourceGetCount(source)
-                guard count > 0 else { throw CompositionError.missingMedia(name) }
-                let limit = GIFFrames.maximumPixelSize(frameCount: count)
-                let side = min(CGFloat(limit), max(1,min(layout.size.width, layout.size.height)))
-                let frameSize = CGSize(width: side, height: side)
-                for index in 0..<count {
-                    try Task.checkCancellation()
-                    let prepared: (CGImage, Double)? = autoreleasepool {
-                        guard let frame = GIFFrames.thumbnail(source, index: index, maximumPixelSize: limit),
-                              let styled = OverlayArtwork.image(for: item, size: frameSize, importedFrame: frame).cgImage else { return nil }
-                        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-                        let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-                        let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
-                        return (styled, delay)
-                    }
-                    guard let (styled, delay) = prepared else { throw CompositionError.missingMedia(name) }
-                    frames.append(try await rasterStore.write(styled))
-                    delays.append(delay)
-                }
-            }
             var variants: [FrameRaster] = []
             let tracks = item.visualTracks
             if item.text != nil, VisualMotionChannel.textPropertyChannels.contains(where: { tracks[$0]?.isEmpty == false }) {
@@ -587,8 +581,7 @@ enum CompositionBuilder {
                     }
                 }
             }
-            artwork.append(FrameArtwork(overlay: item, raster: raster, frames: frames,
-                                        timing: FrameAnimationTiming(delays: delays), opacityVariants: variants))
+            artwork.append(FrameArtwork(overlay: item, raster: raster, opacityVariants: variants))
         }
         return artwork
     }
@@ -598,6 +591,20 @@ enum CompositionBuilder {
     }
 }
 
+
+// 커서에 가까운 원본을 먼저 확보하고 같은 원본의 분할/복제는 한 번만 준비합니다.
+enum ProxyPreparationOrder {
+    static func prioritized(_ candidates: [(URL, Double)]) -> [URL] {
+        var closest: [URL: Double] = [:]
+        for (url, distance) in candidates {
+            let value = distance.isFinite ? max(0, distance) : Double.greatestFiniteMagnitude
+            closest[url] = min(closest[url] ?? value, value)
+        }
+        return closest.sorted {
+            $0.value == $1.value ? $0.key.path < $1.key.path : $0.value < $1.value
+        }.map(\.key)
+    }
+}
 
 // 재생용 프록시는 원본과 독립된 재생 가능 캐시이며 프로젝트나 Undo에 기록하지 않습니다.
 // 원본 타임라인과 영상 방향을 검증할 수 없으면 자동으로 원본을 사용합니다.
@@ -650,7 +657,7 @@ enum PreviewProxyCache {
         return url
     }
 
-    static func prepare(_ original: URL) async throws -> Bool {
+    static func prepare(_ original: URL, preserving protected: Set<URL> = []) async throws -> Bool {
         try Task.checkCancellation()
         let asset = AVURLAsset(url: original)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { return false }
@@ -664,31 +671,59 @@ enum PreviewProxyCache {
         }
         if await cachedURL(for: original, source: track) != nil { return true }
         let dir = try directory()
-        let final = dir.appendingPathComponent(try key(original)).appendingPathExtension("mp4")
+        let originalKey = try key(original)
+        let final = dir.appendingPathComponent(originalKey).appendingPathExtension("mp4")
         let temporary = dir.appendingPathComponent("building-" + UUID().uuidString).appendingPathExtension("mp4")
         defer { try? FileManager.default.removeItem(at: temporary) }
-        guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset960x540),
-              exporter.supportedFileTypes.contains(.mp4) else { return false }
-        exporter.outputURL = temporary
-        exporter.outputFileType = .mp4
-        exporter.shouldOptimizeForNetworkUse = true
-        await withTaskCancellationHandler(operation: { await exporter.export() }, onCancel: { exporter.cancelExport() })
-        try Task.checkCancellation()
-        guard exporter.status == .completed, try await validated(temporary, source: track) else { return false }
         let manager = FileManager.default
-        let sizeBytes = (try? temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard sizeBytes > 0, sizeBytes <= byteLimit else { return false }
-        // 기존 플레이어에서 읽는 캐시를 삭제하지 않도록 생성 작업은 사용자 명시 요청에서만 수행합니다.
+        let protectedPaths = Set(protected.compactMap { try? key($0) })
         let entries = try manager.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])
-            .filter { !$0.lastPathComponent.hasPrefix("building-") && $0 != final }
+            .filter { !$0.lastPathComponent.hasPrefix("building-") && $0 != final && $0.pathExtension == "mp4" }
             .compactMap { url -> (URL, Int, Date)? in
                 guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
                 return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
             }.sorted { $0.2 < $1.2 }
-        var total = sizeBytes + entries.reduce(0) { $0 + $1.1 }
-        for entry in entries where total > byteLimit {
-            try manager.removeItem(at: entry.0); total -= entry.1
+        let protectedBytes = entries.filter { protectedPaths.contains($0.0.deletingPathExtension().lastPathComponent) }
+            .reduce(0) { $0 + $1.1 }
+        let budget = max(0, byteLimit - protectedBytes)
+        guard budget > 0 else { return false }
+        let reserve: Int64 = 128 * 1024 * 1024
+        try VideoExporter.checkAvailableSpace(dir, minimum: reserve)
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset960x540),
+              exporter.supportedFileTypes.contains(.mp4) else { return false }
+        exporter.outputURL = temporary
+        exporter.outputFileType = .mp4
+        exporter.shouldOptimizeForNetworkUse = false
+        let estimate = exporter.estimatedOutputFileLength
+        // 추정치만으로 적합한 프록시를 누락시키지 않습니다. 실제 임시 파일과 여유 공간을 감시합니다.
+        if estimate > 0, let free = VideoExporter.availableSpace(dir), estimate > max(0, free - reserve) {
+            return false
         }
+        let watcher = Task { @MainActor in
+            while !Task.isCancelled, exporter.status != .completed, exporter.status != .failed, exporter.status != .cancelled {
+                let bytes = (try? temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                if bytes > budget || (VideoExporter.availableSpace(dir).map { $0 < reserve } ?? false) {
+                    exporter.cancelExport()
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            }
+        }
+        defer { watcher.cancel() }
+        await withTaskCancellationHandler(operation: { await exporter.export() }, onCancel: { exporter.cancelExport() })
+        watcher.cancel()
+        try Task.checkCancellation()
+        guard exporter.status == .completed, try key(original) == originalKey,
+              try await validated(temporary, source: track) else { return false }
+        let sizeBytes = (try? temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard sizeBytes > 0, sizeBytes <= budget else { return false }
+        // 현재 준비 세션에서 먼저 만든/재사용한 프록시를 뒤의 먼 영상 때문에 다시 삭제하지 않습니다.
+        var total = sizeBytes + entries.reduce(0) { $0 + $1.1 }
+        for entry in entries where total > byteLimit && !protectedPaths.contains(entry.0.deletingPathExtension().lastPathComponent) {
+            if manager.fileExists(atPath: entry.0.path) { try manager.removeItem(at: entry.0) }
+            total -= entry.1
+        }
+        guard total <= byteLimit else { return false }
         if manager.fileExists(atPath: final.path) { try manager.removeItem(at: final) }
         try manager.moveItem(at: temporary, to: final)
         return true
