@@ -158,6 +158,7 @@ enum TimelineTextDropLayout {
 struct TimelineHoldMovement {
     let finger: CGPoint
     let scrollDelta: CGFloat
+    var viewportPosition: CGPoint? = nil
     var content: CGPoint { CGPoint(x: finger.x, y: finger.y + scrollDelta) }
 }
 
@@ -170,6 +171,7 @@ struct TimelineHeldClip {
     let anchor: CGPoint
     let viewportOffset: Double
     var vertical: Bool? = nil
+    var textMove: TimelineTextTimeMove? = nil
 
     // 초기 손떨림을 무시하고 실제 이동 방향이 확인될 때만 축을 고정합니다.
     static func movementAxis(_ delta: CGPoint, allowsVertical: Bool) -> Bool? {
@@ -177,6 +179,58 @@ struct TimelineHeldClip {
         if allowsVertical && abs(delta.y) > 1.35 * abs(delta.x) && abs(delta.y) >= 10 { return true }
         if abs(delta.x) >= 6 && abs(delta.x) >= abs(delta.y) * 0.75 { return false }
         return nil
+    }
+
+    // 텍스트 행 이동은 세로 의도가 명확할 때 시작합니다. 초반에 세로로
+    // 판정되더라도 손가락이 명확히 가로로 전환되면 시간 이동으로 교정합니다.
+    static func textMovementAxis(_ delta: CGPoint, previous: Bool?) -> Bool? {
+        guard delta.x.isFinite, delta.y.isFinite else { return previous }
+        let x = abs(delta.x), y = abs(delta.y)
+        if previous == false { return false }
+        if x >= 6, x >= y * (previous == true ? 1.15 : 0.8) { return false }
+        if y >= 10, y > 1.6 * x { return true }
+        return previous
+    }
+}
+
+// 홀드 시작 시 실제 텍스트 구간과 표시 좌표를 고정합니다. 오디오 상세
+// 도구 상태나 SwiftUI 표시용 TrackDrag를 저장의 전제 조건으로 사용하지 않습니다.
+struct TimelineTextTimeMove {
+    let id: UUID
+    let original: ClosedRange<Double>
+    let duration: Double
+    let pps: CGFloat
+    let viewportWidth: CGFloat
+    let initialCenter: Double
+    var fingerX: CGFloat = 0
+
+    var hasRoom: Bool { duration - (original.upperBound - original.lowerBound) > 0.000001 }
+
+    func range(fingerX: CGFloat, center: Double) -> ClosedRange<Double> {
+        guard pps.isFinite, pps > 0, duration.isFinite, duration > 0 else { return original }
+        return TimelineMath.movedRange(start: original.lowerBound, end: original.upperBound,
+            delta: Double(fingerX / pps) + center - initialCenter, within: 0...duration)
+    }
+
+    func previewDrag(center: Double) -> TrackDrag {
+        let target = range(fingerX: fingerX, center: center)
+        return TrackDrag(id: .overlay(id), start: original.lowerBound, end: original.upperBound,
+                         leading: nil, delta: target.lowerBound - original.lowerBound)
+    }
+
+    func matches(_ item: CanvasOverlay, duration: Double) -> Bool {
+        guard item.id == id, item.text != nil, item.locked != true,
+              abs(duration - self.duration) < 0.000001 else { return false }
+        let live = item.interval(duration: duration)
+        return abs(live.lowerBound - original.lowerBound) < 0.000001 &&
+            abs(live.upperBound - original.upperBound) < 0.000001
+    }
+
+    func applying(to item: CanvasOverlay, fingerX: CGFloat, center: Double, duration: Double) -> CanvasOverlay? {
+        guard matches(item, duration: duration), hasRoom else { return nil }
+        let target = range(fingerX: fingerX, center: center)
+        guard abs(target.lowerBound - original.lowerBound) > 0.000001 else { return nil }
+        return item.applyingTimelineRange(target, movingFrom: original.lowerBound)
     }
 }
 

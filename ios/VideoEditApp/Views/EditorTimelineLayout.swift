@@ -917,14 +917,15 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
 
         private var movement: TimelineHoldMovement {
             TimelineHoldMovement(finger: CGPoint(x: latest.x-anchor.x, y: latest.y-anchor.y),
-                                 scrollDelta: (scrollView?.contentOffset.y ?? startOffset)-startOffset)
+                                 scrollDelta: (scrollView?.contentOffset.y ?? startOffset)-startOffset,
+                                 viewportPosition: latest)
         }
 
         @objc private func tick(_ link: CADisplayLink) {
             guard started, let scroll = scrollView else { return }
             guard configuration.isActive() else { finishHold(cancelled: true); return }
             guard moved, configuration.allowsEdgeScroll() else { return }
-            let y = scroll.convert(latest, from: nil).y - scroll.bounds.minY
+            let y = latest.y
             let step = TimelineTrackHeaderHoldBridge.edgeStep(y: y, height: scroll.bounds.height) * CGFloat(link.duration * 60)
             let low = -scroll.adjustedContentInset.top
             let high = max(low, scroll.contentSize.height-scroll.bounds.height+scroll.adjustedContentInset.bottom)
@@ -945,7 +946,12 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
         }
 
         @objc private func handleHold(_ recognizer: UILongPressGestureRecognizer) {
-            latest = recognizer.location(in: nil)
+            // 창 좌표 대신 회전/분할 창에서도 일정한 스크롤뷰 화면 좌표를 사용합니다.
+            // bounds 원점을 빼서 세로 자동 스크롤이 손가락 변위에 섞이지 않게 합니다.
+            if let scroll = scrollView {
+                let point = recognizer.location(in: scroll)
+                latest = CGPoint(x: point.x - scroll.bounds.minX, y: point.y - scroll.bounds.minY)
+            }
             switch recognizer.state {
             case .began:
                 guard !panStarted, let scroll = scrollView,

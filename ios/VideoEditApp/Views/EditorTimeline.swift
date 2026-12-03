@@ -324,6 +324,15 @@ extension EditorView {
             while !Task.isCancelled, timelineMovingID == id {
                 do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
                 guard timelineMovingID == id, timelineEdgeDirection != 0 else { continue }
+                if let hold = timelineHeldClip, hold.vertical == false, let move = hold.textMove {
+                    guard !TimelineZoomLayout.fits(duration: move.duration, width: move.viewportWidth, zoom: move.pps / 60) else { continue }
+                    let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
+                    let next = min(move.duration, max(0, center + timelineEdgeDirection * 0.06))
+                    guard next != center else { continue }
+                    timelineViewportOffset = next - playhead
+                    trackDrag = move.previewDrag(center: next)
+                    continue
+                }
                 let next = min(project.duration, max(0, timelineCenterTime + timelineEdgeDirection * 0.06))
                 let delta = next - timelineCenterTime
                 guard !TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
@@ -362,7 +371,16 @@ extension EditorView {
                 // 고정된 렌더링 스케일에서 손가락 이동량을 시간으로 변환합니다.
                 timelineZoom = pps / 60
                 lastScale = timelineZoom
-                timelineHeldClip = TimelineHeldClip(target: target, anchor: point, viewportOffset: timelineViewportOffset)
+                var held = TimelineHeldClip(target: target, anchor: point, viewportOffset: timelineViewportOffset)
+                if case .track(let row) = target, case .overlay(let id) = row.id,
+                   let item = project.canvasOverlays.first(where: { $0.id == id && $0.text != nil && $0.locked != true }) {
+                    let range = item.interval(duration: project.duration)
+                    if range.upperBound > range.lowerBound {
+                        held.textMove = TimelineTextTimeMove(id: id, original: range, duration: project.duration,
+                            pps: pps, viewportWidth: width, initialCenter: timelineRenderCenter(width: width, pps: pps))
+                    }
+                }
+                timelineHeldClip = held
                 resetTimelineMoveEdge()
                 UISelectionFeedbackGenerator().selectionChanged()
                 return true
@@ -1324,7 +1342,8 @@ extension EditorView {
                 if !lifted && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4)) }
                 HStack(spacing: 4) {
                     Image(systemName: clipIcon).font(.system(size: 10, weight: .medium))
-                    Text(row.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                    Text(moving && row.icon == "textformat" ? String(format: "%.2f초", range.lowerBound) : row.title)
+                        .font(.system(size: 10, weight: .semibold)).lineLimit(1)
                 }.padding(.horizontal, 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
     
@@ -1591,7 +1610,26 @@ extension EditorView {
     func updateHeldTimelineClip(_ movement: TimelineHoldMovement, labelWidth: CGFloat, pps: CGFloat) {
         guard var hold = timelineHeldClip, pps > 0 else { return }
         let delta = movement.finger
-        if hold.vertical == nil {
+        if var move = hold.textMove {
+            guard let vertical = TimelineHeldClip.textMovementAxis(delta, previous: hold.vertical) else { return }
+            if vertical != hold.vertical {
+                timelineTextDropTarget = nil
+                resetTimelineMoveEdge()
+            }
+            hold.vertical = vertical
+            move.fingerX = delta.x
+            hold.textMove = move
+            timelineHeldClip = hold
+            if !vertical {
+                guard move.hasRoom else { return }
+                let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
+                trackDrag = move.previewDrag(center: center)
+                let viewportX = movement.viewportPosition?.x ?? (hold.anchor.x + delta.x)
+                let x = timelineViewportFrame.minX + viewportX - labelWidth
+                updateTimelineMoveEdge(location: CGPoint(x: x, y: 0), translation: delta.x, pps: move.pps)
+                return
+            }
+        } else if hold.vertical == nil {
             let allowsVertical: Bool
             if case .track(let row) = hold.target, case .overlay(let id) = row.id {
                 allowsVertical = project.canvasOverlays.contains { $0.id == id && $0.text != nil }
@@ -1653,6 +1691,10 @@ extension EditorView {
             }
             return
         }
+        if let move = hold.textMove {
+            finishHeldTextTimeMove(move, fingerX: delta.x)
+            return
+        }
         switch hold.target {
         case .main(let id):
             guard clipDragID == id else { return }
@@ -1668,6 +1710,33 @@ extension EditorView {
             selectTrack(current)
             if abs(range.lowerBound - drag.start) > 0.001 { applyTrackRange(current, range: range, edge: nil) }
         }
+    }
+
+    func finishHeldTextTimeMove(_ move: TimelineTextTimeMove, fingerX: CGFloat) {
+        var overlays = project.canvasOverlays
+        guard let index = overlays.firstIndex(where: { $0.id == move.id }),
+              move.matches(overlays[index], duration: project.duration) else { return }
+        guard move.hasRoom else {
+            showEditorSnackbar("텍스트가 영상 전체 길이입니다. 먼저 표시 시간을 줄여 주세요.", icon: "arrow.left.and.right")
+            return
+        }
+        let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
+        guard let updated = move.applying(to: overlays[index], fingerX: fingerX, center: center, duration: project.duration) else {
+            let requested = Double(fingerX / move.pps) + center - move.initialCenter
+            let atStart = move.original.lowerBound <= 0.000001 && requested < -0.000001
+            let atEnd = move.original.upperBound >= move.duration - 0.000001 && requested > 0.000001
+            if atStart || atEnd {
+                showEditorSnackbar("프로젝트 시작 또는 끝 경계입니다.", icon: "arrow.left.and.right")
+            }
+            return
+        }
+        // 실제 저장할 변경이 있는 경우에만 한 번 Undo를 기록합니다.
+        pushUndo()
+        overlays[index] = updated
+        project.overlays = overlays
+        trackDrag = nil
+        persist()
+        if let row = studioTracks.first(where: { $0.id == .overlay(move.id) }) { selectTrack(row) }
     }
 
     func updateTrackTrim(_ row: StudioTrack, leading: Bool, translation: CGFloat, pps: CGFloat) {

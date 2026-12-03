@@ -596,6 +596,56 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(drag.displayRange(duration: 18), 15...18)
     }
 
+    func testTextHoldCorrectsInitialVerticalIntentAndIgnoresScrollOffset() {
+        XCTAssertNil(TimelineHeldClip.textMovementAxis(CGPoint(x: 2, y: 7), previous: nil))
+        let first = TimelineHeldClip.textMovementAxis(CGPoint(x: 1, y: 12), previous: nil)
+        XCTAssertEqual(first, true)
+        XCTAssertEqual(TimelineHeldClip.textMovementAxis(CGPoint(x: 2, y: 40), previous: first), true)
+        let sideways = TimelineHoldMovement(finger: CGPoint(x: 38, y: 13), scrollDelta: 80,
+                                            viewportPosition: CGPoint(x: 170, y: 90))
+        let corrected = TimelineHeldClip.textMovementAxis(sideways.finger, previous: first)
+        XCTAssertEqual(corrected, false)
+        XCTAssertEqual(TimelineHeldClip.textMovementAxis(CGPoint(x: -30, y: 4), previous: corrected), false)
+    }
+
+    func testTextTimeMoveUsesActualViewportCenterAndFinalFingerPosition() throws {
+        let item = CanvasOverlay(text: "텍스트", x: 0.5, y: 0.5,
+            motion: [MotionPoint(time: 3, x: 0.5, y: 0.5)],
+            visibleFrom: 2, visibleUntil: 5)
+        let layouts: [(CGFloat, CGFloat)] = [(280, 30), (740, 60)]
+        for (width, pps) in layouts {
+            var move = TimelineTextTimeMove(id: item.id, original: item.interval(duration: 18),
+                duration: 18, pps: pps, viewportWidth: width, initialCenter: 6)
+            move.fingerX = 2 * pps
+            XCTAssertEqual(move.previewDrag(center: 6).displayRange(duration: 18), 4...7)
+            XCTAssertEqual(move.previewDrag(center: 8).displayRange(duration: 18), 6...9)
+            XCTAssertEqual(move.range(fingerX: -pps, center: 6), 1...4)
+            // 최종 저장은 마지막 미리보기 drag가 아니라 실제 드롭 좌표를 사용합니다.
+            let updated = try XCTUnwrap(move.applying(to: item, fingerX: 3 * pps, center: 8, duration: 18))
+            XCTAssertEqual(updated.interval(duration: 18), 7...10)
+            XCTAssertEqual(updated.motion?.first?.time, 8)
+            XCTAssertEqual(updated.id, item.id)
+            XCTAssertEqual(item.interval(duration: 18), 2...5)
+            XCTAssertEqual(move.range(fingerX: -10000, center: 6), 0...3)
+            XCTAssertEqual(move.range(fingerX: 10000, center: 6), 15...18)
+            XCTAssertNil(move.applying(to: item, fingerX: 0, center: 6, duration: 18))
+            var locked = item
+            locked.locked = true
+            XCTAssertNil(move.applying(to: locked, fingerX: pps, center: 6, duration: 18))
+            XCTAssertNil(move.applying(to: item, fingerX: pps, center: 6, duration: 17))
+        }
+    }
+
+    func testFullDurationTextMoveCannotShrinkOrProduceAChange() {
+        let item = CanvasOverlay(text: "전체", x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: 18)
+        let move = TimelineTextTimeMove(id: item.id, original: 0...18, duration: 18,
+            pps: 30, viewportWidth: 600, initialCenter: 9)
+        XCTAssertFalse(move.hasRoom)
+        XCTAssertEqual(move.range(fingerX: 120, center: 9), 0...18)
+        XCTAssertNil(move.applying(to: item, fingerX: 120, center: 9, duration: 18))
+        XCTAssertNil(move.applying(to: item, fingerX: -120, center: 9, duration: 18))
+    }
+
     func testTimelineWorkspaceVisibilityAndEdgeScroll() {
         XCTAssertTrue(TimelineWorkspaceMath.isVisible(4...6, center: 5, width: 200, pps: 60))
         XCTAssertFalse(TimelineWorkspaceMath.isVisible(15...16, center: 5, width: 200, pps: 60))
