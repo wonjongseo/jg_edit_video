@@ -225,6 +225,76 @@ final class EditorPerformanceTests: XCTestCase {
         }
     }
 
+    func testIPadSnapProfileWorksInNarrowAndWideViewports() {
+        for width in [false,true] {
+            var snap = TimelineKeyframeSnap(keys:[2],preferredKeys:[1],wideViewport:width,ipadInput:true)
+            XCTAssertEqual(snap.resolve(0.89,pixelsPerSecond:100,enabled:true),1)
+            XCTAssertEqual(snap.resolve(1.17,pixelsPerSecond:100,enabled:true),1)
+            XCTAssertEqual(snap.resolve(1.19,pixelsPerSecond:100,enabled:true),1.19)
+            XCTAssertEqual(snap.resolve(1.91,pixelsPerSecond:100,enabled:true),2)
+            XCTAssertEqual(snap.resolve(2.13,pixelsPerSecond:100,enabled:true),2)
+            XCTAssertEqual(snap.resolve(2.15,pixelsPerSecond:100,enabled:true),2.15)
+        }
+        // 폰 및 기존 Catalyst 감도는 변경되지 않습니다.
+        var phone = TimelineKeyframeSnap(keys:[2],preferredKeys:[1])
+        XCTAssertEqual(phone.resolve(0.89,pixelsPerSecond:100,enabled:true),0.89)
+        XCTAssertEqual(phone.resolve(1.91,pixelsPerSecond:100,enabled:true),1.91)
+        var mac = TimelineKeyframeSnap(keys:[2],preferredKeys:[1],wideViewport:true)
+        XCTAssertEqual(mac.resolve(0.89,pixelsPerSecond:100,enabled:true),0.89)
+        XCTAssertEqual(mac.resolve(1.91,pixelsPerSecond:100,enabled:true),1.91)
+    }
+
+    func testIPadSnapRetainsLatchDuringBatchedCallbacksAndReleaseSpike() {
+        var snap = TimelineKeyframeSnap(keys:[1],ipadInput:true)
+        _ = snap.resolve(0.8,pixelsPerSecond:100,enabled:true,velocity:0,sampleTime:1,samplePosition:0)
+        XCTAssertEqual(snap.resolve(0.9,pixelsPerSecond:100,enabled:true,velocity:0,
+            sampleTime:1.08,samplePosition:10),1)
+        // 1ms 간격의 콜백과 동일 시간의 반복 이벤트는 실제 빠른 이동의 증거가 아닙니다.
+        XCTAssertEqual(snap.resolve(0.91,pixelsPerSecond:100,enabled:true,velocity:900,
+            sampleTime:1.081,samplePosition:11),1)
+        XCTAssertEqual(snap.resolve(0.91,pixelsPerSecond:100,enabled:true,velocity:900,
+            sampleTime:1.081,samplePosition:11),1)
+        XCTAssertEqual(snap.resolve(0.92,pixelsPerSecond:100,enabled:true,velocity:900,
+            sampleTime:1.09,samplePosition:12),1)
+        // 종료 이벤트에 오래된 UIKit 속도가 섞여도 확정된 느린 이동을 취소하지 않습니다.
+        XCTAssertEqual(snap.resolve(0.93,pixelsPerSecond:100,enabled:true,velocity:900,
+            sampleTime:1.10,samplePosition:13,isEnding:true),1)
+        XCTAssertEqual(snap.latched,1)
+    }
+
+    func testIPadFastBatchedDragDoesNotSnapOnRelease() {
+        var snap = TimelineKeyframeSnap(keys:[1],ipadInput:true)
+        _ = snap.resolve(0.7,pixelsPerSecond:100,enabled:true,velocity:0,sampleTime:1,samplePosition:0)
+        XCTAssertEqual(snap.resolve(0.75,pixelsPerSecond:100,enabled:true,velocity:0,
+            sampleTime:1.003,samplePosition:5),0.75)
+        XCTAssertEqual(snap.resolve(0.95,pixelsPerSecond:100,enabled:true,velocity:0,
+            sampleTime:1.02,samplePosition:25),0.95)
+        XCTAssertEqual(snap.resolve(0.97,pixelsPerSecond:100,enabled:true,velocity:0,
+            sampleTime:1.08,samplePosition:27,isEnding:true),0.97)
+        XCTAssertNil(snap.latched)
+    }
+
+    func testIPadSlowCrossingRecoversAfterStationaryCallback() {
+        var snap = TimelineKeyframeSnap(keys:[1],ipadInput:true)
+        _ = snap.resolve(0.7,pixelsPerSecond:100,enabled:true,sampleTime:1,samplePosition:0)
+        _ = snap.resolve(0.86,pixelsPerSecond:100,enabled:true,sampleTime:1.08,samplePosition:16)
+        _ = snap.resolve(0.86,pixelsPerSecond:100,enabled:true,sampleTime:1.09,samplePosition:16)
+        XCTAssertEqual(snap.resolve(1.145,pixelsPerSecond:100,enabled:true,
+            sampleTime:1.19,samplePosition:44.5),1)
+    }
+
+    func testIPadRealSlowMovementReenablesSnapAfterFastDrag() {
+        var snap = TimelineKeyframeSnap(keys:[1],ipadInput:true)
+        _ = snap.resolve(0.8,pixelsPerSecond:100,enabled:true,sampleTime:1,samplePosition:0)
+        XCTAssertEqual(snap.resolve(0.95,pixelsPerSecond:100,enabled:true,
+            sampleTime:1.01,samplePosition:15),0.95)
+        XCTAssertEqual(snap.resolve(0.96,pixelsPerSecond:100,enabled:true,
+            sampleTime:1.05,samplePosition:16),1)
+        XCTAssertEqual(snap.resolve(0.96,pixelsPerSecond:100,enabled:false,
+            sampleTime:1.06,samplePosition:16),0.96)
+        XCTAssertNil(snap.latched)
+    }
+
     func testKeyframeMarkerAndSnapShareExactTrimmedSpeedEndpoints() {
         var clip = EditClip(fileName:"test.mov",sourceDuration:5,start:0.1,end:3.1,speed:0.7)
         var tracks = VisualMotionTracks()

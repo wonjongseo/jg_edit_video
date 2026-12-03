@@ -230,3 +230,9 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 | 작업 브랜치 | 플랫폼 | 검증 |
 |---|---|---|
 | fix/apple-pan-zoom-endpoint-keyframes | iPhone/iPad/Mac Catalyst 공통 A/B 두 점 표시·스냅, 슬라이더 저장 시 이전 A/B 대체, 필요할 때만 식별된 내부 보호 키. Android는 전용 A/B UI/렌더 미구현으로 변경 없음. | 모델 XCTest 4개 추가, QA-17o Xcode/실기기/출력 대기 |
+
+## v1.1.54 — iPad 스냅 입력 재회귀
+
+| 작업 브랜치 | 플랫폼 | 검증 |
+|---|---|---|
+| fix/ipad-keyframe-snap-input | iPad 실제 입력 시각/짧은 표본 보정 및 독립 거리 12/18pt(다른 행 10/14pt); iPhone 기존 8/16pt 및 4/6pt, Mac 기존 규칙 유지. Android 미변경. | 모델 XCTest 5개 추가, QA-17p Xcode/실기기 대기 |

@@ -76,9 +76,12 @@ struct TimelineKeyframeSnap {
     private let preferredKeys: [Double]
     private let preferredSet: Set<Double>
     private let otherKeys: [Double]
+    private let preferredEnter: Double
+    private let preferredRelease: Double
     private let otherEnter: Double
     private let otherRelease: Double
     private let correctSparseSamples: Bool
+    private let ipadInput: Bool
     private(set) var latched: Double?
     private var lastSample: (raw: Double, position: Double?, time: Double)?
     private var lastIntervalWasSlow = false
@@ -87,16 +90,21 @@ struct TimelineKeyframeSnap {
     // 상세 시간축(keys만 전달)은 모든 키를 선택 대상으로 취급합니다.
     // 넓은 타임라인에서 다른 행의 표식은 실제 8pt 범위에서도 놓치지 않도록 합니다.
     init(keys: [Double] = [], preferredKeys: [Double]? = nil, wideViewport: Bool = false,
-         correctSparseSamples: Bool = false) {
+         correctSparseSamples: Bool = false, ipadInput: Bool = false) {
         let preferred = Set((preferredKeys ?? keys).filter(\.isFinite))
         let all = Set((keys + (preferredKeys ?? [])).filter(\.isFinite))
         self.preferredSet = preferred
         self.preferredKeys = preferred.sorted()
         self.otherKeys = all.subtracting(preferred).sorted()
         self.keys = all.sorted()
-        otherEnter = wideViewport ? 8 : 4
-        otherRelease = wideViewport ? 10 : 6
-        self.correctSparseSamples = correctSparseSamples || wideViewport
+        // iPad의 좌우 분할 편집에서도 물리적 입력 허용 범위가 줄지 않게 합니다.
+        // 폰 및 Catalyst의 기존 거리/속도 규칙은 유지합니다.
+        self.ipadInput = ipadInput
+        preferredEnter = ipadInput ? 12 : Self.enterDistance
+        preferredRelease = ipadInput ? 18 : Self.releaseDistance
+        otherEnter = ipadInput ? 10 : (wideViewport ? 8 : 4)
+        otherRelease = ipadInput ? 14 : (wideViewport ? 10 : 6)
+        self.correctSparseSamples = correctSparseSamples || wideViewport || ipadInput
     }
 
     mutating func resolve(_ raw: Double, pixelsPerSecond: Double, enabled: Bool,
@@ -123,7 +131,18 @@ struct TimelineKeyframeSnap {
                 } else {
                     travel = abs(raw - previous.raw) * pixelsPerSecond
                 }
-                if elapsed > 0 {
+                if ipadInput, elapsed < 0.006 {
+                    // 중복/극단적으로 가까운 이벤트는 다음 정상 표본에 합칩니다.
+                    // 신규 부착이나 빠른 상태 해제는 하지 않으며, 기존 부착만 작은
+                    // 떨림에서 유지합니다. 큰 변위는 즉시 자유 탐색으로 돌려보냅니다.
+                    if !fast, travel <= 3, let old = latched {
+                        let radius = preferredSet.contains(old) ? preferredRelease : otherRelease
+                        if abs(raw - old) * pixelsPerSecond <= radius { return old }
+                    }
+                    if travel > 3 { fast = true }
+                    latched = nil
+                    return raw
+                } else if elapsed > 0 {
                     lastSample = (raw, position, time)
                     if travel > 0.0001 {
                         // 콜백 간격이 길어도 짧은 급가속을 저속으로 오인하지 않습니다.
@@ -132,7 +151,8 @@ struct TimelineKeyframeSnap {
                         // 실제 이동이 저속인 경우에는 측정값을 우선하고, 중간/고속에서는
                         // 네이티브 고속 신호도 반영하여 빠른 드래그 자석을 차단합니다.
                         speed = measured
-                        if let nativeSpeed, nativeSpeed >= Self.fastVelocity, isEnding || measured > Self.resumeVelocity {
+                        if let nativeSpeed, nativeSpeed >= Self.fastVelocity,
+                           measured > Self.resumeVelocity || (isEnding && !ipadInput) {
                             speed = max(measured, nativeSpeed)
                         }
                         if correctSparseSamples, measured <= Self.resumeVelocity, lastIntervalWasSlow, !isEnding {
@@ -143,7 +163,7 @@ struct TimelineKeyframeSnap {
                         // 손을 떼거나 멈춘 이벤트의 0 속도로 빠른 상태를 해제하지 않습니다.
                         speed = nil
                         canResume = false
-                        lastIntervalWasSlow = false
+                        if !ipadInput || elapsed > 0.12 { lastIntervalWasSlow = false }
                     }
                 } else {
                     // 같은 시간에 들어온 중복 이벤트의 변위는 다음 정상 표본에 합칩니다.
@@ -188,7 +208,7 @@ struct TimelineKeyframeSnap {
             let step = abs(raw - from) * pixelsPerSecond
             // 느린 연속 표본 사이에서만 좁은 자석 범위를 건너뛴 키를 보완합니다.
             // 먼 거리 점프/빠른 이동/종료 이벤트에서는 교차 스냅을 하지 않습니다.
-            guard step <= 2 * Self.releaseDistance else { return nil }
+            guard step <= 2 * preferredRelease else { return nil }
             let index = lowerBound(in: sorted)
             let key: Double?
             if from < raw {
@@ -200,14 +220,14 @@ struct TimelineKeyframeSnap {
             guard let key, key >= min(from, raw), key <= max(from, raw), distance(key) <= release else { return nil }
             return key
         }
-        let preferred = nearest(in: preferredKeys).flatMap { distance($0) <= Self.enterDistance ? $0 : nil }
+        let preferred = nearest(in: preferredKeys).flatMap { distance($0) <= preferredEnter ? $0 : nil }
         let other = nearest(in: otherKeys).flatMap { distance($0) <= otherEnter ? $0 : nil }
         // 예전 선택 키의 부착 우선권을 보존하고, 나머지 표식은 보조 자석으로 동작합니다.
-        let candidate = preferred ?? crossed(in: preferredKeys, release: Self.releaseDistance) ??
+        let candidate = preferred ?? crossed(in: preferredKeys, release: preferredRelease) ??
             other ?? crossed(in: otherKeys, release: otherRelease)
         if let old = latched {
             let selected = preferredSet.contains(old)
-            let release = selected ? Self.releaseDistance : otherRelease
+            let release = selected ? preferredRelease : otherRelease
             if distance(old) <= release {
                 if let candidate, candidate != old {
                     let candidateSelected = preferredSet.contains(candidate)

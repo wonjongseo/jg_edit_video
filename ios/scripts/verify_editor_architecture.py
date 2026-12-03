@@ -99,8 +99,8 @@ assert "samplePosition: Double(x)" in time_strip
 assert "CACurrentMediaTime()" in workspace
 assert "timelineScrubPPS ?? (60 * zoom)" in timeline
 assert "timelineScrubPPS = nil" in playback
-assert "otherEnter = wideViewport ? 8 : 4" in snap_model
-assert "otherRelease = wideViewport ? 10 : 6" in snap_model
+assert "otherEnter = ipadInput ? 10 : (wideViewport ? 8 : 4)" in snap_model
+assert "otherRelease = ipadInput ? 14 : (wideViewport ? 10 : 6)" in snap_model
 assert "correctSparseSamples" in playback and "correctSparseSamples" in time_strip
 assert "measured <= Self.resumeVelocity, lastIntervalWasSlow, !isEnding" in snap_model
 print("QA-17n static device-consistent keyframe snap routing check passed.")
@@ -121,3 +121,21 @@ assert "if fraction >= 1 { return range.upperBound }" in motion_model
 assert "panZoomEndSelected = false; updatePanZoom(next)" in motion_view
 assert "panZoomEndSelected = true; updatePanZoom(next)" in motion_view
 print("QA-17o static Pan & Zoom endpoint-only timeline and storage routing check passed.")
+
+
+# QA-17p: iPad의 좁은 창/빠른 갱신에서만 입력 보정 및 독립적인 감도를 사용한다.
+assert "preferredEnter = ipadInput ? 12 : Self.enterDistance" in snap_model
+assert "preferredRelease = ipadInput ? 18 : Self.releaseDistance" in snap_model
+assert "static let enterDistance = 8.0" in snap_model and "static let releaseDistance = 16.0" in snap_model
+assert "if ipadInput, elapsed < 0.006" in snap_model
+assert "if travel > 3 { fast = true }" in snap_model
+assert "measured > Self.resumeVelocity || (isEnding && !ipadInput)" in snap_model
+assert "if !ipadInput || elapsed > 0.12 { lastIntervalWasSlow = false }" in snap_model
+assert "return UIDevice.current.userInterfaceIdiom == .pad" in playback
+assert "#if targetEnvironment(macCatalyst)" in playback
+assert playback.count("ipadInput: TimelineKeyframeSnap.usesIPadInputCalibration") == 2
+assert time_strip.count("ipadInput: TimelineKeyframeSnap.usesIPadInputCalibration") == 2
+assert "TimelineTimestampedPan(target: self" in workspace
+assert "touches.first?.timestamp ?? event.timestamp" in workspace
+assert "(recognizer as? TimelineTimestampedPan)?.inputTimestamp ?? CACurrentMediaTime()" in workspace
+print("QA-17p static iPad input clock, snap profile and legacy phone routing check passed.")

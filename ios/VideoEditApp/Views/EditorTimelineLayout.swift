@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import QuartzCore
 import AVKit
 import PhotosUI
@@ -777,6 +778,32 @@ struct TimelineTextClipFramesKey: PreferenceKey {
     }
 }
 
+// UIKit callback 처리 시간 대신 실제 이벤트 발생 시각을 전달합니다.
+private final class TimelineTimestampedPan: UIPanGestureRecognizer {
+    private(set) var inputTimestamp: TimeInterval?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        inputTimestamp = touches.first?.timestamp ?? event.timestamp
+        super.touchesBegan(touches, with: event)
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        inputTimestamp = touches.first?.timestamp ?? event.timestamp
+        super.touchesMoved(touches, with: event)
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        inputTimestamp = touches.first?.timestamp ?? event.timestamp
+        super.touchesEnded(touches, with: event)
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        inputTimestamp = touches.first?.timestamp ?? event.timestamp
+        super.touchesCancelled(touches, with: event)
+    }
+    override func reset() {
+        super.reset()
+        inputTimestamp = nil
+    }
+}
+
 struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let labelWidth: CGFloat
     let canBegin: (CGPoint) -> Bool
@@ -836,7 +863,12 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             return value
         }()
         private lazy var horizontalPan: UIPanGestureRecognizer = {
-            let value = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            let value: UIPanGestureRecognizer
+            if TimelineKeyframeSnap.usesIPadInputCalibration {
+                value = TimelineTimestampedPan(target: self, action: #selector(handlePan(_:)))
+            } else {
+                value = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            }
             value.minimumNumberOfTouches = 1
             value.maximumNumberOfTouches = 1
             value.cancelsTouchesInView = true
@@ -903,7 +935,9 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             guard !started, hold.state != .began, hold.state != .changed, configuration.canBeginPan() else { return false }
             let velocity = horizontalPan.velocity(in: scrollView)
             let translation = horizontalPan.translation(in: scrollView)
-            let direction = velocity == .zero ? translation : velocity
+            let direction = (TimelineKeyframeSnap.usesIPadInputCalibration &&
+                             max(abs(translation.x), abs(translation.y)) >= 6) || velocity == .zero
+                ? translation : velocity
             return TimelineWorkspaceMath.prefersHorizontalPan(dx: direction.x, dy: direction.y)
         }
 
@@ -982,7 +1016,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             guard let scrollView else { return }
             let translation = recognizer.translation(in: scrollView).x
             let velocity = recognizer.velocity(in: scrollView).x
-            let sampleTime = CACurrentMediaTime()
+            let sampleTime = (recognizer as? TimelineTimestampedPan)?.inputTimestamp ?? CACurrentMediaTime()
             switch recognizer.state {
             case .began:
                 guard !started else { return }
