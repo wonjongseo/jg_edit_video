@@ -661,6 +661,32 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(TextDictationPolicy.appending("  Hello  ", to: ""), "Hello")
     }
 
+    func testModernDictationReplacesVolatileSegmentsAndPreservesFinalizedText() {
+        var transcript = TextDictationTranscript(locale: Locale(identifier: "ko-KR"))
+        XCTAssertEqual(transcript.apply("안", start: 0, end: 1, final: false), "안")
+        XCTAssertEqual(transcript.apply("안녕하세요", start: 0, end: 1.5, final: false), "안녕하세요")
+        XCTAssertEqual(transcript.apply("안녕하세요", start: 0, end: 1.5, final: true), "안녕하세요")
+        XCTAssertEqual(transcript.apply("여러", start: 1.5, end: 2, final: false), "안녕하세요 여러")
+        XCTAssertEqual(transcript.apply("여러분", start: 1.5, end: 2.5, final: false), "안녕하세요 여러분")
+        XCTAssertEqual(transcript.apply("", start: 1.5, end: 2.5, final: false), "안녕하세요")
+        XCTAssertEqual(transcript.apply("여러분", start: 1.5, end: 2.5, final: true), "안녕하세요 여러분")
+        XCTAssertEqual(transcript.apply("틀린 가설", start: 0, end: 1.5, final: false), "안녕하세요 여러분")
+    }
+
+    func testModernDictationJapaneseSegmentsDoNotInsertSpaces() {
+        var transcript = TextDictationTranscript(locale: Locale(identifier: "ja-JP"))
+        XCTAssertEqual(transcript.apply("こんにちは", start: 0, end: 1, final: true), "こんにちは")
+        XCTAssertEqual(transcript.apply("世界", start: 1, end: 2, final: true), "こんにちは世界")
+    }
+
+    func testSiriDisabledErrorHasActionableDeviceSettingsMessage() {
+        let error = NSError(domain: "kLSRErrorDomain", code: 201, userInfo: nil)
+        let message = TextDictationPolicy.errorMessage(error)
+        XCTAssertTrue(message.contains("Siri"))
+        XCTAssertTrue(message.contains("받아쓰기"))
+        XCTAssertTrue(message.contains("MDM"))
+    }
+
     func testCaptionRecognitionCancellationBeforeContinuation() async {
         let gate = CaptionRecognitionGate()
         gate.cancel()
@@ -4913,6 +4939,21 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(draft.addKeyIfMissing(at: 5))
         XCTAssertTrue(draft.addKeyIfMissing(at: 2))
         XCTAssertEqual(draft.times.count, 2)
+    }
+
+    func testInitialTimelineActualViewportMatchesStoredGeometryAndRestoredCursor() {
+        let duration = 18.0
+        let cursor = 13.0
+        let wide: CGFloat = 1200
+        let narrow: CGFloat = 300
+        let requested: CGFloat = 1
+        let wideZoom = TimelineZoomLayout.resolvedZoom(duration: duration, width: wide, requested: requested, fitActive: false)
+        XCTAssertEqual(TimelineZoomLayout.center(playhead: cursor, offset: 0, duration: duration, width: wide, zoom: wideZoom), 9, accuracy: 0.001)
+        let narrowZoom = TimelineZoomLayout.resolvedZoom(duration: duration, width: narrow, requested: requested, fitActive: false)
+        XCTAssertEqual(TimelineZoomLayout.center(playhead: cursor, offset: 0, duration: duration, width: narrow, zoom: narrowZoom), cursor, accuracy: 0.001)
+        let fit = TimelineZoomLayout.resolvedZoom(duration: duration, width: wide, requested: requested, fitActive: true)
+        XCTAssertEqual(TimelineZoomLayout.resolvedZoom(duration: duration, width: wide, requested: fit, fitActive: true), fit, accuracy: 0.00001)
+        XCTAssertEqual(TimelineZoomLayout.center(playhead: cursor, offset: 0, duration: duration, width: wide, zoom: fit), duration / 2, accuracy: 0.00001)
     }
 
     func testDynamicTimelineZoomFitsLongProjectsWithoutChangingPlayhead() {

@@ -24,8 +24,15 @@ struct EditorView: View {
         nonmutating set { editorProject = EditorProjectState(project: newValue, previous: editorProject) }
     }
 
-    init(project: EditProject) {
-        _editorProject = State(initialValue: EditorProjectState(project: project))
+    init(project: EditProject, initialCursor: Double? = nil) {
+        let state = EditorProjectState(project: project)
+        _editorProject = State(initialValue: state)
+        if let initialCursor {
+            let cursor = ProjectLibrary.boundedEditorCursor(initialCursor, duration: project.duration)
+            _playhead = State(initialValue: cursor)
+            _editorCursorRestored = State(initialValue: true)
+            _selectedClipID = State(initialValue: state.mainClipIndex.clip(at: cursor)?.id ?? project.clips.last?.id)
+        }
     }
 
     @State var player = AVPlayer()
@@ -212,7 +219,7 @@ struct EditorView: View {
     @State var titleDraft = ""
     @StateObject var textDictation = TextDictationController()
     @AppStorage("editor.dictation.language") var textDictationLanguage = ""
-    @State var textDictationLanguages: [String] = []
+    @State var showTextDictationLanguagePicker = false
     @State var showTitleEditor = false
     @State var projectNameDraft = ""
     @State var showProjectNameEditor = false

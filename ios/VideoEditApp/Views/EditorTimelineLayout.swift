@@ -293,7 +293,7 @@ extension EditorView {
     }
 
     func timelineRangeVisible(_ range: ClosedRange<Double>, width: CGFloat, pps: CGFloat) -> Bool {
-        TimelineWorkspaceMath.isVisible(range, center: timelineCenterTime, width: width, pps: pps)
+        TimelineWorkspaceMath.isVisible(range, center: timelineRenderCenter(width: width, pps: pps), width: width, pps: pps)
     }
 
     func updateTimelineViewport(_ frame: CGRect, labelWidth: CGFloat) {
@@ -302,8 +302,8 @@ extension EditorView {
             let widthChanged = abs(timelineViewportFrame.width - value.width) > 0.5
             timelineViewportFrame = value
             if widthChanged, value.width > 0, timelineHeldClip == nil, timelinePanTrim == nil {
-                timelineZoom = timelineFitActive ? TimelineZoomLayout.fit(duration: project.duration, width: value.width) :
-                    min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: project.duration, width: value.width), timelineZoom))
+                timelineZoom = TimelineZoomLayout.resolvedZoom(duration: project.duration, width: value.width,
+                                                             requested: timelineZoom, fitActive: timelineFitActive)
                 lastScale = timelineZoom
             }
         }
@@ -735,6 +735,12 @@ enum TimelineZoomLayout {
     static func fit(duration: Double, width: CGFloat) -> CGFloat {
         guard duration.isFinite, duration > 0, width.isFinite, width > 0 else { return 1 }
         return min(maximum, max(minimum(duration: duration, width: width), width * 0.92 / (60 * CGFloat(duration))))
+    }
+    // 첫 GeometryReader 패스부터 실제 폭 기준으로 배율/중심을 결정합니다.
+    static func resolvedZoom(duration: Double, width: CGFloat, requested: CGFloat, fitActive: Bool) -> CGFloat {
+        guard width.isFinite, width > 0 else { return requested }
+        if fitActive { return fit(duration: duration, width: width) }
+        return min(maximum, max(minimum(duration: duration, width: width), requested))
     }
     static func fits(duration: Double, width: CGFloat, zoom: CGFloat) -> Bool {
         duration.isFinite && duration > 0 && width.isFinite && width > 0 && zoom.isFinite && zoom > 0 &&

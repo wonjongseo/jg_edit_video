@@ -138,7 +138,8 @@ extension EditorView {
                     updateTextDraft { $0.text = value }
                 }, onError: { message in
                     guard textMode, editingOverlay == id, project.id == projectID else { return }
-                    showEditorSnackbar(message, icon: "mic.slash")
+                    // 에러는 입력 패널에 지속 표시합니다(언어 선택 화면에서 재조회 가능).
+                    textFocused = false
                 }, restoreAudio: {
                     if scenePhase == .active && editorViewVisible {
                         do { try configurePlaybackAudio() }
@@ -157,6 +158,35 @@ extension EditorView {
         .disabled(textDictation.phase == .finishing || generatingCaptions || recorder != nil || preparingRecording)
         .accessibilityLabel(textDictation.isBusy ? "음성 입력 중지" : "음성으로 텍스트 입력")
         .accessibilityIdentifier("editor.textDictation.microphone")
+    }
+
+    private var textDictationLanguageControls: some View {
+        HStack(spacing: 8) {
+            Text(textDictation.phase == .listening ? "듣는 중…" :
+                 textDictation.phase == .preparing ? textDictation.preparationStatus :
+                 textDictation.phase == .finishing ? "마지막 음성 인식 중…" : "말해서 텍스트 입력")
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                .accessibilityIdentifier("editor.textDictation.status")
+            Spacer()
+            Button {
+                textFocused = false
+                showTextDictationLanguagePicker = true
+            } label: {
+                Label(textDictationLanguage.isEmpty ? "시스템 언어" :
+                      Locale.current.localizedString(forIdentifier: textDictationLanguage) ?? textDictationLanguage,
+                      systemImage: "globe")
+                    .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
+            }
+            .disabled(textDictation.isBusy)
+            .accessibilityIdentifier("editor.textDictation.language")
+        }
+        .padding(.horizontal, 12)
+        .sheet(isPresented: $showTextDictationLanguagePicker) {
+            TextDictationLanguagePicker(selection: $textDictationLanguage) {
+                textDictation.clearError()
+            }
+        }
     }
 
     func textModePanel(scrollOptions: Bool = false) -> some View {
@@ -206,30 +236,13 @@ extension EditorView {
                         .padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
                     textDictationButton
                 }.padding(.horizontal, 12).padding(.top, 12)
-                HStack(spacing: 8) {
-                    Text(textDictation.phase == .listening ? "듣는 중…" :
-                         textDictation.phase == .preparing ? "권한 및 마이크 준비 중…" :
-                         textDictation.phase == .finishing ? "마지막 음성 인식 중…" : "말해서 텍스트 입력")
-                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                        .accessibilityIdentifier("editor.textDictation.status")
-                    Spacer()
-                    Menu {
-                        Button("시스템 언어") { textDictationLanguage = "" }
-                        ForEach(textDictationLanguages, id: \.self) { language in
-                            Button(Locale.current.localizedString(forIdentifier: language) ?? language) {
-                                textDictationLanguage = language
-                            }
-                        }
-                    } label: {
-                        Label(textDictationLanguage.isEmpty ? "시스템 언어" :
-                              Locale.current.localizedString(forIdentifier: textDictationLanguage) ?? textDictationLanguage,
-                              systemImage: "globe")
-                            .font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                            .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
-                    }.disabled(textDictation.isBusy)
-                }.padding(.horizontal, 12)
-                .onAppear {
-                    textDictationLanguages = TextDictationController.supportedLanguages()
+                textDictationLanguageControls
+                if let message = textDictation.lastError {
+                    Text(message)
+                        .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .accessibilityIdentifier("editor.textDictation.error")
                 }
                 if textFocused {
                     Button("키보드 닫기") { textFocused = false }

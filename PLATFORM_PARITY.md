@@ -148,3 +148,13 @@ Apple 정적 확인/Xcode 빌드 대기, Android SDK/Gradle 및 실기기 검증
 | Android | 기존 feature/android-voice-text-input 병합 상태 유지 | 이번 Apple 빌드 문제 대상 아님 |
 
 별도 iPad/Mac 코드 복제 없이 기존 공통 Apple 소스에 수정. 플랫폼별 기존 권한/빌드 구성 및 Android 코드 보존.
+
+
+## v1.1.44 — Apple 타임라인 최초 표시 및 받아쓰기
+
+| 가지 | 대상 / 코드 | 검증 상태 |
+|---|---|---|
+| fix/timeline-initial-layout-and-dictation | iPhone/iPad/Mac Catalyst 공통 초기 커서 및 폭 기반 타임라인 배치, 최신 온디바이스 받아쓰기/언어 목록·상태·오류 개선 | 정적 검사; Xcode 스킴 빌드, XCTest 및 각 기기 QA-04c/QA-08e 대기 |
+| Android | 별도 네이티브 구현 유지 | 이번 Apple API 및 SwiftUI 문제와 다른 구현; Android 코드 변경 없음 |
+
+기존 최소 OS/사용자 데이터/자동 자막/서버 미사용 원칙 유지. 최신 Speech API의 실제 언어 및 모델 지원, 시스템 권한 및 관리 정책 차이는 기기별 확인 필요.

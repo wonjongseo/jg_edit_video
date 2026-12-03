@@ -18,12 +18,186 @@ enum TextDictationPolicy {
         guard !original.isEmpty else { return text }
         return original + (original.last?.isWhitespace == true ? "" : " ") + text
     }
+
+    static func requestedLocale(_ identifier: String) -> Locale {
+        // Locale.current는 지역/숫자 형식의 언어일 수 있으므로 시스템 언어는 선호 언어를 사용합니다.
+        Locale(identifier: identifier.isEmpty ? (Locale.preferredLanguages.first ?? Locale.current.identifier) : identifier)
+    }
+
+    static func errorMessage(_ error: Error) -> String {
+        let ns = error as NSError
+        if (ns.domain == "kLSRErrorDomain" && ns.code == 201) ||
+            (ns.localizedDescription.localizedCaseInsensitiveContains("Siri") &&
+             ns.localizedDescription.localizedCaseInsensitiveContains("disabled")) {
+            return "기기에서 Siri 또는 받아쓰기가 비활성화되어 있습니다. 시스템 설정의 키보드 > 받아쓰기 및 Siri 설정을 확인해 주세요. 관리 기기(MDM) 제한은 관리자에게 문의해야 합니다."
+        }
+        return "기기 내 음성 입력을 완료하지 못했습니다: " + ns.localizedDescription
+    }
 }
+
+// 최신 엔진의 결과는 전체 문자열이 아니라 시간 범위별 확정/미확정 문구입니다.
+// 수정된 가설과 무음(빈 결과)으로 같은 범위의 미확정 결과를 교체합니다.
+struct TextDictationTranscript {
+    private struct Piece {
+        let start: Double
+        let end: Double
+        let text: String
+        let final: Bool
+    }
+    private var pieces: [Piece] = []
+    private let separator: String
+    init(locale: Locale) {
+        let language = locale.language.languageCode?.identifier
+        separator = language == "ja" || language == "zh" ? "" : " "
+    }
+    mutating func apply(_ text: String, start: Double, end: Double, final: Bool) -> String {
+        guard start.isFinite, end.isFinite, end > start else { return value }
+        let overlaps: (Piece) -> Bool = { $0.start < end && start < $0.end }
+        // 확정 구간은 재생성된 미확정 결과가 덮어쓰지 못하게 합니다.
+        if !final && pieces.contains(where: { $0.final && overlaps($0) }) { return value }
+        pieces.removeAll { overlaps($0) && (final || !$0.final) }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { pieces.append(Piece(start: start, end: end, text: trimmed, final: final)) }
+        return value
+    }
+    var value: String { pieces.sorted { $0.start < $1.start }.map(\.text).joined(separator: separator) }
+}
+
+#if compiler(>=6.2)
+@available(iOS 26.0, macCatalyst 26.0, *)
+private enum TextDictationModernModule: Sendable {
+    case speech(SpeechTranscriber)
+    case dictation(DictationTranscriber)
+
+    var module: any SpeechModule {
+        switch self {
+        case .speech(let value): return value
+        case .dictation(let value): return value
+        }
+    }
+
+    static func select(locale: Locale) async -> Self? {
+        if SpeechTranscriber.isAvailable, let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
+            return .speech(SpeechTranscriber(locale: supported, transcriptionOptions: [],
+                                             reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange]))
+        }
+        if let supported = await DictationTranscriber.supportedLocale(equivalentTo: locale) {
+            return .dictation(DictationTranscriber(locale: supported, preset: .progressiveLongDictation))
+        }
+        return nil
+    }
+
+    @MainActor
+    func collect(_ receive: (String, CMTimeRange, Bool) -> Void) async throws {
+        switch self {
+        case .speech(let transcriber):
+            for try await result in transcriber.results {
+                try Task.checkCancellation()
+                receive(String(result.text.characters), result.range, result.isFinal)
+            }
+        case .dictation(let transcriber):
+            for try await result in transcriber.results {
+                try Task.checkCancellation()
+                receive(String(result.text.characters), result.range, result.isFinal)
+            }
+        }
+    }
+}
+
+// AVAudioConverter의 입력 콜백은 동기 호출입니다. 한 PCM 버퍼를 한 번만 공급합니다.
+@available(iOS 26.0, macCatalyst 26.0, *)
+private final class TextDictationConversionInput: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer: AVAudioPCMBuffer?
+    init(_ buffer: AVAudioPCMBuffer) { self.buffer = buffer }
+    func next(_ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        lock.lock(); defer { lock.unlock() }
+        guard let buffer else { status.pointee = .noDataNow; return nil }
+        self.buffer = nil
+        status.pointee = .haveData
+        return buffer
+    }
+}
+
+// 탭의 재사용 버퍼를 직접 AsyncStream에 보관하지 않습니다. 독립 PCM 버퍼로 변환하고
+// 동시 호출을 직렬화하며 입력 대기열이 가득 찬 경우 음성 손실을 숨기지 않고 종료합니다.
+@available(iOS 26.0, macCatalyst 26.0, *)
+private final class TextDictationAudioBridge: @unchecked Sendable {
+    private let lock = NSLock()
+    private let converter: AVAudioConverter?
+    private let format: AVAudioFormat
+    private let input: AsyncStream<AnalyzerInput>.Continuation
+    private let onFailure: @Sendable (String) -> Void
+    private var failed = false
+
+    init?(source: AVAudioFormat, format: AVAudioFormat, input: AsyncStream<AnalyzerInput>.Continuation,
+          onFailure: @escaping @Sendable (String) -> Void) {
+        let converter = source == format ? nil : AVAudioConverter(from: source, to: format)
+        guard source == format || converter != nil else { return nil }
+        self.converter = converter; self.format = format; self.input = input; self.onFailure = onFailure
+    }
+
+    func tap() -> AVAudioNodeTapBlock {
+        { [self] buffer, _ in append(buffer) }
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.lock(); defer { lock.unlock() }
+        guard !failed, buffer.frameLength > 0, buffer.format.sampleRate > 0 else { return }
+        let capacity = ceil(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 32
+        guard capacity.isFinite, capacity > 0, capacity <= Double(UInt32.max),
+              let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(capacity)) else {
+            fail("마이크 오디오 버퍼를 준비하지 못했습니다."); return
+        }
+        if let converter {
+            let provider = TextDictationConversionInput(buffer)
+            var conversionError: NSError?
+            let status = converter.convert(to: converted, error: &conversionError) { _, outStatus in
+                provider.next(outStatus)
+            }
+            guard status != .error else {
+                fail("마이크 오디오 형식을 변환하지 못했습니다."); return
+            }
+        } else {
+            converted.frameLength = buffer.frameLength
+            let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+            let destination = UnsafeMutableAudioBufferListPointer(converted.mutableAudioBufferList)
+            guard source.count == destination.count else {
+                fail("마이크 오디오 채널을 복사하지 못했습니다."); return
+            }
+            for index in source.indices {
+                guard let from = source[index].mData, let to = destination[index].mData,
+                      destination[index].mDataByteSize >= source[index].mDataByteSize else {
+                    fail("마이크 오디오 버퍼를 복사하지 못했습니다."); return
+                }
+                memcpy(to, from, Int(source[index].mDataByteSize))
+            }
+        }
+        if converted.frameLength > 0 {
+            switch input.yield(AnalyzerInput(buffer: converted)) {
+            case .dropped: fail("음성 인식 처리 속도가 늦어 중단했습니다. 다시 시도해 주세요.")
+            case .terminated: failed = true
+            case .enqueued: break
+            @unknown default: break
+            }
+        }
+    }
+
+    // 호출자는 lock을 소유합니다.
+    private func fail(_ message: String) {
+        failed = true
+        input.finish()
+        onFailure(message)
+    }
+}
+#endif
 
 @MainActor
 final class TextDictationController: ObservableObject {
     enum Phase: Equatable { case idle, preparing, listening, finishing }
     @Published private(set) var phase: Phase = .idle
+    @Published private(set) var preparationStatus = "권한 및 마이크 준비 중…"
+    @Published private(set) var lastError: String?
     var isBusy: Bool { phase != .idle }
     private var token: UUID?
     private var preparation: Task<Void, Never>?
@@ -32,6 +206,10 @@ final class TextDictationController: ObservableObject {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognition: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
+    private var modernCollector: Task<Void, Error>?
+    private var modernAnalysis: Task<Void, Never>?
+    private var modernEndInput: (() -> Void)?
+    private var modernCancel: (() -> Void)?
     private var tapInstalled = false
     private var ownsAudioSession = false
     private var original = ""
@@ -40,100 +218,228 @@ final class TextDictationController: ObservableObject {
     private var report: ((String) -> Void)?
     private var restoreAudio: (() -> Void)?
 
-    static func supportedLanguages() -> [String] {
-        SFSpeechRecognizer.supportedLocales().filter { locale in
-            SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true
-        }.map(\.identifier).sorted {
-            (Locale.current.localizedString(forIdentifier: $0) ?? $0) < (Locale.current.localizedString(forIdentifier: $1) ?? $1)
+    static func supportedLanguages() async -> [CaptionLanguageCatalog.Entry] {
+        let legacy = SFSpeechRecognizer.supportedLocales()
+        let offline = legacy.filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
+        var modern: [String] = []
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, macCatalyst 26.0, *) {
+            if SpeechTranscriber.isAvailable {
+                modern += (await SpeechTranscriber.supportedLocales).map(\.identifier)
+            }
+            modern += (await DictationTranscriber.supportedLocales).map(\.identifier)
         }
+        #endif
+        return CaptionLanguageCatalog.entries(legacy: legacy.map(\.identifier),
+            legacyOffline: offline.map(\.identifier), modern: modern)
+            .sorted {
+                if $0.offline != $1.offline { return $0.offline }
+                let a = Locale.current.localizedString(forIdentifier: $0.id) ?? $0.id
+                let b = Locale.current.localizedString(forIdentifier: $1.id) ?? $1.id
+                return a.localizedStandardCompare(b) == .orderedAscending
+            }
     }
+
+    func clearError() { lastError = nil }
 
     func start(original: String, localeIdentifier: String, onUpdate: @escaping (String) -> Void,
                onError: @escaping (String) -> Void, restoreAudio: @escaping () -> Void) {
         guard !isBusy else { return }
         let id = UUID()
         token = id; self.original = original; update = onUpdate; report = onError
-        self.restoreAudio = restoreAudio; receivedSpeech = false
-        phase = .preparing
+        self.restoreAudio = restoreAudio; receivedSpeech = false; lastError = nil
+        phase = .preparing; preparationStatus = "마이크 권한 확인 중…"
         preparation = Task { [weak self] in
             guard let self else { return }
-            let permission = await withCheckedContinuation { continuation in
-                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-            }
-            guard self.token == id, !Task.isCancelled else { return }
-            guard permission == .authorized else {
-                self.fail("설정에서 음성 인식 권한을 허용해 주세요.", id: id); return
-            }
             let microphonePermission = await AVAudioApplication.requestRecordPermission()
             guard self.token == id, !Task.isCancelled else { return }
             guard microphonePermission else {
                 self.fail("설정에서 마이크 접근을 허용해 주세요.", id: id); return
             }
-            self.preparation = nil
-            let locale = localeIdentifier.isEmpty ? Locale.current : Locale(identifier: localeIdentifier)
-            guard let recognizer = SFSpeechRecognizer(locale: locale),
-                  recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
-                self.fail("선택한 언어의 기기 내 음성 인식을 사용할 수 없습니다. 다른 언어를 선택하거나 키보드를 이용해 주세요.", id: id)
-                return
-            }
+            let locale = TextDictationPolicy.requestedLocale(localeIdentifier)
             do {
-                let session = AVAudioSession.sharedInstance()
-                self.ownsAudioSession = true
-                try session.setCategory(.playAndRecord, mode: .measurement)
-                try session.setActive(true)
-                let engine = AVAudioEngine()
-                self.engine = engine
-                let node = engine.inputNode
-                let format = node.outputFormat(forBus: 0)
-                guard format.sampleRate > 0, format.channelCount > 0 else {
-                    self.fail("사용할 수 있는 마이크 입력이 없습니다.", id: id); return
-                }
-                let request = SFSpeechAudioBufferRecognitionRequest()
-                request.requiresOnDeviceRecognition = true
-                request.shouldReportPartialResults = true
-                request.taskHint = .dictation
-                self.request = request; self.recognizer = recognizer
-                self.recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                    let text = result?.bestTranscription.formattedString
-                    let final = result?.isFinal == true
-                    let errorMessage = error?.localizedDescription
-                    Task { @MainActor [weak self] in
-                        guard let self, self.token == id else { return }
-                        // 부분 결과는 전체 가설 문자열입니다. 매 콜백을 덧붙이지 않습니다.
-                        if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            self.receivedSpeech = true
-                            self.update?(TextDictationPolicy.appending(text, to: self.original))
-                        }
-                        if final {
-                            let empty = !self.receivedSpeech
-                            let report = self.report
-                            self.cancel()
-                            if empty { report?("말을 인식하지 못했습니다. 다시 시도해 주세요.") }
-                        } else if let errorMessage {
-                            let report = self.report
-                            let keepPartial = self.phase == .finishing && self.receivedSpeech
-                            self.cancel()
-                            if !keepPartial { report?("음성 입력을 완료하지 못했습니다: " + errorMessage) }
-                        }
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, macCatalyst 26.0, *) {
+                    self.preparationStatus = "기기 내 음성 인식 준비 중…"
+                    // 최신 공개 API는 구형 Siri 음성 인식 권한 요청을 필요로 하지 않습니다.
+                    if let module = await TextDictationModernModule.select(locale: locale) {
+                        try self.checkSession(id)
+                        try await self.startModern(module, locale: locale, id: id)
+                        return
                     }
+                    try self.checkSession(id)
                 }
-                node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-                    request.append(buffer)
-                }
-                self.tapInstalled = true
-                engine.prepare()
-                try engine.start()
-                self.phase = .listening
-                // 끝나지 않는 마이크 세션을 제한합니다. 다시 누르면 이어서 입력할 수 있습니다.
-                self.ending = Task { [weak self] in
-                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                    guard let self, self.token == id else { return }
-                    self.stop()
-                }
+                #endif
+                try await self.startLegacy(locale: locale, useSystemLanguage: localeIdentifier.isEmpty, id: id)
+            } catch is CancellationError {
+                if self.token == id { self.cancel() }
             } catch {
-                self.fail("마이크를 시작하지 못했습니다: " + error.localizedDescription, id: id)
+                self.fail(TextDictationPolicy.errorMessage(error), id: id)
             }
         }
+    }
+
+    private func checkSession(_ id: UUID) throws {
+        try Task.checkCancellation()
+        guard token == id else { throw CancellationError() }
+    }
+
+    private func prepareMicrophone() throws -> (AVAudioEngine, AVAudioFormat) {
+        let session = AVAudioSession.sharedInstance()
+        ownsAudioSession = true
+        try session.setCategory(.playAndRecord, mode: .measurement)
+        try session.setActive(true)
+        let engine = AVAudioEngine()
+        self.engine = engine
+        let format = engine.inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw NSError(domain: "FRAME.Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "사용할 수 있는 마이크 입력이 없습니다."])
+        }
+        return (engine, format)
+    }
+
+    private func beginListening(_ engine: AVAudioEngine, id: UUID) throws {
+        tapInstalled = true
+        try checkSession(id)
+        engine.prepare()
+        try engine.start()
+        preparation = nil; phase = .listening
+        ending = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            guard let self, self.token == id else { return }
+            self.stop()
+        }
+    }
+
+    private func startLegacy(locale: Locale, useSystemLanguage: Bool, id: UUID) async throws {
+        preparationStatus = "음성 인식 권한 확인 중…"
+        let permission = await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+        }
+        try checkSession(id)
+        guard permission == .authorized else {
+            fail(permission == .restricted ?
+                "이 기기에서는 음성 인식이 제한되어 있습니다. 시스템 설정 또는 기기 관리자에게 확인해 주세요." :
+                "설정에서 음성 인식 권한을 허용해 주세요.", id: id)
+            return
+        }
+        let supported = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
+        let key = CaptionLanguageCatalog.canonicalIdentifier(locale.identifier).lowercased()
+        let exact = supported.first { CaptionLanguageCatalog.canonicalIdentifier($0.identifier).lowercased() == key }
+        // 시스템 언어에 지역 코드가 없는 경우 같은 언어의 지원 지역을 사용합니다. 다른 언어로는 전환하지 않습니다.
+        let equivalent = useSystemLanguage ? supported.sorted { $0.identifier < $1.identifier }.first {
+            locale.language.languageCode != nil && $0.language.languageCode == locale.language.languageCode
+        } : nil
+        guard let selected = exact ?? equivalent,
+              let recognizer = SFSpeechRecognizer(locale: selected), recognizer.supportsOnDeviceRecognition else {
+            let name = Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
+            fail("\(name)의 기기 내 음성 인식을 사용할 수 없습니다. 설정에서 키보드/받아쓰기 언어와 Siri를 확인하거나 다른 지원 언어를 선택해 주세요.", id: id)
+            return
+        }
+        guard recognizer.isAvailable else {
+            fail("음성 인식 서비스가 현재 비활성 또는 제한되어 있습니다. Siri/받아쓰기 설정과 기기 관리 제한을 확인해 주세요.", id: id)
+            return
+        }
+        let (engine, format) = try prepareMicrophone()
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = true
+        request.taskHint = .dictation
+        self.request = request; self.recognizer = recognizer
+        recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let final = result?.isFinal == true
+            let message = error.map(TextDictationPolicy.errorMessage)
+            Task { @MainActor [weak self] in
+                guard let self, self.token == id else { return }
+                if let text { self.receive(text, id: id) }
+                if final { self.finish(id) }
+                else if let message {
+                    if self.phase == .finishing && self.receivedSpeech { self.finish(id) }
+                    else { self.fail(message, id: id) }
+                }
+            }
+        }
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.legacyTap(request))
+        try beginListening(engine, id: id)
+    }
+
+    private nonisolated static func legacyTap(_ request: SFSpeechAudioBufferRecognitionRequest) -> AVAudioNodeTapBlock {
+        { buffer, _ in request.append(buffer) }
+    }
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, macCatalyst 26.0, *)
+    private func startModern(_ selected: TextDictationModernModule, locale: Locale, id: UUID) async throws {
+        let modules: [any SpeechModule] = [selected.module]
+        if let installation = try await AssetInventory.assetInstallationRequest(supporting: modules) {
+            try checkSession(id)
+            preparationStatus = "언어 모델 다운로드 중… (최초 준비)"
+            try await installation.downloadAndInstall()
+        }
+        try checkSession(id)
+        preparationStatus = "음성 인식 모델 준비 중…"
+        guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else {
+            throw NSError(domain: "FRAME.Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: "지원되는 인식 오디오 형식이 없습니다."])
+        }
+        try checkSession(id)
+        let analyzer = SpeechAnalyzer(modules: modules)
+        modernCancel = { Task { await analyzer.cancelAndFinishNow() } }
+        try await analyzer.prepareToAnalyze(in: analyzerFormat)
+        try checkSession(id)
+        // 모델 다운로드가 끝날 때까지 마이크를 열지 않습니다.
+        let (engine, sourceFormat) = try prepareMicrophone()
+        let (sequence, input) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingOldest(96))
+        guard let bridge = TextDictationAudioBridge(source: sourceFormat, format: analyzerFormat, input: input,
+            onFailure: { [weak self] message in Task { @MainActor in self?.fail(message, id: id) } }) else {
+            input.finish()
+            throw NSError(domain: "FRAME.Dictation", code: 3, userInfo: [NSLocalizedDescriptionKey: "마이크 형식 변환을 준비하지 못했습니다."])
+        }
+        modernEndInput = { input.finish() }
+        let collector = Task { [weak self] in
+            var transcript = TextDictationTranscript(locale: locale)
+            do {
+                try await selected.collect { text, range, final in
+                    guard let self, self.token == id else { return }
+                    let value = transcript.apply(text, start: range.start.seconds, end: range.end.seconds, final: final)
+                    self.receive(value, id: id)
+                }
+            } catch {
+                if !Task.isCancelled { self?.fail(TextDictationPolicy.errorMessage(error), id: id) }
+                throw error
+            }
+        }
+        modernCollector = collector
+        modernAnalysis = Task { [weak self] in
+            do {
+                if let end = try await analyzer.analyzeSequence(sequence) {
+                    try await analyzer.finalizeAndFinish(through: end)
+                } else {
+                    await analyzer.cancelAndFinishNow()
+                }
+                try await collector.value
+                guard let self, self.token == id, !Task.isCancelled else { return }
+                self.modernCancel = nil
+                self.finish(id)
+            } catch {
+                if !Task.isCancelled { self?.fail(TextDictationPolicy.errorMessage(error), id: id) }
+            }
+        }
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: sourceFormat, block: bridge.tap())
+        try beginListening(engine, id: id)
+    }
+    #endif
+
+    private func receive(_ text: String, id: UUID) {
+        guard token == id else { return }
+        receivedSpeech = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        update?(TextDictationPolicy.appending(text, to: original))
+    }
+
+    private func finish(_ id: UUID) {
+        guard token == id else { return }
+        if receivedSpeech { cancel() }
+        else { fail("말을 인식하지 못했습니다. 다시 시도해 주세요.", id: id) }
     }
 
     func stop() {
@@ -144,27 +450,26 @@ final class TextDictationController: ObservableObject {
         phase = .finishing
         ending?.cancel()
         stopCapture()
-        // 마지막 인식 결과가 오지 않는 경우에도 초안 및 마이크를 해제합니다.
         ending = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
             guard let self, self.token == id else { return }
-            let report = self.report
-            let empty = !self.receivedSpeech
-            self.cancel()
-            if empty { report?("말을 인식하지 못했습니다. 다시 시도해 주세요.") }
+            self.finish(id)
         }
     }
 
     func cancel() {
-        // 권한 팝업 완료·오래된 인식 결과가 새 초안으로 들어가지 않게 먼저 무효화합니다.
+        // 권한 팝업/다운로드 완료·오래된 인식 결과가 새 초안으로 들어가지 않도록 무효화합니다.
         token = nil
         preparation?.cancel(); preparation = nil
         ending?.cancel(); ending = nil
         stopCapture()
         recognition?.cancel()
+        modernCollector?.cancel(); modernCollector = nil
+        modernAnalysis?.cancel(); modernAnalysis = nil
+        modernCancel?(); modernCancel = nil
         request = nil; recognition = nil; recognizer = nil; engine = nil
         original = ""; receivedSpeech = false; update = nil; report = nil; restoreAudio = nil
-        phase = .idle
+        lastError = nil; phase = .idle
     }
 
     private func stopCapture() {
@@ -173,6 +478,7 @@ final class TextDictationController: ObservableObject {
             if tapInstalled { engine.inputNode.removeTap(onBus: 0) }
         }
         tapInstalled = false
+        modernEndInput?(); modernEndInput = nil
         if ownsAudioSession {
             request?.endAudio()
             ownsAudioSession = false
@@ -184,6 +490,7 @@ final class TextDictationController: ObservableObject {
         guard token == id else { return }
         let handler = report
         cancel()
+        lastError = message
         handler?(message)
     }
 }
