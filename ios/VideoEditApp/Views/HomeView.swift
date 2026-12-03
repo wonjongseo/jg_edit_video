@@ -458,7 +458,7 @@ struct FrameSettingsView: View {
     @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultID = ProjectTemplateChoice.askID
     @AppStorage(ProjectTemplateChoice.titleKey) private var defaultIntro = false
     @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
-    @AppStorage("defaultExportQuality") private var exportQuality = ExportQuality.p1080.rawValue
+    @AppStorage("defaultExportQuality") private var exportQuality = "source"
     @AppStorage("editor.clip.tapOpensTools") private var clipTapOpensTools = false
     @AppStorage(TimelineKeyframeSnap.preferenceKey) private var keyframeSnap = TimelineKeyframeSnap.defaultEnabled
     @AppStorage(TimelineKeyframeSnapStrength.preferenceKey) private var keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
@@ -517,6 +517,7 @@ struct FrameSettingsView: View {
                     }
                 }.buttonStyle(.plain)
                 Picker(selection: $exportQuality) {
+                    Text("원본").tag("source")
                     ForEach(ExportQuality.allCases) { quality in
                         Text(quality.title).tag(quality.rawValue)
                     }

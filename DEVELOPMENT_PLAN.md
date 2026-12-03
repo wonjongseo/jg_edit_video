@@ -125,3 +125,8 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 - [x] ProjectBackupView Swift catch shadowing 수정, 7개 로케일, 동기화 정적 검사 및 XCTest 6개 작성.
 - [ ] Xcode 실제 빌드 및 XCTest 실행, Developer Portal 공용 iCloud container signing 및 iPhone/iPad/Mac 실제 순차/오프라인/동시 수정 및 삭제·복원 QA-26e.
 - [ ] 177분 4K60 자동 ON/OFF, 디스크/열/전송·대기 성능 실측. 원격 동기화 이력/미디어 자동 GC 및 장치 확인 기반 안전한 정리 향후 검토. Android 보류.
+
+### 원본 기반 압축 (QA-23f)
+
+- [x] 원본 분석·압축 정책·목표 크기·공통 실제 인코더·무편집 스트림 보존·7개 언어·회귀 테스트 코드.
+- [ ] Xcode 각 Apple 구성 및 XCTest 실행, 사용자 699.5MB 실제 원본 비교 및 177분 4K60 다중 트랙/HEVC/HDR/저비트레이트 실측.

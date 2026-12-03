@@ -23,6 +23,11 @@ struct ExportBenchmark: Equatable {
     var bytes: Int64 = 0
     var videoFormat = ""
     var videoBitrateMbps = 0.0
+    var targetVideoBitrateMbps = 0.0
+    var sourceBytes: Int64? = nil
+    var expectedBytes: Int64? = nil
+    var sourceTransfer: ExportSourceTransfer = .none
+    var targetSizeExceeded = false
 
     mutating func observe(memory: Int64?, thermalState: Int) {
         if let memory { peakSampledMemory = max(peakSampledMemory, memory) }
@@ -36,10 +41,13 @@ struct ExportBenchmark: Equatable {
         let thermal = ["정상","주의","높음","위험"][min(3, max(0, highestThermalState))]
         let speed = encodingSeconds > 0 ? duration / encodingSeconds : 0
         let output = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        let route = sourceTransfer == .copyMP4 ? FrameLocalization.text("원본 복사 (재인코딩 없음)") :
+            (sourceTransfer == .remuxMP4 ? FrameLocalization.text("원본 스트림 유지 (재인코딩 없음)") : FrameLocalization.text("비트레이트 지정 인코딩"))
         let render = renderRequests > 0 ? String(format: "합성 요청 %d회 · 평균 %.2fms · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : "시스템 합성 경로 (커스텀 요청 없음)"
         return """
         결과: \(width)×\(height) · \(String(format:"%.2f",actualFPS))fps · \(String(format:"%.2f",duration))초 · \(output)
-        \(videoFormat) · \(String(format:"%.2f",videoBitrateMbps)) Mbps
+        \(videoFormat) · \(String(format:"%.2f",videoBitrateMbps)) Mbps · \(route)
+        \(FrameLocalization.text("목표 영상 비트레이트")) \(String(format:"%.2f",targetVideoBitrateMbps)) Mbps
         준비 \(String(format:"%.1f",preparationSeconds))초 · 인코딩/대기 \(String(format:"%.1f",encodingSeconds))초 · 검증 \(String(format:"%.1f",validationSeconds))초
         인코딩 기준 실시간 대비 \(String(format:"%.2f",speed))배 · 관측 최대 메모리 \(memoryLabel) · 최고 발열 상태 \(thermal)
         \(render)
@@ -172,6 +180,7 @@ final class VideoExporter: ObservableObject {
     private var backgroundExpired = false
     private var diskExhausted = false
     private var preparationTask: Task<CompositionResult, Error>?
+    private var analysisTask: Task<ExportSourceAnalysis, Error>?
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var exportID = UUID()
     private let reserve: Int64 = 128 * 1024 * 1024
@@ -186,7 +195,7 @@ final class VideoExporter: ObservableObject {
         guard isExporting else { return }
         cancellationRequested = true
         stage = .cancelling
-        preparationTask?.cancel()
+        preparationTask?.cancel(); analysisTask?.cancel()
         session?.cancelExport()
         advancedEncodingTask?.cancel()
     }
@@ -207,10 +216,11 @@ final class VideoExporter: ObservableObject {
         try Task.checkCancellation()
     }
 
-    func export(project: EditProject, library: ProjectLibrary, quality: ExportQuality, frameRate: Int = 30, settings: ExportVideoSettings = ExportVideoSettings()) async throws -> URL {
+    func export(project: EditProject, library: ProjectLibrary, quality: ExportQuality?, frameRate: Int = 30, settings: ExportVideoSettings = ExportVideoSettings(), sourceAnalysis: ExportSourceAnalysis? = nil) async throws -> URL {
         try Task.checkCancellation()
         guard !isExporting else { throw ExportError.exportFailed }
         guard settings.isValid else { throw ExportError.unsupportedVideoSettings }
+        guard [0, 24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
         cancellationRequested = false; backgroundExpired = false; diskExhausted = false
         isExporting = true; stage = .preparing("미디어 확인 중…"); progress = 0
         elapsed = 0; writtenBytes = 0; composedRequests = 0; composedTime = 0; waitingForProgress = false
@@ -293,6 +303,7 @@ final class VideoExporter: ObservableObject {
         defer {
             polling.cancel()
             preparationTask?.cancel(); preparationTask = nil
+            analysisTask?.cancel(); analysisTask = nil
             if !succeeded, let output { try? manager.removeItem(at: output) }
             endBackgroundTask()
             #if !targetEnvironment(macCatalyst)
@@ -303,46 +314,94 @@ final class VideoExporter: ObservableObject {
         }
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         try Self.checkAvailableSpace(directory, minimum: reserve)
-        // 합성을 시작하기 전에도 큰 작업의 잠정 용량을 표시합니다. 나중에 인코더의 추정치로 교체합니다.
-        let edge = Double(quality.longEdge)
-        estimatedBytes = Self.estimatedStorageBudget(duration: project.duration, pixels: edge * edge * 9 / 16, fps: frameRate)
-        if let estimatedBytes, let available = Self.availableSpace(directory), estimatedBytes > max(0, available - reserve) {
+        // 사용자에게 표시한 source-aware 계획과 실제 인코더에 동일한 크기/프레임/bitrate를 전달.
+        let analysis: ExportSourceAnalysis
+        if let sourceAnalysis, sourceAnalysis.projectID == project.id {
+            analysis = sourceAnalysis
+        } else {
+            let task = Task { @MainActor in try await ExportSourceAnalyzer.analyze(project: project, library: library) }
+            analysisTask = task
+            do {
+                analysis = try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
+            } catch { try checkCancellation(); throw error }
+            analysisTask = nil
+        }
+        try checkCancellation()
+        var plan = try ExportPlan.make(analysis: analysis, canvas: project.canvas, quality: quality, frameRate: frameRate, settings: settings)
+        estimatedBytes = plan.estimatedBytes
+        if plan.estimatedBytes > max(0, (Self.availableSpace(directory) ?? Int64.max) - reserve) {
             storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
         }
-        // Cancel 버튼 및 background expiration에서 실제 준비 작업까지 취소합니다.
-        let builder = Task { @MainActor in
-            try await CompositionBuilder.make(project: project, library: library, quality: quality,
-                includeOverlays: true, frameRate: frameRate, preparationProgress: { [weak self] message in
-                    guard let self, !self.cancellationRequested else { return }
-                    self.stage = .preparing(message)
-                }, exportTelemetry: telemetry, exportColor: settings.color)
-        }
-        preparationTask = builder
-        let result: CompositionResult
-        do {
-            result = try await withTaskCancellationHandler(operation: { try await builder.value },
-                                                          onCancel: { builder.cancel() })
-        } catch {
-            try checkCancellation(); throw error
-        }
-        preparationTask = nil
-        try checkCancellation()
-        benchmark.preparationSeconds = ProcessInfo.processInfo.systemUptime - start
-        let encodingStart = ProcessInfo.processInfo.systemUptime
-
-        let composition = result.composition
-        stage = .waiting
         let safeName = project.name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         let destination = directory.appendingPathComponent("\(String(safeName.prefix(80)).isEmpty ? "FRAME" : String(safeName.prefix(80)))-\(UUID().uuidString).mp4")
         output = destination
-        if settings.usesCustomEncoder {
-            estimatedBytes = settings.estimatedBytes(duration: composition.duration.seconds,
-                size: result.videoComposition.renderSize, frameRate: frameRate)
-            if let estimate = estimatedBytes, let available = Self.availableSpace(directory),
-               estimate > max(0, available - reserve) {
-                storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
+        let encodingStart: TimeInterval
+        var expectsAudio = analysis.hasAudio
+
+        if let source = plan.sourceURL, plan.transfer != .none {
+            benchmark.preparationSeconds = ProcessInfo.processInfo.systemUptime - start
+            encodingStart = ProcessInfo.processInfo.systemUptime
+            let (minimum, overflow) = plan.estimatedBytes.addingReportingOverflow(reserve)
+            guard !overflow else { throw ExportError.unsupportedVideoSettings }
+            try Self.checkAvailableSpace(directory, minimum: minimum)
+            stage = .encoding
+            if plan.transfer == .copyMP4 {
+                let reportProgress: @Sendable (Double) -> Void = { [weak self] value in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.isExporting, self.exportID == currentID, !self.cancellationRequested,
+                                  self.stage == .encoding else { return }
+                            self.progress = max(self.progress, min(0.999, value))
+                        }
+                }
+                let task = Task.detached(priority: .userInitiated) {
+                    try ExportSourceAnalyzer.copyOriginal(source, to: destination, progress: reportProgress)
+                }
+                advancedEncodingTask = task
+                do { try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() }) }
+                catch { try checkCancellation(); throw error }
+                advancedEncodingTask = nil
+            } else {
+                guard let passthrough = AVAssetExportSession(asset: AVURLAsset(url: source), presetName: AVAssetExportPresetPassthrough),
+                      passthrough.supportedFileTypes.contains(.mp4) else { throw ExportError.unsupportedVideoSettings }
+                passthrough.outputURL = destination
+                passthrough.outputFileType = .mp4
+                passthrough.shouldOptimizeForNetworkUse = false
+                session = passthrough
+                do { try await MainActorAssetExportOperation(passthrough).run() }
+                catch { try checkCancellation(); throw error }
+                guard passthrough.status == .completed else { throw passthrough.error ?? ExportError.exportFailed }
             }
-            let job = ConfiguredVideoEncoding(result: result, destination: destination, settings: settings, frameRate: frameRate)
+            try checkCancellation()
+        } else {
+            let initialPlan = plan
+            let builder = Task { @MainActor in
+                try await CompositionBuilder.make(project: project, library: library, quality: quality ?? .p1080,
+                    includeOverlays: true, frameRate: frameRate, preparationProgress: { [weak self] message in
+                        guard let self, !self.cancellationRequested else { return }
+                        self.stage = .preparing(message)
+                    }, exportTelemetry: telemetry, exportColor: settings.color, outputPlan: initialPlan)
+            }
+            preparationTask = builder
+            let result: CompositionResult
+            do {
+                result = try await withTaskCancellationHandler(operation: { try await builder.value }, onCancel: { builder.cancel() })
+            } catch { try checkCancellation(); throw error }
+            preparationTask = nil
+            try checkCancellation()
+            benchmark.preparationSeconds = ProcessInfo.processInfo.systemUptime - start
+            encodingStart = ProcessInfo.processInfo.systemUptime
+            expectsAudio = !result.composition.tracks(withMediaType: .audio).isEmpty
+            // 합성이 실제 생성한 길이/오디오 유무에 따라 같은 공식으로 최종 예산만 재확정.
+            plan = try ExportPlan.make(analysis: analysis, canvas: project.canvas, quality: quality, frameRate: frameRate, settings: settings,
+                                       actualDuration: result.composition.duration.seconds, actualHasAudio: expectsAudio)
+            guard plan.transfer == .none, result.videoComposition.renderSize == plan.size else { throw ExportError.outputSettingsMismatch }
+            estimatedBytes = plan.estimatedBytes
+            if let available = Self.availableSpace(directory), plan.estimatedBytes > max(0, available - reserve) {
+                // 평균 bitrate는 보장된 용량이 아니므로 시작을 오판으로 차단하지 않고 경고/실시간 용량 검사.
+                storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
+            } else { storageWarning = nil }
+            stage = .waiting
+            let job = ConfiguredVideoEncoding(result: result, destination: destination, settings: settings, plan: plan)
             let task = Task.detached(priority: .userInitiated) { [weak self] in
                 try await job.encode { value in
                     Task { @MainActor [weak self] in
@@ -354,54 +413,15 @@ final class VideoExporter: ObservableObject {
                 }
             }
             advancedEncodingTask = task
-            do {
-                try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
-            } catch {
-                try checkCancellation(); throw error
-            }
+            do { try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() }) }
+            catch { try checkCancellation(); throw error }
             advancedEncodingTask = nil
             try checkCancellation()
-        } else {
-            guard let exporter = AVAssetExportSession(asset: composition, presetName: quality.presetName),
-                  exporter.supportedFileTypes.contains(.mp4) else {
-                throw ExportError.unsupportedQuality(quality.title)
-            }
-            session = exporter
-            exporter.outputURL = destination
-            exporter.outputFileType = .mp4
-            exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
-            exporter.videoComposition = result.videoComposition
-            // 로컬 저장 목적의 MP4는 네트워크 전송용 재배열을 강제하지 않아 긴 파일의
-            // 추가 디스크 I/O를 피합니다. 영상 품질과 FPS/preset은 그대로 유지합니다.
-            exporter.shouldOptimizeForNetworkUse = false
-            let estimate = exporter.estimatedOutputFileLength
-            if estimate > 0 && estimate <= Int64.max - reserve {
-                estimatedBytes = estimate; storageWarning = nil
-                try Self.checkAvailableSpace(directory, minimum: estimate + reserve)
-            } else {
-                storageWarning = nil
-                // 추정치가 없으면 보수적 예산을 안내하되 압축률을 알 수 없으므로 허위 확정치로 차단하지 않습니다.
-                let size = result.videoComposition.renderSize
-                estimatedBytes = Self.estimatedStorageBudget(duration: composition.duration.seconds,
-                    pixels: Double(size.width * size.height), fps: frameRate)
-                if let estimatedBytes, let available = Self.availableSpace(directory),
-                   estimatedBytes > max(0, available - reserve) {
-                    storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
-                }
-            }
-            try checkCancellation()
-            do {
-                try await MainActorAssetExportOperation(exporter).run()
-            } catch {
-                try checkCancellation()
-                throw error
-            }
-            try checkCancellation()
-            guard exporter.status == .completed else {
-                if exporter.status == .cancelled { throw CancellationError() }
-                throw exporter.error ?? ExportError.exportFailed
-            }
         }
+        benchmark.sourceBytes = plan.sourceBytes
+        benchmark.expectedBytes = plan.estimatedBytes
+        benchmark.targetVideoBitrateMbps = Double(plan.videoBitrate) / 1_000_000
+        benchmark.sourceTransfer = plan.transfer
         stage = .validating
         let validationStart = ProcessInfo.processInfo.systemUptime
         benchmark.encodingSeconds = validationStart - encodingStart
@@ -412,32 +432,33 @@ final class VideoExporter: ObservableObject {
         let size = try await track.load(.naturalSize)
         let transform = try await track.load(.preferredTransform)
         let dimensions = CGRect(origin: .zero, size: size).applying(transform).standardized.size
-        let expected = result.videoComposition.renderSize
+        let expected = plan.size
         let formats = try await track.load(.formatDescriptions)
         guard let outputFormat = formats.first,
               CMFormatDescriptionGetMediaSubType(outputFormat) == settings.codec.mediaSubtype else {
             throw ExportError.outputSettingsMismatch
         }
+        let outputCharacteristics = try await track.load(.mediaCharacteristics)
         if settings.color == .hdrHLG {
             let transfer = CMFormatDescriptionGetExtension(outputFormat, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
             let primaries = CMFormatDescriptionGetExtension(outputFormat, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String
             guard transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String),
                   primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String),
-                  track.hasMediaCharacteristic(.containsHDRVideo) else { throw ExportError.outputSettingsMismatch }
-        } else if track.hasMediaCharacteristic(.containsHDRVideo) {
+                  outputCharacteristics.contains(.containsHDRVideo) else { throw ExportError.outputSettingsMismatch }
+        } else if outputCharacteristics.contains(.containsHDRVideo) {
             throw ExportError.outputSettingsMismatch
         }
         let outputFPS = try await track.load(.nominalFrameRate)
         let outputDuration = try await track.load(.timeRange).duration.seconds
-        let expectedDuration = result.composition.duration.seconds
-        let durationTolerance = max(2.0 / Double(frameRate), 0.01)
-        if !composition.tracks(withMediaType: .audio).isEmpty {
+        let expectedDuration = plan.duration
+        let durationTolerance = max(2.0 / plan.fps, 0.01)
+        if expectsAudio {
             guard let audio = try await asset.loadTracks(withMediaType: .audio).first,
                   try await audio.load(.timeRange).duration.seconds > 0 else { throw ExportError.outputSettingsMismatch }
         }
         try checkCancellation()
         guard abs(dimensions.width - expected.width) <= 2, abs(dimensions.height - expected.height) <= 2,
-              outputFPS.isFinite, abs(Double(outputFPS) - Double(frameRate)) <= 0.5,
+              outputFPS.isFinite, abs(Double(outputFPS) - plan.fps) <= 0.5,
               outputDuration.isFinite, expectedDuration.isFinite,
               abs(outputDuration - expectedDuration) <= durationTolerance,
               ((try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 else {
@@ -454,6 +475,8 @@ final class VideoExporter: ObservableObject {
         benchmark.videoFormat = settings.codec.title + " · " + settings.color.title
         benchmark.videoBitrateMbps = Double(try await track.load(.estimatedDataRate)) / 1_000_000
         benchmark.bytes = Int64((try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        if plan.transfer == .copyMP4 && benchmark.bytes != plan.estimatedBytes { throw ExportError.outputSettingsMismatch }
+        benchmark.targetSizeExceeded = plan.targetBytes.map { benchmark.bytes > $0 } ?? false
         benchmark.validationSeconds = ProcessInfo.processInfo.systemUptime - validationStart
         benchmark.observe(memory: ExportBenchmark.currentMemory(), thermalState: ProcessInfo.processInfo.thermalState.rawValue)
         progress = 1; stage = .finished; succeeded = true
@@ -505,10 +528,10 @@ private final class ConfiguredVideoEncoding: @unchecked Sendable {
     private let result: CompositionResult
     private let destination: URL
     private let settings: ExportVideoSettings
-    private let frameRate: Int
+    private let plan: ExportPlan
 
-    init(result: CompositionResult, destination: URL, settings: ExportVideoSettings, frameRate: Int) {
-        self.result = result; self.destination = destination; self.settings = settings; self.frameRate = frameRate
+    init(result: CompositionResult, destination: URL, settings: ExportVideoSettings, plan: ExportPlan) {
+        self.result = result; self.destination = destination; self.settings = settings; self.plan = plan
     }
 
     func encode(progress: @escaping @Sendable (Double) -> Void) async throws {
@@ -532,10 +555,14 @@ private final class ConfiguredVideoEncoding: @unchecked Sendable {
         reader.add(videoOutput)
         let size = result.videoComposition.renderSize
         var compression: [String: Any] = [
-            AVVideoAverageBitRateKey: settings.targetBitrate(size: size, frameRate: frameRate),
-            AVVideoExpectedSourceFrameRateKey: frameRate
+            AVVideoAverageBitRateKey: plan.videoBitrate,
+            AVVideoExpectedSourceFrameRateKey: Int(plan.fps.rounded())
         ]
         if hdr { compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+        if settings.codec == .h264 {
+            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+            compression[AVVideoH264EntropyModeKey] = AVVideoH264EntropyModeCABAC
+        }
         let properties: [String: Any] = [
             AVVideoCodecKey: settings.codec.avCodec,
             AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height),
@@ -563,7 +590,7 @@ private final class ConfiguredVideoEncoding: @unchecked Sendable {
             output.alwaysCopiesSampleData = false
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000,
-                AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 192_000
+                AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: plan.audioBitrate
             ])
             input.expectsMediaDataInRealTime = false
             guard reader.canAdd(output), writer.canAdd(input) else { throw ExportError.unsupportedVideoSettings }

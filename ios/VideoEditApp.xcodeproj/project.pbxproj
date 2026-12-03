@@ -33,6 +33,7 @@
 		A00000000000000000000003 /* ProjectLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* ProjectLibrary.swift */; };
 		A00000000000000000000004 /* CompositionBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* CompositionBuilder.swift */; };
 		A00000000000000000000005 /* VideoExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* VideoExporter.swift */; };
+		F1D000000000000000000007 /* ExportSourceAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000007 /* ExportSourceAnalyzer.swift */; };
 		A00000000000000000000006 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* Theme.swift */; };
 		A00000000000000000000007 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* HomeView.swift */; };
 		A00000000000000000000008 /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* EditorView.swift */; };
@@ -141,6 +142,7 @@
 		B00000000000000000000003 /* ProjectLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectLibrary.swift; sourceTree = "<group>"; };
 		B00000000000000000000004 /* CompositionBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositionBuilder.swift; sourceTree = "<group>"; };
 		B00000000000000000000005 /* VideoExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoExporter.swift; sourceTree = "<group>"; };
+		F1E000000000000000000007 /* ExportSourceAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportSourceAnalyzer.swift; sourceTree = "<group>"; };
 		B00000000000000000000006 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		B00000000000000000000007 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		B00000000000000000000008 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
@@ -284,6 +286,7 @@
 				B00000000000000000000026 /* ColorFilterRenderer.swift */,
 				B00000000000000000000023 /* VideoEffectSampleCache.swift */,
 				B00000000000000000000005 /* VideoExporter.swift */,
+				F1E000000000000000000007 /* ExportSourceAnalyzer.swift */,
 				B00000000000000000000012 /* StillImageMovieWriter.swift */,
 			);
 			path = Media;
@@ -579,6 +582,7 @@
 				A00000000000000000000025 /* ColorFilters.swift in Sources */,
 				A00000000000000000000023 /* VideoEffectSampleCache.swift in Sources */,
 				A00000000000000000000005 /* VideoExporter.swift in Sources */,
+				F1D000000000000000000007 /* ExportSourceAnalyzer.swift in Sources */,
 				A00000000000000000000006 /* Theme.swift in Sources */,
 				A00000000000000000000021 /* StickerPackArtwork.swift in Sources */,
 				A00000000000000000000007 /* HomeView.swift in Sources */,

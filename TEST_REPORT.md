@@ -250,3 +250,8 @@
 - 정적 검사: `git diff --check`, `verify_editor_architecture.py`, `verify_build_resources.py`, `verify_localizations.py`, `verify_backup_contract.py`, `verify_sync_contract.py`. 실제 Swift compiler/Apple SDK/계정/기기 미가용.
 - 실기기 행렬: A 생성/ON 후 B 홈 원격 목록(영상 미다운로드); B 열기·취소·재개; A 수정만→B dirty 없는 동작 및 동일 UUID; B 로컬 offline 수정→A 수정/생성/삭제→B 재연결, 양쪽 head 유지; 동시 삭제/승인 복원·삭제 전 미전송 데이터 보존; 충돌 확정 중 제3기기 분기 추가; 선택되지 않은 버전 독립 복사; 원격-only 삭제; 30일 expiry/로컬 청소·pending/충돌 보존. 개별 OFF·다른 Apple 계정·로그아웃·서명/MDM·용량 부족·네트워크/충전·앱 취소/강제 종료 및 중복 창/편집 중 적용 금지. 기존 백업 삭제가 동기화에 영향 없는지 확인.
 - 177분 4K60·8/20/50 트랙: sync OFF/ON/backup ON+sync ON 각 peak RSS/디스크/온도/스크럽 p95·미디어 새/재사용 바이트와 업로드 대기·원격 다운로드/metadata-only 시간 분리. 실제 측정값 없음.
+
+### QA-23f — 원본 기반 압축
+
+- 정적 계약/아키텍처/리소스/언어/백업/동기화 검사 및 git diff --check. 합성 699.5MB 3864초 fixture 모델 XCTest(원본 데이터 미제공으로 실제 영상과 무관), 편집 시 스트림 우회 금지, AVFoundation 원본 및 재인코딩 fixture XCTest 작성.
+- Apple SDK/Xcode 환경 및 실제 사용자 원본이 없으므로 빌드·XCTest·실제 용량/시간/품질·기기별 압축/177분 4K60 성능 미실행.

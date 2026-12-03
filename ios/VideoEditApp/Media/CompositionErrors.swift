@@ -8,6 +8,7 @@ enum ExportError: LocalizedError {
     case unsupportedQuality(String)
     case noClips
     case unsupportedFrameRate
+    case invalidTargetSize
     case unsupportedVideoSettings
     case outputSettingsMismatch
     case rasterStorageFailed
@@ -20,6 +21,7 @@ enum ExportError: LocalizedError {
         case .exportFailed: FrameLocalization.text("영상 내보내기에 실패했습니다.")
         case .unsupportedQuality(let quality): "이 기기에서 \(quality) MP4 출력을 지원하지 않습니다. 다른 해상도를 선택해 주세요."
         case .noClips: FrameLocalization.text("내보낼 영상 클립이 없습니다.")
+        case .invalidTargetSize: FrameLocalization.text("목표 용량에 맞는 비트레이트를 설정할 수 없습니다. 목표 용량을 조정해 주세요.")
         case .unsupportedVideoSettings: FrameLocalization.text("선택한 코덱, HDR 또는 비트레이트를 이 기기에서 인코딩하지 못했습니다. 설정을 변경해 다시 시도해 주세요.")
         case .unsupportedFrameRate: FrameLocalization.text("지원하지 않는 프레임 속도입니다.")
         case .rasterStorageFailed: FrameLocalization.text("합성용 임시 이미지를 준비하지 못했습니다. 저장 공간을 확인하고 다시 시도하세요.")

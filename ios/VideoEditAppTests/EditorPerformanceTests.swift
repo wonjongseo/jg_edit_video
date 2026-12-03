@@ -877,6 +877,44 @@ final class EditorPerformanceTests: XCTestCase {
     }
 
     @MainActor
+    func testSourceAwareExporterOriginalAndReencodedOutput() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        var project = EditProject(name: "Source QA", clips: [])
+        let source = library.projectFile("fixture.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 90)).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 160, height: 90))
+        }
+        let duration = try await StillImageMovieWriter.write(frame: try XCTUnwrap(image.cgImage), to: source, duration: 2)
+        project.clips = [EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration)]
+        let analysis = try await ExportSourceAnalyzer.analyze(project: project, library: library)
+        XCTAssertNotNil(analysis.sourceFPS)
+        XCTAssertNotNil(analysis.sourceBytes)
+        let settings = ExportVideoSettings()
+        let plan = try ExportPlan.make(analysis: analysis, canvas: project.canvas, quality: nil, frameRate: 0, settings: settings)
+        let exporter = VideoExporter()
+        let output = try await exporter.export(project: project, library: library, quality: nil, frameRate: 0,
+                                               settings: settings, sourceAnalysis: analysis)
+        defer { try? FileManager.default.removeItem(at: output) }
+        XCTAssertEqual(exporter.benchmark.sourceTransfer, plan.transfer)
+        if plan.transfer == .copyMP4 {
+            XCTAssertEqual(try Data(contentsOf: output), try Data(contentsOf: source))
+            XCTAssertEqual(exporter.benchmark.bytes, try XCTUnwrap(analysis.sourceBytes))
+        }
+        let reencoded = try await exporter.export(project: project, library: library, quality: .p480, frameRate: 24,
+                                                  settings: .init(megabitsPerSecond: 0.5, mode: .manual),
+                                                  sourceAnalysis: analysis)
+        defer { try? FileManager.default.removeItem(at: reencoded) }
+        XCTAssertEqual(exporter.benchmark.sourceTransfer, .none)
+        XCTAssertEqual(exporter.benchmark.targetVideoBitrateMbps, 0.5, accuracy: 0.00001)
+        XCTAssertEqual(exporter.benchmark.actualFPS, 24, accuracy: 0.5)
+        XCTAssertEqual(exporter.benchmark.width, 854)
+        XCTAssertEqual(exporter.benchmark.duration, duration, accuracy: 2.0 / 24)
+    }
+
+    @MainActor
     func testExporterRejectsInvalidFPSAndCanRetryWithValidatedMP4() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -891,7 +929,7 @@ final class EditorPerformanceTests: XCTestCase {
         project.clips = [EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration)]
         let exporter = VideoExporter()
         do {
-            _ = try await exporter.export(project: project, library: library, quality: .p720, frameRate: 0)
+            _ = try await exporter.export(project: project, library: library, quality: .p720, frameRate: -1)
             XCTFail("지원하지 않는 FPS는 성공할 수 없습니다.")
         } catch { XCTAssertFalse(exporter.isExporting) }
         let output = try await exporter.export(project: project, library: library, quality: .p720, frameRate: 30)

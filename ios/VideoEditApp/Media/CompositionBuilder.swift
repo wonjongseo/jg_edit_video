@@ -112,9 +112,9 @@ enum CompositionBuilder {
     @MainActor
     static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false, usePreviewProxies: Bool = false,
                      soloAudioCueID: UUID? = nil, preparationProgress: ((String) -> Void)? = nil,
-                     exportTelemetry: ExportRenderTelemetry? = nil, exportColor: ExportColorMode? = nil) async throws -> CompositionResult {
+                     exportTelemetry: ExportRenderTelemetry? = nil, exportColor: ExportColorMode? = nil, outputPlan: ExportPlan? = nil) async throws -> CompositionResult {
         try Task.checkCancellation()
-        guard [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
+        guard outputPlan != nil || [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
         let usableClips = try validatedClips(project.clips)
         guard let firstClip = usableClips.first else { throw ExportError.noClips }
 
@@ -168,18 +168,11 @@ enum CompositionBuilder {
             throw CompositionError.invalidDimensions(firstClip.fileName)
         }
 
-        let aspectRatio: CGFloat
-        if let value = CanvasAspectRatio.value(project.canvas) {
-            aspectRatio = CGFloat(value)
-        } else {
-            let rotated = rotatedBounds(size: CGSize(width: sourceWidth, height: sourceHeight), degrees: firstClip.rotationDegrees ?? 0)
-            aspectRatio = rotated.width / rotated.height
+        guard let calculated = ExportGeometry.size(source: CGSize(width: sourceWidth, height: sourceHeight),
+            rotation: firstClip.rotationDegrees ?? 0, canvas: project.canvas, quality: quality) else {
+            throw CompositionError.invalidDimensions(firstClip.fileName)
         }
-        let longEdge = CGFloat(quality.longEdge)
-        let rawSize = aspectRatio >= 1
-            ? CGSize(width: longEdge, height: longEdge / aspectRatio)
-            : CGSize(width: longEdge * aspectRatio, height: longEdge)
-        let renderSize = CGSize(width: evenDimension(rawSize.width), height: evenDimension(rawSize.height))
+        let renderSize = outputPlan?.size ?? calculated
 
         let composition = AVMutableComposition()
         guard let primaryVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
@@ -452,7 +445,7 @@ enum CompositionBuilder {
 
         let videoComposition = AVMutableVideoComposition()
         videoComposition.renderSize = renderSize
-        videoComposition.frameDuration = CMTime(value: 1, timescale: Int32(frameRate))
+        videoComposition.frameDuration = outputPlan?.frameDuration ?? CMTime(value: 1, timescale: Int32(frameRate))
         // HDR/SDR는 프리뷰에 영향을 주지 않는 명시적 출력 옵션입니다.
         if let exportColor {
             let hdr = exportColor == .hdrHLG

@@ -295,15 +295,66 @@ final class ProjectModelTests: XCTestCase {
         let size = CGSize(width: 3840, height: 2160)
         let original = ExportVideoSettings()
         XCTAssertTrue(original.isValid)
-        XCTAssertFalse(original.usesCustomEncoder)
+        XCTAssertEqual(original.mode, .balanced)
         let hdr = ExportVideoSettings(codec: .hevc, color: .hdrHLG, megabitsPerSecond: 80)
         XCTAssertTrue(hdr.isValid)
-        XCTAssertTrue(hdr.usesCustomEncoder)
         XCTAssertEqual(hdr.targetBitrate(size: size, frameRate: 60), 80_000_000)
         XCTAssertEqual(hdr.estimatedBytes(duration: 60, size: size, frameRate: 60), 601_440_000)
         XCTAssertFalse(ExportVideoSettings(codec: .h264, color: .hdrHLG).isValid)
-        XCTAssertFalse(ExportVideoSettings(megabitsPerSecond: 3).isValid)
+        XCTAssertTrue(ExportVideoSettings(megabitsPerSecond: 3).isValid)
+        XCTAssertFalse(ExportVideoSettings(megabitsPerSecond: 0.01).isValid)
+        XCTAssertFalse(ExportVideoSettings(megabitsPerSecond: 161).isValid)
         XCTAssertNil(hdr.estimatedBytes(duration: .infinity, size: size, frameRate: 60))
+    }
+
+    func testSourceAwareExportPlanForCompressed60FPSOriginal() throws {
+        // 합성 테스트 데이터: 실제 사용자 원본의 길이나 측정 결과로 주장하지 않는다.
+        let seconds = 3864.0
+        let bytes: Int64 = 699_500_000
+        let size = CGSize(width: 1528, height: 860)
+        let sample = ExportSourceSample(size: size, fps: 60,
+            videoBitrate: Double(bytes) * 8 / seconds - 128_000, audioBitrate: 128_000,
+            codec: .h264, color: .sdr, duration: seconds, still: false, pip: false)
+        let source = ExportSourceAnalysis(projectID: UUID(), firstSize: size, firstRotation: 0,
+            sourceFPS: 60, sourceCodec: .h264, sourceColor: .sdr, samples: [sample],
+            hasAudio: true, audioReference: 128_000, sourceBytes: bytes, sourceCount: 1,
+            duration: seconds, originalURL: URL(fileURLWithPath: "/fixture.mp4"), originalTransfer: .copyMP4,
+            originalDuration: seconds, originalFileBytes: bytes, incompleteBitrate: false)
+        let original = try ExportPlan.make(analysis: source, canvas: nil, quality: nil, frameRate: 0, settings: .init())
+        XCTAssertEqual(original.transfer, .copyMP4)
+        XCTAssertEqual(original.estimatedBytes, bytes)
+        XCTAssertEqual(original.size, size)
+        let balanced = try ExportPlan.make(analysis: source, canvas: nil, quality: .p1080, frameRate: 30, settings: .init())
+        XCTAssertEqual(balanced.transfer, .none)
+        XCTAssertTrue(balanced.expandsResolution)
+        XCTAssertLessThan(balanced.estimatedBytes, bytes)
+        XCTAssertLessThan(balanced.videoBitrate, 1_000_000)
+        let economy = try ExportPlan.make(analysis: source, canvas: nil, quality: .p1080, frameRate: 30, settings: .init(mode: .economy))
+        XCTAssertLessThan(economy.estimatedBytes, balanced.estimatedBytes)
+        let target = try ExportPlan.make(analysis: source, canvas: nil, quality: .p1080, frameRate: 30,
+            settings: .init(mode: .targetSize, targetMegabytes: 350))
+        XCTAssertLessThanOrEqual(target.estimatedBytes, 350_000_000)
+        XCTAssertGreaterThan(target.estimatedBytes, 349_000_000)
+        XCTAssertThrowsError(try ExportPlan.make(analysis: source, canvas: nil, quality: .p1080, frameRate: 30,
+            settings: .init(mode: .targetSize, targetMegabytes: 1)))
+        let manual = try ExportPlan.make(analysis: source, canvas: nil, quality: nil, frameRate: 0,
+            settings: .init(megabitsPerSecond: 0.25, mode: .manual))
+        XCTAssertEqual(manual.videoBitrate, 250_000)
+        XCTAssertEqual(manual.transfer, .none)
+        XCTAssertEqual(ExportPlan.frameTime(fps: 59.94), CMTime(value: 1001, timescale: 60_000))
+    }
+
+    func testOriginalTransferExcludesEditedClips() {
+        var project = EditProject(name: "Original", clips: [.init(fileName: "original.mp4", sourceDuration: 10, end: 10)])
+        XCTAssertTrue(ExportSourceAnalyzer.isUnedited(project))
+        project.clips[0].volume = 0.5
+        XCTAssertFalse(ExportSourceAnalyzer.isUnedited(project))
+        project.clips[0].volume = nil
+        project.clips[0].rotationDegrees = 90
+        XCTAssertFalse(ExportSourceAnalyzer.isUnedited(project))
+        project.clips[0].rotationDegrees = nil
+        project.clips[0].end = 9
+        XCTAssertFalse(ExportSourceAnalyzer.isUnedited(project))
     }
 
     func testLocalizationResolutionAndResourceKeys() {

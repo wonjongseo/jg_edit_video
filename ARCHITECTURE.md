@@ -2,7 +2,7 @@
 
 ## 기술 선택
 
-Phase 1은 Swift, SwiftUI, UIKit 브리지, AVFoundation, AVKit, PhotosUI를 사용합니다. iOS 편집/출력에서는 AVFoundation의 AVMutableComposition 및 AVAssetExportSession을 우선합니다. 이는 시스템 미디어 디코더/인코더와 연동되고 의존성 및 라이선스 부담이 없으며, 오프라인 편집과 MP4 출력에 적합합니다. 화면과 시스템 권한 처리도 플랫폼 네이티브 API로 구현합니다.
+Phase 1은 Swift, SwiftUI, UIKit 브리지, AVFoundation, AVKit, PhotosUI를 사용합니다. iOS 편집/출력에서는 AVFoundation의 AVMutableComposition과 원본 기반 ExportPlan을 사용합니다. 편집 없는 호환 원본은 bounded MP4 복사 또는 AVAssetExportSession passthrough, 나머지는 공통 AVAssetReader/Writer 비트레이트 인코딩으로 처리합니다. 이는 시스템 미디어 디코더/인코더와 연동되고 의존성 및 라이선스 부담이 없으며, 오프라인 편집과 MP4 출력에 적합합니다. 화면과 시스템 권한 처리도 플랫폼 네이티브 API로 구현합니다.
 
 공통 C++ 엔진은 초기 범위에서 제외합니다. AVFoundation/Media3 파이프라인을 C++로 감싸면 하드웨어 미디어 기능과 플랫폼 통합 이점을 잃고 복잡도만 증가합니다. Android 구현은 Kotlin, Jetpack Compose, Media3 Transformer를 우선 검증합니다. 양 플랫폼의 프로젝트 JSON 스키마와 편집 연산 의미만 공유하고 미디어 렌더러는 플랫폼별로 둡니다.
 
@@ -50,3 +50,7 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 - `ProjectSyncCoordinator`: 계정별 명시 동의, 동기화 링크/기준/실제 로컬 콘텐츠/삭제·복원·pending ID의 원자 ledger. header 경량 조회/실제 payload 업로드 후 공개, dirty local 분기 및 명시 merge, 삭제 tombstone/30일 휴지통. 일반 로컬 프로젝트와 백업 루트는 독립.
 - `ProjectLibrary.installSyncUpdate`: 준비된 폴더 교체 전 rollback journal 및 원자 index/이력, 초기 실행에서 미완료 journal 복구. Home/ProjectSyncView는 앱 복귀·상태·원격 다운로드/이력·충돌/휴지통 연결. 기존 ProjectBackupCoordinator transfer gate와 취소 공유.
 - 클라우드 원격 데이터 물리 GC 및 서버 없는 실시간 공동 편집은 제외; 백업과 동기화 양쪽을 사용할 때 별도 용량. 177분 및 실제 iCloud/Xcode 검증은 QA-26e.
+
+### 원본 기반 내보내기 (v1.1.75)
+
+- ExportSourceAnalyzer: 비동기 중복 제거 메타데이터 및 소스 크기 분석, 무편집 스트림 유지 조건 검증. ExportPlan: 합성 치수/FPS·영상/AAC 목표 평균률·용량/여유분 단일 기준. ExportSheet와 VideoExporter가 공유하며 실제 합성 길이/오디오 유무를 확인 후 확정한다. 원본 복사는 8MiB 청크·취소 가능, 실제 결과 검증 유지.
