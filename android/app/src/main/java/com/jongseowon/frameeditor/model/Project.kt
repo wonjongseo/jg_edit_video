@@ -28,6 +28,7 @@ data class TextOverlay(
     val animationIn: String = "none",
     val animationOut: String = "none",
     val animationLoop: String = "none",
+    val keyframes: List<TextKeyframe> = emptyList(),
 )
 
 data class EditProject(
@@ -40,4 +41,89 @@ data class EditProject(
     val overlays: List<TextOverlay> = emptyList(),
 ) {
     val duration: Double get() = clips.sumOf(EditClip::duration)
+}
+
+// 원본 시간/프로젝트 시간 변환에 사용되는 읽기 전용 누적 구간 색인.
+class MainClipIndex(val clips: List<EditClip>) {
+    private val starts = DoubleArray(clips.size + 1)
+    private val ids = clips.mapIndexed { index, clip -> clip.id to index }.toMap()
+    init { clips.forEachIndexed { index, clip -> starts[index + 1] = starts[index] + clip.duration } }
+    val duration: Double get() = starts.last()
+    fun start(id: String): Double? = ids[id]?.let { starts[it] }
+    fun next(id: String): EditClip? = ids[id]?.let { clips.getOrNull(it + 1) }
+    data class Location(val clip: EditClip, val time: Double, val source: Double)
+    fun locate(time: Double): Location? {
+        if (clips.isEmpty() || !time.isFinite()) return null
+        val t = time.coerceIn(0.0, duration)
+        var low = 0; var high = clips.lastIndex
+        while (low < high) {
+            val mid = (low + high) / 2
+            if (starts[mid + 1] <= t) low = mid + 1 else high = mid
+        }
+        val clip = clips[low]
+        return Location(clip, t, (clip.start + (t - starts[low]).coerceIn(0.0, clip.duration) * clip.speed.coerceIn(0.25, 2.0)).coerceIn(clip.start, clip.end))
+    }
+    fun global(id: String, source: Double): Double? {
+        val index = ids[id] ?: return null
+        val clip = clips[index]
+        return starts[index] + (source.coerceIn(clip.start, clip.end) - clip.start) / clip.speed.coerceIn(0.25, 2.0)
+    }
+}
+
+data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?) {
+    // 기존 clips 배열 이력은 오늘의 텍스트를 삭제하지 않습니다.
+    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays)
+    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays) }
+}
+
+data class TextPose(val x: Float, val y: Float, val scale: Float = 1f, val rotation: Float = 0f, val opacity: Float = 1f)
+data class TextKeyframe(val time: Double, val pose: TextPose)
+
+fun TextOverlay.poseAt(time: Double): TextPose {
+    val fallback = TextPose(x, y)
+    val keys = keyframes.sortedBy { it.time }
+    if (keys.isEmpty() || !time.isFinite()) return fallback
+    val from = keys.lastOrNull { it.time <= time } ?: return keys.first().pose
+    val to = keys.firstOrNull { it.time > time } ?: return from.pose
+    val fraction = ((time - from.time) / (to.time - from.time)).toFloat().coerceIn(0f, 1f)
+    fun lerp(a: Float, b: Float) = a + (b - a) * fraction
+    return TextPose(lerp(from.pose.x, to.pose.x), lerp(from.pose.y, to.pose.y), lerp(from.pose.scale, to.pose.scale),
+        lerp(from.pose.rotation, to.pose.rotation), lerp(from.pose.opacity, to.pose.opacity))
+}
+
+fun TextOverlay.withKey(time: Double, pose: TextPose): TextOverlay {
+    if (!time.isFinite() || time < start || time > end) return this
+    val safe = TextPose(pose.x.coerceIn(0f, 1f), pose.y.coerceIn(0f, 1f), pose.scale.coerceIn(0.35f, 2f),
+        pose.rotation.coerceIn(-360f, 360f), pose.opacity.coerceIn(0f, 1f))
+    return copy(keyframes = (keyframes.filter { kotlin.math.abs(it.time - time) > 0.001 } + TextKeyframe(time, safe)).sortedBy { it.time })
+}
+
+fun TextOverlay.moveBy(delta: Double, duration: Double): TextOverlay {
+    if (!delta.isFinite() || !duration.isFinite() || end <= start || end - start > duration) return this
+    val nextStart = (start + delta).coerceIn(0.0, duration - (end - start))
+    val shift = nextStart - start
+    return copy(start = nextStart, end = end + shift, keyframes = keyframes.map { it.copy(time = it.time + shift) })
+}
+
+data class TextAnimationPose(val alpha: Float, val scale: Float, val x: Float, val y: Float)
+fun TextOverlay.animationPose(time: Double, suppress: Boolean = false): TextAnimationPose {
+    val span = minOf(0.5, (end - start).coerceAtLeast(0.001) / 2)
+    val incoming = ((time - start) / span).coerceIn(0.0, 1.0).toFloat()
+    val outgoing = ((end - time) / span).coerceIn(0.0, 1.0).toFloat()
+    val phase = (time - start).coerceAtLeast(0.0) * 2 * Math.PI
+    var alpha = 1f; var scale = 1f; var dx = 0f; var dy = 0f
+    fun apply(kind: String, progress: Float) { when (kind) {
+        "fade" -> alpha *= progress; "zoom" -> scale *= 0.3f + 0.7f * progress
+        "left" -> dx -= 0.18f * (1 - progress); "right" -> dx += 0.18f * (1 - progress)
+        "up" -> dy -= 0.18f * (1 - progress); "down" -> dy += 0.18f * (1 - progress)
+    } }
+    if (!suppress) {
+        apply(animationIn, incoming); apply(animationOut, outgoing)
+        when (animationLoop) {
+            "pulse" -> scale *= 1f + 0.1f * kotlin.math.sin(phase).toFloat()
+            "float" -> dy += 0.025f * kotlin.math.sin(phase).toFloat()
+            "blink" -> alpha *= 0.65f + 0.35f * kotlin.math.sin(phase).toFloat()
+        }
+    }
+    return TextAnimationPose(alpha, scale, dx, dy)
 }
