@@ -50,6 +50,49 @@ struct ExportActivity: Equatable {
     }
 }
 
+// AVAssetExportSession은 Sendable이 아니므로 취소 핸들러에 세션을 직접 전달하지 않습니다.
+// 시작/종료/취소를 같은 MainActor에서 직렬화합니다. SDK의 레거시 export API(iOS 17 포함)
+// 자체는 비동기로 인코딩하며 메인 스레드에서 파일 인코딩을 수행하지 않습니다.
+@MainActor
+final class MainActorAssetExportOperation {
+    private let beginExport: (@escaping @Sendable () -> Void) -> Void
+    private let cancelExport: () -> Void
+    private var running = false
+
+    convenience init(_ exporter: AVAssetExportSession) {
+        self.init(begin: { completion in exporter.exportAsynchronously(completionHandler: completion) },
+                  cancel: { exporter.cancelExport() })
+    }
+
+    // 완료 및 취소 순서를 실제 인코더와 독립적으로 회귀 검증할 수 있습니다.
+    init(begin: @escaping (@escaping @Sendable () -> Void) -> Void,
+         cancel: @escaping () -> Void) {
+        beginExport = begin
+        cancelExport = cancel
+    }
+
+    func run() async throws {
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            running = true
+            defer { running = false }
+            // 시작을 동기 등록한 뒤에만 actor를 양보합니다. 시작 전 취소 경쟁을 방지합니다.
+            await withCheckedContinuation { (completion: CheckedContinuation<Void, Never>) in
+                beginExport { completion.resume() }
+            }
+            try Task.checkCancellation()
+        } onCancel: {
+            // @Sendable 핸들러는 Sendable인 actor-isolated 객체만 캡처합니다.
+            Task { @MainActor in self.cancelIfRunning() }
+        }
+    }
+
+    private func cancelIfRunning() {
+        guard running else { return }
+        cancelExport()
+    }
+}
+
 @MainActor
 final class VideoExporter: ObservableObject {
     @Published private(set) var progress: Double = 0
@@ -249,7 +292,12 @@ final class VideoExporter: ObservableObject {
             }
         }
         try checkCancellation()
-        await withTaskCancellationHandler(operation: { await exporter.export() }, onCancel: { exporter.cancelExport() })
+        do {
+            try await MainActorAssetExportOperation(exporter).run()
+        } catch {
+            try checkCancellation()
+            throw error
+        }
         try checkCancellation()
         guard exporter.status == .completed else {
             if exporter.status == .cancelled { throw CancellationError() }

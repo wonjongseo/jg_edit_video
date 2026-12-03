@@ -509,10 +509,7 @@ enum OnDeviceCaptions {
         exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
         exporter.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
                                          duration: CMTime(seconds: duration, preferredTimescale: 600))
-        try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            await exporter.export()
-        } onCancel: { exporter.cancelExport() }
+        try await MainActorAssetExportOperation(exporter).run()
         try Task.checkCancellation()
         guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
     }
@@ -531,12 +528,7 @@ enum OnDeviceCaptions {
         defer { try? FileManager.default.removeItem(at: temporary) }
         exporter.outputURL = temporary
         exporter.outputFileType = .m4a
-        try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            await withCheckedContinuation { continuation in
-                exporter.exportAsynchronously { continuation.resume() }
-            }
-        } onCancel: { exporter.cancelExport() }
+        try await MainActorAssetExportOperation(exporter).run()
         try Task.checkCancellation()
         guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
 

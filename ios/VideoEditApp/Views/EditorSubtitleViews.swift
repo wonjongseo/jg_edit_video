@@ -491,7 +491,7 @@ struct CaptionLanguagePicker: View {
                 Text("iPhone 설정 > 일반 > 키보드에서 원하는 언어의 키보드를 추가하고 받아쓰기를 활성화해 보세요. FRAME 설정에서는 음성 인식 권한을 확인할 수 있습니다. 키보드를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다.")
             }
             .task { await reloadLanguages() }
-            .onChange(of: scenePhase) { phase in
+            .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await reloadLanguages() } }
             }
         }

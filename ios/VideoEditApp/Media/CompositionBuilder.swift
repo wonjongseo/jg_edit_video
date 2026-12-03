@@ -710,7 +710,7 @@ enum PreviewProxyCache {
             }
         }
         defer { watcher.cancel() }
-        await withTaskCancellationHandler(operation: { await exporter.export() }, onCancel: { exporter.cancelExport() })
+        try await MainActorAssetExportOperation(exporter).run()
         watcher.cancel()
         try Task.checkCancellation()
         guard exporter.status == .completed, try key(original) == originalKey,

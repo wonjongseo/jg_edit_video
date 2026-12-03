@@ -138,3 +138,13 @@ SDK/실기기 및 실제 재생 지연 측정 대기. Apple 공통 코드이며 
 | feature/android-voice-text-input | Android 별도 실제 온디바이스 받아쓰기 + 이전 Android 편집 작업 |
 
 Apple 정적 확인/Xcode 빌드 대기, Android SDK/Gradle 및 실기기 검증 대기. 사용자 승인 없는 녹음 트랙 자동 자막 및 배속 커서 변경 제외.
+
+
+## v1.1.43 — Apple 공통 빌드 및 취소 경고 대응
+
+| 가지 | 대상 / 코드 | 검증 상태 |
+|---|---|---|
+| fix/apple-editor-typecheck-and-export-cancellation | iPhone/iPad/Mac Catalyst 공통 생명주기 뷰 타입 검사 분리, 세션별 actor 취소, 자막 언어 onChange | 정적 검사 및 소스 대조; 5개 스킴 Xcode 빌드, XCTest 및 실기기 QA-26a 대기 |
+| Android | 기존 feature/android-voice-text-input 병합 상태 유지 | 이번 Apple 빌드 문제 대상 아님 |
+
+별도 iPad/Mac 코드 복제 없이 기존 공통 Apple 소스에 수정. 플랫폼별 기존 권한/빌드 구성 및 Android 코드 보존.

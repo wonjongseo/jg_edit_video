@@ -20,6 +20,14 @@ enum AdvancedMediaError: LocalizedError {
 actor AdvancedMediaProcessor {
     static let shared = AdvancedMediaProcessor()
     private let context = CIContext(options:[.cacheIntermediates:false])
+    // 배속 변환별 AVAssetExportSession을 이 actor 안에 보관합니다.
+    // 이전 요청의 취소가 새 요청의 세션에 전달되지 않도록 작업 ID로 구분합니다.
+    private var speedExports: [UUID: AVAssetExportSession] = [:]
+
+    private func cancelSpeedExport(_ id: UUID) {
+        speedExports[id]?.cancelExport()
+    }
+
 
     func speedCurve(url: URL, clip: EditClip, curve: SpeedCurve, output: URL) async throws -> Double {
         let asset = AVURLAsset(url:url)
@@ -69,7 +77,18 @@ actor AdvancedMediaProcessor {
             input.audioTimePitchAlgorithm = .spectral
             mix.inputParameters = [input]; export.audioMix = mix
         }
-        await withTaskCancellationHandler(operation:{ await export.export() },onCancel:{ export.cancelExport() })
+        let exportID = UUID()
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            speedExports[exportID] = export
+            defer { speedExports.removeValue(forKey: exportID) }
+            await withCheckedContinuation { (completion: CheckedContinuation<Void, Never>) in
+                export.exportAsynchronously { completion.resume() }
+            }
+            try Task.checkCancellation()
+        } onCancel: {
+            Task { await self.cancelSpeedExport(exportID) }
+        }
         try Task.checkCancellation()
         guard export.status == .completed else { throw export.error ?? AdvancedMediaError.encoding }
         return try await Self.videoDuration(output)
