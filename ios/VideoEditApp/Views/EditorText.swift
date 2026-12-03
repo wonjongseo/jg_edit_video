@@ -52,6 +52,7 @@ extension EditorView {
 
     func beginTextMode(_ existing: CanvasOverlay?, tab: String = "입력") {
         guard project.duration > 0, !overlayDraftMode, existing?.locked != true, existing?.hidden != true else { return }
+        textDictation.cancel()
         pausePlayback()
         contextualMoreTrack = nil; contextualOption = nil
         textPreviousSelection = (activeTool, overlaySelection, selectedTrack, pipSelection)
@@ -95,6 +96,7 @@ extension EditorView {
     }
 
     func finishTextMode(save: Bool) {
+        textDictation.cancel()
         if wantsPlayback { pausePlayback() }
         resetOverlayMove()
         textFocused = false
@@ -118,6 +120,43 @@ extension EditorView {
         textMode = false; editingOverlay = nil; textPreviousSelection = nil
         contextualMoreTrack = nil
         persist()
+    }
+
+    var textDictationButton: some View {
+        Button {
+            if textDictation.isBusy { textDictation.stop(); return }
+            guard textMode, let id = editingOverlay, !generatingCaptions,
+                  recorder == nil, !preparingRecording else { return }
+            textFocused = false
+            pausePlayback()
+            stopAudioAudition()
+            let projectID = project.id
+            textDictation.start(original: titleDraft, localeIdentifier: textDictationLanguage,
+                onUpdate: { value in
+                    guard textMode, editingOverlay == id, project.id == projectID else { return }
+                    titleDraft = value
+                    updateTextDraft { $0.text = value }
+                }, onError: { message in
+                    guard textMode, editingOverlay == id, project.id == projectID else { return }
+                    showEditorSnackbar(message, icon: "mic.slash")
+                }, restoreAudio: {
+                    if scenePhase == .active && editorViewVisible {
+                        do { try configurePlaybackAudio() }
+                        catch { showEditorSnackbar("재생 오디오 준비 실패: " + error.localizedDescription, icon: "speaker.slash") }
+                    } else {
+                        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                    }
+                })
+        } label: {
+            Image(systemName: textDictation.isBusy ? "stop.fill" : "mic.fill")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(textDictation.isBusy ? Color.red : AppTheme.accent)
+                .frame(width: 44, height: 44)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .disabled(textDictation.phase == .finishing || generatingCaptions || recorder != nil || preparingRecording)
+        .accessibilityLabel(textDictation.isBusy ? "음성 입력 중지" : "음성으로 텍스트 입력")
+        .accessibilityIdentifier("editor.textDictation.microphone")
     }
 
     func textModePanel(scrollOptions: Bool = false) -> some View {
@@ -154,15 +193,44 @@ extension EditorView {
             }
             if textTab == "입력" {
                 ScrollView {
-                TextField("여기에 입력", text: Binding(
-                    get: { titleDraft },
-                    set: { value in
-                        titleDraft = value
-                        updateTextDraft { $0.text = value }
-                    }), axis: .vertical)
-                    .lineLimit(1...3).focused($textFocused)
-                    .padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
-                    .padding(12)
+                HStack(alignment: .top, spacing: 8) {
+                    TextField("여기에 입력", text: Binding(
+                        get: { titleDraft },
+                        set: { value in
+                            guard !textDictation.isBusy else { return }
+                            titleDraft = value
+                            updateTextDraft { $0.text = value }
+                        }), axis: .vertical)
+                        .lineLimit(1...3).focused($textFocused)
+                        .disabled(textDictation.isBusy)
+                        .padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+                    textDictationButton
+                }.padding(.horizontal, 12).padding(.top, 12)
+                HStack(spacing: 8) {
+                    Text(textDictation.phase == .listening ? "듣는 중…" :
+                         textDictation.phase == .preparing ? "권한 및 마이크 준비 중…" :
+                         textDictation.phase == .finishing ? "마지막 음성 인식 중…" : "말해서 텍스트 입력")
+                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                        .accessibilityIdentifier("editor.textDictation.status")
+                    Spacer()
+                    Menu {
+                        Button("시스템 언어") { textDictationLanguage = "" }
+                        ForEach(textDictationLanguages, id: \.self) { language in
+                            Button(Locale.current.localizedString(forIdentifier: language) ?? language) {
+                                textDictationLanguage = language
+                            }
+                        }
+                    } label: {
+                        Label(textDictationLanguage.isEmpty ? "시스템 언어" :
+                              Locale.current.localizedString(forIdentifier: textDictationLanguage) ?? textDictationLanguage,
+                              systemImage: "globe")
+                            .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                            .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
+                    }.disabled(textDictation.isBusy)
+                }.padding(.horizontal, 12)
+                .onAppear {
+                    textDictationLanguages = TextDictationController.supportedLanguages()
+                }
                 if textFocused {
                     Button("키보드 닫기") { textFocused = false }
                         .font(.system(size: 12, weight: .semibold))

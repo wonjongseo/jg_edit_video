@@ -10,6 +10,184 @@ import Translation
 import AudioToolbox
 import Vision
 
+// 텍스트 받아쓰기는 녹음 파일·오디오 트랙을 만들지 않고 현재 초안에만 문자열을 반영합니다.
+enum TextDictationPolicy {
+    static func appending(_ transcript: String, to original: String) -> String {
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return original }
+        guard !original.isEmpty else { return text }
+        return original + (original.last?.isWhitespace == true ? "" : " ") + text
+    }
+}
+
+@MainActor
+final class TextDictationController: ObservableObject {
+    enum Phase: Equatable { case idle, preparing, listening, finishing }
+    @Published private(set) var phase: Phase = .idle
+    var isBusy: Bool { phase != .idle }
+    private var token: UUID?
+    private var preparation: Task<Void, Never>?
+    private var ending: Task<Void, Never>?
+    private var engine: AVAudioEngine?
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var recognition: SFSpeechRecognitionTask?
+    private var recognizer: SFSpeechRecognizer?
+    private var tapInstalled = false
+    private var ownsAudioSession = false
+    private var original = ""
+    private var receivedSpeech = false
+    private var update: ((String) -> Void)?
+    private var report: ((String) -> Void)?
+    private var restoreAudio: (() -> Void)?
+
+    static func supportedLanguages() -> [String] {
+        SFSpeechRecognizer.supportedLocales().filter { locale in
+            SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true
+        }.map(\.identifier).sorted {
+            (Locale.current.localizedString(forIdentifier: $0) ?? $0) < (Locale.current.localizedString(forIdentifier: $1) ?? $1)
+        }
+    }
+
+    func start(original: String, localeIdentifier: String, onUpdate: @escaping (String) -> Void,
+               onError: @escaping (String) -> Void, restoreAudio: @escaping () -> Void) {
+        guard !isBusy else { return }
+        let id = UUID()
+        token = id; self.original = original; update = onUpdate; report = onError
+        self.restoreAudio = restoreAudio; receivedSpeech = false
+        phase = .preparing
+        preparation = Task { [weak self] in
+            guard let self else { return }
+            let permission = await withCheckedContinuation { continuation in
+                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+            }
+            guard self.token == id, !Task.isCancelled else { return }
+            guard permission == .authorized else {
+                self.fail("설정에서 음성 인식 권한을 허용해 주세요.", id: id); return
+            }
+            let microphonePermission = await AVAudioApplication.requestRecordPermission()
+            guard self.token == id, !Task.isCancelled else { return }
+            guard microphonePermission else {
+                self.fail("설정에서 마이크 접근을 허용해 주세요.", id: id); return
+            }
+            self.preparation = nil
+            let locale = localeIdentifier.isEmpty ? Locale.current : Locale(identifier: localeIdentifier)
+            guard let recognizer = SFSpeechRecognizer(locale: locale),
+                  recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
+                self.fail("선택한 언어의 기기 내 음성 인식을 사용할 수 없습니다. 다른 언어를 선택하거나 키보드를 이용해 주세요.", id: id)
+                return
+            }
+            do {
+                let session = AVAudioSession.sharedInstance()
+                self.ownsAudioSession = true
+                try session.setCategory(.playAndRecord, mode: .measurement)
+                try session.setActive(true)
+                let engine = AVAudioEngine()
+                self.engine = engine
+                let node = engine.inputNode
+                let format = node.outputFormat(forBus: 0)
+                guard format.sampleRate > 0, format.channelCount > 0 else {
+                    self.fail("사용할 수 있는 마이크 입력이 없습니다.", id: id); return
+                }
+                let request = SFSpeechAudioBufferRecognitionRequest()
+                request.requiresOnDeviceRecognition = true
+                request.shouldReportPartialResults = true
+                request.taskHint = .dictation
+                self.request = request; self.recognizer = recognizer
+                self.recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                    let text = result?.bestTranscription.formattedString
+                    let final = result?.isFinal == true
+                    let errorMessage = error?.localizedDescription
+                    Task { @MainActor [weak self] in
+                        guard let self, self.token == id else { return }
+                        // 부분 결과는 전체 가설 문자열입니다. 매 콜백을 덧붙이지 않습니다.
+                        if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            self.receivedSpeech = true
+                            self.update?(TextDictationPolicy.appending(text, to: self.original))
+                        }
+                        if final {
+                            let empty = !self.receivedSpeech
+                            let report = self.report
+                            self.cancel()
+                            if empty { report?("말을 인식하지 못했습니다. 다시 시도해 주세요.") }
+                        } else if let errorMessage {
+                            let report = self.report
+                            let keepPartial = self.phase == .finishing && self.receivedSpeech
+                            self.cancel()
+                            if !keepPartial { report?("음성 입력을 완료하지 못했습니다: " + errorMessage) }
+                        }
+                    }
+                }
+                node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                    request.append(buffer)
+                }
+                self.tapInstalled = true
+                engine.prepare()
+                try engine.start()
+                self.phase = .listening
+                // 끝나지 않는 마이크 세션을 제한합니다. 다시 누르면 이어서 입력할 수 있습니다.
+                self.ending = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                    guard let self, self.token == id else { return }
+                    self.stop()
+                }
+            } catch {
+                self.fail("마이크를 시작하지 못했습니다: " + error.localizedDescription, id: id)
+            }
+        }
+    }
+
+    func stop() {
+        guard phase == .listening, let id = token else {
+            if phase == .preparing { cancel() }
+            return
+        }
+        phase = .finishing
+        ending?.cancel()
+        stopCapture()
+        // 마지막 인식 결과가 오지 않는 경우에도 초안 및 마이크를 해제합니다.
+        ending = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard let self, self.token == id else { return }
+            let report = self.report
+            let empty = !self.receivedSpeech
+            self.cancel()
+            if empty { report?("말을 인식하지 못했습니다. 다시 시도해 주세요.") }
+        }
+    }
+
+    func cancel() {
+        // 권한 팝업 완료·오래된 인식 결과가 새 초안으로 들어가지 않게 먼저 무효화합니다.
+        token = nil
+        preparation?.cancel(); preparation = nil
+        ending?.cancel(); ending = nil
+        stopCapture()
+        recognition?.cancel()
+        request = nil; recognition = nil; recognizer = nil; engine = nil
+        original = ""; receivedSpeech = false; update = nil; report = nil; restoreAudio = nil
+        phase = .idle
+    }
+
+    private func stopCapture() {
+        if let engine {
+            engine.stop()
+            if tapInstalled { engine.inputNode.removeTap(onBus: 0) }
+        }
+        tapInstalled = false
+        if ownsAudioSession {
+            request?.endAudio()
+            ownsAudioSession = false
+            restoreAudio?()
+        }
+    }
+
+    private func fail(_ message: String, id: UUID) {
+        guard token == id else { return }
+        let handler = report
+        cancel()
+        handler?(message)
+    }
+}
+
 // 새 알림은 이전 알림을 교체하고 같은 문구에도 독립적인 표시 시간을 부여합니다.
 struct EditorSnackbarNotice: Identifiable {
     let id = UUID()
@@ -29,7 +207,7 @@ enum PreviewPreparationError: LocalizedError {
 }
 
 enum CaptionRecognitionError: LocalizedError {
-    case permission, unavailable, voiceUnavailable, audioExport, projectChanged, noAudio, noSpeech
+    case permission, unavailable, voiceUnavailable, audioExport, projectChanged, noAudio, noSpeech, timedOut
     var errorDescription: String? {
         switch self {
         case .permission: return "자동 자막을 사용하려면 음성 인식 권한이 필요합니다."
@@ -38,6 +216,7 @@ enum CaptionRecognitionError: LocalizedError {
         case .audioExport: return "영상의 음성을 자동 자막용으로 읽을 수 없습니다."
         case .projectChanged: return "자막을 만드는 동안 영상이 변경되어 결과를 적용하지 않았습니다."
         case .noAudio: return "메인 영상에 읽을 수 있는 오디오 트랙이 없습니다. 음성이 포함된 영상을 확인해 주세요."
+        case .timedOut: return "음성 인식 응답 시간이 초과되었습니다. 다시 시도해 주세요."
         case .noSpeech: return "영상에서 말을 인식하지 못했습니다. 원본 음성이 들리는지, 선택한 인식 언어가 실제 음성과 같은지 확인해 주세요. 음악이나 무음만 있는 구간에서는 자막을 만들 수 없습니다."
         }
     }
@@ -187,13 +366,60 @@ enum CaptionAudioConditioner {
     }
 }
 
+// 한 구간의 콜백, 사용자 취소, 타임아웃이 경쟁해도 continuation을 정확히 한 번 완료합니다.
+final class CaptionRecognitionGate: @unchecked Sendable {
+    typealias Segments = [(String, Double, Double)]
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Segments, Error>?
+    private var task: SFSpeechRecognitionTask?
+    private var outcome: Result<Segments, Error>?
+
+    func install(_ continuation: CheckedContinuation<Segments, Error>) -> Bool {
+        lock.lock()
+        if let outcome {
+            lock.unlock()
+            continuation.resume(with: outcome)
+            return false
+        }
+        self.continuation = continuation
+        lock.unlock()
+        return true
+    }
+
+    func attach(_ task: SFSpeechRecognitionTask) {
+        lock.lock()
+        if outcome != nil {
+            lock.unlock()
+            task.cancel()
+        } else {
+            self.task = task
+            lock.unlock()
+        }
+    }
+
+    func finish(_ result: Result<Segments, Error>, cancelTask: Bool = false) {
+        lock.lock()
+        guard outcome == nil else { lock.unlock(); return }
+        outcome = result
+        let waiter = continuation, running = task
+        continuation = nil; task = nil
+        lock.unlock()
+        if cancelTask { running?.cancel() }
+        waiter?.resume(with: result)
+    }
+
+    func cancel() { finish(.failure(CancellationError()), cancelTask: true) }
+}
+
 @MainActor
 enum OnDeviceCaptions {
     static func transcribe(clips: [EditClip], projectID: UUID, library: ProjectLibrary, locale: String,
-                           sourceURL: URL? = nil, shortSegments: Bool = false) async throws -> [SubtitleCue] {
+                           sourceURL: URL? = nil, shortSegments: Bool = false,
+                           progress: ((Double, Double) -> Void)? = nil) async throws -> [SubtitleCue] {
         let permission = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
+        try Task.checkCancellation()
         guard permission == .authorized else { throw CaptionRecognitionError.permission }
         let requested = Locale(identifier: locale)
         let canonical = CaptionLanguageCatalog.canonicalIdentifier(locale).lowercased()
@@ -222,12 +448,15 @@ enum OnDeviceCaptions {
 
         var output: [SubtitleCue] = []
         var cursor = 0.0
+        let total = clips.reduce(0.0) { $0 + $1.duration }
         var hasAudio = false
+        progress?(0, total)
         for clip in clips {
             try Task.checkCancellation()
             let asset = AVURLAsset(url: sourceURL ?? library.mediaURL(for: clip, projectID: projectID))
             guard let source = try await asset.loadTracks(withMediaType: .audio).first else {
                 cursor += clip.duration
+                progress?(cursor, total)
                 continue
             }
             let available = try await source.load(.timeRange)
@@ -245,8 +474,11 @@ enum OnDeviceCaptions {
                 output.append(contentsOf: CaptionRecognitionPolicy.cues(segments: segments,
                     sourceStart: a.seconds, sourceEnd: b.seconds, clipStart: clip.start,
                     clipDuration: clip.duration, speed: clip.speed, cursor: cursor, locale: locale, shortSegments: shortSegments))
+                let rate = min(10, max(0.25, clip.speed))
+                progress?(min(cursor + clip.duration, cursor + (b.seconds - clip.start) / rate), total)
             }
             cursor += clip.duration
+            progress?(cursor, total)
         }
         guard hasAudio else { throw CaptionRecognitionError.noAudio }
         guard !output.isEmpty else { throw CaptionRecognitionError.noSpeech }
@@ -255,7 +487,7 @@ enum OnDeviceCaptions {
 
     // 최종 타임라인의 오디오 믹스를 추출하므로 내레이션/PIP/배속/음량이 반영됩니다.
     static func transcribeMix(project: EditProject, library: ProjectLibrary, locale: String,
-                              shortSegments: Bool) async throws -> [SubtitleCue] {
+                              shortSegments: Bool, progress: ((Double, Double) -> Void)? = nil) async throws -> [SubtitleCue] {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("caption_mix_\(UUID().uuidString).m4a")
         defer { try? FileManager.default.removeItem(at: temporary) }
         try await exportMixedAudio(project: project, library: library, to: temporary, start: 0, duration: project.duration)
@@ -264,7 +496,7 @@ enum OnDeviceCaptions {
         guard length.isFinite, length > 0.02 else { throw CaptionRecognitionError.noAudio }
         let clip = EditClip(fileName: temporary.lastPathComponent, sourceDuration: length, end: length)
         return try await transcribe(clips: [clip], projectID: project.id, library: library,
-                                    locale: locale, sourceURL: temporary, shortSegments: shortSegments)
+                                    locale: locale, sourceURL: temporary, shortSegments: shortSegments, progress: progress)
     }
 
     static func exportMixedAudio(project: EditProject, library: ProjectLibrary, to url: URL,
@@ -277,7 +509,10 @@ enum OnDeviceCaptions {
         exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
         exporter.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
                                          duration: CMTime(seconds: duration, preferredTimescale: 600))
-        await exporter.export()
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            await exporter.export()
+        } onCancel: { exporter.cancelExport() }
         try Task.checkCancellation()
         guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
     }
@@ -296,9 +531,12 @@ enum OnDeviceCaptions {
         defer { try? FileManager.default.removeItem(at: temporary) }
         exporter.outputURL = temporary
         exporter.outputFileType = .m4a
-        await withCheckedContinuation { continuation in
-            exporter.exportAsynchronously { continuation.resume() }
-        }
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            await withCheckedContinuation { continuation in
+                exporter.exportAsynchronously { continuation.resume() }
+            }
+        } onCancel: { exporter.cancelExport() }
         try Task.checkCancellation()
         guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
 
@@ -399,14 +637,21 @@ enum OnDeviceCaptions {
             return segments.sorted { $0.1 < $1.1 }
         }
         do {
-            let file = try AVAudioFile(forReading: url)
-            if let end = try await analyzer.analyzeSequence(from: file) {
-                try await analyzer.finalizeAndFinish(through: end)
-                return try await collector.value
+            return try await withTaskCancellationHandler {
+                try Task.checkCancellation()
+                let file = try AVAudioFile(forReading: url)
+                if let end = try await analyzer.analyzeSequence(from: file) {
+                    try await analyzer.finalizeAndFinish(through: end)
+                    try Task.checkCancellation()
+                    return try await collector.value
+                }
+                await analyzer.cancelAndFinishNow()
+                collector.cancel()
+                return []
+            } onCancel: {
+                collector.cancel()
+                Task { await analyzer.cancelAndFinishNow() }
             }
-            await analyzer.cancelAndFinishNow()
-            collector.cancel()
-            return []
         } catch {
             collector.cancel()
             await analyzer.cancelAndFinishNow()
@@ -420,26 +665,29 @@ enum OnDeviceCaptions {
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false
         request.taskHint = .dictation
+        let gate = CaptionRecognitionGate()
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            gate.finish(.failure(CaptionRecognitionError.timedOut), cancelTask: true)
+        }
+        defer { timeout.cancel() }
         do {
-            return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[(String, Double, Double)], Error>) in
-                let lock = NSLock()
-                var finished = false
-                recognizer.recognitionTask(with: request) { result, error in
-                    lock.lock(); defer { lock.unlock() }
-                    guard !finished else { return }
-                    // 같은 콜백에 최종 결과와 오류가 함께 오면 유효한 최종 결과를 우선합니다.
-                    if let result, result.isFinal, !result.bestTranscription.segments.isEmpty {
-                        finished = true
-                        continuation.resume(returning: result.bestTranscription.segments.map { ($0.substring, $0.timestamp, $0.duration) })
-                    } else if let error {
-                        finished = true
-                        continuation.resume(throwing: error)
-                    } else if result?.isFinal == true {
-                        finished = true
-                        continuation.resume(returning: [])
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    guard gate.install(continuation) else { return }
+                    let task = recognizer.recognitionTask(with: request) { result, error in
+                        // 같은 콜백에서 유효한 최종 결과를 오류보다 우선합니다.
+                        if let result, result.isFinal, !result.bestTranscription.segments.isEmpty {
+                            gate.finish(.success(result.bestTranscription.segments.map { ($0.substring, $0.timestamp, $0.duration) }))
+                        } else if let error {
+                            gate.finish(.failure(error), cancelTask: true)
+                        } else if result?.isFinal == true {
+                            gate.finish(.success([]))
+                        }
                     }
+                    gate.attach(task)
                 }
-            }
+            } onCancel: { gate.cancel() }
         } catch {
             try Task.checkCancellation()
             if CaptionRecognitionPolicy.isNoSpeech(error) { return [] }

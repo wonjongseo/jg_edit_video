@@ -83,6 +83,7 @@ struct EditorView: View {
     @State var processingPitch = false
     @State var generatingSpeech = false
     @State var generatingCaptions = false
+    @State var captionProgress: Double? = nil
     @State var captionError: String?
     @State var captionRecognitionTask: Task<Void, Never>?
     @AppStorage("editor.captionUseMixedAudio") var captionUseMixedAudio = false
@@ -209,6 +210,9 @@ struct EditorView: View {
     @State var videoLayoutInsertionTime: Double?
     @State var mainInsertionBeforeID: UUID?
     @State var titleDraft = ""
+    @StateObject var textDictation = TextDictationController()
+    @AppStorage("editor.dictation.language") var textDictationLanguage = ""
+    @State var textDictationLanguages: [String] = []
     @State var showTitleEditor = false
     @State var projectNameDraft = ""
     @State var showProjectNameEditor = false
@@ -510,6 +514,15 @@ struct EditorView: View {
             await loadTrackMetadata()
         }
         .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
+        .onChange(of: textTab) { _, tab in if tab != "입력" { textDictation.cancel() } }
+        .onChange(of: textMode) { _, active in if !active { textDictation.cancel() } }
+        .onChange(of: editingOverlay) { _, _ in if textDictation.isBusy { textDictation.cancel() } }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
+            if let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+               AVAudioSession.InterruptionType(rawValue: raw) == .began, textDictation.isBusy {
+                textDictation.cancel()
+            }
+        }
         .onChange(of: audioTimelineTool) { _, tool in
             if tool != .fade, audioSoloPreviewCueID != nil {
                 audioSoloPreviewCueID = nil; fadeAuditionRange = nil
@@ -538,7 +551,11 @@ struct EditorView: View {
             Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background || (phase == .inactive && textDictation.phase == .listening) {
+                textDictation.cancel()
+            }
             if phase == .background {
+                captionRecognitionTask?.cancel()
                 if trimDragClipID != nil { scrubNeedsResumeSeek = true }
                 cancelMainTrim()
                 cancelTrackTrim(restorePreview: false)
@@ -623,6 +640,8 @@ struct EditorView: View {
             advancedVisualRefresh?.cancel()
             advancedTask?.cancel()
             captionRecognitionTask?.cancel()
+            textDictation.cancel()
+            if textMode { finishTextMode(save: false) }
             smartEditPlan = nil
             effectRefreshTask?.cancel()
             transitionRefreshTask?.cancel(); transitionRefreshTask = nil
@@ -1034,7 +1053,26 @@ struct EditorView: View {
                 }
             }
             .overlay(alignment: .top) {
-                if let notice = editorSnackbar {
+                if generatingCaptions {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(captionProgress == nil ? "자동 자막 · 오디오 준비 중…" : "자동 자막 · 음성 인식 중…")
+                                .font(.system(size: 12, weight: .semibold))
+                            if let progress = captionProgress {
+                                ProgressView(value: progress).tint(AppTheme.accent)
+                            } else { ProgressView().controlSize(.small) }
+                        }
+                        Spacer(minLength: 4)
+                        Button("취소") { captionRecognitionTask?.cancel() }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(AppTheme.accent)
+                            .frame(minHeight: 44)
+                            .accessibilityLabel("자동 자막 생성 취소")
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
+                    .padding(.horizontal, 16).padding(.top, 62)
+                } else if let notice = editorSnackbar {
                     editorSnackbarView(notice)
                         .padding(.horizontal, 16)
                         .padding(.top, 62)
