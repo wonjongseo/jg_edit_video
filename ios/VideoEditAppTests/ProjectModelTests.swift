@@ -285,6 +285,8 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(geometry.point(.topLeading).y,60,accuracy:0.0001)
         XCTAssertEqual(geometry.point(.bottomTrailing).x,80,accuracy:0.0001)
         XCTAssertEqual(geometry.point(.bottomTrailing).y,140,accuracy:0.0001)
+        XCTAssertEqual(geometry.guidePoint(.topLeading).x,118.25,accuracy:0.0001)
+        XCTAssertEqual(geometry.guidePoint(.topLeading).y,61.75,accuracy:0.0001)
         for corner in PreviewResizeEdge.corners {
             let point = geometry.point(corner)
             let outward = CGSize(width:(point.x-100)/2,height:(point.y-100)/2)
@@ -301,6 +303,8 @@ final class ProjectModelTests: XCTestCase {
             anchor:CGPoint(x:0.5,y:0.5),scaleX:1,scaleY:1,degrees:0)
         XCTAssertGreaterThan(small.cornerTouchSize,2)
         XCTAssertLessThan(small.cornerTouchSize,10)
+        XCTAssertEqual(small.guidePoint(.topLeading).x,-4.75,accuracy:0.0001)
+        XCTAssertEqual(small.guidePoint(.topLeading).y,-3.75,accuracy:0.0001)
         let large = PreviewObjectGeometry(center:.zero,size:CGSize(width:300,height:200),
             anchor:CGPoint(x:0.5,y:0.5),scaleX:1,scaleY:1,degrees:0)
         XCTAssertEqual(large.cornerTouchSize,44)

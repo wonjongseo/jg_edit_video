@@ -542,7 +542,8 @@ struct PreviewSelectionCorners: View {
 
 struct PreviewSelectionCornerShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let bounds = rect.insetBy(dx: 1.75, dy: 1.75)
+        let inset = PreviewObjectGeometry.selectionInset(size:rect.size)
+        let bounds = rect.insetBy(dx: inset, dy: inset)
         guard bounds.width > 0, bounds.height > 0 else { return Path() }
         let length = min(10, min(bounds.width * 0.22, bounds.height * 0.22))
         let x0 = bounds.minX, x1 = bounds.maxX, y0 = bounds.minY, y1 = bounds.maxY
@@ -598,6 +599,11 @@ struct PreviewObjectGeometry {
     let scaleY: CGFloat
     let degrees: Double
 
+    static func selectionInset(size: CGSize) -> CGFloat {
+        // 아주 작은 대상도 L자 가이드와 그 사이의 이동 영역을 잃지 않도록 합니다.
+        max(0,min(1.75,min(size.width,size.height)*0.125))
+    }
+
     private func rotate(_ point: CGPoint) -> CGPoint {
         let angle = CGFloat(degrees * .pi / 180)
         return CGPoint(x: point.x * cos(angle) - point.y * sin(angle),
@@ -616,6 +622,14 @@ struct PreviewObjectGeometry {
         let vector = rotate(CGPoint(x: (x-anchor.x)*size.width*scaleX,
                                     y: (y-anchor.y)*size.height*scaleY))
         return CGPoint(x:pivot.x+vector.x,y:pivot.y+vector.y)
+    }
+
+    func guidePoint(_ edge: PreviewResizeEdge) -> CGPoint {
+        let outer = point(edge)
+        guard let signs = edge.cornerSigns else { return outer }
+        let inset = Self.selectionInset(size:size)
+        let offset = rotate(CGPoint(x:-signs.x*inset*scaleX,y:-signs.y*inset*scaleY))
+        return CGPoint(x:outer.x+offset.x,y:outer.y+offset.y)
     }
 
     // 드래그는 화면 좌표이므로 회전된 손잡이의 법선에 투영합니다.
@@ -664,7 +678,10 @@ struct PreviewObjectGeometry {
 
     var cornerTouchSize: CGFloat {
         // 모서리의 시각적 선보다 넓게 잡되 작은 대상의 내부 이동 영역은 남깁니다.
-        max(1,min(44,min(size.width*scaleX,size.height*scaleY)*0.66))
+        let inset = Self.selectionInset(size:size)
+        let width = (size.width-2*inset)*scaleX
+        let height = (size.height-2*inset)*scaleY
+        return max(1,min(44,min(width,height)*0.66))
     }
 }
 
@@ -680,7 +697,7 @@ struct PreviewObjectResizeHandles: View {
             ForEach(cornersOnly ? PreviewResizeEdge.corners : PreviewResizeEdge.sides, id:\.self) { edge in
                 PreviewObjectResizeHandle(edge:edge, touchSize:edge.isCorner ? geometry.cornerTouchSize : geometry.handleTouchSize,
                     onChange:{ onChange(edge,$0) }, onEnd:{ onEnd(edge) }, onCancel:{ onCancel(edge) })
-                    .position(geometry.point(edge))
+                    .position(geometry.guidePoint(edge))
             }
         }
     }

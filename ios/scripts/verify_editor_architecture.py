@@ -191,6 +191,7 @@ assert "cornersOnly: Bool = false" in preview
 assert "directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas)" in timeline
 assert "cornersOnly ? PreviewResizeEdge.corners : PreviewResizeEdge.sides" in preview_components
 assert "edge.isCorner ? geometry.cornerTouchSize : geometry.handleTouchSize" in preview_components
+assert ".position(geometry.guidePoint(edge))" in preview_components and "selectionInset(size:" in preview_components
 assert "if edge.isCorner {" in preview_components and "cornerAxisFactors" in preview_components
 assert "applyTransform(factor:factor,degrees:0)" in preview_components
 print("QA-17u static corner resize, precision box/PIP preservation and gesture routing check passed.")
