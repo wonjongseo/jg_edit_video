@@ -149,6 +149,7 @@ class ProjectRepository(context: Context) {
     private fun encodeOverlay(item: TextOverlay) = JSONObject().apply {
         put("id", item.id); put("text", item.text); put("x", item.x); put("y", item.y)
         put("color", item.color); put("fontSize", item.fontSize); put("start", item.start); put("end", item.end)
+        put("scale", item.scale)
         put("style", item.style); put("font", item.font); put("alignment", item.alignment)
         put("animationIn", item.animationIn); put("animationOut", item.animationOut); put("animationLoop", item.animationLoop)
         put("keyframes", JSONArray().apply { item.keyframes.forEach { key -> put(JSONObject().apply {
@@ -169,7 +170,7 @@ class ProjectRepository(context: Context) {
             item.optLong("color", 0xFFFFFFFF), item.optDouble("fontSize", 24.0).toFloat(), item.optDouble("start", 0.0),
             item.optDouble("end", 3.0), item.optString("style", "default"), item.optString("font", "system"),
             item.optString("alignment", "center"), item.optString("animationIn", "none"), item.optString("animationOut", "none"),
-            item.optString("animationLoop", "none"), keys)
+            item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat())
     }
 
     private fun decode(json: JSONObject): EditProject {

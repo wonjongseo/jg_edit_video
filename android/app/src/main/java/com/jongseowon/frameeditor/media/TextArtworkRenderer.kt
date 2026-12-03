@@ -12,6 +12,7 @@ import android.text.TextPaint
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.CanvasOverlay
 import com.jongseowon.frameeditor.model.TextOverlay
+import com.jongseowon.frameeditor.model.TextPreviewCorner
 import com.jongseowon.frameeditor.model.animationPose
 import com.jongseowon.frameeditor.model.poseAt
 import kotlin.math.ceil
@@ -27,8 +28,17 @@ class TextArtworkRenderer {
     }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var hitRects: List<Pair<TextOverlay, RectF>> = emptyList()
+    data class CornerHit(val item: TextOverlay, val corner: TextPreviewCorner, val time: Double, val halfTouchSize: Float)
+    private var cornerHits: List<CornerHit> = emptyList()
 
     fun hit(x: Float, y: Float): TextOverlay? = hitRects.asReversed().firstOrNull { it.second.contains(x, y) }?.first
+    fun hitCorner(x: Float, y: Float, maxTouchSize: Float): CornerHit? = cornerHits.filter {
+        val radius = min(it.halfTouchSize, maxTouchSize / 2f)
+        kotlin.math.abs(it.corner.x - x) <= radius && kotlin.math.abs(it.corner.y - y) <= radius
+    }.minByOrNull {
+        val dx = x - it.corner.x; val dy = y - it.corner.y
+        dx * dx + dy * dy
+    }
 
     private fun artwork(item: TextOverlay, width: Int, height: Int): Artwork {
         val key = Key(item.text, item.font, item.style, item.alignment, item.color, item.fontSize, width, height)
@@ -57,9 +67,11 @@ class TextArtworkRenderer {
     }
 
     fun draw(canvas: Canvas, width: Int, height: Int, items: List<TextOverlay>, time: Double,
-             editingId: String? = null, suppressAnimation: Boolean = false, preview: Boolean = false) {
+             editingId: String? = null, suppressAnimation: Boolean = false, preview: Boolean = false,
+             showSelection: Boolean = true, guideUnit: Float = 1f) {
         if (width <= 0 || height <= 0) return
         val hits = if (preview) mutableListOf<Pair<TextOverlay, RectF>>() else null
+        val corners = if (preview) mutableListOf<CornerHit>() else null
         val view = canvas.save()
         canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         for (item in items) {
@@ -91,11 +103,8 @@ class TextArtworkRenderer {
             art.layout.paint.alpha = (Color.alpha(item.color.toInt()) * alpha).toInt()
             art.layout.draw(canvas)
             canvas.restoreToCount(textOrigin)
-            if (item.id == editingId) {
-                paint.style = Paint.Style.STROKE; paint.color = 0xFFB5F36B.toInt()
-                paint.strokeWidth = maxOf(1f, min(width, height) / 360f)
-                canvas.drawRoundRect(bounds, art.paddingY * 1.33f, art.paddingY * 1.33f, paint)
-            }
+            val selected = preview && showSelection && item.id == editingId
+            if (selected) drawSelectionCorners(canvas, bounds, scale, guideUnit)
             if (hits != null) {
                 val mapped = RectF(bounds)
                 val transform = Matrix().apply {
@@ -103,11 +112,40 @@ class TextArtworkRenderer {
                 }
                 transform.mapRect(mapped)
                 hits.add(item to mapped)
+                if (selected && corners != null) {
+                    // 축 정렬 사각형 대신 실제 회전된 네 모서리만 히트 판정에 사용합니다.
+                    val points = floatArrayOf(bounds.left, bounds.top, bounds.right, bounds.top,
+                        bounds.left, bounds.bottom, bounds.right, bounds.bottom)
+                    transform.mapPoints(points)
+                    val radius = (min(bounds.width(), bounds.height()) * scale * 0.33f).coerceAtLeast(0.5f)
+                    for (i in points.indices step 2) {
+                        corners.add(CornerHit(item, TextPreviewCorner(points[i], points[i + 1], x, y), time, radius))
+                    }
+                }
             }
             canvas.restoreToCount(saved)
         }
         canvas.restoreToCount(view)
         if (hits != null) hitRects = hits
+        if (corners != null) cornerHits = corners
+    }
+
+    private fun drawSelectionCorners(canvas: Canvas, bounds: RectF, scale: Float, guideUnit: Float) {
+        val safeScale = scale.coerceAtLeast(0.01f)
+        val length = min(10f * guideUnit / safeScale, min(bounds.width(), bounds.height()) * 0.22f)
+        val path = android.graphics.Path().apply {
+            for (sideX in listOf(-1f, 1f)) for (sideY in listOf(-1f, 1f)) {
+                val x = if (sideX < 0f) bounds.left else bounds.right
+                val y = if (sideY < 0f) bounds.top else bounds.bottom
+                moveTo(x - sideX * length, y); lineTo(x, y); lineTo(x, y - sideY * length)
+            }
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeJoin = Paint.Join.ROUND; paint.strokeCap = Paint.Cap.ROUND
+        paint.color = 0xCC000000.toInt(); paint.strokeWidth = 3.5f * guideUnit / safeScale
+        canvas.drawPath(path, paint)
+        paint.color = 0xFFB5F36B.toInt(); paint.strokeWidth = 1.75f * guideUnit / safeScale
+        canvas.drawPath(path, paint)
     }
 }
 

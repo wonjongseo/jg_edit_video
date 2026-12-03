@@ -49,6 +49,7 @@ import com.jongseowon.frameeditor.model.MainClipIndex
 import com.jongseowon.frameeditor.model.poseAt
 import com.jongseowon.frameeditor.model.withKey
 import com.jongseowon.frameeditor.model.moveBy
+import com.jongseowon.frameeditor.model.resizedFromCorner
 import com.jongseowon.frameeditor.media.TextArtworkRenderer
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -746,6 +747,7 @@ private fun EditorScreen(
         val preview: @Composable (Modifier) -> Unit = { modifier ->
             previewSurface(player, previewClip, previewProject, repository, previewTime, {}, modifier,
                 showAdd = false, suppressAnimation = !sampleActive, editingTextId = draft.id,
+                showSelection = textTab == "입력" || textTab == "키프레임", canResize = textTab == "입력",
                 onOverlaySelect = { if (it.id == draft.id) textTab = "입력" },
                 onOverlayMove = { id, dx, dy ->
                     if (id == draft.id) updateTextDraft { current ->
@@ -756,6 +758,19 @@ private fun EditorScreen(
                         } else current.copy(x = (current.x + dx).coerceIn(0f, 1f), y = (current.y + dy).coerceIn(0f, 1f),
                             keyframes = current.keyframes.map { key -> key.copy(pose = key.pose.copy(
                                 x = (key.pose.x + dx).coerceIn(0f, 1f), y = (key.pose.y + dy).coerceIn(0f, 1f))) })
+                    }
+                }, onOverlayResize = { hit, factor, finished ->
+                    val current = draftOverlay
+                    if (current != null && current.id == hit.item.id) {
+                        // 시작 스냅샷의 배율만 갱신합니다. 샘플 문구·서식·다른 속성은 저장하지 않습니다.
+                        val resized = hit.item.resizedFromCorner(factor, hit.time)
+                        val before = current.copy(scale = hit.item.scale, keyframes = hit.item.keyframes)
+                        val after = current.copy(scale = resized.scale, keyframes = resized.keyframes)
+                        draftOverlay = after
+                        if (finished && before != after) {
+                            draftUndo.add(before); if (draftUndo.size > 50) draftUndo.removeAt(0)
+                            draftRedo.clear()
+                        }
                     }
                 })
         }
@@ -1222,8 +1237,11 @@ private fun previewSurface(
     showAdd: Boolean = true,
     suppressAnimation: Boolean = false,
     editingTextId: String? = null,
+    showSelection: Boolean = true,
+    canResize: Boolean = false,
     onOverlaySelect: (TextOverlay) -> Unit = {},
     onOverlayMove: (String, Float, Float) -> Unit = { _, _, _ -> },
+    onOverlayResize: (TextArtworkRenderer.CornerHit, Float, Boolean) -> Unit = { _, _, _ -> },
 ) {
     BoxWithConstraints(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         if (selected != null && repository.mediaFile(project, selected).exists()) {
@@ -1244,6 +1262,7 @@ private fun previewSurface(
         val artworkRenderer = remember { TextArtworkRenderer() }
         val latestOnOverlayMove = rememberUpdatedState(onOverlayMove)
         val latestSelect = rememberUpdatedState(onOverlaySelect)
+        val latestResize = rememberUpdatedState(onOverlayResize)
         val density = LocalDensity.current
         val panelWidth = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val panelHeight = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
@@ -1252,26 +1271,51 @@ private fun previewSurface(
         val frameWidth = minOf(panelWidth, panelHeight * ratio).toInt().coerceAtLeast(1)
         val frameHeight = minOf(panelHeight, panelWidth / ratio).toInt().coerceAtLeast(1)
         val left = (panelWidth - frameWidth) / 2; val top = (panelHeight - frameHeight) / 2
+        val maxCornerTouch = with(density) { 44.dp.toPx() }
+        val minResizeSpan = with(density) { 12.dp.toPx() }
         Canvas(Modifier.fillMaxSize()
             .pointerInput(frameWidth, frameHeight, left, top) {
                 detectTapGestures { position -> artworkRenderer.hit(position.x - left, position.y - top)?.let { latestSelect.value(it) } }
             }
-            .pointerInput(editingTextId, frameWidth, frameHeight, left, top) {
+            .pointerInput(editingTextId, frameWidth, frameHeight, left, top, canResize, maxCornerTouch, minResizeSpan) {
                 var moving: TextOverlay? = null
-                detectDragGestures(onDragStart = { position ->
-                    moving = artworkRenderer.hit(position.x - left, position.y - top)?.takeIf { it.id == editingTextId }
-                }, onDragEnd = { moving = null }, onDragCancel = { moving = null }) { change, amount ->
-                    moving?.let { item ->
-                        change.consume()
-                        latestOnOverlayMove.value(item.id, amount.x / frameWidth, amount.y / frameHeight)
+                var resizing: TextArtworkRenderer.CornerHit? = null
+                var translation = Offset.Zero
+                fun finishResize(cancelled: Boolean) {
+                    resizing?.let { hit ->
+                        val factor = if (cancelled) 1f else hit.corner.resizeFactor(translation.x, translation.y, minResizeSpan)
+                        latestResize.value(hit, factor, true)
                     }
+                    resizing = null; moving = null; translation = Offset.Zero
+                }
+                try {
+                    detectDragGestures(onDragStart = { position ->
+                        val x = position.x - left; val y = position.y - top
+                        resizing = if (canResize) artworkRenderer.hitCorner(x, y, maxCornerTouch)
+                            ?.takeIf { it.item.id == editingTextId } else null
+                        translation = Offset.Zero
+                        moving = if (resizing == null) artworkRenderer.hit(x, y)?.takeIf { it.id == editingTextId } else null
+                    }, onDragEnd = { finishResize(false) }, onDragCancel = { finishResize(true) }) { change, amount ->
+                        val hit = resizing
+                        if (hit != null) {
+                            change.consume()
+                            translation += amount
+                            latestResize.value(hit, hit.corner.resizeFactor(translation.x, translation.y, minResizeSpan), false)
+                        } else moving?.let { item ->
+                            change.consume()
+                            latestOnOverlayMove.value(item.id, amount.x / frameWidth, amount.y / frameHeight)
+                        }
+                    }
+                } finally {
+                    // 회전/창 레이아웃 변경이나 편집 화면 이탈은 미확정 크기 변경을 취소합니다.
+                    finishResize(true)
                 }
             }) {
             val canvas = drawContext.canvas.nativeCanvas
             val checkpoint = canvas.save()
             canvas.translate(left, top)
             artworkRenderer.draw(canvas, frameWidth, frameHeight, project.overlays, playhead.toDouble(), editingTextId,
-                suppressAnimation, preview = true)
+                suppressAnimation, preview = true, showSelection = showSelection, guideUnit = density.density)
             canvas.restoreToCount(checkpoint)
         }
         if (showAdd) TextButton(onClick = onAddText, modifier = Modifier.align(Alignment.TopEnd)) { Text("텍스트 +", color = Color.White) }
