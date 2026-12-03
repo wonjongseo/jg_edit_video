@@ -139,6 +139,53 @@ struct ProjectBackupStatus: Identifiable {
     var id: UUID { manifest.id }
 }
 
+// 화면 수명과 수동 작업 수명을 별도로 유지합니다. 화면이 먼저 사라져도 수동 작업 종료 전에는 자동 작업이 시작되지 않습니다.
+struct ProjectCloudForegroundGate {
+    private var sessions = Set<UUID>()
+    private(set) var operationActive = false
+    var hasPriority: Bool { !sessions.isEmpty || operationActive }
+
+    mutating func setSession(_ id: UUID, active: Bool) {
+        if active { sessions.insert(id) }
+        else { sessions.remove(id) }
+    }
+
+    mutating func acquire() -> Bool {
+        guard !operationActive else { return false }
+        operationActive = true
+        return true
+    }
+
+    mutating func release() { operationActive = false }
+}
+
+enum ProjectCloudHandoff: Equatable {
+    case ready, waiting, blocked
+
+    static func decision(editing: Bool, syncRunning: Bool, syncAutomatic: Bool,
+                         backupRunning: Bool, transferBusy: Bool, transferAutomatic: Bool) -> Self {
+        if editing || (syncRunning && !syncAutomatic) || (transferBusy && !transferAutomatic) { return .blocked }
+        if syncRunning || backupRunning || transferBusy { return .waiting }
+        return .ready
+    }
+
+    @MainActor static func waitUntilReady(timeout: Duration = .seconds(60),
+                                          state: @MainActor () -> Self) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while true {
+            try Task.checkCancellation()
+            switch state() {
+            case .ready: return
+            case .blocked: throw ProjectBackupError.busy
+            case .waiting:
+                guard clock.now < deadline else { throw ProjectBackupError.busy }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+}
+
 @MainActor
 final class ProjectBackupCoordinator: ObservableObject {
     nonisolated static let autoKey = "frame.backup.auto"
@@ -156,6 +203,8 @@ final class ProjectBackupCoordinator: ObservableObject {
     private var cancelWork: (() -> Void)?
     private var operationID: UUID?
     private var editorSessions: Set<UUID> = []
+    @Published private var foregroundGate = ProjectCloudForegroundGate()
+    @Published private(set) var automaticBackupRunning = false
     private var identityObserver: NSObjectProtocol?
     private var verifiedIDs: Set<UUID> = []
     private var identityEpoch = UUID()
@@ -260,10 +309,27 @@ final class ProjectBackupCoordinator: ObservableObject {
         }
         return true
     }
-    var automaticTransferAllowed: Bool { networkAllowed && powerAllowed && editorSessions.isEmpty && !busy }
+    // 다른 창에서도 관리 화면과 수동 요청이 자동 작업보다 먼저입니다.
+    var foregroundOperationActive: Bool { foregroundGate.operationActive }
+    var hasForegroundPriority: Bool { foregroundGate.hasPriority }
+    var automaticWorkPermitted: Bool { !hasForegroundPriority && editorSessions.isEmpty && networkAllowed && powerAllowed }
+    var automaticTransferAllowed: Bool { automaticWorkPermitted && !busy && !automaticBackupRunning }
     var editing: Bool { !editorSessions.isEmpty }
     func cancel() { cancelWork?() }
     func suspendAutomatic() { if automatic { cancel() } }
+    func setManagementSession(_ session: UUID, active: Bool) {
+        foregroundGate.setSession(session, active: active)
+        if active { suspendAutomatic() }
+    }
+
+    // 여러 번의 transfer/메타데이터 조회 사이에도 자동 작업이 끼어들지 않도록 소유권을 유지합니다.
+    func withForegroundOperation<T>(_ operation: @MainActor () async throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        guard editorSessions.isEmpty, foregroundGate.acquire() else { throw ProjectBackupError.busy }
+        defer { foregroundGate.release() }
+        suspendAutomatic()
+        return try await operation()
+    }
     func setEditing(_ session: UUID, active: Bool) {
         if active { editorSessions.insert(session); suspendAutomatic() }
         else { editorSessions.remove(session) }
@@ -292,6 +358,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     // 한 번에 하나의 작업, 메인 액터 밖에서 I/O 수행. 모든 진입 경로에서 취소를 전달.
     func transfer<T: Sendable>(_ title: String, automatic: Bool = false, requireBackupEnabled: Bool = true,
                                       operation: @escaping @Sendable (@escaping @Sendable (UInt64, UInt64) -> Void) throws -> T) async throws -> T {
+        if automatic && !automaticWorkPermitted { throw CancellationError() }
         guard !busy, editorSessions.isEmpty else { throw ProjectBackupError.busy }
         try Task.checkCancellation()
         let token = UUID()
@@ -315,7 +382,7 @@ final class ProjectBackupCoordinator: ObservableObject {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard let self else { return }
-                if automatic && ((requireBackupEnabled && !self.enabled) || !self.networkAllowed || !self.powerAllowed || !self.editorSessions.isEmpty) {
+                if automatic && ((requireBackupEnabled && !self.enabled) || !self.automaticWorkPermitted) {
                     task.cancel(); return
                 }
             }
@@ -323,7 +390,7 @@ final class ProjectBackupCoordinator: ObservableObject {
         defer { guardTask.cancel(); cancelWork = nil; operationID = nil; busy = false; self.automatic = false }
         do {
             let result = try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
-            guard epoch == identityEpoch else { throw CancellationError() }
+            guard epoch == identityEpoch, !task.isCancelled else { throw CancellationError() }
             try Task.checkCancellation()
             status = "작업 완료"; progress = 1
             return result
@@ -400,8 +467,10 @@ final class ProjectBackupCoordinator: ObservableObject {
     func autoLoop(library: ProjectLibrary, excluded: @escaping @MainActor () -> Set<UUID> = { [] }, canStart: @escaping @MainActor () -> Bool = { true }) async {
         while !Task.isCancelled {
             do {
-                if enabled, canStart(), networkAllowed, powerAllowed, !busy, editorSessions.isEmpty, !library.indexLoadFailed, !library.indexSaveFailed,
+                if enabled, canStart(), automaticTransferAllowed, !library.indexLoadFailed, !library.indexSaveFailed,
                    Date() >= nextAttempt {
+                    automaticBackupRunning = true
+                    defer { automaticBackupRunning = false }
                     nextAttempt = Date().addingTimeInterval(30)
                     let hidden = excluded()
                     let candidates = library.projects.filter { !hidden.contains($0.id) && Date().timeIntervalSince($0.modifiedAt) >= 30 }

@@ -759,6 +759,7 @@
 "새 버전 있음" = "Nueva versión disponible";
 "동기화 완료" = "Sincronizado";
 "동기화 목록 확인 중…" = "Comprobando lista de sincronización…";
+"자동 작업 종료를 기다리는 중…" = "Esperando a que finalice la tarea automática…";
 "동기화 데이터 준비 중…" = "Preparando datos de sincronización…";
 "동기화 업로드 확인 중…" = "Comprobando carga de sincronización…";
 "프로젝트 동기화 중…" = "Sincronizando proyecto…";

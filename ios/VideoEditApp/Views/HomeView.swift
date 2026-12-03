@@ -213,17 +213,17 @@ struct HomeView: View {
                     NavigationStack {
                         ProjectBackupView(initialProjectID: route.projectID, incomingArchive: route.incomingArchive)
                             .toolbar { ToolbarItem(placement: .cancellationAction) {
-                                Button("닫기") { backupRoute = nil }.disabled(backup.busy)
+                                Button("닫기") { backupRoute = nil }.disabled(backup.busy || backup.foregroundOperationActive)
                             } }
-                    }.interactiveDismissDisabled(backup.busy)
+                    }.interactiveDismissDisabled(backup.busy || backup.foregroundOperationActive)
                 }
                 .sheet(item: $syncRoute) { route in
                     NavigationStack {
                         ProjectSyncView(initialProjectID: route.projectID)
                             .toolbar { ToolbarItem(placement: .cancellationAction) {
-                                Button("닫기") { syncRoute = nil }.disabled(backup.busy || sync.running)
+                                Button("닫기") { syncRoute = nil }.disabled(backup.busy || sync.running || backup.foregroundOperationActive)
                             } }
-                    }.interactiveDismissDisabled(backup.busy || sync.running)
+                    }.interactiveDismissDisabled(backup.busy || sync.running || backup.foregroundOperationActive)
                 }
                 .onOpenURL { url in
                     guard url.pathExtension.lowercased() == "frameproject" else { return }
@@ -385,14 +385,15 @@ struct HomeView: View {
 
     private func openProject(_ id: UUID) {
         guard syncOpenTask == nil, activeProject == nil else { return }
-        if let local = localProjects.first(where: { $0.id == id }), !sync.hasRemoteUpdate(local) || sync.running || backup.busy {
+        if let local = localProjects.first(where: { $0.id == id }), !sync.hasRemoteUpdate(local) || sync.running || backup.busy || backup.foregroundOperationActive {
             openLocalProject(id); return
         }
-        guard !sync.running, !backup.busy else { errorMessage = ProjectBackupError.busy.localizedDescription; return }
         syncOpenTask = Task { @MainActor in
             defer { syncOpenTask = nil }
             do {
-                let project = try await sync.open(id, library: library, backup: backup)
+                let project = try await sync.performForeground(backup: backup) {
+                    try await sync.open(id, library: library, backup: backup)
+                }
                 try Task.checkCancellation()
                 activeProject = project
             } catch is CancellationError {}

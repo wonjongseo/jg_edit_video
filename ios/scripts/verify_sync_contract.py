@@ -49,3 +49,29 @@ for source in (model, sync, view):
     for key in re.findall(r'"([^"\n]*[가-힣][^"\n]*)"', source):
         assert key in keys, key
 print("DATA-003 static source/graph/transfer/journal/consent/UX checks passed; Xcode/iCloud execution remains separate.")
+
+# QA-26f: 자동 작업 종료 대기 · 다중 창 · 수동 요청의 전체 수명 예약.
+for key in ("ProjectCloudForegroundGate", "ProjectCloudHandoff", "foregroundGate.acquire()",
+            "defer { foregroundGate.release() }", "automaticBackupRunning = true",
+            "defer { automaticBackupRunning = false }", "!task.isCancelled",
+            "if automatic && !automaticWorkPermitted { throw CancellationError() }"):
+    assert key in backup, key
+assert "automaticWorkPermitted && !busy && !automaticBackupRunning" in backup
+assert "if automatic && !backup.automaticWorkPermitted { throw CancellationError() }" in sync
+assert "try await backup.withForegroundOperation" in sync
+assert "try await ProjectCloudHandoff.waitUntilReady" in sync
+assert "runningAutomatically = true; running = true" in sync
+assert "defer { running = false; runningAutomatically = false }" in sync
+for screen in (view, backup_view):
+    assert "backup.setManagementSession(managementSession, active: true)" in screen
+    assert "backup.setManagementSession(managementSession, active: false)" in screen
+    assert "try await sync.performForeground(backup: backup, operation:" in screen
+    assert "guard operation == nil else { return }" in screen
+    assert "operation?.cancel(); backup.cancel()" not in screen
+    assert "backup.cancel(); operation?.cancel()" not in screen
+assert "try await sync.performForeground(backup: backup)" in home
+for test in ("testCloudForegroundGatePreservesPriorityAcrossWindowsAndRequest",
+             "testCloudHandoffWaitsForAutomaticSyncAndBackupToFinish",
+             "testCloudHandoffNeverInterruptsManualWorkAndCanCancelOrTimeout"):
+    assert f"func {test}" in tests, test
+print("QA-26f static foreground reservation, cancellation, automatic handoff, and regression-test registration passed.")

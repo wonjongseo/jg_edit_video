@@ -18,6 +18,7 @@ struct ProjectBackupView: View {
     @State private var removing: ProjectBackupStatus?
     @State private var shareArchive: URL?
     @State private var operation: Task<Void, Never>?
+    @State private var managementSession = UUID()
     let initialProjectID: UUID?
     let incomingArchive: URL?
 
@@ -27,7 +28,10 @@ struct ProjectBackupView: View {
 
     private var projects: [EditProject] { library.projects.filter { !sync.trashed($0.id) } }
     private var selectedProject: EditProject? { projects.first { $0.id == selected } }
-    private var locked: Bool { backup.busy || operation != nil }
+    private var locked: Bool { backup.busy || sync.running || backup.foregroundOperationActive || operation != nil }
+    private var waitingForAutomaticWork: Bool {
+        operation != nil && (sync.runningAutomatically || backup.automaticBackupRunning || backup.automatic)
+    }
 
     var body: some View {
         Form {
@@ -40,10 +44,12 @@ struct ProjectBackupView: View {
         .navigationTitle("백업 및 복원").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(AppTheme.background)
         .onAppear {
+            backup.setManagementSession(managementSession, active: true)
             if selected == nil { selected = initialProjectID ?? projects.first?.id }
         }
         .onDisappear {
             operation?.cancel()
+            backup.setManagementSession(managementSession, active: false)
             if let shareArchive { try? FileManager.default.removeItem(at: shareArchive.deletingLastPathComponent()) }
             shareArchive = nil
         }
@@ -99,17 +105,17 @@ struct ProjectBackupView: View {
 
     private var statusSection: some View {
         Section("백업 상태") {
-            Text(LocalizedStringKey(backup.status))
+            Text(LocalizedStringKey(waitingForAutomaticWork ? "자동 작업 종료를 기다리는 중…" : backup.status))
             if let date = backup.lastUploaded {
                 LabeledContent("최근 확인된 백업", value: date.formatted(date: .abbreviated, time: .shortened))
             }
-            if backup.busy {
-                if backup.totalBytes > 0 {
+            if backup.busy || operation != nil {
+                if !waitingForAutomaticWork, backup.busy, backup.totalBytes > 0 {
                     ProgressView(value: backup.progress)
                     Text("\(formatBytes(backup.processedBytes)) / \(formatBytes(backup.totalBytes))")
                         .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
                 } else { ProgressView() }
-                Button("취소", role: .cancel) { backup.cancel(); operation?.cancel() }
+                if operation != nil { Button("취소", role: .cancel) { operation?.cancel() } }
             }
             if let reason = backup.lastError {
                 Text(reason).font(.caption).foregroundStyle(.orange)
@@ -221,10 +227,11 @@ struct ProjectBackupView: View {
     }
 
     private func start(_ run: @escaping @MainActor () async throws -> Void) {
-        guard !locked else { return }
+        guard operation == nil else { return }
+        error = nil
         operation = Task { @MainActor in
             defer { operation = nil }
-            do { try await run() }
+            do { try await sync.performForeground(backup: backup, operation: run) }
             catch is CancellationError {}
             catch let failure { self.error = failure.localizedDescription }
         }

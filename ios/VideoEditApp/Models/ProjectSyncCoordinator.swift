@@ -8,6 +8,7 @@ final class ProjectSyncCoordinator: ObservableObject {
     @Published private(set) var uploaded = Set<UUID>()
     @Published private(set) var available = false
     @Published private(set) var running = false
+    private(set) var runningAutomatically = false
     @Published private(set) var errorMessage: String?
     private let ledgerURL: URL
     private var damaged = false
@@ -155,7 +156,9 @@ final class ProjectSyncCoordinator: ObservableObject {
     }
 
     // 메타데이터 검색은 메인 런루프, 읽기는 기존 백업 utility 작업 큐. 다운로드는 작은 revision header만.
-    private func discover() async throws -> [URL] {
+    private func discover(backup: ProjectBackupCoordinator, automatic: Bool) async throws -> [URL] {
+        try Task.checkCancellation()
+        if automatic && !backup.automaticWorkPermitted { throw CancellationError() }
         let query = NSMetadataQuery()
         query.searchScopes = [NSMetadataQueryUbiquitousDataScope, NSMetadataQueryUbiquitousDocumentsScope]
         query.predicate = NSPredicate(format: "%K ENDSWITH %@", NSMetadataItemFSNameKey, ProjectSyncIO.suffix)
@@ -165,9 +168,12 @@ final class ProjectSyncCoordinator: ObservableObject {
         let start = Date()
         while query.isGathering {
             try Task.checkCancellation()
+            if automatic && !backup.automaticWorkPermitted { throw CancellationError() }
             guard Date().timeIntervalSince(start) < 15 else { throw ProjectBackupError.uploadPending }
             try await Task.sleep(for: .milliseconds(250))
         }
+        try Task.checkCancellation()
+        if automatic && !backup.automaticWorkPermitted { throw CancellationError() }
         query.disableUpdates()
         return query.results.compactMap { ($0 as? NSMetadataItem)?.value(forAttribute: NSMetadataItemURLKey) as? URL }
     }
@@ -176,7 +182,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         try requireAccount()
         let accountEpoch = epoch
         guard let account = ledger.account else { throw ProjectBackupError.unavailable }
-        let urls = try await discover()
+        let urls = try await discover(backup: backup, automatic: automatic)
         try requireAccount(accountEpoch)
         let known = cache
         let verified = uploaded
@@ -203,6 +209,7 @@ final class ProjectSyncCoordinator: ObservableObject {
             return SyncHeaderResult(records: records, uploaded: uploaded)
         }
         try requireAccount(accountEpoch)
+        if automatic && !backup.automaticWorkPermitted { throw CancellationError() }
         cache = result.records; uploaded = result.uploaded
         graphs = Dictionary(grouping: cache.values, by: \.projectID).mapValues { ProjectSyncGraph(Array($0)) }
     }
@@ -211,6 +218,22 @@ final class ProjectSyncCoordinator: ObservableObject {
         guard !running else { throw ProjectBackupError.busy }
         running = true; defer { running = false }
         try await refreshHeaders(backup: backup, automatic: false)
+        errorMessage = nil
+    }
+
+    // 수동 백업/동기화/다운로드 요청 전체를 직렬화합니다. 자동 작업의 실제 종료까지 기다리되
+    // 수동 작업, 편집 중인 프로젝트, 또는 다른 창의 수동 작업을 강제로 취소하지 않습니다.
+    func performForeground<T>(backup: ProjectBackupCoordinator, operation: @MainActor () async throws -> T) async throws -> T {
+        try await backup.withForegroundOperation {
+            try await ProjectCloudHandoff.waitUntilReady {
+                ProjectCloudHandoff.decision(editing: backup.editing, syncRunning: running,
+                    syncAutomatic: runningAutomatically, backupRunning: backup.automaticBackupRunning,
+                    transferBusy: backup.busy, transferAutomatic: backup.automatic)
+            }
+            try Task.checkCancellation()
+            guard !backup.editing else { throw ProjectBackupError.busy }
+            return try await operation()
+        }
     }
 
     // 프로젝트 로컬 변경을 감지하기 위한 작은 메타데이터/파일 stamp만 읽음. 파일 본체는 utility 큐에서.
@@ -285,12 +308,14 @@ final class ProjectSyncCoordinator: ObservableObject {
     // 오프라인/동시에 수정한 경우 base 가지에서 새 버전을 만든다. 원격 head를 부모로 몰래 채택하지 않는다.
     private func synchronizeOne(library: ProjectLibrary, backup: ProjectBackupCoordinator, automatic: Bool) async throws {
         try requireAccount()
+        if automatic && !backup.automaticWorkPermitted { throw CancellationError() }
         guard !backup.editing, !library.indexLoadFailed, !library.indexSaveFailed else { throw ProjectBackupError.busy }
         let sorted = ledger.links.keys.sorted { $0.uuidString < $1.uuidString }
         let split = lastProcessed.flatMap { sorted.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         let ids = Array(sorted.dropFirst(split)) + Array(sorted.prefix(split))
         for id in ids {
             try Task.checkCancellation()
+            if automatic && !backup.automaticWorkPermitted { throw CancellationError() }
             guard !backup.editing else { throw CancellationError() }
             guard let link = ledger.links[id], link.pendingRevision != nil else { continue }
             lastProcessed = id
@@ -298,6 +323,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         }
         for id in ids {
             try Task.checkCancellation()
+            if automatic && !backup.automaticWorkPermitted { throw CancellationError() }
             guard !backup.editing else { throw CancellationError() }
             guard let link = ledger.links[id], link.pendingRevision == nil,
                   let project = library.projects.first(where: { $0.id == id }),
@@ -346,8 +372,8 @@ final class ProjectSyncCoordinator: ObservableObject {
                 if enabled, !running, backup.automaticTransferAllowed, !library.indexLoadFailed, !library.indexSaveFailed,
                    Date() >= nextAttempt {
                     nextAttempt = Date().addingTimeInterval(30)
-                    running = true
-                    defer { running = false }
+                    runningAutomatically = true; running = true
+                    defer { running = false; runningAutomatically = false }
                     try await refreshHeaders(backup: backup, automatic: true)
                     try await synchronizeOne(library: library, backup: backup, automatic: true)
                     errorMessage = nil

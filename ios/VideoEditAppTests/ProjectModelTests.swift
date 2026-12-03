@@ -7,6 +7,71 @@ import CoreImage
 
 final class ProjectModelTests: XCTestCase {
 
+    func testCloudForegroundGatePreservesPriorityAcrossWindowsAndRequest() {
+        var gate = ProjectCloudForegroundGate()
+        let first = UUID(), second = UUID()
+        XCTAssertFalse(gate.hasPriority)
+        gate.setSession(first, active: true)
+        gate.setSession(second, active: true)
+        gate.setSession(first, active: false)
+        XCTAssertTrue(gate.hasPriority)
+        XCTAssertTrue(gate.acquire())
+        XCTAssertFalse(gate.acquire())
+        gate.setSession(second, active: false)
+        XCTAssertTrue(gate.hasPriority)
+        XCTAssertTrue(gate.operationActive)
+        gate.release()
+        XCTAssertFalse(gate.hasPriority)
+        XCTAssertTrue(gate.acquire())
+        gate.release()
+    }
+
+    @MainActor
+    func testCloudHandoffWaitsForAutomaticSyncAndBackupToFinish() async throws {
+        let states: [ProjectCloudHandoff] = [
+            .decision(editing: false, syncRunning: true, syncAutomatic: true,
+                      backupRunning: false, transferBusy: false, transferAutomatic: false),
+            .decision(editing: false, syncRunning: false, syncAutomatic: false,
+                      backupRunning: true, transferBusy: true, transferAutomatic: true),
+            .decision(editing: false, syncRunning: false, syncAutomatic: false,
+                      backupRunning: true, transferBusy: false, transferAutomatic: false),
+            .decision(editing: false, syncRunning: false, syncAutomatic: false,
+                      backupRunning: false, transferBusy: false, transferAutomatic: false)
+        ]
+        XCTAssertEqual(states, [.waiting, .waiting, .waiting, .ready])
+        var reads = 0
+        try await ProjectCloudHandoff.waitUntilReady(timeout: .seconds(5)) {
+            let state = states[min(reads, states.count - 1)]
+            reads += 1
+            return state
+        }
+        XCTAssertEqual(reads, 4)
+    }
+
+    @MainActor
+    func testCloudHandoffNeverInterruptsManualWorkAndCanCancelOrTimeout() async {
+        XCTAssertEqual(ProjectCloudHandoff.decision(editing: true, syncRunning: false, syncAutomatic: false,
+            backupRunning: false, transferBusy: false, transferAutomatic: false), .blocked)
+        XCTAssertEqual(ProjectCloudHandoff.decision(editing: false, syncRunning: true, syncAutomatic: false,
+            backupRunning: false, transferBusy: false, transferAutomatic: false), .blocked)
+        XCTAssertEqual(ProjectCloudHandoff.decision(editing: false, syncRunning: false, syncAutomatic: false,
+            backupRunning: false, transferBusy: true, transferAutomatic: false), .blocked)
+        do {
+            try await ProjectCloudHandoff.waitUntilReady { .blocked }
+            XCTFail("A manual operation must not be interrupted")
+        } catch ProjectBackupError.busy {} catch { XCTFail(String(describing: error)) }
+        do {
+            try await ProjectCloudHandoff.waitUntilReady(timeout: .zero) { .waiting }
+            XCTFail("A stalled handoff must time out")
+        } catch ProjectBackupError.busy {} catch { XCTFail(String(describing: error)) }
+        let task = Task { @MainActor in try await ProjectCloudHandoff.waitUntilReady { .waiting } }
+        task.cancel()
+        do {
+            try await task.value
+            XCTFail("A cancelled request must not start")
+        } catch is CancellationError {} catch { XCTFail(String(describing: error)) }
+    }
+
     func testSyncConcurrentEditAndDeleteUseAncestryNotClock() throws {
         let project = UUID(), manifest = UUID(), a = UUID(), b = UUID()
         let root = ProjectSyncRevision(projectID: project, deviceID: a, parents: [], name: "Original", bytes: 1, manifestID: manifest)

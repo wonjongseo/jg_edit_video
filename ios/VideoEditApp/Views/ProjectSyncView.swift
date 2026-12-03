@@ -6,6 +6,7 @@ struct ProjectSyncView: View {
     @EnvironmentObject private var sync: ProjectSyncCoordinator
     @State private var consent = false
     @State private var operation: Task<Void, Never>?
+    @State private var managementSession = UUID()
     @State private var failure: String?
     @State private var selection: ProjectSyncRevision?
     @State private var restoreSelection = false
@@ -14,7 +15,10 @@ struct ProjectSyncView: View {
 
     init(initialProjectID: UUID? = nil) { self.initialProjectID = initialProjectID }
 
-    private var locked: Bool { operation != nil || sync.running || backup.busy }
+    private var locked: Bool { operation != nil || sync.running || backup.busy || backup.foregroundOperationActive }
+    private var waitingForAutomaticWork: Bool {
+        operation != nil && (sync.runningAutomatically || backup.automaticBackupRunning || backup.automatic)
+    }
     private var projects: [EditProject] {
         library.projects.filter { !sync.trashed($0.id) }.sorted { lhs, rhs in
             if lhs.id == initialProjectID { return rhs.id != initialProjectID }
@@ -45,12 +49,22 @@ struct ProjectSyncView: View {
                 cloudSection
                 conflictSection
                 historySection
+            } else if operation != nil {
+                Section("동기화 상태") {
+                    ProgressView(LocalizedStringKey(waitingForAutomaticWork
+                        ? "자동 작업 종료를 기다리는 중…" : "동기화 목록 확인 중…"))
+                    Button("취소", role: .cancel) { operation?.cancel() }
+                }
             }
             trashSection
         }
         .navigationTitle("기기 간 동기화").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(AppTheme.background)
-        .onDisappear { operation?.cancel() }
+        .onAppear { backup.setManagementSession(managementSession, active: true) }
+        .onDisappear {
+            operation?.cancel()
+            backup.setManagementSession(managementSession, active: false)
+        }
         .alert("문제가 발생했습니다", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("확인", role: .cancel) { failure = nil }
         } message: { Text(failure ?? "") }
@@ -82,10 +96,11 @@ struct ProjectSyncView: View {
     private var statusSection: some View {
         Section("동기화 상태") {
             if locked {
-                Text(LocalizedStringKey(backup.status))
-                if backup.totalBytes > 0 { ProgressView(value: backup.progress) }
+                Text(LocalizedStringKey(waitingForAutomaticWork ? "자동 작업 종료를 기다리는 중…"
+                    : backup.busy ? backup.status : "동기화 목록 확인 중…"))
+                if !waitingForAutomaticWork, backup.busy, backup.totalBytes > 0 { ProgressView(value: backup.progress) }
                 else { ProgressView() }
-                Button("취소", role: .cancel) { operation?.cancel(); backup.cancel() }
+                if operation != nil { Button("취소", role: .cancel) { operation?.cancel() } }
             }
             if let error = sync.errorMessage { Text(error).font(.caption).foregroundStyle(.orange) }
             if groups.contains(where: { !$0.complete }) {
@@ -240,10 +255,12 @@ struct ProjectSyncView: View {
     }
 
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
-        guard !locked else { return }
+        // 확인창을 열고 기다리는 사이 자동 작업이 시작되었더라도 확인 요청을 버리지 않습니다.
+        guard operation == nil else { return }
+        failure = nil
         operation = Task { @MainActor in
             defer { operation = nil }
-            do { try await action() }
+            do { try await sync.performForeground(backup: backup, operation: action) }
             catch is CancellationError {}
             catch let error { failure = error.localizedDescription }
         }
