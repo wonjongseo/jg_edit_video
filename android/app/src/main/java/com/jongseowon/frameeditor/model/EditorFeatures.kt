@@ -4,8 +4,9 @@ import java.util.UUID
 import kotlin.math.abs
 
 /** 클립 키는 원본 초 단위로 보관하여 트림·분할·배속 변경에도 불필요한 키가 생성되지 않습니다. */
-data class ClipPose(val x: Float = 0f, val y: Float = 0f, val scale: Float = 1f, val rotation: Float = 0f)
-data class ClipMotionKey(val sourceTime: Double, val pose: ClipPose = ClipPose())
+data class ClipPose(val x: Float = 0f, val y: Float = 0f, val scale: Float = 1f, val rotation: Float = 0f,
+                    val anchorX: Float = .5f, val anchorY: Float = .5f)
+data class ClipMotionKey(val sourceTime: Double, val pose: ClipPose = ClipPose(), val easing: String = "linear")
 data class ClipAppearance(
     val pose: ClipPose = ClipPose(),
     val keys: List<ClipMotionKey> = emptyList(),
@@ -26,18 +27,29 @@ data class ClipAppearance(
     val volume: Float = 1f,
     val fadeIn: Double = 0.0,
     val fadeOut: Double = 0.0,
+    val animationLoop: String = "none",
 ) {
     fun poseAt(source: Double): ClipPose {
         val sorted = keys.sortedBy { it.sourceTime }
         val left = sorted.lastOrNull { it.sourceTime <= source } ?: return sorted.firstOrNull()?.pose ?: pose
         val right = sorted.firstOrNull { it.sourceTime > source } ?: return left.pose
-        val f = ((source - left.sourceTime) / (right.sourceTime - left.sourceTime)).toFloat().coerceIn(0f, 1f)
+        val f = ClipMotionCurves.progress(left.easing, (source-left.sourceTime)/(right.sourceTime-left.sourceTime)).toFloat()
         fun lerp(a: Float, b: Float) = a + (b - a) * f
         return ClipPose(lerp(left.pose.x, right.pose.x), lerp(left.pose.y, right.pose.y),
-            lerp(left.pose.scale, right.pose.scale), lerp(left.pose.rotation, right.pose.rotation))
+            lerp(left.pose.scale, right.pose.scale), lerp(left.pose.rotation, right.pose.rotation),
+            lerp(left.pose.anchorX, right.pose.anchorX).coerceIn(0f,1f), lerp(left.pose.anchorY,right.pose.anchorY).coerceIn(0f,1f))
     }
     fun withKey(source: Double, value: ClipPose): ClipAppearance =
-        copy(keys = (keys.filter { abs(it.sourceTime - source) > 0.001 } + ClipMotionKey(source, value)).sortedBy { it.sourceTime })
+        copy(keys = (keys.filter { abs(it.sourceTime - source) > 0.001 } +
+            ClipMotionKey(source,value,keys.firstOrNull { abs(it.sourceTime-source) <= .001 }?.easing ?: "linear")).sortedBy { it.sourceTime })
+    fun curveAtKey(source: Double): String? {
+        val index = keys.indexOfFirst { abs(it.sourceTime-source) <= .001 }
+        return if (index >= 0 && index < keys.lastIndex) keys[index].easing else null
+    }
+    fun withCurve(source: Double, easing: String): ClipAppearance {
+        if (curveAtKey(source) == null) return this
+        return copy(keys = keys.map { if (abs(it.sourceTime-source) <= .001) it.copy(easing=easing) else it })
+    }
     fun panZoom(from: Double, to: Double, first: ClipPose, last: ClipPose): ClipAppearance {
         require(from.isFinite() && to.isFinite() && from < to)
         val retained = keys.filterNot { key ->

@@ -6,24 +6,25 @@ import org.json.JSONObject
 
 internal object EditorFeatureCodec {
     private fun pose(value: ClipPose) = JSONObject().put("x", value.x).put("y", value.y)
-        .put("scale", value.scale).put("rotation", value.rotation)
+        .put("scale", value.scale).put("rotation", value.rotation).put("anchorX", value.anchorX).put("anchorY", value.anchorY)
     private fun pose(json: JSONObject?) = ClipPose(json?.optDouble("x", 0.0)?.toFloat() ?: 0f,
         json?.optDouble("y", 0.0)?.toFloat() ?: 0f, json?.optDouble("scale", 1.0)?.toFloat() ?: 1f,
-        json?.optDouble("rotation", 0.0)?.toFloat() ?: 0f)
+        json?.optDouble("rotation", 0.0)?.toFloat() ?: 0f,
+        json?.optDouble("anchorX", .5)?.toFloat() ?: .5f, json?.optDouble("anchorY", .5)?.toFloat() ?: .5f)
     fun appearance(value: ClipAppearance) = JSONObject().apply {
         put("pose", pose(value.pose))
-        put("keys", JSONArray().apply { value.keys.forEach { put(JSONObject().put("time", it.sourceTime).put("pose", pose(it.pose))) } })
+        put("keys", JSONArray().apply { value.keys.forEach { put(JSONObject().put("time", it.sourceTime).put("pose", pose(it.pose)).put("easing",it.easing)) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
         put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
         put("blur", value.blur); put("mosaic", value.mosaic); put("mirror", value.mirror); put("mask", value.mask)
-        put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds)
+        put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds); put("animationLoop", value.animationLoop)
         put("transition", value.transition); put("transitionSeconds", value.transitionSeconds)
         put("volume", value.volume); put("fadeIn", value.fadeIn); put("fadeOut", value.fadeOut)
     }
     fun appearance(json: JSONObject?): ClipAppearance {
         if (json == null) return ClipAppearance()
         return ClipAppearance(pose = pose(json.optJSONObject("pose")), keys = json.optJSONArray("keys")?.objects()?.map {
-            ClipMotionKey(it.getDouble("time"), pose(it.optJSONObject("pose"))) } ?: emptyList(),
+            ClipMotionKey(it.getDouble("time"), pose(it.optJSONObject("pose")), it.optString("easing","linear")) } ?: emptyList(),
             panZoomStart = json.optDouble("panZoomStart").takeIf { it.isFinite() },
             panZoomEnd = json.optDouble("panZoomEnd").takeIf { it.isFinite() },
             filter = json.optString("filter", "none"), brightness = json.optDouble("brightness", 0.0).toFloat(),
@@ -32,7 +33,8 @@ internal object EditorFeatureCodec {
             animationIn = json.optString("animationIn", "none"), animationOut = json.optString("animationOut", "none"),
             animationSeconds = json.optDouble("animationSeconds", 0.5),
             transition = json.optString("transition", "none"), transitionSeconds = json.optDouble("transitionSeconds", 0.5),
-            volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0))
+            volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0),
+            animationLoop = json.optString("animationLoop","none"))
     }
     fun audio(items: List<AudioLayer>) = JSONArray().apply { items.forEach { item ->
         put(JSONObject().put("id", item.id).put("fileName", item.fileName).put("name", item.name)

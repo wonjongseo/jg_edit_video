@@ -304,8 +304,24 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var aPose by remember { mutableStateOf(clip.appearance.poseAt(aTime.toDouble())) }
     var bPose by remember { mutableStateOf(clip.appearance.poseAt(bTime.toDouble())) }
     var keyTime by remember { mutableFloatStateOf((clip.start + (cursor-start).coerceIn(0.0,clip.duration)*clip.speed).toFloat()) }
-    var playing by remember { mutableStateOf(mode == "애니메이션" || mode == "화면전환") }
+    var copiedPose by remember { mutableStateOf<ClipPose?>(null) }
+    var copyFeedback by remember { mutableStateOf<String?>(null) }
+    var animationPreviewPart by remember { mutableStateOf(if (draft.animationIn != "none") "시작" else if (draft.animationOut != "none") "종료" else "반복") }
+    var animationPreviewRevision by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(mode == "화면전환" || (mode == "애니메이션" &&
+        listOf(draft.animationIn,draft.animationOut,draft.animationLoop).any { it != "none" })) }
     var previewError by remember { mutableStateOf<String?>(null) }
+    var previewPreparing by remember { mutableStateOf(false) }
+    var anchorAspects by remember(clip.id) { mutableStateOf<Pair<Float,Float>?>(null) }
+    LaunchedEffect(clip.id, mode) {
+        if (mode == "키프레임") anchorAspects = withContext(Dispatchers.IO) {
+            runCatching {
+                val canvas = repository.canvasSize(project,720)
+                val source = repository.canvasSize(project.copy(clips=listOf(clip)),720)
+                (canvas.width.toFloat()/canvas.height) to (source.width.toFloat()/source.height)
+            }.getOrNull()
+        }
+    }
     val player = remember { CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build() }
     DisposableEffect(player) {
         val listener = object : Player.Listener { override fun onPlayerError(error: PlaybackException) { previewError = error.message; playing = false } }
@@ -316,34 +332,75 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val previewStart = when (mode) {
         "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
         "키프레임" -> start + (keyTime - clip.start) / clip.speed
-        else -> (start - if (mode == "애니메이션") 2.0 else 0.0).coerceAtLeast(0.0)
+        "애니메이션" -> when (animationPreviewPart) {
+            "시작" -> (start - minOf(2.0,project.clips.getOrNull(project.clips.indexOf(clip)-1)?.duration ?: 0.0)).coerceAtLeast(0.0)
+            "종료" -> start+clip.duration-minOf(draft.animationSeconds,clip.duration/2)
+            else -> start
+        }
+        else -> start
     }
-    val previewEnd = if (mode in listOf("애니메이션","화면전환")) minOf(project.duration, start + clip.duration + 2.0) else minOf(project.duration, start + clip.duration)
-    LaunchedEffect(effective, previewStart) {
-        delay(180)
+    val previewEnd = when(mode) {
+        "애니메이션" -> project.duration
+        "화면전환" -> minOf(project.duration,start+clip.duration+2.0)
+        else -> minOf(project.duration,start+clip.duration)
+    }
+    LaunchedEffect(effective, previewStart, animationPreviewRevision) {
+        previewPreparing = true
+        player.pause()
         try {
+            delay(180)
             val model = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = effective) else it })
             player.setComposition(ProjectComposition.build(model, repository, preview = true), (previewStart * 1000).toLong())
             player.prepare(); player.playWhenReady = playing; previewError = null
-        } catch (e: Exception) { previewError = e.message; playing = false }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { previewError = e.message; playing = false }
+        finally { previewPreparing = false }
     }
-    LaunchedEffect(playing, previewStart, previewEnd) {
-        player.playWhenReady = playing
-        while (playing) {
+    LaunchedEffect(playing, previewStart, previewEnd, previewPreparing) {
+        player.playWhenReady = playing && !previewPreparing
+        while (playing && !previewPreparing) {
             if (player.playbackState == Player.STATE_ENDED || player.currentPosition >= previewEnd * 1000) {
-                player.seekTo((previewStart * 1000).toLong()); player.play()
+                if (mode == "애니메이션") { playing = false; player.pause(); break }
+                else { player.seekTo((previewStart * 1000).toLong()); player.play() }
             }
             delay(30)
         }
     }
     AlertDialog(onDismissRequest = dismiss, title = { Text(mode) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxWidth().height(150.dp))
+            Box(Modifier.fillMaxWidth().height(150.dp)) {
+                AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
+                val aspects = anchorAspects
+                if (mode == "키프레임" && !playing && aspects != null) {
+                    val pose = draft.poseAt(keyTime.toDouble())
+                    val markColor = MaterialTheme.colorScheme.primary
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        val canvasWidth = minOf(size.width,size.height*aspects.first)
+                        val canvasHeight = canvasWidth/aspects.first
+                        val sourceWidth = minOf(canvasWidth,canvasHeight*aspects.second)
+                        val sourceHeight = sourceWidth/aspects.second
+                        val x = size.width/2 + (pose.anchorX-.5f+pose.x/2)*sourceWidth
+                        val y = size.height/2 + (pose.anchorY-.5f-pose.y/2)*sourceHeight
+                        val radius = 8.dp.toPx()
+                        val at = androidx.compose.ui.geometry.Offset(
+                            x.coerceIn(radius,maxOf(radius,size.width-radius)),
+                            y.coerceIn(radius,maxOf(radius,size.height-radius)))
+                        drawCircle(androidx.compose.ui.graphics.Color.Black.copy(alpha=.7f),radius,at)
+                        drawCircle(androidx.compose.ui.graphics.Color.White,radius*.8f,at,style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                        val d = radius*.5f
+                        drawLine(markColor,at.copy(x=at.x-d),at.copy(x=at.x+d),2.dp.toPx())
+                        drawLine(markColor,at.copy(y=at.y-d),at.copy(y=at.y+d),2.dp.toPx())
+                    }
+                }
+            }
             previewError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
-            Row { TextButton(onClick = { playing = !playing }) { Text(if (playing) "정지" else "재생") }
+            Row { TextButton(onClick = {
+                if (mode == "애니메이션" && !playing) { player.seekTo((previewStart*1000).toLong()); player.play() }
+                playing = !playing
+            }) { Text(if (playing) "정지" else "재생") }
                 TextButton(onClick = { draft = when (mode) {
                     "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), volume = 1f)
-                    "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationSeconds = .5)
+                    "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
                     "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
                     "마스크" -> draft.copy(mask = "none")
                     "키프레임" -> draft.copy(keys = emptyList(), panZoomStart = null, panZoomEnd = null)
@@ -361,10 +418,18 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     RangeControl("원본 볼륨", draft.volume, 0f..2f) { draft = draft.copy(volume = it) }
                 }
                 "애니메이션" -> {
-                    val choices = listOf("none" to "없음","fade" to "서서히","zoom" to "줌","left" to "왼쪽","right" to "오른쪽","up" to "위","down" to "아래")
-                    Text("시작"); ChoiceRow(choices, draft.animationIn) { draft = draft.copy(animationIn = it); playing = true }
-                    Text("종료"); ChoiceRow(choices, draft.animationOut) { draft = draft.copy(animationOut = it); playing = true }
-                    RangeControl("길이(초)", draft.animationSeconds.toFloat(), .1f..3f) { draft = draft.copy(animationSeconds = it.toDouble()) }
+                    Text("시작"); ChoiceRow(ClipAnimationCatalog.starts, draft.animationIn) {
+                        draft = draft.copy(animationIn = it); animationPreviewPart = "시작"; playing = it != "none"; animationPreviewRevision++
+                    }
+                    Text("종료"); ChoiceRow(ClipAnimationCatalog.ends, if (draft.animationOut == "zoom") "shrinkOut" else draft.animationOut) {
+                        draft = draft.copy(animationOut = it); animationPreviewPart = "종료"; playing = it != "none"; animationPreviewRevision++
+                    }
+                    Text("반복"); ChoiceRow(ClipAnimationCatalog.loops, draft.animationLoop) {
+                        draft = draft.copy(animationLoop = it); animationPreviewPart = "반복"; playing = it != "none"; animationPreviewRevision++
+                    }
+                    RangeControl("길이(초)", draft.animationSeconds.toFloat(), .1f..3f) {
+                        draft = draft.copy(animationSeconds = it.toDouble())
+                    }
                 }
                 "화면전환" -> {
                     if (project.clips.lastOrNull()?.id == clip.id) Text("다음 영상이 없어 디졸브는 적용되지 않습니다.")
@@ -386,7 +451,21 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     } }
                     Row { TextButton(onClick = { draft = draft.withKey(keyTime.toDouble(), draft.poseAt(keyTime.toDouble())) }) { Text("키 추가") }
                         TextButton(onClick = { draft = draft.copy(keys = draft.keys.filter { kotlin.math.abs(it.sourceTime-keyTime) > .001 }) }) { Text("키 삭제") } }
-                    PoseControls(draft.poseAt(keyTime.toDouble())) { draft = draft.withKey(keyTime.toDouble(), it) }
+                    Row {
+                        TextButton(enabled = !playing, onClick = {
+                            copiedPose = draft.poseAt(keyTime.toDouble()); copyFeedback = "현재 값을 복사했습니다."
+                        }) { Text("현재 값 복사") }
+                        TextButton(enabled = !playing && copiedPose != null, onClick = {
+                            copiedPose?.let { draft = draft.withKey(keyTime.toDouble(),it); copyFeedback = "현재 시점에 값을 붙여넣었습니다." }
+                        }) { Text("현재 값 붙여넣기") }
+                    }
+                    copyFeedback?.let { Text(it, fontSize = 11.sp) }
+                    PoseControls(draft.poseAt(keyTime.toDouble()), keyframe=true) { draft = draft.withKey(keyTime.toDouble(), it) }
+                    if (!playing) {
+                        KeyframeCurveControls(draft.curveAtKey(keyTime.toDouble()), keyTime) { easing ->
+                            draft = draft.withCurve(keyTime.toDouble(),easing)
+                        }
+                    }
                 }
             }
         }
@@ -395,11 +474,68 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
 }
 
 @Composable
-private fun PoseControls(pose: ClipPose, change: (ClipPose) -> Unit) {
+private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, change: (ClipPose) -> Unit) {
     RangeControl("크기", pose.scale, .25f..5f) { change(pose.copy(scale = it)) }
     RangeControl("X", pose.x, -1f..1f) { change(pose.copy(x = it)) }
     RangeControl("Y", pose.y, -1f..1f) { change(pose.copy(y = it)) }
+    if (keyframe) TextButton(onClick = { change(pose.copy(x=0f,y=0f)) }) { Text("화면 중앙으로 이동") }
     RangeControl("회전", pose.rotation, -180f..180f) { change(pose.copy(rotation = it)) }
+    if (keyframe) {
+        RangeControl("앵커 X", pose.anchorX, 0f..1f) { change(pose.copy(anchorX = it)) }
+        RangeControl("앵커 Y", pose.anchorY, 0f..1f) { change(pose.copy(anchorY = it)) }
+        Text("앵커 X/Y는 미리보기의 십자 표시로 확인할 수 있습니다.",fontSize=11.sp)
+    }
+}
+
+@Composable
+private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (String)->Unit) {
+    Text("곡선")
+    if (easing == null) {
+        Text("다음 키가 있는 시작 키를 선택하세요.", fontSize = 11.sp)
+        return
+    }
+    ChoiceRow(ClipMotionCurves.choices, easing, apply)
+    val color = MaterialTheme.colorScheme.primary
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(100.dp)) {
+        val points = (0..100).map { ClipMotionCurves.progress(easing,it/100.0) }
+        val lo = minOf(0.0,points.minOrNull() ?: 0.0)
+        val hi = maxOf(1.0,points.maxOrNull() ?: 1.0)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            points.forEachIndexed { index,y ->
+                val px = size.width*index/100
+                val py = (size.height*(hi-y)/(hi-lo)).toFloat()
+                if (index == 0) moveTo(px,py) else lineTo(px,py)
+            }
+        }
+        drawPath(path,color=color,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+    }
+    var edit by remember(keyTime,easing) { mutableStateOf(false) }
+    var handles by remember(keyTime,easing) { mutableStateOf(ClipMotionCurves.cubicControls(easing) ?: listOf(1.0/3,1.0/3,2.0/3,2.0/3)) }
+    if (edit) {
+        val draftCurve = "bezier:" + handles.joinToString(",")
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(84.dp)) {
+            val samples = (0..100).map { ClipMotionCurves.progress(draftCurve,it/100.0) }
+            val path = androidx.compose.ui.graphics.Path().apply {
+                samples.forEachIndexed { i,v ->
+                    val x = size.width*i/100; val y = (size.height*(2-v)/3).toFloat()
+                    if (i==0) moveTo(x,y) else lineTo(x,y)
+                }
+            }
+            drawPath(path,color,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        }
+        handles.forEachIndexed { i,value ->
+            RangeControl(listOf("X1","Y1","X2","Y2")[i],value.toFloat(),if (i%2==0) 0f..1f else -1f..2f) {
+                handles = handles.toMutableList().apply { this[i] = it.toDouble() }
+            }
+        }
+        Row {
+            TextButton(onClick = { edit = false }) { Text("취소") }
+            TextButton(onClick = { edit = false; apply(draftCurve) }) { Text("베지어 적용") }
+        }
+    } else {
+        TextButton(onClick = { edit = true }) { Text("사용자 지정 베지어 편집") }
+        if (ClipMotionCurves.cubicControls(easing) == null) Text("이 곡선은 단일 베지어로 표현할 수 없습니다. 선형에서 사용자 편집을 시작합니다.",fontSize=11.sp)
+    }
 }
 
 @Composable

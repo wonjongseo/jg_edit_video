@@ -274,3 +274,4 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 | 작업 브랜치 | 플랫폼 | 검증 |
 |---|---|---|
 | fix/apple-keyframe-feedback-animation-catalog | Apple 공통 앵커/현재 값 복사·붙여넣기/중앙 이동 및 실제 보간 그래프, 시작 14·종료 10·반복 8개. | XCTest 추가, Xcode 및 실기기 미실행. Android 별도 대응. |
+| fix/android-keyframe-feedback-animation-catalog (v1.1.64, Apple 작업에 이어서 병합) | Android 메인 영상 키 복사/앵커/보간/그래프 및 모션 32종 실제 합성 연결. | JUnit 추가, SDK/Gradle/실기기 대기. PIP·텍스트/스티커 고급 키 및 플랫폼별 합성 차이는 Android 동등성 문서 참조. |

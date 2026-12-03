@@ -198,32 +198,27 @@ object ProjectComposition {
         if (a.contrast != 0f) effects.add(Contrast(a.contrast.coerceIn(-1f, 1f)))
         if (a.blur > 0f) effects.add(GaussianBlur(a.blur.coerceIn(.1f, 15f)))
         if (a.mosaic > 0f) effects.add(MosaicEffect(a.mosaic))
-        if (a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none") {
+        if (a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none" || a.animationLoop != "none") {
             effects.add(MatrixTransformation { us ->
                 val seconds = (us / 1_000_000.0).coerceIn(0.0, clip.duration)
                 val p = a.poseAt(clip.start + seconds * clip.speed)
-                val span = minOf(a.animationSeconds, clip.duration / 2).coerceAtLeast(.001)
-                val from = (seconds / span).coerceIn(0.0, 1.0).toFloat()
-                val to = ((clip.duration - seconds) / span).coerceIn(0.0, 1.0).toFloat()
-                var zoom = p.scale.coerceIn(.1f, 10f); var x = p.x; var y = p.y
-                fun apply(kind: String, progress: Float) { when (kind) {
-                    "zoom" -> zoom *= .3f + .7f * progress
-                    "left" -> x -= 2f * (1f - progress)
-                    "right" -> x += 2f * (1f - progress)
-                    "up" -> y += 2f * (1f - progress)
-                    "down" -> y -= 2f * (1f - progress)
-                } }
-                apply(a.animationIn, from); apply(a.animationOut, to)
-                Matrix().apply { setScale(zoom * if (a.mirror) -1f else zoom, zoom); postRotate(p.rotation); postTranslate(x, y) }
+                val animation = ClipAnimationCatalog.sample(a.animationIn,a.animationOut,a.animationLoop,a.animationSeconds,clip.duration,seconds)
+                val zoom = p.scale.coerceIn(.1f,10f)
+                val ax = 2*p.anchorX.coerceIn(0f,1f)-1
+                val ay = 1-2*p.anchorY.coerceIn(0f,1f)
+                Matrix().apply {
+                    setTranslate(-ax,-ay)
+                    postScale(zoom * animation.scaleX * (if (a.mirror) -1f else 1f),
+                        zoom * animation.scaleY)
+                    postRotate(p.rotation + animation.rotation)
+                    postTranslate(ax + p.x + animation.x, ay + p.y + animation.y)
+                }
             })
         }
-        if (a.animationIn == "fade" || a.animationOut == "fade" || a.transition == "black") {
+        if (ClipAnimationCatalog.usesGain(a.animationIn) || ClipAnimationCatalog.usesGain(a.animationOut) || a.transition == "black") {
             effects.add(RgbMatrix { us, _ ->
                 val t = us / 1_000_000.0
-                val length = minOf(a.animationSeconds, clip.duration / 2).coerceAtLeast(.001)
-                var gain = 1f
-                if (a.animationIn == "fade") gain *= (t / length).toFloat().coerceIn(0f, 1f)
-                if (a.animationOut == "fade") gain *= ((clip.duration - t) / length).toFloat().coerceIn(0f, 1f)
+                var gain = ClipAnimationCatalog.sample(a.animationIn,a.animationOut,a.animationLoop,a.animationSeconds,clip.duration,t.coerceIn(0.0,clip.duration)).gain
                 if (a.transition == "black") gain *= ((clip.duration - t) / a.transitionSeconds.coerceAtLeast(.001)).toFloat().coerceIn(0f, 1f)
                 floatArrayOf(gain,0f,0f,0f, 0f,gain,0f,0f, 0f,0f,gain,0f, 0f,0f,0f,1f)
             })

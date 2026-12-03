@@ -4,6 +4,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdvancedEditorParityTest {
+    @Test fun expandedCatalogHasRealAnimationSamples() {
+        assertEquals(14,ClipAnimationCatalog.starts.size-1)
+        assertEquals(10,ClipAnimationCatalog.ends.size-1)
+        assertEquals(8,ClipAnimationCatalog.loops.size-1)
+        val neutral = ClipAnimationSample()
+        for ((id,_) in ClipAnimationCatalog.starts.drop(1)) {
+            assertTrue(id,(0..20).any { ClipAnimationCatalog.sample(id,"none","none",1.0,6.0,it/20.0) != neutral })
+        }
+        for ((id,_) in ClipAnimationCatalog.ends.drop(1)) {
+            assertTrue(id,(0..20).any { ClipAnimationCatalog.sample("none",id,"none",1.0,6.0,5+it/20.0) != neutral })
+        }
+        for ((id,_) in ClipAnimationCatalog.loops.drop(1)) {
+            assertTrue(id,(0..20).any { ClipAnimationCatalog.sample("none","none",id,1.0,6.0,it/20.0) != neutral })
+        }
+    }
+    @Test fun curveControlsAndPoseEvaluationAreConsistent() {
+        val original = ClipAppearance().withKey(0.0,ClipPose()).withKey(4.0,ClipPose(x=1f,anchorX=1f))
+        val eased = original.withCurve(0.0,"easeIn")
+        assertEquals(.25f,eased.poseAt(2.0).x,.0001f)
+        assertEquals(.625f,eased.poseAt(2.0).anchorX,.0001f)
+        assertEquals(eased,eased.withCurve(4.0,"easeOut"))
+        val pasted = eased.withKey(3.0,eased.poseAt(2.0))
+        assertEquals(eased.poseAt(2.0),pasted.poseAt(3.0))
+        assertEquals("easeIn",pasted.keys.first().easing)
+        assertEquals("easeIn",eased.withKey(0.0,ClipPose(scale=2f)).keys.first().easing)
+        for (id in listOf("linear","easeIn","easeOut","easeInOut")) {
+            val p = ClipMotionCurves.cubicControls(id)!!
+            val custom = "bezier:" + p.joinToString(",")
+            for (i in 0..20) assertEquals(ClipMotionCurves.progress(id,i/20.0),ClipMotionCurves.progress(custom,i/20.0),.00002)
+        }
+        assertNull(ClipMotionCurves.cubicControls("bounce"))
+        assertNull(ClipMotionCurves.cubicControls("elastic"))
+    }
     private val clip = EditClip(fileName = "a.mp4", end = 18.0, sourceDuration = 18.0)
     private val project = EditProject(createdAt = "test", clips = listOf(clip))
     @Test fun tenXSpeedPreservesSourceCursor() {
