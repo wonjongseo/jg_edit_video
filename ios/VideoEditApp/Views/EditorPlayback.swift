@@ -55,7 +55,7 @@ extension EditorView {
     }
 
     var selectedTimelineKeyframeTimes: [Double] {
-        if let draft = motionDraft { return draft.times.map { draft.globalTime($0) } }
+        if let draft = motionDraft { return motionDetailTimelineKeyTimes(draft) }
         return timelineSnapKeyLists(includeOtherTracks: false).preferred
     }
 

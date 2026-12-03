@@ -224,3 +224,9 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 | 작업 브랜치 | 공통 적용 및 차이 | 검증 |
 |---|---|---|
 | fix/apple-keyframe-snap-device-consistency | iPhone/iPad/Mac Catalyst 동일 선택 키 8/16pt와 실제 이동 속도 및 고정 pps; 다른 행 보조 자석 4/6pt, iPad/Mac 전폭 680pt 이상 8/10pt 및 연속 저속 표본 보완(좁은 창 포함). Android 동등 엔진 미구현으로 변경 없음. | QA-17n 정적/리소스 검사 통과, 모델 XCTest 추가, 사용자 보고 iPad 증상 및 Xcode/실기기 검증 대기 |
+
+## v1.1.53 — Pan & Zoom A/B 시간축
+
+| 작업 브랜치 | 플랫폼 | 검증 |
+|---|---|---|
+| fix/apple-pan-zoom-endpoint-keyframes | iPhone/iPad/Mac Catalyst 공통 A/B 두 점 표시·스냅, 슬라이더 저장 시 이전 A/B 대체, 필요할 때만 식별된 내부 보호 키. Android는 전용 A/B UI/렌더 미구현으로 변경 없음. | 모델 XCTest 4개 추가, QA-17o Xcode/실기기/출력 대기 |

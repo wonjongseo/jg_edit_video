@@ -327,22 +327,56 @@ struct VisualMotionTracks: Codable, Equatable {
         }
     }
 
-    mutating func replacePan(start: Double, end: Double, first: VisualMotionValue, last: VisualMotionValue, in range: ClosedRange<Double>, preservingOutsideKeys: Bool = false) {
-        guard end > start, range.contains(start), range.contains(end) else { return }
+    mutating func replacePan(start: Double, end: Double, first: VisualMotionValue, last: VisualMotionValue,
+                             in range: ClosedRange<Double>, preservingOutsideKeys: Bool = false,
+                             previousPan: VisualPanRange? = nil) {
+        guard start.isFinite, end.isFinite, end > start, range.contains(start), range.contains(end) else { return }
         let channels: [VisualMotionChannel] = hasIndependentPosition ? [.positionX, .positionY, .scale] : [.position, .scale]
+        // 저장된 Pan & Zoom의 A/B만 소유한 키로 취급합니다. 잘려 보이지 않는 키나
+        // 표시 범위 밖의 수동 키를 이전 모션의 일부라고 추측하여 삭제하지 않습니다.
+        let previous = previousPan.flatMap { pan -> VisualPanRange? in
+            guard preservingOutsideKeys, pan.end > pan.start,
+                  range.contains(pan.start), range.contains(pan.end) else { return nil }
+            return pan
+        }
         for channel in channels {
             let a = channel.point(first)
             let b = channel.point(last)
             let replaced = preservingOutsideKeys ? start...end : range
-            var points = (self[channel] ?? []).filter { !replaced.contains($0.time) }
-            // Preserve authored keys before/after the applied interval. Add hold endpoints
-            // only when no authored key exists on that side within the playable range.
+            var points = (self[channel] ?? []).filter { point in
+                if replaced.contains(point.time) { return false }
+                if let previous, range.contains(point.time),
+                   (abs(point.time - previous.start) < 0.000001 ||
+                    abs(point.time - previous.end) < 0.000001 || point.panZoomSupport == true) {
+                    // 이전 A/B 및 명시적으로 기록된 보조 키는 새 구간으로 이동합니다.
+                    return false
+                }
+                return true
+            }
+            if preservingOutsideKeys, previous == nil {
+                // Pan 메타데이터가 사라진 일반 키는 기존 사용자 키로 보존합니다.
+                points = points.map { point in
+                    guard range.contains(point.time), point.panZoomSupport == true else { return point }
+                    var retained = point; retained.panZoomSupport = nil; return retained
+                }
+            }
             let hasBefore = points.contains { range.contains($0.time) && $0.time < start }
             let hasAfter = points.contains { range.contains($0.time) && $0.time > end }
-            if start > range.lowerBound && !hasBefore { points.append(MotionPoint(time:range.lowerBound,x:a.x,y:a.y,easing:"hold")) }
+            let hasHiddenBefore = points.contains { $0.time < range.lowerBound }
+            let hasHiddenAfter = points.contains { $0.time > range.upperBound }
+            // MotionPoint.position은 첫/마지막 값 바깥을 자동으로 유지합니다.
+            // 숨겨진 원본 키가 있을 때에만 그 값의 보간이 현재 트림 구간으로
+            // 들어오지 않도록 필요한 쪽에 내부 보호 키를 저장합니다.
+            if start > range.lowerBound, !hasBefore, hasHiddenBefore {
+                points.append(MotionPoint(time:range.lowerBound,x:a.x,y:a.y,easing:"hold",
+                                          panZoomSupport: preservingOutsideKeys ? true : nil))
+            }
             points.append(MotionPoint(time:start,x:a.x,y:a.y,easing:"easeInOut"))
             points.append(MotionPoint(time:end,x:b.x,y:b.y,easing:hasAfter ? "linear" : "hold"))
-            if end < range.upperBound && !hasAfter { points.append(MotionPoint(time:range.upperBound,x:b.x,y:b.y)) }
+            if end < range.upperBound, !hasAfter, hasHiddenAfter {
+                points.append(MotionPoint(time:range.upperBound,x:b.x,y:b.y,
+                                          panZoomSupport: preservingOutsideKeys ? true : nil))
+            }
             self[channel] = points
         }
     }
@@ -413,8 +447,8 @@ struct PanZoomSettings: Equatable {
         } else {
             startFraction = 0; endFraction = 1
         }
-        first = draft.tracks.value(at:range.lowerBound+span*startFraction,fallback:draft.fallback)
-        last = draft.tracks.value(at:range.lowerBound+span*endFraction,fallback:draft.fallback)
+        first = draft.tracks.value(at:Self.storageTime(fraction:startFraction,in:range),fallback:draft.fallback)
+        last = draft.tracks.value(at:Self.storageTime(fraction:endFraction,in:range),fallback:draft.fallback)
         if !draft.hasPositionScaleKeys { (first,last) = VisualMotionPreset.zoomIn.endpoints }
     }
 
@@ -422,9 +456,23 @@ struct PanZoomSettings: Equatable {
         min(0.5,max(0.001,1.0/30.0/max(0.02,duration)))
     }
 
+    private static func storageTime(fraction: Double, in range: ClosedRange<Double>) -> Double {
+        // 트림·배속 후 duration*rate를 재계산하면 마지막 원본 시각에서 반올림 오차가 생깁니다.
+        if fraction <= 0 { return range.lowerBound }
+        if fraction >= 1 { return range.upperBound }
+        return min(range.upperBound, max(range.lowerBound,
+            range.lowerBound + (range.upperBound - range.lowerBound) * fraction))
+    }
+
     func storageTime(end: Bool, draft: VisualMotionDraft) -> Double {
-        let fraction = end ? endFraction : startFraction
-        return draft.origin + draft.duration*draft.rate*fraction
+        Self.storageTime(fraction:end ? endFraction : startFraction,in:draft.storageRange)
+    }
+
+    // 전용 시간축의 마름모는 다른 속성/수동 키/렌더러 보호 키가 아니라 A와 B입니다.
+    // 저장 전의 기존 키를 보존하는 진입 상태에서도 두 구도 제어점이 같은 위치에 있습니다.
+    func endpointTimelineTimes(in draft: VisualMotionDraft) -> [Double] {
+        [draft.globalTime(storageTime(end:false,draft:draft)),
+         draft.globalTime(storageTime(end:true,draft:draft))]
     }
 
     mutating func choose(_ preset: VisualMotionPreset) {
@@ -446,9 +494,11 @@ struct PanZoomSettings: Equatable {
               draft.rate > 0, startFraction.isFinite, endFraction.isFinite,
               startFraction >= 0, endFraction <= 1, endFraction > startFraction else { return draft }
         let start = storageTime(end:false,draft:draft), end = storageTime(end:true,draft:draft)
-        // 매 조절마다 원래 값을 기준으로 작업해 범위 밖 키와 다른 채널을 보존합니다.
+        guard end > start, draft.storageRange.contains(start), draft.storageRange.contains(end) else { return draft }
+        // 이전 슬라이더 결과가 아니라 진입 원본을 사용하고, 이전 저장 A/B는 이전 위치에 남기지 않습니다.
         updated.tracks = draft.original
-        updated.tracks.replacePan(start:start,end:end,first:first,last:last,in:draft.storageRange,preservingOutsideKeys:true)
+        updated.tracks.replacePan(start:start,end:end,first:first,last:last,in:draft.storageRange,
+                                  preservingOutsideKeys:true,previousPan:draft.originalPan)
         updated.panRange = VisualPanRange(start:start,end:end)
         return updated
     }
@@ -765,6 +815,8 @@ struct MotionPoint: Codable, Equatable {
     var y: Double
     // 이 지점에서 다음 키프레임으로 이동할 때 적용합니다.
     var easing: String? = nil
+    // 이전 프로젝트 JSON에는 없을 수 있습니다. 트림 밖의 보간을 막는 내부 키만 표기합니다.
+    var panZoomSupport: Bool? = nil
 
     static func position(_ points: [MotionPoint]?, at time: Double, fallback: CGPoint) -> CGPoint {
         guard time.isFinite, let points, let first = points.first, let last = points.last else { return fallback }

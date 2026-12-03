@@ -104,3 +104,20 @@ assert "otherRelease = wideViewport ? 10 : 6" in snap_model
 assert "correctSparseSamples" in playback and "correctSparseSamples" in time_strip
 assert "measured <= Self.resumeVelocity, lastIntervalWasSlow, !isEnding" in snap_model
 print("QA-17n static device-consistent keyframe snap routing check passed.")
+
+
+# QA-17o: 전용 Pan & Zoom 시간축은 실제 키 목록 대신 A/B만 공유한다.
+motion_view = (views / "EditorMotion.swift").read_text()
+motion_model = (app / "Models" / "VisualMotionModels.swift").read_text()
+key_times = between(motion_view, "func motionDetailTimelineKeyTimes(", "var motionDetailPreview:")
+assert "settings.endpointTimelineTimes(in:draft)" in key_times
+assert "keys: motionDetailTimelineKeyTimes(draft)" in motion_view
+assert "return motionDetailTimelineKeyTimes(draft)" in playback
+assert "previousPan:draft.originalPan" in motion_model
+assert "panZoomSupport: Bool? = nil" in motion_model
+assert "!hasBefore, hasHiddenBefore" in motion_model
+assert "!hasAfter, hasHiddenAfter" in motion_model
+assert "if fraction >= 1 { return range.upperBound }" in motion_model
+assert "panZoomEndSelected = false; updatePanZoom(next)" in motion_view
+assert "panZoomEndSelected = true; updatePanZoom(next)" in motion_view
+print("QA-17o static Pan & Zoom endpoint-only timeline and storage routing check passed.")

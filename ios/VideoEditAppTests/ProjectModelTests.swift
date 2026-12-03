@@ -126,6 +126,111 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(reopened.endFraction,0.8,accuracy:0.00001)
     }
 
+    func testPanZoomSlidersMoveOnlyTwoEndpoints() {
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"영상",timelineStart:4,duration:10,
+            origin:0,rate:1,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        var settings = PanZoomSettings(draft:draft)
+        XCTAssertEqual(settings.endpointTimelineTimes(in:draft),[4,14])
+        var updated = settings.applying(to:draft)
+        XCTAssertEqual(updated.times,[0,10])
+        settings.setFraction(0.2,end:false,duration:10)
+        updated = settings.applying(to:updated)
+        XCTAssertEqual(updated.times,[2,10])
+        XCTAssertEqual(settings.endpointTimelineTimes(in:updated),[6,14])
+        settings.setFraction(0.7,end:true,duration:10)
+        updated = settings.applying(to:updated)
+        XCTAssertEqual(updated.times,[2,7])
+        XCTAssertEqual(settings.endpointTimelineTimes(in:updated),[6,11])
+        XCTAssertEqual(updated.tracks[.position]?.count,2)
+        XCTAssertEqual(updated.tracks[.scale]?.count,2)
+        XCTAssertEqual(updated.value(at:4).scale,1,accuracy:0.000001)
+        XCTAssertEqual(updated.value(at:8.5).scale,1.4,accuracy:0.000001)
+        XCTAssertEqual(updated.value(at:14).scale,1.8,accuracy:0.000001)
+        settings.setFraction(0.3,end:false,duration:10)
+        settings.setFraction(0.6,end:true,duration:10)
+        updated = settings.applying(to:updated)
+        XCTAssertEqual(updated.times,[3,6])
+        XCTAssertEqual(settings.endpointTimelineTimes(in:updated),[7,10])
+        XCTAssertFalse(draft.hasChanges)
+    }
+
+    func testPanZoomReopenedRemovesOldEndpointsButKeepsOtherKeys() {
+        var tracks = VisualMotionTracks()
+        let manual = MotionPoint(time:1,x:0.3,y:0.4,easing:"linear")
+        tracks[.position] = [manual]
+        tracks[.rotation] = [MotionPoint(time:5,x:22,y:0)]
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"영상",timelineStart:4,duration:10,
+            origin:0,rate:1,fallback:VisualMotionValue(),tracks:tracks)
+        var settings = PanZoomSettings(draft:draft)
+        XCTAssertEqual(settings.endpointTimelineTimes(in:draft),[4,14])
+        XCTAssertFalse(draft.hasChanges)
+        settings.setFraction(0.2,end:false,duration:10)
+        settings.setFraction(0.7,end:true,duration:10)
+        let saved = settings.applying(to:draft)
+        XCTAssertEqual(saved.tracks[.position]?.map(\.time),[1,2,7])
+        let reopened = VisualMotionDraft(target:draft.target,label:draft.label,timelineStart:4,duration:10,
+            origin:0,rate:1,fallback:draft.fallback,tracks:saved.tracks,panRange:saved.panRange)
+        settings = PanZoomSettings(draft:reopened)
+        XCTAssertEqual(settings.endpointTimelineTimes(in:reopened),[6,11])
+        settings.setFraction(0.4,end:false,duration:10)
+        settings.setFraction(0.9,end:true,duration:10)
+        let updated = settings.applying(to:reopened)
+        XCTAssertEqual(updated.tracks[.position]?.map(\.time),[1,4,9])
+        XCTAssertEqual(updated.tracks[.position]?.first,manual)
+        XCTAssertEqual(updated.tracks[.scale]?.map(\.time),[4,9])
+        XCTAssertEqual(updated.tracks[.rotation],tracks[.rotation])
+        XCTAssertEqual(settings.endpointTimelineTimes(in:updated),[8,13])
+    }
+
+    func testPanZoomTrimmedSourceNeedsOnlyInternalBoundaryProtection() throws {
+        var tracks = VisualMotionTracks()
+        let before = MotionPoint(time:5,x:0.1,y:0.2)
+        let after = MotionPoint(time:25,x:0.9,y:0.8)
+        tracks[.position] = [before,after]
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"영상",timelineStart:0,duration:5,
+            origin:10,rate:2,fallback:VisualMotionValue(),tracks:tracks)
+        var settings = PanZoomSettings(draft:draft)
+        settings.choose(.panRight)
+        settings.setFraction(0.2,end:false,duration:5)
+        settings.setFraction(0.8,end:true,duration:5)
+        let saved = settings.applying(to:draft)
+        XCTAssertEqual(saved.tracks[.position]?.map(\.time),[5,10,12,18,20,25])
+        XCTAssertEqual(saved.tracks[.position]?.filter { $0.panZoomSupport == true }.map(\.time),[10,20])
+        XCTAssertEqual(saved.tracks[.scale]?.map(\.time),[12,18])
+        XCTAssertEqual(settings.endpointTimelineTimes(in:saved),[1,4])
+        let roundTrip = try JSONDecoder().decode(VisualMotionTracks.self,from:JSONEncoder().encode(saved.tracks))
+        XCTAssertEqual(roundTrip,saved.tracks)
+        let reopened = VisualMotionDraft(target:draft.target,label:draft.label,timelineStart:0,duration:5,
+            origin:10,rate:2,fallback:draft.fallback,tracks:roundTrip,panRange:saved.panRange)
+        settings = PanZoomSettings(draft:reopened)
+        settings.choose(.panLeft)
+        settings.setFraction(0.3,end:false,duration:5)
+        settings.setFraction(0.7,end:true,duration:5)
+        let updated = settings.applying(to:reopened)
+        XCTAssertEqual(updated.tracks[.position]?.map(\.time),[5,10,13,17,20,25])
+        XCTAssertEqual(updated.tracks[.position]?.filter { $0.panZoomSupport == true }.map(\.time),[10,20])
+        XCTAssertEqual(updated.tracks[.position]?.first,before)
+        XCTAssertEqual(updated.tracks[.position]?.last,after)
+        XCTAssertEqual(updated.value(at:0.5).position.x,0.75,accuracy:0.000001)
+        XCTAssertEqual(updated.value(at:4.5).position.x,0.25,accuracy:0.000001)
+        XCTAssertEqual(settings.endpointTimelineTimes(in:updated),[1.5,3.5])
+        let legacy = try JSONDecoder().decode(MotionPoint.self,from:Data(#"{"time":1,"x":0.5,"y":0.5}"#.utf8))
+        XCTAssertNil(legacy.panZoomSupport)
+    }
+
+    func testPanZoomEndpointsUseExactTrimAndSpeedBounds() {
+        let start = 0.1, end = 3.1, rate = 0.7
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"영상",timelineStart:6,duration:(end-start)/rate,
+            origin:start,rate:rate,fallback:VisualMotionValue(),tracks:VisualMotionTracks(),storageEnd:end)
+        let settings = PanZoomSettings(draft:draft)
+        let updated = settings.applying(to:draft)
+        XCTAssertEqual(settings.storageTime(end:false,draft:draft),start)
+        XCTAssertEqual(settings.storageTime(end:true,draft:draft),end)
+        XCTAssertEqual(settings.endpointTimelineTimes(in:draft),[draft.timelineRange.lowerBound,draft.timelineRange.upperBound])
+        XCTAssertEqual(updated.times,[start,end])
+        XCTAssertEqual(updated.panRange,VisualPanRange(start:start,end:end))
+    }
+
     func testToolScrollMemoryIsScopedToSelectedClip() {
         let memory = EditorBrowseMemory()
         let first = EditorBrowseMemory.trackToolScope("main",id:UUID())

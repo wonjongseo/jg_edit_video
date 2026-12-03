@@ -747,10 +747,12 @@ extension EditorView {
     func updatePanZoom(_ settings: PanZoomSettings) {
         guard let draft = motionDraft else { return }
         panZoomSettings = settings
-        motionDraft = settings.applying(to:draft)
-        let storage = settings.storageTime(end:panZoomEndSelected,draft:draft)
-        let target = draft.globalTime(storage)
-        if abs(playhead-target) > 0.000001 { motionSeek(target,select:storage) }
+        let updated = settings.applying(to:draft)
+        motionDraft = updated
+        let storage = settings.storageTime(end:panZoomEndSelected,draft:updated)
+        let target = updated.globalTime(storage)
+        if playhead != target { motionSeek(target,select:storage) }
+        else { motionSelectedTime = storage }
         updateMotionStill()
     }
 
@@ -764,9 +766,9 @@ extension EditorView {
             if let settings = panZoomSettings,let draft = motionDraft {
                 ScrollView {
                     VStack(alignment:.leading,spacing:12) {
-                        Text("시작과 끝의 위치·크기를 정하면 중간 움직임을 자동으로 만듭니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                        Text("A 시작과 B 종료의 위치·크기를 정하면 중간 움직임을 자동으로 만듭니다. 슬라이더는 A/B 지점을 이동합니다. 일반 키는 키프레임 편집에서 확인할 수 있습니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
                         if draft.originalPan == nil && draft.original.times(in:draft.storageRange).isEmpty == false {
-                            Text("조절하면 적용 시작~종료 사이의 위치·크기 키만 교체합니다. 구간 밖 키와 다른 속성은 유지됩니다.")
+                            Text("조절하면 적용 시작~종료 사이의 위치·크기 키만 교체합니다. 구간 밖 수동 키와 다른 속성은 유지됩니다.")
                                 .font(.caption).foregroundStyle(.orange)
                         }
                         ScrollView(.horizontal,showsIndicators:false) {
@@ -872,12 +874,17 @@ extension EditorView {
                 }))
     }
 
+    func motionDetailTimelineKeyTimes(_ draft: VisualMotionDraft) -> [Double] {
+        if let settings = panZoomSettings { return settings.endpointTimelineTimes(in:draft) }
+        return draft.times.map { draft.globalTime($0) }
+    }
+
     var motionDetailPreview: some View {
         VStack(spacing: 0) {
             AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
             if let draft = motionDraft {
                 EditorSelectionTimeStrip(range: draft.timelineRange, time: playhead,
-                    keys: draft.times.map { draft.globalTime($0) }, snapEnabled: keyframeSnapEnabled,
+                    keys: motionDetailTimelineKeyTimes(draft), snapEnabled: keyframeSnapEnabled,
                     onScrub: { scrubMotionDetail(to: $0) },
                     onScrubCancelled: {
                         if scrubStart != nil { finishMotionDetailScrub(at: playhead) }
