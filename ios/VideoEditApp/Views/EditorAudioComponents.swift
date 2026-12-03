@@ -808,6 +808,7 @@ struct EditorActionTile: View {
     var status: String? = nil
     var toolbar: Bool = false
     var multilineTitle: Bool = false
+    var applied = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.editorSingleRowActions) private var singleRow
 
@@ -815,6 +816,15 @@ struct EditorActionTile: View {
         let flat = toolbar || singleRow
         return VStack(spacing: flat ? EditorToolbarMetrics.contentSpacing : 4) {
             Image(systemName: icon).font(.system(size: flat ? EditorToolbarMetrics.iconSize : 17, weight: .semibold))
+                .overlay(alignment: .topTrailing) {
+                    if applied {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(AppTheme.accent)
+                            .offset(x: 9, y: -3)
+                            .accessibilityHidden(true)
+                    }
+                }
             Text(title).font(.system(size: flat ? EditorToolbarMetrics.labelSize : 10, weight: .medium))
                 .lineLimit(!flat && (multilineTitle || status != nil) ? 2 : 1).minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
@@ -823,7 +833,7 @@ struct EditorActionTile: View {
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
         }
-        .foregroundStyle(destructive ? Color.red : emphasized ? AppTheme.accent : flat ? AppTheme.secondaryText : AppTheme.primaryText)
+        .foregroundStyle(destructive ? Color.red : (emphasized || applied) ? AppTheme.accent : flat ? AppTheme.secondaryText : AppTheme.primaryText)
         .frame(width: flat ? EditorToolbarMetrics.width : nil)
         .frame(maxWidth: flat ? nil : .infinity)
         .frame(height: flat ? EditorToolbarMetrics.height : (status == nil ? EditorActionLayout.tileHeight : 66))

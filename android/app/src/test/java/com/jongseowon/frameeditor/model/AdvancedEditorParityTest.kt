@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdvancedEditorParityTest {
+    @Test fun videoToolIndicatorsReflectCommittedValuesAndDefaults() {
+        val original = EditClip(fileName = "video.mp4", end = 10.0, sourceDuration = 10.0)
+        val tools = listOf("속도", "효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임")
+        assertFalse(tools.any { original.isToolApplied(it) })
+        val edited = original.copy(speed = 2.0, appearance = original.appearance.copy(
+            volume = 0.5f, animationIn = "fade", transition = "dissolve", mask = "circle",
+            panZoomStart = 0.0, panZoomEnd = 3.0, keys = listOf(ClipMotionKey(0.0))))
+        assertTrue(tools.all { edited.isToolApplied(it) })
+        val restored = edited.copy(speed = 1.0, appearance = ClipAppearance())
+        assertFalse(tools.any { restored.isToolApplied(it) })
+        assertFalse(edited.isToolApplied("삭제"))
+        assertFalse(edited.isToolApplied("편집"))
+    }
+
     @Test fun expandedCatalogHasRealAnimationSamples() {
         assertEquals(14,ClipAnimationCatalog.starts.size-1)
         assertEquals(10,ClipAnimationCatalog.ends.size-1)

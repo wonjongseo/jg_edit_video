@@ -16,6 +16,64 @@ enum SharedVideoTool: String, CaseIterable, Identifiable {
     case position = "위치", volume = "음량", opacity = "불투명도", animation = "애니메이션", mask = "마스크"
     case duplicate = "복제", delete = "삭제", more = "더보기"
     var id: String { rawValue }
+
+    // 초안/버튼 선택 상태가 아니라 현재 저장된 영상 속성으로 표시를 계산합니다.
+    func isApplied(to clip: EditClip, layer: VideoLayer? = nil) -> Bool {
+        let tracks = layer?.visualTracks ?? clip.mainMotion ?? VisualMotionTracks()
+        func changed(_ value: Double?, from base: Double = 0) -> Bool {
+            guard let value, value.isFinite else { return false }
+            return abs(value - base) > 0.000001
+        }
+        func channelChanged(_ channel: VisualMotionChannel) -> Bool {
+            let base = channel.keyframeResetValue
+            return tracks[channel]?.contains {
+                changed($0.x, from: base) || (channel == .position && changed($0.y, from: base))
+            } == true
+        }
+        switch self {
+        case .speed:
+            return changed(clip.speed, from: 1) || clip.derivedEditLabel == "속도 곡선"
+        case .rotation:
+            return changed((clip.rotationDegrees ?? 0).truncatingRemainder(dividingBy: 360)) ||
+                changed(layer?.rotation) || clip.mirrored == true || channelChanged(.rotation)
+        case .crop:
+            return clip.crop?.isIdentity == false
+        case .scale:
+            return changed(layer?.scale, from: 1) || changed(layer?.axisScaleX, from: 1) ||
+                changed(layer?.axisScaleY, from: 1) || [.scale, .scaleX, .scaleY].contains(where: channelChanged)
+        case .position:
+            if let layer {
+                // PIP 기본 좌표는 소스 크기/슬롯에 의존하므로 명시적 위치만 판단합니다.
+                return layer.x != nil || layer.y != nil || [.position, .positionX, .positionY].contains {
+                    tracks[$0]?.isEmpty == false
+                }
+            }
+            return [.position, .positionX, .positionY].contains(where: channelChanged)
+        case .volume:
+            return changed(clip.volume.map { Double($0) }, from: layer == nil ? 1 : 0) ||
+                clip.originalAudioSettings?.muted == true || clip.originalAudioSettings?.volumePoints?.contains {
+                    changed($0.value, from: 1)
+                } == true
+        case .opacity:
+            return changed(layer?.opacity, from: 1) || channelChanged(.opacity)
+        case .animation:
+            // Apple 프리셋은 모션 키로 저장됩니다. 수동 모션도 같은 의미로 표시하되
+            // 단일 정적 키나 값이 모두 같은 키는 애니메이션으로 표시하지 않습니다.
+            return (VisualMotionChannel.transformChannels + VisualMotionChannel.extraTransformChannels + [.positionX, .positionY]).contains { channel in
+                guard let keys = tracks[channel], let first = keys.first else { return false }
+                return keys.dropFirst().contains { changed($0.x, from: first.x) || changed($0.y, from: first.y) }
+            }
+        case .mask:
+            if let mask = clip.advancedMask { return mask.shape != "none" }
+            return (layer?.maskShape ?? (layer?.circleMask == true ? "circle" : "none")) != "none"
+        case .more:
+            return clip.advancedChroma != nil || layer?.greenScreen == true || clip.automaticCutout != nil ||
+                clip.mainPanRange != nil || clip.derivedEditLabel != nil
+        case .split, .duplicate, .delete:
+            return false
+        }
+    }
+
     var icon: String {
         switch self {
         case .split: return "scissors"
@@ -41,6 +99,44 @@ enum EditorVideoMenuCatalog {
         ("textformat", "텍스트"), ("star", "스티커"), ("rectangle.on.rectangle", "영상 레이어"),
         ("camera.filters", "필터"), ("sparkles", "효과"), ("rectangle", "캔버스")]
     static let moreVisualTabs: [AdvancedVisualTab] = [.chroma, .cutout]
+
+    // 전체 도구의 표시도 현재 선택한 메인 영상에 한정합니다.
+    static func isApplied(_ title: String, clip: EditClip?, canvas: String?) -> Bool {
+        if title == "캔버스", canvas != nil { return true }
+        guard let clip else { return false }
+        func changed(_ value: Double?, from base: Double = 0) -> Bool {
+            guard let value, value.isFinite else { return false }
+            return abs(value - base) > 0.000001
+        }
+        switch title {
+        case "자르기":
+            return SharedVideoTool.allCases.contains { $0.isApplied(to: clip) }
+        case "효과":
+            return clip.allEffects.contains { $0.intensity > 0 && $0.end > $0.start }
+        case "필터":
+            let neutral = RGBCurves()
+            let curves = clip.rgbCurves
+            let hasCurves = curves.map {
+                ($0.master ?? neutral.red) != neutral.red || $0.red != neutral.red ||
+                    $0.green != neutral.green || $0.blue != neutral.blue
+            } ?? false
+            return (clip.tintFilter.map { ColorFilterCatalog.byID[$0] != nil } == true && (clip.filterIntensity ?? 1) > 0) ||
+                (clip.lutFile != nil && (clip.lutIntensity ?? 1) > 0) || hasCurves ||
+                (clip.hslAdjustments ?? HSLAdjustments()) != HSLAdjustments() ||
+                changed(clip.brightness) || changed(clip.contrast, from: 1) ||
+                changed(clip.saturation, from: 1) || changed(clip.exposure) ||
+                changed(clip.warmth) || changed(clip.hue) || changed(clip.highlights, from: 1) ||
+                changed(clip.shadows) || changed(clip.sharpness) || changed(clip.vignetteAmount) ||
+                clip.advancedColor?.isNeutral == false ||
+                VisualMotionChannel.colorChannels.contains { clip.mainMotion?[$0]?.isEmpty == false }
+        case "캔버스":
+            return (clip.backdrop != nil && CanvasBackdrop.parse(clip.backdrop) != .solid("000000")) || clip.backgroundFile != nil || clip.canvasFill == true ||
+                changed(clip.canvasScale, from: 1) || changed(clip.canvasCenterX ?? clip.canvasX ?? clip.alignment, from: 0.5) ||
+                changed(clip.canvasCenterY ?? clip.canvasY, from: 0.5)
+        default:
+            return false
+        }
+    }
 }
 
 private enum EditorStandardToolRoute {
@@ -311,10 +407,11 @@ extension EditorView {
     }
 
     func mainClipAction(_ title: String, icon: String, destructive: Bool = false,
-                                emphasized: Bool = false, multilineTitle: Bool = false, action: @escaping () -> Void) -> some View {
+                                emphasized: Bool = false, multilineTitle: Bool = false, applied: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive, multilineTitle: multilineTitle)
+            EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive, multilineTitle: multilineTitle, applied: applied)
         }.buttonStyle(.plain).accessibilityLabel(title)
+            .accessibilityValue(applied ? "적용됨" : "")
     }
 
     func mainClipActionGrid(_ clip: EditClip) -> some View {
@@ -324,7 +421,8 @@ extension EditorView {
     func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
         HStack(spacing: EditorToolbarMetrics.spacing) {
             ForEach(SharedVideoTool.allCases) { tool in
-                mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete) {
+                mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete,
+                               applied: tool.isApplied(to: clip, layer: layer)) {
                     performSharedVideoTool(tool, clip: clip, layer: layer)
                 }
                 .disabled(!canUseSharedVideoTool(tool, clip: clip, layer: layer))
@@ -400,7 +498,10 @@ extension EditorView {
     }
 
     func sharedVisualAction(_ tab: AdvancedVisualTab, icon: String, layer: VideoLayer?) -> some View {
-        mainClipAction(tab.rawValue, icon: icon) { beginAdvancedVisual(tab, layer: layer) }
+        let clip = layer?.clip ?? selectedClip
+        let applied = tab == .chroma ? (clip?.advancedChroma != nil || layer?.greenScreen == true) :
+            (tab == .cutout && clip?.automaticCutout != nil)
+        return mainClipAction(tab.rawValue, icon: icon, applied: applied) { beginAdvancedVisual(tab, layer: layer) }
             .disabled(audioBusy || layer?.locked == true || layer?.hidden == true)
     }
 
@@ -443,12 +544,12 @@ extension EditorView {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls().id("visual")
             EditorActionSection(title: "시간 및 움직임") {
-                mainClipAction("Pan & Zoom", icon: "viewfinder") {
+                mainClipAction("Pan & Zoom", icon: "viewfinder", applied: selectedClip?.mainPanRange != nil) {
                     if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
-                mainClipAction("속도 곡선", icon: "waveform.path") { beginAdvancedTime(.curve) }
-                mainClipAction("역재생", icon: "arrow.uturn.backward") { beginAdvancedTime(.reverse) }
-                mainClipAction("정지 프레임", icon: "snowflake") { beginAdvancedTime(.freeze) }
+                mainClipAction("속도 곡선", icon: "waveform.path", applied: selectedClip?.derivedEditLabel == "속도 곡선") { beginAdvancedTime(.curve) }
+                mainClipAction("역재생", icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditLabel == "역재생") { beginAdvancedTime(.reverse) }
+                mainClipAction("정지 프레임", icon: "snowflake", applied: selectedClip?.derivedEditLabel == "정지 프레임") { beginAdvancedTime(.freeze) }
             }.id("time")
             EditorActionSection(title: SmartClipEditMode.sectionTitle) {
                 mainClipAction(SmartClipEditMode.silence.rawValue, icon: "waveform.slash", multilineTitle: true) { beginSmartClipEdit(.silence) }
@@ -1054,13 +1155,15 @@ extension EditorView {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: EditorToolbarMetrics.spacing) {
                         ForEach(visibleTools, id: \.1) { icon, title in
+                            let applied = EditorVideoMenuCatalog.isApplied(title, clip: selectedClip, canvas: project.canvas)
                             Button {
                                 if activeTool == "오디오" && title != activeTool { finishRecording() }
                                 chooseTool(title)
                             } label: {
-                                EditorActionTile(title: title == "자르기" ? "편집" : title, icon: icon, toolbar: true)
+                                EditorActionTile(title: title == "자르기" ? "편집" : title, icon: icon, toolbar: true, applied: applied)
                             }.buttonStyle(.plain).id(title)
                                 .accessibilityLabel(title == "자르기" ? "영상 편집" : title)
+                                .accessibilityValue(applied ? "적용됨" : "")
                         }
                     }.padding(.horizontal, 12).padding(.vertical, 3)
                     .background {

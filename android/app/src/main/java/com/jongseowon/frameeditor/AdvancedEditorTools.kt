@@ -15,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
@@ -152,11 +154,15 @@ internal fun AdvancedEditorTools(
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         TextButton(enabled = selected != null, onClick = { basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
-        TextButton(enabled = selected != null, onClick = { basicTool("속도") }) { Text("속도", fontSize = 12.sp) }
+        TextButton(enabled = selected != null, onClick = { basicTool("속도") }) { AppliedToolText("속도", selected?.isToolApplied("속도") == true) }
         TextButton(onClick = onImport) { Text("추가", fontSize = 12.sp) }
         listOf("효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "오디오", "스티커", "PIP", SmartMode.SECTION_TITLE, "프록시", "자동 자막", "번역").forEach { name ->
             val global = name in listOf("오디오", "스티커", "PIP")
-            TextButton(enabled = !mediaBusy && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시", SmartMode.SECTION_TITLE) || selected?.isImage != true), onClick = { pause(); basicTool(""); tool = name }) { Text(name, fontSize = 12.sp) }
+            TextButton(enabled = !mediaBusy && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시", SmartMode.SECTION_TITLE) || selected?.isImage != true), onClick = { pause(); basicTool(""); tool = name }) {
+                if (name in listOf("효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임")) {
+                    AppliedToolText(name, selected?.isToolApplied(name) == true)
+                } else Text(name, fontSize = 12.sp)
+            }
         }
     }
     if (mediaBusy) AlertDialog(onDismissRequest = {}, title = { Text("미디어 가져오는 중") }, text = { CircularProgressIndicator() }, confirmButton = {})
@@ -273,6 +279,18 @@ internal fun AdvancedEditorTools(
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
             if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
         }) }
+    }
+}
+
+@Composable
+private fun AppliedToolText(name: String, applied: Boolean) {
+    val color = if (applied) MaterialTheme.colorScheme.primary else LocalContentColor.current
+    Row(verticalAlignment = Alignment.CenterVertically,
+        modifier = if (applied) Modifier.semantics { stateDescription = "적용됨" } else Modifier) {
+        Text(name, fontSize = 12.sp, color = color)
+        Box(Modifier.width(12.dp), contentAlignment = Alignment.Center) {
+            if (applied) Text("✓", fontSize = 10.sp, color = color)
+        }
     }
 }
 

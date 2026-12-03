@@ -60,6 +60,23 @@ data class ClipAppearance(
     }
 }
 
+/** 저장된 선택 영상의 값으로 기존 도구의 적용 표시를 계산합니다. */
+fun EditClip.isToolApplied(tool: String): Boolean {
+    val a = appearance
+    return when (tool) {
+        "속도" -> abs(speed - 1.0) > .000001
+        "효과" -> a.filter != "none" || a.brightness != 0f || a.contrast != 0f ||
+            a.blur != 0f || a.mosaic != 0f || a.mirror || a.pose.rotation != 0f ||
+            a.volume != 1f
+        "애니메이션" -> listOf(a.animationIn, a.animationOut, a.animationLoop).any { it != "none" }
+        "화면전환" -> a.transition != "none"
+        "마스크" -> a.mask != "none"
+        "Pan & Zoom" -> a.panZoomStart != null && a.panZoomEnd != null
+        "키프레임" -> a.keys.isNotEmpty()
+        else -> false
+    }
+}
+
 data class AudioLayer(
     val id: String = UUID.randomUUID().toString().uppercase(),
     val fileName: String,

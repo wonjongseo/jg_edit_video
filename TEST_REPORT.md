@@ -169,3 +169,10 @@
 - QA-23c: 사용자 기기의 기존 177분 소스와 동일 설정(4K, 60fps), 충분한 저장 공간·발열 확인. 단일 영상 및 PIP/GIF/텍스트/오디오/전환 복합 케이스에서 준비·진행·바이트와 최대 RSS/발열/시간, 완성 파일의 크기·FPS·길이·오디오 동기·재생을 확인. 준비 중/인코딩 중 취소, 재시도, 저장공간 부족 및 백그라운드 유예 만료에서 부분 출력 정리 확인. 완성 영상 저장/공유 및 프로젝트·원본 보호 확인.
 - QA-17/23a~b: 재생 버튼 첫 입력/반복/스크럽/초안 변경 직후 정합성 및 지연 p50/p95, 메인/PIP/텍스트/스티커, 1,000+ 클립 연속 스크롤/확대, 긴 음원 파형 부분 진행·취소/다시 표시, 여러 GIF의 캐시 정리·동일 스타일, 프록시 경로 및 공간 제한/원본 폴백, 출력 후 동일 커서 복귀. 기존 UX/Undo/Redo 포함.
 - 환경: Xcode/Apple SDK, Android SDK/Gradle 및 실기기 없음. Apple 5개 구성 컴파일·XCTest 및 Android Gradle, 실측·177분 완성·저용량/백그라운드·결과 동등성 검증 전. 실제 인코더 병목 확정이나 4K60 성공 보장은 하지 않음.
+
+## v1.1.65 — 영상 도구 적용 표시 (QA-17v)
+
+- 기준 main `2d3ac81`, 작업 브랜치 `fix/editor-applied-tool-indicators`.
+- XCTest 3개 및 JUnit 1개 추가: 기본값/수정/복원, 정적·가변 모션 구별, PIP 초기 기본값 및 전체 도구 적용 여부.
+- `git diff --check`, `python3 ios/scripts/verify_editor_architecture.py`, `python3 ios/scripts/verify_build_resources.py` 통과. Apple SDK/Xcode 및 Android SDK/Gradle, 실제 기기 미가용: 앱 빌드, 새 단위 테스트 실행, 체크 위치·색상·VoiceOver/TalkBack·Undo/Redo·재실행은 미검증.
+- v1.1.63~64 관련 사용자 미반영 보고: 미리보기/키 편집의 플랫폼·실행 커밋·선택한 대상·키 구간 정보를 확인한 뒤 실제 조작으로 재현해야 한다. 정적 코드 존재와 기기 결과를 동일시하지 않는다.

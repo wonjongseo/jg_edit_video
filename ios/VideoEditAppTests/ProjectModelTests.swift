@@ -6,6 +6,70 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testVideoToolAppliedIndicatorsFollowSavedValuesAndReset() {
+        let original = EditClip(fileName: "video.mov", sourceDuration: 10, end: 10)
+        XCTAssertFalse(SharedVideoTool.allCases.contains { $0.isApplied(to: original) })
+        var clip = original
+        clip.speed = 2
+        clip.crop = ClipCrop(width: 0.8)
+        clip.mirrored = true
+        clip.volume = 0.5
+        clip.advancedMask = AdvancedMask()
+        for tool in [SharedVideoTool.speed, .crop, .rotation, .volume, .mask] {
+            XCTAssertTrue(tool.isApplied(to: clip), tool.rawValue)
+        }
+        XCTAssertFalse(SharedVideoTool.animation.isApplied(to: clip))
+        XCTAssertTrue(EditorVideoMenuCatalog.isApplied("자르기", clip: clip, canvas: nil))
+        clip = original
+        clip.crop = .full
+        clip.volume = 1
+        clip.rotationDegrees = 360
+        clip.advancedMask = AdvancedMask(shape: "none")
+        XCTAssertFalse(SharedVideoTool.allCases.contains { $0.isApplied(to: clip) })
+        clip.derivedEditLabel = "속도 곡선"
+        XCTAssertTrue(SharedVideoTool.speed.isApplied(to: clip))
+        XCTAssertTrue(SharedVideoTool.more.isApplied(to: clip))
+    }
+
+    func testVideoToolIndicatorsDistinguishStaticMotionAndAnimatedTracks() {
+        var clip = EditClip(fileName: "video.mov", sourceDuration: 10, end: 10)
+        var tracks = VisualMotionTracks()
+        tracks[.scale] = [MotionPoint(time: 0, x: 1.5, y: 0)]
+        clip.mainMotion = tracks
+        XCTAssertTrue(SharedVideoTool.scale.isApplied(to: clip))
+        XCTAssertFalse(SharedVideoTool.animation.isApplied(to: clip))
+        tracks[.positionX] = [MotionPoint(time: 0, x: 0.5, y: 0), MotionPoint(time: 3, x: 0.9, y: 0)]
+        clip.mainMotion = tracks
+        XCTAssertTrue(SharedVideoTool.position.isApplied(to: clip))
+        XCTAssertTrue(SharedVideoTool.animation.isApplied(to: clip))
+        tracks[.scale] = [MotionPoint(time: 0, x: 1, y: 0)]
+        tracks[.positionX] = nil
+        clip.mainMotion = tracks
+        XCTAssertFalse(SharedVideoTool.scale.isApplied(to: clip))
+        XCTAssertFalse(SharedVideoTool.animation.isApplied(to: clip))
+    }
+
+    func testPIPIndicatorDefaultsAndGlobalFilterIndicators() {
+        var clip = EditClip(fileName: "video.mov", sourceDuration: 10, end: 10)
+        var layer = VideoLayer(clip: clip, start: 0)
+        XCTAssertFalse(SharedVideoTool.allCases.contains { $0.isApplied(to: layer.clip, layer: layer) })
+        layer.clip.volume = 0.75
+        layer.x = 0.8
+        layer.axisScaleX = 2
+        XCTAssertTrue(SharedVideoTool.volume.isApplied(to: layer.clip, layer: layer))
+        XCTAssertTrue(SharedVideoTool.position.isApplied(to: layer.clip, layer: layer))
+        XCTAssertTrue(SharedVideoTool.scale.isApplied(to: layer.clip, layer: layer))
+        layer.clip.volume = 0
+        layer.x = nil
+        layer.axisScaleX = 1
+        XCTAssertFalse(SharedVideoTool.allCases.contains { $0.isApplied(to: layer.clip, layer: layer) })
+        clip.tintFilter = "warm"
+        XCTAssertTrue(EditorVideoMenuCatalog.isApplied("필터", clip: clip, canvas: nil))
+        clip.filterIntensity = 0
+        XCTAssertFalse(EditorVideoMenuCatalog.isApplied("필터", clip: clip, canvas: nil))
+        XCTAssertTrue(EditorVideoMenuCatalog.isApplied("캔버스", clip: clip, canvas: "16:9"))
+    }
+
     func testDraftHistoryGroupsContinuousChangesAndClearsRedoOnNewEdit() {
         var history = DraftEditHistory<Int>()
         history.record(0, next: 1, group: "scale", time: 1)
