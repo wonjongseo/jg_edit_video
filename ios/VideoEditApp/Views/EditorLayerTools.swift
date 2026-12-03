@@ -201,21 +201,28 @@ extension EditorView {
     }
 
     func generateCaptions(locale: String, translateAfter: Bool = false) {
-        guard !generatingCaptions else { return }
-        pausePlayback(); generatingCaptions = true; captionError = nil
-        let snapshot = project
+        guard !generatingCaptions, !textDictation.isBusy, !overlayDraftMode,
+              recorder == nil, !preparingRecording else { return }
+        pausePlayback(); generatingCaptions = true; captionError = nil; captionProgress = nil
+        let revision = editorProject
+        let snapshot = revision.project
         let mixed = captionUseMixedAudio, short = captionShortSegments
         captionRecognitionTask = Task {
-            defer { generatingCaptions = false; captionRecognitionTask = nil }
+            defer { generatingCaptions = false; captionRecognitionTask = nil; captionProgress = nil }
             do {
+                let progress: (Double, Double) -> Void = { processed, total in
+                    guard total.isFinite, total > 0, processed.isFinite else { return }
+                    captionProgress = min(1, max(0, processed / total))
+                }
                 let cues: [SubtitleCue]
                 if mixed {
-                    cues = try await OnDeviceCaptions.transcribeMix(project: snapshot, library: library, locale: locale, shortSegments: short)
+                    cues = try await OnDeviceCaptions.transcribeMix(project: snapshot, library: library, locale: locale, shortSegments: short, progress: progress)
                 } else {
-                    cues = try await OnDeviceCaptions.transcribe(clips: snapshot.clips, projectID: snapshot.id, library: library, locale: locale, shortSegments: short)
+                    cues = try await OnDeviceCaptions.transcribe(clips: snapshot.clips, projectID: snapshot.id, library: library, locale: locale, shortSegments: short, progress: progress)
                 }
                 try Task.checkCancellation()
-                guard project == snapshot else { throw CaptionRecognitionError.projectChanged }
+                // EditProject의 == 는 UUID만 비교하므로 변경된 영상의 자막을 잘못 적용할 수 있습니다.
+                guard editorProject == revision, !overlayDraftMode, !showExport else { throw CaptionRecognitionError.projectChanged }
                 guard !cues.isEmpty else { throw CaptionRecognitionError.noSpeech }
                 pushUndo()
                 let lane = UUID()

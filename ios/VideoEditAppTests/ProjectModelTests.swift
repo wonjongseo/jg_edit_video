@@ -646,6 +646,38 @@ final class ProjectModelTests: XCTestCase {
     }
 
 
+    func testDictationPartialResultsReplaceHypothesisAndPreserveTypedText() {
+        XCTAssertEqual(TextDictationPolicy.appending("오늘", to: "제목"), "제목 오늘")
+        XCTAssertEqual(TextDictationPolicy.appending("오늘 날씨", to: "제목"), "제목 오늘 날씨")
+        XCTAssertEqual(TextDictationPolicy.appending("旅行", to: "東京\n"), "東京\n旅行")
+        XCTAssertEqual(TextDictationPolicy.appending("  ", to: "기존"), "기존")
+        XCTAssertEqual(TextDictationPolicy.appending("  Hello  ", to: ""), "Hello")
+    }
+
+    func testCaptionRecognitionCancellationBeforeContinuation() async {
+        let gate = CaptionRecognitionGate()
+        gate.cancel()
+        do {
+            let _: CaptionRecognitionGate.Segments = try await withCheckedThrowingContinuation { continuation in
+                XCTAssertFalse(gate.install(continuation))
+            }
+            XCTFail("취소된 요청은 결과를 반환하지 않아야 합니다.")
+        } catch is CancellationError {
+            // 지연된 인식 콜백은 이 결과를 변경할 수 없습니다.
+            gate.finish(.success([("late", 0, 1)]))
+        } catch { XCTFail("예상하지 않은 오류: \(error)") }
+    }
+
+    func testCaptionRevisionRejectsChangesWithinSameProject() {
+        var project = EditProject(name: "captions", clips: [])
+        let before = EditorProjectState(project: project)
+        project.name = "edited"
+        let after = EditorProjectState(project: project, previous: before)
+        XCTAssertEqual(before.project.id, after.project.id)
+        XCTAssertEqual(before.project, after.project)
+        XCTAssertNotEqual(before, after)
+    }
+
     func testCaptionConditionerDoesNotAmplifySilence() {
         let silent = CaptionAudioConditioner.profile(levels: [0, 0.000001], peak: 0.000002)
         XCTAssertFalse(silent.usable)

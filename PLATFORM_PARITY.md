@@ -126,3 +126,15 @@ SDK/실기기 및 실제 재생 지연 측정 대기. Apple 공통 코드이며 
 | fix/mac-catalyst-build-compatibility | 최신 main `40a0d32` + Mac 승인 작업 보존; 번역 API iOS 18+/Catalyst 26+ 가드, 미지원 번역 안내, 10개 앱/테스트 조건부 Mac 번들 ID 및 테스트 경로, AVFoundation Sendable 경고 대응 | 소스/리소스 정적 확인; Xcode 빌드·서명·실기기 대기 |
 
 기존 iPhone/iPad 최소 버전, 번역 지원 조건과 번들 ID 유지. Android/iPad 별도 가지 미변경. 미지원 Mac 번역 때문에 앱 전체 최소 OS를 올리지 않는다.
+
+
+## v1.1.42 — 음성 텍스트 입력
+
+| 가지 | 작업 범위 |
+|---|---|
+| feature/ios-voice-text-input | 공통 Apple 받아쓰기, 자동 자막 안정성 |
+| feature/ipad-voice-text-input | 공통 Apple 받아쓰기 + 기존 승인 iPad 적응 |
+| feature/mac-voice-text-input | 공통 Apple 받아쓰기 + Catalyst 마이크 접근 설정 |
+| feature/android-voice-text-input | Android 별도 실제 온디바이스 받아쓰기 + 이전 Android 편집 작업 |
+
+Apple 정적 확인/Xcode 빌드 대기, Android SDK/Gradle 및 실기기 검증 대기. 사용자 승인 없는 녹음 트랙 자동 자막 및 배속 커서 변경 제외.

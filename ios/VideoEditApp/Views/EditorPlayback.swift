@@ -236,7 +236,7 @@ extension EditorView {
     }
 
     func togglePlayback() {
-        guard previewObjectDraft == nil else { return }
+        guard !textDictation.isBusy, previewObjectDraft == nil else { return }
         trimPausedBoundary = nil
         if motionDraft != nil { toggleMotionPlayback(); return }
         if transitionDraft != nil { playTransitionPreview(); return }
@@ -285,6 +285,7 @@ extension EditorView {
     // 현재 위치의 플레이어 준비 상태를 재사용합니다. 진행 중 정밀 탐색은
     // 중복 제출하지 않고 완료 콜백에서 재생하도록 전환합니다.
     func startPreparedPlayback() {
+        guard !textDictation.isBusy else { return }
         guard let item = player.currentItem, item.status == .readyToPlay else { return }
         wantsPlayback = true
         let target = previewDecodeTime(playhead, item: item)
