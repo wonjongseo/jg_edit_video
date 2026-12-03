@@ -5864,8 +5864,13 @@ final class ProjectModelTests: XCTestCase {
         let curve = try await processor.speedCurve(url:original,clip:clip,curve:SpeedCurve(rates:[2,2,2,2,2]),
             output:directory.appendingPathComponent("curve.mp4"))
         XCTAssertEqual(curve,0.5,accuracy:0.12)
-        let reverse = try await processor.reverse(url:original,clip:clip,output:directory.appendingPathComponent("reverse.mp4")) { _ in }
+        let reversedURL = directory.appendingPathComponent("reverse.mp4")
+        let reverse = try await processor.reverse(url:original,clip:clip,settings:ReverseVideoSettings(frameRate:60),output:reversedURL) { _ in }
         XCTAssertEqual(reverse,1,accuracy:0.12)
+        XCTAssertGreaterThanOrEqual(reverse,clip.duration)
+        let reversedTracks = try await AVURLAsset(url:reversedURL).loadTracks(withMediaType:.video)
+        let rate = try await XCTUnwrap(reversedTracks.first).load(.nominalFrameRate)
+        XCTAssertEqual(rate,60,accuracy:0.5)
         let freeze = try await processor.freeze(url:original,clip:clip,at:0.5,duration:1.5,
             output:directory.appendingPathComponent("freeze.mp4"))
         XCTAssertEqual(freeze,1.5,accuracy:0.12)

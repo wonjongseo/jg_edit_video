@@ -176,3 +176,12 @@
 - XCTest 3개 및 JUnit 1개 추가: 기본값/수정/복원, 정적·가변 모션 구별, PIP 초기 기본값 및 전체 도구 적용 여부.
 - `git diff --check`, `python3 ios/scripts/verify_editor_architecture.py`, `python3 ios/scripts/verify_build_resources.py` 통과. Apple SDK/Xcode 및 Android SDK/Gradle, 실제 기기 미가용: 앱 빌드, 새 단위 테스트 실행, 체크 위치·색상·VoiceOver/TalkBack·Undo/Redo·재실행은 미검증.
 - v1.1.63~64 관련 사용자 미반영 보고: 미리보기/키 편집의 플랫폼·실행 커밋·선택한 대상·키 구간 정보를 확인한 뒤 실제 조작으로 재현해야 한다. 정적 코드 존재와 기기 결과를 동일시하지 않는다.
+
+## v1.1.66 — 개발6 요청 및 장시간 출력 성능
+
+- 기준 원격 main `2d3ac81`, 로컬 선행 `94b91d4`, 작업 브랜치 `fix/editor-review-and-4k-performance`.
+- 정적 검사: `git diff --check`, `python3 ios/scripts/verify_editor_architecture.py`, `python3 ios/scripts/verify_build_resources.py` 통과.
+- XCTest 4개 추가: plain 합성/일반 합성의 회전·레터박스 픽셀 일치, 연속 및 역방향 PCM 밸런스 참조 일치, 저장 좌표 호환/역재생 해상도·FPS, 관측 메모리·발열 최대치. 기존 실제 역재생 테스트 60fps 및 파생 파일 길이 검사 보강. JUnit 3개 추가: 2,001 키 보간, 화면 기준 좌표 및 PIP 화면 밖 배치, 역재생 설정과 길이. 적용 표시 테스트 음량 분리 보강.
+- QA-17v/w: 같은 실제 실행 커밋에서 메인/PIP 속도 조절·초기화·취소·Undo/Redo·재진입, 키 위치 직접 입력/가이드·복사/붙여넣기·프리셋별 실제 곡선, 시작/종료/반복 32종 전수, 4K60/세로/회전/원본 설정 역재생, 실패/취소/디스크 및 레이어 시간 확인.
+- QA-23c: 동일 기기와 매체, 177분 원본의 실제 4K60 및 동일 비트레이트/품질로 기준 main과 작업 버전 각각 실행. 단일 트랙과 복합 PIP/텍스트/GIF/오디오/전환을 비교하고 준비/인코딩/검사 시간, 결과 치수/FPS/길이/바이트, 관측 최대 메모리·발열, 합성 평균/최대, A/V 동기/재생·취소/재시도/저장 결과 기록. iOS footprint와 Android PSS는 다른 측정값이며 절대적 피크가 아니다.
+- Xcode/Apple SDK/Android SDK 및 실기기 없음: 실제 빌드·단위 테스트·벤치마크·실제 재현/해결 판정은 미검증. Android 출력 FPS는 원본보다 높이지 않는 상한, 역재생 30초 제한 유지. 원격 게시 승인 대기.

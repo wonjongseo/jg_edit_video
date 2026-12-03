@@ -7,6 +7,28 @@ import kotlin.math.abs
 data class ClipPose(val x: Float = 0f, val y: Float = 0f, val scale: Float = 1f, val rotation: Float = 0f,
                     val anchorX: Float = .5f, val anchorY: Float = .5f)
 data class ClipMotionKey(val sourceTime: Double, val pose: ClipPose = ClipPose(), val easing: String = "linear")
+
+/** Media3의 영상 내부 NDC 좌표를 캔버스 중심 대비 비율로 표시합니다. */
+object ClipPositionCoordinates {
+    fun fittedFactors(canvasAspect: Float, videoAspect: Float): Pair<Float,Float> {
+        if (!canvasAspect.isFinite() || !videoAspect.isFinite() || canvasAspect <= 0 || videoAspect <= 0) return 1f to 1f
+        return minOf(1f,videoAspect/canvasAspect) to minOf(1f,canvasAspect/videoAspect)
+    }
+    fun displayX(raw: Float, fitted: Float) = raw * fitted / 2
+    fun displayY(raw: Float, fitted: Float) = -raw * fitted / 2
+    fun storedX(display: Float, fitted: Float) = display * 2 / fitted
+    fun storedY(display: Float, fitted: Float) = -display * 2 / fitted
+}
+
+data class OffscreenPipPlacement(val backgroundX: Float, val backgroundY: Float,
+                                 val overlayX: Float, val overlayY: Float, val visible: Boolean)
+fun pipPlacement(x: Float, y: Float, scale: Float): OffscreenPipPlacement {
+    val targetX = x*2-1; val targetY = 1-y*2
+    val bx = targetX.coerceIn(-1f,1f); val by = targetY.coerceIn(-1f,1f)
+    val sx = (bx-targetX)/scale.coerceAtLeast(.001f)
+    val sy = (by-targetY)/scale.coerceAtLeast(.001f)
+    return OffscreenPipPlacement(bx,by,sx.coerceIn(-1f,1f),sy.coerceIn(-1f,1f),abs(sx) <= 1f && abs(sy) <= 1f)
+}
 data class ClipAppearance(
     val pose: ClipPose = ClipPose(),
     val keys: List<ClipMotionKey> = emptyList(),
@@ -30,15 +52,9 @@ data class ClipAppearance(
     val animationLoop: String = "none",
 ) {
     fun poseAt(source: Double): ClipPose {
-        val sorted = keys.sortedBy { it.sourceTime }
-        val left = sorted.lastOrNull { it.sourceTime <= source } ?: return sorted.firstOrNull()?.pose ?: pose
-        val right = sorted.firstOrNull { it.sourceTime > source } ?: return left.pose
-        val f = ClipMotionCurves.progress(left.easing, (source-left.sourceTime)/(right.sourceTime-left.sourceTime)).toFloat()
-        fun lerp(a: Float, b: Float) = a + (b - a) * f
-        return ClipPose(lerp(left.pose.x, right.pose.x), lerp(left.pose.y, right.pose.y),
-            lerp(left.pose.scale, right.pose.scale), lerp(left.pose.rotation, right.pose.rotation),
-            lerp(left.pose.anchorX, right.pose.anchorX).coerceIn(0f,1f), lerp(left.pose.anchorY,right.pose.anchorY).coerceIn(0f,1f))
+        return motionEvaluator().poseAt(source)
     }
+    fun motionEvaluator() = ClipMotionEvaluator(pose, keys)
     fun withKey(source: Double, value: ClipPose): ClipAppearance =
         copy(keys = (keys.filter { abs(it.sourceTime - source) > 0.001 } +
             ClipMotionKey(source,value,keys.firstOrNull { abs(it.sourceTime-source) <= .001 }?.easing ?: "linear")).sortedBy { it.sourceTime })
@@ -60,21 +76,78 @@ data class ClipAppearance(
     }
 }
 
+/** 합성 생성 시 한 번 정렬하고 프레임별 이진 검색으로 위치를 구합니다. */
+class ClipMotionEvaluator(private val fallback: ClipPose, keys: List<ClipMotionKey>) {
+    private val sorted = keys.sortedBy { it.sourceTime }
+    private val curves = sorted.map { ClipMotionCurves.evaluator(it.easing) }
+    fun poseAt(source: Double): ClipPose {
+        if (sorted.isEmpty()) return fallback
+        var low = 0
+        var high = sorted.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (sorted[mid].sourceTime <= source) low = mid+1 else high = mid
+        }
+        if (low == 0) return sorted.first().pose
+        val left = sorted[low-1]
+        if (low == sorted.size) return left.pose
+        val right = sorted[low]
+        val f = curves[low-1]((source-left.sourceTime)/(right.sourceTime-left.sourceTime)).toFloat()
+        fun lerp(a: Float, b: Float) = a + (b-a)*f
+        return ClipPose(lerp(left.pose.x,right.pose.x),lerp(left.pose.y,right.pose.y),
+            lerp(left.pose.scale,right.pose.scale),lerp(left.pose.rotation,right.pose.rotation),
+            lerp(left.pose.anchorX,right.pose.anchorX).coerceIn(0f,1f),lerp(left.pose.anchorY,right.pose.anchorY).coerceIn(0f,1f))
+    }
+}
+
 /** 저장된 선택 영상의 값으로 기존 도구의 적용 표시를 계산합니다. */
 fun EditClip.isToolApplied(tool: String): Boolean {
     val a = appearance
     return when (tool) {
         "속도" -> abs(speed - 1.0) > .000001
         "효과" -> a.filter != "none" || a.brightness != 0f || a.contrast != 0f ||
-            a.blur != 0f || a.mosaic != 0f || a.mirror || a.pose.rotation != 0f ||
-            a.volume != 1f
+            a.blur != 0f || a.mosaic != 0f || a.mirror || a.pose.rotation != 0f
+        "음량" -> a.volume != 1f || a.fadeIn != 0.0 || a.fadeOut != 0.0
         "애니메이션" -> listOf(a.animationIn, a.animationOut, a.animationLoop).any { it != "none" }
         "화면전환" -> a.transition != "none"
         "마스크" -> a.mask != "none"
         "Pan & Zoom" -> a.panZoomStart != null && a.panZoomEnd != null
         "키프레임" -> a.keys.isNotEmpty()
+        "역재생" -> derivedEditLabel == "역재생"
         else -> false
     }
+}
+
+/** 원본 비율 보존, 선택한 긴 변 상한 및 프레임 속도 적용. 0은 원본. */
+data class ReverseVideoSettings(val longEdge: Int = 0, val frameRate: Int = 0) {
+    fun outputDimensions(width: Int, height: Int): Pair<Int,Int> {
+        require(width > 0 && height > 0 && longEdge in listOf(0,854,1280,1920,2048,3840))
+        val factor = if (longEdge == 0) 1.0 else minOf(1.0,longEdge.toDouble()/maxOf(width,height))
+        fun even(value: Int) = ((value*factor/2).toInt()*2).coerceAtLeast(2)
+        return even(width) to even(height)
+    }
+    fun outputFPS(source: Double): Double {
+        require(frameRate in listOf(0,24,25,30,50,60))
+        return (if (frameRate == 0) source else frameRate.toDouble()).also {
+            require(it.isFinite() && it > 0 && it <= 240) { "원본 FPS를 확인하지 못했습니다. 프레임 속도를 선택해 주세요." }
+        }
+    }
+}
+
+// 파생 파일의 프레임 끝을 잘라서 원래 타임라인 길이 및 독립 레이어 위치를 유지합니다.
+fun EditClip.reversed(fileName: String, mediaDuration: Double): EditClip {
+    require(mediaDuration.isFinite() && mediaDuration > 0 && mediaDuration+.001 >= duration)
+    fun mapped(value: Double) = ((end-value)/speed.coerceIn(.25,10.0)).coerceIn(0.0,duration)
+    val times = (listOf(start,end) + appearance.keys.map { it.sourceTime }.filter { it in start..end }).distinct().sorted()
+    val evaluator = appearance.motionEvaluator()
+    val mappedKeys = if (appearance.keys.isEmpty()) emptyList() else
+        times.map { ClipMotionKey(mapped(it),evaluator.poseAt(it),"easeInOut") }.sortedBy { it.sourceTime }
+    val panA = appearance.panZoomStart?.let(::mapped)
+    val panB = appearance.panZoomEnd?.let(::mapped)
+    return copy(fileName=fileName,start=0.0,end=duration.coerceAtMost(mediaDuration),speed=1.0,
+        sourceDuration=mediaDuration,derivedEditLabel="역재생", appearance=appearance.copy(
+            keys=mappedKeys,panZoomStart=if(panA!=null&&panB!=null)minOf(panA,panB)else null,
+            panZoomEnd=if(panA!=null&&panB!=null)maxOf(panA,panB)else null,volume=0f,fadeIn=0.0,fadeOut=0.0))
 }
 
 data class AudioLayer(

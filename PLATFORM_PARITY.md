@@ -282,3 +282,12 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 |---|---|---|
 | fix/editor-applied-tool-indicators | Apple 공통: 메인/PIP 기본 행 및 더보기, 전체 편집·필터·효과·캔버스의 저장된 편집값 표시 | XCTest 3개 작성, 정적 검사 통과, SDK 및 QA-17v 실기기 대기 |
 | fix/editor-applied-tool-indicators | Android: 현행 메인 영상 속도/효과/애니메이션/전환/마스크/Pan & Zoom/키프레임 버튼 적용 표시 | JUnit 1개 작성. Gradle/SDK 및 실기기 대기, PIP 개별 도구 행 미충족 |
+
+## v1.1.66 — 개발6 요청 보강 / 장시간 4K60
+
+| 작업 브랜치 | 플랫폼 | 구현 및 검증 |
+|---|---|---|
+| fix/editor-review-and-4k-performance | iPhone/iPad/Mac | 적용 표시 선행 변경, 중심 좌표·키 복사/앵커·곡선·32종 안내·선택 해상도/FPS 역재생, 합성/오디오 연산 재사용 및 결과 측정 복사. XCTest 4개 추가, 기존 역재생 테스트 보강. SDK/실기기 대기. |
+| fix/editor-review-and-4k-performance | Android | 음량 독립 도구, 메인 키 및 PIP 위치/표시, 역재생 H.264 파생 파일, 모션 및 PIP 구간 검색, 관측 PSS/발열/FPS 측정 복사. JUnit 3개 및 기존 표시 테스트 보강. 고급 독립 XY/전체 PIP 키/고정 FPS 동등성은 여전히 미충족; 기기 인코더/방향/출력 및 SDK 검증 대기. |
+
+공통 QA-17v/w 및 QA-23c 실기기 검수 전 완료로 판정하지 않는다. 원격 main `2d3ac81` 및 로컬 선행 커밋 `94b91d4` 기반.

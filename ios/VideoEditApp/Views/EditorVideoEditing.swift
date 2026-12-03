@@ -742,13 +742,14 @@ extension EditorView {
                     next = project
                     guard next.replaceRetime(original:original,updated:clip) else { throw AdvancedMediaError.invalidDuration }
                     selected = clip.id
-                case .reverse:
-                    let length = try await processor.reverse(url:url,clip:original,output:output) { value in
+                case .reverse(let settings):
+                    let length = try await processor.reverse(url:url,clip:original,settings:settings,output:output) { value in
                         advancedProgress = value
                     }
-                    let clip = DerivedClipEdit.retimed(original,file:file,duration:length,label:"역재생",timeMap:{
-                        (original.end-$0)*length/max(0.001,original.end-original.start)
+                    var clip = DerivedClipEdit.retimed(original,file:file,duration:original.duration,label:"역재생",timeMap:{
+                        (original.end-$0)/min(10,max(0.25,original.speed))
                     },silent:true)
+                    clip.sourceDuration = length
                     try Task.checkCancellation()
                     next = project
                     guard next.replaceRetime(original:original,updated:clip) else { throw AdvancedMediaError.invalidDuration }

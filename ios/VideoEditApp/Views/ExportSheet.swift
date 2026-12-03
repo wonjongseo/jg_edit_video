@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import UIKit
 
 struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -76,6 +77,8 @@ struct ExportSheet: View {
                         Text("합성 요청 완료 \(exporter.composedRequests)회 · 위치 \(exporter.composedTime.timeLabel)")
                             .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     }
+                    Text("관측 최대 메모리 \(exporter.benchmark.memoryLabel)")
+                        .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     if let estimate = exporter.estimatedBytes {
                         Text("예상 파일 크기 약 \(ByteCountFormatter.string(fromByteCount: estimate, countStyle: .file))")
                             .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
@@ -94,6 +97,14 @@ struct ExportSheet: View {
                 } else if let outputURL {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)
                     Text("영상이 준비됐어요").font(.system(size: 17, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("내보내기 실측 결과").font(.system(size: 13, weight: .semibold))
+                        Text(exporter.benchmark.summary).font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(AppTheme.secondaryText).textSelection(.enabled)
+                        Button("측정 결과 복사", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = exporter.benchmark.summary
+                        }.buttonStyle(.bordered)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                     #if targetEnvironment(macCatalyst)
                     Button { showFileSave = true } label: {
                         Label("파일로 저장", systemImage: "folder").frame(maxWidth: .infinity).padding(15)

@@ -39,7 +39,10 @@ extension EditorView {
                 }.allowsHitTesting(false)
             }
             overlayPreview.allowsHitTesting(advancedVisualDraft == nil)
-            if motionCanEdit && !showFullPreview { motionPreviewGestureSurface.allowsHitTesting(scrubStart == nil) }
+            // 프레임 준비 중에도 현재 초안의 앵커/선택 가이드는 계속 표시합니다.
+            if motionDraft != nil && !showFullPreview && !wantsPlayback {
+                motionPreviewGestureSurface.allowsHitTesting(motionCanEdit && scrubStart == nil)
+            }
             if showCanvasSafeArea && previewCanvas.width > 0 && previewCanvas.height > 0 {
                 GeometryReader { proxy in
                     let scale = min(proxy.size.width / previewCanvas.width, proxy.size.height / previewCanvas.height)

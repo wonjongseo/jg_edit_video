@@ -2,10 +2,72 @@ import XCTest
 import UIKit
 import AVFoundation
 import ImageIO
+import CoreImage
 import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
+    func testPlainMainFastPathMatchesFullRenderingWithRotationAndLetterbox() throws {
+        let clip = EditClip(fileName:"video.mp4",sourceDuration:1,end:1)
+        let sourceSize = CGSize(width:12,height:8)
+        let bounds = CGRect(x:0,y:0,width:20,height:20)
+        let source = CIImage(color:.red).cropped(to:CGRect(x:0,y:0,width:5,height:8))
+            .composited(over:CIImage(color:.blue).cropped(to:CGRect(origin:.zero,size:sourceSize)))
+        let range = CMTimeRange(start:.zero,duration:CMTime(seconds:1,preferredTimescale:600))
+        let context = CIContext()
+        func pixels(_ image: CIImage) -> [UInt8] {
+            var bytes = [UInt8](repeating:0,count:20*20*4)
+            bytes.withUnsafeMutableBytes { raw in
+                context.render(image,toBitmap:raw.baseAddress!,rowBytes:20*4,bounds:bounds,format:.RGBA8,
+                               colorSpace:CGColorSpace(name:CGColorSpace.sRGB))
+            }
+            return bytes
+        }
+        for transform in [CGAffineTransform(translationX:4,y:6),
+                          CGAffineTransform(a:0,b:1,c:-1,d:0,tx:14,ty:4)] {
+            let plane = FramePlane(track:1,transform:transform,clip:clip,start:0,
+                sourceURL:URL(fileURLWithPath:"/video.mp4"),sourceRange:range,sourceSize:sourceSize)
+            let scene = FrameInstruction(range:range,planes:[plane],artwork:FrameIntervalIndex<FrameArtwork>([]) { _ in (0,0) },duration:1)
+            XCTAssertNotNil(scene.plainMain)
+            let fast = try FrameRenderPipeline.render(scene:scene,time:0.5,bounds:bounds) { _ in source }
+            let full = try FrameRenderPipeline.render(scene:scene,time:0.5,bounds:bounds,canvasOverrides:[clip.id:clip]) { _ in source }
+            XCTAssertEqual(pixels(fast),pixels(full))
+        }
+    }
+
+    func testSequentialBalanceSamplerMatchesReferenceIncludingBackwardSeek() {
+        let points = (0..<100).map { AudioBalancePoint(sourceTime:Double($0)*0.37,value:Double($0%19)/9-1) }
+        var sampler = AudioBalanceSampler(points:points)
+        for time in Array(stride(from:-1.0,through:40,by:0.007)) + [2.0,0.8,12.0,0.0,36.5] {
+            XCTAssertEqual(sampler.value(at:time),AudioBalancePoint.value(points,at:time),accuracy:1e-10)
+        }
+    }
+
+    func testPositionDisplayPreservesLegacyStorageAndReverseSettings() {
+        XCTAssertEqual(EditorPositionCoordinates.offset(0.5),0)
+        XCTAssertEqual(EditorPositionCoordinates.stored(-1.5),-1)
+        XCTAssertEqual(EditorPositionCoordinates.stored(1.5),2)
+        for original in [0.0,0.25,0.5,1.0] {
+            XCTAssertEqual(EditorPositionCoordinates.stored(EditorPositionCoordinates.offset(original)),original)
+        }
+        let settings = ReverseVideoSettings(quality:.p4K,frameRate:60)
+        XCTAssertEqual(settings.outputSize(for:CGSize(width:2160,height:3840)),CGSize(width:2160,height:3840))
+        XCTAssertEqual(settings.outputSize(for:CGSize(width:1280,height:720)),CGSize(width:1280,height:720))
+        XCTAssertEqual(settings.outputFPS(sourceFPS:30),60)
+        XCTAssertEqual(ReverseVideoSettings().outputFPS(sourceFPS:59.94),59.94)
+        XCTAssertNil(ReverseVideoSettings().outputFPS(sourceFPS:0))
+    }
+
+    func testExportBenchmarkRecordsSampledPeakAndThermalState() {
+        var measurement = ExportBenchmark()
+        measurement.observe(memory:1024,thermalState:0)
+        measurement.observe(memory:2048,thermalState:2)
+        measurement.observe(memory:nil,thermalState:1)
+        measurement.observe(memory:512,thermalState:0)
+        XCTAssertEqual(measurement.peakSampledMemory,2048)
+        XCTAssertEqual(measurement.highestThermalState,2)
+    }
+
     private struct Span: Equatable {
         let id: Int
         let start: Double

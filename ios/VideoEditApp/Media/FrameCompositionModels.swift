@@ -88,6 +88,14 @@ struct FramePlane {
     var hslData: Data? = nil
     var sourcePlaybackRate: Double? = nil
     var effectLocalTime: Double? = nil
+
+    // 원본 방향·배치·색공간은 동일하게 처리하며 동적 필터/모션 평가만 생략합니다.
+    var canUsePlainMainRendering: Bool {
+        pip == nil && !CompositionBuilder.requiresCustomClipRendering(clip) &&
+            clip.mainMotion?.isEmpty != false && clip.fadeIn != true &&
+            chromaData == nil && maskImage == nil && cropPlacement == nil &&
+            backgroundImage == nil && lut == nil && rgbCurveData == nil && hslData == nil
+    }
 }
 
 struct TransitionTrackMedia {
@@ -210,12 +218,12 @@ struct FrameArtwork {
         try animation?.frame(at: time)
     }
 
-    func image(at time: Double) throws -> CIImage {
+    func image(at time: Double, pose: VisualMotionValue? = nil) throws -> CIImage {
         guard opacityVariants.count == 4 else {
             guard let raster else { throw ExportError.rasterStorageFailed }
             return CIImage(cgImage: try raster.image())
         }
-        let value = overlay.motionValue(at: time)
+        let value = pose ?? overlay.motionValue(at: time)
         let fill = value.scalar(.textFillOpacity), background = value.scalar(.textBackgroundOpacity)
         // 필요한 끝점만 로드합니다. 최종 alpha 보간식은 기존과 같습니다.
         func row(_ base: Int) throws -> CIImage {
@@ -240,16 +248,22 @@ final class ExportRenderTelemetry: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     private var latestTime: Double = 0
+    private var renderSeconds = 0.0
+    private var longestRender = 0.0
 
-    func record(time: Double) {
+    func record(time: Double, renderDuration: Double = 0) {
         lock.lock(); defer { lock.unlock() }
         count += 1
         if time.isFinite { latestTime = max(latestTime, time) }
+        if renderDuration.isFinite, renderDuration >= 0 {
+            renderSeconds += renderDuration
+            longestRender = max(longestRender, renderDuration)
+        }
     }
 
-    func snapshot() -> (count: Int, time: Double) {
+    func snapshot() -> (count: Int, time: Double, meanRenderSeconds: Double, longestRenderSeconds: Double) {
         lock.lock(); defer { lock.unlock() }
-        return (count, latestTime)
+        return (count, latestTime, count > 0 ? renderSeconds / Double(count) : 0, longestRender)
     }
 }
 
@@ -263,20 +277,27 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     var passthroughTrackID: CMPersistentTrackID { kCMPersistentTrackID_Invalid }
     let transition: FrameTransition?
     let exportTelemetry: ExportRenderTelemetry?
+    let mainPlane: FramePlane?
+    let plainMain: FramePlane?
+    let pipPlanes: [FramePlane]
     var allPlanes: [FramePlane] { planes + (transition.map { [$0.other] } ?? []) }
     // 정지 경계 이미지는 별도 AVFoundation 소스 트랙을 요구하지 않습니다.
-    // NSValue 대신 값 타입의 트랙 ID를 보관하고 AVFoundation 조회 시 브리지합니다.
-    private let sourceTrackIDs: [CMPersistentTrackID]
-    var requiredSourceTrackIDs: [NSValue]? { sourceTrackIDs.map { NSNumber(value: $0) } }
+    // 프레임마다 트랙 ID를 브리지하지 않고 명령 생성 시 한 번 준비합니다.
+    private let sourceTrackIDs: [NSValue]
+    var requiredSourceTrackIDs: [NSValue]? { sourceTrackIDs }
     init(range: CMTimeRange, planes: [FramePlane], artwork: FrameIntervalIndex<FrameArtwork>, duration: Double,
          transition: FrameTransition? = nil, exportTelemetry: ExportRenderTelemetry? = nil) {
         timeRange = range
         self.planes = planes
-        sourceTrackIDs = planes.map(\.track)
+        sourceTrackIDs = planes.map { NSNumber(value: $0.track) }
         self.artwork = artwork
         self.duration = duration
         self.transition = transition
         self.exportTelemetry = exportTelemetry
+        let main = planes.first { $0.pip == nil }
+        mainPlane = main
+        plainMain = main.flatMap { $0.canUsePlainMainRendering ? $0 : nil }
+        pipPlanes = planes.filter { $0.pip != nil }
     }
 }
 

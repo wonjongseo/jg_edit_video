@@ -68,7 +68,7 @@ object ProjectComposition {
         val visualTracks = mutableListOf<MutableList<CompositedLayer>>()
         // 최근 PIP를 위에, 전환 트랙을 아래에 배치합니다.
         for (layer in visibleLayers.sortedByDescending { it.start }) {
-            val track = visualTracks.firstOrNull { list -> list.none { it.start < layer.end && layer.start < it.end } }
+            val track = visualTracks.firstOrNull { list -> list.lastOrNull()?.start?.let { layer.end <= it } ?: true }
                 ?: mutableListOf<CompositedLayer>().also { visualTracks.add(it) }
             track.add(layer)
         }
@@ -108,21 +108,36 @@ object ProjectComposition {
         sequences.addAll(audioTracks(project, repository))
         val composition = Composition.Builder(sequences).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
         if (visualTracks.isNotEmpty()) {
+            // 각 물리 트랙은 일반적으로 겹치지 않습니다. 시간 색인을 한 번 생성해
+            // 긴 프로젝트에서 모든 이전 레이어를 프레임마다 순회하지 않습니다.
+            val ordered = visualTracks.map { it.sortedBy { layer -> layer.start } }
+            val nonOverlapping = ordered.map { track -> track.zipWithNext().all { (a,b) -> a.end <= b.start } }
             composition.setVideoCompositorSettings(object : VideoCompositorSettings {
                 override fun getOutputSize(inputSizes: List<Size>): Size = outputSize
                 override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
                     if (inputId >= visualTracks.size) return StaticOverlaySettings.Builder().build()
                     val t = presentationTimeUs / 1_000_000.0
-                    val layer = visualTracks[inputId].firstOrNull { t >= it.start && t < it.end }
+                    val track = ordered[inputId]
+                    val candidate = if (nonOverlapping[inputId]) {
+                        var lo = 0; var hi = track.size
+                        while (lo < hi) {
+                            val mid = (lo+hi) ushr 1
+                            if (track[mid].start <= t) lo = mid+1 else hi = mid
+                        }
+                        track.getOrNull(lo-1)?.takeIf { t < it.end }
+                    } else visualTracks[inputId].firstOrNull { t >= it.start && t < it.end }
+                    val layer = candidate
                         ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
                     val fraction = ((t - layer.start) / (layer.end - layer.start)).toFloat().coerceIn(0f, 1f)
                     val alpha = if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity
                     val scale = if (layer.layout != null) 1f else layer.scale
                     val x = layer.layout?.x?.toFloat() ?: layer.x
                     val y = layer.layout?.y?.toFloat() ?: layer.y
-                    return StaticOverlaySettings.Builder().setAlphaScale(alpha.coerceIn(0f, 1f))
+                    val position = pipPlacement(x,y,scale)
+                    return StaticOverlaySettings.Builder().setAlphaScale(if (position.visible) alpha.coerceIn(0f, 1f) else 0f)
                         .setScale(scale, scale)
-                        .setBackgroundFrameAnchor((x * 2 - 1).coerceIn(-1f, 1f), (1 - y * 2).coerceIn(-1f, 1f)).build()
+                        .setBackgroundFrameAnchor(position.backgroundX,position.backgroundY)
+                        .setOverlayFrameAnchor(position.overlayX,position.overlayY).build()
                 }
             })
         }
@@ -199,9 +214,10 @@ object ProjectComposition {
         if (a.blur > 0f) effects.add(GaussianBlur(a.blur.coerceIn(.1f, 15f)))
         if (a.mosaic > 0f) effects.add(MosaicEffect(a.mosaic))
         if (a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none" || a.animationLoop != "none") {
+            val motion = a.motionEvaluator()
             effects.add(MatrixTransformation { us ->
                 val seconds = (us / 1_000_000.0).coerceIn(0.0, clip.duration)
-                val p = a.poseAt(clip.start + seconds * clip.speed)
+                val p = motion.poseAt(clip.start + seconds * clip.speed)
                 val animation = ClipAnimationCatalog.sample(a.animationIn,a.animationOut,a.animationLoop,a.animationSeconds,clip.duration,seconds)
                 val zoom = p.scale.coerceIn(.1f,10f)
                 val ax = 2*p.anchorX.coerceIn(0f,1f)-1

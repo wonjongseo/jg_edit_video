@@ -218,7 +218,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     // 일반 편집에서는 기존 움직임 전체를 조정하고 새로운 키는 생성하지 않습니다.
     mutating func setStaticPosition(_ value: CGPoint, at time: Double) {
         var tracks = visualTracks
-        tracks.offsetPosition(at: time, to: value, fallback: CGPoint(x:x,y:y), range: 0...1)
+        tracks.offsetPosition(at: time, to: value, fallback: CGPoint(x:x,y:y), range: EditorPositionCoordinates.storageRange)
         visualTracks = tracks
         x = value.x; y = value.y
     }

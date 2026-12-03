@@ -2,6 +2,15 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+// 저장 좌표는 이전 프로젝트와 동일(좌상단 0, 중앙 0.5).
+// 표시값은 화면 폭/높이 대비 중앙에서 이동한 거리로 통일합니다.
+enum EditorPositionCoordinates {
+    static let storageRange = -1.0...2.0
+    static let offsetRange = -1.5...1.5
+    static func offset(_ stored: Double) -> Double { stored - 0.5 }
+    static func stored(_ offset: Double) -> Double { offset + 0.5 }
+}
+
 // 키프레임 채널은 독립적으로 저장합니다. 메인 영상의 시간은 원본 미디어 시간이며,
 // 오버레이/PIP는 기존 프로젝트 시간 규약을 유지합니다.
 enum VisualMotionChannel: String, CaseIterable {
@@ -729,7 +738,7 @@ extension VideoLayer {
 
     mutating func setMotionPosition(_ value: CGPoint, at time: Double, fallback: CGPoint) {
         var tracks = visualTracks
-        tracks.offsetPosition(at: time - start, to: value, fallback: fallback, range: 0...1)
+        tracks.offsetPosition(at: time - start, to: value, fallback: fallback, range: EditorPositionCoordinates.storageRange)
         visualTracks = tracks
         x = value.x; y = value.y
     }

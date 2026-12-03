@@ -273,3 +273,22 @@ struct AudioBalancePoint: Codable, Equatable, Sendable {
         return (Float(1-max(0,value)), Float(1+min(0,value)))
     }
 }
+
+// 연속 PCM 표본은 같은 두 키 사이에 있으므로 매 샘플 이진 검색을 반복하지 않습니다.
+struct AudioBalanceSampler {
+    let points: [AudioBalancePoint] // 시간 오름차순
+    private var index = 0
+    init(points: [AudioBalancePoint]) { self.points = points }
+
+    mutating func value(at time: Double) -> Double {
+        guard time.isFinite, let first = points.first, let last = points.last else { return 0 }
+        func bound(_ value: Double) -> Double { min(1,max(-1,value.isFinite ? value : 0)) }
+        if time <= first.sourceTime { index = 0; return bound(first.value) }
+        if time >= last.sourceTime { index = max(0,points.count-2); return bound(last.value) }
+        if index >= points.count-1 || time < points[index].sourceTime { index = 0 }
+        while index+1 < points.count-1, points[index+1].sourceTime <= time { index += 1 }
+        let a = points[index], b = points[index+1]
+        let f = (time-a.sourceTime)/max(0.000001,b.sourceTime-a.sourceTime)
+        return bound(a.value+(b.value-a.value)*f)
+    }
+}

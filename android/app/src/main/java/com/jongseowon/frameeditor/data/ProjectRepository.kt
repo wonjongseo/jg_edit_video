@@ -225,11 +225,13 @@ class ProjectRepository(context: Context) {
         put("id", clip.id); put("fileName", clip.fileName); put("start", clip.start); put("end", clip.end)
         put("speed", clip.speed); put("sourceDuration", clip.sourceDuration)
         put("appearance", EditorFeatureCodec.appearance(clip.appearance)); put("isImage", clip.isImage)
+        clip.derivedEditLabel?.let { put("derivedEditLabel", it) }
     }
 
     private fun decodeClip(clip: JSONObject) = EditClip(
         clip.getString("id"), clip.getString("fileName"), clip.getDouble("start"), clip.getDouble("end"),
         clip.optDouble("speed", 1.0), clip.getDouble("sourceDuration"), EditorFeatureCodec.appearance(clip.optJSONObject("appearance")), clip.optBoolean("isImage"),
+        if (clip.has("derivedEditLabel") && !clip.isNull("derivedEditLabel")) clip.getString("derivedEditLabel") else null,
     )
 
     private fun encodeOverlay(item: TextOverlay) = JSONObject().apply {

@@ -183,6 +183,8 @@ private fun FrameApp() {
     var exportFile by remember { mutableStateOf<File?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
+    var exportMetrics by remember { mutableStateOf<String?>(null) }
+    var exportName by remember { mutableStateOf("FRAME.mp4") }
     val screen = LocalView.current
     DisposableEffect(exporting, screen) {
         val previous = screen.keepScreenOn
@@ -253,7 +255,8 @@ private fun FrameApp() {
                 onProjectChange = { current = it },
                 onExport = { project ->
                     if (project.clips.isEmpty()) { error = "내보낼 영상 클립이 없습니다."; return@EditorScreen }
-                        exporting = true
+                    exporting = true
+                    exportMetrics = null
                     exportProgress = ExportProgress()
                     val directory = File(context.cacheDir, "FRAME-Exports-v2")
                     directory.mkdirs()
@@ -262,7 +265,12 @@ private fun FrameApp() {
                     val output = File(directory, "FRAME-${java.util.UUID.randomUUID()}.mp4")
                     runCatching { renderer.export(project, output, { exportProgress = it }) { result ->
                         exporting = false
-                        result.onSuccess { exportFile = it; exporterPicker.launch("${project.name}.mp4") }
+                        result.onSuccess {
+                            exportFile = it
+                            exportName = "${project.name}.mp4"
+                            exportMetrics = exportProgress.summary
+                            if (exportMetrics == null) exporterPicker.launch(exportName)
+                        }
                             .onFailure { error = it.message ?: "MP4 내보내기에 실패했습니다." }
                     } }.onFailure {
                         exporting = false
@@ -305,11 +313,29 @@ private fun FrameApp() {
                     Text(String.format(Locale.getDefault(), "%.1f%%", fraction * 100))
                 }
                 Text("경과 ${exportProgress.elapsedSeconds}초 · ${android.text.format.Formatter.formatFileSize(context, exportProgress.bytes)}", fontSize = 12.sp)
+                if (exportProgress.peakPssBytes > 0) Text("관측 최대 PSS ${android.text.format.Formatter.formatFileSize(context,exportProgress.peakPssBytes)}",fontSize = 12.sp)
                 if (exportProgress.waiting) Text("새 진행 상태를 기다리고 있습니다. 긴 영상은 준비에 시간이 걸릴 수 있습니다.", fontSize = 12.sp)
                 Text("내보내기가 끝날 때까지 앱을 열어 두세요.", fontSize = 11.sp, color = SecondaryText)
             } },
             confirmButton = { TextButton(onClick = { renderer.cancel(); exporting = false }) { Text("취소") } },
         )
+        if (!exporting && !savingExport) exportMetrics?.let { summary ->
+            AlertDialog(onDismissRequest = { if (exportFile == null) exportMetrics = null },
+                title = { Text("내보내기 완료 · 성능 측정") },
+                text = { Text(summary) },
+                confirmButton = { TextButton(onClick = {
+                    if (exportFile != null) exporterPicker.launch(exportName) else exportMetrics = null
+                }) { Text(if(exportFile != null) "영상 저장" else "완료") } },
+                dismissButton = { Row {
+                    TextButton(onClick = {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FRAME 성능 측정",summary))
+                    }) { Text("측정 복사") }
+                    if (exportFile != null) TextButton(onClick = {
+                        exportFile?.delete(); exportFile = null; exportMetrics = null
+                    }) { Text("저장 안 함") }
+                } })
+        }
         error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text("문제가 발생했습니다") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("확인") } }) }
         renameProject?.let { project -> AlertDialog(
             onDismissRequest = { renameProject = null }, title = { Text("프로젝트 이름 변경") },

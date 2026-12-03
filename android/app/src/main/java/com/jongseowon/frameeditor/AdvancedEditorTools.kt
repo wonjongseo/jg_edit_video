@@ -30,11 +30,16 @@ import com.jongseowon.frameeditor.model.*
 import com.jongseowon.frameeditor.media.*
 import com.jongseowon.frameeditor.data.ProjectRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.Executors
 
 /** 전용 도구에서 확정하는 변경은 하나의 이력으로 저장하고 초안과 분석은 원본을 변경하지 않습니다. */
 @OptIn(UnstableApi::class)
@@ -52,6 +57,8 @@ internal fun AdvancedEditorTools(
     val latestTime = rememberUpdatedState(playhead.toDouble())
     var tool by remember { mutableStateOf<String?>(null) }
     var mediaBusy by remember { mutableStateOf(false) }
+    var reverseJob by remember { mutableStateOf<Job?>(null) }
+    var reverseProgress by remember { mutableFloatStateOf(0f) }
     var audioId by remember { mutableStateOf<String?>(null) }
     var videoId by remember { mutableStateOf<String?>(null) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
@@ -156,19 +163,72 @@ internal fun AdvancedEditorTools(
         TextButton(enabled = selected != null, onClick = { basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
         TextButton(enabled = selected != null, onClick = { basicTool("속도") }) { AppliedToolText("속도", selected?.isToolApplied("속도") == true) }
         TextButton(onClick = onImport) { Text("추가", fontSize = 12.sp) }
-        listOf("효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "오디오", "스티커", "PIP", SmartMode.SECTION_TITLE, "프록시", "자동 자막", "번역").forEach { name ->
+        listOf("효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "역재생", "오디오", "스티커", "PIP", SmartMode.SECTION_TITLE, "프록시", "자동 자막", "번역").forEach { name ->
             val global = name in listOf("오디오", "스티커", "PIP")
-            TextButton(enabled = !mediaBusy && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시", SmartMode.SECTION_TITLE) || selected?.isImage != true), onClick = { pause(); basicTool(""); tool = name }) {
-                if (name in listOf("효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임")) {
+            TextButton(enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시", "역재생", SmartMode.SECTION_TITLE) || selected?.isImage != true), onClick = { pause(); basicTool(""); tool = name }) {
+                if (name in listOf("효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "역재생")) {
                     AppliedToolText(name, selected?.isToolApplied(name) == true)
                 } else Text(name, fontSize = 12.sp)
             }
         }
     }
     if (mediaBusy) AlertDialog(onDismissRequest = {}, title = { Text("미디어 가져오는 중") }, text = { CircularProgressIndicator() }, confirmButton = {})
+    if (reverseJob != null) AlertDialog(onDismissRequest = {}, title = { Text("역재생 영상 생성 중") }, text = {
+        Column {
+            LinearProgressIndicator(progress = { reverseProgress })
+            Text(String.format(Locale.US, "%.1f%% · 원본 보존", reverseProgress*100),fontSize = 12.sp)
+        }
+    }, confirmButton = { TextButton(onClick = { reverseJob?.cancel() }) { Text("취소") } })
     if (exportRequested) ExportSettings(project.exportOptions, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     when (val active = tool) {
-        "효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "역재생" -> selected?.let { clip ->
+            var settings by remember(clip.id) { mutableStateOf(ReverseVideoSettings()) }
+            AlertDialog(onDismissRequest = { tool = null },title = { Text("역재생") },text = {
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("해상도 (원본보다 크게 하지 않음)")
+                    ChoiceRow(listOf("0" to "원본","854" to "480p","1280" to "720p","1920" to "1080p","2048" to "2K","3840" to "4K"),settings.longEdge.toString()) {
+                        settings = settings.copy(longEdge=it.toInt())
+                    }
+                    Text("프레임 속도")
+                    ChoiceRow(listOf("0" to "원본","24" to "24","25" to "25","30" to "30","50" to "50","60" to "60"),settings.frameRate.toString()) {
+                        settings = settings.copy(frameRate=it.toInt())
+                    }
+                    Text("한 구간 30초까지 지원합니다. 영상 자체의 원본 소리는 제외되며 별도 오디오 트랙은 유지됩니다. 지원하지 않는 화질로 자동 변경하지 않습니다.",fontSize=11.sp)
+                    if(clip.duration>30.0001) Text("30초 이하로 분할한 뒤 시도해 주세요.",color=MaterialTheme.colorScheme.error)
+                }
+            },confirmButton = {
+                TextButton(enabled = clip.duration > .04 && clip.duration <= 30.0001 && reverseJob == null,onClick = {
+                    val base = latest.value
+                    val choice = settings
+                    val output = repository.assetFile(base,"edited_${UUID.randomUUID()}.mp4")
+                    tool = null
+                    reverseProgress = 0f
+                    reverseJob = scope.launch {
+                        var committed = false
+                        try {
+                            // EGL 컨텍스트는 스레드에 귀속되므로 한 전용 스레드에서만 작업합니다.
+                            val length = Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+                                withContext(dispatcher) {
+                                    ReverseVideoRenderer.render(repository.mediaFile(base,clip),clip,choice,output) { value ->
+                                        withContext(Dispatchers.Main) { reverseProgress = value }
+                                    }
+                                }
+                            }
+                            check(latest.value == base && clip in base.clips) { "프로젝트가 변경되었습니다. 다시 시도해 주세요." }
+                            val reversed = clip.reversed(output.name,length)
+                            commit(base.copy(clips=base.clips.map { if(it.id==clip.id)reversed else it }))
+                            committed = true
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (error: Exception) { onError(error.message ?: "역재생 영상 생성 실패") }
+                        finally {
+                            if(!committed) output.delete()
+                            reverseJob = null
+                        }
+                    }
+                }) { Text("확인") }
+            },dismissButton = { TextButton(onClick = { tool = null }) { Text("취소") } })
+        }
+        "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance ->
                 commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = appearance) else it })); tool = null
             })
@@ -260,12 +320,17 @@ internal fun AdvancedEditorTools(
                                 }
                             }
                         }
-                        RangeControl("위치", v.start.toFloat(), 0f..maxOf(.001f, (project.duration - v.clip.duration).toFloat())) { draft = v.copy(start = it.toDouble()) }
+                        RangeControl("시작 시간", v.start.toFloat(), 0f..maxOf(.001f, (project.duration - v.clip.duration).toFloat())) { draft = v.copy(start = it.toDouble()) }
                         if (v.layout == null) {
-                            RangeControl("X", v.x, 0f..1f) { draft = v.copy(x = it) }
-                            RangeControl("Y", v.y, 0f..1f) { draft = v.copy(y = it) }
+                            AppliedToolText("위치", layer?.let { it.x != .65f || it.y != .65f } == true)
+                            Text("화면 중앙 0% · 화면 너비/높이 기준")
+                            RangeControl("X", v.x-.5f, -1.5f..1.5f, percent = true, resetValue = 0f) { draft = v.copy(x = it+.5f) }
+                            RangeControl("Y", v.y-.5f, -1.5f..1.5f, percent = true, resetValue = 0f) { draft = v.copy(y = it+.5f) }
+                            TextButton(onClick = { draft = v.copy(x=.5f,y=.5f) }) { Text("화면 중앙으로 이동") }
+                            AppliedToolText("크기", layer?.scale?.let { it != .35f } == true)
                             RangeControl("크기", v.scale, .1f..2f) { draft = v.copy(scale = it) }
                         }
+                        AppliedToolText("불투명도", layer?.opacity?.let { it != 1f } == true)
                         RangeControl("불투명도", v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
                         TextButton(onClick = { commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id })); videoId = null }) { Text("삭제") }
                     }
@@ -295,11 +360,30 @@ private fun AppliedToolText(name: String, applied: Boolean) {
 }
 
 @Composable
-private fun RangeControl(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
+private fun RangeControl(label: String, value: Float, range: ClosedFloatingPointRange<Float>, percent: Boolean = false, resetValue: Float? = null, change: (Float) -> Unit) {
+    val multiplier = if (percent) 100f else 1f
+    var numeric by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.width(64.dp), fontSize = 12.sp)
         Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = change, valueRange = range, modifier = Modifier.weight(1f))
-        Text(String.format(Locale.US, "%.2f", value), fontSize = 11.sp, modifier = Modifier.width(45.dp))
+        val display = if (percent) String.format(Locale.US, "%.0f%%", value*100) else String.format(Locale.US, "%.2f", value)
+        if (resetValue == null) Text(display,fontSize = 11.sp,modifier = Modifier.width(45.dp))
+        else TextButton(onClick = { typed = (value*multiplier).toString(); numeric = true }) { Text(display,fontSize=11.sp) }
+    }
+    if (numeric) {
+        val parsed = typed.trim().toFloatOrNull()?.div(multiplier)?.takeIf { it.isFinite() && it in range }
+        AlertDialog(onDismissRequest = { numeric = false }, title = { Text(label) },
+            text = { Column {
+                OutlinedTextField(value=typed,onValueChange={typed=it},singleLine=true,
+                    label={ Text(if(percent) "%" else "값") },isError=parsed==null)
+                Text(String.format(Locale.US,"%.0f ~ %.0f%s",range.start*multiplier,range.endInclusive*multiplier,if (percent) "%" else ""),fontSize=12.sp)
+            } },
+            confirmButton = { TextButton(enabled=parsed!=null,onClick={parsed?.let(change);numeric=false}) { Text("확인") } },
+            dismissButton = { Row {
+                TextButton(onClick={resetValue?.let { typed=(it*multiplier).toString() }}) { Text("초기화") }
+                TextButton(onClick={numeric=false}) { Text("취소") }
+            } })
     }
 }
 
@@ -332,7 +416,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var previewPreparing by remember { mutableStateOf(false) }
     var anchorAspects by remember(clip.id) { mutableStateOf<Pair<Float,Float>?>(null) }
     LaunchedEffect(clip.id, mode) {
-        if (mode == "키프레임") anchorAspects = withContext(Dispatchers.IO) {
+        if (mode == "키프레임" || mode == "Pan & Zoom") anchorAspects = withContext(Dispatchers.IO) {
             runCatching {
                 val canvas = repository.canvasSize(project,720)
                 val source = repository.canvasSize(project.copy(clips=listOf(clip)),720)
@@ -417,7 +501,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 playing = !playing
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(onClick = { draft = when (mode) {
-                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), volume = 1f)
+                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f))
+                    "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
                     "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
                     "마스크" -> draft.copy(mask = "none")
@@ -433,16 +518,19 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
                     RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
                     Row(verticalAlignment = Alignment.CenterVertically) { Text("좌우 반전"); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
-                    RangeControl("원본 볼륨", draft.volume, 0f..2f) { draft = draft.copy(volume = it) }
+                }
+                "음량" -> {
+                    Text("선택 영상의 원본 소리만 조절합니다. 별도 오디오 트랙은 유지됩니다.", fontSize = 11.sp)
+                    RangeControl("음량", draft.volume, 0f..2f, percent = true) { draft = draft.copy(volume = it) }
                 }
                 "애니메이션" -> {
-                    Text("시작"); ChoiceRow(ClipAnimationCatalog.starts, draft.animationIn) {
+                    Text("시작 · ${ClipAnimationCatalog.starts.size-1}종"); ChoiceRow(ClipAnimationCatalog.starts, draft.animationIn) {
                         draft = draft.copy(animationIn = it); animationPreviewPart = "시작"; playing = it != "none"; animationPreviewRevision++
                     }
-                    Text("종료"); ChoiceRow(ClipAnimationCatalog.ends, if (draft.animationOut == "zoom") "shrinkOut" else draft.animationOut) {
+                    Text("종료 · ${ClipAnimationCatalog.ends.size-1}종"); ChoiceRow(ClipAnimationCatalog.ends, if (draft.animationOut == "zoom") "shrinkOut" else draft.animationOut) {
                         draft = draft.copy(animationOut = it); animationPreviewPart = "종료"; playing = it != "none"; animationPreviewRevision++
                     }
-                    Text("반복"); ChoiceRow(ClipAnimationCatalog.loops, draft.animationLoop) {
+                    Text("반복 · ${ClipAnimationCatalog.loops.size-1}종"); ChoiceRow(ClipAnimationCatalog.loops, draft.animationLoop) {
                         draft = draft.copy(animationLoop = it); animationPreviewPart = "반복"; playing = it != "none"; animationPreviewRevision++
                     }
                     RangeControl("길이(초)", draft.animationSeconds.toFloat(), .1f..3f) {
@@ -458,9 +546,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 "Pan & Zoom" -> {
                     Text("시작 A / 종료 B · 저장 후 진입 커서 유지")
                     RangeControl("시작 A", aTime, clip.start.toFloat()..maxOf(clip.start.toFloat()+.001f,bTime-.01f)) { aTime = it }
-                    PoseControls(aPose) { aPose = it }
+                    PoseControls(aPose, aspects = anchorAspects) { aPose = it }
                     RangeControl("종료 B", bTime, minOf(clip.end.toFloat()-.001f,aTime+.01f)..clip.end.toFloat()) { bTime = it }
-                    PoseControls(bPose) { bPose = it }
+                    PoseControls(bPose, aspects = anchorAspects) { bPose = it }
                 }
                 "키프레임" -> {
                     RangeControl("원본 시간", keyTime, clip.start.toFloat()..clip.end.toFloat()) { keyTime = it; playing = false }
@@ -472,13 +560,13 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     Row {
                         TextButton(enabled = !playing, onClick = {
                             copiedPose = draft.poseAt(keyTime.toDouble()); copyFeedback = "현재 값을 복사했습니다."
-                        }) { Text("현재 값 복사") }
+                        }) { Text(if (copiedPose == null) "현재 값 복사" else "다시 복사") }
                         TextButton(enabled = !playing && copiedPose != null, onClick = {
                             copiedPose?.let { draft = draft.withKey(keyTime.toDouble(),it); copyFeedback = "현재 시점에 값을 붙여넣었습니다." }
                         }) { Text("현재 값 붙여넣기") }
                     }
-                    copyFeedback?.let { Text(it, fontSize = 11.sp) }
-                    PoseControls(draft.poseAt(keyTime.toDouble()), keyframe=true) { draft = draft.withKey(keyTime.toDouble(), it) }
+                    copyFeedback?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary) }
+                    PoseControls(draft.poseAt(keyTime.toDouble()), keyframe=true, aspects = anchorAspects) { draft = draft.withKey(keyTime.toDouble(), it) }
                     if (!playing) {
                         KeyframeCurveControls(draft.curveAtKey(keyTime.toDouble()), keyTime) { easing ->
                             draft = draft.withCurve(keyTime.toDouble(),easing)
@@ -492,16 +580,28 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
 }
 
 @Composable
-private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, change: (ClipPose) -> Unit) {
+private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, aspects: Pair<Float,Float>? = null, change: (ClipPose) -> Unit) {
     RangeControl("크기", pose.scale, .25f..5f) { change(pose.copy(scale = it)) }
-    RangeControl("X", pose.x, -1f..1f) { change(pose.copy(x = it)) }
-    RangeControl("Y", pose.y, -1f..1f) { change(pose.copy(y = it)) }
+    if (aspects != null) {
+        val (fx,fy) = ClipPositionCoordinates.fittedFactors(aspects.first,aspects.second)
+        Text("중앙 0% · 화면 너비/높이 기준", fontSize = 11.sp)
+        RangeControl("X", ClipPositionCoordinates.displayX(pose.x,fx), -1.5f..1.5f, percent = true, resetValue = 0f) {
+            change(pose.copy(x = ClipPositionCoordinates.storedX(it,fx)))
+        }
+        RangeControl("Y", ClipPositionCoordinates.displayY(pose.y,fy), -1.5f..1.5f, percent = true, resetValue = 0f) {
+            change(pose.copy(y = ClipPositionCoordinates.storedY(it,fy)))
+        }
+    } else {
+        Text("위치 기준 크기 확인 중 · 영상 자체 기준", fontSize = 11.sp)
+        RangeControl("X", pose.x/2, -1.5f..1.5f, percent = true, resetValue = 0f) { change(pose.copy(x = it*2)) }
+        RangeControl("Y", -pose.y/2, -1.5f..1.5f, percent = true, resetValue = 0f) { change(pose.copy(y = -it*2)) }
+    }
     if (keyframe) TextButton(onClick = { change(pose.copy(x=0f,y=0f)) }) { Text("화면 중앙으로 이동") }
     RangeControl("회전", pose.rotation, -180f..180f) { change(pose.copy(rotation = it)) }
     if (keyframe) {
-        RangeControl("앵커 X", pose.anchorX, 0f..1f) { change(pose.copy(anchorX = it)) }
-        RangeControl("앵커 Y", pose.anchorY, 0f..1f) { change(pose.copy(anchorY = it)) }
-        Text("앵커 X/Y는 미리보기의 십자 표시로 확인할 수 있습니다.",fontSize=11.sp)
+        RangeControl("앵커 X", pose.anchorX, 0f..1f, percent = true) { change(pose.copy(anchorX = it)) }
+        RangeControl("앵커 Y", pose.anchorY, 0f..1f, percent = true) { change(pose.copy(anchorY = it)) }
+        Text("앵커 X/Y는 확대·회전의 기준점입니다. 기본값은 50%, 50%입니다.",fontSize=11.sp)
     }
 }
 
@@ -551,6 +651,11 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
             TextButton(onClick = { edit = false; apply(draftCurve) }) { Text("베지어 적용") }
         }
     } else {
+        // 선택한 cubic 프리셋의 핸들을 편집 진입 전에도 표시합니다.
+        ClipMotionCurves.cubicControls(easing)?.let { p ->
+            Text("사용자 지정 베지어 기준점", fontSize = 11.sp)
+            Text(String.format(Locale.US, "X1 %.2f · Y1 %.2f · X2 %.2f · Y2 %.2f", p[0],p[1],p[2],p[3]), fontSize = 11.sp)
+        }
         TextButton(onClick = { edit = true }) { Text("사용자 지정 베지어 편집") }
         if (ClipMotionCurves.cubicControls(easing) == null) Text("이 곡선은 단일 베지어로 표현할 수 없습니다. 선형에서 사용자 편집을 시작합니다.",fontSize=11.sp)
     }

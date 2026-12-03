@@ -7,6 +7,7 @@ enum FrameRenderPipeline {
     static func normalize(_ image: CIImage, to size: CGSize) -> CIImage {
         let extent = image.extent
         guard extent.width > 0, extent.height > 0, size.width > 0, size.height > 0 else { return image }
+        if extent.origin == .zero && extent.size == size { return image }
         let transform = CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
             .concatenating(CGAffineTransform(scaleX: size.width / extent.width, y: size.height / extent.height))
         return image.transformed(by: transform).cropped(to: CGRect(origin: .zero, size: size))
@@ -28,10 +29,8 @@ enum FrameRenderPipeline {
 
     private static func quantized(_ value: Double) -> Double { (value * 64).rounded() / 64 }
 
-    private static func animatedChroma(plane: FramePlane, clip: EditClip, pip: VideoLayer?, time: Double) -> Data? {
-        let tracks = pip?.visualTracks ?? clip.mainMotion ?? VisualMotionTracks()
+    private static func animatedChroma(plane: FramePlane, clip: EditClip, pip: VideoLayer?, tracks: VisualMotionTracks, value: VisualMotionValue) -> Data? {
         guard tracks[.chromaStrength]?.isEmpty == false else { return plane.chromaData }
-        let value = pip?.motionValue(at: time, position: .zero) ?? clip.visualMotion(at: max(0,time-plane.start))
         let strength = quantized(value.scalar(.chromaStrength))
         if var chroma = clip.advancedChroma {
             chroma.tolerance = min(0.8,max(0.01,strength))
@@ -52,10 +51,8 @@ enum FrameRenderPipeline {
         return plane.chromaData
     }
 
-    private static func animatedMask(plane: FramePlane, clip: EditClip, pip: VideoLayer?, time: Double) -> CIImage? {
-        let tracks = pip?.visualTracks ?? clip.mainMotion ?? VisualMotionTracks()
+    private static func animatedMask(plane: FramePlane, clip: EditClip, pip: VideoLayer?, tracks: VisualMotionTracks, value: VisualMotionValue) -> CIImage? {
         guard VisualMotionChannel.maskChannels.contains(where: { tracks[$0]?.isEmpty == false }) else { return plane.maskImage }
-        let value = pip?.motionValue(at: time, position: .zero) ?? clip.visualMotion(at: max(0,time-plane.start))
         var mask = clip.advancedMask
         if mask == nil, let pip, let shape = pip.maskShape ?? (pip.circleMask == true ? "circle" : nil) {
             mask = AdvancedMask(shape: shape, scale: pip.maskScale ?? 1, x: pip.maskX ?? 0.5,
@@ -73,7 +70,8 @@ enum FrameRenderPipeline {
 
     private static func preparedImage(_ source: CIImage, plane: FramePlane, time: Double, bounds: CGRect,
                                       colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip],
-                                      motionPreviewTime: Double? = nil, pipOverride: VideoLayer? = nil) -> CIImage {
+                                      motionPreviewTime: Double? = nil, pipOverride: VideoLayer? = nil,
+                                      evaluatedPose: VisualMotionValue? = nil) -> CIImage {
         // AVFoundation과 AVAssetImageGenerator는 원본보다 작은 버퍼를 반환할 수 있습니다.
         // transform을 계산한 트랙의 naturalSize 좌표계로 먼저 맞춥니다.
         var image = normalize(source, to: plane.sourceSize)
@@ -84,15 +82,16 @@ enum FrameRenderPipeline {
         let local = plane.effectLocalTime ?? max(0, logical - plane.start)
         let evaluationTime = plane.start + local
         let tracks = pip?.visualTracks ?? clip.mainMotion ?? VisualMotionTracks()
-        let pose = pip?.motionValue(at: evaluationTime, position: .zero) ?? clip.visualMotion(at: local)
-        if let cube = animatedChroma(plane: plane, clip: clip, pip: pip, time: evaluationTime) {
+        let pose = evaluatedPose ?? pip?.motionValue(at: evaluationTime, position: .zero) ?? clip.visualMotion(at: local)
+        if let cube = animatedChroma(plane: plane, clip: clip, pip: pip, tracks: tracks, value: pose) {
             image = image.applyingFilter("CIColorCube", parameters: ["inputCubeDimension": 32, "inputCubeData": cube])
         }
         if let override = colorOverrides[plane.clip.id] {
             image = ColorFilterRenderer.render(override.grade, image: image, bounds: sourceBounds,
                                                lut: override.lut, hslData: override.hsl, curveData: override.curve)
         } else {
-            let animated = pip == nil ? clip.animatedColor(at: local) : clip.animatedColor(at: local).applyingMotionColor(pose.colorValues, tracks: tracks)
+            let base = pip == nil ? clip : clip.animatedColor(at: local)
+            let animated = base.applyingMotionColor(pose.colorValues, tracks: tracks)
             image = ColorFilterRenderer.render(ClipColorGrade(animated), image: image, bounds: sourceBounds,
                                                lut: plane.lut, hslData: plane.hslData, curveData: plane.rgbCurveData)
         }
@@ -143,11 +142,13 @@ enum FrameRenderPipeline {
     private static func mainImage(_ source: CIImage, plane: FramePlane, time: Double, bounds: CGRect,
                                   colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip],
                                   motionPreviewTime: Double? = nil) -> CIImage {
-        var image = preparedImage(source, plane: plane, time: time, bounds: bounds,
-                                  colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime: motionPreviewTime)
         let clip = canvasOverrides[plane.clip.id] ?? plane.clip
-        let maskTime = plane.start + (plane.effectLocalTime ?? max(0,(canvasOverrides[plane.clip.id] != nil ? (motionPreviewTime ?? time) : time)-plane.start))
-        if let sourceMask = animatedMask(plane: plane, clip: clip, pip: nil, time: maskTime), image.extent.width > 0, image.extent.height > 0 {
+        let motionTime = canvasOverrides[plane.clip.id] != nil ? (motionPreviewTime ?? time) : time
+        let motion = clip.visualMotion(at: plane.effectLocalTime ?? max(0,motionTime-plane.start))
+        var image = preparedImage(source, plane: plane, time: time, bounds: bounds,
+                                  colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime: motionPreviewTime,
+                                  evaluatedPose: motion)
+        if let sourceMask = animatedMask(plane: plane, clip: clip, pip: nil, tracks: clip.mainMotion ?? VisualMotionTracks(), value: motion), image.extent.width > 0, image.extent.height > 0 {
             let box = image.extent
             let mask = sourceMask.transformed(by: CGAffineTransform(scaleX: box.width/sourceMask.extent.width,
                                                                     y: box.height/sourceMask.extent.height)
@@ -157,8 +158,6 @@ enum FrameRenderPipeline {
             ]).cropped(to: box)
         }
         // 정적 캔버스 배치와 색 보정 뒤에 메인 영상 모션을 적용합니다.
-        let motionTime = canvasOverrides[plane.clip.id] != nil ? (motionPreviewTime ?? time) : time
-        let motion = clip.visualMotion(at: plane.effectLocalTime ?? max(0,motionTime-plane.start))
         if clip.mainMotion?.isEmpty == false {
             image = image.transformed(by: MainVisualMotion.transform(motion,in:bounds))
         }
@@ -176,14 +175,28 @@ enum FrameRenderPipeline {
         return image.composited(over: output).cropped(to: bounds)
     }
 
+    // 모션/필터 없는 구간에서도 방향과 배치, 검은 배경, 색공간 및 PIP/자막 합성은 유지합니다.
+    static func plainMainImage(_ source: CIImage, plane: FramePlane, bounds: CGRect) -> CIImage {
+        let image = normalize(source, to: plane.sourceSize)
+        let flipSource = CGAffineTransform(translationX: 0, y: image.extent.height).scaledBy(x: 1, y: -1)
+        let flipCanvas = CGAffineTransform(translationX: 0, y: bounds.height).scaledBy(x: 1, y: -1)
+        return image.transformed(by: flipSource.concatenating(plane.transform).concatenating(flipCanvas))
+            .composited(over: CIImage(color: .black).cropped(to: bounds)).cropped(to: bounds)
+    }
+
     static func render(scene: FrameInstruction, time: Double, bounds: CGRect,
                        colorOverrides: [UUID: ResolvedPreviewColor] = [:], canvasOverrides: [UUID: EditClip] = [:], pipOverrides: [UUID: VideoLayer] = [:], motionPreviewTime: Double? = nil, sourceImage: (FramePlane) -> CIImage?) throws -> CIImage {
-        guard let main = scene.planes.first(where: { $0.pip == nil }),
+        guard let main = scene.mainPlane,
               let mainFrame = sourceImage(main) else {
             throw CompositionError.missingCompositionFrame(time)
         }
-        var output = mainImage(mainFrame, plane: main, time: time, bounds: bounds,
+        var output: CIImage
+        if let plain = scene.plainMain, colorOverrides[main.clip.id] == nil, canvasOverrides[main.clip.id] == nil {
+            output = plainMainImage(mainFrame, plane: plain, bounds: bounds)
+        } else {
+            output = mainImage(mainFrame, plane: main, time: time, bounds: bounds,
                                colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime:motionPreviewTime)
+        }
         if let transition = scene.transition {
             let other = mainImage(CIImage(cgImage: try transition.heldFrame.image()), plane: transition.other, time: time, bounds: bounds,
                                   colorOverrides: colorOverrides, canvasOverrides: canvasOverrides)
@@ -193,7 +206,7 @@ enum FrameRenderPipeline {
                 bounds: bounds, progress: transition.progress(at: time))
         }
         // PIP/자막/스티커는 전환된 메인 영상 위에 그대로 합성합니다.
-        for plane in scene.planes {
+        for plane in scene.pipPlanes {
             guard let originalPIP = plane.pip, let source = sourceImage(plane) else { continue }
             let pip = pipOverrides[originalPIP.id] ?? originalPIP
             var image = preparedImage(source, plane: plane, time: time, bounds: bounds,
@@ -219,7 +232,7 @@ enum FrameRenderPipeline {
             }
             let pose = pip.motionValue(at: transformTime, position: fallback)
             let pos = pose.position
-            if let sourceMask = animatedMask(plane: plane, clip: pip.clip, pip: pip, time: transformTime), box.width > 0, box.height > 0 {
+            if let sourceMask = animatedMask(plane: plane, clip: pip.clip, pip: pip, tracks: pip.visualTracks, value: pose), box.width > 0, box.height > 0 {
                 let maskBox: CGRect
                 if pip.maskShape == nil && pip.circleMask == true {
                     let side = min(box.width, box.height)
@@ -231,8 +244,8 @@ enum FrameRenderPipeline {
             }
             image = image.transformed(by: MainVisualMotion.objectTransform(pose, box: box,
                 center: CGPoint(x:pos.x*bounds.width,y:(1-pos.y)*bounds.height), baseScale: originalPIP.safeScale))
-            if pip.opacity(at: transformTime) < 1 {
-                let alpha = CGFloat(pip.opacity(at: transformTime))
+            if pose.opacity < 1 {
+                let alpha = CGFloat(pose.opacity)
                 image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)])
             }
             if let filter = AdvancedBlendMode.filter(pip.blendMode) {
@@ -253,13 +266,13 @@ enum FrameRenderPipeline {
                 let target = item.size(in: bounds.size)
                 let factor = min(target.width / max(1, raw.extent.width), target.height / max(1, raw.extent.height))
                 sourceImage = raw.transformed(by: CGAffineTransform(scaleX: factor, y: factor))
-            } else { sourceImage = try art.image(at: time) }
+            } else { sourceImage = try art.image(at: time, pose: pose) }
             let animation = OverlayAnimationState.value(for: item, time: time, duration: scene.duration)
             let imageBounds = sourceImage.extent
             var image = sourceImage.transformed(by: MainVisualMotion.objectTransform(pose, box: imageBounds,
                 center: CGPoint(x:(pos.x+animation.x)*bounds.width,y:(1-pos.y-animation.y)*bounds.height),
                 baseScale: item.safeScale, animationScale: animation.scale, animationRotation: animation.rotation))
-            let opacity = item.opacity(at: time) * animation.opacity
+            let opacity = pose.opacity * animation.opacity
             if opacity < 1 {
                 image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity)])
             }

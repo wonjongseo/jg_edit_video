@@ -1,6 +1,57 @@
 import AVFoundation
 import Photos
 import UIKit
+import Darwin
+
+// 실제 기기 측정값. 최대 메모리는 주기적으로 관측된 프로세스 footprint이며
+// 시스템 전체/GPU 전용 메모리나 이론 피크로 해석하지 않습니다.
+struct ExportBenchmark: Equatable {
+    var preparationSeconds = 0.0
+    var encodingSeconds = 0.0
+    var validationSeconds = 0.0
+    var peakSampledMemory: Int64 = 0
+    var highestThermalState = 0
+    var renderRequests = 0
+    var meanRenderSeconds = 0.0
+    var longestRenderSeconds = 0.0
+    var width = 0, height = 0
+    var actualFPS = 0.0, duration = 0.0
+    var bytes: Int64 = 0
+
+    mutating func observe(memory: Int64?, thermalState: Int) {
+        if let memory { peakSampledMemory = max(peakSampledMemory, memory) }
+        highestThermalState = max(highestThermalState, thermalState)
+    }
+
+    var memoryLabel: String {
+        peakSampledMemory > 0 ? ByteCountFormatter.string(fromByteCount: peakSampledMemory, countStyle: .memory) : "측정 불가"
+    }
+    var summary: String {
+        let thermal = ["정상","주의","높음","위험"][min(3, max(0, highestThermalState))]
+        let speed = encodingSeconds > 0 ? duration / encodingSeconds : 0
+        let output = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        let render = renderRequests > 0 ? String(format: "합성 요청 %d회 · 평균 %.2fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, longestRenderSeconds*1000) : "시스템 합성 경로 (커스텀 요청 없음)"
+        return """
+        결과: \(width)×\(height) · \(String(format:"%.2f",actualFPS))fps · \(String(format:"%.2f",duration))초 · \(output)
+        준비 \(String(format:"%.1f",preparationSeconds))초 · 인코딩/대기 \(String(format:"%.1f",encodingSeconds))초 · 검증 \(String(format:"%.1f",validationSeconds))초
+        인코딩 기준 실시간 대비 \(String(format:"%.2f",speed))배 · 관측 최대 메모리 \(memoryLabel) · 최고 발열 상태 \(thermal)
+        \(render)
+        """
+    }
+
+    static func currentMemory() -> Int64? {
+        var info = task_vm_info_data_t()
+        let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
+        var count = mach_msg_type_number_t(capacity)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS, info.phys_footprint <= UInt64(Int64.max) else { return nil }
+        return Int64(info.phys_footprint)
+    }
+}
 
 // 실제 작업 상태와 인코더의 진행률을 분리합니다. 준비/검증을 가짜 퍼센트로 표시하지 않습니다.
 enum ExportStage: Equatable {
@@ -106,6 +157,7 @@ final class VideoExporter: ObservableObject {
     @Published private(set) var estimatedBytes: Int64?
     @Published private(set) var storageWarning: String?
     @Published private(set) var thermalWarning: String?
+    @Published private(set) var benchmark = ExportBenchmark()
 
     private var session: AVAssetExportSession?
     private var cancellationRequested = false
@@ -152,6 +204,7 @@ final class VideoExporter: ObservableObject {
         cancellationRequested = false; backgroundExpired = false; diskExhausted = false
         isExporting = true; stage = .preparing("미디어 확인 중…"); progress = 0
         elapsed = 0; writtenBytes = 0; composedRequests = 0; composedTime = 0; waitingForProgress = false
+        benchmark = ExportBenchmark()
         exportID = UUID()
         let currentID = exportID
         let telemetry = ExportRenderTelemetry()
@@ -178,6 +231,7 @@ final class VideoExporter: ObservableObject {
         var succeeded = false
         var activity = ExportActivity(now: start)
         var nextDiskCheck = start
+        var nextMemoryCheck = start
         var lastStage = stage
         // 합성 준비를 포함하여 시간과 실제 인코더/파일 상태를 갱신합니다.
         let polling = Task { @MainActor in
@@ -205,6 +259,10 @@ final class VideoExporter: ObservableObject {
                 }
                 let render = telemetry.snapshot()
                 composedRequests = render.count; composedTime = render.time
+                if now >= nextMemoryCheck {
+                    nextMemoryCheck = now + 2
+                    benchmark.observe(memory: ExportBenchmark.currentMemory(), thermalState: ProcessInfo.processInfo.thermalState.rawValue)
+                }
                 activity.observe(progress: progress, bytes: bytes, renderedRequests: render.count, now: now)
                 waitingForProgress = !cancellationRequested && stage != .validating &&
                     activity.isWaiting(now: now)
@@ -258,6 +316,8 @@ final class VideoExporter: ObservableObject {
         }
         preparationTask = nil
         try checkCancellation()
+        benchmark.preparationSeconds = ProcessInfo.processInfo.systemUptime - start
+        let encodingStart = ProcessInfo.processInfo.systemUptime
 
         let composition = result.composition
         stage = .waiting
@@ -304,6 +364,8 @@ final class VideoExporter: ObservableObject {
             throw exporter.error ?? ExportError.exportFailed
         }
         stage = .validating
+        let validationStart = ProcessInfo.processInfo.systemUptime
+        benchmark.encodingSeconds = validationStart - encodingStart
         waitingForProgress = false
         let asset = AVURLAsset(url: destination)
         guard try await asset.load(.isPlayable) else { throw ExportError.outputSettingsMismatch }
@@ -328,6 +390,15 @@ final class VideoExporter: ObservableObject {
               ((try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 else {
             throw ExportError.outputSettingsMismatch
         }
+        let render = telemetry.snapshot()
+        benchmark.renderRequests = render.count
+        benchmark.meanRenderSeconds = render.meanRenderSeconds
+        benchmark.longestRenderSeconds = render.longestRenderSeconds
+        benchmark.width = Int(dimensions.width); benchmark.height = Int(dimensions.height)
+        benchmark.actualFPS = Double(outputFPS); benchmark.duration = outputDuration
+        benchmark.bytes = Int64((try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        benchmark.validationSeconds = ProcessInfo.processInfo.systemUptime - validationStart
+        benchmark.observe(memory: ExportBenchmark.currentMemory(), thermalState: ProcessInfo.processInfo.thermalState.rawValue)
         progress = 1; stage = .finished; succeeded = true
         return destination
     }

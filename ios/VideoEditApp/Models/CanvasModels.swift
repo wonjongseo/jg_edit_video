@@ -95,10 +95,10 @@ enum CanvasPlacement {
     }
 
     static func setCenter(_ clip: inout EditClip, x: Double?, y: Double?, current: CGPoint) {
-        if let x, x.isFinite { clip.canvasCenterX = min(1, max(0, x)) }
-        else if clip.canvasCenterX == nil { clip.canvasCenterX = min(1, max(0, Double(current.x))) }
-        if let y, y.isFinite { clip.canvasCenterY = min(1, max(0, y)) }
-        else if clip.canvasCenterY == nil { clip.canvasCenterY = min(1, max(0, Double(current.y))) }
+        if let x, x.isFinite { clip.canvasCenterX = min(2, max(-1, x)) }
+        else if clip.canvasCenterX == nil { clip.canvasCenterX = min(2, max(-1, Double(current.x))) }
+        if let y, y.isFinite { clip.canvasCenterY = min(2, max(-1, y)) }
+        else if clip.canvasCenterY == nil { clip.canvasCenterY = min(2, max(-1, Double(current.y))) }
         clip.canvasX = nil; clip.canvasY = nil; clip.alignment = nil
     }
 
@@ -110,7 +110,7 @@ enum CanvasPlacement {
         let factor = (clip.canvasFill == true ? fill : fit) * CGFloat(zoom.isFinite ? min(3,max(0.3,zoom)) : 1)
         let size = CGSize(width: source.width * factor, height: source.height * factor)
         func origin(_ center: Double?, legacy: Double?, available: CGFloat, content: CGFloat) -> CGFloat {
-            if let center, center.isFinite { return CGFloat(min(1,max(0,center))) * available - content / 2 }
+            if let center, center.isFinite { return CGFloat(min(2,max(-1,center))) * available - content / 2 }
             let alignment = legacy ?? 0.5
             return (available - content) * CGFloat(alignment.isFinite ? alignment : 0.5)
         }

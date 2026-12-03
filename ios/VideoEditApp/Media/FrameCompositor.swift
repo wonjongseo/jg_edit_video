@@ -71,6 +71,7 @@ typealias FramePixelBufferAttribute = Any
                     return
                 }
                 let bounds = CGRect(origin: .zero, size: request.renderContext.size)
+                let renderStart = ProcessInfo.processInfo.systemUptime
                 do {
                     let output = try FrameRenderPipeline.render(scene: scene, time: request.compositionTime.seconds, bounds: bounds) { plane in
                         request.sourceFrame(byTrackID: plane.track).map { CIImage(cvPixelBuffer: $0) }
@@ -78,7 +79,8 @@ typealias FramePixelBufferAttribute = Any
                     guard token == currentGeneration else { request.finishCancelledRequest(); return }
                     context.render(output, to: buffer, bounds: bounds, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
                     if token == currentGeneration {
-                        scene.exportTelemetry?.record(time: request.compositionTime.seconds)
+                        scene.exportTelemetry?.record(time: request.compositionTime.seconds,
+                            renderDuration: ProcessInfo.processInfo.systemUptime - renderStart)
                         request.finish(withComposedVideoFrame: buffer)
                     }
                     else { request.finishCancelledRequest() }

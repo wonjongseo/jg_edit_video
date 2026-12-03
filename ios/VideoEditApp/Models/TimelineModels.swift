@@ -313,12 +313,14 @@ enum CanvasCenterSnap {
     }
 
     static func resolve(raw: CGPoint, canvas: CGSize, inset: CGPoint = .zero,
-                        previous: Axes = Axes(), enter: CGFloat = 8, release: CGFloat = 15) -> Result {
+                        previous: Axes = Axes(), enter: CGFloat = 8, release: CGFloat = 15,
+                        allowOffCanvas: Bool = false) -> Result {
         func axis(_ value: CGFloat, dimension: CGFloat, margin: CGFloat, latched: Bool) -> (CGFloat, Bool) {
             guard value.isFinite, dimension.isFinite, dimension > 0 else { return (0.5, false) }
             let safeInset = min(0.5, max(0, margin.isFinite ? margin : 0))
             let threshold = latched ? release : enter
             if abs(value - 0.5) * dimension <= threshold { return (0.5, true) }
+            if allowOffCanvas { return (min(2, max(-1, value)), false) }
             return (min(1 - safeInset, max(safeInset, value)), false)
         }
         let x = axis(raw.x, dimension: canvas.width, margin: inset.x, latched: previous.x)

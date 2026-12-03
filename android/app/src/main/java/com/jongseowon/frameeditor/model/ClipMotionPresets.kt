@@ -18,10 +18,17 @@ object ClipMotionCurves {
             ?.mapIndexed { i, v -> if (i % 2 == 0) v.coerceIn(0.0, 1.0) else v.coerceIn(-1.0, 2.0) }
     }
 
-    fun progress(id: String, raw: Double): Double {
+    fun evaluator(id: String): (Double) -> Double {
+        val controls = if (id.startsWith("bezier:")) cubicControls(id) else null
+        return { raw -> evaluate(id,raw,controls) }
+    }
+
+    fun progress(id: String, raw: Double): Double = evaluate(id, raw, if (id.startsWith("bezier:")) cubicControls(id) else null)
+
+    private fun evaluate(id: String, raw: Double, controls: List<Double>?): Double {
         val t = raw.coerceIn(0.0, 1.0)
         if (t == 0.0 || t == 1.0) return t
-        if (id.startsWith("bezier:")) cubicControls(id)?.let { p ->
+        controls?.let { p ->
             fun cubic(u: Double, a: Double, b: Double): Double {
                 val v = 1-u
                 return 3*v*v*u*a + 3*v*u*u*b + u*u*u

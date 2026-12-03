@@ -11,6 +11,7 @@ data class EditClip(
     val sourceDuration: Double,
     val appearance: ClipAppearance = ClipAppearance(),
     val isImage: Boolean = false,
+    val derivedEditLabel: String? = null,
 ) {
     val duration: Double get() = (end - start).coerceAtLeast(0.0) / speed.coerceIn(0.25, 10.0)
 }

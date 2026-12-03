@@ -303,6 +303,7 @@ enum AudioBalanceRenderer {
         var format: AVAudioFormat?
         var written: Int64 = 0
         var target: Int64 = 0
+        var balanceSampler = AudioBalanceSampler(points: points)
         func silence(_ count: Int64) throws {
             guard let file, let format else { throw ProjectError.cannotReadSelectedMedia }
             var remaining = count
@@ -354,7 +355,7 @@ enum AudioBalanceRenderer {
             let bytes = UnsafeRawPointer(pointer)
             // Evaluate one balance ramp per sample to preserve source-time automation.
             for i in 0..<count {
-                let gains = AudioBalancePoint.gains(AudioBalancePoint.value(points,at:start+Double(written+Int64(i))/rate))
+                let gains = AudioBalancePoint.gains(balanceSampler.value(at:start+Double(written+Int64(i))/rate))
                 let offset = (skip+i)*channels*4
                 let left = bytes.loadUnaligned(fromByteOffset:offset,as:Float.self)
                 let right = channels == 2 ? bytes.loadUnaligned(fromByteOffset:offset+4,as:Float.self) : left

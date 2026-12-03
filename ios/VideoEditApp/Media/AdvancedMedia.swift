@@ -5,13 +5,14 @@ import Vision
 import UIKit
 
 enum AdvancedMediaError: LocalizedError {
-    case unavailable, invalidDuration, reverseLimit, encoding
+    case unavailable, invalidDuration, reverseLimit, encoding, reverseSettingsUnsupported
     var errorDescription: String? {
         switch self {
         case .unavailable: return "원본 영상 트랙을 읽을 수 없습니다."
         case .invalidDuration: return "생성한 영상의 길이가 올바르지 않습니다."
         case .reverseLimit: return "역재생은 기기 메모리와 처리 시간을 위해 한 번에 30초까지 지원합니다. 먼저 영상 구간을 분할해 주세요."
         case .encoding: return "새 편집 영상 파일을 생성하지 못했습니다."
+        case .reverseSettingsUnsupported: return "선택한 역재생 해상도 또는 프레임 속도를 지원하지 않습니다. 설정을 변경하여 다시 시도해 주세요."
         }
     }
 }
@@ -95,7 +96,7 @@ actor AdvancedMediaProcessor {
     }
 
     // 프레임 한 장씩만 읽고 기록하여 전체 영상을 메모리에 쌓지 않습니다.
-    func reverse(url: URL, clip: EditClip, output: URL, progress: @escaping @MainActor (Double) -> Void) async throws -> Double {
+    func reverse(url: URL, clip: EditClip, settings: ReverseVideoSettings, output: URL, progress: @escaping @MainActor (Double) -> Void) async throws -> Double {
         guard clip.duration.isFinite, clip.duration > 0.04 else { throw AdvancedMediaError.invalidDuration }
         guard clip.duration <= 30.0001 else { throw AdvancedMediaError.reverseLimit }
         let asset = AVURLAsset(url:url)
@@ -103,21 +104,28 @@ actor AdvancedMediaProcessor {
         let sourceSize = try await track.load(.naturalSize)
         let orientation = try await track.load(.preferredTransform)
         let size = CGRect(origin:.zero,size:sourceSize).applying(orientation).standardized.size
-        guard size.width > 0, size.height > 0 else { throw AdvancedMediaError.unavailable }
-        let factor = min(1,1080/max(size.width,size.height))
-        let width = max(2,Int((size.width*factor).rounded()) & ~1)
-        let height = max(2,Int((size.height*factor).rounded()) & ~1)
-        let fps: Int32 = 30
-        let count = max(1,Int((clip.duration*Double(fps)).rounded()))
+        let nominalFPS = Double(try await track.load(.nominalFrameRate))
+        guard let selectedSize = settings.outputSize(for: size),
+              let fps = settings.outputFPS(sourceFPS: nominalFPS) else { throw AdvancedMediaError.reverseSettingsUnsupported }
+        let width = Int(selectedSize.width), height = Int(selectedSize.height)
+        // 끝 프레임을 패딩하여 컨테이너의 프레임 양자화로 원래 구간이 짧아지지 않도록 합니다.
+        let count = max(1,Int(ceil(clip.duration*fps)))+1
+        let rate = min(10, max(0.25, clip.speed))
+        let bitrate = Int(min(160_000_000, max(1_000_000, Double(width)*Double(height)*fps*0.12)))
+        let reserve: Int64 = 128 * 1024 * 1024
+        try VideoExporter.checkAvailableSpace(output.deletingLastPathComponent(), minimum: reserve + Int64(Double(count)/fps*Double(bitrate)/8))
         let generator = AVAssetImageGenerator(asset:asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width:width,height:height)
-        generator.requestedTimeToleranceBefore = CMTime(seconds:0.04,preferredTimescale:600)
-        generator.requestedTimeToleranceAfter = CMTime(seconds:0.04,preferredTimescale:600)
+        // 60fps에서 기존 ±40ms 허용은 다른 프레임을 중복 선택할 수 있습니다.
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
         let writer = try AVAssetWriter(outputURL:output,fileType:.mp4)
-        let input = AVAssetWriterInput(mediaType:.video,outputSettings:[
-            AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height
-        ])
+        let videoSettings: [String: Any] = [AVVideoCodecKey:AVVideoCodecType.h264,
+            AVVideoWidthKey:width, AVVideoHeightKey:height,
+            AVVideoCompressionPropertiesKey:[AVVideoAverageBitRateKey:bitrate,AVVideoExpectedSourceFrameRateKey:fps]]
+        guard writer.canApply(outputSettings: videoSettings, forMediaType: .video) else { throw AdvancedMediaError.reverseSettingsUnsupported }
+        let input = AVAssetWriterInput(mediaType:.video, outputSettings: videoSettings)
         input.expectsMediaDataInRealTime = false
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[
             kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
@@ -129,10 +137,12 @@ actor AdvancedMediaProcessor {
         guard writer.startWriting() else { throw writer.error ?? AdvancedMediaError.encoding }
         writer.startSession(atSourceTime:.zero)
         do {
-            let rate = min(10, max(0.25, clip.speed))
             for index in 0..<count {
                 try Task.checkCancellation()
-                let seconds = max(clip.start,min(clip.end-1.0/600,clip.end-(Double(index)+0.5)/Double(fps)*rate))
+                if index % 30 == 0 {
+                    try VideoExporter.checkAvailableSpace(output.deletingLastPathComponent(), minimum: reserve)
+                }
+                let seconds = max(clip.start,min(clip.end-1.0/60000,clip.end-(Double(index)+0.5)/fps*rate))
                 let (image,_) = try await generator.image(at:CMTime(seconds:seconds,preferredTimescale:60000))
                 while !input.isReadyForMoreMediaData {
                     try Task.checkCancellation()
@@ -148,19 +158,29 @@ actor AdvancedMediaProcessor {
                     let target = CGRect(x:0,y:0,width:width,height:height)
                     let transformed = source.transformed(by:CGAffineTransform(scaleX:target.width/source.extent.width,y:target.height/source.extent.height))
                     context.render(transformed,to:buffer,bounds:target,colorSpace:CGColorSpace(name:CGColorSpace.sRGB))
-                    return adaptor.append(buffer,withPresentationTime:CMTime(value:Int64(index),timescale:fps))
+                    return adaptor.append(buffer,withPresentationTime:CMTime(seconds:Double(index)/fps,preferredTimescale:60000))
                 }
                 guard ok else { throw writer.error ?? AdvancedMediaError.encoding }
                 if index % 5 == 0 || index == count-1 { await progress(Double(index+1)/Double(count)) }
             }
             input.markAsFinished()
-            writer.endSession(atSourceTime:CMTime(value:Int64(count),timescale:fps))
+            writer.endSession(atSourceTime:CMTime(seconds:Double(count)/fps,preferredTimescale:60000))
             await withCheckedContinuation { (continuation: CheckedContinuation<Void,Never>) in
                 writer.finishWriting { continuation.resume() }
             }
             try Task.checkCancellation()
             guard writer.status == .completed else { throw writer.error ?? AdvancedMediaError.encoding }
-            return try await Self.videoDuration(output)
+            let result = AVURLAsset(url: output)
+            guard let video = try await result.loadTracks(withMediaType: .video).first else { throw AdvancedMediaError.encoding }
+            let actualSize = try await video.load(.naturalSize)
+            let actualFPS = Double(try await video.load(.nominalFrameRate))
+            let duration = try await video.load(.timeRange).duration.seconds
+            guard abs(actualSize.width - selectedSize.width) <= 1, abs(actualSize.height - selectedSize.height) <= 1,
+                  actualFPS.isFinite, abs(actualFPS-fps) <= 0.5,
+                  duration.isFinite, duration >= clip.duration, abs(duration-Double(count)/fps) <= max(0.02,2/fps) else {
+                throw AdvancedMediaError.reverseSettingsUnsupported
+            }
+            return duration
         } catch {
             generator.cancelAllCGImageGeneration()
             writer.cancelWriting()

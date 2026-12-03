@@ -10,6 +10,7 @@ struct EditorLayerValueSlider: View {
     let step: Double
     let format: String
     var multiplier: Double = 1
+    var resetValue: Double? = nil
     let change: (Double) -> Void
 
     var body: some View {
@@ -17,9 +18,14 @@ struct EditorLayerValueSlider: View {
             HStack {
                 Text(title).font(.system(size: 13, weight: .medium))
                 Spacer()
-                Text(String(format: format, value * multiplier))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(AppTheme.accent)
+                if let resetValue {
+                    EditorNumericValueButton(label: title, value: value, range: range, format: format,
+                        multiplier: multiplier, resetValue: resetValue, onChange: change)
+                } else {
+                    Text(String(format: format, value * multiplier))
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(AppTheme.accent)
+                }
             }
             Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, value)) }, set: change),
                    in: range, step: step)
@@ -79,15 +85,17 @@ struct AdvancedVisualControls: View {
                 }
             case .position:
                 let point = draft.adjustmentPosition(at: time)
-                layerSlider("가로 위치", value: Double(point.x), range: 0...1, step: 0.005, format: "%.0f%%", multiplier: 100) {
+                Text("중앙 0% · 화면 너비/높이 기준 · 화면 밖 이동 가능")
+                    .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                EditorLayerValueSlider(title: "가로 위치", value: EditorPositionCoordinates.offset(point.x), range: EditorPositionCoordinates.offsetRange, step: 0.005, format: "%+.0f%%", multiplier: 100, resetValue: 0) {
                     let current = draft.adjustmentPosition(at: time)
-                    draft.setAdjustmentPosition(CGPoint(x: $0, y: current.y), at: time)
+                    draft.setAdjustmentPosition(CGPoint(x: EditorPositionCoordinates.stored($0), y: current.y), at: time)
                 }
-                layerSlider("세로 위치", value: Double(point.y), range: 0...1, step: 0.005, format: "%.0f%%", multiplier: 100) {
+                EditorLayerValueSlider(title: "세로 위치", value: EditorPositionCoordinates.offset(point.y), range: EditorPositionCoordinates.offsetRange, step: 0.005, format: "%+.0f%%", multiplier: 100, resetValue: 0) {
                     let current = draft.adjustmentPosition(at: time)
-                    draft.setAdjustmentPosition(CGPoint(x: current.x, y: $0), at: time)
+                    draft.setAdjustmentPosition(CGPoint(x: current.x, y: EditorPositionCoordinates.stored($0)), at: time)
                 }
-                Button("중앙 정렬") { draft.setAdjustmentPosition(CGPoint(x: 0.5, y: 0.5), at: time) }.buttonStyle(.bordered)
+                Button("화면 중앙으로 이동") { draft.setAdjustmentPosition(CGPoint(x: 0.5, y: 0.5), at: time) }.buttonStyle(.bordered)
                 resetButton { draft.resetAdjustmentPosition(at: time) }
             case .opacity:
                 let value = draft.adjustmentOpacity(at: time)
@@ -246,7 +254,7 @@ struct AdvancedVisualControls: View {
             }.frame(maxWidth: 128)
             ForEach(ClipAnimationPreset.menuSections(isLayer: draft.originalLayer != nil), id: \.0) { section in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(section.0).font(.system(size: 12, weight: .semibold))
+                    Text("\(section.0) · \(section.1.count)종").font(.system(size: 12, weight: .semibold))
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         ForEach(section.1) { item in
                             choice(item.menuTitle, icon: "sparkles", selected: draft.animationPreset == item) {
@@ -308,7 +316,7 @@ struct AdvancedTimeRequest: Identifiable {
     let localTime:Double
 }
 enum AdvancedTimeChoice {
-    case curve(SpeedCurve), reverse, freeze(Double)
+    case curve(SpeedCurve), reverse(ReverseVideoSettings), freeze(Double)
 }
 
 struct AdvancedTimePanel: View {
@@ -318,6 +326,7 @@ struct AdvancedTimePanel: View {
     @State private var curve:SpeedCurve
     @State private var freezeDuration=2.0
     @State private var selectedPoint=2
+    @State private var reverseSettings = ReverseVideoSettings()
     init(request:AdvancedTimeRequest,apply:@escaping (AdvancedTimeChoice)->Void) {
         self.request=request;self.apply=apply
         _curve=State(initialValue:SpeedCurve(rates:Array(repeating:min(4,max(0.25,request.clip.speed)),count:5)))
@@ -330,7 +339,20 @@ struct AdvancedTimePanel: View {
                     case .curve: curveControls
                     case .reverse:
                         info("arrow.uturn.backward","영상을 뒤에서 앞으로 재생합니다.",
-                             "최대 1080p · 30fps · 한 구간 30초까지. 역재생 영상의 원본 소리는 음소거되며 독립 오디오 트랙은 그대로 유지됩니다.")
+                             "한 구간 30초까지 지원합니다. 역재생 영상의 원본 소리는 음소거되며 독립 오디오 트랙은 유지됩니다.")
+                        Text("해상도 (원본보다 크게 하지 않음)").font(.subheadline)
+                        Picker("해상도", selection: $reverseSettings.quality) {
+                            Text("원본").tag(Optional<ExportQuality>.none)
+                            ForEach(ExportQuality.allCases) { quality in Text(quality.title).tag(Optional(quality)) }
+                        }.pickerStyle(.menu)
+                        Text("프레임 속도").font(.subheadline)
+                        Picker("프레임 속도", selection: $reverseSettings.frameRate) {
+                            ForEach(ReverseVideoSettings.frameRates, id: \.self) { fps in
+                                Text(fps == 0 ? "원본" : "\(fps) fps").tag(fps)
+                            }
+                        }.pickerStyle(.menu)
+                        Text("선택한 설정을 기기가 인코딩하지 못하면 오류를 안내합니다. 낮은 품질로 자동 변경하지 않습니다.")
+                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
                         if request.clip.duration>30 { Text("30초 이하로 분할한 뒤 다시 시도해 주세요.").foregroundStyle(.orange).font(.footnote) }
                     case .freeze:
                         info("snowflake","현재 재생 위치의 프레임을 정지 영상으로 삽입합니다.",
@@ -355,7 +377,7 @@ struct AdvancedTimePanel: View {
                         EditorHeaderActionButton(.confirm, label: request.action.rawValue + " 편집 완료") {
                             switch request.action {
                             case .curve: apply(.curve(curve))
-                            case .reverse: apply(.reverse)
+                            case .reverse: apply(.reverse(reverseSettings))
                             case .freeze: apply(.freeze(freezeDuration))
                             }
                         }.disabled(request.action == .reverse && request.clip.duration > 30.0001)

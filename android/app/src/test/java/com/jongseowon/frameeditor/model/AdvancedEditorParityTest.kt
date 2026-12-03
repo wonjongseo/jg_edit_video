@@ -6,16 +6,49 @@ import org.junit.Test
 class AdvancedEditorParityTest {
     @Test fun videoToolIndicatorsReflectCommittedValuesAndDefaults() {
         val original = EditClip(fileName = "video.mp4", end = 10.0, sourceDuration = 10.0)
-        val tools = listOf("속도", "효과", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임")
+        val tools = listOf("속도", "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임")
         assertFalse(tools.any { original.isToolApplied(it) })
         val edited = original.copy(speed = 2.0, appearance = original.appearance.copy(
-            volume = 0.5f, animationIn = "fade", transition = "dissolve", mask = "circle",
+            brightness = .25f, volume = 0.5f, animationIn = "fade", transition = "dissolve", mask = "circle",
             panZoomStart = 0.0, panZoomEnd = 3.0, keys = listOf(ClipMotionKey(0.0))))
         assertTrue(tools.all { edited.isToolApplied(it) })
         val restored = edited.copy(speed = 1.0, appearance = ClipAppearance())
         assertFalse(tools.any { restored.isToolApplied(it) })
         assertFalse(edited.isToolApplied("삭제"))
         assertFalse(edited.isToolApplied("편집"))
+        assertFalse(original.copy(appearance=ClipAppearance(volume=.5f)).isToolApplied("효과"))
+    }
+
+    @Test fun longMotionEvaluatorMatchesLinearReference() {
+        val keys = (0..2000).map { ClipMotionKey(it.toDouble(),ClipPose(x=it/1000f)) }
+        val evaluator = ClipMotionEvaluator(ClipPose(),keys.reversed())
+        for (i in 0..10000) assertEquals(i/5000f,evaluator.poseAt(i/5.0).x,.00001f)
+        assertEquals(0f,evaluator.poseAt(-1.0).x,0f)
+        assertEquals(2f,evaluator.poseAt(3000.0).x,0f)
+    }
+    @Test fun positionsUseCanvasCenterAndKeepOffscreenPlacement() {
+        val factors = ClipPositionCoordinates.fittedFactors(16f/9,9f/16)
+        assertEquals(0f,ClipPositionCoordinates.displayX(0f,factors.first),0f)
+        assertEquals(1.5f,ClipPositionCoordinates.displayX(ClipPositionCoordinates.storedX(1.5f,factors.first),factors.first),.00001f)
+        assertEquals(-1.5f,ClipPositionCoordinates.displayY(ClipPositionCoordinates.storedY(-1.5f,factors.second),factors.second),.00001f)
+        val partial = pipPlacement(1.05f,.5f,.4f)
+        assertTrue(partial.visible)
+        assertEquals(1.1f,partial.backgroundX-partial.overlayX*.4f,.0001f)
+        assertFalse(pipPlacement(2f,.5f,.4f).visible)
+    }
+    @Test fun reverseSettingsAndTrimmedTimelineLength() {
+        assertEquals(2160 to 3840,ReverseVideoSettings(3840,60).outputDimensions(2160,3840))
+        assertEquals(1280 to 720,ReverseVideoSettings(3840,60).outputDimensions(1280,720))
+        assertEquals(59.94,ReverseVideoSettings().outputFPS(59.94),0.0)
+        assertEquals(60.0,ReverseVideoSettings(3840,60).outputFPS(30.0),0.0)
+        val source = EditClip(fileName="source.mp4",start=2.0,end=10.0,sourceDuration=12.0,speed=2.0,
+            appearance=ClipAppearance().withKey(2.0,ClipPose(x=0f)).withKey(10.0,ClipPose(x=1f)))
+        val reversed = source.reversed("reversed.mp4",4.04)
+        assertEquals(source.id,reversed.id)
+        assertEquals(source.duration,reversed.duration,1e-9)
+        assertEquals(1f,reversed.appearance.poseAt(0.0).x,0f)
+        assertEquals(0f,reversed.appearance.poseAt(4.0).x,0f)
+        assertTrue(reversed.isToolApplied("역재생"))
     }
 
     @Test fun expandedCatalogHasRealAnimationSamples() {

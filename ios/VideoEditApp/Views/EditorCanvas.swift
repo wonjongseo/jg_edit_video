@@ -273,7 +273,7 @@ extension EditorView {
                 guard let base = canvasDragOrigin else { return }
                 let raw = CGPoint(x: base.x + value.translation.width / visible.width,
                                   y: base.y + value.translation.height / visible.height)
-                let result = CanvasCenterSnap.resolve(raw: raw, canvas: visible, previous: canvasSnap)
+                let result = CanvasCenterSnap.resolve(raw: raw, canvas: visible, previous: canvasSnap, allowOffCanvas: true)
                 if result.axes != canvasSnap && ((result.axes.x && !canvasSnap.x) || (result.axes.y && !canvasSnap.y)) {
                     UISelectionFeedbackGenerator().selectionChanged()
                 }
@@ -442,11 +442,12 @@ extension EditorView {
             canvasPrecisionSlider("크기", value: canvasDraft?.clip.canvasScale ?? 1, range: 0.3...3, multiplier: 100, resetValue: 1) { value in
                 updateCanvasClip(immediate: false) { $0.canvasScale = value }
             }.id("zoom")
-            canvasPrecisionSlider("가로 위치 (X)", value: Double(canvasPosition.x)*2-1, range: -1...1, multiplier: 100, resetValue: 0) { value in
-                setCanvasPosition(x: (value+1)/2)
+            Text("중앙 0% · 화면 너비/높이 기준").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            canvasPrecisionSlider("가로 위치 (X)", value: EditorPositionCoordinates.offset(canvasPosition.x), range: EditorPositionCoordinates.offsetRange, multiplier: 100, resetValue: 0) { value in
+                setCanvasPosition(x: EditorPositionCoordinates.stored(value))
             }.id("position.x")
-            canvasPrecisionSlider("세로 위치 (Y)", value: Double(canvasPosition.y)*2-1, range: -1...1, multiplier: 100, resetValue: 0) { value in
-                setCanvasPosition(y: (value+1)/2)
+            canvasPrecisionSlider("세로 위치 (Y)", value: EditorPositionCoordinates.offset(canvasPosition.y), range: EditorPositionCoordinates.offsetRange, multiplier: 100, resetValue: 0) { value in
+                setCanvasPosition(y: EditorPositionCoordinates.stored(value))
             }.id("position.y")
             HStack {
                 Text("위치 맞춤").font(.system(size: 12, weight: .semibold))
