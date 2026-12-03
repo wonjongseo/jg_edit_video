@@ -95,6 +95,7 @@ extension EditorView {
         if cache.state == editorProject, cache.audioStarts == audioSourceStarts,
            cache.audioEnds == audioSourceEnds, cache.audioDurations == audioDurations { return }
         let duration = project.duration
+        let projectChanged = cache.state != editorProject
         cache.duration = duration
         cache.state = editorProject
         cache.audioStarts = audioSourceStarts
@@ -108,12 +109,15 @@ extension EditorView {
             audioSourceEnds[$0.file] != nil && cueRange($0) != nil
         } + (project.cues ?? [])
         cache.cueByID = Dictionary(cache.cues.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var cursor = 0.0
-        cache.mainSegments = project.clips.map { clip in
-            defer { cursor += clip.duration }
-            return TimelineMainSegment(clip: clip, start: cursor)
+        // 오디오 메타데이터의 개별 완료는 메인 클립의 배치/색인을 다시 만들지 않습니다.
+        if projectChanged {
+            var cursor = 0.0
+            cache.mainSegments = project.clips.map { clip in
+                defer { cursor += clip.duration }
+                return TimelineMainSegment(clip: clip, start: cursor)
+            }
+            cache.mainIndex = FrameIntervalIndex(cache.mainSegments) { ($0.start, $0.start+$0.clip.duration) }
         }
-        cache.mainIndex = FrameIntervalIndex(cache.mainSegments) { ($0.start, $0.start+$0.clip.duration) }
         var rows: [StudioTrack] = []
         for (index, layer) in (project.videoLayers ?? []).enumerated() {
             rows.append(StudioTrack(id: .pip(layer.id), title: "영상 \(index + 2)", icon: "rectangle.on.rectangle",
@@ -165,11 +169,18 @@ extension EditorView {
     var studioTracks: [StudioTrack] { ensureTimelineReadCache(); return timelineReadCache.tracks }
     var studioLanes: [StudioLane] { ensureTimelineReadCache(); return timelineReadCache.lanes }
 
+    // 렌더링은 비동기로 전달되는 global frame이 아니라 현재 GeometryReader의 폭을 사용합니다.
+    func timelineRenderCenter(width: CGFloat, pps: CGFloat) -> Double {
+        TimelineZoomLayout.center(playhead: playhead, offset: timelineViewportOffset,
+            duration: project.duration, width: width, zoom: pps / 60)
+    }
+
     func visibleMainSegments(width: CGFloat, pps: CGFloat) -> [TimelineMainSegment] {
         ensureTimelineReadCache()
         guard width > 0, pps > 0 else { return [] }
         let half = Double(width / (2*pps))
-        var segments = timelineReadCache.mainIndex.overlapping(from: timelineCenterTime-half, to: timelineCenterTime+half)
+        let center = timelineRenderCenter(width: width, pps: pps)
+        var segments = timelineReadCache.mainIndex.overlapping(from: center-half, to: center+half)
         // A held/trimmed clip must keep its identity even as edge autoscroll moves its original range offscreen.
         for id in [selectedClipID, clipDragID, trimDragClipID].compactMap({ $0 }) {
             if !segments.contains(where: { $0.clip.id == id }),
@@ -184,7 +195,8 @@ extension EditorView {
         ensureTimelineReadCache()
         guard width > 0, pps > 0 else { return [] }
         let half = Double(width / (2*pps))
-        var clips = timelineReadCache.laneIndexes[lane.id]?.overlapping(from: timelineCenterTime-half,to: timelineCenterTime+half) ?? []
+        let center = timelineRenderCenter(width: width, pps: pps)
+        var clips = timelineReadCache.laneIndexes[lane.id]?.overlapping(from: center-half,to: center+half) ?? []
         // 드래그 대상으로 선택된 클립의 동일 뷰와 제스처를 유지합니다.
         for id in [trackDrag?.id, selectedTrack].compactMap({ $0 }) {
             if let row = timelineReadCache.rowByID[id], row.rowID == lane.id,
@@ -254,7 +266,11 @@ extension EditorView {
                 let rulerHeight: CGFloat = compact || streamlined ? EditorAdaptiveLayout.compactTimelineRulerHeight : 26
                 let labelWidth: CGFloat = compact ? 78 : 94
                 let width = max(1, proxy.size.width - labelWidth)
-                let pps = 60 * timelineZoom
+                let zoom = (timelineHeldClip != nil || timelinePanTrim != nil) ? timelineZoom :
+                    TimelineZoomLayout.resolvedZoom(duration: project.duration, width: width,
+                                                    requested: timelineZoom, fitActive: timelineFitActive)
+                let pps = 60 * zoom
+                let center = timelineRenderCenter(width: width, pps: pps)
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).frame(width: labelWidth)
@@ -271,7 +287,9 @@ extension EditorView {
                                     }
                             })
                         Rectangle().fill(AppTheme.accent).frame(width: 2)
-                            .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - 1 - CGFloat(timelineCenterTime - playhead) * pps).allowsHitTesting(false)
+                            .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - 1 - CGFloat(center - playhead) * pps)
+                            .transaction { $0.animation = nil; $0.disablesAnimations = true }
+                            .allowsHitTesting(false)
                     }
                 }
                 .clipped()
@@ -365,7 +383,8 @@ extension EditorView {
     }
 
     func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
-        ScrollViewReader { scrollProxy in
+        let center = timelineRenderCenter(width: width, pps: pps)
+        return ScrollViewReader { scrollProxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: trackLaneSpacing) {
                     VStack(spacing: 0) {
@@ -379,9 +398,10 @@ extension EditorView {
                                 ForEach(visibleMainSegments(width: width, pps: pps)) { segment in
                                     let clip = segment.clip
                                     let tileWidth = max(1, pps * clip.duration)
-                                    clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: segment.start)
+                                    clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: segment.start, center: center)
                                         .frame(width: tileWidth)
-                                        .offset(x: width / 2 + CGFloat(segment.start - timelineCenterTime) * pps)
+                                        .offset(x: width / 2 + CGFloat(segment.start - center) * pps)
+                                        .transition(.identity)
                                         .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
                                 }
                                 if motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
@@ -390,6 +410,8 @@ extension EditorView {
                                         .zIndex(10)
                                 }
                             }.frame(width: width, height: mainTimelineLaneHeight, alignment: .leading).clipped()
+                                // 탐색/메타데이터 변경에 따른 클립의 삽입·이동을 애니메이션하지 않습니다.
+                                .transaction { $0.animation = nil; $0.disablesAnimations = true }
                                 .contentShape(Rectangle())
                         }
                     }.id("motion-main-lane")
@@ -618,7 +640,7 @@ extension EditorView {
     }
 
     func mediaBoundaryOverlay(width: CGFloat, pps: CGFloat) -> some View {
-        let groups = TimelineMediaBoundary.groups(in: project.clips, center: timelineCenterTime,
+        let groups = TimelineMediaBoundary.groups(in: project.clips, center: timelineRenderCenter(width: width, pps: pps),
                                                   width: width, pixelsPerSecond: pps)
         return ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
@@ -937,16 +959,17 @@ extension EditorView {
     }
 
     func studioRuler(width: CGFloat, pps: CGFloat) -> some View {
-        ZStack {
+        let center = timelineRenderCenter(width: width, pps: pps)
+        return ZStack {
             Canvas { context, size in
                 let interval = TimelineZoomLayout.tickInterval(pps: pps)
-                let low = max(0, timelineCenterTime - Double(width / 2 / pps))
-                let high = min(project.duration, timelineCenterTime + Double(width / 2 / pps))
+                let low = max(0, center - Double(width / 2 / pps))
+                let high = min(project.duration, center + Double(width / 2 / pps))
                 let first = Int(ceil(low / interval)), last = Int(floor(high / interval))
                 guard first <= last else { return }
                 for tick in first...last {
                     let time = Double(tick) * interval
-                    let x = width / 2 + CGFloat(time - timelineCenterTime) * pps
+                    let x = width / 2 + CGFloat(time - center) * pps
                     context.fill(Path(CGRect(x: x, y: 16, width: 1, height: 8)), with: .color(AppTheme.secondaryText))
                     context.draw(Text(interval < 1 ? String(format: interval < 0.1 ? "%.2fs" : "%.1fs", time) : time.timeLabel)
                         .font(.system(size: 9, design: .monospaced)).foregroundStyle(AppTheme.secondaryText),
@@ -954,11 +977,12 @@ extension EditorView {
                 }
             }.allowsHitTesting(false)
             Image(systemName: "triangle.fill").rotationEffect(.degrees(180)).font(.system(size: 10))
-                .foregroundStyle(AppTheme.accent).offset(x: -CGFloat(timelineCenterTime - playhead) * pps, y: 8).allowsHitTesting(false)
+                .foregroundStyle(AppTheme.accent).offset(x: -CGFloat(center - playhead) * pps, y: 8).allowsHitTesting(false)
         }.frame(width: width).contentShape(Rectangle())
+            .transaction { $0.animation = nil; $0.disablesAnimations = true }
             .gesture(scrubGesture(pps: pps))
             .simultaneousGesture(SpatialTapGesture().onEnded { event in
-                let raw = timelineCenterTime + Double((event.location.x - width / 2) / pps)
+                let raw = center + Double((event.location.x - width / 2) / pps)
                 var snap = TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes)
                 let target = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled)
                 if snap.latched != nil { UISelectionFeedbackGenerator().selectionChanged() }
@@ -1100,6 +1124,7 @@ extension EditorView {
                 .simultaneousGesture(TapGesture().onEnded { _ in clearTimelineSelection() })
             ForEach(visibleLaneClips(lane, width: width, pps: pps)) { clip in
                 timelineClip(clip, width: width, pps: pps, laneHeight: height)
+                    .transition(.identity)
                     .zIndex(trackDrag?.id == clip.id ? 2 : selectedTrack == clip.id ? 1 : 0)
             }
         }.frame(width: width, height: height, alignment: .leading).clipped()
@@ -1129,13 +1154,14 @@ extension EditorView {
     }
 
     func timelineAudioSlice(_ row: StudioTrack, range: ClosedRange<Double>, width: CGFloat, pps: CGFloat) -> TimelineAudioSlice? {
+        let center = timelineRenderCenter(width: width, pps: pps)
         if let visible = TimelineAudioSlice.make(start: range.lowerBound, end: range.upperBound,
-                                                  center: timelineCenterTime, pixelsPerSecond: pps, viewportWidth: width) {
+                                                  center: center, pixelsPerSecond: pps, viewportWidth: width) {
             return visible
         }
         // 활성 드래그 도중 클립이 화면 밖으로 나가도 같은 View/제스처를 유지합니다.
         guard trackDrag?.id == row.id else { return nil }
-        let right = range.lowerBound >= timelineCenterTime
+        let right = range.lowerBound >= center
         return TimelineAudioSlice(x: right ? max(0, width - 1) : 0, width: 1,
                                   startFraction: right ? 0 : 0.999, endFraction: right ? 0.001 : 1,
                                   showsStart: false, showsEnd: false)
@@ -1315,7 +1341,7 @@ extension EditorView {
                     motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, active: interactive, markerY: 5, visualTarget: target)
                 }
             }
-            .offset(x: width / 2 + CGFloat(range.lowerBound - timelineCenterTime) * pps)
+            .offset(x: width / 2 + CGFloat(range.lowerBound - timelineRenderCenter(width: width, pps: pps)) * pps)
             .accessibilityLabel("\(row.title), \(range.lowerBound.timeLabel)부터 \(range.upperBound.timeLabel)까지\(locked ? ", 잠김" : "")\(hidden ? ", 숨김 또는 음소거" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityHint("탭하여 선택, 길게 누른 후 좌우로 드래그하여 이동")
@@ -1797,7 +1823,7 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
-    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat, segmentStart: Double) -> some View {
+    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat, segmentStart: Double, center: Double) -> some View {
         let selected = selectedClipID == clip.id && selectedTrack == nil
         let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
         let paired = linked && selectedTrack == .cue(clip.id)
@@ -1807,7 +1833,7 @@ extension EditorView {
                 ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
                                    start: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.start ?? clip.start) : clip.start,
                                    end: trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.end ?? clip.end) : clip.end,
-                                   viewportStart: (timelineCenterTime - segmentStart) * Double(clipWidth) / max(0.000001,clip.duration) - Double(timelineWidth)/2,
+                                   viewportStart: (center - segmentStart) * Double(clipWidth) / max(0.000001,clip.duration) - Double(timelineWidth)/2,
                                    viewportWidth: timelineWidth)
                 Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
             }.overlay(alignment: .topTrailing) {
@@ -1822,7 +1848,10 @@ extension EditorView {
                         .accessibilityHidden(true)
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? AppTheme.accent : paired ? AppTheme.accent.opacity(0.75) : .clear, lineWidth: 2))
+            // 썸네일 로딩 전에도 각 클립의 영역/경계를 즉시 식별할 수 있습니다.
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
+                selected ? AppTheme.accent : paired ? AppTheme.accent.opacity(0.75) : AppTheme.secondaryText.opacity(0.36),
+                lineWidth: selected || paired ? 2 : 1))
                 .simultaneousGesture(TapGesture().onEnded {
                     guard canSelectTimelineClipByTap else { return }
                     selectMainTimelineClip(clip)

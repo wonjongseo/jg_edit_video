@@ -520,3 +520,135 @@ struct CaptionLanguagePicker: View {
         loaded = true
     }
 }
+
+
+// 텍스트 입력 전용 언어 목록. 실제 지원 언어와 지역만 알려진 미지원 언어를 구분합니다.
+struct TextDictationLanguagePicker: View {
+    @Binding var selection: String
+    let onSelect: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var entries: [CaptionLanguageCatalog.Entry] = []
+    @State private var search = ""
+    @State private var loading = true
+    @State private var revision = UUID()
+
+    private var filtered: [CaptionLanguageCatalog.Entry] {
+        guard !search.isEmpty else { return entries }
+        return entries.filter {
+            displayName($0).localizedCaseInsensitiveContains(search) ||
+            $0.id.localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    private func displayName(_ entry: CaptionLanguageCatalog.Entry) -> String {
+        Locale.current.localizedString(forIdentifier: entry.id) ?? entry.id
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                systemLanguageSection
+                supportedLanguageSection
+                unsupportedLanguageSection
+            }
+            .searchable(text: $search, prompt: "언어 검색")
+            .navigationTitle("음성 입력 언어")
+            .navigationBarTitleDisplayMode(.inline)
+            .tint(AppTheme.accent)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorHeaderActionButton(.cancel, label: "음성 입력 언어 닫기") { dismiss() }
+                }
+            }
+            .task { await reload() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await reload() } }
+            }
+        }
+    }
+
+    private var systemLanguageSection: some View {
+        Section {
+            Button {
+                choose("")
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("시스템 언어")
+                        Text(Locale.current.localizedString(forIdentifier: TextDictationPolicy.requestedLocale("").identifier)
+                             ?? TextDictationPolicy.requestedLocale("").identifier)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if selection.isEmpty { Image(systemName: "checkmark") }
+                }
+            }
+            Button("지원 언어 다시 확인") { Task { await reload() } }
+            Button("FRAME 설정 열기") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+        } footer: {
+            Text("기기 내 인식만 사용합니다. 최신 OS에서 언어 모델을 처음 준비할 때 다운로드가 필요할 수 있습니다. 구형 OS에서는 시스템 설정의 키보드 및 받아쓰기/Siri 언어를 확인해 주세요. 관리 기기의 제한은 관리자에게 문의해야 합니다.")
+        }
+    }
+
+    private var supportedLanguageSection: some View {
+        Section("기기 내 음성 인식 지원 언어") {
+            if loading { ProgressView("지원 언어 확인 중…") }
+            else if filtered.filter(\.offline).isEmpty {
+                Text(search.isEmpty ? "현재 확인된 지원 언어가 없습니다." : "검색 결과가 없습니다.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(filtered.filter(\.offline)) { entry in
+                Button { choose(entry.recognitionIdentifier) } label: {
+                    languageRow(entry)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var unsupportedLanguageSection: some View {
+        if !filtered.filter({ !$0.offline }).isEmpty {
+            Section("현재 기기 내 인식 미지원") {
+                ForEach(filtered.filter { !$0.offline }) { entry in
+                    languageRow(entry).foregroundStyle(.secondary).accessibilityHint("현재 선택할 수 없습니다.")
+                }
+            }
+        }
+    }
+
+    private func languageRow(_ entry: CaptionLanguageCatalog.Entry) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(displayName(entry))
+                Text(entry.offline ? entry.id : entry.id + " · 현재 오프라인 미지원")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !selection.isEmpty &&
+                CaptionLanguageCatalog.canonicalIdentifier(selection).lowercased() == entry.id.lowercased() {
+                Image(systemName: "checkmark")
+            }
+        }
+    }
+
+    private func choose(_ identifier: String) {
+        selection = identifier
+        onSelect()
+        dismiss()
+    }
+
+    @MainActor
+    private func reload() async {
+        let current = UUID()
+        revision = current
+        loading = true
+        let languages = await TextDictationController.supportedLanguages()
+        guard !Task.isCancelled, revision == current else { return }
+        entries = languages
+        loading = false
+    }
+}

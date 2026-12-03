@@ -208,7 +208,7 @@ struct HomeView: View {
                     MediaSelectionView { assets in Task { await importAssets(assets) } }
                 }
                 .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
-                .navigationDestination(item: $activeProject) { project in EditorView(project: project) }
+                .navigationDestination(item: $activeProject) { project in EditorView(project: project, initialCursor: library.editorCursor(for: project)) }
                 .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) {} } message: { Text(errorMessage ?? "") }
                 .alert("프로젝트 이름 변경", isPresented: Binding(get: { editingNameProject != nil }, set: { if !$0 { editingNameProject = nil } })) {
                     TextField("프로젝트 이름", text: $projectName)
