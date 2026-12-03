@@ -97,7 +97,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         } else {
             // 로컬 전용으로 전환해도 원격 이력은 삭제하지 않는다. 대기 작업이 이미 공개될 수 있으므로 끝내도록 안내.
             guard let link = state.links[project.id], link.pendingRevision == nil,
-                  !link.pendingDelete, !link.pendingRestore, link.trashDate == nil else { throw ProjectBackupError.busy }
+                  !link.pendingDelete, !link.pendingRestore, link.trashDate == nil else { throw ProjectBackupError.pendingSync }
             state.links.removeValue(forKey: project.id); state.detached.insert(project.id)
         }
         try commit(state)
@@ -215,6 +215,7 @@ final class ProjectSyncCoordinator: ObservableObject {
     }
 
     func refresh(backup: ProjectBackupCoordinator) async throws {
+        guard !backup.editing else { throw ProjectBackupError.editingActive }
         guard !running else { throw ProjectBackupError.busy }
         running = true; defer { running = false }
         try await refreshHeaders(backup: backup, automatic: false)
@@ -225,14 +226,40 @@ final class ProjectSyncCoordinator: ObservableObject {
     // 수동 작업, 편집 중인 프로젝트, 또는 다른 창의 수동 작업을 강제로 취소하지 않습니다.
     func performForeground<T>(backup: ProjectBackupCoordinator, operation: @MainActor () async throws -> T) async throws -> T {
         try await backup.withForegroundOperation {
-            try await ProjectCloudHandoff.waitUntilReady {
-                ProjectCloudHandoff.decision(editing: backup.editing, syncRunning: running,
-                    syncAutomatic: runningAutomatically, backupRunning: backup.automaticBackupRunning,
-                    transferBusy: backup.busy, transferAutomatic: backup.automatic)
-            }
-            try Task.checkCancellation()
-            guard !backup.editing else { throw ProjectBackupError.busy }
+            try await waitForHandoff(backup: backup)
+            guard !backup.editing else { throw ProjectBackupError.editingActive }
             return try await operation()
+        }
+    }
+
+    private func waitForHandoff(backup: ProjectBackupCoordinator, allowsEditing: Bool = false) async throws {
+        try await ProjectCloudHandoff.waitUntilReady {
+            ProjectCloudHandoff.decision(editing: backup.editing, syncRunning: running,
+                syncAutomatic: runningAutomatically, backupRunning: backup.automaticBackupRunning,
+                transferBusy: backup.busy, transferAutomatic: backup.automatic, allowsEditing: allowsEditing)
+        }
+        try Task.checkCancellation()
+    }
+
+    // 계정/프로젝트별 연결 설정은 로컬 ledger 변경입니다. 편집 세션을 해제하지 않고 변경할 수 있으며
+    // 미디어 전송·로컬 설치·원격 삭제는 여전히 편집 중 금지입니다.
+    func updateEnabled(_ value: Bool, backup: ProjectBackupCoordinator) async throws {
+        try await backup.withForegroundOperation(allowsEditing: true) {
+            try await waitForHandoff(backup: backup, allowsEditing: true)
+            try setEnabled(value)
+            errorMessage = nil
+            if value { nextAttempt = .distantPast }
+            // 편집기 설정에서는 첫 목록 조회도 홈으로 복귀할 때까지 미룹니다.
+            guard value, !backup.editing else { return }
+            do { try await refresh(backup: backup) }
+            catch ProjectBackupError.editingActive { return }
+        }
+    }
+
+    func updateLinked(_ project: EditProject, value: Bool, backup: ProjectBackupCoordinator) async throws {
+        try await backup.withForegroundOperation(allowsEditing: true) {
+            try await waitForHandoff(backup: backup, allowsEditing: true)
+            try setLinked(project, value: value)
         }
     }
 

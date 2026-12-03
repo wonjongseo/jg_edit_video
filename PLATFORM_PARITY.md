@@ -352,3 +352,6 @@ DATA-002 백업/파일 교환 유지. 실시간 공동 편집·원격 이력 자
 - v1.1.76 EXPORT-001/QA-23g: 해상도/FPS 증가 및 HDR/코덱 적응형 목표율, 고정 예산·상하한 UX/추천값은 Apple에 반영; 실제 기기 검증 대기. Android 후속 대응.
 
 - v1.1.79 DATA-002/003/QA-26f: iPhone/iPad/Mac Catalyst 공통 자동 작업 인계 및 수동 예약 수정. 다중 창·기기 iCloud 실측 및 Xcode 확인 대기. Android 보류.
+
+
+- v1.1.80 DATA-002/003/QA-26g/QA-27a-1: 편집기 설정 ON/OFF와 실제 전송 분리 및 잔존 프레임 대표 이미지 추출 개선을 iPhone/iPad/Mac Catalyst 공통 코드에 반영. 실기기/iCloud/Apple SDK QA 대기. Android 보류.

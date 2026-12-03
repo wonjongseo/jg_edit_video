@@ -16,6 +16,7 @@ struct ProjectSyncView: View {
     init(initialProjectID: UUID? = nil) { self.initialProjectID = initialProjectID }
 
     private var locked: Bool { operation != nil || sync.running || backup.busy || backup.foregroundOperationActive }
+    private var transferLocked: Bool { locked || backup.editing }
     private var waitingForAutomaticWork: Bool {
         operation != nil && (sync.runningAutomatically || backup.automaticBackupRunning || backup.automatic)
     }
@@ -74,10 +75,14 @@ struct ProjectSyncView: View {
         Section("기기 간 동기화") {
             Toggle("프로젝트 동기화 사용", isOn: Binding(get: { sync.enabled }, set: { value in
                 if value { consent = true }
-                else { perform { try sync.setEnabled(false) } }
+                else { start { try await sync.updateEnabled(false, backup: backup) } }
             })).disabled(locked)
             Text("선택한 프로젝트만 같은 Apple 계정의 기기에서 공유합니다. 기존 자동 백업과 별개입니다.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            if backup.editing {
+                Text("편집을 종료하고 홈으로 돌아가면 동기화 및 백업 작업을 실행할 수 있습니다.")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
             if !sync.enabled, let error = sync.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.orange)
             }
@@ -86,7 +91,7 @@ struct ProjectSyncView: View {
                     .font(.caption).foregroundStyle(.orange)
             }
         }.confirmationDialog("프로젝트 동기화 사용", isPresented: $consent, titleVisibility: .visible) {
-            Button("동기화 켜기") { perform { try sync.setEnabled(true); try await sync.refresh(backup: backup) } }
+            Button("동기화 켜기") { start { try await sync.updateEnabled(true, backup: backup) } }
             Button("취소", role: .cancel) {}
         } message: {
             Text("동기화에 선택한 프로젝트의 미디어와 편집 정보가 본인의 iCloud에 저장됩니다. 계정 변경 시 기존 로컬 작업은 보존되고 다시 동의해야 합니다.")
@@ -107,8 +112,8 @@ struct ProjectSyncView: View {
                 Text("일부 버전 관계를 아직 확인하지 못했습니다. 확인될 때까지 자동 적용하지 않습니다.")
                     .font(.caption).foregroundStyle(.orange)
             }
-            Button("동기화 목록 새로고침") { perform { try await sync.refresh(backup: backup) } }.disabled(locked)
-            Button("지금 동기화 확인") { perform { try await sync.syncNow(library: library, backup: backup) } }.disabled(locked)
+            Button("동기화 목록 새로고침") { perform { try await sync.refresh(backup: backup) } }.disabled(transferLocked)
+            Button("지금 동기화 확인") { perform { try await sync.syncNow(library: library, backup: backup) } }.disabled(transferLocked)
             Text("홈에서 자동 확인합니다. 편집 중에는 준비와 적용을 중단합니다. Wi-Fi·충전 설정은 백업과 같습니다.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
         }
@@ -119,13 +124,13 @@ struct ProjectSyncView: View {
             ForEach(projects) { project in
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle(project.name, isOn: Binding(get: { sync.linked(project.id) }, set: { value in
-                        perform { try sync.setLinked(project, value: value) }
+                        start { try await sync.updateLinked(project, value: value, backup: backup) }
                     })).disabled(locked)
                     Text(LocalizedStringKey(sync.stateKey(project))).font(.caption).foregroundStyle(AppTheme.secondaryText)
                     if sync.hasRemoteUpdate(project) {
                         Button("새 버전 다운로드") { perform {
                             _ = try await sync.open(project.id, library: library, backup: backup)
-                        } }.disabled(locked)
+                        } }.disabled(transferLocked)
                     }
                 }
             }
@@ -141,11 +146,11 @@ struct ProjectSyncView: View {
                     revisionLabel(revision)
                     HStack {
                         Button("다운로드") { perform { _ = try await sync.open(revision.projectID, library: library, backup: backup) } }
-                            .disabled(locked || !sync.uploaded.contains(revision.id))
+                            .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                         if !library.projects.contains(where: { $0.id == revision.projectID }) {
                             Spacer()
                             Button("삭제", role: .destructive) { remoteDelete = revision }
-                                .disabled(locked || !sync.uploaded.contains(revision.id))
+                                .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                         }
                     }.buttonStyle(.bordered)
                 }
@@ -170,9 +175,9 @@ struct ProjectSyncView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             revisionLabel(revision)
                             Button("이 버전 선택") { selection = revision; restoreSelection = false }
-                                .disabled(locked || !sync.uploaded.contains(revision.id))
+                                .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                             Button("복사본으로 가져오기") { perform { _ = try await sync.copyVersion(revision, library: library, backup: backup) } }
-                                .disabled(locked || !sync.uploaded.contains(revision.id))
+                                .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                         }.buttonStyle(.bordered)
                     }
                 }
@@ -199,7 +204,7 @@ struct ProjectSyncView: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 revisionLabel(revision)
                                 Button("복사본으로 가져오기") { perform { _ = try await sync.copyVersion(revision, library: library, backup: backup) } }
-                                    .disabled(locked || !sync.uploaded.contains(revision.id))
+                                    .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                             }
                         }
                     }
@@ -213,7 +218,7 @@ struct ProjectSyncView: View {
             ForEach(pendingTrash) { project in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(project.name)
-                    Button("로컬 삭제 취소") { perform { try sync.undoLocalDelete(project.id) } }.disabled(locked)
+                    Button("로컬 삭제 취소") { perform { try sync.undoLocalDelete(project.id) } }.disabled(transferLocked)
                 }
             }
             if sync.enabled {
@@ -221,7 +226,7 @@ struct ProjectSyncView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         revisionLabel(revision)
                         Button("휴지통에서 복원") { restoreSelection = true; selection = revision }
-                            .disabled(locked || !sync.uploaded.contains(revision.id))
+                            .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                     }
                 }
             }
@@ -255,12 +260,16 @@ struct ProjectSyncView: View {
     }
 
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
+        start { try await sync.performForeground(backup: backup, operation: action) }
+    }
+
+    private func start(_ action: @escaping @MainActor () async throws -> Void) {
         // 확인창을 열고 기다리는 사이 자동 작업이 시작되었더라도 확인 요청을 버리지 않습니다.
         guard operation == nil else { return }
         failure = nil
         operation = Task { @MainActor in
             defer { operation = nil }
-            do { try await sync.performForeground(backup: backup, operation: action) }
+            do { try await action() }
             catch is CancellationError {}
             catch let error { failure = error.localizedDescription }
         }

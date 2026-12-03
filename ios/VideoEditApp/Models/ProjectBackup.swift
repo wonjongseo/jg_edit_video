@@ -8,7 +8,7 @@ extension UTType {
 }
 
 enum ProjectBackupError: LocalizedError {
-    case unavailable, invalid, missing, changed, storage, busy, uploadPending, unsupportedAssets
+    case unavailable, invalid, missing, changed, storage, busy, editingActive, pendingSync, uploadPending, unsupportedAssets
     var errorDescription: String? {
         let key: String
         switch self {
@@ -18,6 +18,8 @@ enum ProjectBackupError: LocalizedError {
         case .changed: key = "백업 중 프로젝트가 변경되었습니다. 다시 시도해 주세요."
         case .storage: key = "백업 또는 복원에 필요한 저장 공간이 부족합니다."
         case .busy: key = "다른 백업 또는 복원 작업이 진행 중입니다."
+        case .editingActive: key = "편집을 종료하고 홈으로 돌아가면 동기화 및 백업 작업을 실행할 수 있습니다."
+        case .pendingSync: key = "전송 대기 중인 동기화 작업을 완료한 뒤 연결을 해제해 주세요."
         case .uploadPending: key = "iCloud 업로드가 완료되지 않았습니다."
         case .unsupportedAssets: key = "이 빌드에 필요한 내장 스티커가 없습니다. Full 빌드에서 복원해 주세요."
         }

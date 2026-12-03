@@ -25,8 +25,14 @@ assert "min(maxHeight, max(1, minimumHeight, height))" in read("Views/Theme.swif
 home = read("Views/HomeView.swift")
 assert ".task(id: thumbnailRequest)" in home
 assert "start = clip.physicalSampleTime(clip.start)" in home
-assert "requestedTimeToleranceBefore = .zero" in home
-assert "actualTime.seconds < request.end" in home and "try Task.checkCancellation()" in home
+assert "actual >= start - frameDuration - Self.epsilon && actual < end" in home
+assert "window.accepts(actualTime.seconds)" in home
+assert "retained.insertTimeRange(CMTimeRange(start: sampleStart, end: sampleEnd)" in home
+assert "try Task.checkCancellation()" in home and "cache.totalCostLimit = 32 * 1024 * 1024" in home
+assert "if loadedRequest == request, thumbnail != nil { return }" in home
+tests = (app.parent / "VideoEditAppTests/ProjectModelTests.swift").read_text()
+assert "testProjectThumbnailSampleWindowNeverUsesDeletedIntro" in tests
+assert "testProjectThumbnailDecodesTrimmedVideoAndStillCarrier" in tests
 sheet = read("Views/ExportSheet.swift")
 geometry = sheet.split("private var geometryControls", 1)[1].split("@MainActor", 1)[0]
 assert "LazyVGrid" in geometry and "count: 3" in geometry

@@ -588,6 +588,112 @@ struct ProjectThumbnailRequest: Hashable {
     }
 }
 
+// 트림 경계가 실제 프레임 사이에 있으면 그 경계를 덮는 직전 프레임도 유효합니다.
+struct ProjectThumbnailWindow {
+    let start: Double
+    let end: Double
+    let frameDuration: Double
+    private static let epsilon = 1.0 / 60_000
+
+    init?(request: ProjectThumbnailRequest, trackStart: Double, trackEnd: Double, frameDuration: Double) {
+        guard trackStart.isFinite, trackEnd.isFinite, trackEnd > trackStart else { return nil }
+        let lower = max(0, trackStart, request.start)
+        let upper = min(trackEnd, request.start == request.end ? lower + 0.5 : request.end)
+        guard lower < upper else { return nil }
+        start = lower; end = upper
+        self.frameDuration = frameDuration.isFinite && frameDuration > 0 ? min(frameDuration, 1) : 1.0 / 30
+    }
+
+    var candidates: [Double] {
+        let length = end - start
+        return [start, start + min(frameDuration / 2, length / 2),
+                start + min(frameDuration * 1.5, length / 2), start + length / 2]
+    }
+
+    func accepts(_ actual: Double) -> Bool {
+        actual.isFinite && actual >= start - frameDuration - Self.epsilon && actual < end
+    }
+}
+
+@MainActor
+enum ProjectThumbnailLoader {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 100
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    private static func generator(_ asset: AVAsset) -> AVAssetImageGenerator {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 240, height: 240)
+        return generator
+    }
+
+    static func image(for request: ProjectThumbnailRequest) async throws -> UIImage? {
+        try Task.checkCancellation()
+        guard let values = try? request.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let size = values.fileSize, let modified = values.contentModificationDate else { return nil }
+        let key = "\(request.clipID)|\(request.url.path)|\(request.start.bitPattern)|\(request.end.bitPattern)|\(size)|\(modified.timeIntervalSinceReferenceDate)" as NSString
+        if let image = cache.object(forKey: key) { return image }
+
+        let asset = AVURLAsset(url: request.url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { return nil }
+        let range = try await track.load(.timeRange)
+        let nominal = Double((try? await track.load(.nominalFrameRate)) ?? 0)
+        let minimum = (try? await track.load(.minFrameDuration))?.seconds ?? 0
+        let frameDuration = max(minimum.isFinite ? minimum : 0, nominal.isFinite && nominal > 0 ? 1 / nominal : 0)
+        guard let window = ProjectThumbnailWindow(request: request, trackStart: range.start.seconds,
+                trackEnd: CMTimeRangeGetEnd(range).seconds, frameDuration: frameDuration) else { return nil }
+
+        let decoder = generator(asset)
+        var decoded: CGImage?
+        for target in window.candidates {
+            try Task.checkCancellation()
+            // 삭제한 구간의 임의 키프레임은 사용하지 않고, 경계를 덮는 한 프레임만 허용합니다.
+            decoder.requestedTimeToleranceBefore = CMTime(seconds: window.frameDuration, preferredTimescale: 60_000)
+            decoder.requestedTimeToleranceAfter = CMTime(seconds: max(0, min(window.frameDuration, window.end - target - 1.0 / 60_000)), preferredTimescale: 60_000)
+            if let (image, actualTime) = try? await decoder.image(at: CMTime(seconds: target, preferredTimescale: 60_000)),
+               window.accepts(actualTime.seconds) {
+                decoded = image
+                break
+            }
+        }
+
+        // 일부 VFR/HEVC 또는 짧은 트림의 실제 샘플 시각이 일반 허용 범위를 벗어날 수 있습니다.
+        // 남아 있는 소스 구간만 포함하는 가벼운 합성으로 첫 프레임을 다시 요청합니다.
+        if decoded == nil {
+            try Task.checkCancellation()
+            let composition = AVMutableComposition()
+            if let retained = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                let sampleStart = CMTime(seconds: window.start, preferredTimescale: 60_000)
+                let sampleEnd = CMTime(seconds: min(window.end, window.start + max(0.5, window.frameDuration)), preferredTimescale: 60_000)
+                if CMTimeCompare(sampleEnd, sampleStart) > 0 {
+                    try retained.insertTimeRange(CMTimeRange(start: sampleStart, end: sampleEnd), of: track, at: .zero)
+                    retained.preferredTransform = (try? await track.load(.preferredTransform)) ?? .identity
+                    try Task.checkCancellation()
+                    let fallback = generator(composition)
+                    let duration = CMTimeSubtract(sampleEnd, sampleStart).seconds
+                    let target = min(window.frameDuration / 2, duration / 2)
+                    fallback.requestedTimeToleranceBefore = CMTime(seconds: target, preferredTimescale: 60_000)
+                    fallback.requestedTimeToleranceAfter = CMTime(seconds: max(0, duration - target - 1.0 / 60_000), preferredTimescale: 60_000)
+                    if let (image, actualTime) = try? await fallback.image(at: CMTime(seconds: target, preferredTimescale: 60_000)),
+                       actualTime.seconds.isFinite, actualTime.seconds >= 0, actualTime.seconds < duration {
+                        decoded = image
+                    }
+                }
+            }
+        }
+
+        try Task.checkCancellation()
+        guard let decoded else { return nil }
+        let image = UIImage(cgImage: decoded)
+        cache.setObject(image, forKey: key, cost: decoded.bytesPerRow * decoded.height)
+        return image
+    }
+}
+
 private struct ProjectCard: View {
     let project: EditProject
     let thumbnailRequest: ProjectThumbnailRequest?
@@ -623,22 +729,13 @@ private struct ProjectCard: View {
 
     @MainActor private func loadThumbnail(_ request: ProjectThumbnailRequest?) async {
         guard !Task.isCancelled else { return }
+        if loadedRequest == request, thumbnail != nil { return }
         thumbnail = nil; loadedRequest = nil
-        guard let request, FileManager.default.fileExists(atPath: request.url.path) else { return }
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: request.url))
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 240, height: 240)
-        // 삭제된 앞 구간의 프레임으로 되돌아가지 않습니다. 첫 유효 영상 프레임을 허용합니다.
-        generator.requestedTimeToleranceBefore = .zero
-        let start = CMTime(seconds: request.start, preferredTimescale: 60_000)
-        let remaining = max(0, request.end - request.start)
-        generator.requestedTimeToleranceAfter = CMTime(seconds: max(0, min(0.5, remaining - 1.0 / 60_000)), preferredTimescale: 60_000)
+        guard let request else { return }
         do {
-            let (image, actualTime) = try await generator.image(at: start)
+            guard let image = try await ProjectThumbnailLoader.image(for: request) else { return }
             try Task.checkCancellation()
-            guard actualTime.seconds.isFinite, actualTime.seconds + 1.0 / 60_000 >= request.start,
-                  remaining == 0 || actualTime.seconds < request.end else { return }
-            thumbnail = UIImage(cgImage: image)
+            thumbnail = image
             loadedRequest = request
         } catch {
             // 취소된 복호화 결과가 새 요청의 썸네일을 지우지 않습니다.

@@ -28,7 +28,7 @@ struct ProjectBackupView: View {
 
     private var projects: [EditProject] { library.projects.filter { !sync.trashed($0.id) } }
     private var selectedProject: EditProject? { projects.first { $0.id == selected } }
-    private var locked: Bool { backup.busy || sync.running || backup.foregroundOperationActive || operation != nil }
+    private var locked: Bool { backup.editing || backup.busy || sync.running || backup.foregroundOperationActive || operation != nil }
     private var waitingForAutomaticWork: Bool {
         operation != nil && (sync.runningAutomatically || backup.automaticBackupRunning || backup.automatic)
     }
@@ -105,6 +105,10 @@ struct ProjectBackupView: View {
 
     private var statusSection: some View {
         Section("백업 상태") {
+            if backup.editing {
+                Text("편집을 종료하고 홈으로 돌아가면 동기화 및 백업 작업을 실행할 수 있습니다.")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
             Text(LocalizedStringKey(waitingForAutomaticWork ? "자동 작업 종료를 기다리는 중…" : backup.status))
             if let date = backup.lastUploaded {
                 LabeledContent("최근 확인된 백업", value: date.formatted(date: .abbreviated, time: .shortened))

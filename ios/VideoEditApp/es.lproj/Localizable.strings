@@ -816,3 +816,6 @@
 
 "최근 사용" = "Usados recientemente";
 "캔버스 밖은 출력에서 잘립니다." = "El contenido fuera del lienzo se recorta en la exportación.";
+
+"편집을 종료하고 홈으로 돌아가면 동기화 및 백업 작업을 실행할 수 있습니다." = "Termina la edición y vuelve al inicio para realizar la sincronización y la copia de seguridad.";
+"전송 대기 중인 동기화 작업을 완료한 뒤 연결을 해제해 주세요." = "Completa las transferencias pendientes de sincronización antes de desvincular.";

@@ -51,7 +51,7 @@ final class ProjectModelTests: XCTestCase {
     @MainActor
     func testCloudHandoffNeverInterruptsManualWorkAndCanCancelOrTimeout() async {
         XCTAssertEqual(ProjectCloudHandoff.decision(editing: true, syncRunning: false, syncAutomatic: false,
-            backupRunning: false, transferBusy: false, transferAutomatic: false), .blocked)
+            backupRunning: false, transferBusy: false, transferAutomatic: false), .editingActive)
         XCTAssertEqual(ProjectCloudHandoff.decision(editing: false, syncRunning: true, syncAutomatic: false,
             backupRunning: false, transferBusy: false, transferAutomatic: false), .blocked)
         XCTAssertEqual(ProjectCloudHandoff.decision(editing: false, syncRunning: false, syncAutomatic: false,
@@ -70,6 +70,20 @@ final class ProjectModelTests: XCTestCase {
             try await task.value
             XCTFail("A cancelled request must not start")
         } catch is CancellationError {} catch { XCTFail(String(describing: error)) }
+    }
+
+    @MainActor
+    func testCloudSettingsCanChangeDuringEditingWithoutUnlockingTransfers() async throws {
+        XCTAssertEqual(ProjectCloudHandoff.decision(editing: true, syncRunning: false, syncAutomatic: false,
+            backupRunning: false, transferBusy: false, transferAutomatic: false, allowsEditing: true), .ready)
+        XCTAssertEqual(ProjectCloudHandoff.decision(editing: true, syncRunning: true, syncAutomatic: true,
+            backupRunning: false, transferBusy: false, transferAutomatic: false, allowsEditing: true), .waiting)
+        XCTAssertEqual(ProjectCloudHandoff.decision(editing: true, syncRunning: false, syncAutomatic: false,
+            backupRunning: false, transferBusy: true, transferAutomatic: false, allowsEditing: true), .blocked)
+        do {
+            try await ProjectCloudHandoff.waitUntilReady { .editingActive }
+            XCTFail("Media transfer must not start during editing")
+        } catch ProjectBackupError.editingActive {}
     }
 
     func testSyncConcurrentEditAndDeleteUseAncestryNotClock() throws {
@@ -5295,6 +5309,81 @@ final class ProjectModelTests: XCTestCase {
         let photoRequest = try XCTUnwrap(ProjectThumbnailRequest(clip: photo, url: url))
         XCTAssertEqual(photoRequest.start, 0)
         XCTAssertEqual(photoRequest.end, 0)
+    }
+
+    func testProjectThumbnailSampleWindowNeverUsesDeletedIntro() throws {
+        let clip = EditClip(fileName: "trim.mp4", sourceDuration: 20, start: 5.017, end: 5.06)
+        let request = try XCTUnwrap(ProjectThumbnailRequest(clip: clip, url: URL(fileURLWithPath: "/test/trim.mp4")))
+        let window = try XCTUnwrap(ProjectThumbnailWindow(request: request, trackStart: 0, trackEnd: 20, frameDuration: 1.0 / 30))
+        XCTAssertEqual(window.start, 5.017, accuracy: 0.00001)
+        XCTAssertTrue(window.accepts(5.0)) // 시작 경계를 덮는 실제 프레임
+        XCTAssertFalse(window.accepts(4.9))
+        XCTAssertFalse(window.accepts(5.06))
+        XCTAssertTrue(window.candidates.allSatisfy { $0 >= window.start && $0 < window.end })
+        let photo = EditClip.photo(fileName: "photo.mp4", duration: 40)
+        let photoRequest = try XCTUnwrap(ProjectThumbnailRequest(clip: photo, url: request.url))
+        let still = try XCTUnwrap(ProjectThumbnailWindow(request: photoRequest, trackStart: 0.12, trackEnd: 1, frameDuration: 1.0 / 30))
+        XCTAssertEqual(still.start, 0.12, accuracy: 0.00001)
+        XCTAssertGreaterThan(still.end, still.start)
+    }
+
+    @MainActor
+    func testProjectThumbnailDecodesTrimmedVideoAndStillCarrier() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func write(_ name: String, color: UIColor) async throws -> URL {
+            let url = directory.appendingPathComponent(name)
+            let source = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 60)).image { context in
+                color.setFill(); context.fill(CGRect(x: 0, y: 0, width: 80, height: 60))
+            }
+            _ = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(source.pngData()), to: url, duration: 1)
+            return url
+        }
+        let red = try await write("red.mp4", color: .red)
+        let blue = try await write("blue.mp4", color: .blue)
+        let composition = AVMutableComposition()
+        let destination = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        for (index, source) in [red, blue].enumerated() {
+            let asset = AVURLAsset(url: source)
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let track = try XCTUnwrap(tracks.first)
+            try destination.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: 1, preferredTimescale: 600)),
+                                            of: track, at: CMTime(seconds: Double(index), preferredTimescale: 600))
+        }
+        let url = directory.appendingPathComponent("sample.mp4")
+        let exporter = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
+        exporter.outputURL = url; exporter.outputFileType = .mp4
+        await withCheckedContinuation { continuation in exporter.exportAsynchronously { continuation.resume() } }
+        XCTAssertEqual(exporter.status, .completed)
+
+        func pixel(_ image: UIImage?) throws -> [UInt8] {
+            let cg = try XCTUnwrap(image?.cgImage)
+            let center = try XCTUnwrap(cg.cropping(to: CGRect(x: cg.width / 2, y: cg.height / 2, width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                context.draw(center, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return rgba
+        }
+        // 앞 빨간 장면을 제거하면 다른 색인 남은 파란 장면이 보여야 합니다.
+        let video = EditClip(fileName: "sample.mp4", sourceDuration: 2, start: 1.137, end: 1.78)
+        let videoRequest = try XCTUnwrap(ProjectThumbnailRequest(clip: video, url: url))
+        let videoImage = try await ProjectThumbnailLoader.image(for: videoRequest)
+        let videoPixel = try pixel(videoImage)
+        XCTAssertGreaterThan(videoPixel[2], 100)
+        XCTAssertGreaterThan(videoPixel[2], videoPixel[0])
+        let still = EditClip.photo(fileName: "red.mp4", duration: 40)
+        let photoRequest = try XCTUnwrap(ProjectThumbnailRequest(clip: still, url: red))
+        let photoImage = try await ProjectThumbnailLoader.image(for: photoRequest)
+        let photoPixel = try pixel(photoImage)
+        XCTAssertGreaterThan(photoPixel[0], 100)
+        XCTAssertGreaterThan(photoPixel[0], photoPixel[2])
     }
 
     @MainActor

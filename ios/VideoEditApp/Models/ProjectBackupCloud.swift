@@ -160,11 +160,13 @@ struct ProjectCloudForegroundGate {
 }
 
 enum ProjectCloudHandoff: Equatable {
-    case ready, waiting, blocked
+    case ready, waiting, blocked, editingActive
 
     static func decision(editing: Bool, syncRunning: Bool, syncAutomatic: Bool,
-                         backupRunning: Bool, transferBusy: Bool, transferAutomatic: Bool) -> Self {
-        if editing || (syncRunning && !syncAutomatic) || (transferBusy && !transferAutomatic) { return .blocked }
+                         backupRunning: Bool, transferBusy: Bool, transferAutomatic: Bool,
+                         allowsEditing: Bool = false) -> Self {
+        if editing && !allowsEditing { return .editingActive }
+        if (syncRunning && !syncAutomatic) || (transferBusy && !transferAutomatic) { return .blocked }
         if syncRunning || backupRunning || transferBusy { return .waiting }
         return .ready
     }
@@ -178,6 +180,7 @@ enum ProjectCloudHandoff: Equatable {
             switch state() {
             case .ready: return
             case .blocked: throw ProjectBackupError.busy
+            case .editingActive: throw ProjectBackupError.editingActive
             case .waiting:
                 guard clock.now < deadline else { throw ProjectBackupError.busy }
                 try await Task.sleep(for: .milliseconds(100))
@@ -202,7 +205,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     private var connectedNetwork = false
     private var cancelWork: (() -> Void)?
     private var operationID: UUID?
-    private var editorSessions: Set<UUID> = []
+    @Published private var editorSessions: Set<UUID> = []
     @Published private var foregroundGate = ProjectCloudForegroundGate()
     @Published private(set) var automaticBackupRunning = false
     private var identityObserver: NSObjectProtocol?
@@ -323,9 +326,10 @@ final class ProjectBackupCoordinator: ObservableObject {
     }
 
     // 여러 번의 transfer/메타데이터 조회 사이에도 자동 작업이 끼어들지 않도록 소유권을 유지합니다.
-    func withForegroundOperation<T>(_ operation: @MainActor () async throws -> T) async throws -> T {
+    func withForegroundOperation<T>(allowsEditing: Bool = false, _ operation: @MainActor () async throws -> T) async throws -> T {
         try Task.checkCancellation()
-        guard editorSessions.isEmpty, foregroundGate.acquire() else { throw ProjectBackupError.busy }
+        guard allowsEditing || editorSessions.isEmpty else { throw ProjectBackupError.editingActive }
+        guard foregroundGate.acquire() else { throw ProjectBackupError.busy }
         defer { foregroundGate.release() }
         suspendAutomatic()
         return try await operation()
@@ -359,7 +363,8 @@ final class ProjectBackupCoordinator: ObservableObject {
     func transfer<T: Sendable>(_ title: String, automatic: Bool = false, requireBackupEnabled: Bool = true,
                                       operation: @escaping @Sendable (@escaping @Sendable (UInt64, UInt64) -> Void) throws -> T) async throws -> T {
         if automatic && !automaticWorkPermitted { throw CancellationError() }
-        guard !busy, editorSessions.isEmpty else { throw ProjectBackupError.busy }
+        guard editorSessions.isEmpty else { throw ProjectBackupError.editingActive }
+        guard !busy else { throw ProjectBackupError.busy }
         try Task.checkCancellation()
         let token = UUID()
         let epoch = identityEpoch

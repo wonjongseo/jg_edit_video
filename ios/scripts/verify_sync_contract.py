@@ -37,7 +37,7 @@ for key in ("autoSyncAllowed", "sync.run", "sync.hiddenIDs", "sync.deleteLocally
             "sync.open", "openLocalProject", "ProjectSyncView"):
     assert key in home, key
 assert ".environmentObject(sync)" in application
-for key in ("sync.setEnabled", "sync.setLinked", "sync.resolve", "sync.copyVersion", "sync.deleteRemote", "sync.undoLocalDelete"):
+for key in ("sync.updateEnabled", "sync.updateLinked", "sync.resolve", "sync.copyVersion", "sync.deleteRemote", "sync.undoLocalDelete"):
     assert key in view, key
 for test in ("testSyncConcurrentEditAndDeleteUseAncestryNotClock", "testSyncInvalidGraphNeverSelectsAHead",
              "testSyncHeaderReplayAndTrashExpiry", "testSyncMetadataUpdateReusesLocalFilesAndPreservesProjectIdentity",
@@ -75,3 +75,16 @@ for test in ("testCloudForegroundGatePreservesPriorityAcrossWindowsAndRequest",
              "testCloudHandoffNeverInterruptsManualWorkAndCanCancelOrTimeout"):
     assert f"func {test}" in tests, test
 print("QA-26f static foreground reservation, cancellation, automatic handoff, and regression-test registration passed.")
+
+# QA-26g: 편집기 설정에서도 로컬 설정 변경 가능, 원격 적용/전송은 계속 보호.
+assert "guard allowsEditing || editorSessions.isEmpty" in backup
+assert "withForegroundOperation(allowsEditing: true)" in sync
+assert "guard value, !backup.editing else { return }" in sync
+assert "try setEnabled(value)" in sync and "try setLinked(project, value: value)" in sync
+assert "transferLocked: Bool { locked || backup.editing }" in view
+assert "start { try await sync.updateEnabled(true, backup: backup) }" in view
+assert "start { try await sync.updateEnabled(false, backup: backup) }" in view
+assert "start { try await sync.updateLinked(project, value: value, backup: backup) }" in view
+assert "locked: Bool { backup.editing ||" in backup_view
+assert "testCloudSettingsCanChangeDuringEditingWithoutUnlockingTransfers" in tests
+print("QA-26g static settings/transfer separation and editing regression checks passed.")
