@@ -1150,7 +1150,7 @@ extension EditorView {
     var motionCurveControls: some View {
         let choices = [("linear","선형"),("easeIn","가속"),("easeOut","감속"),("easeInOut","부드럽게"),("hold","유지"),("bounce","바운스"),("elastic","탄성"),("overshoot","오버슈트")]
         return VStack(alignment:.leading,spacing:9) {
-            Text(motionCurrentKey == nil ? "마름모를 선택해 주세요" : "선택한 키 → 다음 키").font(.system(size:13,weight:.bold))
+            Text(motionCurrentKey == nil ? "키프레임을 선택해 주세요" : "선택한 키 → 다음 키").font(.system(size:13,weight:.bold))
             Text("이 키에서 다음 키로 이동하는 방식을 정합니다.").font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
             LazyVGrid(columns:[GridItem(.adaptive(minimum:90))],spacing:6) {
                 ForEach(choices,id:\.0) { id,title in
