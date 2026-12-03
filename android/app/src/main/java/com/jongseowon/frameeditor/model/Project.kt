@@ -29,6 +29,7 @@ data class TextOverlay(
     val animationOut: String = "none",
     val animationLoop: String = "none",
     val keyframes: List<TextKeyframe> = emptyList(),
+    val scale: Float = 1f,
 )
 
 data class EditProject(
@@ -80,7 +81,7 @@ data class TextPose(val x: Float, val y: Float, val scale: Float = 1f, val rotat
 data class TextKeyframe(val time: Double, val pose: TextPose)
 
 fun TextOverlay.poseAt(time: Double): TextPose {
-    val fallback = TextPose(x, y)
+    val fallback = TextPose(x, y, scale = scale.takeIf { it.isFinite() }?.coerceIn(0.35f, 2f) ?: 1f)
     val keys = keyframes.sortedBy { it.time }
     if (keys.isEmpty() || !time.isFinite()) return fallback
     val from = keys.lastOrNull { it.time <= time } ?: return keys.first().pose
@@ -89,6 +90,31 @@ fun TextOverlay.poseAt(time: Double): TextPose {
     fun lerp(a: Float, b: Float) = a + (b - a) * fraction
     return TextPose(lerp(from.pose.x, to.pose.x), lerp(from.pose.y, to.pose.y), lerp(from.pose.scale, to.pose.scale),
         lerp(from.pose.rotation, to.pose.rotation), lerp(from.pose.opacity, to.pose.opacity))
+}
+
+// 네 모서리의 실제 화면 좌표에서 대각선 방향으로 드래그를 투영합니다.
+data class TextPreviewCorner(val x: Float, val y: Float, val centerX: Float, val centerY: Float) {
+    fun resizeFactor(dx: Float, dy: Float, minimumSpan: Float): Float {
+        val vx = x - centerX; val vy = y - centerY
+        val length = kotlin.math.sqrt(vx * vx + vy * vy)
+        if (!dx.isFinite() || !dy.isFinite() || !length.isFinite() || length <= 0f) return 1f
+        val projected = (dx * vx + dy * vy) / length
+        if (!projected.isFinite() || !minimumSpan.isFinite()) return 1f
+        return (1f + projected / maxOf(1f, minimumSpan, length)).coerceAtLeast(0.05f)
+    }
+}
+
+// 일반 크기 변경은 새 키를 추가하지 않고 현재 크기와 기존 크기 키만 보정합니다.
+fun TextOverlay.resizedFromCorner(factor: Float, time: Double): TextOverlay {
+    if (!factor.isFinite() || factor <= 0f || !time.isFinite() || kotlin.math.abs(factor - 1f) < 0.000001f) return this
+    val current = poseAt(time).scale
+    if (!current.isFinite()) return this
+    val next = (current * factor).coerceIn(0.35f, 2f)
+    val delta = next - current
+    if (kotlin.math.abs(delta) < 0.000001f) return this
+    return copy(scale = next, keyframes = keyframes.map { key ->
+        key.copy(pose = key.pose.copy(scale = (key.pose.scale + delta).coerceIn(0.35f, 2f)))
+    })
 }
 
 fun TextOverlay.withKey(time: Double, pose: TextPose): TextOverlay {

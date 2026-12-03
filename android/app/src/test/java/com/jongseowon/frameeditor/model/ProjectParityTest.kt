@@ -52,4 +52,39 @@ class ProjectParityTest {
         assertEquals(1f, overlay.animationPose(2.0, suppress = true).alpha, 0.0001f)
         assertEquals("fade", overlay.animationIn)
     }
+
+    @Test fun textCornerDragUsesAllRotatedDiagonals() {
+        val centerX = 100f; val centerY = 100f
+        for ((x, y) in listOf(120f to 60f, 120f to 140f, 80f to 60f, 80f to 140f)) {
+            val corner = TextPreviewCorner(x, y, centerX, centerY)
+            val dx = (x - centerX) / 2f; val dy = (y - centerY) / 2f
+            assertEquals(1.5f, corner.resizeFactor(dx, dy, 12f), 0.0001f)
+            assertEquals(0.5f, corner.resizeFactor(-dx, -dy, 12f), 0.0001f)
+            assertEquals(1f, corner.resizeFactor(0f, 0f, 12f), 0.0001f)
+        }
+    }
+
+    @Test fun textCornerScaleWithoutKeysPreservesTextAndPosition() {
+        val item = TextOverlay(text = "FRAME", x = 0.3f, y = 0.6f, fontSize = 24f, style = "violet")
+        val result = item.resizedFromCorner(1.5f, 1.0)
+        assertEquals(1.5f, result.poseAt(1.0).scale, 0.0001f)
+        assertEquals(item, result.copy(scale = item.scale))
+        assertTrue(result.keyframes.isEmpty())
+        assertEquals(item, item.resizedFromCorner(1f, 1.0))
+        assertEquals(2f, item.resizedFromCorner(10f, 1.0).scale, 0.0001f)
+        assertEquals(0.35f, item.resizedFromCorner(0.01f, 1.0).scale, 0.0001f)
+    }
+
+    @Test fun textCornerScaleOffsetsExistingKeysWithoutChangingOtherChannels() {
+        val item = TextOverlay(text = "FRAME", start = 0.0, end = 4.0)
+            .withKey(0.0, TextPose(0.3f, 0.4f, 0.8f, 45f, 0.5f))
+            .withKey(4.0, TextPose(0.7f, 0.6f, 1.2f, 90f, 1f))
+        val result = item.resizedFromCorner(1.5f, 2.0)
+        assertEquals(1.5f, result.poseAt(2.0).scale, 0.0001f)
+        assertEquals(item.keyframes.map { it.time }, result.keyframes.map { it.time })
+        for ((original, updated) in item.keyframes.zip(result.keyframes)) {
+            assertEquals(original.pose, updated.pose.copy(scale = original.pose.scale))
+        }
+        assertEquals(item, item.resizedFromCorner(1f, 2.0))
+    }
 }
