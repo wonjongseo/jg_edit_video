@@ -34,3 +34,12 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 ## iOS 편집기 구조 (2026-11-30)
 
 최신 기능별 파일·상태 소유권·합성 엔진 및 빌드 구성은 [ios/EDITOR_ARCHITECTURE.md](ios/EDITOR_ARCHITECTURE.md)를 참조한다. 기존 프로젝트 데이터/UX 계약은 FRAME_SPEC.md가 우선한다.
+
+
+## v1.1.73 — 프로젝트 백업 분리
+
+- `ProjectLibrary.backupInput`: 확정 로컬 모델 + revision 일치 Undo/Redo + 커서와 현재/이력 참조 미디어, 사용자 폰트, 내장 GIF URL. 복원은 해시 검증 후 staging에서 안전 설치.
+- `ProjectBackupIO`: DATA-002 V1 .frameproject 단일 파일 및 immutable 8MiB SHA256 media chunks. 64비트 byte length, metadata hash, 안전한 경로 검증/취소, 원본 인코더 공유하지 않음.
+- `ProjectBackupCloud`: 전용 iCloud ubiquity 저장소 및 NSFileCoordinator/NSMetadataQuery. manifest만으로 완료 판정 금지, 모든 청크 업로드 확인. 공유 청크 삭제는 전체 저장소 명시 삭제에 한정.
+- `ProjectBackupCoordinator`/ `ProjectBackupView`: 홈 유휴에서 utility Task, 표본화 진행률·취소·네트워크/열/전원·계정 동의. UI에서는 파일 I/O/해시 루프 실행하지 않음. iCloud 자체 전송은 OS 제어.
+- iPhone/iPad/Mac Catalyst Full/Lite 동일 container entitlement. Apple Developer 서명 및 실제 기기 검증 필요. Android 소비 포맷/동등 편집 해석은 후속.

@@ -6,6 +6,124 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    @MainActor
+    func testBackupArchiveRoundTripPreservesHistoryMediaAndCollision() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        var project = EditProject(name: "Portable", clips: [EditClip(fileName: "clip.mp4", sourceDuration: 5, end: 5)], canvas: "9:16")
+        project.clips[0].rotationDegrees = 90
+        project.overlays = [CanvasOverlay(text: "Caption", x: 0.5, y: 0.5)]
+        let media = Data(repeating: 23, count: ProjectBackupIO.chunkSize + 41)
+        let oldData = Data([1, 2, 3, 4])
+        let clips = [EditClip(fileName: "old.mov", sourceDuration: 3, end: 3)]
+        let history = EditorHistory(undo: [EditorSnapshot(clips: clips, name: "Before")])
+        let original = library.projectFile("clip.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try media.write(to: original)
+        try oldData.write(to: library.projectFile("old.mov", projectID: project.id))
+        XCTAssertTrue(library.save(project, history: history))
+        library.saveEditorCursor(2.5, for: project)
+        let input = try library.backupInput(for: project.id)
+        let archive = try ProjectBackupIO.export(input, to: folder, deviceID: UUID(), progress: { _, _ in })
+        let staged = library.backupStagingURL()
+        let restored = try ProjectBackupIO.restoreArchive(archive, staging: staged, progress: { _, _ in })
+        XCTAssertEqual(restored.manifest.project.clips[0].rotationDegrees, 90)
+        XCTAssertEqual(restored.manifest.history.undo, history.undo)
+        XCTAssertEqual(restored.manifest.files.first { $0.name == "clip.mp4" }?.chunks.count, 2)
+        let copy = try library.installBackup(restored)
+        XCTAssertNotEqual(copy.id, project.id)
+        XCTAssertEqual(library.projects.count, 2)
+        XCTAssertEqual(library.editorCursor(for: copy), 2.5)
+        XCTAssertEqual(library.loadHistory(projectID: copy.id).undo, history.undo)
+        XCTAssertEqual(try Data(contentsOf: library.projectFile("clip.mp4", projectID: copy.id)), media)
+        XCTAssertEqual(try Data(contentsOf: library.projectFile("old.mov", projectID: copy.id)), oldData)
+        XCTAssertEqual(try Data(contentsOf: original), media)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
+    }
+
+    func testBackupIncrementalReuseAndChunkDeduplication() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = folder.appendingPathComponent("a.mov"), second = folder.appendingPathComponent("b.mov")
+        try Data([1, 2, 3]).write(to: first)
+        try Data([1, 2, 3]).write(to: second)
+        let project = EditProject(name: "Incremental", clips: [
+            EditClip(fileName: "a.mov", sourceDuration: 1, end: 1), EditClip(fileName: "b.mov", sourceDuration: 1, end: 1)
+        ])
+        let input = ProjectBackupInput(project: project, history: EditorHistory(), cursor: 0, sources: ["a.mov": first, "b.mov": second])
+        let device = UUID()
+        var stored = Set<ProjectBackupChunk>()
+        let initial = try ProjectBackupIO.build(input, deviceID: device, consume: { chunk, _ in _ = stored.insert(chunk) })
+        XCTAssertEqual(stored.count, 1)
+        XCTAssertEqual(initial.uniqueChunks.count, 1)
+        var written = 0
+        let reused = try ProjectBackupIO.build(input, deviceID: device, previous: initial,
+            canReuse: { stored.contains($0) }, consume: { _, _ in written += 1 })
+        XCTAssertEqual(reused.files, initial.files)
+        XCTAssertEqual(written, 0)
+        try Data([5, 6, 7, 8]).write(to: second)
+        let changed = try ProjectBackupIO.build(input, deviceID: device, previous: reused,
+            canReuse: { stored.contains($0) }, consume: { _, _ in written += 1 })
+        XCTAssertEqual(written, 1)
+        XCTAssertEqual(changed.uniqueChunks.count, 2)
+    }
+
+    func testBackupArchiveRejectsDamagedMediaAndManifest() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("a.mp4")
+        try Data([1, 2, 3, 4]).write(to: file)
+        let input = ProjectBackupInput(project: EditProject(name: "Integrity", clips: [EditClip(fileName: "a.mp4", sourceDuration: 1, end: 1)]),
+                                       history: EditorHistory(), cursor: 0, sources: ["a.mp4": file])
+        for offset in [UInt64(ProjectBackupIO.magic.count), UInt64(ProjectBackupIO.magic.count + 4)] {
+            let archive = try ProjectBackupIO.export(input, to: folder, deviceID: UUID(), progress: { _, _ in })
+            let handle = try FileHandle(forWritingTo: archive)
+            try handle.seek(toOffset: offset)
+            try handle.write(contentsOf: Data([255]))
+            try handle.close()
+            let staged = folder.appendingPathComponent(UUID().uuidString)
+            XCTAssertThrowsError(try ProjectBackupIO.restoreArchive(archive, staging: staged, progress: { _, _ in }))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
+        }
+        XCTAssertEqual(try Data(contentsOf: file), Data([1, 2, 3, 4]))
+    }
+
+    func testBackupRejectsTraversalAndMissingReferencedFiles() throws {
+        XCTAssertFalse(ProjectBackupIO.safeName("../outside.mov"))
+        XCTAssertFalse(ProjectBackupIO.safeName("a/b.mov"))
+        XCTAssertFalse(ProjectBackupIO.safeName("a\\b.mov"))
+        XCTAssertTrue(ProjectBackupIO.safeName("영상.mov"))
+        let project = EditProject(name: "Unsafe", clips: [EditClip(fileName: "missing.mov", sourceDuration: 1, end: 1)])
+        let manifest = ProjectBackupManifest(formatVersion: 1, id: UUID(), deviceID: UUID(), createdAt: .now,
+            project: project, history: EditorHistory(), cursor: 0, files: [])
+        XCTAssertThrowsError(try manifest.validate())
+        let input = ProjectBackupInput(project: project, history: EditorHistory(), cursor: 0, sources: [:])
+        XCTAssertThrowsError(try ProjectBackupIO.build(input, deviceID: UUID(), consume: { _, _ in }))
+    }
+
+    func testLocalCloudChunkStoreDeduplicatesAndRestoresWithoutReportingUpload() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("a.mov")
+        let bytes = Data([4, 5, 6, 7])
+        try bytes.write(to: file)
+        let project = EditProject(name: "Cloud fixture", clips: [EditClip(fileName: "a.mov", sourceDuration: 1, end: 1)])
+        let input = ProjectBackupInput(project: project, history: EditorHistory(), cursor: 0, sources: ["a.mov": file])
+        let id = UUID()
+        let first = try ProjectBackupCloud.stage(input, deviceID: id, previous: nil, root: folder, progress: { _, _ in })
+        let second = try ProjectBackupCloud.stage(input, deviceID: id, previous: first, root: folder, progress: { _, _ in })
+        XCTAssertEqual(first.uniqueChunks, second.uniqueChunks)
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertFalse(try ProjectBackupCloud.complete(first, root: folder), "로컬 staging은 업로드 완료가 아닙니다.")
+        let staged = folder.appendingPathComponent("restored")
+        _ = try ProjectBackupCloud.restore(second, root: folder, staging: staged, progress: { _, _ in })
+        XCTAssertEqual(try Data(contentsOf: staged.appendingPathComponent("a.mov")), bytes)
+    }
+
     func testPhotoDurationExtendsWithoutChangingFileAndSurvivesJSON() throws {
         var photo = EditClip.photo(fileName: "photo.mp4", duration: 3)
         photo.setTrimEnd(120)

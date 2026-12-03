@@ -8,6 +8,11 @@ import UniformTypeIdentifiers
 
 struct HomeView: View {
     @EnvironmentObject private var library: ProjectLibrary
+    @EnvironmentObject private var backup: ProjectBackupCoordinator
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(ProjectBackupCoordinator.autoKey) private var autoBackup = false
+    @State private var backupRoute: HomeBackupRoute?
+    @State private var editorSession = UUID()
     @State private var showPicker = false
     @State private var showMacMediaSource = false
     @State private var showFileImporter = false
@@ -142,6 +147,10 @@ struct HomeView: View {
                                             Button("복제", systemImage: "plus.square.on.square") {
                                                 do { activeProject = try library.duplicate(project) } catch { errorMessage = error.localizedDescription }
                                             }
+                                            Button("백업 및 이동", systemImage: "externaldrive.badge.icloud") {
+                                                backup.suspendAutomatic()
+                                                backupRoute = HomeBackupRoute(projectID: project.id)
+                                            }
                                             Divider()
                                             Button("삭제", systemImage: "trash", role: .destructive) {
                                                 deletingProject = project
@@ -163,6 +172,15 @@ struct HomeView: View {
                                     }
                                 }
                             }
+                        }
+                        if autoBackup && backup.automatic {
+                            HStack(spacing: 10) {
+                                Image(systemName: "icloud.and.arrow.up").foregroundStyle(AppTheme.accent)
+                                Text(LocalizedStringKey(backup.status)).font(.caption)
+                                Spacer()
+                                if backup.totalBytes > 0 { ProgressView(value: backup.progress).frame(maxWidth: 100) }
+                                else { ProgressView() }
+                            }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                         }
                         if importing { ProgressView("미디어 가져오는 중…").tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
                     }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
@@ -208,7 +226,31 @@ struct HomeView: View {
                     MediaSelectionView { assets in Task { await importAssets(assets) } }
                 }
                 .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
-                .navigationDestination(item: $activeProject) { project in EditorView(project: project, initialCursor: library.editorCursor(for: project)) }
+                .navigationDestination(item: $activeProject) { project in
+                    EditorView(project: project, initialCursor: library.editorCursor(for: project))
+                        .onAppear { backup.setEditing(editorSession, active: true) }
+                        .onDisappear { backup.setEditing(editorSession, active: false) }
+                }
+                .sheet(item: $backupRoute) { route in
+                    NavigationStack {
+                        ProjectBackupView(initialProjectID: route.projectID, incomingArchive: route.incomingArchive)
+                            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                                Button("닫기") { backupRoute = nil }.disabled(backup.busy)
+                            } }
+                    }.interactiveDismissDisabled(backup.busy)
+                }
+                .onOpenURL { url in
+                    guard url.pathExtension.lowercased() == "frameproject" else { return }
+                    guard activeProject == nil, !importing, backupRoute == nil, !showSettings else {
+                        errorMessage = FrameLocalization.text("편집 또는 다른 작업을 종료한 뒤 프로젝트 파일을 가져오세요."); return
+                    }
+                    backup.suspendAutomatic()
+                    backupRoute = HomeBackupRoute(incomingArchive: url)
+                }
+                .task(id: autoBackupAllowed) {
+                    if autoBackupAllowed { await backup.autoLoop(library: library) }
+                    else { backup.suspendAutomatic() }
+                }
                 .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) {} } message: { Text(errorMessage ?? "") }
                 .alert("프로젝트 이름 변경", isPresented: Binding(get: { editingNameProject != nil }, set: { if !$0 { editingNameProject = nil } })) {
                     TextField("프로젝트 이름", text: $projectName)
@@ -222,6 +264,11 @@ struct HomeView: View {
                     Text("프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다.")
                 }
         }.tint(AppTheme.accent)
+    }
+
+    private var autoBackupAllowed: Bool {
+        autoBackup && scenePhase == .active && activeProject == nil && !showSettings && backupRoute == nil &&
+            !importing && !showPicker && !showMacMediaSource && !showFileImporter && !showNewTemplate
     }
 
     private func presentMediaSource() {
@@ -266,6 +313,12 @@ struct HomeView: View {
         let filtered = library.projects.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
         return sortNewestFirst ? filtered.sorted { $0.modifiedAt > $1.modifiedAt } : filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
+}
+
+private struct HomeBackupRoute: Identifiable {
+    let id = UUID()
+    var projectID: UUID? = nil
+    var incomingArchive: URL? = nil
 }
 
 struct FrameSettingsView: View {
@@ -337,6 +390,11 @@ struct FrameSettingsView: View {
                         Text(quality.title).tag(quality.rawValue)
                     }
                 } label: { Label("기본 내보내기 품질", systemImage: "arrow.up.right.video") }
+            }
+            Section("백업 및 복원") {
+                NavigationLink { ProjectBackupView() } label: {
+                    Label("백업 및 복원", systemImage: "icloud")
+                }
             }
             Section("앱 정보") {
                 HStack {

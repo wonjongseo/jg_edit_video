@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct VideoEditAppApp: App {
     @StateObject private var library = ProjectLibrary()
+    @StateObject private var backup = ProjectBackupCoordinator()
     @AppStorage(FrameLocalization.preferenceKey) private var appLanguage = FrameLocalization.system
     @AppStorage("appearanceMode") private var appearanceMode = "dark"
 
@@ -10,6 +11,7 @@ struct VideoEditAppApp: App {
         WindowGroup {
             HomeView()
                 .environmentObject(library)
+                .environmentObject(backup)
                 .environment(\.locale, FrameLocalization.locale(for: appLanguage))
                 .preferredColorScheme(colorScheme)
         }

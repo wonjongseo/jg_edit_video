@@ -107,3 +107,13 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 - [ ] 96개 정적 미등록 UI 문구와 별도의 동적 문구·카탈로그 번역, 접근성·레이아웃 검수.
 - [ ] Xcode 5개 구성 및 XCTest, QA-23e/25; 실제 HDR 색감·10비트·비트레이트·사진 재생·4K60 실측 및 취소/실패 회귀.
 - Android 추후 일괄 작업.
+
+
+## Apple v1.1.73 — DATA-002 기기 간 백업/이동/복원
+
+- [x] 로컬 확정 모델/미디어/이력/커서 캡처, 8MiB SHA 청크/증분, iCloud 준비 및 실제 업로드 구분.
+- [x] 자동 ON/OFF·Wi-Fi/전원·편집 우선/계정 변경, 수동 .frameproject·외부 폴더·공유/가져오기, 충돌 복사본·복원·버전 삭제/전체 삭제.
+- [x] Apple 5개 구성 container entitlement와 UTI, 7언어 새 문구.
+- [ ] Developer Portal 또는 Xcode iCloud Documents container/App ID 4개 연결·서명, 기기 간 실전 업로드/복원, QA-26d.
+- [ ] 177분 4K60 백업 ON/OFF 비교 및 iCloud 대용량 한계 실측. OS 백그라운드 전송·공유 청크 자동 GC 제한은 DATA-002에 명시.
+- Android 공통 포맷 구현 보류.

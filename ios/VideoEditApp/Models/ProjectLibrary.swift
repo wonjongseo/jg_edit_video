@@ -19,6 +19,13 @@ final class ProjectLibrary: ObservableObject {
         root = docs.appendingPathComponent("Projects", isDirectory: true)
         indexURL = docs.appendingPathComponent("projects.json")
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // 이전 실행의 미완료 복원 전용 staging만 정리합니다. 실제 프로젝트는 건드리지 않습니다.
+        if let items = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            for item in items where item.lastPathComponent.hasPrefix(".restore-") &&
+                UUID(uuidString: String(item.lastPathComponent.dropFirst(".restore-".count))) != nil {
+                try? FileManager.default.removeItem(at: item)
+            }
+        }
         loadIndex()
     }
 
@@ -183,7 +190,8 @@ final class ProjectLibrary: ObservableObject {
 
     // 내장 GIF는 앱 리소스에서 바로 읽고 사용자 가져오기 파일은 계속 프로젝트에 보관합니다.
     func stickerMediaURL(_ name: String, projectID: UUID) -> URL {
-        StickerGIFLibrary.url(name) ?? projectFile(name, projectID: projectID)
+        let local = projectFile(name, projectID: projectID)
+        return FileManager.default.fileExists(atPath: local.path) ? local : (StickerGIFLibrary.url(name) ?? local)
     }
 
     func projectFile(_ name: String, projectID: UUID) -> URL {
@@ -524,6 +532,85 @@ final class ProjectLibrary: ObservableObject {
         try? FileManager.default.removeItem(at: root.appendingPathComponent(project.id.uuidString))
         try? FileManager.default.removeItem(at: historyURL(for: project.id))
         UserDefaults.standard.removeObject(forKey: cursorKey(project.id))
+    }
+
+    // 백업 전에는 확정 저장된 모델과 같은 revision의 Undo/Redo만 캡처합니다.
+    func backupInput(for projectID: UUID) throws -> ProjectBackupInput {
+        guard !indexLoadFailed, !indexSaveFailed,
+              let project = projects.first(where: { $0.id == projectID }) else { throw ProjectError.projectIndexUnavailable }
+        let history = loadHistory(projectID: projectID)
+        guard history.revision == project.historyRevision else { throw ProjectBackupError.invalid }
+        let folder = root.appendingPathComponent(projectID.uuidString, isDirectory: true)
+        var names = ProjectBackupInput.requiredFiles(project: project, history: history)
+        // 아직 레이어에 사용하지 않은 사용자 글꼴도 프로젝트의 자산입니다.
+        let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        for url in urls where url.lastPathComponent.hasPrefix("font_") && ["ttf", "otf"].contains(url.pathExtension.lowercased()) {
+            names.insert(url.lastPathComponent)
+        }
+        var sources: [String: URL] = [:]
+        for name in names {
+            guard ProjectBackupIO.safeName(name) else { throw ProjectBackupError.invalid }
+            let local = projectFile(name, projectID: projectID)
+            if FileManager.default.fileExists(atPath: local.path) {
+                sources[name] = local
+            } else if let builtIn = StickerGIFLibrary.url(name) {
+                // Full/Lite 간 이동 시 원래 사용한 GIF가 상대쪽 번들에 없어도 복원합니다.
+                sources[name] = builtIn
+            } else { throw ProjectBackupError.missing }
+        }
+        return ProjectBackupInput(project: project, history: history, cursor: editorCursor(for: project), sources: sources)
+    }
+
+    // 기존 프로젝트 root와 같은 volume에 받은 데이터만 설치하여 대량 미디어 재복사 방지.
+    func backupStagingURL() -> URL {
+        root.appendingPathComponent(".restore-" + UUID().uuidString, isDirectory: true)
+    }
+
+    @discardableResult
+    func installBackup(_ restored: ProjectBackupRestore) throws -> EditProject {
+        guard !indexLoadFailed, !indexSaveFailed else { throw ProjectError.projectIndexUnavailable }
+        try restored.manifest.validate()
+        let staging = restored.directory.standardizedFileURL
+        guard staging.deletingLastPathComponent() == root.standardizedFileURL,
+              staging.lastPathComponent.hasPrefix(".restore-") else { throw ProjectBackupError.invalid }
+        var project = restored.manifest.project
+        let snapshots = restored.manifest.history.undo + restored.manifest.history.redo
+        let overlays = (project.overlays ?? []) + snapshots.flatMap { $0.overlays ?? [] }
+        // GIF는 파일로 포함하지만 절차적 내장 스티커의 카탈로그는 Build별로 다를 수 있습니다.
+        // 미지원 디자인을 조용히 삭제한 상태로 설치하지 않습니다.
+        if overlays.contains(where: { item in
+            item.gifFile == nil && item.text == nil && item.stickerPackID != nil && StickerPackLibrary.design(item.stickerPackID) == nil
+        }) { throw ProjectBackupError.unsupportedAssets }
+        let manager = FileManager.default
+        let conflicts = projects.contains { $0.id == project.id } ||
+            manager.fileExists(atPath: root.appendingPathComponent(project.id.uuidString).path) ||
+            manager.fileExists(atPath: historyURL(for: project.id).path)
+        if conflicts {
+            project.id = UUID()
+            project.name += " (" + FrameLocalization.text("복사본") + ")"
+            project.createdAt = .now
+        }
+        let previous = projects
+        let destination = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
+        let historyDestination = historyURL(for: project.id)
+        var installed = false
+        do {
+            try manager.moveItem(at: staging, to: destination)
+            installed = true
+            let historyData = try JSONEncoder.projectEncoder.encode(restored.manifest.history)
+            try historyData.write(to: historyDestination, options: .atomic)
+            projects.insert(project, at: 0)
+            guard persistIndex() else { throw ProjectError.projectIndexUnavailable }
+            saveEditorCursor(restored.manifest.cursor, for: project)
+            return project
+        } catch {
+            projects = previous
+            if installed {
+                try? manager.removeItem(at: destination)
+                try? manager.removeItem(at: historyDestination)
+            }
+            throw error
+        }
     }
 
     func retryLoadIndex() {

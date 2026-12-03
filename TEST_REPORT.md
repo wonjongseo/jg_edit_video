@@ -234,3 +234,11 @@
 - QA-23e: iPhone/iPad/Mac에서 H.264/HEVC SDR, HEVC HLG와 1/16/80/160Mbps, 480p/1080p/4K 24/30/60fps; HDR 원본·SDR 원본/텍스트·PIP·효과 혼합, 실제 10비트·HLG·Rec.2020, 색감 및 평균 데이터율, 결과 재생·오디오 싱크·저장, 취소(설정/준비/인코딩/종료)·공간 부족 및 미지원 오류. 기존 177분 QA-23c/d 진행.
 - 사진 3→8/120초, 1시간 장시간 정지 이미지, 메인/PIP 변환·트림·저장·재진입·복제·분할·Undo/Redo·캔버스 회전/공간/세로; 기존 3초 영상은 자동으로 사진 처리하지 않음.
 - QA-25: 7언어/시스템 자동·미지원 언어 fallback, 실행 중 전환, 저장 데이터·사용자 콘텐츠 유지, 권한 문구·레이아웃·접근성·미번역 및 번역 검수. Xcode/Apple 기기 미가용: 위 XCTest 및 기기 QA 미실행. Android 변경 없음.
+
+
+## v1.1.73 — DATA-002 / QA-26d
+
+- XCTest 5개: 파일 왕복/이력·충돌 복사본 및 그림자 파일, 변경 파일만 해시/청크 재사용·중복 방지, 원본/manifest 손상, 경로/누락 참조 거부, 로컬 cloud store 청크 복원 및 미업로드 상태 구별. Apple SDK/Xcode 없어 작성만 완료.
+- 정적 검사: `git diff --check`, `verify_editor_architecture.py`, `verify_build_resources.py`, `verify_localizations.py`, `verify_backup_contract.py`.
+- 실기기: 초기 iCloud 오프라인/MDM/계정 변경/공간 부족 및 Full/Lite/Catalyst 공용 container signing; 새 프로젝트/이력/사용자 글꼴 및 LUT/GIF/PIP/오디오, A→B→A, 같은 ID 충돌, 편집 재개 커서, 파일/외장 SSD/AirDrop, 삭제와 복원·버전 5/다른 기기 버전 보호, 청크 손상·누락·취소/재시도·앱 강제 종료.
+- QA-23c/d와 함께 동일 177분 4K60 및 8/20/50 논리 트랙 기준으로 OFF vs ON 자동 백업, 앱이 유휴인 첫 원본 staging·증분 후 재생/스크럽/트림·출력: 프레임 FPS 및 seek p50/p95, peak RSS/디스크·발열, 청크 신규/재사용 바이트/합성 준비·인코딩/업로드 대기 시간을 분리 기록. iCloud 자체 전송은 OS 제어이므로 편집 중에도 전송이 계속되는 조건을 포함. 실제 측정값이 아님.
