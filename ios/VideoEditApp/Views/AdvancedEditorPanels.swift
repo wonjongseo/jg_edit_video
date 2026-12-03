@@ -271,10 +271,10 @@ struct AdvancedVisualControls: View {
                         .tint(AppTheme.accent).accessibilityLabel("애니메이션 길이")
                 }
             }
-            Text("선택하면 한 번 자동 재생되고, 재생 버튼으로 다시 확인할 수 있어요.")
+            Text("선택하면 자동 재생됩니다. 정지 버튼을 누르거나 프로젝트가 끝날 때까지 이어서 재생하고, 재생 버튼으로 다시 확인할 수 있어요.")
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             if draft.originalLayer == nil {
-                Text("시작 효과는 바로 이전 영상의 마지막 최대 1초부터 재생됩니다. 실제 영상 연결은 변경하지 않아요.")
+                Text("시작 효과는 바로 이전 영상의 마지막 최대 2초부터, 종료 효과는 사라지기 시작하는 시점부터 다음 영상까지 이어집니다. 실제 영상 연결은 변경하지 않아요.")
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             }
         }

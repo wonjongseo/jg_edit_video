@@ -216,7 +216,12 @@ extension EditorView {
         }
     }
 
-    // 메인 시작 애니메이션은 직전 클립 끝 문맥까지, 레이어와 페이드는 선택 구간에서 한 번만 재생합니다.
+    var continuousVideoAnimationPreview: Bool {
+        advancedVisualDraft != nil && advancedVisualTab == .animation
+    }
+
+    // 영상 애니메이션만 프리셋별 시작점부터 프로젝트 끝까지 이어서 재생합니다.
+    // 나머지 상세 도구의 선택 구간 및 페이드 미리 듣기 제한은 유지합니다.
     var detailPlaybackRange: ClosedRange<Double>? {
         if let range = fadeAuditionRange { return range }
         if let draft = advancedVisualDraft {
@@ -621,7 +626,7 @@ extension EditorView {
                                 if let range = motionLoopRange ?? transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
                                     playhead = range.lowerBound
                                     seekPreview(playAfter: true)
-                                } else if let range = detailPlaybackRange, time.seconds >= range.upperBound - 0.012 {
+                                } else if !continuousVideoAnimationPreview, let range = detailPlaybackRange, time.seconds >= range.upperBound - 0.012 {
                                     let end = range.upperBound
                                     pausePlayback()
                                     playhead = end

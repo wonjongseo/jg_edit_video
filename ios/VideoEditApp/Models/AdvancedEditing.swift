@@ -169,16 +169,12 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
         }
     }
 
-    // 프리뷰는 한 번만: 시작/종료 효과 또는 반복의 첫 주기.
-    // 실제 영상에 저장되는 모션 데이터와 전체 반복 동작은 변경하지 않습니다.
-    func previewRange(duration: Double, length: Double) -> ClosedRange<Double> {
-        guard duration.isFinite, duration > 0 else { return 0...0 }
+    // 프리셋은 미리보기의 시작점만 결정합니다. 종료 효과는 사라지기 시작하는 시점,
+    // 나머지는 클립 시작에서 실제 프로젝트 재생을 이어갑니다.
+    func previewStartOffset(duration: Double, length: Double) -> Double {
+        guard duration.isFinite, duration > 0 else { return 0 }
         let span = min(duration, max(0.001, length.isFinite ? length : 0.8))
-        switch self {
-        case .none, .pan: return 0...duration
-        case .fadeOut: return (duration-span)...duration
-        default: return 0...span
-        }
+        return self == .fadeOut ? duration - span : 0
     }
 
     func tracks(start: Double, end: Double, length: Double, base: VisualMotionValue = VisualMotionValue()) -> VisualMotionTracks? {
@@ -255,19 +251,19 @@ struct AdvancedVisualDraft: Equatable {
         originalLayer = layer; self.layer = layer; self.layerBasePosition = layerBasePosition
     }
 
-    // 시작 효과의 실제 연결을 확인하도록 바로 이전 메인 영상의 편집된 끝 구간만
-    // 미리보기 범위에 포함합니다. 원본 트림·전환·키프레임 데이터는 수정하지 않습니다.
+    // 시작 효과는 직전 메인 영상의 편집된 마지막 최대 2초를 포함합니다.
+    // 종료 효과도 다음 영상까지 끊지 않고, 모든 영상 프리셋은 프로젝트 끝까지
+    // 실제 합성을 재생합니다. 원본 트림·전환·키프레임 데이터는 수정하지 않습니다.
     func animationPreviewRange(in index: MainClipTimeIndex) -> ClosedRange<Double> {
         let start = min(index.duration, max(0, layer?.start ?? index.start(of: original.id) ?? index.duration))
-        let duration = min(max(0, index.duration - start), max(0, clip.duration))
+        let visibleDuration = min(max(0, index.duration - start), max(0, clip.duration))
         let preset = animationPreset ?? .none
-        let local = preset.previewRange(duration: clip.duration, length: animationSeconds)
-        let lower = min(duration, local.lowerBound)
-        let upper = min(duration, local.upperBound)
-        guard upper > lower else { return start...(start + duration) }
+        let offset = preset.previewStartOffset(duration: clip.duration, length: animationSeconds)
+        // PIP의 종료 효과가 프로젝트 끝 밖에 있다면 보이는 레이어 시작부터 재생합니다.
+        let lower = offset < visibleDuration ? offset : 0
         let context = layer == nil && preset.isEntrance
-            ? min(1, index.precedingClip(of: original.id)?.duration ?? 0, start) : 0
-        return (start + lower - context)...(start + upper)
+            ? min(2, index.precedingClip(of: original.id)?.duration ?? 0, start) : 0
+        return (start + lower - context)...index.duration
     }
     var mask: AdvancedMask {
         get {

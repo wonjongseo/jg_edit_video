@@ -5205,19 +5205,20 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
-    func testAnimationMenuAndPreviewRangesDistinguishStartEndRepeatAndPanZoom() {
+    func testAnimationMenuAndPreviewStartOffsetsDistinguishStartEndRepeatAndPanZoom() {
         let mainPresets = ClipAnimationPreset.menuSections(isLayer: false).flatMap { $0.1 }
         let pipPresets = ClipAnimationPreset.menuSections(isLayer: true).flatMap { $0.1 }
         XCTAssertEqual(Set(mainPresets).count, mainPresets.count)
         XCTAssertFalse(mainPresets.contains(.pan))
         XCTAssertTrue(pipPresets.contains(.pan))
-        XCTAssertEqual(ClipAnimationPreset.zoomIn.previewRange(duration: 18, length: 2), 0...2)
-        XCTAssertEqual(ClipAnimationPreset.slideRight.previewRange(duration: 18, length: 2), 0...2)
-        XCTAssertEqual(ClipAnimationPreset.fadeOut.previewRange(duration: 18, length: 2), 16...18)
-        XCTAssertEqual(ClipAnimationPreset.pulse.previewRange(duration: 18, length: 2), 0...2)
-        XCTAssertEqual(ClipAnimationPreset.pan.previewRange(duration: 18, length: 2), 0...18)
-        XCTAssertEqual(ClipAnimationPreset.zoomOut.previewRange(duration: 1, length: 2), 0...1)
-        XCTAssertEqual(ClipAnimationPreset.none.previewRange(duration: 18, length: 2), 0...18)
+        XCTAssertEqual(ClipAnimationPreset.zoomIn.previewStartOffset(duration: 18, length: 2), 0)
+        XCTAssertEqual(ClipAnimationPreset.slideRight.previewStartOffset(duration: 18, length: 2), 0)
+        XCTAssertEqual(ClipAnimationPreset.fadeOut.previewStartOffset(duration: 18, length: 2), 16)
+        XCTAssertEqual(ClipAnimationPreset.fadeOut.previewStartOffset(duration: 1, length: 2), 0)
+        XCTAssertEqual(ClipAnimationPreset.pulse.previewStartOffset(duration: 18, length: 2), 0)
+        XCTAssertEqual(ClipAnimationPreset.pan.previewStartOffset(duration: 18, length: 2), 0)
+        XCTAssertEqual(ClipAnimationPreset.zoomOut.previewStartOffset(duration: 1, length: 2), 0)
+        XCTAssertEqual(ClipAnimationPreset.none.previewStartOffset(duration: 18, length: 2), 0)
     }
 
     func testClipAnimationPresetDoesNotChangeAdjacentTransitionOrOriginal() {
@@ -5244,7 +5245,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(applied.clips[0].transitionDuration, 0.5)
     }
 
-    func testMainEntrancePreviewIncludesOnlyPreviousEditedTail() {
+    func testMainAnimationPreviewStartsWithPreviousTwoSecondsAndContinuesToProjectEnd() {
         let first = EditClip(fileName: "first.mov", sourceDuration: 20, start: 2, end: 12)
         let second = EditClip(fileName: "second.mov", sourceDuration: 8, end: 8)
         let third = EditClip(fileName: "third.mov", sourceDuration: 4, end: 4)
@@ -5253,18 +5254,44 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(index.precedingClip(of: second.id)?.id, first.id)
         var firstDraft = AdvancedVisualDraft(clip: first)
         firstDraft.animate(.fade, seconds: 0.8)
-        XCTAssertEqual(firstDraft.animationPreviewRange(in: index), 0...0.8)
+        XCTAssertEqual(firstDraft.animationPreviewRange(in: index), 0...22)
         var draft = AdvancedVisualDraft(clip: second)
         for preset in ClipAnimationPreset.allCases.filter({ $0.isEntrance }) {
             draft.animate(preset, seconds: 0.8)
-            XCTAssertEqual(draft.animationPreviewRange(in: index), 9...10.8, preset.rawValue)
+            XCTAssertEqual(draft.animationPreviewRange(in: index), 8...22, preset.rawValue)
         }
         draft.animate(.fadeOut, seconds: 2)
-        XCTAssertEqual(draft.animationPreviewRange(in: index), 16...18)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 16...22)
+        XCTAssertEqual(index.clip(at: 18)?.id, third.id)
         draft.animate(.pulse, seconds: 2)
-        XCTAssertEqual(draft.animationPreviewRange(in: index), 10...12)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 10...22)
         draft.animate(.none, seconds: 2)
-        XCTAssertEqual(draft.animationPreviewRange(in: index), 10...18)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 10...22)
+    }
+
+    func testFadeOutPreviewReachesNextClipOrNaturalProjectEndWithoutChangingComposition() {
+        var first = EditClip(fileName: "first.mov", sourceDuration: 10, end: 10)
+        let last = EditClip(fileName: "last.mov", sourceDuration: 12, start: 2, end: 12, speed: 2)
+        first.transitionOut = "dissolve"
+        first.transitionTarget = last.id
+        first.transitionDuration = 0.5
+        let project = EditProject(name: "test", clips: [first, last])
+        let index = MainClipTimeIndex(clips: project.clips)
+        var firstDraft = AdvancedVisualDraft(clip: first)
+        firstDraft.animate(.fadeOut, seconds: 2)
+        XCTAssertEqual(firstDraft.animationPreviewRange(in: index), 8...15)
+        XCTAssertEqual(index.clip(at: 10)?.id, last.id)
+        let applied = firstDraft.applying(to: project)
+        XCTAssertEqual(applied.clips[0].transitionOut, first.transitionOut)
+        XCTAssertEqual(applied.clips[0].transitionTarget, last.id)
+        XCTAssertEqual(applied.clips[1], last)
+        XCTAssertEqual(applied.duration, project.duration)
+        var lastDraft = AdvancedVisualDraft(clip: last)
+        lastDraft.animate(.fadeOut, seconds: 2)
+        XCTAssertEqual(lastDraft.animationPreviewRange(in: index), 13...15)
+        XCTAssertEqual(lastDraft.clip.visualMotion(at: last.duration).opacity, 0, accuracy: 0.000001)
+        XCTAssertEqual(CanvasBackdrop.parse(lastDraft.clip.backdrop), .solid("000000"))
+        XCTAssertNil(index.clip(at: 15))
     }
 
     func testEntrancePreviewClampsShortRetimedPreviousClipAndNeverUsesEarlierClip() {
@@ -5277,13 +5304,20 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(draft.animationPreviewRange(in: index), 10...11)
     }
 
-    func testPIPEntrancePreviewStaysInsideLayerAndProject() {
+    func testPIPAnimationPreviewUsesLayerStartWithoutMainEntranceContext() {
         let main = EditClip(fileName: "main.mov", sourceDuration: 10, end: 10)
         let pip = EditClip(fileName: "pip.mov", sourceDuration: 4, end: 4)
         let index = MainClipTimeIndex(clips: [main])
         var draft = AdvancedVisualDraft(clip: pip, layer: VideoLayer(clip: pip, start: 9.5))
         draft.animate(.fade, seconds: 2)
         XCTAssertEqual(draft.animationPreviewRange(in: index), 9.5...10)
+        draft.animate(.fadeOut, seconds: 2)
+        XCTAssertEqual(draft.animationPreviewRange(in: index), 9.5...10)
+        var middleDraft = AdvancedVisualDraft(clip: pip, layer: VideoLayer(clip: pip, start: 2))
+        middleDraft.animate(.fade, seconds: 2)
+        XCTAssertEqual(middleDraft.animationPreviewRange(in: index), 2...10)
+        middleDraft.animate(.fadeOut, seconds: 2)
+        XCTAssertEqual(middleDraft.animationPreviewRange(in: index), 4...10)
     }
 
     @MainActor
