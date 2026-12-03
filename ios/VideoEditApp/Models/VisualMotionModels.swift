@@ -249,6 +249,15 @@ struct VisualMotionTracks: Codable, Equatable {
         }
     }
 
+    // 지원되는 채널의 현재 값만 붙여넣고 새 채널의 앞부분을 유지합니다.
+    mutating func pasteValues(_ value: VisualMotionValue, at time: Double, origin: Double,
+                              fallback: VisualMotionValue, allowed: [VisualMotionChannel]) {
+        let initial = self.value(at: origin, fallback: fallback)
+        for channel in allowed {
+            set(channel, time: time, point: channel.point(value), anchor: origin, initial: channel.point(initial))
+        }
+    }
+
     func times(for channel: VisualMotionChannel, in range: ClosedRange<Double>) -> [Double] {
         (self[channel] ?? []).map(\.time).filter { $0.isFinite && range.contains($0) }
     }
@@ -779,6 +788,10 @@ extension CanvasOverlay {
 // 메인 영상의 변형은 영상 프레임 좌표에 적용합니다. SwiftUI는 y가 아래로,
 // Core Image는 y가 위로 증가하므로 여기서 한 번만 방향을 바꿉니다.
 enum MainVisualMotion {
+    static func previewAnchor(_ value: VisualMotionValue, canvas: CGSize, objectSize: CGSize) -> CGPoint {
+        CGPoint(x: value.position.x*canvas.width + (value.anchor.x-0.5)*objectSize.width,
+                y: value.position.y*canvas.height + (value.anchor.y-0.5)*objectSize.height)
+    }
     static func transform(_ value: VisualMotionValue, in bounds: CGRect) -> CGAffineTransform {
         let scale = value.scale.isFinite ? min(4,max(0.25,value.scale)) : 1
         let x = value.position.x.isFinite ? min(2,max(-1,value.position.x)) : 0.5
@@ -880,6 +893,21 @@ struct MotionKeyReference: Hashable {
 
 // 기존 easing 문자열을 확장해 기존 시간 재배치 코드와 JSON 호환성을 유지합니다.
 enum MotionInterpolation {
+    // 단일 cubic으로 정확하게 표현되는 기본 곡선 및 저장된 사용자 곡선만 변환합니다.
+    static func editableBezier(_ value: String?) -> [Double]? {
+        let temporal = parts(value).temporal
+        switch temporal {
+        case "linear": return [1.0/3, 1.0/3, 2.0/3, 2.0/3]
+        case "easeIn": return [1.0/3, 0, 2.0/3, 1.0/3]
+        case "easeOut": return [1.0/3, 2.0/3, 2.0/3, 1]
+        case "easeInOut": return [1.0/3, 0, 2.0/3, 1]
+        default:
+            guard temporal.hasPrefix("bezier:") else { return nil }
+            let p = temporal.dropFirst(7).split(separator: ",").compactMap { Double($0) }
+            guard p.count == 4, p.allSatisfy(\.isFinite) else { return nil }
+            return p.enumerated().map { i, v in i % 2 == 0 ? min(1,max(0,v)) : min(2,max(-1,v)) }
+        }
+    }
     static func parts(_ value: String?) -> (temporal: String, spatial: Double) {
         let tokens = (value ?? "linear").split(separator: "|", omittingEmptySubsequences: false)
         let temporal = tokens.first.map(String.init) ?? "linear"

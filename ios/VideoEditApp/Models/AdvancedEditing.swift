@@ -129,6 +129,12 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
     case none = "없음", fade = "페이드 인", fadeOut = "페이드 아웃", zoomIn = "줌 인", zoomOut = "줌 아웃"
     case slideLeft = "왼쪽에서", slideRight = "오른쪽에서", slideUp = "아래에서", pop = "팝"
     case spin = "회전 등장", pulse = "두근", pan = "팬 앤 줌", breathe = "호흡"
+    case slideDown = "위에서", diagonalInLeft = "왼쪽 위에서", diagonalInRight = "오른쪽 아래에서"
+    case bounceIn = "바운스 등장", unfoldX = "가로 펼치기", unfoldY = "세로 펼치기"
+    case shrinkOut = "축소 퇴장", growOut = "확대 퇴장", exitLeft = "왼쪽 퇴장", exitRight = "오른쪽 퇴장"
+    case exitUp = "위로 퇴장", exitDown = "아래로 퇴장", spinOut = "회전 퇴장"
+    case foldX = "가로 접기", foldY = "세로 접기"
+    case swayX = "좌우 이동", swayY = "상하 이동", shake = "진동", rock = "좌우 회전", float = "부유", jump = "점프"
     var id: String { rawValue }
 
     // 기존 저장/템플릿 이름은 유지하고 사용자에게는 움직임과 적용 시점을 명시합니다.
@@ -147,13 +153,21 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
         case .pulse: return "두근"
         case .breathe: return "호흡"
         case .pan: return "천천히 확대·이동"
+        case .slideDown: return "위에서 등장"
+        case .diagonalInLeft: return "왼쪽 위에서 등장"
+        case .diagonalInRight: return "오른쪽 아래에서 등장"
+        case .bounceIn, .unfoldX, .unfoldY, .shrinkOut, .growOut, .exitLeft, .exitRight,
+             .exitUp, .exitDown, .spinOut, .foldX, .foldY, .swayX, .swayY, .shake, .rock, .float, .jump:
+            return rawValue
         }
     }
 
     static func menuSections(isLayer: Bool) -> [(String, [ClipAnimationPreset])] {
         var sections: [(String, [ClipAnimationPreset])] = [
-            ("시작", [.fade, .zoomIn, .zoomOut, .slideLeft, .slideRight, .slideUp, .pop, .spin]),
-            ("종료", [.fadeOut]), ("반복", [.pulse, .breathe])
+            ("시작", [.fade, .zoomIn, .zoomOut, .slideLeft, .slideRight, .slideUp, .slideDown,
+                      .diagonalInLeft, .diagonalInRight, .pop, .spin, .bounceIn, .unfoldX, .unfoldY]),
+            ("종료", [.fadeOut, .shrinkOut, .growOut, .exitLeft, .exitRight, .exitUp, .exitDown, .spinOut, .foldX, .foldY]),
+            ("반복", [.pulse, .breathe, .swayX, .swayY, .shake, .rock, .float, .jump])
         ]
         // 메인 영상에는 별도의 Pan & Zoom A/B 편집이 있으므로 중복 프리셋을 숨깁니다.
         if isLayer { sections.append(("전체 구간", [.pan])) }
@@ -164,7 +178,15 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
 
     var isEntrance: Bool {
         switch self {
-        case .fade, .zoomIn, .zoomOut, .slideLeft, .slideRight, .slideUp, .pop, .spin: return true
+        case .fade, .zoomIn, .zoomOut, .slideLeft, .slideRight, .slideUp, .pop, .spin,
+             .slideDown, .diagonalInLeft, .diagonalInRight, .bounceIn, .unfoldX, .unfoldY: return true
+        default: return false
+        }
+    }
+
+    var isExit: Bool {
+        switch self {
+        case .fadeOut, .shrinkOut, .growOut, .exitLeft, .exitRight, .exitUp, .exitDown, .spinOut, .foldX, .foldY: return true
         default: return false
         }
     }
@@ -174,7 +196,7 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
     func previewStartOffset(duration: Double, length: Double) -> Double {
         guard duration.isFinite, duration > 0 else { return 0 }
         let span = min(duration, max(0.001, length.isFinite ? length : 0.8))
-        return self == .fadeOut ? duration - span : 0
+        return isExit ? duration - span : 0
     }
 
     func tracks(start: Double, end: Double, length: Double, base: VisualMotionValue = VisualMotionValue()) -> VisualMotionTracks? {
@@ -193,23 +215,74 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
         case .slideLeft: first.position.x -= 1; points = [(a,first),(b,last)]
         case .slideRight: first.position.x += 1; points = [(a,first),(b,last)]
         case .slideUp: first.position.y += 1; points = [(a,first),(b,last)]
+        case .slideDown: first.position.y -= 1; points = [(a,first),(b,last)]
+        case .diagonalInLeft:
+            first.position.x -= 1; first.position.y -= 1; points = [(a,first),(b,last)]
+        case .diagonalInRight:
+            first.position.x += 1; first.position.y += 1; points = [(a,first),(b,last)]
         case .pop: first.scale *= 0.55; first.opacity = 0; middle.scale *= 1.12
             points = [(a,first),(a+span*0.72,middle),(b,last)]
         case .spin: first.rotation -= 90; first.scale *= 0.65; first.opacity = 0; points = [(a,first),(b,last)]
+        case .bounceIn:
+            first.position.y -= 1; middle.position.y += 0.08
+            var rebound = base; rebound.position.y -= 0.035
+            points = [(a,first),(a+span*0.62,middle),(a+span*0.82,rebound),(b,last)]
+        case .unfoldX, .unfoldY:
+            let channel: VisualMotionChannel = self == .unfoldX ? .scaleX : .scaleY
+            first.colorValues[channel.rawValue] = max(0.25, base.scalar(channel)*0.25)
+            first.opacity = 0
+            points = [(a,first),(b,last)]
+        case .shrinkOut, .growOut, .exitLeft, .exitRight, .exitUp, .exitDown, .spinOut, .foldX, .foldY:
+            switch self {
+            case .shrinkOut: last.scale *= 0.55
+            case .growOut: last.scale *= 1.45
+            case .exitLeft: last.position.x -= 1
+            case .exitRight: last.position.x += 1
+            case .exitUp: last.position.y -= 1
+            case .exitDown: last.position.y += 1
+            case .spinOut: last.rotation += 90; last.scale *= 0.65
+            case .foldX: last.colorValues[VisualMotionChannel.scaleX.rawValue] = max(0.25, base.scalar(.scaleX)*0.25)
+            case .foldY: last.colorValues[VisualMotionChannel.scaleY.rawValue] = max(0.25, base.scalar(.scaleY)*0.25)
+            default: break
+            }
+            last.opacity = 0
+            points = [(a,base),(end-span,base),(end,last)]
         case .pan: last.scale *= 1.35; last.position.x -= 0.06; points = [(a,base),(end,last)]
-        case .pulse, .breathe:
+        case .pulse, .breathe, .swayX, .swayY, .shake, .rock, .float, .jump:
             var t = start
             while t < end-0.00001 && points.count < 120 {
                 let finish = min(end,t+span)
-                middle = base; middle.scale *= self == .pulse ? 1.13 : 1.06
-                points += [(t,base),((t+finish)/2,middle),(finish,base)]
+                middle = base
+                var opposite = base
+                switch self {
+                case .pulse: middle.scale *= 1.13
+                case .breathe: middle.scale *= 1.06
+                case .swayX: middle.position.x -= 0.045; opposite.position.x += 0.045
+                case .swayY: middle.position.y -= 0.045; opposite.position.y += 0.045
+                case .shake: middle.position.x -= 0.018; opposite.position.x += 0.018
+                case .rock: middle.rotation -= 5; opposite.rotation += 5
+                case .float: middle.position.y -= 0.025; middle.rotation -= 2
+                case .jump: middle.position.y -= 0.08; middle.scale *= 1.04
+                default: break
+                }
+                if self == .swayX || self == .swayY || self == .shake || self == .rock {
+                    points += [(t,base),(t+(finish-t)*0.25,middle),(t+(finish-t)*0.75,opposite),(finish,base)]
+                } else {
+                    points += [(t,base),((t+finish)/2,middle),(finish,base)]
+                }
                 t = finish
             }
         }
         if let firstPoint = points.first, firstPoint.0 > start { points.insert((start,base),at:0) }
         if let lastPoint = points.last, lastPoint.0 < end { points.append((end,lastPoint.1)) }
+        let animatedAxes = [VisualMotionChannel.scaleX, .scaleY].filter { channel in
+            points.contains { abs($0.1.scalar(channel) - base.scalar(channel)) > 0.000001 }
+        }
         for (time,value) in points {
             result.add(at:time,value:value,anchor:start,fallback:base)
+            for channel in animatedAxes {
+                result.set(channel,time:time,point:channel.point(value),anchor:start,initial:channel.point(base))
+            }
             result.setEasing("easeInOut",at:time)
         }
         return result

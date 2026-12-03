@@ -126,12 +126,14 @@ struct EditorView: View {
     @State var motionWarmStarted = false
     @State var motionSelectedTime: Double?
     @State var motionCopiedValue: VisualMotionValue?
+    @State var motionCopyMessage: String?
     @State var motionChannel: VisualMotionChannel?
     @State var motionMultiSelect = false
     @State var motionAutoKeyEnabled = true
     @State var motionKeySelection: Set<MotionKeyReference> = []
     @State var motionClipboard: MotionKeyClipboard?
     @State var motionBezier = [0.25, 0.1, 0.75, 0.9]
+    @State var motionEditingBezier = false
     @State var motionGraphSpeed = false
     @State var motionTimeScale = 1.0
     @State var motionLoopSelection = false

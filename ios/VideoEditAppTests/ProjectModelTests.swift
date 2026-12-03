@@ -5487,6 +5487,7 @@ final class ProjectModelTests: XCTestCase {
         let mainPresets = ClipAnimationPreset.menuSections(isLayer: false).flatMap { $0.1 }
         let pipPresets = ClipAnimationPreset.menuSections(isLayer: true).flatMap { $0.1 }
         XCTAssertEqual(Set(mainPresets).count, mainPresets.count)
+        XCTAssertEqual(mainPresets.count, 32)
         XCTAssertFalse(mainPresets.contains(.pan))
         XCTAssertTrue(pipPresets.contains(.pan))
         XCTAssertEqual(ClipAnimationPreset.zoomIn.previewStartOffset(duration: 18, length: 2), 0)
@@ -5497,6 +5498,58 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(ClipAnimationPreset.pan.previewStartOffset(duration: 18, length: 2), 0)
         XCTAssertEqual(ClipAnimationPreset.zoomOut.previewStartOffset(duration: 1, length: 2), 0)
         XCTAssertEqual(ClipAnimationPreset.none.previewStartOffset(duration: 18, length: 2), 0)
+    }
+
+    func testExpandedMotionPresetCatalogProducesActualTracks() throws {
+        let base = VisualMotionValue()
+        for preset in ClipAnimationPreset.menuSections(isLayer: false).flatMap({ $0.1 }) {
+            let tracks = try XCTUnwrap(preset.tracks(start: 2, end: 8, length: 1))
+            XCTAssertFalse(tracks.isEmpty, preset.rawValue)
+            XCTAssertTrue((2...8).contains(tracks.times(in: 2...8).last ?? -1))
+            let sampled = (0...60).map { tracks.value(at: 2 + Double($0)*0.1, fallback: base) }
+            XCTAssertTrue(sampled.contains { $0.position != base.position || abs($0.scale-1) > 0.001 ||
+                abs($0.rotation) > 0.001 || $0.opacity < 0.999 || $0.axisScale != base.axisScale }, preset.rawValue)
+            if preset.isExit {
+                XCTAssertEqual(preset.previewStartOffset(duration: 6, length: 1), 5)
+                XCTAssertEqual(tracks.value(at: 8, fallback: base).opacity, 0, accuracy: 0.001)
+            }
+        }
+        let fold = try XCTUnwrap(ClipAnimationPreset.unfoldX.tracks(start: 0, end: 4, length: 1))
+        XCTAssertEqual(fold.value(at: 0, fallback: base).scalar(.scaleX), 0.25, accuracy: 0.001)
+        XCTAssertEqual(fold.value(at: 1, fallback: base).scalar(.scaleX), 1, accuracy: 0.001)
+    }
+
+    func testCurrentMotionValuePasteAndAnchorGeometry() {
+        var tracks = VisualMotionTracks()
+        let base = VisualMotionValue()
+        var copied = base
+        copied.position = CGPoint(x: 0.2, y: 0.8)
+        copied.scale = 1.5
+        copied.colorValues[VisualMotionChannel.anchorX.rawValue] = 0.25
+        tracks.pasteValues(copied, at: 3, origin: 0, fallback: base, allowed: [.position,.scale,.anchorX])
+        XCTAssertEqual(tracks.value(at: 0, fallback: base).position, base.position)
+        XCTAssertEqual(tracks.value(at: 3, fallback: base).position, copied.position)
+        XCTAssertEqual(tracks.value(at: 3, fallback: base).scalar(.anchorX), 0.25)
+        XCTAssertNil(tracks[.opacity])
+        let point = MainVisualMotion.previewAnchor(copied, canvas: CGSize(width: 200, height: 100),
+                                                   objectSize: CGSize(width: 80, height: 40))
+        XCTAssertEqual(point.x, 20, accuracy: 0.001)
+        XCTAssertEqual(point.y, 80, accuracy: 0.001)
+    }
+
+    func testEditableBezierMatchesRealPresetAndRejectsNonCubic() throws {
+        for id in ["linear","easeIn","easeOut","easeInOut"] {
+            let p = try XCTUnwrap(MotionInterpolation.editableBezier(id))
+            let encoded = MotionInterpolation.bezier(p[0],p[1],p[2],p[3])
+            for i in 0...20 {
+                XCTAssertEqual(MotionInterpolation.progress(id, at: Double(i)/20),
+                               MotionInterpolation.progress(encoded, at: Double(i)/20), accuracy: 0.00002)
+            }
+        }
+        XCTAssertNil(MotionInterpolation.editableBezier("bounce"))
+        XCTAssertNil(MotionInterpolation.editableBezier("elastic"))
+        XCTAssertNil(MotionInterpolation.editableBezier("hold"))
+        XCTAssertEqual(MotionInterpolation.editableBezier("bezier:0.2,0.3,0.8,1.2"), [0.2,0.3,0.8,1.2])
     }
 
     func testClipAnimationPresetDoesNotChangeAdjacentTransitionOrOriginal() {

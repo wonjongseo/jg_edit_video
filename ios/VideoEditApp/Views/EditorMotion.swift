@@ -184,7 +184,7 @@ extension EditorView {
             selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = draft.label
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
-        motionSelectedTime = nil; motionCopiedValue = nil; motionTab = "속성 조절"
+        motionSelectedTime = nil; motionCopiedValue = nil; motionCopyMessage = nil; motionEditingBezier = false; motionTab = "속성 조절"
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionLoopSelection = false; motionTimeScale = 1
         motionPresetConfirm = false; motionPendingPreset = nil
@@ -547,12 +547,30 @@ extension EditorView {
         replaceMotionDraft(draft); motionSeek(draft.globalTime(time),select:time)
     }
     func setMotionEasing(_ id: String) {
-        guard motionCanEdit,var draft = motionDraft,let key = motionCurrentKey else { return }
-        if let channel = motionChannel {
-            guard let selected = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel) else { return }
-            draft.tracks.setSegment(channel, at: selected, temporal: id)
-        } else { draft.tracks.setEasing(id,at:key) }
+        guard motionCanEdit,var draft = motionDraft, !motionCurveSegments.isEmpty else { return }
+        for segment in motionCurveSegments {
+            draft.tracks.setSegment(segment.0, at: segment.1.time, temporal: id)
+        }
         draft.panRange = nil; replaceMotionDraft(draft); updateMotionStill()
+        motionEditingBezier = false
+    }
+
+    func copyCurrentMotionValues() {
+        guard motionCanEdit else { return }
+        motionCopiedValue = motionValue
+        motionCopyMessage = "현재 값을 복사했습니다. 다른 시간에서 붙여넣으세요."
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    func pasteCurrentMotionValues() {
+        guard motionCanEdit, var draft = motionDraft, let value = motionCopiedValue else { return }
+        let time = motionCurrentKey ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
+        draft.tracks.pasteValues(value, at: time, origin: draft.storageRange.lowerBound,
+                                 fallback: draft.fallback, allowed: motionAllowedChannels)
+        draft.panRange = nil
+        replaceMotionDraft(draft); motionSelectedTime = time; playhead = draft.globalTime(time)
+        motionCopyMessage = "현재 시점에 값을 붙여넣었습니다."
+        updateMotionStill(); UISelectionFeedbackGenerator().selectionChanged()
     }
     func resetMotion() {
         guard var draft = motionDraft else { return }
@@ -625,6 +643,9 @@ extension EditorView {
                         if case .main = draft.target { PreviewSelectionCorners() }
                         motionTargetOutline(draft,size:size).allowsHitTesting(false)
                         if motionPathVisible { motionPathOverlay(draft, size: size).allowsHitTesting(false) }
+                        if motionTab == "속성 조절", panZoomSettings == nil, motionCursorInRange {
+                            motionAnchorOverlay(draft, size: size).allowsHitTesting(false)
+                        }
                     }
                     if motionSnap.x { Rectangle().fill(.red).frame(width:1.5).allowsHitTesting(false) }
                     if motionSnap.y { Rectangle().fill(.red).frame(height:1.5).allowsHitTesting(false) }
@@ -719,6 +740,37 @@ extension EditorView {
                                  anchor: UnitPoint(x:value.anchor.x,y:value.anchor.y))
                     .rotationEffect(.degrees(value.rotation), anchor: UnitPoint(x:value.anchor.x,y:value.anchor.y)).position(x:value.position.x*size.width,y:value.position.y*size.height)
             }
+        }
+    }
+
+    @ViewBuilder
+    func motionAnchorOverlay(_ draft: VisualMotionDraft, size: CGSize) -> some View {
+        let value = motionValue
+        let objectSize: CGSize? = {
+            switch draft.target {
+            case .main: return size
+            case .pip(let id):
+                guard let layer = motionPreviewProject.videoLayers?.first(where: { $0.id == id }),
+                      let source = pipSizes[id] else { return nil }
+                return layer.fittedSize(in: size, source: source)
+            case .overlay(let id):
+                guard let item = motionPreviewProject.canvasOverlays.first(where: { $0.id == id }) else { return nil }
+                return OverlayArtwork.layout(for: item, in: size).size
+            }
+        }()
+        if let objectSize, size.width > 0, size.height > 0 {
+            let point = MainVisualMotion.previewAnchor(value, canvas: size, objectSize: objectSize)
+            let visible = CGPoint(x: min(max(9,point.x),max(9,size.width-9)),
+                                  y: min(max(9,point.y),max(9,size.height-9)))
+            let outside = point.x < 0 || point.y < 0 || point.x > size.width || point.y > size.height
+            ZStack {
+                Circle().fill(Color.black.opacity(0.65)).frame(width: 19, height: 19)
+                Circle().strokeBorder(Color.white, lineWidth: 1.5).frame(width: 15, height: 15)
+                Image(systemName: outside ? "arrow.up.left.and.arrow.down.right" : "plus")
+                    .font(.system(size: 11, weight: .bold)).foregroundStyle(AppTheme.accent)
+            }
+            .position(visible)
+            .accessibilityLabel(outside ? "앵커가 화면 밖에 있습니다" : "현재 앵커 기준점")
         }
     }
 
@@ -946,6 +998,10 @@ extension EditorView {
             }.scrollIndicators(.visible).frame(maxHeight: .infinity)
                 .id(motionTab)
         }.background(AppTheme.surface)
+            .onChange(of: motionTab) { _, _ in motionEditingBezier = false }
+            .onChange(of: motionCurrentKey) { _, _ in motionEditingBezier = false }
+            .onChange(of: motionChannel) { _, _ in motionEditingBezier = false }
+            .onChange(of: motionSelectedSegmentEasing) { _, _ in motionEditingBezier = false }
     }
 
     func hasMotionKey(previous: Bool) -> Bool {
@@ -971,6 +1027,15 @@ extension EditorView {
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
+            HStack {
+                Button("현재 값 복사", systemImage: "doc.on.doc") { copyCurrentMotionValues() }
+                Button("현재 값 붙여넣기", systemImage: "doc.on.clipboard") { pasteCurrentMotionValues() }
+                    .disabled(motionCopiedValue == nil)
+            }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).disabled(!motionCanEdit)
+            if let message = motionCopyMessage {
+                Text(message).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    .accessibilityIdentifier("editor.motion.copyFeedback")
+            }
             if let draft = motionDraft, !draft.tracks.hasIndependentPosition {
                 DisclosureGroup("고급 위치 설정") {
                     Button("가로·세로 위치 개별 제어", systemImage: "arrow.left.and.right") {
@@ -980,6 +1045,7 @@ extension EditorView {
                 }
             }
             if motionDraft?.tracks.hasIndependentPosition == true {
+                Text("가로·세로 독립 제어 중").font(.caption2).foregroundStyle(AppTheme.accent)
                 motionSlider("가로 위치",value:value.position.x,range:motionPositionRange,format:"%.0f%%",multiplier:100,channel:.positionX) {
                     changeMotion(.positionX,point:CGPoint(x:$0,y:0))
                 }
@@ -994,6 +1060,12 @@ extension EditorView {
                     changeMotion(.position,point:CGPoint(x:motionValue.position.x,y:$0))
                 }
             }
+            HStack {
+                Spacer()
+                Button("화면 중앙으로 이동") { changeMotion(.position,point:CGPoint(x:0.5,y:0.5)) }
+                    .font(.system(size: 12, weight: .semibold)).disabled(!motionCanEdit)
+                    .foregroundStyle(AppTheme.accent)
+            }
             motionSlider("크기",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
                 changeMotion(.scale,point:CGPoint(x:$0,y:0))
             }
@@ -1005,6 +1077,8 @@ extension EditorView {
             }
             Divider()
             Text("가로·세로 배율 및 앵커").font(.system(size:13,weight:.bold))
+            Text("앵커 X/Y는 미리보기의 십자 표시로 확인할 수 있습니다.")
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             ForEach(VisualMotionChannel.extraTransformChannels, id: \.self) { channel in
                 motionSlider(channel.title,value:value.scalar(channel),range:channel.scalarRange,format:"%.0f%%",multiplier:100,channel:channel) {
                     changeMotion(channel,point:CGPoint(x:$0,y:0))
@@ -1029,11 +1103,6 @@ extension EditorView {
                     }
                 }
             }
-            HStack {
-                Button("중앙 정렬") { changeMotion(.position,point:CGPoint(x:0.5,y:0.5)) }
-                Spacer()
-                Button("현재 상태 복사") { motionCopiedValue = motionValue }
-            }.font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent).disabled(!motionCanEdit)
         }
     }
 
@@ -1054,6 +1123,21 @@ extension EditorView {
         }
     }
 
+    var motionCurveSegments: [(VisualMotionChannel, MotionPoint)] {
+        guard let draft = motionDraft, let key = motionCurrentKey else { return [] }
+        return (motionChannel.map { [$0] } ?? motionAllowedChannels).compactMap { channel in
+            guard let points = draft.tracks[channel],
+                  let index = points.firstIndex(where: { abs($0.time-key) < 0.000001 }),
+                  index+1 < points.count else { return nil }
+            return (channel, points[index])
+        }
+    }
+
+    var motionSelectedSegmentEasing: String? {
+        let ids = Set(motionCurveSegments.map { MotionInterpolation.parts($0.1.easing).temporal })
+        return ids.count == 1 ? ids.first : nil
+    }
+
     var motionCurveControls: some View {
         let choices = [("linear","선형"),("easeIn","가속"),("easeOut","감속"),("easeInOut","부드럽게"),("hold","유지"),("bounce","바운스"),("elastic","탄성"),("overshoot","오버슈트")]
         return VStack(alignment:.leading,spacing:9) {
@@ -1061,12 +1145,7 @@ extension EditorView {
             Text("이 키에서 다음 키로 이동하는 방식을 정합니다.").font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
             LazyVGrid(columns:[GridItem(.adaptive(minimum:90))],spacing:6) {
                 ForEach(choices,id:\.0) { id,title in
-                    let active = motionDraft.map { draft in
-                        let points = (motionChannel.map { [$0] } ?? motionAllowedChannels).compactMap { channel in
-                            draft.tracks[channel]?.first { point in motionCurrentKey.map { abs(point.time-$0)<0.000001 } ?? false }
-                        }
-                        return !points.isEmpty && points.allSatisfy { MotionInterpolation.parts($0.easing).temporal == id }
-                    } ?? false
+                    let active = motionSelectedSegmentEasing == id
                     Button { setMotionEasing(id) } label: {
                         VStack(spacing:4) {
                             GeometryReader { geo in
@@ -1083,46 +1162,11 @@ extension EditorView {
                             Text(title).font(.system(size:11,weight:.semibold))
                         }.padding(8).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
                             .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(active ? AppTheme.accent : AppTheme.line,lineWidth:active ? 2 : 1) }
-                    }.buttonStyle(.plain).disabled(!motionCanEdit || motionCurrentKey == nil)
+                    }.buttonStyle(.plain).disabled(!motionCanEdit || motionCurveSegments.isEmpty)
                 }
             }
             motionCustomCurveControls
         }
-    }
-
-    var motionManageControls: some View {
-        VStack(alignment:.leading,spacing:12) {
-            if let draft = motionDraft, let key = motionCurrentKey {
-                let global = draft.globalTime(key)
-                HStack {
-                    Text("키프레임 위치").font(.system(size:13,weight:.bold))
-                    Spacer()
-                    Text(String(format:"%.2f초",global-draft.timelineStart)).font(.system(size:12,design:.monospaced))
-                }
-                HStack(spacing:6) {
-                    ForEach([-0.5,-0.1,0.1,0.5],id:\.self) { delta in
-                        Button(String(format:"%+.1f초",delta)) {
-                            moveMotionKey(min(draft.timelineRange.upperBound,max(draft.timelineRange.lowerBound,global+delta)))
-                        }.buttonStyle(.bordered).tint(AppTheme.accent)
-                    }
-                }
-                Slider(value:Binding(get:{ global },set:{ moveMotionKey($0) }),in:draft.timelineRange)
-                    .tint(AppTheme.accent)
-            } else {
-                Text("마름모를 탭하면 시간을 이동할 수 있어요.").font(.system(size:12)).foregroundStyle(AppTheme.secondaryText)
-            }
-            HStack {
-                Button("현재 값 복사",systemImage:"doc.on.doc") { motionCopiedValue = motionValue }.buttonStyle(.bordered)
-                Button("현재 값 붙여넣기",systemImage:"doc.on.clipboard") { if let value = motionCopiedValue { addMotionKey(value:value) } }
-                    .buttonStyle(.bordered).disabled(motionCopiedValue == nil)
-            }.tint(AppTheme.accent)
-            Button("선택 범위 키프레임 초기화",systemImage:"arrow.counterclockwise") { motionResetConfirm = true }
-                .font(.system(size:12,weight:.semibold)).foregroundStyle(.red)
-                .confirmationDialog("선택 범위 키프레임을 초기화할까요?",isPresented:$motionResetConfirm,titleVisibility:.visible) {
-                    Button("초기화",role:.destructive) { resetMotion() }
-                    Button("취소",role:.cancel) {}
-                }
-        }.disabled(!motionCanEdit)
     }
 
     // MARK: - 화면 전환 스튜디오
@@ -1388,19 +1432,40 @@ extension EditorView {
                 Text("값").tag(false); Text("변화율").tag(true)
             }.pickerStyle(.segmented)
             motionSegmentGraph
-            Text("사용자 지정 베지어").font(.system(size: 13,weight: .bold))
-            motionBezierHandleEditor
-            ForEach(0..<4,id: \.self) { index in
+            Text("현재 보간 곡선").font(.system(size: 13,weight: .bold))
+            if let easing = motionSelectedSegmentEasing {
+                motionActualCurveGraph(easing)
+            } else {
+                Text(motionCurveSegments.isEmpty ? "다음 키가 있는 시작 키를 선택하세요." : "속성마다 다른 곡선이 적용되어 있습니다. 개별 속성을 선택하세요.")
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
+            if motionEditingBezier {
+                Text("사용자 지정 베지어").font(.system(size: 13,weight: .bold))
+                motionBezierHandleEditor
+                ForEach(0..<4,id: \.self) { index in
+                    HStack {
+                        Text(["X1","Y1","X2","Y2"][index]).font(.caption)
+                        Slider(value: Binding(get: { motionBezier[index] }, set: { motionBezier[index] = $0 }),
+                            in: index % 2 == 0 ? 0...1 : -1...2,step: 0.01)
+                        Text(String(format: "%.2f",motionBezier[index])).font(.caption.monospacedDigit())
+                    }
+                }
                 HStack {
-                    Text(["X1","Y1","X2","Y2"][index]).font(.caption)
-                    Slider(value: Binding(get: { motionBezier[index] }, set: { motionBezier[index] = $0 }),
-                        in: index % 2 == 0 ? 0...1 : -1...2,step: 0.01)
-                    Text(String(format: "%.2f",motionBezier[index])).font(.caption.monospacedDigit())
+                    Button("취소") { motionEditingBezier = false }.buttonStyle(.bordered)
+                    Button("베지어 적용") {
+                        setMotionEasing(MotionInterpolation.bezier(motionBezier[0],motionBezier[1],motionBezier[2],motionBezier[3]))
+                    }.buttonStyle(.borderedProminent).disabled(motionCurveSegments.isEmpty || !motionCanEdit)
+                }
+            } else {
+                Button("사용자 지정 베지어 편집") {
+                    motionBezier = MotionInterpolation.editableBezier(motionSelectedSegmentEasing) ?? [1.0/3,1.0/3,2.0/3,2.0/3]
+                    motionEditingBezier = true
+                }.buttonStyle(.bordered).disabled(motionCurveSegments.isEmpty || !motionCanEdit)
+                if let easing = motionSelectedSegmentEasing, MotionInterpolation.editableBezier(easing) == nil {
+                    Text("이 프리셋은 단일 베지어로 표현할 수 없습니다. 사용자 지정 편집은 선형에서 시작합니다.")
+                        .foregroundStyle(AppTheme.secondaryText)
                 }
             }
-            Button("베지어 적용") {
-                setMotionEasing(MotionInterpolation.bezier(motionBezier[0],motionBezier[1],motionBezier[2],motionBezier[3]))
-            }.buttonStyle(.borderedProminent).disabled(motionCurrentKey == nil || !motionCanEdit)
             Toggle("미리보기에 이동 경로 표시",isOn: $motionPathVisible)
             if let draft = motionDraft, let key = draft.key(at: playhead,frameDuration: motionFrameDuration,channel:.position),
                let point = draft.tracks.position?.first(where: { abs($0.time-key)<0.000001 }) {
@@ -1414,6 +1479,21 @@ extension EditorView {
                 }
             }
         }.font(.caption).tint(AppTheme.accent)
+    }
+
+    func motionActualCurveGraph(_ easing: String) -> some View {
+        GeometryReader { geo in
+            let samples = (0...120).map { MotionInterpolation.progress(easing, at: Double($0)/120) }
+            let lo = min(0,samples.min() ?? 0), hi = max(1,samples.max() ?? 1)
+            Path { path in
+                for (i,v) in samples.enumerated() {
+                    let point = CGPoint(x: 8 + max(1,geo.size.width-16)*Double(i)/120,
+                                        y: 8 + max(1,geo.size.height-16)*(hi-v)/max(0.000001,hi-lo))
+                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+            }.stroke(AppTheme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        }.frame(height: 132).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityLabel("선택한 구간의 실제 시간 보간 곡선")
     }
 
     var motionBezierHandleEditor: some View {
