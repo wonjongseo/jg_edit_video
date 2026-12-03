@@ -556,6 +556,38 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(history.timelineTrackNames, after.timelineTrackNames)
     }
 
+    func testTranslationAvailabilityMatchesPlatformOSAndSDK() {
+        #if targetEnvironment(macCatalyst) && !compiler(>=6.2)
+        XCTAssertFalse(SubtitleTranslationSupport.isAvailable)
+        #else
+        if #available(iOS 18.0, macCatalyst 26.0, *) {
+            XCTAssertTrue(SubtitleTranslationSupport.isAvailable)
+        } else {
+            XCTAssertFalse(SubtitleTranslationSupport.isAvailable)
+        }
+        #endif
+        #if targetEnvironment(macCatalyst)
+        XCTAssertTrue(SubtitleTranslationSupport.unavailableReason.contains("macOS 26"))
+        #else
+        XCTAssertTrue(SubtitleTranslationSupport.unavailableReason.contains("iOS 18"))
+        #endif
+    }
+
+    func testCompositorPixelBufferAttributesPreserveBGRAAndMetal() throws {
+        let compositor = FrameCompositor()
+        let source = try XCTUnwrap(compositor.sourcePixelBufferAttributes)
+        let output = compositor.requiredPixelBufferAttributesForRenderContext
+        let format = kCVPixelBufferPixelFormatTypeKey as String
+        let metal = kCVPixelBufferMetalCompatibilityKey as String
+        let surface = kCVPixelBufferIOSurfacePropertiesKey as String
+        XCTAssertEqual(source[format] as? [UInt32], [kCVPixelFormatType_32BGRA])
+        XCTAssertEqual(output[format] as? UInt32, kCVPixelFormatType_32BGRA)
+        XCTAssertEqual(source[metal] as? Bool, true)
+        XCTAssertEqual(output[metal] as? Bool, true)
+        XCTAssertEqual(source[surface] as? [String: Bool], [:])
+        XCTAssertEqual(output[surface] as? [String: Bool], [:])
+    }
+
     func testTranslationStyleArbitraryScaleAndColorPreservesOriginal() throws {
         var caption = CanvasOverlay(text: "원본", x: 0.5, y: 0.8, visibleFrom: 0, visibleUntil: 2)
         caption.scale = 1
@@ -1365,6 +1397,8 @@ final class ProjectModelTests: XCTestCase {
         for scene in transitionScenes {
             XCTAssertNotNil(scene.transition?.heldFrame)
             XCTAssertEqual(scene.requiredSourceTrackIDs?.count, scene.planes.count)
+            XCTAssertEqual(scene.requiredSourceTrackIDs?.compactMap { ($0 as? NSNumber)?.int32Value },
+                           scene.planes.map(\.track))
         }
         func center(_ image: CGImage) throws -> [UInt8] {
             let sample = try XCTUnwrap(image.cropping(to:CGRect(x:CGFloat(image.width/2),y:CGFloat(image.height/2),width:1,height:1)))

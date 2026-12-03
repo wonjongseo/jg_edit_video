@@ -387,6 +387,8 @@ struct EditorView: View {
     @AppStorage("audioPortraitPanelFraction") var audioPortraitPanelFraction = 0.65
     @AppStorage("audioLandscapePanelFraction") var audioLandscapePanelFraction = 0.55
     @State var showAddPicker = false
+    @State var showMacAddSource = false
+    @State var showMacAddImporter = false
     @State var addItems: [PhotosPickerItem] = []
     @State var importing = false
     @State var importError: String?
@@ -743,6 +745,24 @@ struct EditorView: View {
 
     var editorMediaContent: some View {
         editorAudioLinkContent
+        #if targetEnvironment(macCatalyst)
+        .confirmationDialog("미디어 가져오기", isPresented: $showMacAddSource, titleVisibility: .visible) {
+            Button("Finder에서 선택") { showMacAddImporter = true }
+            Button("사진 보관함") { showAddPicker = true }
+            Button("취소", role: .cancel) { resetMacMediaInsertion() }
+        }
+        .fileImporter(isPresented: $showMacAddImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                guard !urls.isEmpty, !importing else { resetMacMediaInsertion(); return }
+                importing = true
+                Task { await appendFileMedia(urls) }
+            case .failure(let error):
+                resetMacMediaInsertion()
+                importError = error.localizedDescription
+            }
+        }
+        #endif
         .sheet(isPresented: $showAddPicker, onDismiss: {
             if !importing { addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil }
         }) {
@@ -891,14 +911,20 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showTimelineManager) { timelineManager }
         .sheet(isPresented: $showSubtitleTranslation) {
-            if #available(iOS 18.0, *) {
+            #if !targetEnvironment(macCatalyst) || compiler(>=6.2)
+            if #available(iOS 18.0, macCatalyst 26.0, *) {
                 SubtitleTranslationView(items: SubtitleTranslationPolicy.eligible(project.canvasOverlays),
                     duration: project.duration, initialSelection: subtitleTranslationSelection,
                     savedLanguages: project.subtitleTranslationLanguages,
                     onLanguageChange: rememberSubtitleTranslationLanguages) { original, translated, options in
                     applyTranslatedCaptions(original: original, translated: translated, options: options)
                 }
+            } else {
+                unavailableSubtitleTranslationSheet
             }
+            #else
+            unavailableSubtitleTranslationSheet
+            #endif
         }
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
@@ -1171,4 +1197,19 @@ struct EditorView: View {
 
 
     var textPalette: [String] { SharedTextColorSwatches.palette }
+}
+
+extension EditorView {
+    // 다른 진입 경로로 미지원 시트가 열려도 빈 화면이나 번역 작업을 만들지 않습니다.
+    var unavailableSubtitleTranslationSheet: some View {
+        NavigationStack {
+            ContentUnavailableView("자막 번역 미지원", systemImage: "character.bubble",
+                                   description: Text(SubtitleTranslationSupport.unavailableReason))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("닫기") { showSubtitleTranslation = false }
+                    }
+                }
+        }
+    }
 }

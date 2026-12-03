@@ -117,3 +117,12 @@ SDK/실기기 및 실제 재생 지연 측정 대기. Apple 공통 코드이며 
 | feature/android-parity-v1.1.40 | Android 실제 렌더러/편집 기능 확대 | android/ANDROID_PARITY.md |
 
 기존 플랫폼 역사 가지를 덮어쓰지 않는다. 위 3가지의 결과는 각 플랫폼 상세 기록에서 확인하며 미구현 및 미검증을 구분한다.
+
+
+## v1.1.41 — Mac Catalyst 빌드 오류 대응
+
+| 가지 | 반영 | 확인 상태 |
+|---|---|---|
+| fix/mac-catalyst-build-compatibility | 최신 main `40a0d32` + Mac 승인 작업 보존; 번역 API iOS 18+/Catalyst 26+ 가드, 미지원 번역 안내, 10개 앱/테스트 조건부 Mac 번들 ID 및 테스트 경로, AVFoundation Sendable 경고 대응 | 소스/리소스 정적 확인; Xcode 빌드·서명·실기기 대기 |
+
+기존 iPhone/iPad 최소 버전, 번역 지원 조건과 번들 ID 유지. Android/iPad 별도 가지 미변경. 미지원 Mac 번역 때문에 앱 전체 최소 OS를 올리지 않는다.

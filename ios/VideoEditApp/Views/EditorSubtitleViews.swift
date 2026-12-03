@@ -10,7 +10,8 @@ import Translation
 import AudioToolbox
 import Vision
 
-@available(iOS 18.0, *)
+#if !targetEnvironment(macCatalyst) || compiler(>=6.2)
+@available(iOS 18.0, macCatalyst 26.0, *)
 struct SubtitleTranslationView: View {
     let items: [CanvasOverlay]
     let duration: Double
@@ -362,7 +363,7 @@ struct SubtitleTranslationView: View {
 
 // 매 시도마다 고유한 View ID와 별도의 구성 상태를 사용합니다.
 // 같은 언어 조합으로 재시도해도 이전 translationTask의 수명을 재사용하지 않습니다.
-@available(iOS 18.0, *)
+@available(iOS 18.0, macCatalyst 26.0, *)
 private struct SubtitleTranslationTaskHost: View {
     let attempt: SubtitleTranslationAttempt
     let action: @MainActor (TranslationSession, SubtitleTranslationAttempt) async -> Void
@@ -382,6 +383,8 @@ private struct SubtitleTranslationTaskHost: View {
             .accessibilityHidden(true)
     }
 }
+
+#endif
 
 struct SubtitleDocument: FileDocument {
     static var readableContentTypes: [UTType] { [UTType(filenameExtension: "srt") ?? .plainText, .plainText] }
