@@ -261,3 +261,9 @@ main `eca3a34` 기준. 이전 가로 텍스트 시간 이동 수정 및 플랫�
 | 작업 브랜치 | 플랫폼 | 검증 및 남은 차이 |
 |---|---|---|
 | feature/android-complete-editor-parity | Android Compose/Media3 합성·다중 레이어·효과·모션·오디오·자동 편집·오프라인 자막/번역·프록시·출력 경로 확장 | SDK 36/Kotlin 실제 의존성 전체 컴파일, JUnit 23개. Gradle APK 조립 및 단말/장시간 QA 미검증, 세부 미충족 사양은 `android/ANDROID_PARITY.md` v1.1.60. iPhone/iPad/Mac 미변경. |
+
+## v1.1.61 — 분석 기반 편집 명칭 및 안내
+
+| 작업 브랜치 | 플랫폼 | 검증 |
+|---|---|---|
+| fix/apple-analysis-edit-labels-and-feedback | iPhone/iPad/Mac: SMART-001 명칭 및 분석 조건별 안내. 분석/편집 기준 유지. | XCTest 추가, Xcode/실기기 미실행. Android 별도 작업. |

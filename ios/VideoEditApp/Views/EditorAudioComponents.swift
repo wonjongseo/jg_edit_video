@@ -807,6 +807,7 @@ struct EditorActionTile: View {
     var destructive = false
     var status: String? = nil
     var toolbar: Bool = false
+    var multilineTitle: Bool = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.editorSingleRowActions) private var singleRow
 
@@ -815,7 +816,7 @@ struct EditorActionTile: View {
         return VStack(spacing: flat ? EditorToolbarMetrics.contentSpacing : 4) {
             Image(systemName: icon).font(.system(size: flat ? EditorToolbarMetrics.iconSize : 17, weight: .semibold))
             Text(title).font(.system(size: flat ? EditorToolbarMetrics.labelSize : 10, weight: .medium))
-                .lineLimit(status == nil ? 1 : 2).minimumScaleFactor(0.75)
+                .lineLimit(!flat && (multilineTitle || status != nil) ? 2 : 1).minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
             if let status, !flat {
                 Text(status).font(.system(size: 9, weight: .medium))

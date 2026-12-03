@@ -856,7 +856,7 @@ struct EditorView: View {
         }
         .background {
             Color.clear.frame(width: 1, height: 1)
-                .alert(smartEditPlan?.mode.rawValue ?? "자동 편집",
+                .alert(smartEditPlan?.mode.rawValue ?? SmartClipEditMode.sectionTitle,
                        isPresented: Binding(get: { smartEditPlan != nil }, set: { if !$0 { smartEditPlan = nil } })) {
                     Button("적용") { confirmSmartClipEdit() }
                     Button("취소", role: .cancel) { smartEditPlan = nil }

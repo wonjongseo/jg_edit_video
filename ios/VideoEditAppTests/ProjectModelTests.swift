@@ -5180,6 +5180,22 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.duration, 4)
     }
 
+    func testSmartEditInputAndNoChangeFeedback() throws {
+        let clip = EditClip(fileName: "a.mp4", sourceDuration: 10, end: 10)
+        let project = EditProject(name: "feedback", clips: [clip])
+        let full = AudioWaveform(start: 0, duration: 10, peaks: Array(repeating: 0.2, count: 1000))
+        XCTAssertNil(project.smartClipEditIssue(clip, mode: .silence))
+        XCTAssertNotNil(full.smartEditInputIssue(clipStart: 0, clipEnd: 11, speed: 1, mode: .silence))
+        XCTAssertNotNil(full.smartEditInputIssue(clipStart: 0, clipEnd: 2, speed: 1, mode: .beats))
+        XCTAssertNil(full.smartEditInputIssue(clipStart: 0, clipEnd: 10, speed: 1, mode: .silence))
+        let ranges = try XCTUnwrap(full.smartEditRanges(clipStart: 0, clipEnd: 10, speed: 1, mode: .silence))
+        XCTAssertFalse(SmartClipEditPlan(original: clip, mode: .silence, ranges: ranges).hasEffectiveChange)
+        XCTAssertFalse(SmartClipEditPlan(original: clip, mode: .transients, ranges: [0..<10]).hasEffectiveChange)
+        XCTAssertTrue(SmartClipEditPlan(original: clip, mode: .transients, ranges: [0..<5, 5..<10]).hasEffectiveChange)
+        XCTAssertTrue(SmartClipEditPlan(original: clip, mode: .silence, ranges: [0..<5]).hasEffectiveChange)
+        XCTAssertEqual(SmartClipEditMode.sectionTitle, "분석 기반 편집")
+    }
+
     func testSmartSilencePlanUsesSourceRangeAndPreservesOriginal() throws {
         let clip = EditClip(fileName: "a.mp4", sourceDuration: 10, start: 2, end: 8, speed: 2)
         var peaks = [Float](repeating: 0.4, count: 1000)

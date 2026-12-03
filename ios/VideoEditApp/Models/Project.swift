@@ -512,12 +512,27 @@ struct EditProject: Identifiable, Codable, Hashable {
 
 // 자동 편집은 분석과 확정을 분리합니다. 지원하지 않는 복합 타임라인은 변경하지 않습니다.
 enum SmartClipEditMode: String {
-    case silence = "무음 구간 제거"
-    case transients = "강한 소리 기준 분할"
-    case beats = "음악 비트 분할"
-    case highlights = "하이라이트 추출"
+    case silence = "무음·저음량 구간 제거"
+    case transients = "음량 급상승 분할"
+    case beats = "음악 박자 추정 분할"
+    case highlights = "화면·음량 변화 구간 추출"
+
+    static let sectionTitle = "분석 기반 편집"
 
     var removesTime: Bool { self == .silence || self == .highlights }
+
+    var noCandidateMessage: String {
+        switch self {
+        case .silence:
+            return "적용할 무음·저음량 구간을 찾지 못했습니다. 기준(-42 dBFS 이하, 0.65초 이상)을 충족하지 않거나 전체가 조용한 경우, 한 번에 처리할 구간이 너무 많은 경우에는 삭제하지 않습니다."
+        case .transients:
+            return "분할할 만큼 뚜렷한 음량 급상승 지점을 찾지 못했습니다."
+        case .beats:
+            return "반복되는 박자를 추정할 수 없습니다. 선택 구간에 3초 이상 일정한 리듬이 있는 소리를 넣고 다시 분석해 주세요."
+        case .highlights:
+            return "추출할 만큼 뚜렷한 화면 변화 또는 음량이 높은 구간을 찾지 못했습니다. 4초 이상의 영상에서 분석할 수 있습니다."
+        }
+    }
 }
 
 struct SmartClipEditPlan {
@@ -527,11 +542,14 @@ struct SmartClipEditPlan {
     var removedDuration: Double {
         max(0, original.duration - ranges.reduce(0) { $0 + $1.upperBound - $1.lowerBound })
     }
+    var hasEffectiveChange: Bool {
+        mode.removesTime ? removedDuration > 0.05 && !ranges.isEmpty : ranges.count > 1
+    }
 
     var summary: String {
         switch mode {
         case .silence, .highlights:
-            let basis = mode == .highlights ? " (장면 변화·소리 활동도 기준)" : " (원본 소리 기준)"
+            let basis = mode == .highlights ? " (화면 변화·음량 기준)" : " (원본 음량 기준)"
             return String(format: "%@%@ · %.2f초 제거 · %d개 구간 유지. 잠긴 레이어는 고정하고 나머지 레이어를 함께 편집합니다. 원본은 보존합니다.", mode.rawValue, basis, removedDuration, ranges.count)
         case .beats: return "\(ranges.count - 1)개 비트 후보. 반복되는 음악 리듬을 추정합니다."
         case .transients: return "\(ranges.count - 1)개 소리 급상승 후보."
@@ -541,9 +559,18 @@ struct SmartClipEditPlan {
 
 extension EditProject {
     func supportsSmartClipEdit(_ clip: EditClip, mode: SmartClipEditMode) -> Bool {
-        clips.contains(clip) && clip.duration.isFinite && clip.duration >= 0.4 &&
-            clip.originalAudioSettings?.locked != true &&
-            (mode == .beats || mode == .highlights || (clip.originalAudioDetached != true && (clip.volume ?? 1) > 0))
+        smartClipEditIssue(clip, mode: mode) == nil
+    }
+
+    func smartClipEditIssue(_ clip: EditClip, mode: SmartClipEditMode) -> String? {
+        guard clips.contains(clip) else { return "분석할 메인 영상을 다시 선택해 주세요." }
+        guard clip.duration.isFinite, clip.duration >= 0.4 else { return "분석할 영상이 너무 짧습니다. 0.4초 이상의 영상을 선택해 주세요." }
+        guard clip.originalAudioSettings?.locked != true else { return "원본 오디오가 잠겨 있습니다. 잠금을 해제한 후 다시 분석해 주세요." }
+        if mode == .silence || mode == .transients {
+            guard clip.originalAudioDetached != true else { return "원본 오디오가 분리되어 있습니다. 원본 오디오를 연결한 후 다시 분석해 주세요." }
+            guard (clip.volume ?? 1) > 0 else { return "원본 오디오가 음소거되어 있습니다. 음량을 높인 후 다시 분석해 주세요." }
+        }
+        return nil
     }
 
     // 정확한 삭제 구간에서만 분할 및 리플을 수행합니다. 시간은 원본 프로젝트 기준이며
@@ -655,11 +682,8 @@ extension EditProject {
             if !plan.mode.removesTime && abs(range.lowerBound - cursor) > 0.000001 { return false }
             cursor = range.upperBound
         }
-        if plan.mode.removesTime {
-            guard plan.removedDuration > 0.05 else { return false }
-        } else {
-            guard plan.ranges.count > 1, abs(cursor - duration) < 0.000001 else { return false }
-        }
+        guard plan.hasEffectiveChange else { return false }
+        if !plan.mode.removesTime, abs(cursor - duration) >= 0.000001 { return false }
         var next = self
         let offset = clips.prefix(index).reduce(0.0) { $0 + $1.duration }
         if plan.mode.removesTime {
