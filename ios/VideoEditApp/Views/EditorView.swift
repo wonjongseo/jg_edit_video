@@ -387,6 +387,8 @@ struct EditorView: View {
     @AppStorage("audioPortraitPanelFraction") var audioPortraitPanelFraction = 0.65
     @AppStorage("audioLandscapePanelFraction") var audioLandscapePanelFraction = 0.55
     @State var showAddPicker = false
+    @State var showMacAddSource = false
+    @State var showMacAddImporter = false
     @State var addItems: [PhotosPickerItem] = []
     @State var importing = false
     @State var importError: String?
@@ -743,6 +745,24 @@ struct EditorView: View {
 
     var editorMediaContent: some View {
         editorAudioLinkContent
+        #if targetEnvironment(macCatalyst)
+        .confirmationDialog("미디어 가져오기", isPresented: $showMacAddSource, titleVisibility: .visible) {
+            Button("Finder에서 선택") { showMacAddImporter = true }
+            Button("사진 보관함") { showAddPicker = true }
+            Button("취소", role: .cancel) { resetMacMediaInsertion() }
+        }
+        .fileImporter(isPresented: $showMacAddImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                guard !urls.isEmpty, !importing else { resetMacMediaInsertion(); return }
+                importing = true
+                Task { await appendFileMedia(urls) }
+            case .failure(let error):
+                resetMacMediaInsertion()
+                importError = error.localizedDescription
+            }
+        }
+        #endif
         .sheet(isPresented: $showAddPicker, onDismiss: {
             if !importing { addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil }
         }) {

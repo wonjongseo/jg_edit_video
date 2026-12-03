@@ -302,29 +302,56 @@ final class ProjectLibrary: ObservableObject {
         root.appendingPathComponent("history_\(projectID.uuidString).json")
     }
 
-    func createProject(from urls: [URL]) async throws -> EditProject {
+    func createProject(from urls: [URL], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
-        let project = EditProject(name: "새 프로젝트", clips: [])
+        var project = EditProject(name: "새 프로젝트", clips: [])
         let folder = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
+        do {
+            project.clips = try await importClips(from: urls, projectID: project.id)
+            if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
+            save(project)
+            return project
+        } catch { try? FileManager.default.removeItem(at: folder); throw error }
+    }
+
+    // Finder/파일 앱의 원본은 수정하지 않습니다. 새로 복사한 파일만 실패 시 제거합니다.
+    func importClips(from urls: [URL], projectID: UUID) async throws -> [EditClip] {
+        let folder = root.appendingPathComponent(projectID.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var created: [URL] = []
         do {
             var clips: [EditClip] = []
-            for (index, source) in urls.enumerated() {
+            for source in urls {
+                try Task.checkCancellation()
                 let access = source.startAccessingSecurityScopedResource()
                 defer { if access { source.stopAccessingSecurityScopedResource() } }
-                let asset = AVURLAsset(url: source)
-                guard let video = try await asset.loadTracks(withMediaType: .video).first else { continue }
-                let range = try await video.load(.timeRange)
-                let start = range.start.seconds, duration = range.end.seconds
-                guard start.isFinite, duration.isFinite, duration - start > 0.02 else { continue }
-                let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
-                let name = "clip_\(index)_\(UUID().uuidString).\(ext)"
-                try FileManager.default.copyItem(at: source, to: folder.appendingPathComponent(name))
-                clips.append(EditClip(fileName: name, sourceDuration: duration, start: start, end: duration))
+                let type = try? source.resourceValues(forKeys: [.contentTypeKey]).contentType
+                if type?.conforms(to: .image) == true {
+                    let destination = folder.appendingPathComponent("clip_\(UUID().uuidString).mp4")
+                    created.append(destination)
+                    let duration = try await StillImageMovieWriter.write(imageData: Data(contentsOf: source), to: destination)
+                    guard duration.isFinite, duration > 0 else { throw ProjectError.cannotReadSelectedMedia }
+                    clips.append(EditClip(fileName: destination.lastPathComponent, sourceDuration: duration, end: duration))
+                } else {
+                    let asset = AVURLAsset(url: source)
+                    guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw ProjectError.cannotReadSelectedMedia }
+                    let range = try await video.load(.timeRange)
+                    let start = range.start.seconds, end = range.end.seconds
+                    guard start.isFinite, end.isFinite, end - start > 0.02 else { throw ProjectError.cannotReadSelectedMedia }
+                    let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
+                    let destination = folder.appendingPathComponent("clip_\(UUID().uuidString).\(ext)")
+                    created.append(destination)
+                    try FileManager.default.copyItem(at: source, to: destination)
+                    clips.append(EditClip(fileName: destination.lastPathComponent, sourceDuration: end, start: start, end: end))
+                }
             }
+            try Task.checkCancellation()
             guard !clips.isEmpty else { throw ProjectError.noPlayableMedia }
-            var result = project; result.clips = clips; save(result); return result
-        } catch { try? FileManager.default.removeItem(at: folder); throw error }
+            return clips
+        } catch {
+            for url in created { try? FileManager.default.removeItem(at: url) }
+            throw error
+        }
     }
 
     func createProject(from items: [PhotosPickerItem], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {

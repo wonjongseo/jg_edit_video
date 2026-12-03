@@ -4,10 +4,13 @@ import Photos
 import AVFoundation
 import AVKit
 import UIKit
+import UniformTypeIdentifiers
 
 struct HomeView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @State private var showPicker = false
+    @State private var showMacMediaSource = false
+    @State private var showFileImporter = false
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var importing = false
     @State private var errorMessage: String?
@@ -115,7 +118,7 @@ struct HomeView: View {
                                     .frame(width: 76, height: 76).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 24))
                                 Text("아직 프로젝트가 없어요").font(.system(size: 16, weight: .semibold))
                                 Text("첫 영상을 가져와 나만의 이야기를 만들어보세요.").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
-                                Button("영상 선택하기") { showPicker = true }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
+                                Button("영상 선택하기") { startNewProject() }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
                             }.frame(maxWidth: .infinity).padding(.vertical, 44).padding(.horizontal, 20).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 24))
                         } else {
                             if visibleProjects.isEmpty {
@@ -169,7 +172,7 @@ struct HomeView: View {
                 .sheet(isPresented: $showNewTemplate, onDismiss: {
                     if openPickerAfterTemplate {
                         openPickerAfterTemplate = false
-                        showPicker = true
+                        presentMediaSource()
                     }
                 }) {
                     EditingTemplatesPanel(mode: .create) { selection in
@@ -181,6 +184,26 @@ struct HomeView: View {
                         showNewTemplate = false
                     }
                 }
+                #if targetEnvironment(macCatalyst)
+                .confirmationDialog("미디어 가져오기", isPresented: $showMacMediaSource, titleVisibility: .visible) {
+                    Button("Finder에서 선택") { showFileImporter = true }
+                    Button("사진 보관함") { showPicker = true }
+                    Button("취소", role: .cancel) {}
+                }
+                .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
+                    switch result {
+                    case .success(let urls):
+                        guard !urls.isEmpty, !importing else { return }
+                        importing = true
+                        Task {
+                            defer { importing = false }
+                            do { activeProject = try await library.createProject(from: urls, template: pendingTemplate, addTitle: pendingIntro) }
+                            catch { errorMessage = error.localizedDescription }
+                        }
+                    case .failure(let error): errorMessage = error.localizedDescription
+                    }
+                }
+                #endif
                 .sheet(isPresented: $showPicker) {
                     MediaSelectionView { assets in Task { await importAssets(assets) } }
                 }
@@ -201,13 +224,21 @@ struct HomeView: View {
         }.tint(AppTheme.accent)
     }
 
+    private func presentMediaSource() {
+        #if targetEnvironment(macCatalyst)
+        showMacMediaSource = true
+        #else
+        showPicker = true
+        #endif
+    }
+
     private func startNewProject() {
         guard !importing, !library.indexLoadFailed else { return }
         pendingTemplate = nil; pendingIntro = false; openPickerAfterTemplate = false
         let users = ProjectTemplateChoice.decodeUsers(userTemplatesData)
         if let choice = ProjectTemplateChoice.resolve(defaultTemplateID, users: users) {
             pendingTemplate = choice; pendingIntro = choice.supportsIntro && defaultTemplateIntro
-            showPicker = true
+            presentMediaSource()
         } else {
             // 매번 선택 또는 삭제된 사용자 템플릿은 선택 화면으로 복구합니다.
             showNewTemplate = true
