@@ -600,8 +600,8 @@ extension EditorView {
 
 extension EditorView {
     // 기존 프레임 큐를 공통 상세 시간축에서도 사용합니다.
-    func standardSelectionTimeStrip(range: ClosedRange<Double>, keys: [Double] = []) -> some View {
-        EditorSelectionTimeStrip(range: range,time: playhead,keys: keys, snapEnabled: keyframeSnapEnabled,
+    func standardSelectionTimeStrip(range: ClosedRange<Double>, keys: [Double]? = nil) -> some View {
+        EditorSelectionTimeStrip(range: range,time: playhead,keys: keys ?? selectedTimelineKeyframeTimes.filter { range.contains($0) }, snapEnabled: keyframeSnapEnabled,
             onScrub: { target in
                 if scrubStart == nil { beginTimelineScrub() }
                 updateSeekPosition(target)

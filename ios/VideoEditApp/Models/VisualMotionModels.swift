@@ -491,21 +491,28 @@ struct VisualMotionDraft: Equatable {
     let original: VisualMotionTracks
     var tracks: VisualMotionTracks
     let originalPan: VisualPanRange?
+    let exactStorageEnd: Double?
     var panRange: VisualPanRange?
 
     init(target: VisualMotionTarget,label: String,timelineStart: Double,duration: Double,
-         origin: Double,rate: Double,fallback: VisualMotionValue,tracks: VisualMotionTracks,panRange: VisualPanRange? = nil) {
+         origin: Double,rate: Double,fallback: VisualMotionValue,tracks: VisualMotionTracks,panRange: VisualPanRange? = nil,storageEnd: Double? = nil) {
         self.target = target; self.label = label; self.timelineStart = timelineStart
         self.duration = duration; self.origin = origin; self.rate = rate
         self.fallback = fallback; self.original = tracks; self.tracks = tracks
         self.originalPan = panRange; self.panRange = panRange
+        self.exactStorageEnd = storageEnd
     }
-    var storageRange: ClosedRange<Double> { origin...max(origin,origin+duration*rate) }
+    var storageRange: ClosedRange<Double> { origin...max(origin,exactStorageEnd ?? (origin+duration*rate)) }
     var timelineRange: ClosedRange<Double> { timelineStart...max(timelineStart,timelineStart+duration) }
     func storageTime(_ global: Double) -> Double {
-        origin+min(duration,max(0,global-timelineStart))*rate
+        if global >= timelineRange.upperBound { return storageRange.upperBound }
+        if global <= timelineStart { return origin }
+        return min(storageRange.upperBound, origin+min(duration,max(0,global-timelineStart))*rate)
     }
-    func globalTime(_ storage: Double) -> Double { timelineStart+(storage-origin)/rate }
+    func globalTime(_ storage: Double) -> Double {
+        if storage == storageRange.upperBound { return timelineRange.upperBound }
+        return timelineStart+(storage-origin)/rate
+    }
     var times: [Double] { tracks.times(in:storageRange) }
     func snappedStorageTime(_ global: Double, frameDuration: Double) -> Double {
         guard frameDuration.isFinite, frameDuration > 0, rate.isFinite, rate > 0 else { return storageTime(global) }

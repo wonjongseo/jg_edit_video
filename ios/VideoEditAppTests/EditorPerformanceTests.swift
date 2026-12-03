@@ -120,6 +120,64 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(snap.resolve(1.02,pixelsPerSecond:600,enabled:true),1.02)
     }
 
+    func testKeyframeSnapFastDragDoesNotLatchEvenOnRelease() {
+        var snap = TimelineKeyframeSnap(keys: [1, 2])
+        XCTAssertEqual(snap.resolve(0.95,pixelsPerSecond:100,enabled:true,velocity:100),1)
+        XCTAssertEqual(snap.resolve(1.01,pixelsPerSecond:100,enabled:true,velocity:700),1.01)
+        XCTAssertNil(snap.latched)
+        XCTAssertEqual(snap.resolve(1.98,pixelsPerSecond:100,enabled:true,velocity:450),1.98)
+        XCTAssertEqual(snap.resolve(1.99,pixelsPerSecond:100,enabled:true,velocity:0,isEnding:true),1.99)
+        // A genuine slow movement can re-enable snapping before release.
+        XCTAssertEqual(snap.resolve(1.98,pixelsPerSecond:100,enabled:true,velocity:300),2)
+        XCTAssertEqual(snap.resolve(1.98,pixelsPerSecond:100,enabled:true,velocity:0,isEnding:true),2)
+    }
+
+    func testKeyframeSnapSampledVelocityAndTap() {
+        var snap = TimelineKeyframeSnap(keys: [1, 2])
+        XCTAssertEqual(snap.resolve(0.95,pixelsPerSecond:100,enabled:true,sampleTime:1),0.95)
+        XCTAssertEqual(snap.resolve(1.95,pixelsPerSecond:100,enabled:true,sampleTime:1.1),1.95)
+        XCTAssertEqual(snap.resolve(1.95,pixelsPerSecond:100,enabled:true,sampleTime:1.2,isEnding:true),1.95)
+        var tap = TimelineKeyframeSnap(keys: [2])
+        XCTAssertEqual(tap.resolve(1.95,pixelsPerSecond:100,enabled:true,sampleTime:2,isEnding:true),2)
+        var slow = TimelineKeyframeSnap(keys: [1])
+        _ = slow.resolve(0.9,pixelsPerSecond:100,enabled:true,sampleTime:2)
+        XCTAssertEqual(slow.resolve(0.95,pixelsPerSecond:100,enabled:true,sampleTime:2.1),1)
+    }
+
+    func testKeyframeSnapPreferenceFallbackAndDenseKeys() {
+        var snap = TimelineKeyframeSnap(keys: [1, 2, 3, 3.09], preferredKeys: [1.03])
+        XCTAssertEqual(snap.resolve(1.01,pixelsPerSecond:100,enabled:true),1.03)
+        XCTAssertEqual(snap.resolve(1.05,pixelsPerSecond:100,enabled:true),1.03)
+        XCTAssertEqual(snap.resolve(1.98,pixelsPerSecond:100,enabled:true),2)
+        XCTAssertEqual(snap.resolve(3.01,pixelsPerSecond:100,enabled:true),3)
+        XCTAssertEqual(snap.resolve(3.08,pixelsPerSecond:100,enabled:true),3.09)
+        XCTAssertEqual(snap.resolve(3.01,pixelsPerSecond:100,enabled:true),3)
+        XCTAssertEqual(snap.resolve(3.2,pixelsPerSecond:100,enabled:false),3.2)
+    }
+
+    func testKeyframeMarkerAndSnapShareExactTrimmedSpeedEndpoints() {
+        var clip = EditClip(fileName:"test.mov",sourceDuration:5,start:0.1,end:3.1,speed:0.7)
+        var tracks = VisualMotionTracks()
+        tracks.position = [MotionPoint(time:0.1,x:0.5,y:0.5), MotionPoint(time:3.1,x:0.8,y:0.5)]
+        clip.mainMotion = tracks
+        let start = 5.0
+        let draft = VisualMotionDraft(target:.main(clip.id),label:"video",timelineStart:start,duration:clip.duration,
+            origin:clip.start,rate:clip.speed,fallback:VisualMotionValue(),tracks:tracks,storageEnd:clip.end)
+        let times = TimelineVisualKeyTimes.main(clip,start:start)
+        XCTAssertEqual(times,[start,start + clip.duration])
+        XCTAssertEqual(draft.times,[clip.start,clip.end])
+        XCTAssertEqual(draft.times.map { draft.globalTime($0) },times)
+        XCTAssertEqual(draft.storageTime(start + clip.duration),clip.end)
+        XCTAssertEqual(TimelineVisualKeyTimes.x(time:start,start:start,pointsPerSecond:60),0)
+        for pps in [CGFloat(10), 60, 600] {
+            XCTAssertEqual(TimelineVisualKeyTimes.x(time:times[1],start:start,pointsPerSecond:pps),
+                CGFloat(clip.duration)*pps,accuracy:0.000001)
+            var snap = TimelineKeyframeSnap(keys:times)
+            XCTAssertEqual(snap.resolve(times[1]-4/Double(pps),pixelsPerSecond:Double(pps),enabled:true),times[1])
+        }
+        XCTAssertFalse(draft.hasChanges)
+    }
+
     func testAudioSpanClampsNativeSampleRangeAndPreservesDelay() throws {
         let start = CMTime(value: 1024, timescale: 44100)
         let available = CMTimeRange(start:start,duration:CMTime(value:44100,timescale:44100))

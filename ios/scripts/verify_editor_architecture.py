@@ -76,3 +76,18 @@ assert "advancedVisualDraft != nil && advancedVisualTab == .animation" in playba
 assert "handleEditorPlaybackEnd(notification)" in editor
 assert "저장 후 키프레임 편집" not in animation_panel
 print("QA-17l static continuous animation playback and prior context check passed.")
+
+# QA-17m: 세 탐색 경로에 공통 모델이 연결되고, 저장 좌표를 표시에도 사용한다.
+timeline = (views / "EditorTimeline.swift").read_text()
+time_strip = (views / "EditorAudioComponents.swift").read_text()
+snap_model = (app / "Models" / "TimelineModels.swift").read_text()
+assert "recognizer.velocity(in: scrollView).x" in workspace
+assert "velocity: velocity, isEnding: true" in timeline
+assert "sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true" in timeline
+assert "sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true" in time_strip
+assert "visibleStudioLanes.flatMap" in playback and "preferredKeys: lists.preferred" in playback
+assert "fastVelocity" in snap_model and "resumeVelocity" in snap_model and "if fast { latched = nil; return raw }" in snap_model
+assert "TimelineVisualKeyTimes.x(time: time" in timeline and "TimelineVisualKeyTimes.main" in playback
+assert "(range.start...range.end).contains(time)" in timeline
+assert "storageEnd:clip.end" in (views / "EditorMotion.swift").read_text()
+print("QA-17m static keyframe snap routing and marker geometry check passed.")

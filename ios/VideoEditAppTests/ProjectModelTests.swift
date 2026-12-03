@@ -3231,8 +3231,8 @@ final class ProjectModelTests: XCTestCase {
         let right = TimelineAudioMarker(fraction: 0.75, value: 0.8)
         let leftCenter = slice.markerCenter(left, in: size)
         let rightCenter = slice.markerCenter(right, in: size)
-        XCTAssertEqual(leftCenter.x, 4, accuracy: 0.000001)
-        XCTAssertEqual(rightCenter.x, 96, accuracy: 0.000001)
+        XCTAssertEqual(leftCenter.x, 0, accuracy: 0.000001)
+        XCTAssertEqual(rightCenter.x, 100, accuracy: 0.000001)
         XCTAssertEqual(annotations.keyframe(at: leftCenter, in: slice, size: size), left)
         XCTAssertEqual(annotations.keyframe(at: rightCenter, in: slice, size: size), right)
         // 같은 시간의 파형을 탭해도 다이아몬드에서 멀면 탐색하지 않습니다.

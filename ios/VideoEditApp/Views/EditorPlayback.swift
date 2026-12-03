@@ -55,27 +55,96 @@ extension EditorView {
     }
 
     var selectedTimelineKeyframeTimes: [Double] {
-        if let draft = contextualMotionDraft {
-            return draft.times.map { draft.globalTime($0) }
-        }
-        if let cue = selectedAudioCue, let range = audioRange(cue) {
-            return range.keyframeTimes(for: audioKeyframeDraft ?? cue)
-        }
-        return []
+        if let draft = motionDraft { return draft.times.map { draft.globalTime($0) } }
+        return timelineSnapKeyLists(includeOtherTracks: false).preferred
     }
 
-    func snappedTimelineCursor(_ raw: Double, pps: CGFloat) -> Double {
+    // 전체 타임라인은 펼쳐진 행의 저장 키를 사용합니다. PIP 렌더링 메타데이터를 기다리지 않습니다.
+    // 후보는 제스처 시작 때 한 번 수집하고 매 이동에서는 이진 검색만 수행합니다.
+    func timelineSnapKeyLists(includeOtherTracks: Bool) -> (preferred: [Double], others: [Double]) {
+        var preferred: [Double] = [], others: [Double] = []
+        let segments = timelineMainSegments
+        let projectDuration = timelineReadCache.duration
+        let candidateSegments = includeOtherTracks ? segments :
+            (selectedTrack == nil ? segments.first(where: { $0.clip.id == selectedClipID }).map { [$0] } ?? [] : [])
+        for segment in candidateSegments {
+            let selected = selectedTrack == nil && selectedClipID == segment.clip.id
+            guard selected || includeOtherTracks else { continue }
+            let times = motionDraft?.target == .main(segment.clip.id) ?
+                (motionDraft.map { draft in draft.times.map { draft.globalTime($0) } } ?? []) :
+                TimelineVisualKeyTimes.main(segment.clip, start: segment.start)
+            if selected { preferred += times } else { others += times }
+        }
+        let rows = includeOtherTracks ? visibleStudioLanes.flatMap(\.clips) :
+            (selectedTrack.flatMap { timelineReadCache.rowByID[$0] }.map { [$0] } ?? [])
+        // 전체 탐색에서만 사전을 만들어 다수의 레이어를 선형 시간에 수집합니다.
+        let overlays = includeOtherTracks ?
+            Dictionary(project.canvasOverlays.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) : [:]
+        let layers = includeOtherTracks ?
+            Dictionary((project.videoLayers ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) : [:]
+        for row in rows {
+            let selected = selectedTrack == row.id
+            let times: [Double]
+            if let draft = activeMotionDraft(for: row) {
+                times = draft.times.map { draft.globalTime($0) }
+            } else {
+                switch row.id {
+                case .overlay(let id):
+                    if let item = overlays[id] ?? project.canvasOverlays.first(where: { $0.id == id }) {
+                        times = TimelineVisualKeyTimes.overlay(overlayForTimelinePreview(item), projectDuration: projectDuration)
+                    } else { times = [] }
+                case .pip(let id):
+                    if let layer = layers[id] ?? project.videoLayers?.first(where: { $0.id == id }) {
+                        times = TimelineVisualKeyTimes.pip(layer, projectDuration: projectDuration)
+                    } else { times = [] }
+                case .cue:
+                    if let media = timelineAudioMedia(row, display: displayRange(row)), let cue = media.cue {
+                        let displayCue = audioTimelineTool == .keyframe && audioKeyframeDraft?.id == cue.id ?
+                            (audioKeyframeDraft ?? cue) : cue
+                        if includeOtherTracks {
+                            // 표식과 동일한 변환 및 경계 허용 오차를 사용합니다.
+                            times = TimelineAudioAnnotations(cue: displayCue, range: media.range).keyframes.map {
+                                media.range.time(at: $0.fraction)
+                            }
+                        } else if let range = audioRange(cue) {
+                            times = range.keyframeTimes(for: displayCue)
+                        } else { times = [] }
+                    } else { times = [] }
+                case .music: times = []
+                }
+            }
+            if selected { preferred += times } else { others += times }
+        }
+        let scope = detailPlaybackRange ?? (0...projectDuration)
+        return (preferred.filter { scope.contains($0) }, others.filter { scope.contains($0) })
+    }
+
+    func makeTimelineKeyframeSnap(includeOtherTracks: Bool) -> TimelineKeyframeSnap {
+        guard keyframeSnapEnabled else { return TimelineKeyframeSnap() }
+        if !includeOtherTracks { return TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes) }
+        let lists = timelineSnapKeyLists(includeOtherTracks: true)
+        return TimelineKeyframeSnap(keys: lists.others, preferredKeys: lists.preferred)
+    }
+
+    func snappedTimelineCursor(_ raw: Double, pps: CGFloat, velocity: CGFloat? = nil,
+                               sampleTime: Double? = nil, isEnding: Bool = false) -> Double {
         let previous = timelineKeyframeSnap.latched
         var snap = timelineKeyframeSnap
-        let result = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled)
+        let result = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled,
+                                  velocity: velocity.map { Double($0) }, sampleTime: sampleTime, isEnding: isEnding)
         timelineKeyframeSnap = snap
         if snap.latched != nil, snap.latched != previous { UISelectionFeedbackGenerator().selectionChanged() }
         return result
     }
 
-    func beginTimelineScrub() {
-        timelineKeyframeSnap = TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes)
-        scrubStart = TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
+    func beginTimelineScrub(width: CGFloat? = nil, pps: CGFloat? = nil, includeOtherTracks: Bool = false) {
+        timelineKeyframeSnap = makeTimelineKeyframeSnap(includeOtherTracks: includeOtherTracks)
+        if let width, let pps {
+            scrubStart = TimelineZoomLayout.fits(duration: project.duration, width: width, zoom: pps / 60) ?
+                playhead : timelineRenderCenter(width: width, pps: pps)
+        } else {
+            scrubStart = TimelineZoomLayout.fits(duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
+        }
         pausePlayback()
         cancelMotionFastFrame()
         cancelPreviewStill(clear: false)

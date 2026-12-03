@@ -168,7 +168,7 @@ struct TimelineAudioSlice: Equatable {
         let x = size.width * CGFloat((marker.fraction - startFraction) / span)
         let top: CGFloat = 4
         let bottom = max(top, size.height - 4)
-        return CGPoint(x: min(max(0, size.width - 4), max(4, x)),
+        return CGPoint(x: min(max(0, size.width), max(0, x)),
                        y: bottom - CGFloat(marker.value) * (bottom - top))
     }
 }

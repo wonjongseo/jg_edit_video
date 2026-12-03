@@ -69,6 +69,7 @@ struct TimelineAudioAnnotationsView: View {
     let annotations: TimelineAudioAnnotations
     let slice: TimelineAudioSlice
     var activeFraction: Double? = nil
+    var snappedFraction: Double? = nil
 
     var body: some View {
         Canvas { context, size in
@@ -109,7 +110,8 @@ struct TimelineAudioAnnotationsView: View {
                 let center = slice.markerCenter(marker, in: size)
                 let centerX = center.x
                 let centerY = center.y
-                let radius: CGFloat = 4
+                let snapped = snappedFraction.map { abs($0 - marker.fraction) <= 0.000001 } == true
+                let radius: CGFloat = snapped ? 6 : 4
                 let diamond = Path { path in
                     path.move(to: CGPoint(x: centerX, y: centerY - radius))
                     path.addLine(to: CGPoint(x: centerX + radius, y: centerY))
@@ -118,7 +120,7 @@ struct TimelineAudioAnnotationsView: View {
                     path.closeSubpath()
                 }
                 let active = activeFraction.map { CGFloat(abs($0 - marker.fraction)) * size.width / CGFloat(fractionSpan) <= 3 } == true
-                context.fill(diamond, with: .color(active ? AppTheme.accent : Color.orange))
+                context.fill(diamond, with: .color(active || snapped ? AppTheme.accent : Color.orange))
                 context.stroke(diamond, with: .color(AppTheme.background), lineWidth: 1)
             }
         }.allowsHitTesting(false)
@@ -624,14 +626,14 @@ struct EditorSelectionTimeStrip: View {
 
     private var displayedTime: Double { snappedDragTime ?? time }
 
-    private func resolveDrag(_ x: CGFloat, width: CGFloat) -> Double {
-        let raw = range.lowerBound + position(x, width: width) * duration
+    private func resolveDrag(_ x: CGFloat, width: CGFloat, sampleTime: Double, isEnding: Bool = false) -> Double {
+        let raw = range.lowerBound + Double(x / max(1, width)) * duration
         var next = snap
         let previous = next.latched
-        let result = next.resolve(raw, pixelsPerSecond: Double(width) / duration, enabled: snapEnabled)
+        let result = next.resolve(raw, pixelsPerSecond: Double(width) / duration, enabled: snapEnabled, sampleTime: sampleTime, isEnding: isEnding)
         snap = next
         if next.latched != nil, next.latched != previous { UISelectionFeedbackGenerator().selectionChanged() }
-        return result
+        return min(range.upperBound, max(range.lowerBound, result))
     }
 
     var body: some View {
@@ -644,19 +646,21 @@ struct EditorSelectionTimeStrip: View {
                         .frame(width: geo.size.width * CGFloat(f))
                     Canvas { context,size in
                         for key in keys where key.isFinite && range.contains(key) {
-                            let x = min(size.width-4,max(4,size.width * CGFloat(fraction(key))))
+                            let x = size.width * CGFloat(fraction(key))
+                            let radius: CGFloat = snap.latched == key ? 6 : 4
                             let y = size.height / 2
                             var path = Path()
-                            path.move(to: CGPoint(x: x,y: y-4))
-                            path.addLine(to: CGPoint(x: x+4,y: y))
-                            path.addLine(to: CGPoint(x: x,y: y+4))
-                            path.addLine(to: CGPoint(x: x-4,y: y))
+                            path.move(to: CGPoint(x: x,y: y-radius))
+                            path.addLine(to: CGPoint(x: x+radius,y: y))
+                            path.addLine(to: CGPoint(x: x,y: y+radius))
+                            path.addLine(to: CGPoint(x: x-radius,y: y))
                             path.closeSubpath()
                             context.fill(path,with: .color(AppTheme.accent))
                         }
                     }.allowsHitTesting(false)
-                    Rectangle().fill(AppTheme.primaryText).frame(width: 2,height: 27)
-                        .position(x: min(geo.size.width-1,max(1,geo.size.width*CGFloat(f))),y: geo.size.height/2)
+                    Rectangle().fill(snap.latched == nil ? AppTheme.primaryText : AppTheme.accent)
+                        .frame(width: snap.latched == nil ? 2 : 4,height: 27)
+                        .position(x: geo.size.width*CGFloat(f),y: geo.size.height/2)
                 }.contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
                         .updating($dragFraction) { value,state,transaction in
@@ -668,13 +672,13 @@ struct EditorSelectionTimeStrip: View {
                                 snap = TimelineKeyframeSnap(keys: keys.filter { range.contains($0) })
                                 liveScrubbing = true
                             }
-                            let target = resolveDrag(value.location.x, width: geo.size.width)
+                            let target = resolveDrag(value.location.x, width: geo.size.width, sampleTime: value.time.timeIntervalSinceReferenceDate)
                             snappedDragTime = target
                             onScrub?(target)
                         }
                         .onEnded { value in
                             if !liveScrubbing { snap = TimelineKeyframeSnap(keys: keys.filter { range.contains($0) }) }
-                            let target = resolveDrag(value.location.x, width: geo.size.width)
+                            let target = resolveDrag(value.location.x, width: geo.size.width, sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true)
                             liveScrubbing = false; snappedDragTime = nil; snap = TimelineKeyframeSnap()
                             onSeek(target)
                         })

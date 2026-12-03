@@ -65,37 +65,103 @@ enum TimelineMath {
     }
 }
 
-// 손가락으로 커서를 움직일 때에만 선택 대상의 키에 스냅합니다.
-// 화면 포인트 기준 히스테리시스, 정확한 저장 시각, 이웃 키 이진 검색.
+// 수동 탐색 전용: 화면 pt 단위 속도와 거리, 선택 키 우선, 이웃 키 이진 검색.
 struct TimelineKeyframeSnap {
+    static let enterDistance = 8.0
+    static let releaseDistance = 16.0
+    static let fastVelocity = 600.0
+    static let resumeVelocity = 350.0
     private(set) var keys: [Double]
+    private let preferredKeys: [Double]
     private(set) var latched: Double?
-    init(keys: [Double] = []) {
-        self.keys = Array(Set(keys.filter(\.isFinite))).sorted()
+    private var lastSample: (raw: Double, time: Double)?
+    private var fast = false
+
+    init(keys: [Double] = [], preferredKeys: [Double] = []) {
+        self.preferredKeys = Array(Set(preferredKeys.filter(\.isFinite))).sorted()
+        self.keys = Array(Set((keys + preferredKeys).filter(\.isFinite))).sorted()
     }
 
-    mutating func resolve(_ raw: Double, pixelsPerSecond: Double, enabled: Bool) -> Double {
+    mutating func resolve(_ raw: Double, pixelsPerSecond: Double, enabled: Bool,
+                          velocity: Double? = nil, sampleTime: Double? = nil, isEnding: Bool = false) -> Double {
         guard enabled, raw.isFinite, pixelsPerSecond.isFinite, pixelsPerSecond > 0 else {
             latched = nil
+            lastSample = nil
+            fast = false
             return raw
         }
-        if let latched, abs(raw - latched) * pixelsPerSecond <= 16 { return latched }
-        latched = nil
-        var lo = 0, hi = keys.count
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2
-            if keys[mid] < raw { lo = mid + 1 } else { hi = mid }
+        var speed = velocity.map { abs($0) }
+        if let time = sampleTime, time.isFinite {
+            if let previous = lastSample, time > previous.time {
+                if speed == nil { speed = abs(raw - previous.raw) * pixelsPerSecond / (time - previous.time) }
+                lastSample = (raw, time)
+            } else if lastSample == nil {
+                lastSample = (raw, time)
+                // 첫 드래그 이벤트는 속도를 알 수 없습니다. 탭 종료만 예외입니다.
+                if speed == nil && !isEnding { return raw }
+            }
         }
-        let previous = lo > 0 ? keys[lo - 1] : nil
-        let next = lo < keys.count ? keys[lo] : nil
-        let nearest: Double?
-        if let previous, let next { nearest = abs(previous - raw) <= abs(next - raw) ? previous : next }
-        else { nearest = previous ?? next }
-        if let nearest, abs(nearest - raw) * pixelsPerSecond <= 8 {
-            latched = nearest
-            return nearest
+        if let speed, speed.isFinite {
+            if speed >= Self.fastVelocity { fast = true }
+            else if !isEnding && speed <= Self.resumeVelocity { fast = false }
         }
-        return raw
+        // 빠르게 떼는 경우 종료 이벤트의 0 속도로 다시 스냅하지 않습니다.
+        if fast { latched = nil; return raw }
+
+        func distance(_ key: Double) -> Double { abs(raw - key) * pixelsPerSecond }
+        func nearest(in sorted: [Double]) -> Double? {
+            var lo = 0, hi = sorted.count
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2
+                if sorted[mid] < raw { lo = mid + 1 } else { hi = mid }
+            }
+            let previous = lo > 0 ? sorted[lo - 1] : nil
+            let next = lo < sorted.count ? sorted[lo] : nil
+            if let previous, let next { return distance(previous) <= distance(next) ? previous : next }
+            return previous ?? next
+        }
+        var candidate = nearest(in: keys).flatMap { distance($0) <= Self.enterDistance ? $0 : nil }
+        if let key = candidate, let preferred = nearest(in: preferredKeys),
+           distance(preferred) <= Self.enterDistance, distance(preferred) <= distance(key) + 2 {
+            candidate = preferred
+        }
+        if let old = latched, distance(old) <= Self.releaseDistance {
+            // 더 가까운 이웃 키가 진입 거리 안이면 기존 자석이 가로막지 않습니다.
+            if let candidate, candidate != old, distance(candidate) + 0.5 < distance(old) {
+                latched = candidate
+            }
+            return latched ?? raw
+        }
+        latched = candidate
+        return candidate ?? raw
+    }
+}
+
+// 저장 시각을 한 번만 프로젝트 시각으로 변환해 표식과 스냅에 같은 값을 제공합니다.
+enum TimelineVisualKeyTimes {
+    static func main(_ clip: EditClip, start: Double) -> [Double] {
+        guard let tracks = clip.mainMotion, clip.start.isFinite, clip.end.isFinite,
+              clip.end >= clip.start else { return [] }
+        let rate = min(10, max(0.25, clip.speed))
+        return tracks.times(in: clip.start...clip.end).map {
+            $0 == clip.end ? start + clip.duration : start + ($0 - clip.start) / rate
+        }
+    }
+
+    static func pip(_ layer: VideoLayer, projectDuration: Double) -> [Double] {
+        let duration = min(layer.clip.duration, projectDuration - layer.start)
+        guard duration.isFinite, duration >= 0 else { return [] }
+        return layer.visualTracks.times(in: 0...duration).map {
+            $0 == duration ? min(projectDuration, layer.start + layer.clip.duration) : layer.start + $0
+        }
+    }
+
+    static func overlay(_ item: CanvasOverlay, projectDuration: Double) -> [Double] {
+        item.visualTracks.times(in: item.interval(duration: projectDuration))
+    }
+
+    static func x(time: Double, start: Double, pointsPerSecond: CGFloat) -> CGFloat {
+        CGFloat(time - start) * pointsPerSecond
     }
 }
 

@@ -74,7 +74,7 @@ extension EditorView {
             guard let clip = project.clips.first(where:{$0.id == id}), clip.duration > 0.02 else { return nil }
             let index = project.clips.firstIndex(where:{$0.id == id}) ?? 0
             return VisualMotionDraft(target:target,label:"영상 \(index+1)",timelineStart:clipStart(clip),duration:clip.duration,
-                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange)
+                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange,storageEnd:clip.end)
         case .pip(let id):
             guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
             let layer = layers[index]
@@ -85,7 +85,7 @@ extension EditorView {
             let fallback = VisualMotionValue(position:layer.defaultPosition(index:index,in:previewCanvas,size:size),
                 scale:layer.safeScale,rotation:layer.rotation ?? 0,opacity:layer.safeOpacity,colorValues:layer.motionPropertyFallback)
             return VisualMotionDraft(target:target,label:"PIP 영상",timelineStart:layer.start,duration:duration,
-                origin:0,rate:1,fallback:fallback,tracks:layer.visualTracks)
+                origin:0,rate:1,fallback:fallback,tracks:layer.visualTracks,storageEnd:duration)
         case .overlay(let id):
             guard let item = project.canvasOverlays.first(where:{$0.id == id}),item.locked != true,item.hidden != true else { return nil }
             let range = item.interval(duration:project.duration)
@@ -94,7 +94,7 @@ extension EditorView {
                 rotation:item.safeRotation,opacity:item.safeOpacity,colorValues:item.motionPropertyFallback)
             return VisualMotionDraft(target:target,label:item.text == nil ? "스티커" : "텍스트",
                 timelineStart:range.lowerBound,duration:range.upperBound-range.lowerBound,origin:range.lowerBound,
-                rate:1,fallback:fallback,tracks:item.visualTracks)
+                rate:1,fallback:fallback,tracks:item.visualTracks,storageEnd:range.upperBound)
         }
     }
 

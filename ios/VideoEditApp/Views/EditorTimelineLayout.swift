@@ -782,8 +782,8 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let allowsEdgeScroll: () -> Bool
     let canBeginPan: () -> Bool
     let onPanBegin: (CGPoint) -> Bool
-    let onPanChange: (CGFloat) -> Void
-    let onPanFinish: (CGFloat, Bool) -> Void
+    let onPanChange: (CGFloat, CGFloat) -> Void
+    let onPanFinish: (CGFloat, CGFloat, Bool) -> Void
 
     static func canStartReorder(_ translation: CGPoint) -> Bool {
         translation.x.isFinite && translation.y.isFinite &&
@@ -864,7 +864,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             if started { finishHold(cancelled: true) }
             if panStarted {
                 panStarted = false
-                configuration.onPanFinish(lastPanTranslation, true)
+                configuration.onPanFinish(lastPanTranslation, 0, true)
             }
             displayLink?.invalidate(); displayLink = nil
             scrollView?.removeGestureRecognizer(horizontalPan)
@@ -975,21 +975,22 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
         @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
             guard let scrollView else { return }
             let translation = recognizer.translation(in: scrollView).x
+            let velocity = recognizer.velocity(in: scrollView).x
             switch recognizer.state {
             case .began:
                 guard !started else { return }
                 panStarted = configuration.onPanBegin(panStartPoint)
                 lastPanTranslation = translation
-                if panStarted { configuration.onPanChange(translation) }
+                if panStarted { configuration.onPanChange(translation, velocity) }
             case .changed:
                 guard panStarted else { return }
                 lastPanTranslation = translation
-                configuration.onPanChange(translation)
+                configuration.onPanChange(translation, velocity)
             case .ended, .cancelled, .failed:
                 guard panStarted else { return }
                 panStarted = false
                 let cancelled = recognizer.state != .ended
-                configuration.onPanFinish(cancelled ? lastPanTranslation : translation, cancelled)
+                configuration.onPanFinish(cancelled ? lastPanTranslation : translation, velocity, cancelled)
                 lastPanTranslation = 0
             default: break
             }

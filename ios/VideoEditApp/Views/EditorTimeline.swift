@@ -286,8 +286,9 @@ extension EditorView {
                                         updateTimelineViewport(frame, labelWidth: labelWidth)
                                     }
                             })
-                        Rectangle().fill(AppTheme.accent).frame(width: 2)
-                            .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - 1 - CGFloat(center - playhead) * pps)
+                        let cursorWidth: CGFloat = timelineKeyframeSnap.latched == nil ? 2 : 4
+                        Rectangle().fill(AppTheme.accent).frame(width: cursorWidth)
+                            .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - cursorWidth / 2 - CGFloat(center - playhead) * pps)
                             .transaction { $0.animation = nil; $0.disablesAnimations = true }
                             .allowsHitTesting(false)
                     }
@@ -409,21 +410,21 @@ extension EditorView {
                 timelineZoom = pps / 60
                 lastScale = timelineZoom
                 timelinePanTrim = timelineTrimTarget(at: point, labelWidth: labelWidth, width: width, pps: pps)
-                if timelinePanTrim == nil { beginTimelineScrub() }
+                if timelinePanTrim == nil { beginTimelineScrub(width: width, pps: pps, includeOtherTracks: true) }
                 return true
             },
-            onPanChange: { translation in
+            onPanChange: { translation, velocity in
                 if let target = timelinePanTrim {
                     switch target {
                     case .main(let clip, let leading): updateMainTrim(clip: clip, leading: leading, timelineWidth: width, translation: translation)
                     case .track(let row, let leading): updateTrackTrim(row, leading: leading, translation: translation, pps: pps)
                     }
                 } else if let start = scrubStart {
-                    updateSeekPosition(snappedTimelineCursor(start - Double(translation / pps), pps: pps))
+                    updateSeekPosition(snappedTimelineCursor(start - Double(translation / pps), pps: pps, velocity: velocity))
                     requestScrubPreview()
                 }
             },
-            onPanFinish: { translation, cancelled in
+            onPanFinish: { translation, velocity, cancelled in
                 if let target = timelinePanTrim {
                     timelinePanTrim = nil
                     if cancelled {
@@ -440,7 +441,7 @@ extension EditorView {
                         }
                     }
                 } else if let start = scrubStart {
-                    finishTimelineScrub(at: cancelled ? playhead : snappedTimelineCursor(start - Double(translation / pps), pps: pps))
+                    finishTimelineScrub(at: cancelled ? playhead : snappedTimelineCursor(start - Double(translation / pps), pps: pps, velocity: velocity, isEnding: true))
                 }
             })
     }
@@ -498,7 +499,7 @@ extension EditorView {
                                 ForEach(visibleMainSegments(width: width, pps: pps)) { segment in
                                     let clip = segment.clip
                                     let tileWidth = max(1, pps * clip.duration)
-                                    clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: segment.start, center: center)
+                                    clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: segment.start, center: center, pps: pps)
                                         .frame(width: tileWidth)
                                         .offset(x: width / 2 + CGFloat(segment.start - center) * pps)
                                         .transition(.identity)
@@ -1011,10 +1012,10 @@ extension EditorView {
                 .foregroundStyle(AppTheme.accent).offset(x: -CGFloat(center - playhead) * pps, y: 8).allowsHitTesting(false)
         }.frame(width: width).contentShape(Rectangle())
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
-            .gesture(scrubGesture(pps: pps))
+            .gesture(scrubGesture(width: width, pps: pps))
             .simultaneousGesture(SpatialTapGesture().onEnded { event in
                 let raw = center + Double((event.location.x - width / 2) / pps)
-                var snap = TimelineKeyframeSnap(keys: selectedTimelineKeyframeTimes)
+                var snap = makeTimelineKeyframeSnap(includeOtherTracks: true)
                 let target = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled)
                 if snap.latched != nil { UISelectionFeedbackGenerator().selectionChanged() }
                 seek(to: target)
@@ -1028,7 +1029,7 @@ extension EditorView {
             timelineHeldClip == nil && timelinePanTrim == nil && !trackRowGestureActive
     }
 
-    func scrubGesture(pps: CGFloat) -> some Gesture {
+    func scrubGesture(width: CGFloat, pps: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($timelineScrubActive) { _, active, transaction in
                 active = true; transaction.disablesAnimations = true
@@ -1041,16 +1042,16 @@ extension EditorView {
                     timelineScrubDirectionRejected = true
                     return
                 }
-                beginTimelineScrub()
+                beginTimelineScrub(width: width, pps: pps, includeOtherTracks: true)
             }
             guard let start = scrubStart else { return }
-            updateSeekPosition(snappedTimelineCursor(start - Double(value.translation.width / pps), pps: pps))
+            updateSeekPosition(snappedTimelineCursor(start - Double(value.translation.width / pps), pps: pps, sampleTime: value.time.timeIntervalSinceReferenceDate))
             requestScrubPreview()
         }.onEnded { value in
             timelineScrubDirectionRejected = false
             guard let start = scrubStart else { return }
             let target = pps.isFinite && pps > 0 ? start - Double(value.translation.width / pps) : playhead
-            finishTimelineScrub(at: snappedTimelineCursor(target, pps: pps))
+            finishTimelineScrub(at: snappedTimelineCursor(target, pps: pps, sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true))
         }
     }
 
@@ -1295,7 +1296,10 @@ extension EditorView {
                               showsStatus: slice.width >= 110, tint: row.color.opacity(0.90), barSpacing: 2)
             TimelineAudioAnnotationsView(annotations: annotations, slice: slice,
                                          activeFraction: audioTimelineTool == .keyframe && selectedTrack == row.id &&
-                                            playhead >= range.start && playhead <= range.end ? range.fraction(at: playhead) : nil)
+                                            playhead >= range.start && playhead <= range.end ? range.fraction(at: playhead) : nil,
+                                         snappedFraction: timelineKeyframeSnap.latched.flatMap { time in
+                                            (range.start...range.end).contains(time) ? range.fraction(at: time) : nil
+                                         })
         }.frame(maxWidth: .infinity).frame(height: max(1, height))
             .contentShape(Rectangle())
 
@@ -1374,11 +1378,11 @@ extension EditorView {
                 let draft = activeMotionDraft(for: row)
                 if let draft {
                     motionTimelineMarkers(times: draft.times.map { draft.globalTime($0) },
-                        range: range, active: true, markerY: 7, visualTarget: draft.target)
+                        range: range, pps: pps, active: true, markerY: 7, visualTarget: draft.target)
                 } else {
                     let target = motionTarget(for: row.id)
                     let interactive = motionDraft == nil && target != nil && !locked && !hidden
-                    motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, active: interactive, markerY: 5, visualTarget: target)
+                    motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, pps: pps, active: interactive, markerY: 5, visualTarget: target)
                 }
             }
             .background { textClipHitFrame(row) }
@@ -1409,23 +1413,22 @@ extension EditorView {
     }
 
     // 선택한 클립의 마름모를 눌러 이동할 수 있습니다. 자동 키 모드 밖에서는 추가하지 않습니다.
-    func motionTimelineMarkers(times: [Double], range: ClosedRange<Double>,
+    func motionTimelineMarkers(times: [Double], range: ClosedRange<Double>, pps: CGFloat,
                                        active: Bool, markerY: CGFloat, mainClipID: UUID? = nil, visualTarget: VisualMotionTarget? = nil) -> some View {
         GeometryReader { geo in
-            let duration = max(0.001,range.upperBound-range.lowerBound)
-            let inset = min(geo.size.width/2, active ? 9 : 4)
             let visible = times.filter { $0 >= range.lowerBound-0.000001 && $0 <= range.upperBound+0.000001 }
             if active, let first = visible.first, let last = visible.last, last > first {
                 Path { path in
-                    let left = min(geo.size.width-inset,max(inset,geo.size.width*(first-range.lowerBound)/duration))
-                    let right = min(geo.size.width-inset,max(inset,geo.size.width*(last-range.lowerBound)/duration))
+                    let left = TimelineVisualKeyTimes.x(time: first, start: range.lowerBound, pointsPerSecond: pps)
+                    let right = TimelineVisualKeyTimes.x(time: last, start: range.lowerBound, pointsPerSecond: pps)
                     path.move(to:CGPoint(x:left,y:markerY+5))
                     path.addLine(to:CGPoint(x:right,y:markerY+5))
                 }.stroke(AppTheme.accent.opacity(0.85),style:StrokeStyle(lineWidth:1.5,dash:[3,2]))
                     .allowsHitTesting(false)
             }
             ForEach(visible,id: \.self) { time in
-                let x = min(geo.size.width-inset,max(inset,geo.size.width*(time-range.lowerBound)/duration))
+                let x = TimelineVisualKeyTimes.x(time: time, start: range.lowerBound, pointsPerSecond: pps)
+                let snapped = timelineKeyframeSnap.latched == time
                 if active {
                     let selected = abs(playhead-time)<0.5*motionFrameDuration &&
                         ((visualTarget ?? mainClipID.map { .main($0) }).map { motionDraft?.target == $0 || (motionDraft == nil && selectedMotionTarget == $0) } ?? true)
@@ -1436,8 +1439,8 @@ extension EditorView {
                         else { seek(to:time) }
                     } label: {
                         Image(systemName:"diamond.fill")
-                            .font(.system(size:11,weight:.bold))
-                            .foregroundStyle(selected ? AppTheme.accent : .white)
+                            .font(.system(size:snapped ? 14 : 11,weight:.bold))
+                            .foregroundStyle(selected || snapped ? AppTheme.accent : .white)
                             .shadow(color:.black.opacity(0.8),radius:1)
                             .frame(width: min(28,geo.size.width),height:26)
                             .contentShape(Rectangle())
@@ -1446,8 +1449,8 @@ extension EditorView {
                         .accessibilityLabel(String(format:"%.2f초 키프레임",time))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                 } else {
-                    Image(systemName:"diamond.fill").font(.system(size:7,weight:.bold))
-                        .foregroundStyle(.white).shadow(radius:1)
+                    Image(systemName:"diamond.fill").font(.system(size:snapped ? 11 : 7,weight:.bold))
+                        .foregroundStyle(snapped ? AppTheme.accent : .white).shadow(radius:1)
                         .position(x:x,y:markerY).allowsHitTesting(false)
                 }
             }
@@ -1459,10 +1462,10 @@ extension EditorView {
         case .overlay(let id):
             guard let item = project.canvasOverlays.first(where:{$0.id == id}) else { return [] }
             let preview = overlayForTimelinePreview(item)
-            return preview.visualTracks.times(in: preview.interval(duration: project.duration))
+            return TimelineVisualKeyTimes.overlay(preview, projectDuration: project.duration)
         case .pip(let id):
             guard let layer = project.videoLayers?.first(where:{$0.id == id}) else { return [] }
-            return layer.visualTracks.times(in:0...max(0,layer.clip.duration)).map { $0+layer.start }
+            return TimelineVisualKeyTimes.pip(layer, projectDuration: project.duration)
         default: return []
         }
     }
@@ -1504,7 +1507,12 @@ extension EditorView {
         }
         if point.y >= 0, point.y <= mainTimelineLaneHeight, selectedTrack == nil,
            let clip = project.clips.first(where: { $0.id == selectedClipID }) {
-            let start = position(clipStart(clip)), end = start + CGFloat(clip.duration) * pps
+            let clipTime = clipStart(clip)
+            // 마름모 주변의 상단 드래그는 탐색, 나머지 실제 손잡이는 트림입니다.
+            if point.y <= 25, TimelineVisualKeyTimes.main(clip, start: clipTime).contains(where: { abs(x - position($0)) <= 14 }) {
+                return nil
+            }
+            let start = position(clipTime), end = start + CGFloat(clip.duration) * pps
             let extra = max(0, (44 - (end - start)) / 2)
             let left = abs(x - (start - extra)), right = abs(x - (end + extra))
             if min(left, right) <= 22 { return .main(clip, left <= right) }
@@ -1513,6 +1521,20 @@ extension EditorView {
            !isTrackLocked(row.id), !isLinkedOriginalTrack(row.id), audioTimelineTool != .keyframe,
            !(audioTimelineTool == .speed && selectedTrack == row.id),
            let frame = timelineHeaderFrames[row.rowID], point.y >= frame.minY, point.y <= frame.maxY {
+            if point.y - frame.minY <= 25, visualTrackKeyTimes(row).contains(where: { abs(x - position($0)) <= 14 }) {
+                return nil
+            }
+            if let media = timelineAudioMedia(row, display: displayRange(row)),
+               let slice = timelineAudioSlice(row, range: displayRange(row), width: width, pps: pps) {
+                let height = frame.height - 4
+                let headerHeight = min(23, max(18, height * 0.4))
+                let local = CGPoint(x: x - slice.x, y: point.y - frame.minY - 2 - headerHeight)
+                let annotations = TimelineAudioAnnotations(cue: media.cue, range: media.range)
+                if annotations.keyframe(at: local, in: slice,
+                    size: CGSize(width: max(1, slice.width), height: max(1, height - headerHeight))) != nil {
+                    return nil
+                }
+            }
             let start = position(row.start)
             let tileWidth = row.icon == "textformat" ?
                 TimelineWorkspaceMath.standardClipWidth(duration: row.end - row.start, pps: pps, grouped: row.laneID != nil) :
@@ -1973,7 +1995,7 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
-    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat, segmentStart: Double, center: Double) -> some View {
+    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat, segmentStart: Double, center: Double, pps: CGFloat) -> some View {
         let selected = selectedClipID == clip.id && selectedTrack == nil
         let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
         let paired = linked && selectedTrack == .cue(clip.id)
@@ -2041,12 +2063,10 @@ extension EditorView {
             let range = segmentStart...(segmentStart+clip.duration)
             if let draft = motionDraft, draft.target == .main(clip.id) {
                 motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
-                                      range:range,active:true,markerY:7,mainClipID:clip.id)
-            } else if let tracks = clip.mainMotion {
-                let rate = min(10, max(0.25, clip.speed))
-                motionTimelineMarkers(times:tracks.times(in:clip.start...max(clip.start,clip.end)).map {
-                    range.lowerBound+($0-clip.start)/rate
-                },range:range,active:motionDraft == nil,markerY:7,mainClipID:clip.id)
+                                      range:range,pps:pps,active:true,markerY:7,mainClipID:clip.id)
+            } else if clip.mainMotion != nil {
+                motionTimelineMarkers(times:TimelineVisualKeyTimes.main(clip, start: segmentStart),
+                    range:range,pps:pps,active:motionDraft == nil,markerY:7,mainClipID:clip.id)
             }
         }
     }
