@@ -13,3 +13,7 @@
 - 폐기된 DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER를 삭제하고 macosx SDK 조건부 maccatalyst.* ID 도입(Full/Lite와 각 테스트). iOS ID/서명팀/최소 배포 버전 유지. Catalyst 테스트 호스트 Contents/MacOS 경로 지정.
 - NSValue 저장 대신 정수 ID를 저장/브리지, compositor 픽셀 속성은 새 SDK Sendable 타입으로 변경하고 이전 SDK Any 호환 유지. BGRA/Metal/IOSurface 설정 유지.
 - **검증 대기**: 실제 Xcode 26 Catalyst 빌드/실행, 이전 SDK 및 iOS/iPadOS, Mac 번역 OS 분기, 모든 구성의 유효 서명·프로비저닝 및 XCTest 실행. 정적 확인은 컴파일 성공을 의미하지 않는다.
+
+## v1.1.42 받아쓰기
+- Apple 공통 음성 입력과 자동 자막 안정성 반영. Full/Lite 5개 Mac Catalyst 앱 구성에만 audio-input 접근 entitlement 지정; 기존 iPhone/iPad 서명/ID 유지. Mac의 Speech 언어 모델/기기 지원과 개인정보 보호 설정을 따름.
+- 실제 Xcode의 My Mac (Mac Catalyst) Development Lite·Debug·Release, 마이크/음성 인식 권한, 내장/외장 마이크, 창 전환·취소 및 재생 복구 검증 대기.
