@@ -753,14 +753,22 @@ final class EditorPerformanceTests: XCTestCase {
     }
 
     func testExportStorageBudgetFor177MinutesOf4K60IsFiniteAndScales() throws {
-        let pixels = 3840.0 * 2160.0, duration = 177.0 * 60
-        let high = try XCTUnwrap(VideoExporter.estimatedStorageBudget(duration: duration, pixels: pixels, fps: 60))
-        let low = try XCTUnwrap(VideoExporter.estimatedStorageBudget(duration: duration, pixels: pixels / 4, fps: 30))
-        XCTAssertGreaterThan(high, low)
-        XCTAssertGreaterThan(high, 1_000_000_000)
-        XCTAssertNil(VideoExporter.estimatedStorageBudget(duration: .nan, pixels: pixels, fps: 60))
-        XCTAssertNil(VideoExporter.estimatedStorageBudget(duration: 0, pixels: pixels, fps: 60))
-        XCTAssertNil(VideoExporter.estimatedStorageBudget(duration: duration, pixels: pixels, fps: 0))
+        let size = CGSize(width: 3840, height: 2160), duration = 177.0 * 60
+        let sample = ExportSourceSample(size: size, fps: 60, videoBitrate: 40_000_000,
+            audioBitrate: 128_000, codec: .h264, color: .sdr, duration: duration, still: false, pip: false)
+        let source = ExportSourceAnalysis(projectID: UUID(), firstSize: size, firstRotation: 0,
+            sourceFPS: 60, sourceCodec: .h264, sourceColor: .sdr, samples: [sample],
+            hasAudio: true, audioReference: 128_000, sourceBytes: nil, sourceCount: 1,
+            duration: duration, originalURL: nil, originalTransfer: .none, originalDuration: nil,
+            originalFileBytes: nil, incompleteBitrate: false)
+        let high = try ExportPlan.make(analysis: source, canvas: nil, quality: .p4K, frameRate: 60, settings: .init())
+        let low = try ExportPlan.make(analysis: source, canvas: nil, quality: .p1080, frameRate: 30, settings: .init())
+        XCTAssertGreaterThan(high.estimatedBytes, low.estimatedBytes)
+        XCTAssertGreaterThan(high.estimatedBytes, 1_000_000_000)
+        XCTAssertGreaterThan(high.estimatedBytes, Int64(Int32.max))
+        XCTAssertNil(ExportPlan.bytes(duration: .nan, videoBitrate: high.videoBitrate, audioBitrate: high.audioBitrate))
+        XCTAssertNil(ExportPlan.bytes(duration: 0, videoBitrate: high.videoBitrate, audioBitrate: high.audioBitrate))
+        XCTAssertThrowsError(try ExportPlan.make(analysis: source, canvas: nil, quality: .p4K, frameRate: -1, settings: .init()))
     }
 
     func testExportTelemetryRetainsLatestTimeAcrossOutOfOrderRequests() {
@@ -912,6 +920,17 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(exporter.benchmark.actualFPS, 24, accuracy: 0.5)
         XCTAssertEqual(exporter.benchmark.width, 854)
         XCTAssertEqual(exporter.benchmark.duration, duration, accuracy: 2.0 / 24)
+        // 같은 실제 인코더 경로에서 자동 정책도 UI 계획과 동일한 목표율을 전달한다.
+        let autoSettings = ExportVideoSettings(codec: .h264, mode: .balanced)
+        let autoPlan = try ExportPlan.make(analysis: analysis, canvas: project.canvas, quality: .p720, frameRate: 30, settings: autoSettings)
+        let automatic = try await exporter.export(project: project, library: library, quality: .p720, frameRate: 30,
+                                                   settings: autoSettings, sourceAnalysis: analysis)
+        defer { try? FileManager.default.removeItem(at: automatic) }
+        XCTAssertEqual(exporter.benchmark.sourceTransfer, .none)
+        XCTAssertEqual(exporter.benchmark.targetVideoBitrateMbps, Double(autoPlan.videoBitrate) / 1_000_000, accuracy: 0.000001)
+        XCTAssertEqual(exporter.benchmark.width, 1280)
+        XCTAssertEqual(exporter.benchmark.actualFPS, 30, accuracy: 0.5)
+
     }
 
     @MainActor

@@ -291,20 +291,22 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(video.physicalSampleTime(2), 2)
     }
 
-    func testExportSettingsCodecHDRAndAverageBitrate() {
-        let size = CGSize(width: 3840, height: 2160)
+    func testExportSettingsCodecHDRAndAverageBitrate() throws {
         let original = ExportVideoSettings()
         XCTAssertTrue(original.isValid)
         XCTAssertEqual(original.mode, .balanced)
         let hdr = ExportVideoSettings(codec: .hevc, color: .hdrHLG, megabitsPerSecond: 80)
         XCTAssertTrue(hdr.isValid)
-        XCTAssertEqual(hdr.targetBitrate(size: size, frameRate: 60), 80_000_000)
-        XCTAssertEqual(hdr.estimatedBytes(duration: 60, size: size, frameRate: 60), 601_440_000)
+        let plan = try ExportPlan.make(analysis: adaptiveExportFixture(), canvas: nil, quality: .p4K, frameRate: 60,
+                                       settings: hdr, actualDuration: 60)
+        XCTAssertEqual(plan.videoBitrate, 80_000_000)
+        XCTAssertEqual(plan.audioBitrate, 128_000)
+        XCTAssertEqual(Double(plan.estimatedBytes), 612_979_200, accuracy: 1)
         XCTAssertFalse(ExportVideoSettings(codec: .h264, color: .hdrHLG).isValid)
         XCTAssertTrue(ExportVideoSettings(megabitsPerSecond: 3).isValid)
         XCTAssertFalse(ExportVideoSettings(megabitsPerSecond: 0.01).isValid)
         XCTAssertFalse(ExportVideoSettings(megabitsPerSecond: 161).isValid)
-        XCTAssertNil(hdr.estimatedBytes(duration: .infinity, size: size, frameRate: 60))
+        XCTAssertThrowsError(try ExportPlan.make(analysis: adaptiveExportFixture(), canvas: nil, quality: .p4K, frameRate: 60, settings: hdr, actualDuration: .infinity))
     }
 
     func testSourceAwareExportPlanForCompressed60FPSOriginal() throws {
@@ -328,7 +330,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(balanced.transfer, .none)
         XCTAssertTrue(balanced.expandsResolution)
         XCTAssertLessThan(balanced.estimatedBytes, bytes)
-        XCTAssertLessThan(balanced.videoBitrate, 1_000_000)
+        XCTAssertLessThan(balanced.videoBitrate, 1_200_000)
         let economy = try ExportPlan.make(analysis: source, canvas: nil, quality: .p1080, frameRate: 30, settings: .init(mode: .economy))
         XCTAssertLessThan(economy.estimatedBytes, balanced.estimatedBytes)
         let target = try ExportPlan.make(analysis: source, canvas: nil, quality: .p1080, frameRate: 30,
@@ -342,6 +344,136 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(manual.videoBitrate, 250_000)
         XCTAssertEqual(manual.transfer, .none)
         XCTAssertEqual(ExportPlan.frameTime(fps: 59.94), CMTime(value: 1001, timescale: 60_000))
+    }
+
+    // 사용자가 보고한 비트레이트·해상도를 사용하되 길이/오디오/색상은 합성 테스트 조건이다.
+    private func adaptiveExportFixture(codec: ExportVideoCodec? = .hevc, color: ExportColorMode? = .sdr,
+                                       rate: Double? = 1_431_000, fps: Double? = 60,
+                                       audio: Bool = true, still: Bool = false,
+                                       mixed: Bool = false) -> ExportSourceAnalysis {
+        let size = CGSize(width: 1528, height: 860)
+        let seconds = 3520.0
+        let first = ExportSourceSample(size: size, fps: fps, videoBitrate: rate,
+            audioBitrate: audio ? 128_000 : nil, codec: codec, color: color,
+            duration: mixed ? seconds / 2 : seconds, still: still, pip: false)
+        var samples = [first]
+        if mixed {
+            samples.append(ExportSourceSample(size: CGSize(width: 1920, height: 1080), fps: 30,
+                videoBitrate: 2_000_000, audioBitrate: nil, codec: .h264, color: .sdr,
+                duration: seconds / 2, still: false, pip: false))
+            samples.append(ExportSourceSample(size: CGSize(width: 640, height: 360), fps: 24,
+                videoBitrate: 500_000, audioBitrate: nil, codec: .hevc, color: .sdr,
+                duration: seconds / 3, still: false, pip: true))
+        }
+        return ExportSourceAnalysis(projectID: UUID(), firstSize: size, firstRotation: 0,
+            sourceFPS: fps, sourceCodec: codec, sourceColor: color, samples: samples,
+            hasAudio: audio, audioReference: audio ? 128_000 : nil, sourceBytes: 699_500_000,
+            sourceCount: mixed ? 3 : 1, duration: seconds,
+            originalURL: mixed || still ? nil : URL(fileURLWithPath: "/fixture.mp4"),
+            originalTransfer: mixed || still ? .none : .copyMP4,
+            originalDuration: mixed || still ? nil : seconds,
+            originalFileBytes: mixed || still ? nil : 699_500_000, incompleteBitrate: rate == nil)
+    }
+
+    func testAdaptiveExportResolutionFPSColorAndCodecMatrix() throws {
+        let inputs: [ExportSourceAnalysis] = [
+            adaptiveExportFixture(), adaptiveExportFixture(codec: .h264),
+            adaptiveExportFixture(color: .hdrHLG), adaptiveExportFixture(mixed: true),
+            adaptiveExportFixture(codec: nil, color: nil, rate: nil, fps: nil),
+            adaptiveExportFixture(codec: nil, color: nil, rate: nil, fps: 30, audio: false, still: true)
+        ]
+        let modes: [ExportCompressionMode] = [.economy, .balanced, .original, .high]
+        let qualities = ExportQuality.allCases
+        let frameRates = [24, 25, 30, 50, 60]
+        for (index, source) in inputs.enumerated() {
+            for mode in modes {
+                for (codec, color) in [(ExportVideoCodec.h264, ExportColorMode.sdr), (.hevc, .sdr), (.hevc, .hdrHLG)] {
+                    let settings = ExportVideoSettings(codec: codec, color: color, mode: mode)
+                    for fps in frameRates {
+                        var previous: ExportPlan?
+                        for quality in qualities {
+                            let plan = try ExportPlan.make(analysis: source, canvas: nil, quality: quality, frameRate: fps, settings: settings)
+                            XCTAssertEqual(plan.transfer, .none)
+                            XCTAssertGreaterThan(plan.estimatedBytes, 0)
+                            XCTAssertEqual(plan.estimatedBytes, try XCTUnwrap(ExportPlan.bytes(duration: source.duration, videoBitrate: plan.videoBitrate, audioBitrate: plan.audioBitrate)))
+                            if let previous {
+                                XCTAssertGreaterThanOrEqual(plan.videoBitrate, previous.videoBitrate)
+                                if plan.bitrateLimit == nil && previous.bitrateLimit == nil {
+                                    XCTAssertGreaterThan(plan.videoBitrate, previous.videoBitrate, "source=\(index), mode=\(mode), quality=\(quality), fps=\(fps)")
+                                    XCTAssertGreaterThan(plan.estimatedBytes, previous.estimatedBytes)
+                                }
+                            }
+                            previous = plan
+                        }
+                    }
+                    for quality in qualities {
+                        var previous: ExportPlan?
+                        for fps in frameRates {
+                            let plan = try ExportPlan.make(analysis: source, canvas: nil, quality: quality, frameRate: fps, settings: settings)
+                            if let previous {
+                                XCTAssertGreaterThanOrEqual(plan.videoBitrate, previous.videoBitrate)
+                                if plan.bitrateLimit == nil && previous.bitrateLimit == nil {
+                                    XCTAssertGreaterThan(plan.videoBitrate, previous.videoBitrate)
+                                    XCTAssertGreaterThan(plan.estimatedBytes, previous.estimatedBytes)
+                                }
+                            }
+                            previous = plan
+                        }
+                    }
+                }
+            }
+        }
+        let source = inputs[0]
+        func make(_ mode: ExportCompressionMode, _ quality: ExportQuality, _ fps: Int, _ codec: ExportVideoCodec, _ color: ExportColorMode) throws -> ExportPlan {
+            try ExportPlan.make(analysis: source, canvas: nil, quality: quality, frameRate: fps,
+                                settings: .init(codec: codec, color: color, mode: mode))
+        }
+        let twoK = try make(.balanced, .p2K, 60, .hevc, .hdrHLG)
+        let fourK = try make(.balanced, .p4K, 60, .hevc, .hdrHLG)
+        XCTAssertGreaterThan(fourK.videoBitrate, twoK.videoBitrate)
+        XCTAssertGreaterThan(fourK.estimatedBytes, twoK.estimatedBytes)
+        XCTAssertGreaterThan(fourK.estimatedBytes, 699_500_000)
+        let sdr = try make(.balanced, .p4K, 60, .hevc, .sdr)
+        XCTAssertEqual(Double(fourK.videoBitrate) / Double(sdr.videoBitrate), 1.25, accuracy: 0.00001)
+        let h264 = try make(.balanced, .p4K, 60, .h264, .sdr)
+        XCTAssertEqual(Double(sdr.videoBitrate) / Double(h264.videoBitrate), 0.72, accuracy: 0.00001)
+        let economy = try make(.economy, .p4K, 60, .hevc, .hdrHLG)
+        let high = try make(.high, .p4K, 60, .hevc, .hdrHLG)
+        XCTAssertEqual(Double(economy.videoBitrate) / Double(fourK.videoBitrate), 0.65, accuracy: 0.00001)
+        XCTAssertEqual(Double(high.videoBitrate) / Double(fourK.videoBitrate), 1.5, accuracy: 0.00001)
+        let original = try ExportPlan.make(analysis: source, canvas: nil, quality: nil, frameRate: 0, settings: .init(codec: .hevc))
+        XCTAssertEqual(original.transfer, .copyMP4)
+        XCTAssertEqual(original.estimatedBytes, 699_500_000)
+        // 명시 CFR는 원본 명목 FPS와 같아도 VFR을 그대로 복사하지 않는다.
+        let fixedFPS = try ExportPlan.make(analysis: source, canvas: nil, quality: nil, frameRate: 60, settings: .init(codec: .hevc))
+        XCTAssertEqual(fixedFPS.transfer, .none)
+        XCTAssertEqual(Double(fixedFPS.videoBitrate), 1_431_000, accuracy: 1)
+    }
+
+    func testAdaptiveExportFixedPoliciesAndBitrateBounds() throws {
+        let source = adaptiveExportFixture(audio: false)
+        let manual = ExportVideoSettings(codec: .hevc, color: .hdrHLG, megabitsPerSecond: 1.5, mode: .manual)
+        let small = try ExportPlan.make(analysis: source, canvas: nil, quality: .p2K, frameRate: 30, settings: manual)
+        let large = try ExportPlan.make(analysis: source, canvas: nil, quality: .p4K, frameRate: 60, settings: manual)
+        XCTAssertEqual(large.videoBitrate, 1_500_000)
+        XCTAssertEqual(small.videoBitrate, large.videoBitrate)
+        XCTAssertEqual(small.estimatedBytes, large.estimatedBytes)
+        XCTAssertEqual(large.audioBitrate, 0)
+        XCTAssertGreaterThan(try XCTUnwrap(large.recommendedVideoBitrate), try XCTUnwrap(small.recommendedVideoBitrate))
+        XCTAssertGreaterThan(try XCTUnwrap(large.recommendedVideoBitrate), large.videoBitrate)
+        let target = ExportVideoSettings(codec: .hevc, color: .hdrHLG, mode: .targetSize, targetMegabytes: 500)
+        let targetSmall = try ExportPlan.make(analysis: source, canvas: nil, quality: .p2K, frameRate: 30, settings: target)
+        let targetLarge = try ExportPlan.make(analysis: source, canvas: nil, quality: .p4K, frameRate: 60, settings: target)
+        XCTAssertEqual(targetSmall.videoBitrate, targetLarge.videoBitrate)
+        XCTAssertLessThanOrEqual(targetLarge.estimatedBytes, 500_000_000)
+        XCTAssertGreaterThan(targetLarge.estimatedBytes, 499_000_000)
+        XCTAssertEqual(targetLarge.estimatedBytes, targetSmall.estimatedBytes)
+        let low = try ExportPlan.make(analysis: adaptiveExportFixture(rate: 1_000), canvas: nil, quality: .p480, frameRate: 24, settings: .init(codec: .hevc, mode: .economy))
+        XCTAssertEqual(low.videoBitrate, ExportVideoSettings.minimumBitrate)
+        XCTAssertEqual(low.bitrateLimit, .minimum)
+        let max = try ExportPlan.make(analysis: adaptiveExportFixture(rate: 150_000_000), canvas: nil, quality: .p4K, frameRate: 60, settings: .init(codec: .hevc, color: .hdrHLG, mode: .high))
+        XCTAssertEqual(max.videoBitrate, ExportVideoSettings.maximumBitrate)
+        XCTAssertEqual(max.bitrateLimit, .maximum)
     }
 
     func testOriginalTransferExcludesEditedClips() {

@@ -72,7 +72,7 @@ enum ExportColorMode: String, CaseIterable, Identifiable, Sendable {
     var title: String { self == .sdr ? "SDR (Rec.709)" : "HDR HLG (10-bit)" }
 }
 
-// 내보내기 품질은 해상도/FPS와 독립된 비트레이트 정책. 기존 직접 지정 API도 보존한다.
+// 압축 방식은 출력 해상도/FPS/코덱/색상에 맞춰 비트레이트 정책을 선택한다.
 enum ExportCompressionMode: String, CaseIterable, Identifiable, Sendable {
     case original, economy, balanced, high, manual, targetSize
     var id: String { rawValue }
@@ -85,6 +85,40 @@ enum ExportCompressionMode: String, CaseIterable, Identifiable, Sendable {
         case .manual: "사용자 지정"
         case .targetSize: "목표 파일 크기"
         }
+    }
+}
+
+// 원본 대비 정보량이 달라지는 경우의 경험적 비트레이트 정책.
+// 실제 화질을 보장하는 계수가 아니며, 특정 원본 크기를 강제 상한으로 사용하지 않는다.
+struct ExportBitrateProfile {
+    let multiplier: Double
+    static let areaGrowthExponent = 0.55
+    static let fpsGrowthExponent = 0.60
+    static let reductionExponent = 0.65
+    static let hevcRatio = 0.72
+    static let hdrRatio = 1.25
+
+    static func profile(for mode: ExportCompressionMode) -> Self {
+        switch mode {
+        case .economy: Self(multiplier: 0.65)
+        case .high: Self(multiplier: 1.5)
+        case .original, .balanced, .manual, .targetSize: Self(multiplier: 1.0)
+        }
+    }
+
+    func geometryScale(areaRatio: Double, fpsRatio: Double) -> Double {
+        pow(areaRatio, areaRatio > 1 ? Self.areaGrowthExponent : Self.reductionExponent) *
+            pow(fpsRatio, fpsRatio > 1 ? Self.fpsGrowthExponent : Self.reductionExponent)
+    }
+
+    static func formatScale(sourceCodec: ExportVideoCodec?, sourceColor: ExportColorMode?,
+                            outputCodec: ExportVideoCodec, outputColor: ExportColorMode) -> Double {
+        // 알 수 없는 원본 형식은 H.264/SDR 참조로 계산(소스 미확인 안내).
+        let codecScale = (outputCodec == .hevc ? hevcRatio : 1) /
+            (sourceCodec == .hevc ? hevcRatio : 1)
+        let colorScale = (outputColor == .hdrHLG ? hdrRatio : 1) /
+            (sourceColor == .hdrHLG ? hdrRatio : 1)
+        return codecScale * colorScale
     }
 }
 
@@ -107,24 +141,16 @@ struct ExportVideoSettings: Equatable, Sendable {
         return true
     }
 
-    // 메타데이터가 없는 경우에만 사용하는 보수적 일반 참조값. 실제 원본 분석을 우선한다.
+    var hasFixedBitrate: Bool { mode == .targetSize || megabitsPerSecond != nil }
+
+    // 원본 메타데이터가 없는 경우에 한해 사용하는 출력 픽셀/FPS 참조값.
     func fallbackBitrate(size: CGSize, fps: Double) -> Double {
-        let factor = codec == .hevc ? (color == .hdrHLG ? 0.07 : 0.045) : 0.075
-        return max(Double(Self.minimumBitrate), Double(size.width * size.height) * fps * factor)
+        let format = ExportBitrateProfile.formatScale(sourceCodec: .h264, sourceColor: .sdr,
+                                                       outputCodec: codec, outputColor: color)
+        return Double(size.width * size.height) * fps * 0.075 * format
     }
 
-    // 기존 API 호출/테스트 호환. 새 export/estimate는 동일한 ExportPlan에서 실제 확정 비트레이트를 사용한다.
-    func targetBitrate(size: CGSize, frameRate: Int) -> Int {
-        if let rate = megabitsPerSecond, rate.isFinite, (0.1...160).contains(rate) { return Int((rate * 1_000_000).rounded()) }
-        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0, frameRate > 0 else { return Self.minimumBitrate }
-        return Int(min(Double(Self.maximumBitrate), fallbackBitrate(size: size, fps: Double(frameRate))))
-    }
 
-    func estimatedBytes(duration: Double, size: CGSize, frameRate: Int) -> Int64? {
-        guard duration.isFinite, duration > 0, size.width.isFinite, size.height.isFinite,
-              size.width > 0, size.height > 0, frameRate > 0 else { return nil }
-        return ExportPlan.bytes(duration: duration, videoBitrate: targetBitrate(size: size, frameRate: frameRate), audioBitrate: 192_000, overhead: 0)
-    }
 }
 
 // 화면의 원본 비율과 실제 합성 치수를 동일한 함수에서 계산한다.
@@ -154,22 +180,27 @@ struct ExportSourceSample: Equatable, Sendable {
     let still: Bool
     let pip: Bool
 
-    func rate(for settings: ExportVideoSettings, outputSize: CGSize, outputFPS: Double) -> Double {
+    func rate(for settings: ExportVideoSettings, profile: ExportBitrateProfile, outputSize: CGSize, outputFPS: Double) -> Double {
         let fallback = settings.fallbackBitrate(size: outputSize, fps: outputFPS)
-        if still { return max(Double(ExportVideoSettings.minimumBitrate), fallback * 0.18) }
-        guard let videoBitrate, videoBitrate.isFinite, videoBitrate > 0 else { return fallback }
-        // 원본과 같은 정보량을 기준으로, 축소/FPS 감소는 완만히 반영. 업스케일로 bitrate를 증폭하지 않는다.
+        if still { return fallback * 0.18 * profile.multiplier }
+        guard let videoBitrate, videoBitrate.isFinite, videoBitrate > 0 else {
+            return fallback * profile.multiplier
+        }
+        // 축소/확대 및 프레임 감소/증가 모두 반영한다. 업스케일을 1배로 고정하지 않는다.
+        // 잘못된 메타데이터는 출력 참조값으로 처리해 유효한 계산을 유지한다.
         let pixels = Double(size.width * size.height)
-        let areaScale = pixels > 0 && pixels.isFinite ? min(1, Double(outputSize.width * outputSize.height) / pixels) : 1
-        let fpsScale = fps.map { $0 > 0 && $0.isFinite ? min(1, outputFPS / $0) : 1 } ?? 1
-        let codecScale: Double = codec == .h264 && settings.codec == .hevc ? 0.72 :
-            (codec == .hevc && settings.codec == .h264 ? 1.25 : 1)
-        let geometry = settings.mode == .original ? 1 : pow(areaScale, 0.65) * pow(fpsScale, 0.65)
-        return videoBitrate * codecScale * geometry
+        guard pixels.isFinite, pixels > 0 else { return fallback * profile.multiplier }
+        let areaRatio = Double(outputSize.width * outputSize.height) / pixels
+        let fpsRatio = outputFPS / (fps.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 30)
+        let geometry = profile.geometryScale(areaRatio: areaRatio, fpsRatio: fpsRatio)
+        let format = ExportBitrateProfile.formatScale(sourceCodec: codec, sourceColor: color,
+                                                       outputCodec: settings.codec, outputColor: settings.color)
+        return videoBitrate * geometry * format * profile.multiplier
     }
 }
 
 enum ExportSourceTransfer: Equatable, Sendable { case none, copyMP4, remuxMP4 }
+enum ExportBitrateLimit: Equatable, Sendable { case minimum, maximum }
 
 struct ExportSourceAnalysis: Sendable {
     let projectID: UUID
@@ -204,10 +235,14 @@ struct ExportPlan: Equatable, Sendable {
     let sourceURL: URL?
     let targetBytes: Int64?
     let expandsResolution: Bool
+    let recommendedVideoBitrate: Int? // 직접 지정/목표 크기 비교용 균형 값
+    let bitrateLimit: ExportBitrateLimit?
 
     static func bytes(duration: Double, videoBitrate: Int, audioBitrate: Int, overhead: Double = 0.02) -> Int64? {
+        guard duration.isFinite, duration > 0, videoBitrate >= 0, audioBitrate >= 0,
+              overhead.isFinite, overhead >= 0 else { return nil }
         let amount = duration * (Double(videoBitrate) + Double(audioBitrate)) / 8 * (1 + overhead)
-        guard duration.isFinite, duration > 0, amount.isFinite, amount > 0, amount < Double(Int64.max) else { return nil }
+        guard amount.isFinite, amount > 0, amount < Double(Int64.max) else { return nil }
         return Int64(amount.rounded(.up))
     }
 
@@ -236,7 +271,7 @@ struct ExportPlan: Equatable, Sendable {
         let hasAudio = actualHasAudio ?? analysis.hasAudio
         let originalChoice = settings.megabitsPerSecond == nil && (settings.mode == .original || settings.mode == .balanced)
         let sameGeometry = abs(size.width - analysis.firstSize.width) < 0.01 && abs(size.height - analysis.firstSize.height) < 0.01
-        let sameFPS = analysis.sourceFPS.map { abs($0 - fps) < 0.05 } ?? false
+        let sameFPS = frameRate == 0 // 원본 FPS일 때만 VFR 스트림까지 그대로 보존
         let canTransfer = originalChoice && sameGeometry && sameFPS && settings.codec == analysis.sourceCodec &&
             settings.color == analysis.sourceColor && analysis.originalTransfer != .none && analysis.originalURL != nil
         let rotated = CGRect(origin: .zero, size: analysis.firstSize)
@@ -248,17 +283,35 @@ struct ExportPlan: Equatable, Sendable {
             let audio = Int(min(Double(Int.max / 2), max(0, sample?.audioBitrate ?? 0)))
             return ExportPlan(size: size, fps: fps, frameDuration: frameDuration, duration: originalDuration,
                 videoBitrate: rate, audioBitrate: audio, estimatedBytes: count, sourceBytes: analysis.sourceBytes,
-                transfer: analysis.originalTransfer, sourceURL: analysis.originalURL, targetBytes: nil, expandsResolution: expands)
+                transfer: analysis.originalTransfer, sourceURL: analysis.originalURL, targetBytes: nil, expandsResolution: expands,
+                recommendedVideoBitrate: nil, bitrateLimit: nil)
         }
 
-        // 실제 길이로 가중 평균. PIP는 전체 화면 원본과 같은 비트레이트를 무조건 더하지 않는다.
-        let main = analysis.samples.filter { !$0.pip && $0.duration.isFinite && $0.duration > 0 }
-        let totalWeight = main.reduce(0.0) { $0 + $1.duration }
-        let weighted = main.reduce(0.0) { $0 + $1.duration * $1.rate(for: settings, outputSize: size, outputFPS: fps) }
-        let extra = analysis.samples.filter { $0.pip && $0.duration.isFinite && $0.duration > 0 }.reduce(0.0) {
-            $0 + min(duration, $1.duration) / duration * $1.rate(for: settings, outputSize: size, outputFPS: fps) * 0.25
+        // 실제 길이로 가중 평균하며 PIP는 전체 화면과 같은 비트레이트를 더하지 않는다.
+        // 모든 자동 모드가 동일한 출력 조건/소스 분석을 사용한다.
+        func automaticVideoRate(for mode: ExportCompressionMode) -> Double {
+            let profile = ExportBitrateProfile.profile(for: mode)
+            let main = analysis.samples.filter { !$0.pip && $0.duration.isFinite && $0.duration > 0 }
+            let totalWeight = main.reduce(0.0) { $0 + $1.duration }
+            let weighted = main.reduce(0.0) {
+                $0 + $1.duration * $1.rate(for: settings, profile: profile, outputSize: size, outputFPS: fps)
+            }
+            let extra = analysis.samples.filter { $0.pip && $0.duration.isFinite && $0.duration > 0 }.reduce(0.0) {
+                $0 + min(duration, $1.duration) / duration *
+                    $1.rate(for: settings, profile: profile, outputSize: size, outputFPS: fps) * 0.25
+            }
+            return (totalWeight > 0 ? weighted / totalWeight :
+                    settings.fallbackBitrate(size: size, fps: fps) * profile.multiplier) + extra
         }
-        var video = (totalWeight > 0 ? weighted / totalWeight : settings.fallbackBitrate(size: size, fps: fps)) + extra
+        func boundedBitrate(_ value: Double) -> Int {
+            Int(max(Double(ExportVideoSettings.minimumBitrate),
+                    min(Double(ExportVideoSettings.maximumBitrate), value)).rounded(.down))
+        }
+        // 고정 용량/비트레이트 모드는 자동 추천값과 비교하되 사용자의 지정값을 변경하지 않는다.
+        let automatic = automaticVideoRate(for: settings.hasFixedBitrate ? .balanced : settings.mode)
+        guard automatic.isFinite, automatic > 0 else { throw ExportError.unsupportedVideoSettings }
+        let recommended = settings.hasFixedBitrate ? boundedBitrate(automatic) : nil
+        var video = automatic
         var audio: Int = 0
         if hasAudio {
             let reference = analysis.audioReference ?? 128_000
@@ -279,23 +332,16 @@ struct ExportPlan: Equatable, Sendable {
                   video <= Double(ExportVideoSettings.maximumBitrate) else { throw ExportError.invalidTargetSize }
         } else if let rate = settings.megabitsPerSecond {
             video = rate * 1_000_000
-        } else {
-            if settings.mode == .economy { video *= 0.65 }
-            if settings.mode == .high { video *= 1.5 }
-            // 단일 원본·같은 코덱/SDR·새 미디어 없음에서는 균형 모드가 원본 총 크기를
-            // 무의미하게 초과하지 않도록 전체 비트레이트 예산(오디오/컨테이너 포함)을 제한.
-            if settings.mode == .balanced && analysis.originalURL != nil,
-               settings.codec == analysis.sourceCodec, settings.color == analysis.sourceColor,
-               let source = analysis.originalFileBytes, let sourceDuration = analysis.originalDuration, sourceDuration > 0 {
-                let budget = Double(source) * 8 / sourceDuration / 1.02 - Double(audio)
-                if budget >= Double(ExportVideoSettings.minimumBitrate) { video = min(video, budget) }
-            }
         }
         guard video.isFinite else { throw ExportError.unsupportedVideoSettings }
-        let bitrate = Int(max(Double(ExportVideoSettings.minimumBitrate), min(Double(ExportVideoSettings.maximumBitrate), video)).rounded(.down))
+        // 원본 전체 크기 상한을 제거한다. 실제 출력 정보량 증가에 맞춰 비트레이트가 증가해야 한다.
+        let limit: ExportBitrateLimit? = video < Double(ExportVideoSettings.minimumBitrate) ? .minimum :
+            (video > Double(ExportVideoSettings.maximumBitrate) ? .maximum : nil)
+        let bitrate = boundedBitrate(video)
         guard let estimate = bytes(duration: duration, videoBitrate: bitrate, audioBitrate: audio) else { throw ExportError.unsupportedVideoSettings }
         return ExportPlan(size: size, fps: fps, frameDuration: frameDuration, duration: duration, videoBitrate: bitrate,
             audioBitrate: audio, estimatedBytes: estimate, sourceBytes: analysis.sourceBytes, transfer: .none, sourceURL: nil,
-            targetBytes: target, expandsResolution: expands)
+            targetBytes: target, expandsResolution: expands,
+            recommendedVideoBitrate: recommended, bitrateLimit: limit)
     }
 }

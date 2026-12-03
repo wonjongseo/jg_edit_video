@@ -800,3 +800,16 @@
 "유효한 내보내기 설정을 선택해 주세요." = "Sélectionnez des réglages d’exportation valides.";
 "일부 원본의 비트레이트를 확인하지 못해 일반 추정값을 함께 사용합니다." = "Certains débits source sont indisponibles ; des estimations générales sont aussi utilisées.";
 "혼합 원본은 첫 메인 영상의 해상도와 메인 영상의 가장 높은 FPS를 원본 기준으로 사용합니다." = "Pour des sources mixtes, utiliser la résolution du premier clip principal et les IPS maximales des clips principaux.";
+
+/* Adaptive export quality */
+"원본 오디오 비트레이트" = "Débit audio source";
+"목표 오디오 비트레이트" = "Débit audio cible";
+"일부 원본 형식을 확인하지 못했습니다. 확인되지 않은 항목은 H.264·SDR·30fps 참조값을 사용합니다." = "Certains formats source sont inconnus. Les propriétés inconnues utilisent H.264, SDR ou 30 ips comme référence.";
+"SDR 원본을 HDR로 변환해도 원본에 없는 밝기나 색상 정보가 복원되지는 않습니다." = "Convertir le SDR en HDR ne restaure pas les informations de luminosité ou de couleur absentes de la source.";
+"고정 비트레이트·목표 용량은 해상도나 FPS를 높여도 자동으로 증가하지 않습니다." = "Le débit fixe et la taille cible n’augmentent pas automatiquement avec la résolution ou la fréquence d’images.";
+"자동 압축은 원본과 출력 해상도·FPS·코덱·색상에 맞춰 비트레이트를 조절합니다." = "La compression automatique adapte le débit à la source, à la résolution, à la fréquence, au codec et aux couleurs de sortie.";
+"출력 설정에 따라 원본보다 커질 수 있습니다. 용량 절약 또는 목표 파일 크기를 선택할 수 있습니다." = "Les réglages de sortie peuvent produire un fichier plus grand. Choisissez Économiser de l’espace ou Taille cible si nécessaire.";
+"균형 추천 영상 비트레이트" = "Débit vidéo équilibré recommandé";
+"균형 추천값보다 낮은 비트레이트입니다. 화질이 저하될 수 있습니다." = "Le débit est inférieur à la recommandation équilibrée. La qualité d’image peut diminuer.";
+"자동 비트레이트가 설정 범위의 최댓값(160 Mbps)에 도달했습니다." = "Le débit automatique a atteint le maximum (160 Mbit/s).";
+"자동 비트레이트가 설정 범위의 최솟값(0.1 Mbps)에 도달했습니다." = "Le débit automatique a atteint le minimum (0,1 Mbit/s).";

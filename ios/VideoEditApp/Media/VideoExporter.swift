@@ -483,14 +483,6 @@ final class VideoExporter: ObservableObject {
         return destination
     }
 
-    // 예상치가 없는 경우에만 사용. 인코더 실제 비트레이트나 보장 용량이 아닙니다.
-    nonisolated static func estimatedStorageBudget(duration: Double, pixels: Double, fps: Int) -> Int64? {
-        guard duration.isFinite, duration > 0, pixels.isFinite, pixels > 0, fps > 0 else { return nil }
-        let bytes = duration * (pixels * Double(fps) * 0.10 + 256_000) / 8
-        guard bytes.isFinite, bytes > 0, bytes < Double(Int64.max) else { return nil }
-        return Int64(bytes.rounded(.up))
-    }
-
     nonisolated static func availableSpace(_ directory: URL) -> Int64? {
         guard let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) else { return nil }
         return values.volumeAvailableCapacityForImportantUsage ?? values.volumeAvailableCapacity.map { Int64($0) }

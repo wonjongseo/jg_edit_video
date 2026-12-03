@@ -54,3 +54,7 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 ### 원본 기반 내보내기 (v1.1.75)
 
 - ExportSourceAnalyzer: 비동기 중복 제거 메타데이터 및 소스 크기 분석, 무편집 스트림 유지 조건 검증. ExportPlan: 합성 치수/FPS·영상/AAC 목표 평균률·용량/여유분 단일 기준. ExportSheet와 VideoExporter가 공유하며 실제 합성 길이/오디오 유무를 확인 후 확정한다. 원본 복사는 8MiB 청크·취소 가능, 실제 결과 검증 유지.
+
+### 적응형 압축 (v1.1.76)
+
+- ExportBitrateProfile에서 픽셀/FPS의 양방향 비율·압축 모드 배율과 원본/출력 코덱·색상 상대 보정 정의. ExportPlan은 원본 크기를 강제 상한으로 사용하지 않으며 고정 정책/상하한을 별도 표현, 단일 예상 파일 크기 및 실제 평균률을 공유. 명시 FPS는 원본 VFR passthrough 금지. 이전 미사용 용량 계산 제거.

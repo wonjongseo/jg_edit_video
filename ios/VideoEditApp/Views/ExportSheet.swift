@@ -159,6 +159,9 @@ struct ExportSheet: View {
             if let analysis {
                 Text("\(Int(analysis.firstSize.width.rounded())) × \(Int(analysis.firstSize.height.rounded())) · \(analysis.sourceFPS.map { $0.formatted(.number.precision(.fractionLength(0...2))) + " FPS" } ?? "—") · \(analysis.sourceCodec?.title ?? "—")")
                     .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
+                if let color = analysis.sourceColor {
+                    LabeledContent("색상 범위", value: color.title).font(.caption)
+                }
                 if let bytes = analysis.sourceBytes {
                     LabeledContent(LocalizedStringKey(analysis.sourceCount > 1 ? "사용 원본 전체 파일 합계" : "원본 파일 크기"), value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
                         .font(.caption)
@@ -167,12 +170,20 @@ struct ExportSheet: View {
                     LabeledContent("원본 영상 비트레이트", value: (video / 1_000_000).formatted(.number.precision(.fractionLength(0...3))) + " Mbps")
                         .font(.caption)
                 }
+                if let audio = analysis.samples.first?.audioBitrate, analysis.sourceCount == 1, audio > 0 {
+                    LabeledContent("원본 오디오 비트레이트", value: (audio / 1_000).formatted(.number.precision(.fractionLength(0...1))) + " kbps")
+                        .font(.caption)
+                }
                 if analysis.sourceCount > 1 {
                     Text("혼합 원본은 첫 메인 영상의 해상도와 메인 영상의 가장 높은 FPS를 원본 기준으로 사용합니다.")
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
                 if analysis.sourceFPS == nil {
                     Text("원본 FPS를 확인하지 못했습니다. 프레임 속도를 직접 선택해 주세요.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                if analysis.samples.contains(where: { !$0.still && ($0.fps == nil || $0.codec == nil || $0.color == nil) }) {
+                    Text("일부 원본 형식을 확인하지 못했습니다. 확인되지 않은 항목은 H.264·SDR·30fps 참조값을 사용합니다.")
                         .font(.caption).foregroundStyle(.orange)
                 }
                 if analysis.incompleteBitrate {
@@ -285,6 +296,10 @@ private struct ExportEncodingControls: View {
             if settings.color == .hdrHLG {
                 Text("HDR은 HEVC 10비트 HLG로 출력합니다. 지원하지 않는 기기에서는 오류를 안내하며 품질을 자동으로 낮추지 않습니다.")
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                if analysis?.sourceColor == .sdr {
+                    Text("SDR 원본을 HDR로 변환해도 원본에 없는 밝기나 색상 정보가 복원되지는 않습니다.")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
             }
             Picker("압축 방식", selection: Binding(get: { settings.mode }, set: { mode in
                 let current = plan?.videoBitrate ?? 1_000_000
@@ -295,6 +310,13 @@ private struct ExportEncodingControls: View {
             })) {
                 ForEach(ExportCompressionMode.allCases) { mode in Text(LocalizedStringKey(mode.title)).tag(mode) }
             }.pickerStyle(.menu)
+            if settings.mode == .manual || settings.mode == .targetSize {
+                Text("고정 비트레이트·목표 용량은 해상도나 FPS를 높여도 자동으로 증가하지 않습니다.")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            } else {
+                Text("자동 압축은 원본과 출력 해상도·FPS·코덱·색상에 맞춰 비트레이트를 조절합니다.")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
             if settings.mode == .manual {
                 HStack {
                     Text("영상 비트레이트")
@@ -346,6 +368,11 @@ private struct ExportEncodingControls: View {
             }
             LabeledContent("목표 영상 비트레이트", value: (Double(plan.videoBitrate) / 1_000_000).formatted(.number.precision(.fractionLength(0...3))) + " Mbps")
                 .font(.caption)
+            if plan.audioBitrate > 0 {
+                LabeledContent("목표 오디오 비트레이트", value: (Double(plan.audioBitrate) / 1_000).formatted(.number.precision(.fractionLength(0...1))) + " kbps")
+                    .font(.caption)
+            }
+            bitrateWarnings(plan)
             LabeledContent("예상 파일 크기", value: ByteCountFormatter.string(fromByteCount: plan.estimatedBytes, countStyle: .file))
                 .font(.subheadline.weight(.semibold))
             if let source = plan.sourceBytes, source > 0 {
@@ -353,8 +380,8 @@ private struct ExportEncodingControls: View {
                 LabeledContent("원본 대비 예상 용량", value: ExportSizeComparison.format(delta))
                     .font(.caption).foregroundStyle(delta > 0.01 ? .orange : AppTheme.secondaryText)
                 if delta > 0.01 {
-                    Text("예상 용량이 원본보다 큽니다. 용량 절약 또는 목표 파일 크기를 선택할 수 있습니다.")
-                        .font(.caption).foregroundStyle(.orange)
+                    Text("출력 설정에 따라 원본보다 커질 수 있습니다. 용량 절약 또는 목표 파일 크기를 선택할 수 있습니다.")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
             }
             if plan.transfer == .none {
@@ -363,6 +390,23 @@ private struct ExportEncodingControls: View {
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private func bitrateWarnings(_ plan: ExportPlan) -> some View {
+        if let recommended = plan.recommendedVideoBitrate {
+            LabeledContent("균형 추천 영상 비트레이트", value: (Double(recommended) / 1_000_000).formatted(.number.precision(.fractionLength(0...3))) + " Mbps")
+                .font(.caption)
+            if Double(plan.videoBitrate) < Double(recommended) * 0.8 {
+                Text("균형 추천값보다 낮은 비트레이트입니다. 화질이 저하될 수 있습니다.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+        }
+        if let limit = plan.bitrateLimit {
+            Text(LocalizedStringKey(limit == .maximum ?
+                "자동 비트레이트가 설정 범위의 최댓값(160 Mbps)에 도달했습니다." :
+                "자동 비트레이트가 설정 범위의 최솟값(0.1 Mbps)에 도달했습니다."))
+                .font(.caption).foregroundStyle(.orange)
+        }
     }
 }
 
