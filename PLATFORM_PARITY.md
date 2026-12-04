@@ -416,3 +416,7 @@ iPhone/iPad/Mac Catalyst는 같은 실제 장면 셀/원본 URL 프레임 생성
 
 ## v1.1.96 — TL-001/TL-003/TEXT-001/QA-34
 Apple 공통 전체 맞춤 가로 탐색 및 같은 행 텍스트/자막 분할 구현. 배율/시간/출력 및 합성 순서 규약 동일. 실제 SDK·기기 검증 대기. Android 사용자 보류 유지.
+
+
+## v1.1.97 — HOME-001/SETTINGS-001/PLAT-001/QA-02b
+iPhone/iPad/Mac Catalyst 공통 프로젝트 중심 홈(단색 새 프로젝트 버튼, 16:9 통합 그리드, 최신 로컬 ID에만 이어 편집, 설정/동기화 진입·동일 메뉴/데이터 의미). 일반 iPhone 세로 2열, iPad·Mac의 가용 폭/접근성 글자 크기별 열 수 및 Mac 포인터. 실제 SDK/XCTest, iPhone/iPad 분할 창/Mac 창 크기/다국어·테마·동기화 검증 대기. Android 사용자 보류, 기존 코드 유지.

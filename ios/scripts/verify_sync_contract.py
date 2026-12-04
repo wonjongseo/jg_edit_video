@@ -158,7 +158,7 @@ evict = sync.split("func removeLocalCopy(", 1)[1].split("func resolve(", 1)[0]
 assert evict.index("try await refreshHeaders") < evict.index("try ProjectBackupCloud.complete") < evict.index("try library.removeSyncedLocalCopy")
 assert evict.index("try input(current") < evict.index("state.setStorageException(projectID, true)") < evict.index("try library.removeSyncedLocalCopy")
 assert "try rollbackSyncJournal(journal)" in library.split("func removeSyncedLocalCopy(", 1)[1].split("func backupInput(", 1)[0]
-assert "ForEach(visibleLibraryEntries)" in home and "HomeLibraryEntry.remote" in home
+assert "ForEach(visibleEntries)" in home and "visibleLibraryEntries(entries)" in home and "HomeLibraryEntry.remote" in home
 assert "projectID: card.id" in home and "sync.connectCreatedProject" in home
 assert "sync.resolveKeepingCopies" in view and "expectedHeads == nil || expectedHeads == graph.heads" in sync
 assert "Task.detached(priority: .utility)" in sync and "request.load()" in sync

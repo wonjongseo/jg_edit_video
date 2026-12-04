@@ -6,7 +6,10 @@ final class VideoEditAppUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["FRAME"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["home.importVideos"].exists)
-        XCTAssertTrue(app.staticTexts["아직 프로젝트가 없어요"].exists || app.staticTexts["최근 프로젝트"].exists)
+        XCTAssertTrue(app.staticTexts["home.recentProjects"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "home.importVideos").count, 1)
+        XCTAssertFalse(app.staticTexts["STUDIO"].exists)
+        XCTAssertFalse(app.staticTexts["CREATE SOMETHING"].exists)
     }
 
     func testEditorAndExportControlsWhenProjectExists() throws {
