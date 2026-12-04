@@ -9,11 +9,18 @@ import Speech
 import Translation
 import AudioToolbox
 import Vision
+import CryptoKit
 
 private struct TimelineMediaSuspendedKey: EnvironmentKey {
     static let defaultValue = false
 }
 private struct TimelineMediaPlaybackKey: EnvironmentKey {
+    static let defaultValue = false
+}
+private struct TimelineThumbnailDeferredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+private struct TimelineThumbnailResourceLimitedKey: EnvironmentKey {
     static let defaultValue = false
 }
 extension EnvironmentValues {
@@ -24,6 +31,14 @@ extension EnvironmentValues {
     var timelineMediaPlaybackActive: Bool {
         get { self[TimelineMediaPlaybackKey.self] }
         set { self[TimelineMediaPlaybackKey.self] = newValue }
+    }
+    var timelineThumbnailDeferred: Bool {
+        get { self[TimelineThumbnailDeferredKey.self] }
+        set { self[TimelineThumbnailDeferredKey.self] = newValue }
+    }
+    var timelineThumbnailResourceLimited: Bool {
+        get { self[TimelineThumbnailResourceLimitedKey.self] }
+        set { self[TimelineThumbnailResourceLimitedKey.self] = newValue }
     }
 }
 
@@ -70,7 +85,28 @@ actor TimelineDecodeGate {
     }
 }
 
-// 가로 화면 폭에 맞춘 일정한 밀도. 시간 셀은 원본 시작에 고정되어
+// 원본 메타데이터만으로 부하를 추정합니다. 원본 전체 읽기/변환은 하지 않습니다.
+struct TimelineThumbnailPolicy: Equatable, Sendable {
+    let spacing: Double
+    static let normal = Self(spacing: 100)
+    static let unknown = Self(spacing: 125)
+    static func source(width: Double, height: Double, fps: Double, duration: Double, bytes: Int64) -> Self {
+        let pixels = max(0, width) * max(0, height)
+        let longEdge = max(width, height)
+        let gigabyte: Int64 = 1024 * 1024 * 1024
+        if longEdge >= 7680 || pixels >= 30_000_000 || duration >= 3600 || bytes >= 4 * gigabyte ||
+            (pixels >= 8_000_000 && fps >= 50) { return Self(spacing: 150) }
+        if longEdge >= 3840 || pixels >= 8_000_000 || duration >= 1800 || bytes >= gigabyte ||
+            (pixels >= 2_000_000 && fps >= 50) { return Self(spacing: 125) }
+        return pixels.isFinite && pixels > 0 && duration.isFinite && duration > 0 ? .normal : .unknown
+    }
+    func adjusted(limited: Bool) -> Self { limited ? Self(spacing: max(150, spacing * 1.2)) : self }
+    static var deviceLimited: Bool {
+        ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+    }
+}
+
+// 가로 화면 폭과 원본 부하에 맞춘 밀도. 시간 셀은 원본 시작에 고정되어
 // 재생/스크럽 중에는 새로 보이는 셀만 생성하며 확대 시에만 격자가 바뀝니다.
 struct TimelineThumbnailGrid {
     struct Cell: Identifiable, Hashable, Sendable {
@@ -82,16 +118,18 @@ struct TimelineThumbnailGrid {
     }
 
     static func visible(start: Double, end: Double, width: Double,
-                        viewportStart: Double, viewportWidth: Double, densityViewportWidth: Double? = nil) -> [Cell] {
+                        viewportStart: Double, viewportWidth: Double, densityViewportWidth: Double? = nil,
+                        policy: TimelineThumbnailPolicy = .normal) -> [Cell] {
         let duration = end - start
         guard start.isFinite, end.isFinite, duration.isFinite, duration > 0, width.isFinite, width > 0,
               viewportStart.isFinite, viewportWidth.isFinite, viewportWidth > 0 else { return [] }
         let lower = max(0, viewportStart)
         let upper = min(width, viewportStart + viewportWidth)
         guard upper > lower else { return [] }
-        // 기본 60pt, 매우 넓은 창에서도 표시 셀과 디코드 요청을 제한합니다.
-        let desired = max(60, (densityViewportWidth ?? viewportWidth) / 48)
-        let step = pow(2, (log2(duration / width * desired)).rounded())
+        // 동일 확대 배율에서 큰 원본의 셀이 실제로 넓어지도록 부하별 배율을 분리합니다.
+        // 매우 넓은 창에서도 생성 요청 수는 제한합니다.
+        let desired = max(100, (densityViewportWidth ?? viewportWidth) / 32)
+        let step = pow(2, (log2(duration / width * desired)).rounded()) * (policy.spacing / 100)
         guard step.isFinite, step > 0, duration / step < Double(Int.max / 2) else { return [] }
         let first = max(0, Int(floor(lower / width * duration / step)) - 1)
         let last = min(Int(ceil(duration / step)), Int(ceil(upper / width * duration / step)) + 1)
@@ -117,6 +155,182 @@ struct TimelineWaveformWindow: Hashable, Sendable {
     var key: String { "\(start)|\(end)" }
 }
 
+// 같은 원본의 프레임 요청은 직렬로 처리하며 AVAssetImageGenerator를 재사용합니다.
+// 서로 다른 원본을 포함한 전체 디코더 동시 작업은 v1.1.91의 1개 제한을 유지합니다.
+actor TimelineThumbnailDecoder {
+    private let url: URL
+    private let serial = TimelineDecodeGate(limit: 1)
+    private var generator: AVAssetImageGenerator?
+    private var idleRelease: Task<Void, Never>?
+
+    init(url: URL) { self.url = url }
+
+    func image(at seconds: Double, tolerance: Double) async throws -> CGImage {
+        try await serial.run {
+            try await TimelineDecodeGate.thumbnails.run {
+                try await self.decode(at: seconds, tolerance: tolerance)
+            }
+        }
+    }
+
+    private func decode(at seconds: Double, tolerance: Double) async throws -> CGImage {
+        try Task.checkCancellation()
+        idleRelease?.cancel(); idleRelease = nil
+        defer {
+            idleRelease = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                guard !Task.isCancelled else { return }
+                await self?.releaseIdleGenerator()
+            }
+        }
+        let reader: AVAssetImageGenerator
+        if let generator { reader = generator }
+        else {
+            reader = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            reader.appliesPreferredTrackTransform = true
+            reader.maximumSize = CGSize(width: 160, height: 160)
+            generator = reader
+        }
+        let delta = CMTime(seconds: tolerance, preferredTimescale: 60000)
+        reader.requestedTimeToleranceBefore = delta
+        reader.requestedTimeToleranceAfter = delta
+        return try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            let result = try await reader.image(at: CMTime(seconds: seconds, preferredTimescale: 60000))
+            try Task.checkCancellation()
+            return result.image
+        }, onCancel: { reader.cancelAllCGImageGeneration() })
+    }
+
+    private func releaseIdleGenerator() {
+        guard !Task.isCancelled else { return }
+        generator = nil; idleRelease = nil
+    }
+}
+
+final class TimelineThumbnailSource: @unchecked Sendable {
+    let url: URL
+    let identity: String
+    let persistent: Bool
+    let policy: TimelineThumbnailPolicy
+    let decoder: TimelineThumbnailDecoder
+
+    private init(url: URL, identity: String, persistent: Bool, policy: TimelineThumbnailPolicy) {
+        self.url = url; self.identity = identity; self.persistent = persistent; self.policy = policy
+        decoder = TimelineThumbnailDecoder(url: url)
+    }
+
+    static func read(_ url: URL) async -> TimelineThumbnailSource {
+        let values = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let bytes = (values?[.size] as? NSNumber)?.int64Value ?? 0
+        let date = values?[.modificationDate] as? Date
+        let fileNumber = (values?[.systemFileNumber] as? NSNumber)?.stringValue ?? "-"
+        let persistent = date != nil && bytes > 0
+        let identity = url.path + "|" + fileNumber + "|" + String(bytes) + "|" + (date.map { String($0.timeIntervalSince1970) } ?? UUID().uuidString)
+        let asset = AVURLAsset(url: url)
+        let duration = (try? await asset.load(.duration))?.seconds ?? 0
+        let track = try? await asset.loadTracks(withMediaType: .video).first
+        var size = CGSize.zero, fps: Float = 0
+        if let track, !Task.isCancelled {
+            size = (try? await track.load(.naturalSize)) ?? .zero
+            fps = (try? await track.load(.nominalFrameRate)) ?? 0
+        }
+        let policy = TimelineThumbnailPolicy.source(width: Double(size.width), height: Double(size.height),
+            fps: Double(fps), duration: duration, bytes: bytes)
+        return TimelineThumbnailSource(url: url, identity: identity, persistent: persistent, policy: policy)
+    }
+
+    func key(cell: TimelineThumbnailGrid.Cell, still: Bool) -> String {
+        // 정지 사진은 모든 시간 셀이 같은 물리 캐리어 프레임을 공유합니다.
+        identity + "|" + (still ? "still" : cell.id)
+    }
+}
+
+// 파생 JPEG만 Caches에 보관합니다. 원본 경로/크기/수정시각/시간 셀의 해시로
+// 구분하며 디스크 작업은 이 actor에서 수행합니다. 실패 시 원본 디코딩으로 폴백.
+actor TimelineThumbnailDiskCache {
+    static let shared = TimelineThumbnailDiskCache()
+    private struct Item { var bytes: Int; var used: Date }
+    private let directory: URL?
+    private let byteLimit: Int
+    private let countLimit: Int
+    private var items: [URL: Item]?
+    private var total = 0
+
+    init(directory: URL? = nil, byteLimit: Int = 64 * 1024 * 1024, countLimit: Int = 3000) {
+        self.directory = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("FrameTimelineThumbnails-v1", isDirectory: true)
+        self.byteLimit = max(0, byteLimit); self.countLimit = max(0, countLimit)
+    }
+
+    private func prepare() -> Bool {
+        if items != nil { return true }
+        guard let directory else { return false }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)
+            var index: [URL: Item] = [:]
+            for file in files where file.pathExtension == "jpg" {
+                if let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true {
+                    index[file.standardizedFileURL] = Item(bytes: values.fileSize ?? 0, used: values.contentModificationDate ?? .distantPast)
+                }
+            }
+            items = index; total = index.values.reduce(0) { $0 + $1.bytes }; prune()
+            return true
+        } catch { return false }
+    }
+
+    private func file(_ key: String) -> URL? {
+        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return directory?.appendingPathComponent(digest + ".jpg").standardizedFileURL
+    }
+
+    private func remove(_ file: URL) {
+        do { try FileManager.default.removeItem(at: file) }
+        catch { guard !FileManager.default.fileExists(atPath: file.path) else { return } }
+        if let item = items?.removeValue(forKey: file) { total -= item.bytes }
+    }
+
+    private func prune(reservingBytes: Int = 0, reservingCount: Int = 0) {
+        guard let items, total + reservingBytes > byteLimit || items.count + reservingCount > countLimit else { return }
+        for (file, _) in items.sorted(by: { $0.value.used < $1.value.used }) {
+            guard total + reservingBytes > byteLimit || (self.items?.count ?? 0) + reservingCount > countLimit else { break }
+            remove(file)
+        }
+    }
+
+    func read(_ key: String) -> CGImage? {
+        guard !Task.isCancelled, prepare(), let url = file(key), var item = items?[url] else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 160, kCGImageSourceShouldCacheImmediately: true]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            remove(url); return nil
+        }
+        let now = Date()
+        if now.timeIntervalSince(item.used) > 60 {
+            item.used = now; items?[url] = item
+            try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: url.path)
+        }
+        return Task.isCancelled ? nil : image
+    }
+
+    func store(_ image: CGImage, key: String) {
+        guard !Task.isCancelled, prepare(), let url = file(key), items?[url] == nil else { return }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.78] as CFDictionary)
+        guard CGImageDestinationFinalize(destination), data.length <= byteLimit, !Task.isCancelled else { return }
+        prune(reservingBytes: data.length, reservingCount: 1)
+        guard total + data.length <= byteLimit, (items?.count ?? 0) < countLimit, !Task.isCancelled else { return }
+        do {
+            try (data as Data).write(to: url, options: .atomic)
+            items?[url] = Item(bytes: data.length, used: Date()); total += data.length
+        } catch { /* 캐시 실패는 편집에 영향을 주지 않습니다. */ }
+    }
+}
+
 @MainActor
 enum TimelineThumbnailCache {
     static let images: NSCache<NSString, UIImage> = {
@@ -133,12 +347,60 @@ enum TimelineThumbnailCache {
     }
     private static var pending: [String: Entry] = [:]
 
-    static func cached(url: URL, cell: TimelineThumbnailGrid.Cell) -> UIImage? {
-        images.object(forKey: (url.path + "|" + cell.id) as NSString)
+    private struct SourceEntry {
+        let id: UUID
+        let task: Task<TimelineThumbnailSource?, Never>
+        var tickets: Set<UUID>
+    }
+    private static let sources: NSCache<NSString, TimelineThumbnailSource> = {
+        let cache = NSCache<NSString, TimelineThumbnailSource>()
+        cache.countLimit = 8
+        return cache
+    }()
+    private static var pendingSources: [String: SourceEntry] = [:]
+
+    static func cachedSource(_ url: URL) -> TimelineThumbnailSource? { sources.object(forKey: url.path as NSString) }
+
+    static func cached(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell, still: Bool) -> UIImage? {
+        images.object(forKey: source.key(cell: cell, still: still) as NSString)
     }
 
-    static func thumbnail(url: URL, cell: TimelineThumbnailGrid.Cell) async -> UIImage? {
-        let cacheID = url.path + "|" + cell.id
+    static func source(_ url: URL) async -> TimelineThumbnailSource? {
+        if let cached = cachedSource(url) { return cached }
+        let key = url.path, ticket = UUID()
+        let entry: SourceEntry
+        if var current = pendingSources[key] {
+            current.tickets.insert(ticket); pendingSources[key] = current; entry = current
+        } else {
+            let task = Task.detached(priority: .utility) {
+                try? await TimelineDecodeGate.thumbnails.run { await TimelineThumbnailSource.read(url) }
+            }
+            entry = SourceEntry(id: UUID(), task: task, tickets: [ticket]); pendingSources[key] = entry
+        }
+        let result = await withTaskCancellationHandler(operation: { await entry.task.value }, onCancel: {
+            Task { @MainActor in releaseSource(key, id: entry.id, ticket: ticket) }
+        })
+        if pendingSources[key]?.id == entry.id, let result { sources.setObject(result, forKey: key as NSString) }
+        releaseSource(key, id: entry.id, ticket: ticket)
+        return Task.isCancelled ? nil : result
+    }
+
+    private static func releaseSource(_ key: String, id: UUID, ticket: UUID) {
+        guard var current = pendingSources[key], current.id == id else { return }
+        current.tickets.remove(ticket)
+        if current.tickets.isEmpty { current.task.cancel(); pendingSources[key] = nil }
+        else { pendingSources[key] = current }
+    }
+
+    static func clearMemory() {
+        for entry in pending.values { entry.task.cancel() }
+        for entry in pendingSources.values { entry.task.cancel() }
+        pending.removeAll(); pendingSources.removeAll()
+        images.removeAllObjects(); sources.removeAllObjects()
+    }
+
+    static func thumbnail(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell, still: Bool) async -> UIImage? {
+        let cacheID = source.key(cell: cell, still: still)
         let key = cacheID as NSString
         if let cached = images.object(forKey: key) { return cached }
         let ticket = UUID()
@@ -147,20 +409,14 @@ enum TimelineThumbnailCache {
             current.tickets.insert(ticket); pending[cacheID] = current; entry = current
         } else {
             let task = Task.detached(priority: .utility) { () -> CGImage? in
-                try? await TimelineDecodeGate.thumbnails.run {
-                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-                    generator.appliesPreferredTrackTransform = true
-                    generator.maximumSize = CGSize(width: 160, height: 160)
-                    let tolerance = CMTime(seconds: min(0.25, (cell.end - cell.start) / 4), preferredTimescale: 60000)
-                    generator.requestedTimeToleranceBefore = tolerance
-                    generator.requestedTimeToleranceAfter = tolerance
-                    return try await withTaskCancellationHandler(operation: {
-                        try Task.checkCancellation()
-                        let result = try await generator.image(at: CMTime(seconds: cell.sample, preferredTimescale: 60000))
-                        try Task.checkCancellation()
-                        return result.image
-                    }, onCancel: { generator.cancelAllCGImageGeneration() })
-                }
+                if source.persistent, let cached = await TimelineThumbnailDiskCache.shared.read(cacheID) { return cached }
+                guard !Task.isCancelled else { return nil }
+                // 썸네일은 대표 프레임용입니다. 정밀 스크럽/출력의 허용 오차에는 영향 없음.
+                let tolerance = still ? 0 : min(1.5, (cell.end - cell.start) / 4)
+                guard let image = try? await source.decoder.image(at: still ? 0 : cell.sample, tolerance: tolerance),
+                      !Task.isCancelled else { return nil }
+                if source.persistent { await TimelineThumbnailDiskCache.shared.store(image, key: cacheID) }
+                return Task.isCancelled ? nil : image
             }
             entry = Entry(id: UUID(), task: task, tickets: [ticket])
             pending[cacheID] = entry
@@ -349,48 +605,74 @@ struct AudioWaveformView: View {
 }
 
 struct ClipThumbnailStrip: View {
+    @Environment(\.timelineMediaSuspended) private var mediaSuspended
+    @Environment(\.timelineThumbnailDeferred) private var deferred
+    @Environment(\.timelineThumbnailResourceLimited) private var limited
     let url: URL
     let start: Double
     let end: Double
     let viewportStart: Double
     let fullClipWidth: CGFloat
     let densityViewportWidth: CGFloat
+    var still = false
     var rotation: Double = 0
     var mirrored: Bool = false
+    @State private var source: TimelineThumbnailSource?
 
     var body: some View {
         GeometryReader { geometry in
             let width = max(1, Double(fullClipWidth))
             let duration = max(0.000001, end - start)
-            let cells = TimelineThumbnailGrid.visible(start: start, end: end, width: width,
-                viewportStart: viewportStart, viewportWidth: Double(geometry.size.width),
-                densityViewportWidth: Double(densityViewportWidth))
             ZStack(alignment: .leading) {
-                ForEach(cells) { cell in
-                    let cellWidth = (cell.end - cell.start) / duration * width
-                    TimelineThumbnailCell(url: url, cell: cell, rotation: rotation, mirrored: mirrored)
-                        .equatable()
-                        .frame(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)
-                        .offset(x: CGFloat((cell.start - start) / duration * width - viewportStart))
+                if let source, source.url == url, !mediaSuspended {
+                    let policy = (still ? TimelineThumbnailPolicy.normal : source.policy).adjusted(limited: limited)
+                    let cells = TimelineThumbnailGrid.visible(start: start, end: end, width: width,
+                        viewportStart: viewportStart, viewportWidth: Double(geometry.size.width),
+                        densityViewportWidth: Double(densityViewportWidth), policy: policy)
+                    ForEach(cells) { cell in
+                        let cellWidth = (cell.end - cell.start) / duration * width
+                        TimelineThumbnailCell(source: source, cell: cell, still: still, rotation: rotation, mirrored: mirrored)
+                            .equatable()
+                            .frame(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)
+                            .offset(x: CGFloat((cell.start - start) / duration * width - viewportStart))
+                    }
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
         }.clipped().clipShape(RoundedRectangle(cornerRadius: 7))
+        .task(id: url.path + "|" + String(mediaSuspended) + "|" + String(deferred)) {
+            guard !mediaSuspended else { source = nil; return }
+            if source?.url == url { return }
+            source = TimelineThumbnailCache.cachedSource(url)
+            guard source == nil, !deferred else { return }
+            let requestedURL = url
+            // 짧게 스쳐 지나가는 클립에는 메타데이터/프레임 추출을 요청하지 않습니다.
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            for attempt in 0..<2 {
+                guard !Task.isCancelled else { return }
+                let resolved = await TimelineThumbnailCache.source(requestedURL)
+                guard !Task.isCancelled, requestedURL == url else { return }
+                if let resolved { source = resolved; return }
+                if attempt == 0 { try? await Task.sleep(for: .milliseconds(250)) }
+            }
+        }
     }
 }
 
 private struct TimelineThumbnailCell: View, Equatable {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
-    @Environment(\.timelineMediaPlaybackActive) private var playbackActive
-    let url: URL
+    @Environment(\.timelineThumbnailDeferred) private var deferred
+    let source: TimelineThumbnailSource
     let cell: TimelineThumbnailGrid.Cell
+    let still: Bool
     let rotation: Double
     let mirrored: Bool
     @State private var image: UIImage?
     @State private var loadedKey: String?
-    private var key: String { url.path + "|" + cell.id }
+    private var key: String { source.key(cell: cell, still: still) }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.url == rhs.url && lhs.cell == rhs.cell && lhs.rotation == rhs.rotation && lhs.mirrored == rhs.mirrored
+        lhs.source.identity == rhs.source.identity && lhs.cell == rhs.cell && lhs.still == rhs.still &&
+        lhs.rotation == rhs.rotation && lhs.mirrored == rhs.mirrored
     }
 
     var body: some View {
@@ -412,17 +694,19 @@ private struct TimelineThumbnailCell: View, Equatable {
                 }
             }.clipped()
         }
-        .task(id: key + "|" + String(mediaSuspended) + "|" + String(playbackActive)) {
+        .task(id: key + "|" + String(mediaSuspended) + "|" + String(deferred)) {
             guard !mediaSuspended else { image = nil; loadedKey = nil; return }
             let request = key
             if loadedKey == request, image != nil { return }
-            if let cached = TimelineThumbnailCache.cached(url: url, cell: cell) {
+            if let cached = TimelineThumbnailCache.cached(source: source, cell: cell, still: still) {
                 image = cached; loadedKey = request; return
             }
-            if playbackActive { try? await Task.sleep(for: .milliseconds(180)) }
-            guard !Task.isCancelled, request == key else { return }
+            // 재생/스크럽/트림/확대 중에는 기존 이미지와 캐시 적중만 표시합니다.
+            guard !deferred else { return }
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             for attempt in 0..<2 {
-                let result = await TimelineThumbnailCache.thumbnail(url: url, cell: cell)
+                guard !Task.isCancelled else { return }
+                let result = await TimelineThumbnailCache.thumbnail(source: source, cell: cell, still: still)
                 guard !Task.isCancelled, request == key else { return }
                 if let result { image = result; loadedKey = request; return }
                 if attempt == 0 { try? await Task.sleep(for: .milliseconds(250)) }

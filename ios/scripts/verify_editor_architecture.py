@@ -344,3 +344,36 @@ for duration in (900, 177 * 60):
                 assert math.isclose(left + (center - logical) * pps, viewport / 2, abs_tol=1e-6)
                 cases += 1
 print(f"QA-32 static routing and {cases} viewport coordinate cases passed; Apple latency/FPS and XCTest remain unmeasured.")
+
+# QA-33: 원본 크기/해상도/FPS/길이, 기기 상태, 가시 범위에 따른 썸네일 밀도와 캐시.
+assert "struct TimelineThumbnailPolicy" in media_views
+for marker in ("spacing: 100", "spacing: 125", "spacing: 150", "duration >= 3600", "duration >= 1800",
+               "bytes >= gigabyte", "fps >= 50", "longEdge >= 3840", "policy.spacing / 100",
+               "densityViewportWidth ?? viewportWidth", "source.policy", "adjusted(limited: limited)",
+               "TimelineThumbnailDecoder", "private let serial = TimelineDecodeGate(limit: 1)",
+               "idleRelease?.cancel()", "TimelineThumbnailDiskCache.shared.read(cacheID)",
+               "TimelineThumbnailDiskCache.shared.store(image, key: cacheID)", "SHA256.hash(data:",
+               "64 * 1024 * 1024", "countLimit: Int = 3000", "prune(reservingBytes:",
+               "systemFileNumber", "modificationDate", 'still ? "still" : cell.id',
+               "guard !deferred else { return }", ".milliseconds(180)", ".milliseconds(150)"):
+    assert marker in media_views, marker
+assert "static let thumbnails = TimelineDecodeGate(limit:1)" in media_views
+assert "still: clip.isStillImage" in timeline
+assert "timelineThumbnailWorkDeferred" in editor and "timelineZoomGestureActive" in timeline
+assert "thumbnailMemoryConstrained" in editor and "thumbnailMemoryWarning" in editor
+assert "TimelineThumbnailCache.clearMemory()" in editor and "TimelineThumbnailCache.clearMemory()" in playback
+for test in ("testThumbnailDensityAdaptsToResolutionFrameRateDurationBytesAndPressure",
+             "testThumbnailDiskCacheReopensEvictsAndRecoversCorruption"):
+    assert "func " + test in perf_tests
+# 수치 모델만 검증: 같은 확대와 뷰포트에서 더 높은 부하일수록 시간 셀이 넓어짐.
+adaptive_cases = 0
+for pps in (5, 30, 120, 600):
+    for viewport in (320, 768, 1200, 2560, 5000):
+        for spacing in (100, 125, 150, 180):
+            desired = max(100, viewport / 32)
+            step = 2 ** round(math.log2(desired / pps)) * (spacing / 100)
+            base = 2 ** round(math.log2(desired / pps))
+            assert math.isclose(step / base, spacing / 100)
+            assert viewport / (step * pps) <= 32 * 2**.5
+            adaptive_cases += 1
+print(f"QA-33 static adaptive thumbnail/cache routing and {adaptive_cases} density model cases passed; runtime decode/cache performance requires Apple SDK/device.")

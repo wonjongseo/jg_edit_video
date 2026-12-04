@@ -69,3 +69,8 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 - ProjectSyncPreferences의 기존 autoDownload 저장 키는 신규 원격 프로젝트를 미리 보관할지에만 사용; 연결된 로컬 프로젝트는 자동 모드에서 필요한 원본 미디어까지 적용. optional autoConnectNew/ledger localStorageExceptions 및 optional revision deviceKind는 이전 JSON과 호환. 원격 형식 및 기존 pending/DAG 보존.
 - ProjectSyncCoordinator는 계정 검증된 advisory 목록 캐시(16 MiB 상한, utility I/O), 변경 시 그래프 갱신, fingerprint 캐시(동일 로컬 stamp+동일 head, 최대 5분) 및 유휴 backoff를 관리. ProjectBackupInputRequest는 immutable snapshot 및 경로만 받아 Undo/파일 검사와 fingerprint를 utility로 준비. 실제 확정은 main actor의 직렬 검증/원자 설치.
 - ProjectLibrary.removeSyncedLocalCopy는 기존 sync journal의 rollback/committed 경계를 재사용. 공유 삭제 marker를 기록하지 않으며 원격 manifest·청크 완료 및 재검증 후 실행. 보관 제외 ledger를 먼저 저장; 명시적 재설치 성공 시 해제. 다른 편집 head 복사 및 공유 확정은 검토한 head 집합이 그대로일 때만 진행.
+
+## PERF-001 적응형 타임라인 썸네일 (v1.1.93)
+
+- TimelineThumbnailPolicy는 원본 크기/해상도/FPS/길이와 리소스 상태를 밀도에만 적용. TimelineThumbnailGrid는 v1.1.91의 실제 뷰포트 슬라이스·전체 원본 폭과 별도 밀도 창 폭을 사용한다. 원본 헤더 요청은 utility·공유 ticket·취소, TimelineThumbnailDecoder는 원본별 직렬 게이트/160px generator 재사용 및 유휴 해제를 담당한다.
+- TimelineThumbnailCache의 32MiB NSCache→TimelineThumbnailDiskCache의 별도 actor JPEG(64MiB/3000개, 원본 식별/시간 SHA-256, LRU 근사, 원자 기록)→원본 추출. 훼손·삭제·실패 폴백. EditorThumbnailResourceHost 및 작업 defer 환경은 생명주기 타입 경계 유지; 새 생성 억제와 내보내기/배경의 hard suspend를 분리한다.

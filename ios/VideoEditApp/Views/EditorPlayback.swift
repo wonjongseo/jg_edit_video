@@ -555,7 +555,7 @@ extension EditorView {
         previewLoading = false
         motionBuiltDraft = nil
         advancedVisualBuiltDraft = nil
-        TimelineThumbnailCache.images.removeAllObjects()
+        TimelineThumbnailCache.clearMemory()
         TimelineWaveformCache.values.removeAllObjects()
         OverlayArtwork.clearLayoutCache()
         GIFPreviewSource.clearMemory()

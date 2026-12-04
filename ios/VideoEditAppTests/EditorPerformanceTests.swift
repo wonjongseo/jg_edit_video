@@ -351,11 +351,62 @@ final class EditorPerformanceTests: XCTestCase {
             XCTAssertFalse(Set(a).intersection(Set(b)).isEmpty)
             for (first, second) in zip(a, a.dropFirst()) {
                 XCTAssertEqual(first.end, second.start)
-                XCTAssertTrue((40...86).contains((first.end-first.start)*pps))
+                XCTAssertTrue((70...142).contains((first.end-first.start)*pps))
             }
         }
         XCTAssertTrue(TimelineThumbnailGrid.visible(start:0,end:10,width:600,viewportStart:-500,viewportWidth:300).isEmpty)
         XCTAssertEqual(TimelineThumbnailGrid.visible(start:0,end:0.01,width:4,viewportStart:-2,viewportWidth:100).count,1)
+    }
+
+    func testThumbnailDensityAdaptsToResolutionFrameRateDurationBytesAndPressure() {
+        let base = TimelineThumbnailPolicy.source(width: 1920, height: 1080, fps: 30, duration: 120, bytes: 100_000_000)
+        let fourK = TimelineThumbnailPolicy.source(width: 2160, height: 3840, fps: 30, duration: 120, bytes: 100_000_000)
+        let fourK60 = TimelineThumbnailPolicy.source(width: 3840, height: 2160, fps: 60, duration: 120, bytes: 100_000_000)
+        let large = TimelineThumbnailPolicy.source(width: 1280, height: 720, fps: 30, duration: 120, bytes: 4 * 1024 * 1024 * 1024)
+        let long = TimelineThumbnailPolicy.source(width: 1920, height: 1080, fps: 30, duration: 3600, bytes: 100_000_000)
+        let highFPS = TimelineThumbnailPolicy.source(width: 1920, height: 1080, fps: 60, duration: 120, bytes: 100_000_000)
+        XCTAssertEqual(base.spacing, 100); XCTAssertEqual(fourK.spacing, 125)
+        XCTAssertEqual(fourK60.spacing, 150); XCTAssertEqual(large.spacing, 150)
+        XCTAssertEqual(long.spacing, 150); XCTAssertEqual(highFPS.spacing, 125)
+        XCTAssertEqual(base.adjusted(limited: true).spacing, 150)
+        XCTAssertEqual(fourK60.adjusted(limited: true).spacing, 180)
+        XCTAssertEqual(TimelineThumbnailPolicy.source(width: 0, height: 0, fps: 0, duration: 0, bytes: 0), .unknown)
+        for pps in [5.0, 30, 120, 600] {
+            let width = pps * 900
+            let normal = TimelineThumbnailGrid.visible(start: 0, end: 900, width: width,
+                viewportStart: width / 2, viewportWidth: 1200, policy: base)
+            let heavy = TimelineThumbnailGrid.visible(start: 0, end: 900, width: width,
+                viewportStart: width / 2, viewportWidth: 1200, policy: fourK60)
+            XCTAssertLessThan(heavy.count, normal.count)
+            XCTAssertGreaterThanOrEqual(heavy.first!.start, 0)
+            XCTAssertLessThanOrEqual(heavy.last!.end, 900)
+            XCTAssertGreaterThan(heavy.first!.end - heavy.first!.start, normal.first!.end - normal.first!.start)
+        }
+    }
+
+    func testThumbnailDiskCacheReopensEvictsAndRecoversCorruption() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = try XCTUnwrap(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try XCTUnwrap(context.makeImage())
+        let first = TimelineThumbnailDiskCache(directory: folder, byteLimit: 1024 * 1024, countLimit: 1)
+        await first.store(image, key: "source-a|1|0")
+        let reopened = TimelineThumbnailDiskCache(directory: folder, byteLimit: 1024 * 1024, countLimit: 1)
+        let cached = await reopened.read("source-a|1|0")
+        XCTAssertEqual(cached?.width, 16)
+        let changedSource = await reopened.read("source-a|2|0")
+        XCTAssertNil(changedSource)
+        await reopened.store(image, key: "source-b|1|0")
+        let evicted = await reopened.read("source-a|1|0")
+        XCTAssertNil(evicted)
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        try Data([0, 1, 2]).write(to: file)
+        let corrupt = await reopened.read("source-b|1|0")
+        XCTAssertNil(corrupt)
+        await reopened.store(image, key: "source-b|1|0")
+        let recovered = await reopened.read("source-b|1|0")
+        XCTAssertEqual(recovered?.width, 16)
     }
 
     func testKeyframeSnapHysteresisAndToggle() {

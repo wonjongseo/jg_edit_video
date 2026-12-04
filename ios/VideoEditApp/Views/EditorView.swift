@@ -9,6 +9,7 @@ import Speech
 import Translation
 import AudioToolbox
 import Vision
+import Combine
 
 struct EditorView: View {
     @EnvironmentObject var library: ProjectLibrary
@@ -58,6 +59,10 @@ struct EditorView: View {
     @State var selectedTrack: TrackKind?
     @State var trackDrag: TrackDrag?
     @GestureState var trackClipGestureActive = false
+    @GestureState var timelineZoomGestureActive = false
+    @State private var thumbnailResourceLimited = TimelineThumbnailPolicy.deviceLimited
+    @State private var thumbnailMemoryConstrained = false
+    @State private var thumbnailMemoryWarning: UUID?
     @State var trackRowDrag: TrackRowDrag?
     @State var trackRowGestureID: TrackKind?
     @State var timelineHeaderFrames: [TrackKind: CGRect] = [:]
@@ -523,10 +528,18 @@ struct EditorView: View {
         return mediaMetadataKey
     }
 
+    private var timelineThumbnailWorkDeferred: Bool {
+        wantsPlayback || isSeeking || previewLoading || importing || timelineScrubActive || scrubStart != nil ||
+        timelineZoomGestureActive || trackClipGestureActive || mainMoveGestureActive || timelineHeldClip != nil ||
+        timelinePanTrim != nil || trimDragClipID != nil || trackDrag != nil || trackRowDrag != nil || thumbnailMemoryWarning != nil
+    }
+
     private var editorPlayerLifecycleContent: AnyView {
         AnyView(AnyView(editorScreen)
             .environment(\.timelineMediaSuspended, showExport || scenePhase == .background)
             .environment(\.timelineMediaPlaybackActive, wantsPlayback)
+            .environment(\.timelineThumbnailDeferred, timelineThumbnailWorkDeferred)
+            .environment(\.timelineThumbnailResourceLimited, thumbnailResourceLimited || thumbnailMemoryConstrained)
             .onPreferenceChange(EditingPreviewSizeKey.self) { size in
                 if motionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil && size.width > 0 && size.height > 0 {
                     editingPreviewSize = size
@@ -583,6 +596,9 @@ struct EditorView: View {
 
     var editorLifecycleContent: AnyView {
         AnyView(editorToolLifecycleContent
+            .background {
+                EditorThumbnailResourceHost(limited: $thumbnailResourceLimited, memoryWarning: $thumbnailMemoryWarning)
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 handleEditorMemoryWarning()
             }
@@ -625,7 +641,8 @@ struct EditorView: View {
 
     private func handleEditorMemoryWarning() {
         cancelMotionWarmup()
-        TimelineThumbnailCache.images.removeAllObjects()
+        thumbnailMemoryConstrained = true; thumbnailMemoryWarning = UUID()
+        TimelineThumbnailCache.clearMemory()
         TimelineWaveformCache.values.removeAllObjects()
         FrameRasterStore.clearMemory()
         GIFPreviewSource.clearMemory()
@@ -640,6 +657,7 @@ struct EditorView: View {
             textDictation.cancel()
         }
         if phase == .background {
+            TimelineThumbnailCache.clearMemory()
             captionRecognitionTask?.cancel()
             advancedTask?.cancel()
             if trimDragClipID != nil { scrubNeedsResumeSeek = true }
@@ -680,7 +698,9 @@ struct EditorView: View {
 
     private func handleEditorAppear() {
         editorViewVisible = true
+        thumbnailResourceLimited = TimelineThumbnailPolicy.deviceLimited
         guard playerTimeObserver == nil else { return }
+        thumbnailMemoryConstrained = false; thumbnailMemoryWarning = nil
         if !editorCursorRestored {
             playhead = library.editorCursor(for: project)
             timelineViewportOffset = 0
@@ -728,6 +748,7 @@ struct EditorView: View {
         scrubNeedsResumeSeek = false
         // 전체화면 미리보기 전환 중에는 플레이어를 유지합니다.
         guard !showFullPreview else { return }
+        TimelineThumbnailCache.clearMemory()
         checkpointEditorCursor(force: true)
         editorViewVisible = false
         finishMotionEditor(save:true, rebuild:false)
@@ -1404,6 +1425,27 @@ struct EditorView: View {
 
 // 메타데이터 읽기의 수명은 편집 화면에 연결하되, SwiftUI의 큰 화면 타입에는
 // 직접 .task를 붙이지 않습니다. 요청 변경/화면 제거 시 SwiftUI가 이전 작업을 취소합니다.
+// SwiftUI 생명주기 제네릭 깊이 제한을 위해 별도 이벤트/task 호스트에 둡니다.
+private struct EditorThumbnailResourceHost: View {
+    @Binding var limited: Bool
+    @Binding var memoryWarning: UUID?
+
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true)
+            .task(id: memoryWarning) {
+                guard let warning = memoryWarning else { return }
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                if !Task.isCancelled, memoryWarning == warning { memoryWarning = nil }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).receive(on: RunLoop.main)) { _ in
+                limited = TimelineThumbnailPolicy.deviceLimited
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: RunLoop.main)) { _ in
+                limited = TimelineThumbnailPolicy.deviceLimited
+            }
+    }
+}
+
 private struct EditorTrackMetadataHost: View {
     let requestID: String?
     let load: @MainActor () async -> Void
