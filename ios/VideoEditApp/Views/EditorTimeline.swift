@@ -350,7 +350,9 @@ extension EditorView {
                 }
                 .clipped()
                 .contentShape(Rectangle())
-                .simultaneousGesture(MagnificationGesture().onChanged { scale in
+                .simultaneousGesture(MagnificationGesture().updating($timelineZoomGestureActive) { _, active, _ in
+                    active = true
+                }.onChanged { scale in
                     guard timelineHeldClip == nil, timelinePanTrim == nil, trackRowDrag == nil, scrubStart == nil else { return }
                     timelineFitActive = false
                     timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: editorDuration, width: width), lastScale * scale))
@@ -2180,6 +2182,7 @@ extension EditorView {
                                    viewportStart: Double(slice.localOffset),
                                    fullClipWidth: slice.fullWidth,
                                    densityViewportWidth: timelineWidth,
+                                   still: clip.isStillImage,
                                    rotation: clip.rotationDegrees ?? 0, mirrored: clip.mirrored == true)
                 if slice.showsStart {
                     Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
