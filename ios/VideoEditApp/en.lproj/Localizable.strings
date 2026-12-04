@@ -734,7 +734,6 @@
 "새 버전 다운로드" = "Download new version";
 "다운로드" = "Download";
 "다운로드 필요" = "Download required";
-"동기화를 끄면 이 기기의 편집본은 유지되며 다른 기기의 버전을 삭제하지 않습니다." = "Turning off sync keeps this device's edit and does not delete other devices' versions.";
 "동기화 충돌" = "Sync conflicts";
 "동기화 버전 선택" = "Choose sync version";
 "이 버전 선택" = "Choose this version";
@@ -752,7 +751,6 @@
 "동기화 버전과 공유 미디어는 충돌 및 다른 기기의 안전을 위해 별도로 유지됩니다. 백업과 동기화는 각각 iCloud 저장 공간을 사용합니다." = "Sync history and shared media are retained separately for conflict and device safety. Backup and sync each use iCloud storage.";
 "이 기기의 버전으로 열기" = "Open this device's version";
 "동기화된 기기에도 삭제가 반영됩니다. 30일 동안 휴지통에서 복원할 수 있으며 다른 기기의 미동기화 편집은 보존됩니다." = "Deletion also applies to synced devices. Restore from trash for 30 days; unsynced edits on other devices are preserved.";
-"이 기기에만 저장" = "Stored only on this device";
 "동기화 일시 중지" = "Sync paused";
 "동기화 대기" = "Waiting to sync";
 "충돌 · 버전 선택 필요" = "Conflict · Choose a version";
@@ -818,4 +816,7 @@
 "캔버스 밖은 출력에서 잘립니다." = "Content outside the canvas is clipped in the output.";
 
 "편집을 종료하고 홈으로 돌아가면 동기화 및 백업 작업을 실행할 수 있습니다." = "Finish editing and return home to run sync and backup tasks.";
-"전송 대기 중인 동기화 작업을 완료한 뒤 연결을 해제해 주세요." = "Complete pending sync transfers before unlinking.";
+"동기화 안 함" = "Sync off";
+"동기화 중" = "Syncing";
+"동기화 실패" = "Sync failed";
+"프로젝트별 동기화를 일시 중지하거나 다시 시작할 수 있습니다. 로컬 편집본과 iCloud 버전은 유지되며, 이미 iCloud에 전달된 전송은 계속될 수 있습니다." = "Pause or resume sync for each project. Local edits and iCloud versions are kept. Transfers already handed to iCloud may continue.";

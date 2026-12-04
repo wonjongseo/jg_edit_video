@@ -27,6 +27,14 @@ struct ProjectSyncView: View {
             return lhs.modifiedAt > rhs.modifiedAt
         }
     }
+    private var projectRows: [ProjectSyncRow] {
+        projects.map { project in
+            let state = sync.stateKey(project)
+            return ProjectSyncRow(id: project.id, name: project.name, enabled: sync.linked(project.id),
+                state: state, failure: state == ProjectSyncStatus.failed.rawValue ? sync.projectError(project.id) : nil,
+                hasRemoteUpdate: sync.hasRemoteUpdate(project))
+        }
+    }
     private var groups: [ProjectSyncGraph] {
         sync.graphs.values.sorted { ($0.revisions.first?.createdAt ?? .distantPast) > ($1.revisions.first?.createdAt ?? .distantPast) }
     }
@@ -121,20 +129,28 @@ struct ProjectSyncView: View {
 
     private var projectSection: some View {
         Section("이 기기의 프로젝트") {
-            ForEach(projects) { project in
+            ForEach(projectRows) { row in
                 VStack(alignment: .leading, spacing: 6) {
-                    Toggle(project.name, isOn: Binding(get: { sync.linked(project.id) }, set: { value in
-                        start { try await sync.updateLinked(project, value: value, backup: backup) }
-                    })).disabled(locked)
-                    Text(LocalizedStringKey(sync.stateKey(project))).font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    if sync.hasRemoteUpdate(project) {
+                    Toggle(row.name, isOn: Binding(get: { sync.linked(row.id) }, set: { value in
+                        // 이 설정은 로컬 ledger만 변경합니다. 현재 동기화 중에도 OFF를 받을 수 있어야 합니다.
+                        do { try sync.updateLinked(row.id, value: value, backup: backup) }
+                        catch { failure = error.localizedDescription }
+                    })).disabled(!sync.canChangeProjectSettings)
+                    HStack(spacing: 6) {
+                        if row.state == ProjectSyncStatus.syncing.rawValue { ProgressView().controlSize(.mini) }
+                        Text(LocalizedStringKey(row.state)).font(.caption)
+                    }.foregroundStyle(row.failure != nil ? .orange : AppTheme.secondaryText)
+                    if let detail = row.failure {
+                        Text(detail).font(.caption).foregroundStyle(.orange)
+                    }
+                    if row.hasRemoteUpdate {
                         Button("새 버전 다운로드") { perform {
-                            _ = try await sync.open(project.id, library: library, backup: backup)
+                            _ = try await sync.open(row.id, library: library, backup: backup)
                         } }.disabled(transferLocked)
                     }
                 }
             }
-            Text("동기화를 끄면 이 기기의 편집본은 유지되며 다른 기기의 버전을 삭제하지 않습니다.")
+            Text("프로젝트별 동기화를 일시 중지하거나 다시 시작할 수 있습니다. 로컬 편집본과 iCloud 버전은 유지되며, 이미 iCloud에 전달된 전송은 계속될 수 있습니다.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
         }
     }
@@ -175,7 +191,7 @@ struct ProjectSyncView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             revisionLabel(revision)
                             Button("이 버전 선택") { selection = revision; restoreSelection = false }
-                                .disabled(transferLocked || !sync.uploaded.contains(revision.id))
+                                .disabled(transferLocked || sync.paused(revision.projectID) || !sync.uploaded.contains(revision.id))
                             Button("복사본으로 가져오기") { perform { _ = try await sync.copyVersion(revision, library: library, backup: backup) } }
                                 .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                         }.buttonStyle(.bordered)
@@ -226,7 +242,7 @@ struct ProjectSyncView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         revisionLabel(revision)
                         Button("휴지통에서 복원") { restoreSelection = true; selection = revision }
-                            .disabled(transferLocked || !sync.uploaded.contains(revision.id))
+                            .disabled(transferLocked || sync.paused(revision.projectID) || !sync.uploaded.contains(revision.id))
                     }
                 }
             }
@@ -274,4 +290,15 @@ struct ProjectSyncView: View {
             catch let error { failure = error.localizedDescription }
         }
     }
+}
+
+
+// 이름·상태가 바뀌어도 같은 프로젝트 UUID의 행을 즉시 갱신합니다.
+private struct ProjectSyncRow: Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let enabled: Bool
+    let state: String
+    let failure: String?
+    let hasRemoteUpdate: Bool
 }

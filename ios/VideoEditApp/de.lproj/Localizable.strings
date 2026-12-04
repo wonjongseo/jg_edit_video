@@ -734,7 +734,6 @@
 "새 버전 다운로드" = "Neue Version laden";
 "다운로드" = "Laden";
 "다운로드 필요" = "Download erforderlich";
-"동기화를 끄면 이 기기의 편집본은 유지되며 다른 기기의 버전을 삭제하지 않습니다." = "Beim Ausschalten bleiben die Bearbeitungen dieses Geräts erhalten. Andere Versionen werden nicht gelöscht.";
 "동기화 충돌" = "Synchronisierungskonflikte";
 "동기화 버전 선택" = "Synchronisierungsversion wählen";
 "이 버전 선택" = "Diese Version wählen";
@@ -752,7 +751,6 @@
 "동기화 버전과 공유 미디어는 충돌 및 다른 기기의 안전을 위해 별도로 유지됩니다. 백업과 동기화는 각각 iCloud 저장 공간을 사용합니다." = "Synchronisierungsverlauf und gemeinsame Medien werden separat zum Schutz der Geräte aufbewahrt. Sicherung und Synchronisierung belegen jeweils iCloud-Speicher.";
 "이 기기의 버전으로 열기" = "Version dieses Geräts öffnen";
 "동기화된 기기에도 삭제가 반영됩니다. 30일 동안 휴지통에서 복원할 수 있으며 다른 기기의 미동기화 편집은 보존됩니다." = "Das Löschen wird auf synchronisierten Geräten übernommen. 30 Tage wiederherstellbar; nicht synchronisierte Änderungen anderer Geräte bleiben erhalten.";
-"이 기기에만 저장" = "Nur auf diesem Gerät gespeichert";
 "동기화 일시 중지" = "Synchronisierung pausiert";
 "동기화 대기" = "Synchronisierung ausstehend";
 "충돌 · 버전 선택 필요" = "Konflikt · Version auswählen";
@@ -818,4 +816,7 @@
 "캔버스 밖은 출력에서 잘립니다." = "Inhalt außerhalb der Arbeitsfläche wird beim Export abgeschnitten.";
 
 "편집을 종료하고 홈으로 돌아가면 동기화 및 백업 작업을 실행할 수 있습니다." = "Beenden Sie die Bearbeitung und kehren Sie zur Startseite zurück, um die Synchronisierung und Sicherung auszuführen.";
-"전송 대기 중인 동기화 작업을 완료한 뒤 연결을 해제해 주세요." = "Schließen Sie ausstehende Synchronisierungen ab, bevor Sie die Verknüpfung aufheben.";
+"동기화 안 함" = "Synchronisierung aus";
+"동기화 중" = "Synchronisierung läuft";
+"동기화 실패" = "Synchronisierung fehlgeschlagen";
+"프로젝트별 동기화를 일시 중지하거나 다시 시작할 수 있습니다. 로컬 편집본과 iCloud 버전은 유지되며, 이미 iCloud에 전달된 전송은 계속될 수 있습니다." = "Die Synchronisierung kann pro Projekt pausiert und fortgesetzt werden. Lokale Bearbeitungen und iCloud-Versionen bleiben erhalten. Bereits an iCloud übergebene Übertragungen können weiterlaufen.";

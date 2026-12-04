@@ -151,3 +151,9 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 
 - [x] HOME-001/DATA-001 동일 UUID의 홈 표시 데이터 변경 감지, 이름 다이얼로그 대상 고정, 저장 성공 후 즉시 목록 게시 및 실패 보호. QA-02a 정적 검사·XCTest 추가.
 - [ ] Apple 빌드/XCTest 및 iPhone/iPad/Mac에서 이름 저장·취소·재실행·검색·정렬·편집기 복귀 실제 화면 확인.
+
+
+## Apple v1.1.82 — 프로젝트별 동기화 중지·재개
+
+- [x] DATA-003 프로젝트별 pause ledger, 대상 전송만 취소, 늦은 결과 보호, 재개 시 pending 및 기존 청크 보존, 실제 iCloud 상태/오류 표시, 7개 언어 및 QA-26h 정적 검사·XCTest 추가.
+- [ ] Xcode 빌드 및 XCTest, iPhone/iPad/Mac 실제 iCloud에서 55분 프로젝트와 다중 프로젝트의 OFF/ON·재시작·업로드 중단/원격 충돌·수동 작업/백업 독립성 검증.

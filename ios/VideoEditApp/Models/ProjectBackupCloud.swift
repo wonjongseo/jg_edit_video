@@ -40,6 +40,26 @@ enum ProjectBackupCloud {
         return values?.ubiquitousItemIsUploaded == true
     }
 
+    // 실제 iCloud 파일의 상태만 읽습니다. 준비 완료/시스템 전송 중/전송 대기를 구분합니다.
+    static func syncUploadState(_ url: URL) throws -> ProjectSyncUploadState {
+        try Task.checkCancellation()
+        let values = try? url.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey,
+            .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey])
+        if let error = values?.ubiquitousItemUploadingError { throw error }
+        if values?.ubiquitousItemIsUploaded == true { return .uploaded }
+        if values?.ubiquitousItemIsUploading == true { return .uploading }
+        return .waiting
+    }
+
+    static func syncUploadState(_ manifest: ProjectBackupManifest, root: URL) throws -> ProjectSyncUploadState {
+        var state = try syncUploadState(snapshotURL(manifest, root: root))
+        for chunk in manifest.uniqueChunks {
+            try Task.checkCancellation()
+            state = ProjectSyncUploadState.combined(state, try syncUploadState(chunkURL(chunk, root: root)))
+        }
+        return state
+    }
+
     // iCloud 파일과 OS 동기화 데몬의 접근 조정. 기존 immutable 내용은 덮어쓰지 않습니다.
     static func write(_ data: Data, to url: URL) throws {
         try Task.checkCancellation()

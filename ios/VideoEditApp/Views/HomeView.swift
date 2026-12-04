@@ -316,7 +316,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     ProjectCard(card: card)
                     Label(LocalizedStringKey(status), systemImage: syncStatusIcon(status))
-                        .font(.caption2).foregroundStyle(status == "충돌 · 버전 선택 필요" ? .orange : status == "동기화 완료" ? AppTheme.accent : AppTheme.secondaryText)
+                        .font(.caption2).foregroundStyle((status == ProjectSyncStatus.conflict.rawValue || status == ProjectSyncStatus.failed.rawValue) ? .orange : status == ProjectSyncStatus.complete.rawValue ? AppTheme.accent : AppTheme.secondaryText)
                         .lineLimit(1)
                 }
             }.buttonStyle(.plain)
@@ -367,6 +367,8 @@ struct HomeView: View {
         case "충돌 · 버전 선택 필요": return "exclamationmark.icloud"
         case "새 버전 있음": return "icloud.and.arrow.down"
         case "동기화 대기": return "icloud.and.arrow.up"
+        case "동기화 중": return "arrow.triangle.2.circlepath.icloud"
+        case "동기화 실패": return "exclamationmark.icloud"
         case "동기화 일시 중지": return "icloud.slash"
         default: return "internaldrive"
         }

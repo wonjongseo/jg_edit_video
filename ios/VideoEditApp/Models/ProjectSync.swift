@@ -96,6 +96,9 @@ struct ProjectSyncLink: Codable, Equatable, Sendable {
     var pendingRestore = false
     var pendingRevision: ProjectSyncRevision? = nil
     var pendingFingerprint: String? = nil
+    // 기존 ledger에 이 키가 없어도 활성 상태로 읽습니다.
+    var paused: Bool? = nil
+    var isPaused: Bool { paused == true }
 }
 
 struct ProjectSyncLedger: Codable {
@@ -103,6 +106,76 @@ struct ProjectSyncLedger: Codable {
     var account: Data? = nil
     var links: [UUID: ProjectSyncLink] = [:]
     var detached: Set<UUID> = []
+
+    func projectEnabled(_ id: UUID) -> Bool { links[id]?.isPaused == false }
+    var activeProjectIDs: [UUID] {
+        links.keys.filter { projectEnabled($0) }.sorted { $0.uuidString < $1.uuidString }
+    }
+
+    // OFF는 삭제/연결 초기화가 아니라 보존된 가지의 일시 중지입니다.
+    mutating func setProjectEnabled(_ id: UUID, value: Bool) {
+        if value {
+            detached.remove(id)
+            var link = links[id] ?? ProjectSyncLink()
+            link.paused = nil
+            links[id] = link
+        } else if var link = links[id] {
+            link.paused = true
+            links[id] = link
+        }
+    }
+}
+
+// 한 번에 하나의 프로젝트 작업만 수행하며 OFF→ON이 빠르게 이어져도
+// 취소된 이전 작업이 새 상태의 ledger를 확정하지 못하도록 합니다.
+struct ProjectSyncWorkGate: Equatable {
+    private(set) var projectID: UUID?
+    private(set) var interrupted = false
+
+    mutating func begin(_ id: UUID) {
+        projectID = id; interrupted = false
+    }
+    mutating func interrupt(_ id: UUID) -> Bool {
+        guard projectID == id else { return false }
+        interrupted = true
+        return true
+    }
+    func permits(_ id: UUID) -> Bool { projectID == id && !interrupted }
+    mutating func finish() { projectID = nil; interrupted = false }
+}
+
+enum ProjectSyncWorkInterruption: Error { case paused }
+
+enum ProjectSyncUploadState: Equatable, Sendable {
+    case waiting, uploading, uploaded
+
+    // 모든 파일이 확인되기 전에는 완료/다운로드 가능으로 확정하지 않습니다.
+    static func combined(_ lhs: Self, _ rhs: Self) -> Self {
+        if lhs == .uploading || rhs == .uploading { return .uploading }
+        if lhs == .waiting || rhs == .waiting { return .waiting }
+        return .uploaded
+    }
+}
+
+enum ProjectSyncStatus: String {
+    case notLinked = "동기화 안 함"
+    case paused = "동기화 일시 중지"
+    case syncing = "동기화 중"
+    case failed = "동기화 실패"
+    case waiting = "동기화 대기"
+    case conflict = "충돌 · 버전 선택 필요"
+    case remoteUpdate = "새 버전 있음"
+    case complete = "동기화 완료"
+
+    static func preliminary(link: ProjectSyncLink?, enabled: Bool, working: Bool,
+                            upload: ProjectSyncUploadState?, failed: Bool) -> Self? {
+        guard let link else { return .notLinked }
+        if !enabled || link.isPaused { return .paused }
+        if working { return .syncing }
+        if failed { return .failed }
+        if link.pendingRevision != nil, upload == .uploading { return .syncing }
+        return nil
+    }
 }
 
 enum ProjectSyncIO {

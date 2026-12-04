@@ -28,7 +28,10 @@ for key in ("pendingRevision", "pendingFingerprint", "try ProjectBackupCloud.com
             "graph.heads.map", "try input(current", "backup.editing", "requireBackupEnabled: false",
             "try change", "copyVersion", "deleteRemote", "undoLocalDelete", "lastProcessed", "syncNow"):
     assert key in sync, key
-assert sync.index("guard try ProjectBackupCloud.complete(manifest") < sync.index("try ProjectSyncIO.writeRevision(record")
+flush = sync.split("private func flush(", 1)[1].split("private func stageMarker(", 1)[0]
+assert flush.index("guard state == .uploaded else { return state }") < flush.index("try ProjectSyncIO.writeRevision(record")
+assert flush.index("guard state == .uploaded else { return false }") < flush.index("value.base = record.id")
+assert "guard try ProjectBackupCloud.complete(manifest" in sync
 for key in ("installSyncUpdate", "rollbackSyncJournal", "recoverSyncUpdates", ".sync-journal-", "forceCopy", "persistIndex()"):
     assert key in library, key
 for key in ("automaticTransferAllowed", "canStart()", "excluded()", "requireBackupEnabled", "editorSessions.isEmpty"):
@@ -60,8 +63,8 @@ assert "automaticWorkPermitted && !busy && !automaticBackupRunning" in backup
 assert "if automatic && !backup.automaticWorkPermitted { throw CancellationError() }" in sync
 assert "try await backup.withForegroundOperation" in sync
 assert "try await ProjectCloudHandoff.waitUntilReady" in sync
-assert "runningAutomatically = true; running = true" in sync
-assert "defer { running = false; runningAutomatically = false }" in sync
+assert "runningAutomatically = true; running = true; cycleRunning = true" in sync
+assert "defer { cycleRunning = false; running = false; runningAutomatically = false }" in sync
 for screen in (view, backup_view):
     assert "backup.setManagementSession(managementSession, active: true)" in screen
     assert "backup.setManagementSession(managementSession, active: false)" in screen
@@ -80,11 +83,37 @@ print("QA-26f static foreground reservation, cancellation, automatic handoff, an
 assert "guard allowsEditing || editorSessions.isEmpty" in backup
 assert "withForegroundOperation(allowsEditing: true)" in sync
 assert "guard value, !backup.editing else { return }" in sync
-assert "try setEnabled(value)" in sync and "try setLinked(project, value: value)" in sync
+assert "try setEnabled(value)" in sync and "try setLinked(projectID, value: value)" in sync
 assert "transferLocked: Bool { locked || backup.editing }" in view
 assert "start { try await sync.updateEnabled(true, backup: backup) }" in view
 assert "start { try await sync.updateEnabled(false, backup: backup) }" in view
-assert "start { try await sync.updateLinked(project, value: value, backup: backup) }" in view
+assert "try sync.updateLinked(row.id, value: value, backup: backup)" in view
 assert "locked: Bool { backup.editing ||" in backup_view
 assert "testCloudSettingsCanChangeDuringEditingWithoutUnlockingTransfers" in tests
 print("QA-26g static settings/transfer separation and editing regression checks passed.")
+
+# QA-26h: 프로젝트별 pause는 pending/부모 버전을 보존하고 작업 대상이 같을 때만 취소합니다.
+assert "var paused: Bool? = nil" in model
+assert "func projectEnabled(_ id: UUID)" in model and "var activeProjectIDs" in model
+assert "link.paused = true" in model and "link.paused = nil" in model
+assert "let sorted = ledger.activeProjectIDs" in sync
+assert "guard linked(id), projectWork.permits(id)" in sync
+assert "if !value, projectWork.interrupt(projectID)" in sync
+assert "projectWork.begin(id)" in sync and "defer { projectWork.finish() }" in sync
+assert "catch ProjectSyncWorkInterruption.paused { continue }" in sync
+assert "try checkProjectWork(input.project.id)" in sync and "try checkProjectWork(id)" in flush
+assert "try Task.checkCancellation()" in flush
+assert "if cycleRunning { try checkProjectWork(head.projectID) }" in sync
+assert "guard enabled, linked(projectID)" in sync
+assert "guard enabled, linked(project.id)" in sync
+assert "ubiquitousItemIsUploadingKey" in backup
+assert "ProjectSyncStatus.preliminary" in sync and "projectFailures[id]" in sync
+assert "disabled(!sync.canChangeProjectSettings)" in view and "ForEach(projectRows)" in view
+for key in ("동기화 안 함", "동기화 중", "동기화 실패", "동기화 일시 중지"):
+    assert key in model and key in keys, key
+for test in ("testSyncPausePreservesPendingRevisionAndOnlyExcludesTarget",
+             "testSyncPauseInterruptsOnlyOwnedWorkAndRejectsLateCompletionAfterResume",
+             "testSyncStatusReflectsOnlyVerifiedWorkAndUploadObservations",
+             "testSyncResumeReusesAlreadyStagedChunksAfterInterruptedPreparation"):
+    assert f"func {test}" in tests, test
+print("QA-26h static project pause/resume, upload-state, targeted cancellation and regression-test registration passed.")

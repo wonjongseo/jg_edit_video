@@ -87,6 +87,127 @@ final class ProjectModelTests: XCTestCase {
         } catch ProjectBackupError.editingActive {}
     }
 
+    func testSyncPausePreservesPendingRevisionAndOnlyExcludesTarget() throws {
+        let a = UUID(), b = UUID(), detached = UUID()
+        let baseID = UUID(), contentID = UUID()
+        let pending = ProjectSyncRevision(projectID: a, deviceID: UUID(), parents: [baseID],
+            name: "55-minute video", bytes: 2_000_000_000, manifestID: UUID())
+        let original = ProjectSyncLink(base: baseID, fingerprint: "prior", contentRevision: contentID,
+            pendingRevision: pending, pendingFingerprint: "next")
+        var ledger = ProjectSyncLedger()
+        ledger.enabled = true
+        ledger.links[a] = original
+        ledger.links[b] = ProjectSyncLink(base: UUID(), fingerprint: "other")
+        ledger.detached.insert(detached)
+        let other = ledger.links[b]
+        // 기존 형식은 paused 키가 없어도 활성 상태로 읽습니다.
+        let legacy = try JSONEncoder.projectEncoder.encode(ledger)
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("\"paused\""))
+        ledger = try JSONDecoder.projectDecoder.decode(ProjectSyncLedger.self, from: legacy)
+        XCTAssertTrue(ledger.projectEnabled(a))
+        ledger.setProjectEnabled(a, value: false)
+        XCTAssertFalse(ledger.projectEnabled(a))
+        XCTAssertTrue(ledger.links[a]?.isPaused == true)
+        XCTAssertEqual(ledger.activeProjectIDs, [b])
+        XCTAssertEqual(ledger.links[a]?.base, baseID)
+        XCTAssertEqual(ledger.links[a]?.contentRevision, contentID)
+        XCTAssertEqual(ledger.links[a]?.pendingRevision, pending)
+        XCTAssertEqual(ledger.links[a]?.pendingFingerprint, "next")
+        XCTAssertEqual(ledger.links[b], other)
+        XCTAssertEqual(ledger.detached, [detached])
+        // 앱 재실행 이후에도 중지/미전송 버전이 보존되어야 합니다.
+        ledger = try JSONDecoder.projectDecoder.decode(ProjectSyncLedger.self, from: JSONEncoder.projectEncoder.encode(ledger))
+        XCTAssertFalse(ledger.projectEnabled(a))
+        XCTAssertEqual(ledger.links[a]?.pendingRevision?.id, pending.id)
+        ledger.setProjectEnabled(a, value: true)
+        XCTAssertTrue(ledger.projectEnabled(a))
+        XCTAssertEqual(ledger.links[a], original)
+        XCTAssertEqual(ledger.links[b], other)
+        XCTAssertEqual(Set(ledger.activeProjectIDs), [a, b])
+        ledger.setProjectEnabled(detached, value: true)
+        XCTAssertTrue(ledger.projectEnabled(detached))
+        XCTAssertFalse(ledger.detached.contains(detached))
+    }
+
+    func testSyncPauseInterruptsOnlyOwnedWorkAndRejectsLateCompletionAfterResume() {
+        var gate = ProjectSyncWorkGate()
+        let a = UUID(), b = UUID()
+        gate.begin(a)
+        XCTAssertTrue(gate.permits(a))
+        XCTAssertFalse(gate.interrupt(b)) // B를 중지해도 A의 전송에는 영향 없음
+        XCTAssertTrue(gate.permits(a))
+        XCTAssertTrue(gate.interrupt(a))
+        XCTAssertFalse(gate.permits(a))
+        // ledger의 OFF→ON 이후에도 이전 작업의 확정 권한은 되살아나지 않습니다.
+        var ledger = ProjectSyncLedger()
+        ledger.setProjectEnabled(a, value: true)
+        ledger.setProjectEnabled(a, value: false)
+        ledger.setProjectEnabled(a, value: true)
+        XCTAssertTrue(ledger.projectEnabled(a))
+        XCTAssertFalse(gate.permits(a))
+        gate.finish()
+        gate.begin(b)
+        XCTAssertTrue(gate.permits(b))
+        XCTAssertFalse(gate.interrupt(a))
+        XCTAssertTrue(gate.permits(b))
+        gate.finish()
+        gate.begin(a)
+        XCTAssertTrue(gate.permits(a))
+        gate.finish()
+        XCTAssertNil(gate.projectID)
+    }
+
+    func testSyncStatusReflectsOnlyVerifiedWorkAndUploadObservations() {
+        let project = UUID()
+        var link = ProjectSyncLink()
+        XCTAssertEqual(ProjectSyncStatus.preliminary(link: nil, enabled: true, working: false, upload: nil, failed: false), .notLinked)
+        XCTAssertEqual(ProjectSyncStatus.preliminary(link: link, enabled: false, working: true, upload: .uploading, failed: true), .paused)
+        XCTAssertEqual(ProjectSyncStatus.preliminary(link: link, enabled: true, working: true, upload: nil, failed: false), .syncing)
+        XCTAssertEqual(ProjectSyncStatus.preliminary(link: link, enabled: true, working: false, upload: nil, failed: true), .failed)
+        link.pendingRevision = ProjectSyncRevision(projectID: project, deviceID: UUID(), parents: [], name: "Pending", bytes: 1, manifestID: UUID())
+        XCTAssertEqual(ProjectSyncStatus.preliminary(link: link, enabled: true, working: false, upload: .uploading, failed: false), .syncing)
+        XCTAssertNil(ProjectSyncStatus.preliminary(link: link, enabled: true, working: false, upload: .waiting, failed: false))
+        XCTAssertNil(ProjectSyncStatus.preliminary(link: link, enabled: true, working: false, upload: .uploaded, failed: false))
+        link.paused = true
+        XCTAssertEqual(ProjectSyncStatus.preliminary(link: link, enabled: true, working: false, upload: .uploading, failed: true), .paused)
+        XCTAssertEqual(ProjectSyncUploadState.combined(.uploaded, .waiting), .waiting)
+        XCTAssertEqual(ProjectSyncUploadState.combined(.waiting, .uploading), .uploading)
+        XCTAssertEqual(ProjectSyncUploadState.combined(.uploaded, .uploading), .uploading)
+        XCTAssertEqual(ProjectSyncUploadState.combined(.uploaded, .uploaded), .uploaded)
+    }
+
+    func testSyncResumeReusesAlreadyStagedChunksAfterInterruptedPreparation() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let a = folder.appendingPathComponent("a.mov"), b = folder.appendingPathComponent("b.mov")
+        let firstBytes = Data([1, 2, 3]), secondBytes = Data([4, 5, 6])
+        try firstBytes.write(to: a); try secondBytes.write(to: b)
+        let project = EditProject(name: "Interrupted", clips: [
+            EditClip(fileName: "a.mov", sourceDuration: 1, end: 1),
+            EditClip(fileName: "b.mov", sourceDuration: 1, end: 1)])
+        let input = ProjectBackupInput(project: project, history: EditorHistory(), cursor: 0, sources: ["a.mov": a, "b.mov": b])
+        let device = UUID()
+        let first = ProjectBackupChunk(hash: ProjectBackupIO.digest(firstBytes), length: firstBytes.count)
+        let firstURL = ProjectBackupCloud.chunkURL(first, root: folder)
+        XCTAssertThrowsError(try ProjectBackupIO.build(input, deviceID: device, consume: { chunk, data in
+            try ProjectBackupCloud.write(data, to: ProjectBackupCloud.chunkURL(chunk, root: folder))
+            throw CancellationError()
+        })) { error in
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(try Data(contentsOf: firstURL), firstBytes)
+        let stamp = Date(timeIntervalSince1970: 100_000)
+        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: firstURL.path)
+        let resumed = try ProjectSyncIO.stage(input, device: device, previous: nil, root: folder, progress: { _, _ in })
+        XCTAssertEqual(resumed.files.count, 2)
+        XCTAssertEqual(try Data(contentsOf: firstURL), firstBytes)
+        let attributes = try FileManager.default.attributesOfItem(atPath: firstURL.path)
+        XCTAssertEqual(attributes[.modificationDate] as? Date, stamp)
+        let second = try XCTUnwrap(resumed.files.first { $0.name == "b.mov" }?.chunks.first)
+        XCTAssertEqual(try Data(contentsOf: ProjectBackupCloud.chunkURL(second, root: folder)), secondBytes)
+    }
+
     func testSyncConcurrentEditAndDeleteUseAncestryNotClock() throws {
         let project = UUID(), manifest = UUID(), a = UUID(), b = UUID()
         let root = ProjectSyncRevision(projectID: project, deviceID: a, parents: [], name: "Original", bytes: 1, manifestID: manifest)
