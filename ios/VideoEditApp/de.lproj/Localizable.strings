@@ -822,3 +822,5 @@
 "프로젝트별 동기화를 일시 중지하거나 다시 시작할 수 있습니다. 로컬 편집본과 iCloud 버전은 유지되며, 이미 iCloud에 전달된 전송은 계속될 수 있습니다." = "Die Synchronisierung kann pro Projekt pausiert und fortgesetzt werden. Lokale Bearbeitungen und iCloud-Versionen bleiben erhalten. Bereits an iCloud übergebene Übertragungen können weiterlaufen.";
 
 "최대 표시 시간" = "Maximale Anzeigedauer";
+
+"기본 제공 음악이 없습니다." = "Keine integrierte Musik verfügbar.";

@@ -2,7 +2,7 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
-// 음원 이름과 생성 번호를 한 곳에서 관리하여 기존 파일명 및 즐겨찾기 ID를 유지합니다.
+// 카탈로그 ID와 파일명은 서로 독립적이며 기존 효과음의 값은 유지합니다.
 struct AudioCatalogEntry: Identifiable, Equatable, Sendable {
     enum Kind: String, Sendable { case music, effect }
     let kind: Kind
@@ -10,16 +10,10 @@ struct AudioCatalogEntry: Identifiable, Equatable, Sendable {
     let title: String
     let category: String
 
-    var id: String { kind == .music ? "music-\(index)" : "sfx-\(title)" }
-    var fileName: String { kind == .music ? "frame_bgm_v2_\(index).caf" : "frame_sfx_\(index).caf" }
-    var bpm: Double? {
-        guard kind == .music else { return nil }
-        return [90.0, 104, 120, 76, 110, 128, 96, 84, 116, 100, 140, 72][index % 12] + Double(index / 12) * 2
-    }
-    var duration: Double {
-        if let bpm { return 32 * 60 / bpm }
-        return index < 8 ? [0.16,0.8,0.05,0.55,0.45,0.32,0.65,0.42][index] : 0.12 + Double(index % 6) * 0.08
-    }
+    let id: String
+    let fileName: String
+    let bpm: Double?
+    let duration: Double
     func matches(_ search: String) -> Bool {
         let fields = [title, category, kind == .music ? "음악 music BGM" : "효과음 sound sfx"]
         return search.split(whereSeparator: { $0.isWhitespace }).allSatisfy { term in
@@ -29,17 +23,8 @@ struct AudioCatalogEntry: Identifiable, Equatable, Sendable {
 }
 
 enum AudioCatalog {
-    private static let fullMusicCategories: [(String, [String])] =
-        [("밝은", ["햇살 산책", "가벼운 발걸음", "반짝이는 하루", "맑은 아침", "행복한 순간"]),
-         ("편안한", ["작은 카페", "느린 구름", "고요한 밤", "따뜻한 오후", "포근한 휴식"]),
-         ("활기찬", ["오늘의 순간", "도시의 오후", "신나는 여행", "달려가는 길", "에너지 업"]),
-         ("감성적인", ["우리의 기록", "별빛 아래", "그날의 기억", "저녁 노을", "마음의 편지"]),
-         ("여행", ["새로운 길", "바다로", "기차 창밖", "낯선 거리", "여행의 시작"]),
-         ("브이로그", ["일상의 한 장면", "주말 기록", "나의 하루", "소소한 이야기", "오늘의 장면"]),
-         ("로맨틱", ["두 사람", "설레는 오후", "첫 만남", "너와 함께", "사랑의 순간"]),
-         ("집중", ["차분한 생각", "작은 작업실", "깊은 몰입", "새벽 공부", "고요한 책상"]),
-         ("신나는", ["댄스 타임", "반짝이는 밤", "즐거운 축제", "리듬을 따라", "기분 좋은 출발"]),
-         ("몽환적인", ["꿈의 조각", "달빛 여행", "푸른 새벽", "별들의 춤", "구름 너머"])]
+    // 기존 합성 음악 전량 제거. 새 음원은 별도 승인 후 새로운 ID/파일명으로 등록합니다.
+    static let music: [AudioCatalogEntry] = []
 
     private static let fullSoundCategories: [(String, [String])] =
         [("기본", ["팝","차임","클릭","스윕","띵","통통","알림","카운트"]),
@@ -55,21 +40,20 @@ enum AudioCatalog {
          ("전자음", ["로봇 신호", "디지털 펄스", "전자음", "레이저", "우주 신호"])]
 
 
-    private static func entries(_ categories: [(String, [String])], kind: AudioCatalogEntry.Kind) -> [AudioCatalogEntry] {
-        categories.flatMap { category, titles in titles.map { ($0, category) } }.enumerated().map { index, value in
-            AudioCatalogEntry(kind: kind, index: index, title: value.0, category: value.1)
-        }
+    static let effects: [AudioCatalogEntry] = fullSoundCategories.flatMap { category, titles in
+        titles.map { ($0, category) }
+    }.enumerated().map { index, value in
+        let duration = index < 8 ? [0.16,0.8,0.05,0.55,0.45,0.32,0.65,0.42][index] : 0.12 + Double(index % 6) * 0.08
+        return AudioCatalogEntry(kind: .effect, index: index, title: value.0, category: value.1,
+                                 id: "sfx-\(value.0)", fileName: "frame_sfx_\(index).caf", bpm: nil, duration: duration)
     }
-    static let music = entries(fullMusicCategories, kind: .music)
-    static let effects = entries(fullSoundCategories, kind: .effect)
     static let all = music + effects
 
-    // 합성 음원의 원본 번호를 재할당하지 않습니다. Lite에서는 탐색 목록만 줄입니다.
+    // Full/Lite 모두 새 음악 등록 전까지 비어 있습니다. 효과음 번호는 재할당하지 않습니다.
+    static let libraryMusic = music
     #if JG_LITE_RESOURCES
-    static let libraryMusic = music.filter { [0, 5, 10, 15, 20].contains($0.index) }
     static let libraryEffects = effects.filter { [0, 1, 2, 3, 8, 13, 18, 23, 28, 33].contains($0.index) }
     #else
-    static let libraryMusic = music
     static let libraryEffects = effects
     #endif
     private static let libraryEntries = libraryMusic + libraryEffects
@@ -80,8 +64,15 @@ enum AudioCatalog {
             return titles.isEmpty ? nil : (category, titles)
         }
     }
-    static let musicCategories = visibleCategories(fullMusicCategories, entries: libraryMusic)
+    static let musicCategories: [(String, [String])] = []
     static let soundCategories = visibleCategories(fullSoundCategories, entries: libraryEffects)
+
+    // 삭제된 음악의 즐겨찾기/최근 사용 ID만 제거합니다. 프로젝트 미디어와 효과음은 건드리지 않습니다.
+    private static let retiredMusicIDs = Set((0..<50).map { "music-\($0)" })
+    static func removingRetiredMusicIDs(from stored: String) -> String {
+        stored.split(separator: "|").map(String.init)
+            .filter { !retiredMusicIDs.contains($0) }.joined(separator: "|")
+    }
 
     static func filtered(kind: AudioCatalogEntry.Kind?, category: String, search: String, ids: [String]? = nil) -> [AudioCatalogEntry] {
         let source = ids.map { ordered -> [AudioCatalogEntry] in

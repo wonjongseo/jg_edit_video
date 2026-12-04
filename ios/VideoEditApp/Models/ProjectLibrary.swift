@@ -28,6 +28,12 @@ final class ProjectLibrary: ObservableObject {
         }
         loadIndex()
         recoverSyncUpdates()
+        if documentsDirectory == nil {
+            let auditionDirectory = Self.audioAuditionDirectory()
+            Task.detached(priority: .utility) {
+                Self.removeRetiredMusicAuditions(in: auditionDirectory)
+            }
+        }
     }
 
     func mediaURL(for clip: EditClip, projectID: UUID) -> URL {
@@ -56,14 +62,9 @@ final class ProjectLibrary: ObservableObject {
         return entry.fileName
     }
 
-    func builtInMusic(_ index: Int, projectID: UUID) throws -> String {
-        let entry = AudioCatalog.music[min(AudioCatalog.music.count - 1, max(0, index))]
-        try Self.writeBuiltInAudio(entry, to: projectFile(entry.fileName, projectID: projectID))
-        return entry.fileName
-    }
-
     // 미리 듣기는 앱 캐시에만 생성하고, 실제 추가할 때 프로젝트 폴더에 저장합니다.
     func prepareAudioAudition(_ entry: AudioCatalogEntry, projectID: UUID) async throws -> URL {
+        guard AudioCatalog.effects.contains(entry) else { throw ProjectError.cannotReadSelectedMedia }
         let projectURL = projectFile(entry.fileName, projectID: projectID)
         if FileManager.default.fileExists(atPath: projectURL.path) { return projectURL }
         let cache = Self.audioAuditionCacheURL(entry)
@@ -76,6 +77,7 @@ final class ProjectLibrary: ObservableObject {
 
     // 요청한 음원만 백그라운드에서 준비합니다. 이전 프로젝트와 같은 파일명을 유지합니다.
     func prepareBuiltInAudio(_ entry: AudioCatalogEntry, projectID: UUID) async throws -> String {
+        guard AudioCatalog.effects.contains(entry) else { throw ProjectError.cannotReadSelectedMedia }
         let url = projectFile(entry.fileName, projectID: projectID)
         let cached = Self.audioAuditionCacheURL(entry)
         try await Task.detached(priority: .userInitiated) {
@@ -97,16 +99,29 @@ final class ProjectLibrary: ObservableObject {
         return entry.fileName
     }
 
-    nonisolated private static func audioAuditionCacheURL(_ entry: AudioCatalogEntry) -> URL {
+    nonisolated private static func audioAuditionDirectory() -> URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FrameAudioAuditions", isDirectory: true)
-            .appendingPathComponent(entry.fileName)
+    }
+
+    nonisolated private static func audioAuditionCacheURL(_ entry: AudioCatalogEntry) -> URL {
+        audioAuditionDirectory().appendingPathComponent(entry.fileName)
+    }
+
+    // 캐시의 종전 미리 듣기 파일만 삭제합니다. Projects 폴더에 복사된 음원은 삭제하지 않습니다.
+    nonisolated static func removeRetiredMusicAuditions(in directory: URL) {
+        for index in 0..<50 {
+            let url = directory.appendingPathComponent("frame_bgm_v2_\(index).caf")
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     nonisolated private static func writeBuiltInAudio(_ entry: AudioCatalogEntry, to url: URL) throws {
+        guard entry.kind == .effect else { throw ProjectError.cannotReadSelectedMedia }
         if FileManager.default.fileExists(atPath: url.path) { return }
-        if entry.kind == .music { try renderMusic(entry, to: url) }
-        else { try renderSound(entry, to: url) }
+        try renderSound(entry, to: url)
     }
 
     nonisolated private static func renderSound(_ entry: AudioCatalogEntry, to url: URL) throws {
@@ -125,39 +140,6 @@ final class ProjectLibrary: ObservableObject {
             let sweep = (index == 3 || (18...22).contains(index)) ? Double(400 + index * 30) * t * t : 0
             let tone = sin(2 * .pi * (frequency*t + sweep)) + 0.3*sin(2 * .pi * frequency*1.5*t)
             samples[frame] = Float(0.55 * envelope * tone)
-        }
-        try writeAudioBuffer(buffer, format: format, to: url)
-    }
-
-    // 기존 합성된 배경 음악의 음색과 멜로디는 변경하지 않습니다.
-    nonisolated private static func renderMusic(_ entry: AudioCatalogEntry, to url: URL) throws {
-        let index = entry.index
-        let rate = 22050.0
-        let bpm = entry.bpm ?? 100
-        let beat = 60.0 / bpm
-        let count = AVAudioFrameCount(rate * beat * 32)
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count),
-              let samples = buffer.floatChannelData?[0] else { throw ProjectError.cannotReadSelectedMedia }
-        buffer.frameLength = count
-        let scales = [[0, 4, 7, 11], [0, 3, 7, 10], [0, 5, 7, 12]]
-        let scale = scales[index % scales.count]
-        let root = 130.81 * pow(2.0, Double(index % 12) / 12.0)
-        for frame in 0..<Int(count) {
-            let t = Double(frame) / rate
-            let position = t / beat
-            let step = Int(position * 2)
-            let phase = (position * 2).truncatingRemainder(dividingBy: 1)
-            let note = scale[(step + (step / 8) + index) % scale.count]
-            let frequency = root * pow(2.0, Double(note + 12) / 12.0)
-            let envelope = min(1.0, phase * 20) * exp(-3 * phase)
-            let melody = sin(2 * .pi * frequency * t) * envelope * 0.22
-            let bassNote = scale[(Int(position / 4) * 2) % scale.count]
-            let bass = sin(2 * .pi * root * pow(2.0, Double(bassNote) / 12.0) * t) * 0.12
-            let beatPhase = position.truncatingRemainder(dividingBy: 1)
-            let kick = sin(2 * .pi * (50 * t + 20 * beat * (1 - exp(-beatPhase * 8)))) * exp(-beatPhase * 14) * 0.16
-            let edge = min(1.0, min(t * 3, (Double(count) / rate - t) * 3))
-            samples[frame] = Float((melody + bass + kick) * max(0, edge))
         }
         try writeAudioBuffer(buffer, format: format, to: url)
     }

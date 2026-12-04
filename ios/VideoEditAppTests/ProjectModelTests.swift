@@ -3510,31 +3510,72 @@ final class ProjectModelTests: XCTestCase {
     }
 
 
-    func testAudioCatalogPreservesGeneratedFilesAndSearch() throws {
-        XCTAssertEqual(AudioCatalog.music.count, 50)
+    func testAudioCatalogRemovesMusicAndPreservesEffectsAndSearch() throws {
+        XCTAssertTrue(AudioCatalog.music.isEmpty)
+        XCTAssertTrue(AudioCatalog.libraryMusic.isEmpty)
+        XCTAssertTrue(AudioCatalog.musicCategories.isEmpty)
         XCTAssertEqual(AudioCatalog.effects.count, 58)
-        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, 108)
-        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, 108)
-        XCTAssertEqual(AudioCatalog.music.first?.fileName, "frame_bgm_v2_0.caf")
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, 58)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, 58)
         XCTAssertEqual(AudioCatalog.effects.first?.title, "팝")
         XCTAssertEqual(AudioCatalog.effects[8].title, "버튼 톡")
         XCTAssertEqual(AudioCatalog.effects[8].fileName, "frame_sfx_8.caf")
         XCTAssertEqual(AudioCatalog.effects.last?.fileName, "frame_sfx_57.caf")
         #if JG_LITE_RESOURCES
-        XCTAssertEqual(AudioCatalog.libraryMusic.count, 5)
         XCTAssertEqual(AudioCatalog.libraryEffects.count, 10)
-        XCTAssertEqual(AudioCatalog.libraryMusic.map(\.index), [0, 5, 10, 15, 20])
-        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "여행", search: "").count, 1)
         #else
-        XCTAssertEqual(AudioCatalog.libraryMusic.count, 50)
         XCTAssertEqual(AudioCatalog.libraryEffects.count, 58)
-        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "여행", search: "").count, 5)
         #endif
+        XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "전체", search: "").isEmpty)
+        XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "여행", search: "햇살").isEmpty)
         XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), ["버튼 톡"])
         XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
-                       ["sfx-팝", "music-0"])
-        XCTAssertEqual(AudioCatalog.music[0].duration, 32 * 60 / 90.0, accuracy: 0.0001)
+                       ["sfx-팝"])
+        XCTAssertEqual(AudioCatalog.removingRetiredMusicIDs(from: "music-0|sfx-팝|music-49|new-music-1"),
+                       "sfx-팝|new-music-1")
         XCTAssertEqual(AudioCatalog.effects[0].duration, 0.16, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testRetiredMusicCannotBeAddedAndExistingProjectAudioIsPreserved() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let name = "frame_bgm_v2_0.caf"
+        var project = EditProject(name: "기존 음악", clips: [])
+        let cue = AudioCue(file: name, label: "기존 배경 음악", start: 0, kind: "music")
+        project.cues = [cue]
+        project.musicFile = name
+        let file = library.projectFile(name, projectID: project.id)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = Data([1, 2, 3])
+        try original.write(to: file)
+        XCTAssertTrue(library.save(project))
+
+        let retired = AudioCatalogEntry(kind: .music, index: 0, title: "기존 배경 음악", category: "이전",
+                                        id: "music-0", fileName: name, bpm: 90, duration: 20)
+        do {
+            _ = try await library.prepareAudioAudition(retired, projectID: project.id)
+            XCTFail("삭제한 음악은 목록에서 다시 재생할 수 없습니다.")
+        } catch {}
+        do {
+            _ = try await library.prepareBuiltInAudio(retired, projectID: project.id)
+            XCTFail("삭제한 음악은 새로 추가할 수 없습니다.")
+        } catch {}
+
+        let cache = directory.appendingPathComponent("FrameAudioAuditions", isDirectory: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let retiredCache = cache.appendingPathComponent(name)
+        let effectCache = cache.appendingPathComponent("frame_sfx_0.caf")
+        try original.write(to: retiredCache)
+        try original.write(to: effectCache)
+        ProjectLibrary.removeRetiredMusicAuditions(in: cache)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: retiredCache.path))
+        XCTAssertEqual(try Data(contentsOf: effectCache), original)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        let restored = try XCTUnwrap(ProjectLibrary(documentsDirectory: directory).projects.first)
+        XCTAssertEqual(restored.cues, [cue])
+        XCTAssertEqual(restored.musicFile, name)
     }
 
     func testAudioEditorRangeMatchesCompositionWithSpeedAndClipping() throws {

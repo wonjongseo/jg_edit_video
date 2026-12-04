@@ -24,6 +24,11 @@ extension EditorView {
         guard project.duration > 0, !overlayDraftMode, !canvasMode, !importing, !audioBusy else { return }
         pausePlayback()
         stopAudioAudition()
+        // 이전 합성 음악의 저장된 탐색 ID만 정리합니다.
+        let retainedFavorites = AudioCatalog.removingRetiredMusicIDs(from: audioFavorites)
+        let retainedRecent = AudioCatalog.removingRetiredMusicIDs(from: audioRecent)
+        if retainedFavorites != audioFavorites { audioFavorites = retainedFavorites }
+        if retainedRecent != audioRecent { audioRecent = retainedRecent }
         switch selectedTrack {
         case .some(.cue(_)), .some(.music): break
         default:
@@ -132,7 +137,18 @@ extension EditorView {
         VStack(spacing: 0) {
             audioAddHeader
             Rectangle().fill(AppTheme.line).frame(height: 1)
-            if isAudioCatalogPage {
+            if audioTab == .music && AudioCatalog.libraryMusic.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "music.note").font(.system(size: 30))
+                    Text("기본 제공 음악이 없습니다.").font(.system(size: 13))
+                    Button { chooseAudioTab(.importFile) } label: {
+                        Label("가져오기", systemImage: "folder")
+                    }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                }
+                .foregroundStyle(AppTheme.secondaryText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(12)
+            } else if isAudioCatalogPage {
                 audioCollection
                 // 곡을 바꾸거나 로딩해도 목록의 높이는 달라지지 않습니다.
                 audioAuditionDock
