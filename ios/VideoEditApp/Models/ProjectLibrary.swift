@@ -502,10 +502,23 @@ final class ProjectLibrary: ObservableObject {
         return true
     }
 
-    func rename(_ project: EditProject, to name: String) {
-        var updated = project
-        updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "새 프로젝트" : name
-        save(updated)
+    // 이름 변경은 현재 저장된 프로젝트의 메타데이터만 수정합니다.
+    // 오래된 카드의 스냅샷으로 최신 편집을 덮어쓰거나 삭제된 프로젝트를 되살리지 않습니다.
+    @discardableResult
+    func rename(projectID: UUID, to name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !indexLoadFailed, !trimmed.isEmpty,
+              let index = projects.firstIndex(where: { $0.id == projectID }) else { return false }
+        guard projects[index].name != trimmed else { return true }
+        var updated = projects
+        var project = updated.remove(at: index)
+        project.name = trimmed
+        project.modifiedAt = .now
+        updated.insert(project, at: 0)
+        // 저장 성공 후에만 새 목록을 게시하여 카드·검색·정렬을 갱신합니다.
+        guard persistIndex(updated) else { return false }
+        projects = updated
+        return true
     }
 
     func duplicate(_ project: EditProject) throws -> EditProject {
@@ -718,10 +731,10 @@ final class ProjectLibrary: ObservableObject {
     }
 
     @discardableResult
-    private func persistIndex() -> Bool {
+    private func persistIndex(_ candidate: [EditProject]? = nil) -> Bool {
         guard !indexLoadFailed else { indexSaveFailed = true; return false }
         do {
-            let data = try JSONEncoder.projectEncoder.encode(projects)
+            let data = try JSONEncoder.projectEncoder.encode(candidate ?? projects)
             try data.write(to: indexURL, options: .atomic)
             indexSaveFailed = false
             return true

@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 import UIKit
 import ImageIO
 import AVFoundation
@@ -4773,6 +4774,96 @@ final class ProjectModelTests: XCTestCase {
         let undo = reopened.loadHistory(projectID: project.id).undo
         XCTAssertEqual(undo.last?.name, "새 프로젝트")
         XCTAssertEqual(undo.last?.clips, [clip])
+    }
+
+    func testHomeProjectCardUpdatesNameWithoutChangingIdentityOrThumbnail() throws {
+        let clip = EditClip(fileName: "source.mov", sourceDuration: 6, end: 6)
+        var project = EditProject(name: "Old", clips: [clip])
+        let request = try XCTUnwrap(ProjectThumbnailRequest(clip: clip, url: URL(fileURLWithPath: "/test/source.mov")))
+        let before = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: "local", hasRemoteUpdate: false)
+        let original = project
+        project.name = "New"
+        let after = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: "local", hasRemoteUpdate: false)
+        XCTAssertEqual(original, project) // 모델의 UUID 기반 동일성/화면 이동은 유지
+        XCTAssertEqual(before.id, after.id)
+        XCTAssertNotEqual(before, after) // 카드 비교에는 이름을 포함
+        XCTAssertNotEqual([before], [after])
+        XCTAssertEqual(after.name, "New")
+        XCTAssertEqual(before.thumbnailRequest, after.thumbnailRequest)
+        XCTAssertEqual(before.duration, after.duration)
+        // 같은 ID/이름에서도 표시용 수정일, 길이, 클립 수, 동기화 상태가 갱신됩니다.
+        project.modifiedAt = project.modifiedAt.addingTimeInterval(1)
+        project.clips.append(EditClip(fileName: "second.mov", sourceDuration: 3, end: 3))
+        let changed = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: "pending", hasRemoteUpdate: true)
+        XCTAssertNotEqual(after, changed)
+        XCTAssertEqual(changed.duration, 9)
+        XCTAssertEqual(changed.clipCount, 2)
+        XCTAssertEqual(changed.syncStatus, "pending")
+        XCTAssertTrue(changed.hasRemoteUpdate)
+    }
+
+    @MainActor
+    func testHomeRenamePublishesLatestProjectAndPersistsWithoutChangingHistory() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let initial = EditProject(name: "Old", clips: [EditClip(fileName: "source.mov", sourceDuration: 6, end: 6)])
+        XCTAssertTrue(library.save(initial))
+        // 이름 편집을 연 뒤 기존 스냅샷보다 최신 편집 데이터가 저장된 경우
+        var latest = initial
+        latest.clips[0].end = 4
+        let history = EditorHistory(undo: [EditorSnapshot(clips: initial.clips, name: initial.name)])
+        XCTAssertTrue(library.save(latest, history: history))
+        let revision = try XCTUnwrap(library.projects.first?.historyRevision)
+        let savedHistory = library.loadHistory(projectID: initial.id)
+        XCTAssertTrue(library.save(EditProject(name: "Other", clips: [])))
+        var observedName: String?
+        let subscription = library.$projects.sink { items in
+            observedName = items.first(where: { $0.id == initial.id })?.name
+        }
+        defer { subscription.cancel() }
+        XCTAssertTrue(library.rename(projectID: initial.id, to: "  New  "))
+        XCTAssertEqual(observedName, "New")
+        let renamed = try XCTUnwrap(library.projects.first)
+        XCTAssertEqual(renamed.id, initial.id)
+        XCTAssertEqual(renamed.name, "New")
+        XCTAssertEqual(renamed.clips, latest.clips)
+        XCTAssertEqual(renamed.historyRevision, revision)
+        XCTAssertEqual(library.loadHistory(projectID: initial.id), savedHistory)
+        XCTAssertFalse(library.rename(projectID: initial.id, to: "   "))
+        XCTAssertTrue(library.rename(projectID: initial.id, to: "New"))
+        XCTAssertEqual(library.projects.first?.modifiedAt, renamed.modifiedAt)
+        XCTAssertFalse(library.rename(projectID: UUID(), to: "Missing"))
+        XCTAssertEqual(library.projects.count, 2)
+        let reopened = ProjectLibrary(documentsDirectory: directory)
+        let stored = try XCTUnwrap(reopened.projects.first(where: { $0.id == initial.id }))
+        XCTAssertEqual(stored.name, "New")
+        XCTAssertEqual(stored.clips, latest.clips)
+        XCTAssertEqual(reopened.loadHistory(projectID: initial.id), savedHistory)
+    }
+
+    @MainActor
+    func testHomeRenameFailedSaveKeepsPreviousNameInPublishedList() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let project = EditProject(name: "Old", clips: [])
+        XCTAssertTrue(library.save(project))
+        let index = directory.appendingPathComponent("projects.json")
+        let originalData = try Data(contentsOf: index)
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+        // 인덱스 위치가 디렉터리여서 쓰기 실패: 실패한 이름을 화면에 표시하지 않습니다.
+        XCTAssertFalse(library.rename(projectID: project.id, to: "New"))
+        XCTAssertTrue(library.indexSaveFailed)
+        XCTAssertEqual(library.projects.first?.name, "Old")
+        try FileManager.default.removeItem(at: index)
+        try originalData.write(to: index)
+        XCTAssertTrue(library.rename(projectID: project.id, to: "New"))
+        XCTAssertFalse(library.indexSaveFailed)
+        XCTAssertEqual(ProjectLibrary(documentsDirectory: directory).projects.first?.name, "New")
     }
 
     @MainActor

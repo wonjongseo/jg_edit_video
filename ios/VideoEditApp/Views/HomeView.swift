@@ -24,7 +24,8 @@ struct HomeView: View {
     @State private var importing = false
     @State private var errorMessage: String?
     @State private var activeProject: EditProject?
-    @State private var editingNameProject: EditProject?
+    @State private var renameProjectID: UUID?
+    @State private var showProjectNameEditor = false
     @State private var projectName = ""
     @State private var deletingProject: EditProject?
     @State private var showSettings = false
@@ -100,7 +101,7 @@ struct HomeView: View {
                                 }.foregroundStyle(.white).padding(20)
                             }.frame(height: 196).clipShape(RoundedRectangle(cornerRadius: 26))
                         }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil || library.indexLoadFailed).accessibilityIdentifier("home.importVideos")
-                        if let recent = localProjects.max(by: { $0.modifiedAt < $1.modifiedAt }) {
+                        if let recent = recentCard {
                             Button { openProject(recent.id) } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
@@ -138,8 +139,8 @@ struct HomeView: View {
                                 }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 14)], spacing: 14) {
-                                ForEach(visibleProjects) { project in
-                                    localProjectTile(project)
+                                ForEach(visibleCards) { card in
+                                    localProjectTile(card)
                                 }
                             }
                         }
@@ -245,10 +246,16 @@ struct HomeView: View {
                 .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) { fallbackProjectID = nil }
                     if let fallbackProjectID { Button("이 기기의 버전으로 열기") { self.fallbackProjectID = nil; openLocalProject(fallbackProjectID) } }
                 } message: { Text(errorMessage ?? "") }
-                .alert("프로젝트 이름 변경", isPresented: Binding(get: { editingNameProject != nil }, set: { if !$0 { editingNameProject = nil } })) {
+                .alert("프로젝트 이름 변경", isPresented: $showProjectNameEditor, presenting: renameProjectID) { projectID in
                     TextField("프로젝트 이름", text: $projectName)
-                    Button("취소", role: .cancel) { editingNameProject = nil }
-                    Button("저장") { if let project = editingNameProject { library.rename(project, to: projectName) }; editingNameProject = nil }
+                    Button("취소", role: .cancel) {}
+                    Button("저장") {
+                        if !library.rename(projectID: projectID, to: projectName) {
+                            errorMessage = FrameLocalization.text("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
+                        }
+                    }.disabled(projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } message: { _ in
+                    Text("프로젝트 목록에 표시되는 이름이에요.")
                 }
                 .confirmationDialog("프로젝트 삭제", isPresented: Binding(get: { deletingProject != nil }, set: { if !$0 { deletingProject = nil } }), titleVisibility: .visible) {
                     Button("삭제", role: .destructive) {
@@ -274,20 +281,40 @@ struct HomeView: View {
     private var idleHome: Bool {
         scenePhase == .active && activeProject == nil && !showSettings && backupRoute == nil && syncRoute == nil &&
             syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter && !showNewTemplate &&
-            deletingProject == nil && editingNameProject == nil
+            deletingProject == nil && !showProjectNameEditor
     }
     private var autoBackupAllowed: Bool { autoBackup && idleHome }
     private var autoSyncAllowed: Bool { sync.ledger.enabled && idleHome }
     private var localProjects: [EditProject] { library.projects.filter { !sync.trashed($0.id) } }
 
-    private func localProjectTile(_ project: EditProject) -> some View {
-        let status = sync.stateKey(project)
+    private func projectCardData(_ project: EditProject) -> HomeProjectCardData {
+        let request = project.clips.first(where: { $0.duration > 0 }).flatMap { clip in
+            ProjectThumbnailRequest(clip: clip, url: library.mediaURL(for: clip, projectID: project.id))
+        }
+        return HomeProjectCardData(project: project, thumbnailRequest: request,
+                                   syncStatus: sync.stateKey(project), hasRemoteUpdate: sync.hasRemoteUpdate(project))
+    }
+
+    private var visibleCards: [HomeProjectCardData] { visibleProjects.map { projectCardData($0) } }
+    private var recentCard: HomeProjectCardData? {
+        localProjects.max(by: { $0.modifiedAt < $1.modifiedAt }).map { projectCardData($0) }
+    }
+
+    private func beginProjectRename(_ id: UUID) {
+        guard let current = localProjects.first(where: { $0.id == id }) else { return }
+        // 다이얼로그가 닫힐 때 대상 ID가 사라져 저장 버튼의 액션이 무효화되지 않도록 표시 상태를 분리합니다.
+        projectName = current.name
+        renameProjectID = id
+        backup.suspendAutomatic()
+        showProjectNameEditor = true
+    }
+
+    private func localProjectTile(_ card: HomeProjectCardData) -> some View {
+        let status = card.syncStatus
         return ZStack(alignment: .topTrailing) {
-            Button { openProject(project.id) } label: {
+            Button { openProject(card.id) } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    ProjectCard(project: project, thumbnailRequest: project.clips.first(where: { $0.duration > 0 }).flatMap { clip in
-                        ProjectThumbnailRequest(clip: clip, url: library.mediaURL(for: clip, projectID: project.id))
-                    })
+                    ProjectCard(card: card)
                     Label(LocalizedStringKey(status), systemImage: syncStatusIcon(status))
                         .font(.caption2).foregroundStyle(status == "충돌 · 버전 선택 필요" ? .orange : status == "동기화 완료" ? AppTheme.accent : AppTheme.secondaryText)
                         .lineLimit(1)
@@ -296,25 +323,26 @@ struct HomeView: View {
 
             Menu {
                 Button("이름 변경", systemImage: "pencil") {
-                    editingNameProject = project; projectName = project.name
+                    beginProjectRename(card.id)
                 }
                 Button("복제", systemImage: "plus.square.on.square") {
-                    do { activeProject = try library.duplicate(project) } catch { errorMessage = error.localizedDescription }
+                    guard let current = localProjects.first(where: { $0.id == card.id }) else { return }
+                    do { activeProject = try library.duplicate(current) } catch { errorMessage = error.localizedDescription }
                 }
                 Button("백업 및 이동", systemImage: "externaldrive.badge.icloud") {
                     backup.suspendAutomatic()
-                    backupRoute = HomeBackupRoute(projectID: project.id)
+                    backupRoute = HomeBackupRoute(projectID: card.id)
                 }
                 Button("기기 간 동기화", systemImage: "arrow.triangle.2.circlepath.icloud") {
                     backup.suspendAutomatic()
-                    syncRoute = HomeSyncRoute(projectID: project.id)
+                    syncRoute = HomeSyncRoute(projectID: card.id)
                 }
-                if sync.hasRemoteUpdate(project) {
-                    Button("이 기기의 버전으로 열기", systemImage: "internaldrive") { openLocalProject(project.id) }
+                if card.hasRemoteUpdate {
+                    Button("이 기기의 버전으로 열기", systemImage: "internaldrive") { openLocalProject(card.id) }
                 }
                 Divider()
                 Button("삭제", systemImage: "trash", role: .destructive) {
-                    deletingProject = project
+                    deletingProject = localProjects.first(where: { $0.id == card.id })
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -327,7 +355,7 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("프로젝트 메뉴")
-            .accessibilityHint(project.name)
+            .accessibilityHint(card.name)
             .accessibilityIdentifier("home.projectActions")
             .padding(4)
         }
@@ -694,9 +722,32 @@ enum ProjectThumbnailLoader {
     }
 }
 
-private struct ProjectCard: View {
-    let project: EditProject
+// 프로젝트 모델의 동일성(UUID)은 유지하되, 목록에 표시할 값은 실제 내용으로 비교합니다.
+struct HomeProjectCardData: Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let modifiedAt: Date
+    let clipCount: Int
+    let duration: Double
     let thumbnailRequest: ProjectThumbnailRequest?
+    let syncStatus: String
+    let hasRemoteUpdate: Bool
+
+    init(project: EditProject, thumbnailRequest: ProjectThumbnailRequest?, syncStatus: String, hasRemoteUpdate: Bool) {
+        id = project.id
+        name = project.name
+        modifiedAt = project.modifiedAt
+        clipCount = project.clips.count
+        duration = project.duration
+        self.thumbnailRequest = thumbnailRequest
+        self.syncStatus = syncStatus
+        self.hasRemoteUpdate = hasRemoteUpdate
+    }
+}
+
+private struct ProjectCard: View {
+    let card: HomeProjectCardData
+    private var thumbnailRequest: ProjectThumbnailRequest? { card.thumbnailRequest }
     @State private var thumbnail: UIImage?
     @State private var loadedRequest: ProjectThumbnailRequest?
 
@@ -713,13 +764,13 @@ private struct ProjectCard: View {
                             .foregroundStyle(AppTheme.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)
-                    Text(project.duration.timeLabel).font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    Text(card.duration.timeLabel).font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.white).padding(6).background(.black.opacity(0.58), in: Capsule()).padding(7)
                 }.clipped()
             }.aspectRatio(1.35, contentMode: .fit)
             VStack(alignment: .leading, spacing: 5) {
-                Text(project.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                Text("\(project.clips.count)개 클립 · \(project.modifiedAt.formatted(date: .abbreviated, time: .omitted))")
+                Text(card.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Text("\(card.clipCount)개 클립 · \(card.modifiedAt.formatted(date: .abbreviated, time: .omitted))")
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(11)
         }.background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))

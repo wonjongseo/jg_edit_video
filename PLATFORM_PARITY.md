@@ -355,3 +355,6 @@ DATA-002 백업/파일 교환 유지. 실시간 공동 편집·원격 이력 자
 
 
 - v1.1.80 DATA-002/003/QA-26g/QA-27a-1: 편집기 설정 ON/OFF와 실제 전송 분리 및 잔존 프레임 대표 이미지 추출 개선을 iPhone/iPad/Mac Catalyst 공통 코드에 반영. 실기기/iCloud/Apple SDK QA 대기. Android 보류.
+
+
+- v1.1.81 HOME-001/DATA-001/QA-02a: 홈 이름 즉시 갱신 및 원자적 메타데이터 저장을 iPhone/iPad/Mac Catalyst 공통 코드에 반영. Apple SDK/실기기 QA 대기, Android 보류.

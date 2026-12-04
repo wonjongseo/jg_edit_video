@@ -38,3 +38,20 @@ geometry = sheet.split("private var geometryControls", 1)[1].split("@MainActor",
 assert "LazyVGrid" in geometry and "count: 3" in geometry
 assert "ScrollView(.horizontal" not in geometry and "ExportQuality.allCases" in geometry
 print("QA-27a static wiring checks passed; XCTest, frame accuracy and Apple UI require Xcode/device.")
+
+# QA-02a: 동일 프로젝트 ID에서도 이름/표시 데이터가 갱신되며 썸네일 작업 ID는 유지됩니다.
+library = read("Models/ProjectLibrary.swift")
+assert "struct HomeProjectCardData: Identifiable, Equatable" in home
+assert "ForEach(visibleCards)" in home and "if let recent = recentCard" in home
+assert "ProjectCard(card: card)" in home and "Text(card.name)" in home
+assert "presenting: renameProjectID" in home and "isPresented: $showProjectNameEditor" in home
+assert "library.rename(projectID: projectID, to: projectName)" in home
+assert "editingNameProject" not in home
+rename = library.split("func rename(projectID:", 1)[1].split("func duplicate(", 1)[0]
+assert "projects.firstIndex(where: { $0.id == projectID })" in rename
+assert rename.index("guard persistIndex(updated)") < rename.index("projects = updated")
+for test in ("testHomeProjectCardUpdatesNameWithoutChangingIdentityOrThumbnail",
+             "testHomeRenamePublishesLatestProjectAndPersistsWithoutChangingHistory",
+             "testHomeRenameFailedSaveKeepsPreviousNameInPublishedList"):
+    assert f"func {test}" in tests
+print("QA-02a static home-card content, rename target, persistence and regression-test registration passed.")
