@@ -83,3 +83,7 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 
 - ClipThumbnailStrip은 기본 정책으로 즉시 셀을 만들고 TimelineThumbnailSource는 헤더 기반 밀도만 제공한다. TimelineThumbnailCache는 URL/셀 기반 세션 메모리·요청 ticket·대표 인덱스를 사용하며, 파일 지문은 utility 프레임 작업에서 별도로 확인한다. 메타데이터 task는 프레임 생성의 선행 조건이 아니다.
 - 전역 직렬 게이트 내 요청별 AVAssetImageGenerator(160px)를 사용, 이미지가 준비되면 디스크 기록 완료를 기다리지 않고 반환한다. 캐시 실패 시 직접 디코딩, 배경/내보내기 취소 및 메모리 해제 유지. ClipThumbnailStrip과 셀의 실제 크기를 명시하고 Equatable 래퍼 없는 상태 기반 이미지 렌더링을 사용한다.
+
+## Apple 장시간 편집 성능 (v1.1.98)
+- EditorProjectState에서 활성 레이어 시간 색인 및 키 시각/ID/메타데이터 키 공유; 타임라인 보조 뷰포트 슬라이스와 마커 이진 탐색. 파생 파형/정지 이미지 cache와 원본 및 모델을 분리.
+- TimelineWaveformDiskCache는 파일 지문+창, 64MiB/512개·원자 기록 및 검증, 완전 분석분만 보존. EditorPausedFrameRenderer는 actor 재진입 단일 작업 및 취소·최대 generator 수 제한. CompositionPreparationCadence는 메인 액터 조립의 제어 양보/진행 표시 묶음; 합성 순서 및 AVFoundation 취소 계약 유지.

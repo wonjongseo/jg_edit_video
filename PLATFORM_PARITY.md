@@ -420,3 +420,6 @@ Apple 공통 전체 맞춤 가로 탐색 및 같은 행 텍스트/자막 분할 
 
 ## v1.1.97 — HOME-001/SETTINGS-001/PLAT-001/QA-02b
 iPhone/iPad/Mac Catalyst 공통 프로젝트 중심 홈(단색 새 프로젝트 버튼, 16:9 통합 그리드, 최신 로컬 ID에만 이어 편집, 설정/동기화 진입·동일 메뉴/데이터 의미). 일반 iPhone 세로 2열, iPad·Mac의 가용 폭/접근성 글자 크기별 열 수 및 Mac 포인터. 실제 SDK/XCTest, iPhone/iPad 분할 창/Mac 창 크기/다국어·테마·동기화 검증 대기. Android 사용자 보류, 기존 코드 유지.
+
+## v1.1.98 — Apple QA-35
+iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파형 캐시·정지/스크럽 단일 디코더 및 합성 준비 스케줄링을 공유한다. iPhone 터치, iPad 분할 창/터치 및 포인터, Mac 넓은 창/Space/마우스를 동일 프로젝트로 성능 및 출력 검증. Android 보류.

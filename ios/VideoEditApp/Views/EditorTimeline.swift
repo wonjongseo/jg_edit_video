@@ -19,11 +19,7 @@ extension EditorView {
         captionReview == nil && !showSubtitleTranslation && advancedTask == nil && !showExport
     }
 
-    var mediaMetadataKey: String {
-        let video = (project.videoLayers ?? []).map { $0.id.uuidString + $0.clip.fileName }
-        let audio = project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 }
-        return project.id.uuidString + "|" + Set(video + audio).sorted().joined(separator: "|")
-    }
+    var mediaMetadataKey: String { editorProject.mediaMetadataKey }
 
     // 화면 접근 순서대로 작업을 제출하고 동시에 세 원본까지만 메타데이터를 읽습니다.
     // 재생 시작/정지와 독립적으로 타임라인의 원본 소리 행을 준비합니다.
@@ -183,6 +179,8 @@ extension EditorView {
             guard let id = ids[key], let clips = groups[id] else { return nil }
             return StudioLane(id: id, clips: clips.sorted { $0.start < $1.start })
         }
+        cache.lanePositions = Dictionary(cache.lanes.enumerated().map { ($0.element.id, $0.offset) },
+                                         uniquingKeysWith: { first, _ in first })
         cache.laneIndexes = cache.lanes.reduce(into: [:]) { result, lane in
             result[lane.id] = FrameIntervalIndex(lane.clips) { ($0.start,$0.end) }
         }
@@ -674,7 +672,7 @@ extension EditorView {
                     }.id("motion-main-lane")
                     let allRows = studioLanes
                     let rows = allRows.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
-                    let rowIndices = Dictionary(uniqueKeysWithValues: allRows.enumerated().map { ($0.element.id, $0.offset) })
+                    let rowIndices = timelineReadCache.lanePositions
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         HStack(spacing: 0) {
                             trackOrderHandle(row, index: rowIndices[row.id] ?? index, count: allRows.count, width: labelWidth)
@@ -1495,85 +1493,90 @@ extension EditorView {
             }
     }
 
+    @ViewBuilder
     func standardTimelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat, laneHeight: CGFloat) -> some View {
         let range = displayRange(row)
         let moving = trackDrag?.id == row.id && trackDrag?.leading == nil
-        let held: Bool
-        if let hold = timelineHeldClip, case .track(let target) = hold.target { held = target.id == row.id }
-        else { held = false }
+        let held = {
+            if let hold = timelineHeldClip, case .track(let target) = hold.target { return target.id == row.id }
+            return false
+        }()
         let lifted = held || moving
         let selected = selectedTrack == row.id || lifted
         let locked = isTrackLocked(row.id)
         let canAdjust = motionDraft == nil && audioTimelineTool != .keyframe && !locked && !(audioTimelineTool == .speed && selectedTrack == row.id)
         let hidden = isTrackHidden(row.id)
-        let tileWidth = TimelineWorkspaceMath.standardClipWidth(duration: range.upperBound - range.lowerBound,
-                                                                 pps: pps, grouped: row.laneID != nil)
-        let shortClip = tileWidth < 48
-        let showHandles = !lifted && selected && canAdjust && row.editableEdges
-        let clipIcon = lifted ? (timelineHeldClip?.vertical == true ? "arrow.up.and.down" : "arrow.left.and.right") :
-            locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon
-        let offset = TimelineWorkspaceMath.clipStartX(time: range.lowerBound,
-            center: timelineRenderCenter(width: width, pps: pps), width: width, pps: pps)
-        return HStack(spacing: 0) {
-                if showHandles && !shortClip { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4)) }
-                HStack(spacing: 4) {
-                    Image(systemName: clipIcon).font(.system(size: 10, weight: .medium))
-                    Text(moving && row.icon == "textformat" ? String(format: "%.2f초", range.lowerBound) : row.title)
-                        .font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                }.padding(.horizontal, shortClip ? 0 : 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).clipped()
-                .contentShape(Rectangle())
-    
-                .simultaneousGesture(TapGesture().onEnded { _ in
-                    guard canSelectTimelineClipByTap, !overlayDraftMode else { return }
-                    selectTrack(row)
-                })
-                .simultaneousGesture(TapGesture(count: 2).onEnded { _ in
-                    guard canSelectTimelineClipByTap, !overlayDraftMode,
-                          case .overlay(let id) = row.id,
-                          let item = project.canvasOverlays.first(where: { $0.id == id && $0.text != nil }),
-                          item.locked != true, item.hidden != true else { return }
-                    selectTrack(row)
-                    contextualMoreTrack = nil
-                    beginTextMode(item, tab: "입력")
-                })
-                if showHandles && !shortClip { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4)) }
-            }
-            .frame(width: tileWidth, height: max(22, laneHeight - 4))
-            .foregroundStyle(row.color)
-            .background(row.color.opacity(selected ? 0.33 : 0.19), in: RoundedRectangle(cornerRadius: 5))
-            .overlay {
-                RoundedRectangle(cornerRadius: 5).strokeBorder(selected ? AppTheme.accent : row.color.opacity(0.4), lineWidth: lifted ? 2.5 : selected ? 2 : 1)
-                    .allowsHitTesting(false)
-            }
-            .overlay(alignment: .top) {
-                let draft = activeMotionDraft(for: row)
-                if let draft {
-                    motionTimelineMarkers(times: draft.times.map { draft.globalTime($0) },
-                        range: range, pps: pps, active: true, markerY: 7, visualTarget: draft.target)
-                } else {
-                    let target = motionTarget(for: row.id)
-                    let interactive = motionDraft == nil && target != nil && !locked && !hidden
-                    motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, pps: pps, active: interactive, markerY: 5, visualTarget: target)
+        if let slice = TimelineMainClipSlice.standard(start: range.lowerBound, end: range.upperBound,
+            center: timelineRenderCenter(width: width, pps: pps), pps: pps, viewport: width, grouped: row.laneID != nil) {
+            let tileWidth = slice.fullWidth
+            let shortClip = tileWidth < 48
+            let showHandles = !lifted && selected && canAdjust && row.editableEdges
+            let clipIcon = lifted ? (timelineHeldClip?.vertical == true ? "arrow.up.and.down" : "arrow.left.and.right") :
+                locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon
+            HStack(spacing: 0) {
+                    if showHandles && !shortClip && slice.showsStart { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4)) }
+                    HStack(spacing: 4) {
+                        if slice.showsStart {
+                            Image(systemName: clipIcon).font(.system(size: 10, weight: .medium))
+                            Text(moving && row.icon == "textformat" ? String(format: "%.2f초", range.lowerBound) : row.title)
+                                .font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                        }
+                    }.padding(.horizontal, shortClip ? 0 : 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).clipped()
+                    .contentShape(Rectangle())
+
+                    .simultaneousGesture(TapGesture().onEnded { _ in
+                        guard canSelectTimelineClipByTap, !overlayDraftMode else { return }
+                        selectTrack(row)
+                    })
+                    .simultaneousGesture(TapGesture(count: 2).onEnded { _ in
+                        guard canSelectTimelineClipByTap, !overlayDraftMode,
+                              case .overlay(let id) = row.id,
+                              let item = project.canvasOverlays.first(where: { $0.id == id && $0.text != nil }),
+                              item.locked != true, item.hidden != true else { return }
+                        selectTrack(row)
+                        contextualMoreTrack = nil
+                        beginTextMode(item, tab: "입력")
+                    })
+                    if showHandles && !shortClip && slice.showsEnd { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4)) }
                 }
-            }
-            .overlay(alignment: .leading) {
-                if showHandles && shortClip {
-                    laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4))
-                        .offset(x: TimelineWorkspaceMath.trimHandleOffset(width: tileWidth, leading: true))
+                .frame(width: slice.width, height: max(22, laneHeight - 4))
+                .foregroundStyle(row.color)
+                .background(row.color.opacity(selected ? 0.33 : 0.19), in: RoundedRectangle(cornerRadius: 5))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5).strokeBorder(selected ? AppTheme.accent : row.color.opacity(0.4), lineWidth: lifted ? 2.5 : selected ? 2 : 1)
+                        .allowsHitTesting(false)
                 }
-            }
-            .overlay(alignment: .trailing) {
-                if showHandles && shortClip {
-                    laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4))
-                        .offset(x: TimelineWorkspaceMath.trimHandleOffset(width: tileWidth, leading: false))
+                .overlay(alignment: .top) {
+                    let viewportRange = slice.visibleMarkerTime(start: range.lowerBound, end: range.upperBound, pps: pps)
+                    let draft = activeMotionDraft(for: row)
+                    if let draft {
+                        motionTimelineMarkers(times: draft.times.map { draft.globalTime($0) },
+                            range: range, pps: pps, active: true, markerY: 7, visualTarget: draft.target, viewportRange: viewportRange)
+                    } else {
+                        let target = motionTarget(for: row.id)
+                        let interactive = motionDraft == nil && target != nil && !locked && !hidden
+                        motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, pps: pps, active: interactive, markerY: 5, visualTarget: target, viewportRange: viewportRange)
+                    }
                 }
-            }
-            .background { textClipHitFrame(row) }
-            .offset(x: offset)
-            .accessibilityLabel("\(row.title), \(range.lowerBound.timeLabel)부터 \(range.upperBound.timeLabel)까지\(locked ? ", 잠김" : "")\(hidden ? ", 숨김 또는 음소거" : "")")
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityHint("탭하여 선택, 길게 누른 후 좌우로 드래그하여 이동")
-            .accessibilityIdentifier("editor.timeline.track." + row.id.storageID)
+                .overlay(alignment: .leading) {
+                    if showHandles && shortClip && slice.showsStart {
+                        laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4))
+                            .offset(x: TimelineWorkspaceMath.trimHandleOffset(width: tileWidth, leading: true))
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if showHandles && shortClip && slice.showsEnd {
+                        laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4))
+                            .offset(x: TimelineWorkspaceMath.trimHandleOffset(width: tileWidth, leading: false))
+                    }
+                }
+                .background { textClipHitFrame(row) }
+                .offset(x: slice.x)
+                .accessibilityLabel("\(row.title), \(range.lowerBound.timeLabel)부터 \(range.upperBound.timeLabel)까지\(locked ? ", 잠김" : "")\(hidden ? ", 숨김 또는 음소거" : "")")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityHint("탭하여 선택, 길게 누른 후 좌우로 드래그하여 이동")
+                .accessibilityIdentifier("editor.timeline.track." + row.id.storageID)
+        }
     }
 
     @ViewBuilder
@@ -1601,8 +1604,10 @@ extension EditorView {
                                        viewportRange: ClosedRange<Double>? = nil) -> some View {
         GeometryReader { geo in
             let display = viewportRange ?? range
-            let keys = times.filter { $0 >= range.lowerBound-0.000001 && $0 <= range.upperBound+0.000001 }
-            let visible = keys.filter { $0 >= display.lowerBound-0.000001 && $0 <= display.upperBound+0.000001 }
+            let keys = TimelineVisualKeyTimes.markers(in: times, range: range)
+            let visible = TimelineVisualKeyTimes.markers(in: times, range: display).filter {
+                $0 >= range.lowerBound-0.000001 && $0 <= range.upperBound+0.000001
+            }
             if active, let first = keys.first, let last = keys.last,
                min(last, display.upperBound) > max(first, display.lowerBound) {
                 Path { path in
@@ -1647,12 +1652,12 @@ extension EditorView {
     func visualTrackKeyTimes(_ row: StudioTrack) -> [Double] {
         switch row.id {
         case .overlay(let id):
-            guard let item = project.canvasOverlays.first(where:{$0.id == id}) else { return [] }
-            let preview = overlayForTimelinePreview(item)
-            return TimelineVisualKeyTimes.overlay(preview, projectDuration: editorDuration)
+            if trackDrag?.id == row.id, let item = editorProject.overlayByID[id] {
+                return TimelineVisualKeyTimes.overlay(overlayForTimelinePreview(item), projectDuration: editorDuration)
+            }
+            return editorProject.overlayKeyTimes[id] ?? []
         case .pip(let id):
-            guard let layer = project.videoLayers?.first(where:{$0.id == id}) else { return [] }
-            return TimelineVisualKeyTimes.pip(layer, projectDuration: editorDuration)
+            return editorProject.pipKeyTimes[id] ?? []
         default: return []
         }
     }
@@ -1744,7 +1749,8 @@ extension EditorView {
         let center = timelineRenderCenter(width: width, pps: pps)
         let time = center + Double((point.x - labelWidth - width / 2) / pps)
         if point.y >= 0, point.y <= mainTimelineLaneHeight {
-            return timelineMainSegments.first(where: { time >= $0.start && time < $0.start + $0.clip.duration })
+            ensureTimelineReadCache()
+            return timelineReadCache.mainIndex.at(time).first
                 .map { .main($0.clip.id) }
         }
         let lanes = visibleStudioLanes
@@ -1754,8 +1760,10 @@ extension EditorView {
         let hitText = timelineTextClipFrames.compactMap { id, frame -> (StudioTrack, CGFloat)? in
             guard let row = timelineReadCache.rowByID[id], laneIDs.contains(row.rowID),
                   row.icon == "textformat", point.y >= frame.minY - 2, point.y <= frame.maxY + 2 else { return nil }
-            let expectedX = labelWidth + TimelineWorkspaceMath.clipStartX(time: row.start, center: center, width: width, pps: pps)
-            let expectedWidth = TimelineWorkspaceMath.standardClipWidth(duration: row.end - row.start, pps: pps, grouped: row.laneID != nil)
+            guard let slice = TimelineMainClipSlice.standard(start: row.start, end: row.end, center: center,
+                pps: pps, viewport: width, grouped: row.laneID != nil) else { return nil }
+            let expectedX = labelWidth + slice.x
+            let expectedWidth = slice.width
             if let header = timelineHeaderFrames[row.rowID],
                !(point.y >= header.minY && point.y <= header.maxY) { return nil }
             let measured = abs(frame.minX - expectedX) <= 2 && abs(frame.width - expectedWidth) <= 2
@@ -1776,7 +1784,7 @@ extension EditorView {
                 guard let frame = timelineHeaderFrames[lane.id] else { return false }
                 return point.y >= frame.minY && point.y <= frame.maxY
             }) else { return nil }
-            if let exact = lane.clips.first(where: { time >= $0.start && time < $0.end }) {
+            if let exact = timelineReadCache.laneIndexes[lane.id]?.at(time).first {
                 row = exact
             } else {
                 // 그룹에 포함된 텍스트도 짧은 막대라면 최소 16pt의 홀드 영역을 제공합니다.
@@ -2058,8 +2066,8 @@ extension EditorView {
 
     func isTrackHidden(_ track: TrackKind) -> Bool {
         switch track {
-        case .overlay(let id): return project.canvasOverlays.first(where: { $0.id == id })?.hidden == true
-        case .pip(let id): return project.videoLayers?.first(where: { $0.id == id })?.hidden == true
+        case .overlay(let id): return editorProject.overlayByID[id]?.hidden == true
+        case .pip(let id): return editorProject.pipByID[id]?.hidden == true
         case .cue(let id): return audioCue(id: id)?.muted == true
         case .music: return false
         }
@@ -2067,8 +2075,8 @@ extension EditorView {
 
     func isTrackLocked(_ track: TrackKind) -> Bool {
         switch track {
-        case .overlay(let id): return project.canvasOverlays.first(where: { $0.id == id })?.locked == true
-        case .pip(let id): return project.videoLayers?.first(where: { $0.id == id })?.locked == true
+        case .overlay(let id): return editorProject.overlayByID[id]?.locked == true
+        case .pip(let id): return editorProject.pipByID[id]?.locked == true
         case .cue(let id): return audioCue(id: id)?.locked == true
         case .music: return false
         }
@@ -2143,7 +2151,11 @@ extension EditorView {
     }
 
     func pipHandles(canvas: CGSize, time: Double) -> some View {
-        ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, original in
+        let layers = project.videoLayers ?? []
+        // 실제 레이어 순번은 기본 위치 계산에 필요하므로 색인의 원래 인덱스를 유지합니다.
+        let indices = previewObjectDraft?.pip != nil ? Array(layers.indices) : editorProject.pipIndex.at(time)
+        let entries = indices.map { (offset: $0, element: layers[$0]) }
+        return ForEach(entries, id: \.element.id) { index, original in
             let layer = previewObjectDraft?.pip?.id == original.id ? (previewObjectDraft?.pip ?? original) : original
             if layer.hidden != true && time >= layer.start && time < layer.start+layer.clip.duration,
                let source = pipSizes[layer.id] {
@@ -2257,8 +2269,9 @@ extension EditorView {
                 motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
                                       range:range,pps:pps,active:true,markerY:7,mainClipID:clip.id,viewportRange:viewportRange)
             } else if clip.mainMotion != nil {
-                motionTimelineMarkers(times:TimelineVisualKeyTimes.main(clip, start: segmentStart),
-                    range:range,pps:pps,active:motionDraft == nil,markerY:7,mainClipID:clip.id,viewportRange:viewportRange)
+                let keys = editorProject.mainClipIndex.start(of: clip.id) == segmentStart ?
+                    editorProject.mainKeyTimes[clip.id] ?? [] : TimelineVisualKeyTimes.main(clip, start: segmentStart)
+                motionTimelineMarkers(times:keys, range:range,pps:pps,active:motionDraft == nil,markerY:7,mainClipID:clip.id,viewportRange:viewportRange)
             }
         }
     }

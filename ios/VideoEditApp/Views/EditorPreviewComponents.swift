@@ -462,6 +462,82 @@ enum TimelineThumbnailCache {
 
 }
 
+// 파형은 원본에서 계산한 표시용 데이터입니다. 긴 원본을 앱 재진입마다
+// 처음부터 읽지 않도록 완전히 분석된 결과만 기기 캐시에 보존합니다.
+actor TimelineWaveformDiskCache {
+    static let shared = TimelineWaveformDiskCache()
+    private struct Record: Codable {
+        let key: String
+        let start: Double
+        let duration: Double
+        let peaks: [Float]
+    }
+    private let directory: URL?
+    private let byteLimit: Int
+    private let countLimit: Int
+    private let maximumFileBytes = 2 * 1024 * 1024
+
+    init(directory: URL? = nil, byteLimit: Int = 64 * 1024 * 1024, countLimit: Int = 512) {
+        self.directory = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("FrameTimelineWaveforms-v1", isDirectory: true)
+        self.byteLimit = max(0, byteLimit)
+        self.countLimit = max(0, countLimit)
+    }
+
+    private func file(_ key: String) -> URL? {
+        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return directory?.appendingPathComponent(digest + ".plist")
+    }
+
+    func read(_ key: String) -> AudioWaveform? {
+        guard !Task.isCancelled, let url = file(key),
+              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, size <= maximumFileBytes else { return nil }
+        guard let data = try? Data(contentsOf: url), data.count <= maximumFileBytes,
+              let record = try? PropertyListDecoder().decode(Record.self, from: data),
+              record.key == key, record.start.isFinite, record.duration.isFinite, record.duration > 0,
+              (record.start + record.duration).isFinite, !record.peaks.isEmpty, record.peaks.count <= 48_000,
+              record.peaks.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }) else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        let now = Date()
+        if let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+           now.timeIntervalSince(modified) > 60 {
+            try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: url.path)
+        }
+        return Task.isCancelled ? nil : AudioWaveform(start: record.start, duration: record.duration, peaks: record.peaks)
+    }
+
+    func store(_ value: AudioWaveform, key: String) {
+        guard !Task.isCancelled, let directory, let url = file(key),
+              countLimit > 0, value.start.isFinite, value.duration.isFinite, value.duration > 0,
+              !value.peaks.isEmpty, value.peaks.count <= 48_000,
+              value.peaks.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }) else { return }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            let data = try encoder.encode(Record(key: key, start: value.start, duration: value.duration, peaks: value.peaks))
+            guard data.count <= min(byteLimit, maximumFileBytes) else { return }
+            let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
+            let entries = files.compactMap { candidate -> (URL, Int, Date)? in
+                guard candidate.pathExtension == "plist", candidate != url,
+                      let info = try? candidate.resourceValues(forKeys: keys), info.isRegularFile == true else { return nil }
+                return (candidate, info.fileSize ?? 0, info.contentModificationDate ?? .distantPast)
+            }.sorted { $0.2 < $1.2 }
+            var bytes = entries.reduce(data.count) { $0 + $1.1 }
+            var count = entries.count + 1
+            for (candidate, size, _) in entries where count > countLimit || bytes > byteLimit {
+                if (try? FileManager.default.removeItem(at: candidate)) != nil { bytes -= size; count -= 1 }
+            }
+            guard count <= countLimit, bytes <= byteLimit, !Task.isCancelled else { return }
+            try data.write(to: url, options: .atomic)
+        } catch { /* 파생 캐시의 실패는 실제 편집과 원본에 영향을 주지 않습니다. */ }
+    }
+}
+
 final class WaveformBox: NSObject {
     let value: AudioWaveform
     init(_ value: AudioWaveform) { self.value = value }
@@ -484,13 +560,15 @@ enum TimelineWaveformCache {
     private static var pending: [String: Entry] = [:]
 
     static func cached(for url: URL, window: TimelineWaveformWindow?) -> AudioWaveform? {
-        values.object(forKey: (url.path + "|" + (window?.key ?? "all")) as NSString)?.value
+        let source = TimelineThumbnailSource.diskIdentity(url) ?? url.path
+        return values.object(forKey: (source + "|" + (window?.key ?? "all")) as NSString)?.value
     }
 
     // 같은 원본의 분할 구간은 요청을 공유하고, 모든 표시 뷰가 없어지면 읽기를 취소합니다.
     static func waveform(for url: URL, window: TimelineWaveformWindow?,
                          onPartial: @escaping (AudioWaveform) -> Void = { _ in }) async -> AudioWaveform? {
-        let cacheID = url.path + "|" + (window?.key ?? "all")
+        let identity = TimelineThumbnailSource.diskIdentity(url)
+        let cacheID = (identity ?? url.path) + "|" + (window?.key ?? "all")
         let key = cacheID as NSString
         if let cached = values.object(forKey: key) { return cached.value }
         let ticket = UUID()
@@ -501,12 +579,18 @@ enum TimelineWaveformCache {
             if let latest = current.latest { onPartial(latest) }
         } else {
             let id = UUID()
-            let task = Task.detached(priority: .utility) {
-                try? await TimelineDecodeGate.waveforms.run {
+            let task = Task.detached(priority: .utility) { () -> AudioWaveform? in
+                if identity != nil, let cached = await TimelineWaveformDiskCache.shared.read(cacheID) { return cached }
+                let value = try? await TimelineDecodeGate.waveforms.run {
                     try await AudioWaveform.read(url: url, sourceRange: window?.range, onPartial: { value in
                         await Self.publishPartial(value, cacheID: cacheID, id: id)
                     })
                 }
+                // 캐시 기록은 표시를 지연시키지 않고 변경된 원본의 결과를 저장하지 않습니다.
+                if let value, let identity, !Task.isCancelled, TimelineThumbnailSource.diskIdentity(url) == identity {
+                    Task.detached(priority: .utility) { await TimelineWaveformDiskCache.shared.store(value, key: cacheID) }
+                }
+                return value
             }
             entry = Entry(id: id, task: task, waiters: [ticket: onPartial], latest: nil)
             pending[cacheID] = entry
@@ -592,7 +676,7 @@ struct AudioWaveformView: View {
             }
         }
         .allowsHitTesting(false)
-        .task(id: url.path + "|" + (TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)?.key ?? "all") + "|" + String(mediaSuspended) + "|" + String(playbackActive)) {
+        .task(id: url.path + "|" + (TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)?.key ?? "all") + "|" + String(mediaSuspended)) {
             let token = UUID()
             requestID = token
             failed = false
@@ -604,8 +688,8 @@ struct AudioWaveformView: View {
             }
             reading = true
             defer { if requestID == token { reading = false } }
-            // 재생 전환과 빠른 좌우 이동 때 이전 요청을 취소하고, 이미 그린 파형은 유지합니다.
-            // 화면이 안정되면 재생 중에도 새 구간이 한 번에 한 개씩 채워집니다.
+            // 동일 원본/창은 재생·일시정지 전환 때 재시작하지 않습니다.
+            // 새 창은 기존 파형을 유지하고 안정화 후 한 번에 한 개씩 채웁니다.
             if playbackActive { try? await Task.sleep(for: .milliseconds(350)) }
             guard !Task.isCancelled, requestID == token else { return }
             for attempt in 0..<3 {

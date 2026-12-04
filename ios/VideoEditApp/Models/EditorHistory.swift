@@ -7,13 +7,70 @@ import AVFoundation
 struct EditorProjectState: Equatable {
     let project: EditProject
     let mainClipIndex: MainClipTimeIndex
+    let mainKeyTimes: [UUID: [Double]]
+    let overlayIndex: FrameIntervalIndex<CanvasOverlay>
+    let pipIndex: FrameIntervalIndex<Int>
+    let overlayByID: [UUID: CanvasOverlay]
+    let pipByID: [UUID: VideoLayer]
+    let overlayKeyTimes: [UUID: [Double]]
+    let pipKeyTimes: [UUID: [Double]]
+    let mediaMetadataKey: String
     private let revision = UUID()
 
     init(project: EditProject, previous: EditorProjectState? = nil) {
         self.project = project
         if let previous, previous.project.clips == project.clips {
             mainClipIndex = previous.mainClipIndex
-        } else { mainClipIndex = MainClipTimeIndex(clips: project.clips) }
+            mainKeyTimes = previous.mainKeyTimes
+        } else {
+            let index = MainClipTimeIndex(clips: project.clips)
+            mainClipIndex = index
+            mainKeyTimes = Dictionary(project.clips.compactMap { clip -> (UUID, [Double])? in
+                guard clip.mainMotion != nil, let start = index.start(of: clip.id) else { return nil }
+                return (clip.id, TimelineVisualKeyTimes.main(clip, start: start))
+            }, uniquingKeysWith: { first, _ in first })
+        }
+        let duration = mainClipIndex.duration
+        let overlays = project.canvasOverlays
+        let layers = project.videoLayers ?? []
+        if let previous, previous.mainClipIndex.duration == duration,
+           previous.project.canvasOverlays == overlays {
+            overlayIndex = previous.overlayIndex
+            overlayByID = previous.overlayByID
+            overlayKeyTimes = previous.overlayKeyTimes
+        } else {
+            overlayByID = Dictionary(overlays.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            overlayKeyTimes = Dictionary(overlays.map { ($0.id, TimelineVisualKeyTimes.overlay($0, projectDuration: duration)) },
+                                         uniquingKeysWith: { first, _ in first })
+            overlayIndex = FrameIntervalIndex(overlays) {
+                let range = $0.interval(duration: duration)
+                return (range.lowerBound, range.upperBound)
+            }
+        }
+        if let previous, previous.mainClipIndex.duration == duration,
+           previous.project.videoLayers == project.videoLayers {
+            pipIndex = previous.pipIndex
+            pipByID = previous.pipByID
+            pipKeyTimes = previous.pipKeyTimes
+        } else {
+            pipByID = Dictionary(layers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            pipKeyTimes = Dictionary(layers.map { ($0.id, TimelineVisualKeyTimes.pip($0, projectDuration: duration)) },
+                                     uniquingKeysWith: { first, _ in first })
+            pipIndex = FrameIntervalIndex(Array(layers.indices)) {
+                let layer = layers[$0]
+                return (layer.start, layer.start + layer.clip.duration)
+            }
+        }
+        let video = layers.map { $0.id.uuidString + $0.clip.fileName }
+        let audio = project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 }
+        mediaMetadataKey = project.id.uuidString + "|" + Set(video + audio).sorted().joined(separator: "|")
+    }
+
+    // 끝 정지 프레임은 이전 내부 구간이 아니라 프로젝트 종료까지 이어지는 오버레이만 표시합니다.
+    func overlays(at time: Double) -> [CanvasOverlay] {
+        let duration = mainClipIndex.duration
+        let sample = time == duration && duration > 0 ? duration.nextDown : time
+        return overlayIndex.at(sample).filter { $0.hidden != true && $0.isVisible(at: time, duration: duration) }
     }
 
     static func == (lhs: EditorProjectState, rhs: EditorProjectState) -> Bool {

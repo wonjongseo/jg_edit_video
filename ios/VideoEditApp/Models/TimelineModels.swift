@@ -296,6 +296,25 @@ enum TimelineVisualKeyTimes {
         item.visualTracks.times(in: item.interval(duration: projectDuration))
     }
 
+    // tracks.times(in:)에서 정렬된 키를 받습니다. 화면 안의 키만 탐색하고
+    // 기존 1us 경계 허용 오차 및 정확한 시각은 유지합니다.
+    static func markers(in times: [Double], range: ClosedRange<Double>) -> ArraySlice<Double> {
+        let lower = range.lowerBound - 0.000001
+        let upper = range.upperBound + 0.000001
+        var lo = 0, hi = times.count
+        while lo < hi {
+            let mid = lo + (hi-lo)/2
+            if times[mid] < lower { lo = mid+1 } else { hi = mid }
+        }
+        let first = lo
+        hi = times.count
+        while lo < hi {
+            let mid = lo + (hi-lo)/2
+            if times[mid] <= upper { lo = mid+1 } else { hi = mid }
+        }
+        return times[first..<lo]
+    }
+
     static func x(time: Double, start: Double, pointsPerSecond: CGFloat) -> CGFloat {
         CGFloat(time - start) * pointsPerSecond
     }
@@ -411,18 +430,32 @@ struct TimelineMainClipSlice: Equatable {
     let showsEnd: Bool
 
     static func make(start: Double, duration: Double, center: Double, pps: CGFloat, viewport: CGFloat,
-                     overscan: CGFloat = 44) -> Self? {
-        guard start.isFinite, duration.isFinite, duration > 0, center.isFinite,
+                     overscan: CGFloat = 44, visualWidth: CGFloat? = nil) -> Self? {
+        guard start.isFinite, duration.isFinite, (duration > 0 || (duration == 0 && visualWidth != nil)), center.isFinite,
               pps.isFinite, pps > 0, viewport.isFinite, viewport > 0,
               overscan.isFinite, overscan >= 0 else { return nil }
         let origin = viewport / 2 + CGFloat(start - center) * pps
-        let full = max(1, CGFloat(duration) * pps)
-        guard origin.isFinite, full.isFinite, (origin + full).isFinite else { return nil }
+        let full = visualWidth ?? max(1, CGFloat(duration) * pps)
+        guard origin.isFinite, full.isFinite, full > 0, (origin + full).isFinite else { return nil }
         let left = max(-overscan, origin)
         let right = min(viewport + overscan, origin + full)
         guard right > left else { return nil }
         return Self(x: left, width: right - left, localOffset: left - origin, fullWidth: full,
                     showsStart: left == origin, showsEnd: right == origin + full)
+    }
+
+    static func standard(start: Double, end: Double, center: Double, pps: CGFloat,
+                         viewport: CGFloat, grouped: Bool) -> Self? {
+        let duration = end - start
+        return make(start: start, duration: duration, center: center, pps: pps, viewport: viewport,
+                    visualWidth: TimelineWorkspaceMath.standardClipWidth(duration: duration, pps: pps, grouped: grouped))
+    }
+
+    // 일반 레이어 마름모는 원래 pt/s 좌표를 사용합니다(짧은 막대 최소 폭과 독립).
+    func visibleMarkerTime(start: Double, end: Double, pps: CGFloat) -> ClosedRange<Double> {
+        let lower = showsStart ? start : min(end, start + Double(localOffset / pps))
+        let upper = showsEnd ? end : min(end, start + Double((localOffset + width) / pps))
+        return lower...max(lower, upper)
     }
 
     func visibleTime(start: Double, duration: Double) -> ClosedRange<Double> {

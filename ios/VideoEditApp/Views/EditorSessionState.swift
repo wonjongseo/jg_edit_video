@@ -460,5 +460,6 @@ final class TimelineReadCache {
     var mainIndices: [UUID: Int] = [:]
     var mainIndex = FrameIntervalIndex<TimelineMainSegment>([]) { ($0.start, $0.start+$0.clip.duration) }
     var laneIndexes: [TrackKind: FrameIntervalIndex<StudioTrack>] = [:]
+    var lanePositions: [TrackKind: Int] = [:]
     var duration: Double = 0
 }

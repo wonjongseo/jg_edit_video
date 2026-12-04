@@ -175,8 +175,10 @@ extension EditorView {
     }
 
     var overlayPreview: some View {
-        let overlays = previewOverlays
-        let hasLayers = !overlays.isEmpty || project.videoLayers?.isEmpty == false
+        // 일반 재생/탐색은 저장 revision의 시간 색인을 재사용합니다.
+        // 초안 및 실제 이동 중에는 기존 표시 순서/변환 경로를 그대로 유지합니다.
+        let draftOverlays = motionDraft != nil || previewObjectDraft?.overlay != nil || trackDrag != nil || overlayDraftMode ? previewOverlays : nil
+        let hasLayers = !(draftOverlays ?? project.canvasOverlays).isEmpty || project.videoLayers?.isEmpty == false
         return EditorPlaybackOverlayHost(clock: playbackPreviewClock, playing: wantsPlayback && trimOverlayTime == nil && hasLayers,
                                          fallback: trimOverlayTime ?? playhead) { position in
             // 끝 트림을 잡았을 때는 기존 실제 프레임처럼 경계 직전 객체를 표시합니다.
@@ -196,10 +198,11 @@ extension EditorView {
                         if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil {
                             pipHandles(canvas:canvas, time: time)
                         }
-                        ForEach(overlays.filter {
+                        let visible = draftOverlays?.filter {
                             $0.hidden != true && ($0.isVisible(at: time, duration: editorDuration) ||
                                 (!wantsPlayback && overlayDraftMode && editingOverlay == $0.id))
-                        }) { item in
+                        } ?? editorProject.overlays(at: time)
+                        ForEach(visible) { item in
                             previewOverlayObject(item,canvas:canvas,time:time)
                         }
                         overlayCenterGuides(width:canvas.width,height:canvas.height)

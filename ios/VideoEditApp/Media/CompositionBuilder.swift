@@ -11,6 +11,33 @@ struct CompositionResult {
     let videoComposition: AVMutableVideoComposition
 }
 
+// 같은 원본을 반복 분할하면 메타데이터가 캐시에서 동기적으로 반환됩니다.
+// 그 경우에도 길고 많은 합성 명령을 한 번에 메인 액터에서 처리하지 않습니다.
+struct CompositionPreparationCadence {
+    private var lastYield = ProcessInfo.processInfo.systemUptime
+    private var lastProgress = -Double.infinity
+
+    @MainActor
+    mutating func checkpoint() async throws {
+        try Task.checkCancellation()
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastYield >= 0.008 {
+            await Task.yield()
+            lastYield = ProcessInfo.processInfo.systemUptime
+            try Task.checkCancellation()
+        }
+    }
+
+    mutating func shouldPublish(index: Int, count: Int, at time: Double = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard time.isFinite else { return false }
+        if index == 0 || index + 1 == count || time - lastProgress >= 0.1 {
+            lastProgress = time
+            return true
+        }
+        return false
+    }
+}
+
 enum CompositionBuilder {
     // 전환 상대 영상은 기존 사양대로 잘라낸 구간 밖을 노출하지 않는 경계 정지 프레임입니다.
     // 단일 프레임을 AVMutableCompositionTrack에서 긴 구간으로 늘리면
@@ -21,10 +48,13 @@ enum CompositionBuilder {
                                            timings: [TransitionTiming?], renderSize: CGSize, rasterStore: FrameRasterStore, preparationProgress: ((String) -> Void)? = nil) async throws -> [FrameTransition] {
         var result: [FrameTransition] = []
         var previousEnd = CMTime.zero
+        var cadence = CompositionPreparationCadence()
         for (index, timing) in timings.enumerated() {
-            try Task.checkCancellation()
+            try await cadence.checkpoint()
             guard let timing, timing.duration > 0.001, index + 1 < media.count else { continue }
-            preparationProgress?("화면 전환 준비 중… \(index + 1)/\(timings.count)")
+            if cadence.shouldPublish(index: index, count: timings.count) {
+                preparationProgress?("화면 전환 준비 중… \(index + 1)/\(timings.count)")
+            }
             let left = media[index], right = media[index + 1], cut = right.range.start
             let from = CMTimeMaximum(previousEnd, CMTimeMaximum(left.range.start, cut - CMTime(seconds: timing.before, preferredTimescale: 600)))
             let to = CMTimeMinimum(right.range.end, cut + CMTime(seconds: timing.after, preferredTimescale: 600))
@@ -195,9 +225,12 @@ enum CompositionBuilder {
         var cursor = CMTime.zero
         var instructions: [AVMutableVideoCompositionInstruction] = []
 
+        var cadence = CompositionPreparationCadence()
         for (index, clip) in usableClips.enumerated() {
-            try Task.checkCancellation()
-            preparationProgress?("영상 합성 준비 중… \(index + 1)/\(usableClips.count)")
+            try await cadence.checkpoint()
+            if cadence.shouldPublish(index: index, count: usableClips.count) {
+                preparationProgress?("영상 합성 준비 중… \(index + 1)/\(usableClips.count)")
+            }
             let videoTrack = index.isMultiple(of: 2) ? primaryVideoTrack : (secondaryVideoTrack ?? primaryVideoTrack)
             let url = library.mediaURL(for: clip, projectID: project.id)
             guard FileManager.default.fileExists(atPath: url.path) else {
@@ -333,10 +366,13 @@ enum CompositionBuilder {
             let b = $1.element.start.isFinite ? $1.element.start : 0
             return a == b ? $0.offset < $1.offset : a < b
         }
+        cadence = CompositionPreparationCadence()
         for (ordinal, entry) in orderedPIP.enumerated() {
             let (index, layer) = entry
-            try Task.checkCancellation()
-            preparationProgress?("영상 레이어 준비 중… \(ordinal + 1)/\(orderedPIP.count)")
+            try await cadence.checkpoint()
+            if cadence.shouldPublish(index: ordinal, count: orderedPIP.count) {
+                preparationProgress?("영상 레이어 준비 중… \(ordinal + 1)/\(orderedPIP.count)")
+            }
             if layer.hidden == true { continue }
             guard layer.start.isFinite, layer.clip.start.isFinite, layer.clip.end.isFinite,
                   layer.clip.speed.isFinite, layer.clip.end > layer.clip.start else {
@@ -425,22 +461,24 @@ enum CompositionBuilder {
         if !pipLayers.isEmpty {
             let ordered = pipLayers.sorted { $0.order < $1.order }
             let pipIndex = FrameIntervalIndex(ordered) { ($0.range.start.seconds, $0.range.end.seconds) }
-            instructions = try instructions.flatMap { base -> [AVMutableVideoCompositionInstruction] in
-                try Task.checkCancellation()
+            var expanded: [AVMutableVideoCompositionInstruction] = []
+            for base in instructions {
+                try await cadence.checkpoint()
                 let start = base.timeRange.start
                 let end = CMTimeRangeGetEnd(base.timeRange)
                 let nearby = pipIndex.overlapping(from: start.seconds, to: end.seconds)
                 let edges = ([start, end] + nearby.flatMap { [$0.range.start, CMTimeRangeGetEnd($0.range)] })
                     .filter { $0 >= start && $0 <= end }.sorted()
-                return zip(edges, edges.dropFirst()).compactMap { from, to -> AVMutableVideoCompositionInstruction? in
-                    guard from < to else { return nil }
+                for (from, to) in zip(edges, edges.dropFirst()) where from < to {
+                    try await cadence.checkpoint()
                     let part = AVMutableVideoCompositionInstruction()
                     part.timeRange = CMTimeRange(start: from, end: to)
                     part.backgroundColor = base.backgroundColor
                     part.layerInstructions = pipIndex.at(from.seconds).reversed().map(\.instruction) + base.layerInstructions
-                    return part
+                    expanded.append(part)
                 }
             }
+            instructions = expanded
         }
 
         let videoComposition = AVMutableVideoComposition()
@@ -482,13 +520,15 @@ enum CompositionBuilder {
                 return lo > 0 ? values[lo-1] : nil
             }
             videoComposition.customVideoCompositorClass = exportColor == .hdrHLG ? HDRFrameCompositor.self : FrameCompositor.self
-            videoComposition.instructions = try instructions.flatMap { part -> [FrameInstruction] in
+            var expanded: [FrameInstruction] = []
+            for part in instructions {
+                try await cadence.checkpoint()
                 let range = part.timeRange
                 let nearby = transitionIndex.overlapping(from: range.start.seconds, to: range.end.seconds)
                 let edges = ([range.start, range.end] + nearby.flatMap { [$0.range.start, $0.range.end] })
                     .filter { $0 >= range.start && $0 <= range.end }.sorted()
-                return try zip(edges, edges.dropFirst()).compactMap { from, to -> FrameInstruction? in
-                    guard from < to else { return nil }
+                for (from, to) in zip(edges, edges.dropFirst()) where from < to {
+                    try await cadence.checkpoint()
                     let start = from.seconds
                     let active = part.layerInstructions.reversed().compactMap { layer in
                         planeAt(layer.trackID, start)
@@ -497,10 +537,11 @@ enum CompositionBuilder {
                         throw CompositionError.missingCompositionFrame(start)
                     }
                     let transition = transitionIndex.at(start).first
-                    return FrameInstruction(range: CMTimeRange(start: from, end: to), planes: active,
-                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition, exportTelemetry: exportTelemetry)
+                    expanded.append(FrameInstruction(range: CMTimeRange(start: from, end: to), planes: active,
+                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition, exportTelemetry: exportTelemetry))
                 }
             }
+            videoComposition.instructions = expanded
         } else {
             videoComposition.instructions = instructions
         }
@@ -539,9 +580,12 @@ enum CompositionBuilder {
         var artwork: [FrameArtwork] = []
         let duration = project.duration
         let visible = project.canvasOverlays.filter { $0.hidden != true }
+        var cadence = CompositionPreparationCadence()
         for (index, item) in visible.enumerated() {
-            try Task.checkCancellation()
-            preparationProgress?("텍스트·스티커 준비 중… \(index + 1)/\(visible.count)")
+            try await cadence.checkpoint()
+            if cadence.shouldPublish(index: index, count: visible.count) {
+                preparationProgress?("텍스트·스티커 준비 중… \(index + 1)/\(visible.count)")
+            }
             let interval = item.interval(duration: duration)
             guard interval.upperBound > interval.lowerBound else { continue }
             if let file = item.fontFile {

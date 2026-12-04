@@ -682,6 +682,13 @@ extension EditorView {
                         try Task.checkCancellation()
                         if abs(playhead - logical) < 0.025 {
                             previewStillImage = UIImage(cgImage: frame); previewStillTime = logical
+                            // 일반 편집의 동일 합성/시각은 교체 직후 정지 요청에서도 준비된 결과를 사용합니다.
+                            // 직접 조절 초안은 추가 override가 필요할 수 있어 기존 경로를 유지합니다.
+                            if !directEditing {
+                                previewStillItem = item
+                                previewStillRequestedTime = logical
+                                previewStillSuccessfulGeneration = previewStillGeneration
+                            }
                         }
                     }
                     try Task.checkCancellation()

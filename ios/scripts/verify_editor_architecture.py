@@ -471,3 +471,70 @@ for test in ("testFittedTimelineCanScrollToBothProjectEdgesWithoutChangingZoom",
              "testTextSplitRejectsLockedHiddenStickerAndInvalidTimesWithoutMutation"):
     assert "func " + test in test_src
 print(f"QA-34 static fitted scroll/text split routing and {fitted_cases} coordinate model cases passed; XCTest and runtime remain separate.")
+
+# QA-35: 긴 영상과 대규모 레이어의 실제 표시/조회/프레임 요청을 제한합니다.
+history = (app / "Models/EditorHistory.swift").read_text()
+timeline_models = (app / "Models/TimelineModels.swift").read_text()
+paused = (app / "Media/EditorPausedFrameRenderer.swift").read_text()
+composition = (app / "Media/CompositionBuilder.swift").read_text()
+audio_composition = (app / "Media/AudioCompositionBuilder.swift").read_text()
+standard = between(timeline, "func standardTimelineClip(", "func textClipHitFrame(")
+assert "TimelineMainClipSlice.standard(" in standard and ".frame(width: slice.width, height:" in standard
+assert "slice.showsStart" in standard and "slice.showsEnd" in standard and ".offset(x: slice.x)" in standard
+assert "slice.visibleMarkerTime(" in standard and "viewportRange: viewportRange" in standard
+assert "let expectedX = labelWidth + slice.x" in timeline and "let expectedWidth = slice.width" in timeline
+assert "timelineReadCache.mainIndex.at(time).first" in timeline and "laneIndexes[lane.id]?.at(time).first" in timeline
+assert "editorProject.overlays(at: time)" in preview_views and "editorProject.pipIndex.at(time)" in timeline
+assert "duration.nextDown" in history and "overlayIndex.at(sample)" in history
+assert "editorProject.mainKeyTimes" in timeline and "editorProject.overlayKeyTimes" in timeline and "editorProject.pipKeyTimes" in timeline
+assert "TimelineVisualKeyTimes.markers(in: times" in timeline
+assert "mediaMetadataKey: String { editorProject.mediaMetadataKey }" in timeline
+assert "lanePositions" in timeline
+wave_view = between(media_views, "struct AudioWaveformView:", "struct ClipThumbnailStrip:")
+task_id = wave_view.split(".task(id:", 1)[1].split(") {", 1)[0]
+assert "String(mediaSuspended)" in task_id and "playbackActive" not in task_id
+assert "TimelineWaveformDiskCache.shared.read(cacheID)" in media_views and "TimelineWaveformDiskCache.shared.store(value, key: cacheID)" in media_views
+assert "TimelineThumbnailSource.diskIdentity(url) == identity" in media_views
+assert "64 * 1024 * 1024, countLimit: Int = 512" in media_views and "data.write(to: url, options: .atomic)" in media_views
+assert "try await acquireFrame()" in paused and "releaseFrame()" in paused and "cancelWaitingFrame(id)" in paused
+assert "preciseSourceGenerators.count >= 2" in paused and "preciseAsset !== asset" in paused
+assert "previewStillSuccessfulGeneration = previewStillGeneration" in playback
+assert "Task.yield()" in composition and "now - lastYield >= 0.008" in composition
+assert composition.count("try await cadence.checkpoint()") >= 8 and audio_composition.count("try await cadence.checkpoint()") >= 3
+assert "time - lastProgress >= 0.1" in composition
+for test in ("testLongStandardLayerSlicesKeepRealEdgesAndMarkerCoordinates",
+             "testIndexedPlaybackOverlaysAndPIPMatchFullScanAndRevision",
+             "testDenseMarkerViewportMatchesReferenceFilter",
+             "testTimelineWaveformDiskCacheReopensEvictsAndRecovers",
+             "testCompositionPreparationProgressCoalescesWithoutLosingEnds",
+             "testSerialPausedRendererRecoversAfterCancelledRequest"):
+    assert "func " + test in perf_tests
+# Numerical model compares the real pixel edges with viewport-only paint bounds, including
+# the pre-existing minimum width for ungrouped and 1pt gap for grouped clips.
+slice_cases = 0
+for length in (.05, 1, 900, 10620):
+    for pps in (15, 60, 240, 1920):
+        for viewport in (180, 320, 1200, 2400):
+            for grouped in (False, True):
+                for center in (0, length / 3, length / 2, length):
+                    full = max(1, length * pps - 1) if grouped else max(12, length * pps)
+                    origin = viewport / 2 - center * pps
+                    x, end = max(-44, origin), min(viewport + 44, origin + full)
+                    assert 0 < end - x <= viewport + 88 + 1e-8
+                    assert math.isclose(x, origin + (x-origin), abs_tol=1e-8)
+                    if x != origin:
+                        t = min(length, (x - origin) / pps)
+                        assert math.isclose(x, viewport / 2 + (t-center)*pps, abs_tol=1e-7)
+                    slice_cases += 1
+from bisect import bisect_left, bisect_right
+keys = [i / 60 for i in range(24000)]
+marker_cases = 0
+for i in range(-20, 8000, 13):
+    a = i * .05
+    for length in (0, .01, .33, 5):
+        b = a + length
+        expected = [key for key in keys if a-1e-6 <= key <= b+1e-6]
+        actual = keys[bisect_left(keys, a-1e-6):bisect_right(keys, b+1e-6)]
+        assert actual == expected
+        marker_cases += 1
+print(f"QA-35 static long-layer/decoder/waveform/cadence checks, {slice_cases} slice and {marker_cases} marker range models passed; actual Apple SDK and device measurements remain required.")

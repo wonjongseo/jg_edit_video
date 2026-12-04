@@ -8,6 +8,151 @@ import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
+    func testLongStandardLayerSlicesKeepRealEdgesAndMarkerCoordinates() throws {
+        for duration in [0.05, 900.0, 177 * 60.0] {
+            for width in [CGFloat(320), 1200, 2400] {
+                for pps in [CGFloat(15), 60, 1920] {
+                    for grouped in [false, true] {
+                        for center in [0, duration / 2, duration] {
+                            let slice = try XCTUnwrap(TimelineMainClipSlice.standard(start: 0, end: duration,
+                                center: center, pps: pps, viewport: width, grouped: grouped))
+                            XCTAssertLessThanOrEqual(slice.width, width + 88)
+                            XCTAssertEqual(slice.fullWidth, TimelineWorkspaceMath.standardClipWidth(duration: duration, pps: pps, grouped: grouped))
+                            XCTAssertEqual(slice.x, width / 2 - CGFloat(center) * pps + slice.localOffset, accuracy: 0.001)
+                            if slice.showsStart {
+                                XCTAssertEqual(slice.localOffset, 0, accuracy: 0.001)
+                            }
+                            if slice.showsEnd {
+                                XCTAssertEqual(slice.localOffset + slice.width, slice.fullWidth, accuracy: 0.001)
+                            }
+                            let visible = slice.visibleMarkerTime(start: 0, end: duration, pps: pps)
+                            XCTAssertGreaterThanOrEqual(visible.lowerBound, 0)
+                            XCTAssertLessThanOrEqual(visible.upperBound, duration)
+                            if !slice.showsStart {
+                                XCTAssertEqual(slice.x, width / 2 + CGFloat(visible.lowerBound - center) * pps, accuracy: 0.001)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testIndexedPlaybackOverlaysAndPIPMatchFullScanAndRevision() {
+        let duration = 177 * 60.0
+        var project = EditProject(name: "Index QA", clips: [EditClip(fileName: "source.mp4", sourceDuration: duration, end: duration)], canvas: "16:9")
+        project.overlays = (0..<2400).map { index in
+            var item = CanvasOverlay(text: String(index), x: 0.5, y: 0.5)
+            item.visibleFrom = Double(index) * 4
+            item.visibleUntil = min(duration, Double(index) * 4 + 8)
+            item.hidden = index.isMultiple(of: 17)
+            return item
+        }
+        var last = CanvasOverlay(text: "end", x: 0.5, y: 0.5)
+        last.visibleFrom = duration - 10; last.visibleUntil = duration
+        project.overlays?.append(last)
+        project.videoLayers = (0..<50).map { index in
+            VideoLayer(clip: EditClip(fileName: "layer.mp4", sourceDuration: 100, end: 100), start: Double(index) * 200)
+        }
+        let state = EditorProjectState(project: project)
+        for time in Array(stride(from: 0.0, through: duration, by: 13.0)) + [duration] {
+            XCTAssertEqual(state.overlays(at: time).map(\.id), project.canvasOverlays.filter {
+                $0.hidden != true && $0.isVisible(at: time, duration: duration)
+            }.map(\.id))
+            let expected = (project.videoLayers ?? []).enumerated().filter {
+                time >= $0.element.start && time < $0.element.start + $0.element.clip.duration
+            }.map(\.offset)
+            XCTAssertEqual(state.pipIndex.at(time), expected)
+        }
+        project.overlays?[0].hidden = true
+        project.overlays?[1].visibleFrom = 1
+        project.videoLayers?[0].start = 123
+        let edited = EditorProjectState(project: project, previous: state)
+        XCTAssertEqual(edited.overlays(at: 1).map(\.id), project.canvasOverlays.filter {
+            $0.hidden != true && $0.isVisible(at: 1, duration: duration)
+        }.map(\.id))
+        XCTAssertFalse(edited.pipIndex.at(0).contains(0))
+        XCTAssertTrue(edited.pipIndex.at(123).contains(0))
+        XCTAssertEqual(edited.mediaMetadataKey, state.mediaMetadataKey)
+    }
+
+    func testDenseMarkerViewportMatchesReferenceFilter() {
+        let keys = (0..<24_000).map { Double($0) / 60 }
+        for lower in stride(from: -1.0, through: 400, by: 0.713) {
+            let range = lower...(lower + 0.33)
+            let expected = keys.filter { $0 >= range.lowerBound - 0.000001 && $0 <= range.upperBound + 0.000001 }
+            XCTAssertEqual(Array(TimelineVisualKeyTimes.markers(in: keys, range: range)), expected)
+        }
+    }
+
+    func testTimelineWaveformDiskCacheReopensEvictsAndRecovers() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let waveform = AudioWaveform(start: 3.25, duration: 10620, peaks: [0, 0.125, 0.875, 1])
+        let first = TimelineWaveformDiskCache(directory: folder, byteLimit: 1024 * 1024, countLimit: 1)
+        await first.store(waveform, key: "source-a|1|all")
+        let reopened = TimelineWaveformDiskCache(directory: folder, byteLimit: 1024 * 1024, countLimit: 1)
+        let cached = await reopened.read("source-a|1|all")
+        XCTAssertEqual(cached?.start, waveform.start)
+        XCTAssertEqual(cached?.duration, waveform.duration)
+        XCTAssertEqual(cached?.peaks, waveform.peaks)
+        let changedSource = await reopened.read("source-a|2|all")
+        XCTAssertNil(changedSource)
+        await reopened.store(waveform, key: "source-b|1|all")
+        let evicted = await reopened.read("source-a|1|all")
+        XCTAssertNil(evicted)
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        try Data([0, 1, 2]).write(to: file)
+        let corrupt = await reopened.read("source-b|1|all")
+        XCTAssertNil(corrupt)
+        await reopened.store(waveform, key: "source-b|1|all")
+        let recovered = await reopened.read("source-b|1|all")
+        XCTAssertEqual(recovered?.peaks, waveform.peaks)
+        let invalid = AudioWaveform(start: 0, duration: 1, peaks: [.nan])
+        await reopened.store(invalid, key: "invalid")
+        let rejected = await reopened.read("invalid")
+        XCTAssertNil(rejected)
+    }
+
+    func testCompositionPreparationProgressCoalescesWithoutLosingEnds() {
+        var cadence = CompositionPreparationCadence()
+        XCTAssertTrue(cadence.shouldPublish(index: 0, count: 100, at: 1))
+        XCTAssertFalse(cadence.shouldPublish(index: 1, count: 100, at: 1.02))
+        XCTAssertTrue(cadence.shouldPublish(index: 50, count: 100, at: 1.15))
+        XCTAssertTrue(cadence.shouldPublish(index: 99, count: 100, at: 1.16))
+    }
+
+    @MainActor
+    func testSerialPausedRendererRecoversAfterCancelledRequest() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        var project = EditProject(name: "Decoder QA", clips: [], canvas: "16:9")
+        let url = library.projectFile("source.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 90)).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 160, height: 90))
+        }
+        let duration = try await StillImageMovieWriter.write(frame: try XCTUnwrap(image.cgImage), to: url, duration: 2)
+        project.clips = [EditClip(fileName: "source.mp4", sourceDuration: duration, end: duration)]
+        let composition = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
+        let renderer = EditorPausedFrameRenderer()
+        let one = Task { try await renderer.frame(asset: composition.composition, videoComposition: composition.videoComposition, time: 0.25) }
+        let cancelled = Task { try await renderer.frame(asset: composition.composition, videoComposition: composition.videoComposition, time: 0.5) }
+        cancelled.cancel()
+        let two = Task { try await renderer.frame(asset: composition.composition, videoComposition: composition.videoComposition, time: 0.75) }
+        let a = try await one.value
+        do { _ = try await cancelled.value; XCTFail("Cancelled frame unexpectedly returned") }
+        catch is CancellationError { }
+        let b = try await two.value
+        XCTAssertEqual(a.width, b.width)
+        XCTAssertEqual(a.height, b.height)
+        await renderer.releaseCaches()
+        let c = try await renderer.frame(asset: composition.composition, videoComposition: composition.videoComposition, time: 0.25)
+        XCTAssertEqual(c.width, a.width)
+    }
+
+
     func testPlaybackCadenceKeepsLatestSamplesWithoutCatchUp() {
         var cadence = EditorPlaybackCadence()
         XCTAssertTrue(cadence.shouldPublish(at: 1))

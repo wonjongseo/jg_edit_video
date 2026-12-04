@@ -661,6 +661,9 @@ struct EditorView: View {
         }
         if phase == .background {
             TimelineThumbnailCache.clearMemory()
+            TimelineWaveformCache.values.removeAllObjects()
+            cancelPreviewStill(clear: false)
+            Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
             captionRecognitionTask?.cancel()
             advancedTask?.cancel()
             if trimDragClipID != nil { scrubNeedsResumeSeek = true }
@@ -771,6 +774,9 @@ struct EditorView: View {
         cancelPreviewStill(clear: true)
         finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
         interactionMetrics.mainQueue.stop()
+        TimelineThumbnailCache.clearMemory()
+        TimelineWaveformCache.values.removeAllObjects()
+        Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
         stopAudioAudition()
         audioMode = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

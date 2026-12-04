@@ -30,15 +30,51 @@ actor EditorPausedFrameRenderer {
         return cache
     }()
 
+    // actor는 await 중 재진입할 수 있으므로 디코더/CIContext 작업 자체도 직렬화합니다.
+    // 대기 요청 취소 시 FIFO에서 제거하고 기존 제스처의 늦은 결과가 새 요청을 막지 않게 합니다.
+    private var rendering = false
+    private var frameWaiters: [(UUID, CheckedContinuation<Void, Error>)] = []
+
+    private func acquireFrame() async throws {
+        try Task.checkCancellation()
+        if !rendering { rendering = true; return }
+        let id = UUID()
+        try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
+                else { frameWaiters.append((id, continuation)) }
+            }
+        }, onCancel: {
+            Task { await self.cancelWaitingFrame(id) }
+        })
+    }
+
+    private func cancelWaitingFrame(_ id: UUID) {
+        if let index = frameWaiters.firstIndex(where: { $0.0 == id }) {
+            frameWaiters.remove(at: index).1.resume(throwing: CancellationError())
+        }
+    }
+
+    private func releaseFrame() {
+        if frameWaiters.isEmpty { rendering = false }
+        else { frameWaiters.removeFirst().1.resume(returning: ()) }
+    }
+
     private var activeScrubSession: UUID?
     private var scrubCompositionGenerator: (asset: AVAsset, composition: AVVideoComposition, generator: AVAssetImageGenerator)?
     private var scrubSourceGenerators: [URL: AVAssetImageGenerator] = [:]
+    private var preciseCompositionGenerator: (asset: AVAsset, composition: AVVideoComposition, generator: AVAssetImageGenerator)?
+    private var preciseSourceGenerators: [URL: AVAssetImageGenerator] = [:]
+    private var preciseAsset: AVAsset?
 
     func releaseCaches() {
         sourceCache.removeAllObjects()
         scrubSourceCache.removeAllObjects()
         scrubCompositionGenerator = nil
         scrubSourceGenerators.removeAll()
+        preciseCompositionGenerator = nil
+        preciseSourceGenerators.removeAll()
+        preciseAsset = nil
         context.clearCaches()
     }
 
@@ -61,18 +97,22 @@ actor EditorPausedFrameRenderer {
         let reusable = quality == .scrub && session != nil && activeScrubSession == session
         if reusable, let cached = scrubCompositionGenerator,
            cached.asset === asset, cached.composition === composition { return cached.generator }
+        if quality == .precise, let cached = preciseCompositionGenerator,
+           cached.asset === asset, cached.composition === composition { return cached.generator }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.videoComposition = composition
         if quality == .scrub {
             generator.maximumSize = CGSize(width: quality.sourceMaxDimension, height: quality.sourceMaxDimension)
         }
         if reusable { scrubCompositionGenerator = (asset, composition, generator) }
+        if quality == .precise { preciseCompositionGenerator = (asset, composition, generator) }
         return generator
     }
 
     private func sourceGenerator(url: URL, quality: PreviewFrameQuality, session: UUID?) -> AVAssetImageGenerator {
         let reusable = quality == .scrub && session != nil && activeScrubSession == session
         if reusable, let cached = scrubSourceGenerators[url] { return cached }
+        if quality == .precise, let cached = preciseSourceGenerators[url] { return cached }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = false
         // 작은 디코드 프레임도 원본과 같은 좌표계로 정규화됩니다.
@@ -83,6 +123,11 @@ actor EditorPausedFrameRenderer {
                 scrubSourceGenerators.removeValue(forKey: first)
             }
             scrubSourceGenerators[url] = generator
+        } else if quality == .precise {
+            if preciseSourceGenerators.count >= 2, let first = preciseSourceGenerators.keys.first {
+                preciseSourceGenerators.removeValue(forKey: first)
+            }
+            preciseSourceGenerators[url] = generator
         }
         return generator
     }
@@ -90,14 +135,39 @@ actor EditorPausedFrameRenderer {
     func frame(asset: AVAsset, videoComposition: AVVideoComposition, time: Double,
                colorOverrides: [UUID: PreviewColorOverride] = [:], canvasOverrides: [UUID: EditClip] = [:], pipOverrides: [UUID: VideoLayer] = [:], motionPreviewTime: Double? = nil,
                quality: PreviewFrameQuality = .precise, scrubSession: UUID? = nil) async throws -> CGImage {
+        try await acquireFrame()
+        defer {
+            // 취소된 generator를 다음 탐색 요청에서 재사용하지 않습니다.
+            if Task.isCancelled {
+                if quality == .precise {
+                    preciseCompositionGenerator = nil
+                    preciseSourceGenerators.removeAll()
+                } else {
+                    scrubCompositionGenerator = nil
+                    scrubSourceGenerators.removeAll()
+                }
+            }
+            releaseFrame()
+        }
         try Task.checkCancellation()
         guard time.isFinite else { throw CompositionError.missingCompositionFrame(time) }
+        if quality == .precise, preciseAsset !== asset {
+            preciseAsset = asset
+            preciseCompositionGenerator = nil
+            preciseSourceGenerators.removeAll()
+        }
         let target = CMTime(seconds: max(0, time), preferredTimescale: 600)
         if quality == .scrub { prepareScrubSession(scrubSession) }
         if videoComposition.customVideoCompositorClass == nil {
             let generator = compositionGenerator(asset: asset, composition: videoComposition,
                                                  quality: quality, session: scrubSession)
-            let image = try await decode(generator, at: target, quality: quality)
+            let image: CGImage
+            do { image = try await decode(generator, at: target, quality: quality) }
+            catch {
+                if quality == .precise { preciseCompositionGenerator = nil }
+                else { scrubCompositionGenerator = nil }
+                throw error
+            }
             try Task.checkCancellation()
             guard quality == .scrub, CGFloat(max(image.width, image.height)) > quality.sourceMaxDimension else { return image }
             // 일부 구성에서 생성기의 최대 크기 제한이 적용되지 않아도 스크럽 출력은 제한합니다.
@@ -132,7 +202,12 @@ actor EditorPausedFrameRenderer {
                 frame = cached
             } else {
                 let generator = sourceGenerator(url: plane.sourceURL, quality: quality, session: scrubSession)
-                frame = try await decode(generator, at: sourceTime, quality: quality)
+                do { frame = try await decode(generator, at: sourceTime, quality: quality) }
+                catch {
+                    if quality == .precise { preciseSourceGenerators.removeValue(forKey: plane.sourceURL) }
+                    else { scrubSourceGenerators.removeValue(forKey: plane.sourceURL) }
+                    throw error
+                }
                 try Task.checkCancellation()
                 cache.setObject(frame, forKey: key, cost: frame.bytesPerRow * frame.height)
             }

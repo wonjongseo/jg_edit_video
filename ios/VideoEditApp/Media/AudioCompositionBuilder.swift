@@ -95,9 +95,12 @@ enum AudioCompositionBuilder {
         }
 
         var prepared: [Prepared] = []
+        var cadence = CompositionPreparationCadence()
         for (index, input) in inputs.enumerated() {
-            try Task.checkCancellation()
-            preparationProgress?("오디오 확인 중… \(index + 1)/\(inputs.count)")
+            try await cadence.checkpoint()
+            if cadence.shouldPublish(index: index, count: inputs.count) {
+                preparationProgress?("오디오 확인 중… \(index + 1)/\(inputs.count)")
+            }
             let cue = input.cue
             if cue.muted == true { continue }
             guard cue.sourceStart.isFinite, cue.sourceStart >= 0, cue.speed.isFinite, cue.speed > 0,
@@ -142,10 +145,13 @@ enum AudioCompositionBuilder {
             $0.element.span.destination == $1.element.span.destination
                 ? $0.offset < $1.offset : $0.element.span.destination < $1.element.span.destination
         }
+        cadence = CompositionPreparationCadence()
         for (index, entry) in ordered.enumerated() {
             let (_, item) = entry
-            try Task.checkCancellation()
-            preparationProgress?("오디오 합성 중… \(index + 1)/\(ordered.count)")
+            try await cadence.checkpoint()
+            if cadence.shouldPublish(index: index, count: ordered.count) {
+                preparationProgress?("오디오 합성 중… \(index + 1)/\(ordered.count)")
+            }
             let cue = item.input.cue
             if let soloCueID, cue.id != soloCueID { continue }
             let span = item.span
@@ -235,6 +241,7 @@ enum AudioCompositionBuilder {
             } else {
                 // 램프 끝은 실제 출력 구간 경계와 같아야 다음 구간의 볼륨 이벤트와 겹치지 않습니다.
                 for (first, last) in zip(ticks, ticks.dropFirst()) where last > first {
+                    try await cadence.checkpoint()
                     parameters.setVolumeRamp(fromStartVolume: gain(first.seconds), toEndVolume: gain(last.seconds),
                         timeRange: CMTimeRange(start: insertAt + first, duration: last - first))
                 }
