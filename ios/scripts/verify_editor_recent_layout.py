@@ -46,7 +46,7 @@ print("QA-27a static wiring checks passed; XCTest, frame accuracy and Apple UI r
 # QA-02a: 동일 프로젝트 ID에서도 이름/표시 데이터가 갱신되며 썸네일 작업 ID는 유지됩니다.
 library = read("Models/ProjectLibrary.swift")
 assert "struct HomeProjectCardData: Identifiable, Equatable" in home
-assert "ForEach(visibleCards)" in home and "if let recent = recentCard" in home
+assert "ForEach(visibleLibraryEntries)" in home and "case .local(let project): localProjectTile(projectCardData(project))" in home and "if let recent = recentCard" in home
 assert "ProjectCard(card: card)" in home and "Text(card.name)" in home
 assert "presenting: renameProjectID" in home and "isPresented: $showProjectNameEditor" in home
 assert "library.rename(projectID: projectID, to: projectName)" in home

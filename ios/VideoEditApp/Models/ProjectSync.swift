@@ -7,6 +7,7 @@ struct ProjectSyncRevision: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     let projectID: UUID
     let deviceID: UUID
+    let deviceKind: String?
     let parents: [UUID]
     let createdAt: Date
     let name: String
@@ -15,10 +16,11 @@ struct ProjectSyncRevision: Codable, Identifiable, Equatable, Sendable {
     let deleted: Bool
 
     init(id: UUID = UUID(), projectID: UUID, deviceID: UUID, parents: [UUID], name: String,
-         bytes: UInt64, manifestID: UUID, deleted: Bool = false, createdAt: Date = .now) {
+         bytes: UInt64, manifestID: UUID, deleted: Bool = false, createdAt: Date = .now, deviceKind: String? = nil) {
         formatVersion = Self.format; self.id = id; self.projectID = projectID; self.deviceID = deviceID
         self.parents = parents; self.name = name; self.bytes = bytes; self.manifestID = manifestID
         self.deleted = deleted; self.createdAt = Date(timeIntervalSince1970: floor(createdAt.timeIntervalSince1970))
+        self.deviceKind = deviceKind
     }
 
     func validate() throws {
@@ -29,9 +31,14 @@ struct ProjectSyncRevision: Codable, Identifiable, Equatable, Sendable {
     }
 
     var inTrash: Bool { deleted && Date().timeIntervalSince(createdAt) < 30 * 86_400 }
+    var displayDevice: String {
+        // 개인 기기명은 전송하지 않으며 이전 버전은 식별자로 표시한다.
+        if let deviceKind, ["iPhone", "iPad", "Mac"].contains(deviceKind) { return deviceKind }
+        return String(deviceID.uuidString.prefix(8))
+    }
 }
 
-struct ProjectSyncGraph: Sendable, Identifiable {
+struct ProjectSyncGraph: Sendable, Identifiable, Equatable {
     var id: UUID? { revisions.first?.projectID }
     let revisions: [ProjectSyncRevision]
     let complete: Bool
@@ -111,7 +118,10 @@ struct ProjectSyncPreferences: Codable, Equatable {
     var mode: ProjectSyncMode = .automatic
     var wifiOnly = true
     var chargingOnly = false
+    // v1.1.85 저장 키 유지. 이제 신규 원격 프로젝트를 미리 보관할지에만 적용.
     var autoDownload = false
+    var autoConnectNew: Bool? = nil
+    var connectsNewProjects: Bool { autoConnectNew == true }
 
     // OS/네트워크 상태는 호출자가 공급하므로 정책 자체를 기기 없이 검증할 수 있습니다.
     func waitReason(editing: Bool, connected: Bool, unmetered: Bool, lowPower: Bool,
@@ -132,8 +142,26 @@ struct ProjectSyncLedger: Codable {
     var links: [UUID: ProjectSyncLink] = [:]
     var detached: Set<UUID> = []
     var preferences: ProjectSyncPreferences? = nil
+    // 명시적 로컬 제거는 공유 해제가 아니며 자동 보관에서도 제외합니다.
+    var localStorageExceptions: Set<UUID>? = nil
     var syncPreferences: ProjectSyncPreferences { preferences ?? ProjectSyncPreferences() }
     var automaticEnabled: Bool { enabled && syncPreferences.mode == .automatic }
+    func shouldKeepRemote(_ id: UUID) -> Bool {
+        automaticEnabled && syncPreferences.autoDownload &&
+            !(localStorageExceptions ?? []).contains(id) &&
+            !detached.contains(id) && links[id]?.isPaused != true
+    }
+    mutating func setStorageException(_ id: UUID, _ excluded: Bool) {
+        var ids = localStorageExceptions ?? []
+        if excluded { ids.insert(id) } else { ids.remove(id) }
+        localStorageExceptions = ids
+    }
+
+    mutating func connectNewProject(_ id: UUID) {
+        guard enabled, syncPreferences.connectsNewProjects, links[id] == nil,
+              !detached.contains(id) else { return }
+        setProjectEnabled(id, value: true)
+    }
 
     func projectEnabled(_ id: UUID) -> Bool { links[id]?.isPaused == false }
     var activeProjectIDs: [UUID] {
@@ -186,13 +214,13 @@ enum ProjectSyncUploadState: Equatable, Sendable {
 }
 
 enum ProjectSyncStatus: String {
-    case notLinked = "동기화 안 함"
+    case notLinked = "동기화 제외"
     case paused = "동기화 일시 중지"
     case syncing = "동기화 중"
     case failed = "동기화 실패"
     case waiting = "동기화 대기"
-    case conflict = "충돌 · 버전 선택 필요"
-    case remoteUpdate = "새 버전 있음"
+    case conflict = "편집 버전 확인 필요"
+    case remoteUpdate = "동기화 필요"
     case complete = "동기화 완료"
 
     static func preliminary(link: ProjectSyncLink?, enabled: Bool, working: Bool,
@@ -230,6 +258,7 @@ enum ProjectSyncIO {
         struct FileStamp: Encodable { let name: String; let length: UInt64; let modified: Double }
         struct Signature: Encodable { let project: EditProject; let files: [FileStamp] }
         let files = try input.sources.keys.sorted().map { name -> FileStamp in
+            try Task.checkCancellation()
             guard let url = input.sources[name] else { throw ProjectBackupError.missing }
             let stamp = try ProjectBackupIO.stamp(url)
             return FileStamp(name: name, length: stamp.length, modified: stamp.modified)
@@ -272,7 +301,7 @@ enum ProjectSyncIO {
     }
 
     // 기본 버전과 동일한 immutable 파일은 로컬에서 재사용. 변경된 파일만 내려받는다.
-    // 자동 적용은 다운로드가 전혀 필요하지 않은 경우에만. 새 미디어는 사용자 열기/다운로드에서 수행.
+    // 연결된 로컬 프로젝트는 변경 미디어도 가져옵니다. 원격 전용 프로젝트는 보관 정책에 따라 설치.
     static func prepare(_ manifest: ProjectBackupManifest, base: ProjectBackupManifest?, sources: [String: URL],
                         root: URL, staging: URL, allowDownload: Bool,
                         progress: (UInt64, UInt64) -> Void) throws -> ProjectBackupRestore? {

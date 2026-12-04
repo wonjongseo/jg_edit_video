@@ -16,22 +16,42 @@ final class ProjectSyncCoordinator: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var lastCheckedAt: Date?
     private let ledgerURL: URL
+    private let catalogURL: URL
+    private let catalogQueue = DispatchQueue(label: "frame.sync.catalog", qos: .utility) // l10n-ignore: 내부 DispatchQueue 식별자
+    private var initialCatalogTask: Task<SyncCatalogRestore?, Never>?
     private var damaged = false
     private var epoch = UUID()
     private var observer: NSObjectProtocol?
     private var cache: [UUID: ProjectSyncRevision] = [:]
     private var nextAttempt = Date.distantPast
     private var lastProcessed: UUID?
+    private var quietChecks = 0
+    private var lastFingerprintCheck: [UUID: Date] = [:]
 
     init(directory: URL? = nil) {
         let folder = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         ledgerURL = folder.appendingPathComponent("FRAME-sync-ledger.json")
+        catalogURL = folder.appendingPathComponent("FRAME-sync-catalog.json")
         if FileManager.default.fileExists(atPath: ledgerURL.path) {
             do { ledger = try JSONDecoder.projectDecoder.decode(ProjectSyncLedger.self, from: Data(contentsOf: ledgerURL)) }
             catch { damaged = true; errorMessage = error.localizedDescription }
         }
         checkAccount()
+        // 수동 모드 재실행에서도 마지막으로 확인한 목록을 네트워크 요청 없이 보여준다.
+        if available, let account = ledger.account {
+            let url = catalogURL
+            initialCatalogTask = Task.detached(priority: .utility) {
+                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      size <= 16 * 1024 * 1024,
+                      let data = try? Data(contentsOf: url), data.count <= 16 * 1024 * 1024,
+                      let saved = try? JSONDecoder.projectDecoder.decode(SyncCatalog.self, from: data),
+                      saved.account == account else { return nil }
+                return SyncCatalogRestore(catalog: saved,
+                    graphs: Dictionary(grouping: saved.records.values, by: \.projectID).mapValues { ProjectSyncGraph(Array($0)) })
+            }
+            Task { @MainActor [weak self] in await self?.loadInitialCatalog() }
+        }
         observer = NotificationCenter.default.addObserver(forName: .NSUbiquityIdentityDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.checkAccount() }
         }
@@ -68,11 +88,38 @@ final class ProjectSyncCoordinator: ObservableObject {
         try commit(state)
     }
 
+    private func persistCatalog() {
+        guard let account = ledger.account, let checkedAt = lastCheckedAt else { return }
+        let snapshot = SyncCatalog(account: account, records: cache, uploaded: uploaded, checkedAt: checkedAt)
+        let url = catalogURL
+        catalogQueue.async {
+            guard let data = try? JSONEncoder.projectEncoder.encode(snapshot), data.count <= 16 * 1024 * 1024 else { return }
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private func loadInitialCatalog() async {
+        guard let task = initialCatalogTask else { return }
+        let restored = await task.value
+        guard initialCatalogTask != nil else { return }
+        initialCatalogTask = nil
+        guard available, let restored, restored.catalog.account == ledger.account,
+              cache.isEmpty, lastCheckedAt == nil else { return }
+        cache = restored.catalog.records
+        uploaded = restored.catalog.uploaded.intersection(cache.keys)
+        graphs = restored.graphs
+        lastCheckedAt = restored.catalog.checkedAt
+    }
+
     var enabled: Bool { ledger.enabled && available && !damaged }
     var preferences: ProjectSyncPreferences { ledger.syncPreferences }
     var automaticEnabled: Bool { ledger.automaticEnabled }
     var lastSyncedAt: Date? { ledger.links.values.compactMap(\.lastSyncedAt).max() }
-    func requestAutomaticCheck() { nextAttempt = .distantPast }
+    func requestAutomaticCheck() {
+        quietChecks = 0
+        // 연속 이름 변경/저장 이벤트를 한 번으로 합칩니다.
+        nextAttempt = .now.addingTimeInterval(1)
+    }
     func updatePreferences(_ value: ProjectSyncPreferences, backup: ProjectBackupCoordinator) throws {
         guard !damaged, !running || runningAutomatically else { throw ProjectBackupError.busy }
         var state = ledger
@@ -120,19 +167,40 @@ final class ProjectSyncCoordinator: ObservableObject {
     }
 
     // 새 Apple 계정은 사용자 재동의 시에만 연결. 이전 계정의 로컬 데이터는 전부 로컬 전용으로 보존.
-    func setEnabled(_ value: Bool) throws {
+    func setEnabled(_ value: Bool, selected: Set<UUID> = [], connectNew: Bool? = nil) throws {
         var state = ledger
         if value {
             guard let current = FileManager.default.ubiquityIdentityToken else { throw ProjectBackupError.unavailable }
             if !sameAccount() {
                 state.links.removeAll(); state.detached.removeAll()
+                state.localStorageExceptions = nil
                 state.account = try NSKeyedArchiver.archivedData(withRootObject: current, requiringSecureCoding: false)
                 cache.removeAll(); graphs.removeAll(); uploaded.removeAll(); uploadObservations.removeAll(); projectFailures.removeAll(); lastCheckedAt = nil; epoch = UUID()
+                lastFingerprintCheck.removeAll()
             }
+            if let connectNew {
+                var preferences = state.syncPreferences
+                preferences.autoConnectNew = connectNew
+                state.preferences = preferences
+            }
+            for id in selected { state.setProjectEnabled(id, value: true) }
         }
         state.enabled = value
         if !value { epoch = UUID(); uploadObservations.removeAll(); projectFailures.removeAll() }
         try commit(state); checkAccount()
+    }
+
+    var needsInitialSelection: Bool { !sameAccount() || ledger.syncPreferences.autoConnectNew == nil }
+    var usesCurrentAccount: Bool { sameAccount() }
+
+    // 생성/복제 직후에만 적용한다. 기존 로컬 프로젝트나 복원본을 몰래 공유하지 않는다.
+    func connectCreatedProject(_ id: UUID) throws {
+        guard enabled else { return }
+        var state = ledger
+        state.connectNewProject(id)
+        guard state.links != ledger.links else { return }
+        try commit(state)
+        requestAutomaticCheck()
     }
 
     func setLinked(_ projectID: UUID, value: Bool) throws {
@@ -225,6 +293,7 @@ final class ProjectSyncCoordinator: ObservableObject {
     }
 
     private func refreshHeaders(backup: ProjectBackupCoordinator, automatic: Bool) async throws {
+        await loadInitialCatalog()
         try requireAccount()
         let accountEpoch = epoch
         guard let account = ledger.account else { throw ProjectBackupError.unavailable }
@@ -253,13 +322,19 @@ final class ProjectSyncCoordinator: ObservableObject {
                 else { record = try ProjectSyncIO.readRevision(url); records[id] = record }
                 if !uploaded.contains(id), try ProjectBackupCloud.uploaded(url) { uploaded.insert(id) }
             }
-            return SyncHeaderResult(records: records, uploaded: uploaded)
+            return SyncHeaderResult(records: records, uploaded: uploaded,
+                graphs: records == known ? nil : Dictionary(grouping: records.values, by: \.projectID).mapValues { ProjectSyncGraph(Array($0)) })
         }
         try requireAccount(accountEpoch)
         if automatic && !automaticPermitted(backup) { throw CancellationError() }
-        cache = result.records; uploaded = result.uploaded
-        graphs = Dictionary(grouping: cache.values, by: \.projectID).mapValues { ProjectSyncGraph(Array($0)) }
+        let catalogChanged = cache != result.records || uploaded != result.uploaded || lastCheckedAt == nil
+        if cache != result.records {
+            cache = result.records
+            if let updatedGraphs = result.graphs { graphs = updatedGraphs }
+        }
+        if uploaded != result.uploaded { uploaded = result.uploaded }
         lastCheckedAt = .now
+        if catalogChanged { persistCatalog() }
     }
 
     func refresh(backup: ProjectBackupCoordinator) async throws {
@@ -292,10 +367,10 @@ final class ProjectSyncCoordinator: ObservableObject {
 
     // 계정/프로젝트별 연결 설정은 로컬 ledger 변경입니다. 편집 세션을 해제하지 않고 변경할 수 있으며
     // 미디어 전송·로컬 설치·원격 삭제는 여전히 편집 중 금지입니다.
-    func updateEnabled(_ value: Bool, backup: ProjectBackupCoordinator) async throws {
+    func updateEnabled(_ value: Bool, backup: ProjectBackupCoordinator, selected: Set<UUID> = [], connectNew: Bool? = nil) async throws {
         try await backup.withForegroundOperation(allowsEditing: true) {
             try await waitForHandoff(backup: backup, allowsEditing: true)
-            try setEnabled(value)
+            try setEnabled(value, selected: selected, connectNew: connectNew)
             errorMessage = nil
             if value { nextAttempt = .distantPast }
             // 수동 모드의 ON은 로컬 설정만 변경하며 그 자체로 조회/전송을 시작하지 않습니다.
@@ -311,7 +386,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         if !value, projectWork.interrupt(projectID) {
             backup.cancel()
         }
-        nextAttempt = .distantPast
+        requestAutomaticCheck()
     }
 
     private func checkProjectWork(_ id: UUID) throws {
@@ -334,7 +409,7 @@ final class ProjectSyncCoordinator: ObservableObject {
             if Task.isCancelled { throw CancellationError() }
             if !projectWork.permits(id) || !linked(id) { throw ProjectSyncWorkInterruption.paused }
             if error is CancellationError { throw error }
-            projectFailures[id] = error.localizedDescription
+            projectFailures[id] = syncErrorDescription(error)
             throw ProjectSyncProjectFailure(underlying: error)
         }
     }
@@ -344,8 +419,25 @@ final class ProjectSyncCoordinator: ObservableObject {
         let input = try library.backupInput(for: project.id)
         let fingerprint = try ProjectSyncIO.fingerprint(input)
         observedProjects[project.id] = SyncProjectStamp(input.project)
+        lastFingerprintCheck[project.id] = .now
         if fingerprints[project.id] != fingerprint { fingerprints[project.id] = fingerprint }
         return (input, fingerprint)
+    }
+
+    private func prepareInput(_ project: EditProject, library: ProjectLibrary) async throws -> (ProjectBackupInput, String) {
+        let request = try library.backupInputRequest(for: project.id)
+        let task = Task.detached(priority: .utility) {
+            let input = try request.load()
+            return (input, try ProjectSyncIO.fingerprint(input))
+        }
+        let result = try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
+        try Task.checkCancellation()
+        guard library.projects.first(where: { $0.id == project.id }) == result.0.project,
+              !library.indexLoadFailed, !library.indexSaveFailed else { throw ProjectBackupError.changed }
+        observedProjects[project.id] = SyncProjectStamp(result.0.project)
+        lastFingerprintCheck[project.id] = .now
+        if fingerprints[project.id] != result.1 { fingerprints[project.id] = result.1 }
+        return result
     }
 
     private func stageLocal(_ input: ProjectBackupInput, fingerprint: String, link: ProjectSyncLink,
@@ -368,7 +460,8 @@ final class ProjectSyncCoordinator: ObservableObject {
         uploadObservations.removeValue(forKey: input.project.id)
         // 먼저 로컬 ledger에 pending 의도를 원자 저장. 실제 파일 업로드가 끝나기 전 새 header를 공개하지 않는다.
         let revision = ProjectSyncRevision(projectID: manifest.project.id, deviceID: device, parents: parents,
-                                           name: manifest.project.name, bytes: manifest.logicalBytes, manifestID: manifest.id)
+                                           name: manifest.project.name, bytes: manifest.logicalBytes, manifestID: manifest.id,
+                                           deviceKind: backup.syncDeviceKind)
         try change(manifest.project.id) { $0.pendingRevision = revision; $0.pendingFingerprint = fingerprint }
     }
 
@@ -377,7 +470,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         guard let record = link.pendingRevision else { return false }
         let accountEpoch = epoch
         guard let account = ledger.account else { throw ProjectBackupError.unavailable }
-        let state = try await backup.transfer("동기화 업로드 확인 중…", automatic: automatic, requireBackupEnabled: false,
+        let state = try await backup.transfer("iCloud 저장 확인 중…", automatic: automatic, requireBackupEnabled: false,
                                               syncPermission: { self.transferPermitted(backup, automatic: automatic) }) { _ -> ProjectSyncUploadState in
             let root = try ProjectSyncIO.root(account: account)
             let url = ProjectSyncIO.recordURL(record.id, root: root)
@@ -416,19 +509,21 @@ final class ProjectSyncCoordinator: ObservableObject {
     private func stageMarker(_ source: ProjectSyncRevision, parents: [UUID], deleted: Bool, fingerprint: String?,
                              backup: ProjectBackupCoordinator) throws {
         let record = ProjectSyncRevision(projectID: source.projectID, deviceID: backup.deviceID, parents: parents,
-                                         name: source.name, bytes: source.bytes, manifestID: source.manifestID, deleted: deleted)
+            name: source.name, bytes: source.bytes, manifestID: source.manifestID, deleted: deleted,
+            deviceKind: backup.syncDeviceKind)
         try change(source.projectID) { $0.pendingRevision = record; $0.pendingFingerprint = fingerprint }
     }
 
     // 오프라인/동시에 수정한 경우 base 가지에서 새 버전을 만든다. 원격 head를 부모로 몰래 채택하지 않는다.
-    private func synchronizeOne(library: ProjectLibrary, backup: ProjectBackupCoordinator, automatic: Bool) async throws -> UUID? {
+    private func synchronizeOne(library: ProjectLibrary, backup: ProjectBackupCoordinator, automatic: Bool, target: UUID? = nil) async throws -> UUID? {
         try requireAccount()
         if automatic && !automaticPermitted(backup) { throw CancellationError() }
         guard !backup.editing, !library.indexLoadFailed, !library.indexSaveFailed else { throw ProjectBackupError.busy }
-        let sorted = ledger.activeProjectIDs
+        let sorted = ledger.activeProjectIDs.filter { target == nil || $0 == target }
         let split = lastProcessed.flatMap { sorted.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         let ids = Array(sorted.dropFirst(split)) + Array(sorted.prefix(split))
         for id in ids {
+            await Task.yield()
             try Task.checkCancellation()
             if automatic && !automaticPermitted(backup) { throw CancellationError() }
             guard !backup.editing else { throw CancellationError() }
@@ -439,6 +534,7 @@ final class ProjectSyncCoordinator: ObservableObject {
             } catch ProjectSyncWorkInterruption.paused { continue }
         }
         for id in ids {
+            await Task.yield()
             try Task.checkCancellation()
             if automatic && !automaticPermitted(backup) { throw CancellationError() }
             guard !backup.editing else { throw CancellationError() }
@@ -447,10 +543,19 @@ final class ProjectSyncCoordinator: ObservableObject {
             let graph = graphs[id]
             guard graph?.complete != false else { continue }
             if let base = link.base, graph?.revisions.contains(where: { $0.id == base }) != true { continue }
+            // 동일 로컬 저장본/동일 원격 head는 짧은 목록 조회마다 파일·Undo를 재검사하지 않는다.
+            // 원격 적용/삭제/명시 실행에는 항상 직접 fingerprint를 확인한다.
+            if automatic, !link.pendingDelete, !link.pendingRestore, link.trashDate == nil,
+               let base = link.base, graph?.heads.first?.id == base, graph?.heads.count == 1,
+               observedProjects[id] == SyncProjectStamp(project), fingerprints[id] == link.fingerprint,
+               let checked = lastFingerprintCheck[id], Date().timeIntervalSince(checked) < 300 { continue }
             lastProcessed = id
             do {
                 let worked = try await withProjectWork(id) {
-                    let (input, fingerprint) = try input(project, library: library)
+                    let (input, fingerprint) = try await prepareInput(project, library: library)
+                    try checkProjectWork(id)
+                    if automatic && !automaticPermitted(backup) { throw CancellationError() }
+                    guard !backup.editing else { throw CancellationError() }
                     let dirty = link.fingerprint != fingerprint
                     if dirty {
                         try await stageLocal(input, fingerprint: fingerprint, link: link, graph: graph, backup: backup, automatic: automatic)
@@ -478,9 +583,9 @@ final class ProjectSyncCoordinator: ObservableObject {
                         try change(id) { $0.contentRevision = $0.contentRevision ?? $0.base; $0.base = head.id; $0.trashDate = head.createdAt; $0.lastSyncedAt = .now }
                         return true
                     }
-                    // 기본 자동 모드는 기존 미디어만 사용하며 자동 다운로드 ON/명시적 실행은 새 미디어도 설치합니다.
+                    // 이미 연결된 프로젝트는 보관 방식과 무관하게 원본까지 양방향 자동 갱신.
                     if try await apply(head, library: library, backup: backup,
-                                       allowDownload: !automatic || preferences.autoDownload, automatic: automatic) != nil { return true }
+                                       allowDownload: true, automatic: automatic) != nil { return true }
                     return false
                 }
                 if worked { return id }
@@ -501,15 +606,23 @@ final class ProjectSyncCoordinator: ObservableObject {
                     defer { cycleRunning = false; running = false; runningAutomatically = false }
                     try await refreshHeaders(backup: backup, automatic: true)
                     let processed = try await synchronizeOne(library: library, backup: backup, automatic: true)
+                    var installedRemote = false
                     if processed == nil && preferences.autoDownload,
                        let head = cloudOnly(library: library).first(where: { revision in
-                           uploaded.contains(revision.id) && !library.projects.contains(where: { $0.id == revision.projectID })
+                           ledger.shouldKeepRemote(revision.projectID) && uploaded.contains(revision.id) &&
+                           !library.projects.contains(where: { $0.id == revision.projectID })
                        }) {
                         try await downloadAutomatically(head, library: library, backup: backup)
+                        installedRemote = true
                     }
                     // 준비된 작업 및 이미 OS에 전달한 업로드의 확인을 빠르게 이어갑니다.
-                    if processed != nil || ledger.links.values.contains(where: { !$0.isPaused && $0.pendingRevision != nil }) {
+                    if processed != nil || installedRemote || ledger.links.values.contains(where: { !$0.isPaused && $0.pendingRevision != nil }) {
+                        quietChecks = 0
                         nextAttempt = Date().addingTimeInterval(5)
+                    } else {
+                        quietChecks = min(quietChecks + 1, 3)
+                        // 유휴 상태에서는 30→60→120초. 변경 이벤트는 즉시 재예약.
+                        nextAttempt = Date().addingTimeInterval(Double(30 * (1 << max(0, quietChecks - 1))))
                     }
                     errorMessage = nil
                 }
@@ -519,11 +632,11 @@ final class ProjectSyncCoordinator: ObservableObject {
                 // 프로젝트별 실패는 해당 행에서 설명합니다. 계정/목록 조회 실패만 전역에 표시합니다.
                 errorMessage = nil; nextAttempt = Date().addingTimeInterval(60)
             }
-            catch { errorMessage = error.localizedDescription; nextAttempt = Date().addingTimeInterval(60) }
+            catch { errorMessage = syncErrorDescription(error); nextAttempt = Date().addingTimeInterval(60) }
         }
     }
 
-    func syncNow(library: ProjectLibrary, backup: ProjectBackupCoordinator) async throws {
+    func syncNow(library: ProjectLibrary, backup: ProjectBackupCoordinator, projectID: UUID? = nil) async throws {
         guard !running, !backup.busy, !backup.editing else { throw ProjectBackupError.busy }
         try requireManualConditions(backup)
         running = true; cycleRunning = true
@@ -535,15 +648,15 @@ final class ProjectSyncCoordinator: ObservableObject {
             try requireAccount()
             try requireManualConditions(backup)
             guard !backup.editing else { throw ProjectBackupError.editingActive }
-            if try await synchronizeOne(library: library, backup: backup, automatic: false) != nil { continue }
-            guard ledger.activeProjectIDs.contains(where: { ledger.links[$0]?.pendingRevision != nil }) else { break }
+            if try await synchronizeOne(library: library, backup: backup, automatic: false, target: projectID) != nil { continue }
+            guard ledger.activeProjectIDs.contains(where: { (projectID == nil || $0 == projectID) && ledger.links[$0]?.pendingRevision != nil }) else { break }
             try await Task.sleep(for: .seconds(3))
         }
         errorMessage = nil
     }
 
     private func downloadAutomatically(_ head: ProjectSyncRevision, library: ProjectLibrary, backup: ProjectBackupCoordinator) async throws {
-        guard automaticPermitted(backup), preferences.autoDownload, !paused(head.projectID) else { return }
+        guard automaticPermitted(backup), ledger.shouldKeepRemote(head.projectID) else { return }
         if linked(head.projectID) {
             _ = try await withProjectWork(head.projectID) {
                 try await apply(head, library: library, backup: backup, allowDownload: true, automatic: true)
@@ -573,7 +686,9 @@ final class ProjectSyncCoordinator: ObservableObject {
             guard let link, let fp = link.fingerprint, !link.pendingDelete, !link.pendingRestore, link.pendingRevision == nil,
                   let base = link.base, let graph = graphs[head.projectID], graph.complete, graph.heads.count == 1,
                   graph.descends(head.id, from: base) else { throw ProjectBackupError.changed }
-            let local = try input(existing, library: library)
+            let local = try await prepareInput(existing, library: library)
+            try requireAccount(accountEpoch)
+            guard !backup.editing, ledger.links[head.projectID] == link else { throw ProjectBackupError.changed }
             guard fp == local.1 else { throw ProjectBackupError.changed }
             expected = local.1; sources = local.0.sources; prior = graph.revisions.first { $0.id == (link.contentRevision ?? base) }
         }
@@ -604,7 +719,10 @@ final class ProjectSyncCoordinator: ObservableObject {
         else { project = try library.installBackup(restored) }
         let fp = try input(project, library: library).1
         guard project.id == head.projectID else { throw ProjectBackupError.changed }
-        try change(project.id) { $0 = ProjectSyncLink(base: head.id, fingerprint: fp, contentRevision: head.id, lastSyncedAt: .now) }
+        var state = ledger
+        state.links[project.id] = ProjectSyncLink(base: head.id, fingerprint: fp, contentRevision: head.id, lastSyncedAt: .now)
+        state.setStorageException(project.id, false)
+        try commit(state)
         return project
     }
 
@@ -612,6 +730,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         guard !running else { throw ProjectBackupError.busy }
         try requireManualConditions(backup)
         running = true; defer { running = false }
+        try await refreshHeaders(backup: backup, automatic: false)
         if let local = library.projects.first(where: { $0.id == projectID }), !trashed(projectID) {
             // 현재 로컬 편집 가능 상태를 오프라인/충돌에서도 유지. 알려진 안전한 원격 업데이트만 요청 다운로드.
             guard enabled, linked(projectID), let graph = graphs[projectID], graph.complete, graph.heads.count == 1,
@@ -633,10 +752,52 @@ final class ProjectSyncCoordinator: ObservableObject {
         return downloaded
     }
 
+    // 로컬 파일 제거는 원격 삭제와 독립. 최신 단일 head와 실제 cloud payload를 검증한 후만 제거.
+    func canRemoveLocalCopy(_ projectID: UUID) -> Bool {
+        guard enabled, linked(projectID), let link = ledger.links[projectID],
+              !link.pendingDelete, !link.pendingRestore, link.pendingRevision == nil, link.trashDate == nil,
+              let head = graphs[projectID]?.heads.first, graphs[projectID]?.heads.count == 1,
+              !head.deleted, head.id == link.base, uploaded.contains(head.id) else { return false }
+        return true
+    }
+
+    func removeLocalCopy(_ projectID: UUID, library: ProjectLibrary, backup: ProjectBackupCoordinator) async throws {
+        guard !running, !backup.editing else { throw ProjectBackupError.busy }
+        try requireManualConditions(backup)
+        running = true; defer { running = false }
+        try await refreshHeaders(backup: backup, automatic: false)
+        guard canRemoveLocalCopy(projectID), let link = ledger.links[projectID],
+              let project = library.projects.first(where: { $0.id == projectID }),
+              let head = graphs[projectID]?.heads.first, let account = ledger.account,
+              let fp = link.fingerprint, try input(project, library: library).1 == fp else {
+            throw ProjectSyncPolicyError(key: "동기화가 완료된 최신 프로젝트만 이 기기에서 제거할 수 있습니다.")
+        }
+        let accountEpoch = epoch
+        try await backup.transfer("동기화 데이터 확인 중…", requireBackupEnabled: false,
+                                  syncPermission: { self.transferPermitted(backup, automatic: false) }) { _ in
+            let root = try ProjectSyncIO.root(account: account)
+            let manifest = try ProjectSyncIO.readManifest(head, root: root)
+            guard try ProjectBackupCloud.complete(manifest, root: root) else { throw ProjectBackupError.uploadPending }
+        }
+        try requireAccount(accountEpoch)
+        try Task.checkCancellation()
+        guard !backup.editing, ledger.links[projectID] == link, canRemoveLocalCopy(projectID),
+              let current = library.projects.first(where: { $0.id == projectID }),
+              try input(current, library: library).1 == fp else { throw ProjectBackupError.changed }
+        // 예외를 먼저 원자 저장하면 중간 종료에도 자동으로 다시 가져오지 않는다.
+        var state = ledger
+        state.setStorageException(projectID, true)
+        try commit(state)
+        try library.removeSyncedLocalCopy(current)
+        lastFingerprintCheck.removeValue(forKey: projectID)
+        observedProjects.removeValue(forKey: projectID)
+        fingerprints.removeValue(forKey: projectID)
+    }
+
     // 충돌 해결 시 선택한 payload와 모든 확인한 head를 부모로 하는 merge revision을 기록한다.
     // 선택하지 않은 버전은 삭제하지 않고 이전 버전 목록에서 언제든 복사본으로 가져올 수 있다.
     func resolve(_ selected: ProjectSyncRevision, restoring: Bool = false, library: ProjectLibrary,
-                 backup: ProjectBackupCoordinator) async throws {
+                 backup: ProjectBackupCoordinator, expectedHeads: [ProjectSyncRevision]? = nil) async throws {
         guard !running else { throw ProjectBackupError.busy }
         try requireManualConditions(backup)
         running = true; defer { running = false }
@@ -644,6 +805,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         let accountEpoch = epoch
         guard let account = ledger.account else { throw ProjectBackupError.unavailable }
         guard !paused(selected.projectID), let graph = graphs[selected.projectID], graph.complete, graph.heads.contains(selected),
+              expectedHeads == nil || expectedHeads == graph.heads,
               graph.heads.allSatisfy({ uploaded.contains($0.id) }),
               (restoring ? (selected.inTrash && graph.heads.count == 1) : graph.heads.count > 1) else { throw ProjectBackupError.changed }
         if let local = library.projects.first(where: { $0.id == selected.projectID }) {
@@ -655,7 +817,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         }
         let record = ProjectSyncRevision(projectID: selected.projectID, deviceID: backup.deviceID,
             parents: graph.heads.map(\.id), name: selected.name, bytes: selected.bytes,
-            manifestID: selected.manifestID, deleted: restoring ? false : selected.deleted)
+            manifestID: selected.manifestID, deleted: restoring ? false : selected.deleted, deviceKind: backup.syncDeviceKind)
         try await backup.transfer("동기화 버전 확정 중…", requireBackupEnabled: false, syncPermission: { self.transferPermitted(backup, automatic: false) }) { _ in
             let root = try ProjectSyncIO.root(account: account)
             let manifest = try ProjectSyncIO.readManifest(selected, root: root)
@@ -667,6 +829,27 @@ final class ProjectSyncCoordinator: ObservableObject {
         graphs[record.projectID] = ProjectSyncGraph(cache.values.filter { $0.projectID == record.projectID })
     }
 
+    // 주 버전 외의 편집 head를 별도 로컬 프로젝트로 보관한 뒤 확정한다.
+    func resolveKeepingCopies(_ selected: ProjectSyncRevision, library: ProjectLibrary, backup: ProjectBackupCoordinator,
+                              expectedHeads: [ProjectSyncRevision]) async throws {
+        try await refresh(backup: backup)
+        guard let graph = graphs[selected.projectID], graph.complete, graph.heads.count > 1,
+              expectedHeads == graph.heads,
+              graph.heads.contains(selected), !selected.deleted, !paused(selected.projectID),
+              graph.heads.allSatisfy({ uploaded.contains($0.id) }) else { throw ProjectBackupError.changed }
+        if let local = library.projects.first(where: { $0.id == selected.projectID }) {
+            guard let link = ledger.links[selected.projectID], link.pendingRevision == nil,
+                  !link.pendingDelete, !link.pendingRestore,
+                  let fp = link.fingerprint, try input(local, library: library).1 == fp else { throw ProjectBackupError.changed }
+        }
+        for head in graph.heads where head.id != selected.id && !head.deleted {
+            try Task.checkCancellation()
+            _ = try await copyVersion(head, library: library, backup: backup)
+        }
+        // 새 가지가 생겼다면 복사하지 않은 가지까지 합치지 않는다.
+        try await resolve(selected, library: library, backup: backup, expectedHeads: graph.heads)
+    }
+
     func deleteRemote(_ selected: ProjectSyncRevision, library: ProjectLibrary, backup: ProjectBackupCoordinator) async throws {
         guard !running, !backup.editing, !paused(selected.projectID), !library.projects.contains(where: { $0.id == selected.projectID }) else { throw ProjectBackupError.busy }
         try requireManualConditions(backup)
@@ -676,7 +859,8 @@ final class ProjectSyncCoordinator: ObservableObject {
         guard let account = ledger.account, !selected.deleted,
               graphs[selected.projectID]?.heads == [selected], uploaded.contains(selected.id) else { throw ProjectBackupError.changed }
         let record = ProjectSyncRevision(projectID: selected.projectID, deviceID: backup.deviceID, parents: [selected.id],
-            name: selected.name, bytes: selected.bytes, manifestID: selected.manifestID, deleted: true)
+            name: selected.name, bytes: selected.bytes, manifestID: selected.manifestID, deleted: true,
+            deviceKind: backup.syncDeviceKind)
         try await backup.transfer("동기화 버전 확정 중…", requireBackupEnabled: false, syncPermission: { self.transferPermitted(backup, automatic: false) }) { _ in
             let root = try ProjectSyncIO.root(account: account)
             // 이미 게시된 payload를 참조하는 삭제 marker만 기록. 미디어를 다운로드하지 않는다.
@@ -709,7 +893,24 @@ final class ProjectSyncCoordinator: ObservableObject {
 
 private struct ProjectSyncProjectFailure: LocalizedError {
     let underlying: Error
-    var errorDescription: String? { underlying.localizedDescription }
+    var errorDescription: String? { syncErrorDescription(underlying) }
+}
+
+// DATA-002의 공통 오류를 동기화 화면에서 백업 용어로 노출하지 않는다.
+func syncErrorDescription(_ error: Error) -> String {
+    guard let failure = error as? ProjectBackupError else { return error.localizedDescription }
+    let key: String
+    switch failure {
+    case .unavailable: key = "iCloud 동기화를 사용할 수 없습니다."
+    case .invalid: key = "동기화 데이터가 손상되었거나 지원하지 않는 버전입니다."
+    case .missing: key = "동기화에 필요한 미디어를 찾지 못했습니다."
+    case .changed: key = "프로젝트가 변경되었습니다. 다시 동기화해 주세요."
+    case .storage: key = "동기화에 필요한 저장 공간이 부족합니다."
+    case .busy: key = "다른 작업 종료 대기"
+    case .uploadPending: key = "iCloud 저장이 완료되지 않았습니다."
+    case .editingActive, .unsupportedAssets: return error.localizedDescription
+    }
+    return FrameLocalization.text(key)
 }
 private struct ProjectSyncPolicyError: LocalizedError {
     let key: String
@@ -719,6 +920,18 @@ private struct ProjectSyncPolicyError: LocalizedError {
 private struct SyncHeaderResult: Sendable {
     let records: [UUID: ProjectSyncRevision]
     let uploaded: Set<UUID>
+    let graphs: [UUID: ProjectSyncGraph]?
+}
+
+private struct SyncCatalog: Codable, Sendable {
+    let account: Data
+    let records: [UUID: ProjectSyncRevision]
+    let uploaded: Set<UUID>
+    let checkedAt: Date
+}
+private struct SyncCatalogRestore: Sendable {
+    let catalog: SyncCatalog
+    let graphs: [UUID: ProjectSyncGraph]
 }
 
 private struct SyncProjectStamp: Equatable {

@@ -8,6 +8,63 @@ import CoreImage
 
 final class ProjectModelTests: XCTestCase {
 
+    func testSyncStoragePolicyPreservesLegacyPreferencesAndExplicitExclusion() throws {
+        let previous = Data(#"{"mode":"automatic","wifiOnly":true,"chargingOnly":false,"autoDownload":true}"#.utf8)
+        let prefs = try JSONDecoder.projectDecoder.decode(ProjectSyncPreferences.self, from: previous)
+        XCTAssertTrue(prefs.autoDownload)
+        XCTAssertFalse(prefs.connectsNewProjects)
+        var ledger = ProjectSyncLedger()
+        ledger.enabled = true; ledger.preferences = prefs
+        let a = UUID(), b = UUID(), c = UUID()
+        XCTAssertTrue(ledger.shouldKeepRemote(a))
+        ledger.setStorageException(a, true)
+        XCTAssertFalse(ledger.shouldKeepRemote(a))
+        XCTAssertTrue(ledger.shouldKeepRemote(b))
+        ledger.setProjectEnabled(b, value: true)
+        ledger.setProjectEnabled(b, value: false)
+        XCTAssertFalse(ledger.shouldKeepRemote(b))
+        ledger.connectNewProject(c)
+        XCTAssertFalse(ledger.projectEnabled(c))
+        ledger.preferences?.autoConnectNew = true
+        ledger.connectNewProject(c)
+        ledger.connectNewProject(b)
+        XCTAssertTrue(ledger.projectEnabled(c))
+        XCTAssertFalse(ledger.projectEnabled(b))
+        ledger.preferences?.mode = .manual
+        XCTAssertFalse(ledger.shouldKeepRemote(c))
+        let decoded = try JSONDecoder.projectDecoder.decode(ProjectSyncLedger.self, from: JSONEncoder.projectEncoder.encode(ledger))
+        XCTAssertEqual(decoded.localStorageExceptions, Set([a]))
+        XCTAssertTrue(decoded.syncPreferences.connectsNewProjects)
+        ledger.preferences?.mode = .automatic
+        ledger.setStorageException(a, false)
+        XCTAssertTrue(ledger.shouldKeepRemote(a))
+    }
+
+    @MainActor
+    func testSyncRemovesOnlyLocalCopyAndRestoresSameIdentity() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let project = EditProject(name: "Shared", clips: [EditClip(fileName: "clip.mov", sourceDuration: 2, end: 2)])
+        let media = library.projectFile("clip.mov", projectID: project.id)
+        try FileManager.default.createDirectory(at: media.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data([1, 2, 3, 4])
+        try bytes.write(to: media)
+        XCTAssertTrue(library.save(project))
+        let input = try library.backupInput(for: project.id)
+        let cloud = folder.appendingPathComponent("cloud", isDirectory: true)
+        let manifest = try ProjectSyncIO.stage(input, device: UUID(), previous: nil, root: cloud, progress: { _, _ in })
+        try library.removeSyncedLocalCopy(input.project)
+        XCTAssertTrue(library.projects.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: media.path))
+        XCTAssertTrue(ProjectLibrary(documentsDirectory: folder).projects.isEmpty)
+        let staging = library.backupStagingURL()
+        let restored = try XCTUnwrap(ProjectSyncIO.prepare(manifest, base: nil, sources: [:],
+            root: cloud, staging: staging, allowDownload: true, progress: { _, _ in }))
+        XCTAssertEqual(try library.installBackup(restored).id, project.id)
+        XCTAssertEqual(try Data(contentsOf: media), bytes)
+    }
+
     func testSyncModeDefaultsLegacyLedgerAndPersistence() throws {
         var ledger = ProjectSyncLedger()
         ledger.enabled = true

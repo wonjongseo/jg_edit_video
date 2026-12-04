@@ -223,6 +223,13 @@ final class ProjectBackupCoordinator: ObservableObject {
     private static let consentKey = "frame.backup.consent"
     private static let identityKey = "frame.backup.identity"
     let deviceID: UUID
+    var syncDeviceKind: String {
+        #if targetEnvironment(macCatalyst)
+        return "Mac"
+        #else
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #endif
+    }
     private let catalogURL: URL
     private let monitor = NWPathMonitor()
     private let catalogQueue = DispatchQueue(label: "FRAME.backup.catalog", qos: .utility)

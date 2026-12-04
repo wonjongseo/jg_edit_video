@@ -384,3 +384,13 @@ Apple 공통 시간축에서 텍스트/자막 및 기타 트랙 이동의 가속
 ## v1.1.89 — AUDIO-001/BUILD-001/QA-12a
 
 Apple 공통 오리지널 BGM Full 100곡/Lite 대표 5곡/7개 언어를 동일 엔진·원본 ID 및 파일명으로 제공한다. Apple 실제 빌드 및 iPhone/iPad/Mac Catalyst 재생·출력 검증은 대기. Android 보류, 추후 원본 재사용 가능.
+
+## v1.1.90 — DATA-003 / QA-26j
+
+| 공통 기능 | iPhone | iPad | Mac Catalyst | Android |
+|---|---|---|---|---|
+| 통합 홈·설정·자동/수동·보관/대상 선택 | 코드 반영 | Apple 공통 | Apple 공통, 충전 설정 제외 | 보류 |
+| 양방향 미디어·로컬 제거/재가져오기·충돌 복사 | 코드 반영 | Apple 공통 | Apple 공통 | 보류 |
+| 편집 우선·증분·캐시·유휴 backoff·7개 언어 | 코드 반영 | Apple 공통 | Apple 공통 | 보류 |
+
+정적 검사 통과; 실제 Xcode 및 다기기 iCloud·성능·UI 검증 대기. 다른 채팅의 100곡 BGM 변경 보존.

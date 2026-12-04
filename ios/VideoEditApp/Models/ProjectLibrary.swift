@@ -552,31 +552,46 @@ final class ProjectLibrary: ObservableObject {
         UserDefaults.standard.removeObject(forKey: cursorKey(project.id))
     }
 
+    // DATA-003: 동기화 코디네이터의 최신 원격 검증 이후에만 호출한다.
+    // 로컬 목록에서 빠지는 작업도 기존 sync journal의 원복 규칙을 사용한다.
+    func removeSyncedLocalCopy(_ project: EditProject) throws {
+        guard !indexLoadFailed, !indexSaveFailed,
+              projects.contains(where: { $0.id == project.id }) else { throw ProjectBackupError.changed }
+        let manager = FileManager.default
+        let local = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
+        let history = historyURL(for: project.id)
+        let journal = root.appendingPathComponent(".sync-journal-" + UUID().uuidString, isDirectory: true)
+        let priorMedia = journal.appendingPathComponent("media", isDirectory: true)
+        let priorHistory = journal.appendingPathComponent("history.json")
+        try manager.createDirectory(at: journal, withIntermediateDirectories: false)
+        do {
+            try JSONEncoder.projectEncoder.encode(project).write(to: journal.appendingPathComponent("project.json"), options: .atomic)
+            if manager.fileExists(atPath: history.path) { try manager.copyItem(at: history, to: priorHistory) }
+            try manager.moveItem(at: local, to: priorMedia)
+            if manager.fileExists(atPath: history.path) { try manager.removeItem(at: history) }
+            let remaining = projects.filter { $0.id != project.id }
+            guard persistIndex(remaining) else { throw ProjectError.projectIndexUnavailable }
+            try Data([1]).write(to: journal.appendingPathComponent("committed"), options: .atomic)
+            projects = remaining
+            // 커서는 이 기기의 재편집 위치로 보존한다.
+            try? manager.removeItem(at: journal)
+        } catch {
+            do { try rollbackSyncJournal(journal) }
+            catch { indexSaveFailed = true }
+            throw error
+        }
+    }
+
     // 백업 전에는 확정 저장된 모델과 같은 revision의 Undo/Redo만 캡처합니다.
     func backupInput(for projectID: UUID) throws -> ProjectBackupInput {
+        try backupInputRequest(for: projectID).load()
+    }
+
+    func backupInputRequest(for projectID: UUID) throws -> ProjectBackupInputRequest {
         guard !indexLoadFailed, !indexSaveFailed,
               let project = projects.first(where: { $0.id == projectID }) else { throw ProjectError.projectIndexUnavailable }
-        let history = loadHistory(projectID: projectID)
-        guard history.revision == project.historyRevision else { throw ProjectBackupError.invalid }
-        let folder = root.appendingPathComponent(projectID.uuidString, isDirectory: true)
-        var names = ProjectBackupInput.requiredFiles(project: project, history: history)
-        // 아직 레이어에 사용하지 않은 사용자 글꼴도 프로젝트의 자산입니다.
-        let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        for url in urls where url.lastPathComponent.hasPrefix("font_") && ["ttf", "otf"].contains(url.pathExtension.lowercased()) {
-            names.insert(url.lastPathComponent)
-        }
-        var sources: [String: URL] = [:]
-        for name in names {
-            guard ProjectBackupIO.safeName(name) else { throw ProjectBackupError.invalid }
-            let local = projectFile(name, projectID: projectID)
-            if FileManager.default.fileExists(atPath: local.path) {
-                sources[name] = local
-            } else if let builtIn = StickerGIFLibrary.url(name) {
-                // Full/Lite 간 이동 시 원래 사용한 GIF가 상대쪽 번들에 없어도 복원합니다.
-                sources[name] = builtIn
-            } else { throw ProjectBackupError.missing }
-        }
-        return ProjectBackupInput(project: project, history: history, cursor: editorCursor(for: project), sources: sources)
+        return ProjectBackupInputRequest(project: project, cursor: editorCursor(for: project),
+            folder: root.appendingPathComponent(projectID.uuidString, isDirectory: true), historyURL: historyURL(for: projectID))
     }
 
     // 기존 프로젝트 root와 같은 volume에 받은 데이터만 설치하여 대량 미디어 재복사 방지.
