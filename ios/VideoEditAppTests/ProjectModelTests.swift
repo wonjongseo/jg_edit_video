@@ -8,6 +8,63 @@ import CoreImage
 
 final class ProjectModelTests: XCTestCase {
 
+    func testSyncStoragePolicyPreservesLegacyPreferencesAndExplicitExclusion() throws {
+        let previous = Data(#"{"mode":"automatic","wifiOnly":true,"chargingOnly":false,"autoDownload":true}"#.utf8)
+        let prefs = try JSONDecoder.projectDecoder.decode(ProjectSyncPreferences.self, from: previous)
+        XCTAssertTrue(prefs.autoDownload)
+        XCTAssertFalse(prefs.connectsNewProjects)
+        var ledger = ProjectSyncLedger()
+        ledger.enabled = true; ledger.preferences = prefs
+        let a = UUID(), b = UUID(), c = UUID()
+        XCTAssertTrue(ledger.shouldKeepRemote(a))
+        ledger.setStorageException(a, true)
+        XCTAssertFalse(ledger.shouldKeepRemote(a))
+        XCTAssertTrue(ledger.shouldKeepRemote(b))
+        ledger.setProjectEnabled(b, value: true)
+        ledger.setProjectEnabled(b, value: false)
+        XCTAssertFalse(ledger.shouldKeepRemote(b))
+        ledger.connectNewProject(c)
+        XCTAssertFalse(ledger.projectEnabled(c))
+        ledger.preferences?.autoConnectNew = true
+        ledger.connectNewProject(c)
+        ledger.connectNewProject(b)
+        XCTAssertTrue(ledger.projectEnabled(c))
+        XCTAssertFalse(ledger.projectEnabled(b))
+        ledger.preferences?.mode = .manual
+        XCTAssertFalse(ledger.shouldKeepRemote(c))
+        let decoded = try JSONDecoder.projectDecoder.decode(ProjectSyncLedger.self, from: JSONEncoder.projectEncoder.encode(ledger))
+        XCTAssertEqual(decoded.localStorageExceptions, Set([a]))
+        XCTAssertTrue(decoded.syncPreferences.connectsNewProjects)
+        ledger.preferences?.mode = .automatic
+        ledger.setStorageException(a, false)
+        XCTAssertTrue(ledger.shouldKeepRemote(a))
+    }
+
+    @MainActor
+    func testSyncRemovesOnlyLocalCopyAndRestoresSameIdentity() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let project = EditProject(name: "Shared", clips: [EditClip(fileName: "clip.mov", sourceDuration: 2, end: 2)])
+        let media = library.projectFile("clip.mov", projectID: project.id)
+        try FileManager.default.createDirectory(at: media.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data([1, 2, 3, 4])
+        try bytes.write(to: media)
+        XCTAssertTrue(library.save(project))
+        let input = try library.backupInput(for: project.id)
+        let cloud = folder.appendingPathComponent("cloud", isDirectory: true)
+        let manifest = try ProjectSyncIO.stage(input, device: UUID(), previous: nil, root: cloud, progress: { _, _ in })
+        try library.removeSyncedLocalCopy(input.project)
+        XCTAssertTrue(library.projects.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: media.path))
+        XCTAssertTrue(ProjectLibrary(documentsDirectory: folder).projects.isEmpty)
+        let staging = library.backupStagingURL()
+        let restored = try XCTUnwrap(ProjectSyncIO.prepare(manifest, base: nil, sources: [:],
+            root: cloud, staging: staging, allowDownload: true, progress: { _, _ in }))
+        XCTAssertEqual(try library.installBackup(restored).id, project.id)
+        XCTAssertEqual(try Data(contentsOf: media), bytes)
+    }
+
     func testSyncModeDefaultsLegacyLedgerAndPersistence() throws {
         var ledger = ProjectSyncLedger()
         ledger.enabled = true
@@ -3696,13 +3753,22 @@ final class ProjectModelTests: XCTestCase {
     }
 
 
-    func testAudioCatalogRemovesMusicAndPreservesEffectsAndSearch() throws {
-        XCTAssertTrue(AudioCatalog.music.isEmpty)
-        XCTAssertTrue(AudioCatalog.libraryMusic.isEmpty)
-        XCTAssertTrue(AudioCatalog.musicCategories.isEmpty)
+    func testAudioCatalogOriginalMusicAndPreservesEffectsAndSearch() throws {
+        #if JG_LITE_RESOURCES
+        let count = 5, categories = 5
+        #else
+        let count = 100, categories = 20
+        #endif
+        XCTAssertEqual(AudioCatalog.music.count, count)
+        XCTAssertEqual(AudioCatalog.libraryMusic.count, count)
+        XCTAssertEqual(AudioCatalog.musicCategories.count, categories)
+        #if !JG_LITE_RESOURCES
+        XCTAssertTrue(AudioCatalog.musicCategories.allSatisfy { $0.1.count == 5 })
+        XCTAssertEqual(AudioCatalog.music.last?.id, "frame_original_bgm_v1_100")
+        #endif
         XCTAssertEqual(AudioCatalog.effects.count, 58)
-        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, 58)
-        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, 58)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, count + 58)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, count + 58)
         XCTAssertEqual(AudioCatalog.effects.first?.title, "팝")
         XCTAssertEqual(AudioCatalog.effects[8].title, "버튼 톡")
         XCTAssertEqual(AudioCatalog.effects[8].fileName, "frame_sfx_8.caf")
@@ -3712,14 +3778,70 @@ final class ProjectModelTests: XCTestCase {
         #else
         XCTAssertEqual(AudioCatalog.libraryEffects.count, 58)
         #endif
-        XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "전체", search: "").isEmpty)
-        XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "여행", search: "햇살").isEmpty)
+        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "전체", search: "").count, count)
+        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "vlog", search: "아침 Morning 朝").map(\.id),
+                       ["frame_original_bgm_v1_01"])
+        XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "travel", search: "햇살").isEmpty)
         XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), ["버튼 톡"])
-        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
-                       ["sfx-팝"])
+        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["frame_original_bgm_v1_01", "sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
+                       ["frame_original_bgm_v1_01", "sfx-팝"])
         XCTAssertEqual(AudioCatalog.removingRetiredMusicIDs(from: "music-0|sfx-팝|music-49|new-music-1"),
                        "sfx-팝|new-music-1")
         XCTAssertEqual(AudioCatalog.effects[0].duration, 0.16, accuracy: 0.0001)
+    }
+
+    func testBuiltInMusicCatalogLocalizesAndContainsPlayableFiles() throws {
+        let root = try XCTUnwrap(AudioCatalog.musicResourceDirectory)
+        let ko = AudioCatalog.loadMusicCatalog(from: root, language: "ko-KR")
+        let ja = AudioCatalog.loadMusicCatalog(from: root, language: "ja-JP")
+        let en = AudioCatalog.loadMusicCatalog(from: root, language: "en-US")
+        XCTAssertEqual(ko.first?.title, "아침의 작은 행복")
+        XCTAssertEqual(ja.first?.title, "朝の小さな幸せ")
+        XCTAssertEqual(en.first?.title, "Morning Little Things")
+        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "fr").first?.title, "Les petits bonheurs du matin")
+        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "zh-Hans").first?.title, "清晨的小幸福")
+        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "es").first?.title, "Pequeñas alegrías matutinas")
+        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "de").first?.title, "Kleine Freuden am Morgen")
+        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "xx"), en)
+        XCTAssertEqual(ko.map(\.id), ja.map(\.id))
+        XCTAssertEqual(ja.map(\.fileName), en.map(\.fileName))
+        let first = try XCTUnwrap(AudioCatalog.music.first)
+        XCTAssertEqual(first.displayTitle(language: "zh_Hans_CN"), "清晨的小幸福")
+        XCTAssertEqual(first.displayTitle(language: "fr"), "Les petits bonheurs du matin")
+        XCTAssertEqual(first.displayCategory(language: "es"), "Videoblog")
+        XCTAssertTrue(first.matches("清晨 matin Morgen"))
+        XCTAssertEqual(AudioCatalog.musicResourceURL(for: ko[0]), AudioCatalog.musicResourceURL(for: first))
+        for entry in AudioCatalog.music {
+            let url = try XCTUnwrap(AudioCatalog.musicResourceURL(for: entry))
+            let player = try AVAudioPlayer(contentsOf: url)
+            XCTAssertTrue(player.prepareToPlay())
+            XCTAssertEqual(player.duration, entry.duration, accuracy: 0.2)
+        }
+    }
+
+    @MainActor
+    func testBuiltInMusicAuditionAndProjectCopyAreIndependent() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let id = UUID()
+        let folder = library.projectFile("placeholder", projectID: id).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let entry = try XCTUnwrap(AudioCatalog.music.first)
+        let source = try XCTUnwrap(AudioCatalog.musicResourceURL(for: entry))
+        let audition = try await library.prepareAudioAudition(entry, projectID: id)
+        XCTAssertEqual(audition, source)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.projectFile(entry.fileName, projectID: id).path))
+        let name = try await library.prepareBuiltInAudio(entry, projectID: id)
+        XCTAssertEqual(name, entry.fileName)
+        let destination = library.projectFile(name, projectID: id)
+        XCTAssertNotEqual(destination, source)
+        XCTAssertEqual(try Data(contentsOf: destination), try Data(contentsOf: source))
+        let audio = try AVAudioFile(forReading: destination)
+        XCTAssertGreaterThan(audio.length, 0)
+        let second = try await library.prepareBuiltInAudio(entry, projectID: id)
+        XCTAssertEqual(second, name)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [name])
     }
 
     @MainActor

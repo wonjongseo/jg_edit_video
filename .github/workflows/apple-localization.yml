@@ -26,3 +26,5 @@ jobs:
           python3 ios/scripts/verify_editor_recent_layout.py
       - name: Verify timeline edge scroll and trim routing
         run: python3 ios/scripts/verify_editor_architecture.py
+      - name: Verify Full and Lite built-in music resources
+        run: python3 ios/scripts/verify_build_resources.py

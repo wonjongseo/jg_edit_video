@@ -6,12 +6,16 @@ struct ProjectSyncView: View {
     @EnvironmentObject private var sync: ProjectSyncCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @State private var consent = false
+    @State private var initialSelection = Set<UUID>()
+    @State private var connectNew = false
     @State private var operation: Task<Void, Never>?
     @State private var managementSession = UUID()
     @State private var failure: String?
     @State private var selection: ProjectSyncRevision?
+    @State private var selectionHeads: [ProjectSyncRevision] = []
     @State private var restoreSelection = false
     @State private var remoteDelete: ProjectSyncRevision?
+    @State private var keepCopies = false
     let initialProjectID: UUID?
 
     init(initialProjectID: UUID? = nil) { self.initialProjectID = initialProjectID }
@@ -57,8 +61,10 @@ struct ProjectSyncView: View {
     var body: some View {
         Form {
             accountSection
-            preferencesSection
             if sync.enabled {
+                preferencesSection
+                targetSection
+                conditionsSection
                 statusSection
                 projectSection
                 cloudSection
@@ -89,7 +95,10 @@ struct ProjectSyncView: View {
     private var accountSection: some View {
         Section("기기 간 동기화") {
             Toggle("프로젝트 동기화 사용", isOn: Binding(get: { sync.enabled }, set: { value in
-                if value { consent = true }
+                if value {
+                    initialSelection = []; connectNew = sync.usesCurrentAccount && sync.preferences.connectsNewProjects
+                    consent = true
+                }
                 else { start { try await sync.updateEnabled(false, backup: backup) } }
             })).disabled(locked)
             Text("선택한 프로젝트만 같은 Apple 계정의 기기에서 공유합니다. 기존 자동 백업과 별개입니다.")
@@ -105,11 +114,37 @@ struct ProjectSyncView: View {
                 Text("Apple 계정을 확인하거나 다시 동기화에 동의하세요. 로컬 데이터는 유지됩니다.")
                     .font(.caption).foregroundStyle(.orange)
             }
-        }.confirmationDialog("프로젝트 동기화 사용", isPresented: $consent, titleVisibility: .visible) {
-            Button("동기화 켜기") { start { try await sync.updateEnabled(true, backup: backup) } }
-            Button("취소", role: .cancel) {}
-        } message: {
-            Text("동기화에 선택한 프로젝트의 미디어와 편집 정보가 본인의 iCloud에 저장됩니다. 계정 변경 시 기존 로컬 작업은 보존되고 다시 동의해야 합니다.")
+        }.sheet(isPresented: $consent) {
+            NavigationStack {
+                Form {
+                    Section {
+                        Text("동기화에 선택한 프로젝트의 미디어와 편집 정보가 본인의 iCloud에 저장됩니다. 계정 변경 시 기존 로컬 작업은 보존되고 다시 동의해야 합니다.")
+                    }
+                    if sync.needsInitialSelection {
+                        Section("기존 프로젝트 선택") {
+                            ForEach(projects.filter { !sync.usesCurrentAccount || sync.ledger.links[$0.id] == nil }) { project in
+                                Toggle(project.name, isOn: Binding(get: { initialSelection.contains(project.id) }, set: {
+                                    if $0 { initialSelection.insert(project.id) } else { initialSelection.remove(project.id) }
+                                }))
+                            }
+                            Toggle("새 프로젝트 자동 연결", isOn: $connectNew)
+                            Text("선택하지 않은 프로젝트는 이 기기에만 유지됩니다.").font(.caption)
+                        }
+                    }
+                }
+                .navigationTitle("프로젝트 동기화 사용").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("취소") { consent = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("동기화 켜기") {
+                            let selected = initialSelection
+                            let newValue = sync.needsInitialSelection ? connectNew : nil
+                            consent = false
+                            start { try await sync.updateEnabled(true, backup: backup, selected: selected, connectNew: newValue) }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -118,29 +153,69 @@ struct ProjectSyncView: View {
             var preferences = sync.preferences
             preferences[keyPath: keyPath] = value
             do { try sync.updatePreferences(preferences, backup: backup) }
-            catch { failure = error.localizedDescription }
+            catch { failure = syncErrorDescription(error) }
         })
     }
 
     private var preferencesSection: some View {
         Section("동기화 방식") {
-            Picker("동기화 방식", selection: preferenceBinding(\.mode)) {
-                Text("자동 동기화 (권장)").tag(ProjectSyncMode.automatic)
-                Text("수동 동기화").tag(ProjectSyncMode.manual)
-            }.pickerStyle(.inline)
-            Text(LocalizedStringKey(sync.preferences.mode == .automatic
-                 ? "앱 실행 및 편집 종료 후 변경사항을 자동으로 동기화합니다."
-                 : "지금 동기화 또는 다운로드를 선택한 경우에만 실행합니다."))
+            VStack(alignment: .leading, spacing: 14) {
+                modeRow(.automatic, title: "자동 동기화 (권장)", detail: "편집 종료 후 변경 사항을 양방향으로 자동 동기화합니다.")
+                if sync.preferences.mode == .automatic {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("프로젝트 보관 방식").font(.subheadline.weight(.semibold))
+                        Picker("프로젝트 보관 방식", selection: preferenceBinding(\.autoDownload)) {
+                            Text("필요할 때 가져오기 (권장)").tag(false)
+                            Text("모든 공유 프로젝트 보관").tag(true)
+                        }.pickerStyle(.inline).labelsHidden()
+                        Text(LocalizedStringKey(sync.preferences.autoDownload
+                            ? "공유 프로젝트를 이 기기에 미리 저장합니다. 저장 공간을 사용합니다."
+                            : "다른 기기의 프로젝트도 목록에 표시하며, 열 때 필요한 파일만 가져옵니다."))
+                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.leading, 28)
+                }
+                Divider()
+                modeRow(.manual, title: "수동 동기화", detail: "직접 요청할 때만 변경 사항을 확인하고 동기화합니다.")
+            }
+        }.disabled(locked)
+    }
+
+    private func modeRow(_ mode: ProjectSyncMode, title: LocalizedStringKey, detail: LocalizedStringKey) -> some View {
+        let selected = sync.preferences.mode == mode
+        return Button {
+            preferenceBinding(\.mode).wrappedValue = mode
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText)
+                    Text(detail).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
+                Spacer(minLength: 0)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var targetSection: some View {
+        Section("동기화 대상") {
+            Toggle("새 프로젝트 자동 연결", isOn: Binding(get: { sync.preferences.connectsNewProjects }, set: {
+                preferenceBinding(\.autoConnectNew).wrappedValue = $0
+            }))
+            Text("새로 생성한 프로젝트를 동기화 대상에 추가합니다. 기존 프로젝트의 설정은 유지됩니다.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
+        }.disabled(locked)
+    }
+
+    private var conditionsSection: some View {
+        Section("동기화 실행 조건") {
             Toggle("Wi-Fi에서만 동기화", isOn: preferenceBinding(\.wifiOnly))
             #if !targetEnvironment(macCatalyst)
             Toggle("충전 중에만 동기화", isOn: preferenceBinding(\.chargingOnly))
             #endif
-            if sync.preferences.mode == .automatic {
-                Toggle("프로젝트 자동 다운로드", isOn: preferenceBinding(\.autoDownload))
-                Text("다른 기기의 프로젝트와 새 원본 미디어를 자동으로 다운로드합니다. 저장 공간을 사용할 수 있습니다.")
-                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
-            }
+            Text("편집 및 내보내기 중에는 자동 동기화를 일시 중지합니다.")
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
             Text("백업 설정과 별도로 이 기기에 저장됩니다.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
         }.disabled(locked)
@@ -153,7 +228,7 @@ struct ProjectSyncView: View {
                     : backup.busy ? backup.status : "동기화 확인 중…"))
                 if !waitingForAutomaticWork, backup.busy, backup.totalBytes > 0 {
                     ProgressView(value: backup.progress)
-                    Text("파일 준비·다운로드 진행률").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Text("파일 준비·가져오기 진행률").font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
                 else { ProgressView() }
                 if operation != nil { Button("취소", role: .cancel) { operation?.cancel() } }
@@ -171,7 +246,7 @@ struct ProjectSyncView: View {
                 Text("일부 버전 관계를 아직 확인하지 못했습니다. 확인될 때까지 자동 적용하지 않습니다.")
                     .font(.caption).foregroundStyle(.orange)
             }
-            Button("동기화 목록 새로고침") { perform { try await sync.refresh(backup: backup) } }.disabled(transferLocked)
+            Button("변경 사항 확인") { perform { try await sync.refresh(backup: backup) } }.disabled(transferLocked)
             Button("지금 동기화") { perform { try await sync.syncNow(library: library, backup: backup) } }.disabled(transferLocked)
             Text("편집 중에는 프로젝트 적용과 전송을 중단합니다. iCloud에 전달한 전송은 앱을 닫아도 계속될 수 있습니다.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
@@ -179,13 +254,13 @@ struct ProjectSyncView: View {
     }
 
     private var projectSection: some View {
-        Section("이 기기의 프로젝트") {
+        Section("동기화 프로젝트 관리") {
             ForEach(projectRows) { row in
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle(row.name, isOn: Binding(get: { sync.linked(row.id) }, set: { value in
                         // 이 설정은 로컬 ledger만 변경합니다. 현재 동기화 중에도 OFF를 받을 수 있어야 합니다.
                         do { try sync.updateLinked(row.id, value: value, backup: backup) }
-                        catch { failure = error.localizedDescription }
+                        catch { failure = syncErrorDescription(error) }
                     })).disabled(!sync.canChangeProjectSettings)
                     HStack(spacing: 6) {
                         if row.state == ProjectSyncStatus.syncing.rawValue { ProgressView().controlSize(.mini) }
@@ -199,7 +274,7 @@ struct ProjectSyncView: View {
                             .font(.caption2).foregroundStyle(AppTheme.secondaryText)
                     }
                     if row.hasRemoteUpdate {
-                        Button("새 버전 다운로드") { perform {
+                        Button("최신 버전으로 동기화") { perform {
                             _ = try await sync.open(row.id, library: library, backup: backup)
                         } }.disabled(transferLocked)
                     }
@@ -216,7 +291,7 @@ struct ProjectSyncView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     revisionLabel(revision)
                     HStack {
-                        Button("다운로드") { perform { _ = try await sync.open(revision.projectID, library: library, backup: backup) } }
+                        Button("이 기기로 가져오기") { perform { _ = try await sync.open(revision.projectID, library: library, backup: backup) } }
                             .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                         if !library.projects.contains(where: { $0.id == revision.projectID }) {
                             Spacer()
@@ -238,15 +313,19 @@ struct ProjectSyncView: View {
     }
 
     private var conflictSection: some View {
-        Section("동기화 충돌") {
+        Section("편집 버전 확인 필요") {
             ForEach(conflicts) { graph in
                 VStack(alignment: .leading, spacing: 10) {
                     Text(graph.heads.first?.name ?? "").font(.headline)
                     ForEach(graph.heads) { revision in
                         VStack(alignment: .leading, spacing: 5) {
                             revisionLabel(revision)
-                            Button("이 버전 선택") { selection = revision; restoreSelection = false }
+                            Button("이 버전 선택") { selectionHeads = graph.heads; selection = revision; restoreSelection = false; keepCopies = false }
                                 .disabled(transferLocked || sync.paused(revision.projectID) || !sync.uploaded.contains(revision.id))
+                            if !revision.deleted {
+                                Button("모든 편집본 보관 (권장)") { selectionHeads = graph.heads; selection = revision; restoreSelection = false; keepCopies = true }
+                                    .disabled(transferLocked || sync.paused(revision.projectID) || !graph.heads.allSatisfy { sync.uploaded.contains($0.id) })
+                            }
                             Button("복사본으로 가져오기") { perform { _ = try await sync.copyVersion(revision, library: library, backup: backup) } }
                                 .disabled(transferLocked || !sync.uploaded.contains(revision.id))
                         }.buttonStyle(.bordered)
@@ -257,12 +336,21 @@ struct ProjectSyncView: View {
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
         }.confirmationDialog("동기화 버전 선택", isPresented: Binding(get: { selection != nil && !restoreSelection }, set: { if !$0 { selection = nil } }), titleVisibility: .visible) {
             Button("이 버전으로 확정") {
-                if let selected = selection { perform { try await sync.resolve(selected, library: library, backup: backup) } }
+                if let selected = selection {
+                    let copies = keepCopies
+                    let heads = selectionHeads
+                    perform {
+                        if copies { try await sync.resolveKeepingCopies(selected, library: library, backup: backup, expectedHeads: heads) }
+                        else { try await sync.resolve(selected, library: library, backup: backup, expectedHeads: heads) }
+                    }
+                }
                 selection = nil
             }
             Button("취소", role: .cancel) { selection = nil }
         } message: {
-            Text("선택한 내용을 공유 버전으로 기록합니다. 다른 버전은 삭제하지 않습니다.")
+            Text(LocalizedStringKey(keepCopies
+                ? "선택한 버전을 공유하고 다른 편집본은 별도 로컬 프로젝트로 보관합니다."
+                : "선택한 내용을 공유 버전으로 기록합니다. 다른 버전은 삭제하지 않습니다."))
         }
     }
 
@@ -323,7 +411,7 @@ struct ProjectSyncView: View {
                 Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: revision.bytes), countStyle: .file))
             }.font(.caption).foregroundStyle(AppTheme.secondaryText)
             HStack {
-                Text(String(revision.deviceID.uuidString.prefix(8))).font(.caption.monospaced())
+                Text(revision.displayDevice).font(.caption.monospaced())
                 if revision.deleted { Text("삭제 버전").font(.caption).foregroundStyle(.orange) }
                 if !sync.uploaded.contains(revision.id) { Text("동기화 대기").font(.caption).foregroundStyle(.orange) }
             }
@@ -342,7 +430,7 @@ struct ProjectSyncView: View {
             defer { operation = nil }
             do { try await action() }
             catch is CancellationError {}
-            catch let error { failure = error.localizedDescription }
+            catch let error { failure = syncErrorDescription(error) }
         }
     }
 }

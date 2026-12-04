@@ -14,15 +14,119 @@ struct AudioCatalogEntry: Identifiable, Equatable, Sendable {
     let fileName: String
     let bpm: Double?
     let duration: Double
+    // 음악의 카테고리 키는 언어와 독립적이며 표시명/검색어만 현지화합니다.
+    let categoryLabel: String
+    let keywords: [String]
+    let localizedTitles: [String: String]
+    let localizedCategories: [String: String]
+
+    init(kind: Kind, index: Int, title: String, category: String, id: String, fileName: String,
+         bpm: Double?, duration: Double, categoryLabel: String? = nil, keywords: [String] = [],
+         localizedTitles: [String: String] = [:], localizedCategories: [String: String] = [:]) {
+        self.kind = kind; self.index = index; self.title = title; self.category = category
+        self.id = id; self.fileName = fileName; self.bpm = bpm; self.duration = duration
+        self.categoryLabel = categoryLabel ?? category; self.keywords = keywords
+        self.localizedTitles = localizedTitles; self.localizedCategories = localizedCategories
+    }
+
+    private func localized(_ values: [String: String], fallback: String, language: String) -> String {
+        guard !values.isEmpty else { return FrameLocalization.text(fallback, language: language) }
+        let key = FrameLocalization.resolvedLanguage(language.replacingOccurrences(of: "_", with: "-"),
+                                                     available: Array(values.keys))
+        return values[key] ?? values["en"] ?? fallback
+    }
+
+    func displayTitle(language: String) -> String {
+        localized(localizedTitles, fallback: title, language: language)
+    }
+
+    func displayCategory(language: String) -> String {
+        localized(localizedCategories, fallback: categoryLabel, language: language)
+    }
+
     func matches(_ search: String) -> Bool {
-        let fields = [title, category, kind == .music ? "음악 music BGM" : "효과음 sound sfx"]
+        let fields = [title, category, categoryLabel, kind == .music ? "음악 music BGM" : "효과음 sound sfx"] + keywords
+        // 음악의 모든 언어 제목/카테고리는 이미 키워드에 있어 문자열 리소스를 반복 조회하지 않습니다.
+        if kind == .music {
+            let searchable = fields + [id, fileName]
+            return search.split(whereSeparator: { $0.isWhitespace }).allSatisfy { token in
+                searchable.contains { $0.localizedStandardContains(String(token)) }
+            }
+        }
         return FrameLocalization.catalogMatches(search, fields: fields)
     }
 }
 
 enum AudioCatalog {
-    // 기존 합성 음악 전량 제거. 새 음원은 별도 승인 후 새로운 ID/파일명으로 등록합니다.
-    static let music: [AudioCatalogEntry] = []
+    private struct MusicDocument: Decodable {
+        let schemaVersion: Int
+        let packId: String
+        let tracks: [MusicTrack]
+    }
+    private struct MusicTrack: Decodable {
+        let id: String
+        let type: String
+        let file: String
+        let title: [String: String]
+        let categoryId: String
+        let category: [String: String]
+        let bpm: Double
+        let durationSeconds: Double
+        let keywords: [String]
+    }
+
+    // 빌드별 실제 번들만 읽습니다. 음원 데이터를 한꺼번에 메모리에 올리지 않습니다.
+    static var musicResourceDirectory: URL? {
+        #if JG_LITE_RESOURCES
+        let path = "ResourcesLite/BuiltInMusic"
+        #else
+        let path = "BuiltInMusic"
+        #endif
+        return Bundle.main.resourceURL?.appendingPathComponent(path, isDirectory: true)
+    }
+
+    static let music: [AudioCatalogEntry] = {
+        guard let directory = musicResourceDirectory else { return [] }
+        // 정적 캐시는 언어와 독립적입니다. 화면은 현재 앱 언어로 표시만 변경합니다.
+        return loadMusicCatalog(from: directory, language: "en")
+    }()
+
+    static func loadMusicCatalog(from directory: URL, language: String) -> [AudioCatalogEntry] {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("catalog.json")),
+              let document = try? decoder.decode(MusicDocument.self, from: data),
+              document.schemaVersion == 1, document.packId == "frame_original_bgm_v1" else { return [] }
+        var ids = Set<String>(), files = Set<String>()
+        return document.tracks.compactMap { track in
+            let fileName = URL(fileURLWithPath: track.file).lastPathComponent
+            let languageKey = FrameLocalization.resolvedLanguage(language.replacingOccurrences(of: "_", with: "-"),
+                                                                 available: Array(track.title.keys))
+            guard track.type == "music", track.id.hasPrefix("frame_original_bgm_v1_"),
+                  let number = Int(track.id.dropFirst("frame_original_bgm_v1_".count)), number > 0,
+                  fileName.hasPrefix("frame_bgm_"), fileName.hasSuffix(".m4a"),
+                  track.file == "full_m4a/" + fileName, !track.categoryId.isEmpty,
+                  track.bpm.isFinite, track.bpm > 0, track.durationSeconds.isFinite, track.durationSeconds > 0,
+                  let title = track.title[languageKey] ?? track.title["en"], !title.isEmpty,
+                  let category = track.category[languageKey] ?? track.category["en"], !category.isEmpty,
+                  FileManager.default.fileExists(atPath: directory.appendingPathComponent(track.file).path),
+                  !ids.contains(track.id), !files.contains(fileName) else { return nil }
+            ids.insert(track.id); files.insert(fileName)
+            let keywords = track.keywords + Array(track.title.values) + Array(track.category.values)
+            return AudioCatalogEntry(kind: .music, index: number - 1, title: title, category: track.categoryId,
+                                     id: track.id, fileName: fileName, bpm: track.bpm, duration: track.durationSeconds,
+                                     categoryLabel: category, keywords: keywords.sorted(),
+                                     localizedTitles: track.title, localizedCategories: track.category)
+        }
+    }
+
+    static func musicResourceURL(for entry: AudioCatalogEntry) -> URL? {
+        guard entry.kind == .music,
+              let registered = music.first(where: { $0.id == entry.id && $0.fileName == entry.fileName }),
+              let root = musicResourceDirectory else { return nil }
+        let url = root.appendingPathComponent("full_m4a", isDirectory: true).appendingPathComponent(registered.fileName)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
 
     private static let fullSoundCategories: [(String, [String])] =
         [("기본", ["팝","차임","클릭","스윕","띵","통통","알림","카운트"]),
@@ -47,7 +151,7 @@ enum AudioCatalog {
     }
     static let all = music + effects
 
-    // Full/Lite 모두 새 음악 등록 전까지 비어 있습니다. 효과음 번호는 재할당하지 않습니다.
+    // 음악은 각 빌드의 번들 카탈로그에서 제공하고 효과음 번호는 재할당하지 않습니다.
     static let libraryMusic = music
     #if JG_LITE_RESOURCES
     static let libraryEffects = effects.filter { [0, 1, 2, 3, 8, 13, 18, 23, 28, 33].contains($0.index) }
@@ -62,7 +166,17 @@ enum AudioCatalog {
             return titles.isEmpty ? nil : (category, titles)
         }
     }
-    static let musicCategories: [(String, [String])] = []
+    static let musicCategories: [(String, [String])] = {
+        var seen = Set<String>()
+        return libraryMusic.compactMap { entry in
+            guard seen.insert(entry.category).inserted else { return nil }
+            return (entry.category, libraryMusic.filter { $0.category == entry.category }.map(\.title))
+        }
+    }()
+    static func categoryTitle(_ key: String, language: String) -> String {
+        libraryMusic.first { $0.category == key }?.displayCategory(language: language)
+            ?? FrameLocalization.text(key, language: language)
+    }
     static let soundCategories = visibleCategories(fullSoundCategories, entries: libraryEffects)
 
     // 삭제된 음악의 즐겨찾기/최근 사용 ID만 제거합니다. 프로젝트 미디어와 효과음은 건드리지 않습니다.

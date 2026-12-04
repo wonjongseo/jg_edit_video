@@ -117,6 +117,40 @@ struct ProjectBackupInput: @unchecked Sendable {
     }
 }
 
+// UI actor는 불변 스냅샷과 경로만 제공하고, 반복적인 Undo JSON 및 파일 검사는 작업 큐에서 실행 가능.
+struct ProjectBackupInputRequest: @unchecked Sendable {
+    let project: EditProject
+    let cursor: Double
+    let folder: URL
+    let historyURL: URL
+
+    func load() throws -> ProjectBackupInput {
+        try Task.checkCancellation()
+        var history = EditorHistory()
+        if let data = try? Data(contentsOf: historyURL),
+           let decoded = try? JSONDecoder.projectDecoder.decode(EditorHistory.self, from: data),
+           decoded.revision == project.historyRevision {
+            history = EditorHistory(undo: Array(decoded.undo.suffix(50)), redo: Array(decoded.redo.suffix(50)), revision: decoded.revision)
+        }
+        guard history.revision == project.historyRevision else { throw ProjectBackupError.invalid }
+        var names = ProjectBackupInput.requiredFiles(project: project, history: history)
+        let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        for url in urls where url.lastPathComponent.hasPrefix("font_") && ["ttf", "otf"].contains(url.pathExtension.lowercased()) {
+            names.insert(url.lastPathComponent)
+        }
+        var sources: [String: URL] = [:]
+        for name in names {
+            try Task.checkCancellation()
+            guard ProjectBackupIO.safeName(name) else { throw ProjectBackupError.invalid }
+            let local = folder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: local.path) { sources[name] = local }
+            else if let builtIn = StickerGIFLibrary.url(name) { sources[name] = builtIn }
+            else { throw ProjectBackupError.missing }
+        }
+        return ProjectBackupInput(project: project, history: history, cursor: cursor, sources: sources)
+    }
+}
+
 struct ProjectBackupRestore: @unchecked Sendable {
     let manifest: ProjectBackupManifest
     // 복원 검증이 끝난 임시 디렉터리. 설치 실패/취소 시 호출자가 제거합니다.

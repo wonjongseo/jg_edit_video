@@ -187,6 +187,20 @@ missing_catalog = sorted(key for key in catalog_keys
 assert not missing_catalog, 'Unregistered catalog display keys: ' + repr(missing_catalog)
 print(f'Catalog display coverage passed: {len(catalog_keys)} distinct display keys.')
 
+# Original BGM has translated display values inside its catalog (not .strings keys).
+# Verify both editions directly so new music cannot bypass the language gate.
+for relative in ('BuiltInMusic/catalog.json', 'ResourcesLite/BuiltInMusic/catalog.json'):
+    tracks = json.loads((app / relative).read_text(encoding='utf-8'))['tracks']
+    for track in tracks:
+        for field in ('title', 'category'):
+            values = track[field]
+            assert set(values) == set(languages), f'{relative}: {track["id"]} missing {field} locales'
+            assert all(isinstance(value, str) and value.strip() for value in values.values()), (
+                f'{relative}: {track["id"]} empty {field} locale')
+            assert all(not korean.search(value) for key, value in values.items() if key != 'ko'), (
+                f'{relative}: {track["id"]} untranslated {field}')
+    print(f'{relative}: {len(tracks)} tracks, {len(languages)} title/category locales.')
+
 candidates = collect_candidates()
 baseline_file = Path(__file__).with_name('localization_existing_debt.json')
 legacy = Counter({(row['file'], row['key']): row['count']

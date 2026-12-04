@@ -84,9 +84,9 @@ assert "guard allowsEditing || editorSessions.isEmpty" in backup
 assert "withForegroundOperation(allowsEditing: true)" in sync
 enabled = sync.split("func updateEnabled(", 1)[1].split("func updateLinked(", 1)[0]
 assert "refresh(" not in enabled
-assert "try setEnabled(value)" in sync and "try setLinked(projectID, value: value)" in sync
+assert "try setEnabled(value, selected: selected, connectNew: connectNew)" in sync and "try setLinked(projectID, value: value)" in sync
 assert "transferLocked: Bool { locked || backup.editing }" in view
-assert "start { try await sync.updateEnabled(true, backup: backup) }" in view
+assert "start { try await sync.updateEnabled(true, backup: backup, selected: selected, connectNew: newValue) }" in view
 assert "start { try await sync.updateEnabled(false, backup: backup) }" in view
 assert "try sync.updateLinked(row.id, value: value, backup: backup)" in view
 assert "locked: Bool { backup.editing ||" in backup_view
@@ -97,7 +97,7 @@ print("QA-26g static settings/transfer separation and editing regression checks 
 assert "var paused: Bool? = nil" in model
 assert "func projectEnabled(_ id: UUID)" in model and "var activeProjectIDs" in model
 assert "link.paused = true" in model and "link.paused = nil" in model
-assert "let sorted = ledger.activeProjectIDs" in sync
+assert "let sorted = ledger.activeProjectIDs.filter" in sync
 assert "guard linked(id), projectWork.permits(id)" in sync
 assert "if !value, projectWork.interrupt(projectID)" in sync
 assert "projectWork.begin(id)" in sync and "defer { projectWork.finish() }" in sync
@@ -111,7 +111,7 @@ assert "guard enabled, linked(project.id)" in sync
 assert "ubiquitousItemIsUploadingKey" in backup
 assert "ProjectSyncStatus.preliminary" in sync and "projectFailures[id]" in sync
 assert "disabled(!sync.canChangeProjectSettings)" in view and "ForEach(projectRows)" in view
-for key in ("동기화 안 함", "동기화 중", "동기화 실패", "동기화 일시 중지"):
+for key in ("동기화 제외", "동기화 중", "동기화 실패", "동기화 일시 중지"):
     assert key in model and key in keys, key
 for test in ("testSyncPausePreservesPendingRevisionAndOnlyExcludesTarget",
              "testSyncPauseInterruptsOnlyOwnedWorkAndRejectsLateCompletionAfterResume",
@@ -134,18 +134,37 @@ assert "if autoSyncAllowed { sync.requestAutomaticCheck() }" in home
 assert "Date().timeIntervalSince(project.modifiedAt) >= 30" not in sync
 assert "requestAutomaticCheck()" in sync
 assert "preferences.autoDownload" in sync and "downloadAutomatically(" in sync
-assert "allowDownload: !automatic || preferences.autoDownload" in sync
+assert "allowDownload: true, automatic: automatic" in sync
 manual = sync.split("func syncNow(", 1)[1].split("private func downloadAutomatically(", 1)[0]
 assert "while true {" in manual and "try Task.checkCancellation()" in manual
 assert "try await synchronizeOne" in manual and "pendingRevision != nil" in manual
 assert "try await Task.sleep(for: .seconds(3))" in manual
 assert "lastSyncedAt = .now" in flush and "lastCheckedAt = .now" in sync
 assert "epoch = UUID()" in sync.split("func updatePreferences(", 1)[1].split("private func automaticPermitted(", 1)[0]
-for key in ("자동 동기화 (권장)", "수동 동기화", "지금 동기화", "프로젝트 자동 다운로드",
-            "Wi-Fi에서만 동기화", "충전 중에만 동기화", "마지막 동기화", "파일 준비·다운로드 진행률"):
+for key in ("자동 동기화 (권장)", "수동 동기화", "지금 동기화", "프로젝트 보관 방식",
+            "Wi-Fi에서만 동기화", "충전 중에만 동기화", "마지막 동기화", "파일 준비·가져오기 진행률"):
     assert key in view and key in keys, key
 for test in ("testSyncModeDefaultsLegacyLedgerAndPersistence",
              "testSyncManagementScreenAllowsAutomaticSyncButBlocksBackupAndManualOverlap",
              "testSyncIndependentNetworkPowerPolicyAndManualMode"):
     assert f"func {test}" in tests, test
 print("QA-26i static mode, lifecycle, policy, explicit sync, cancellation and regression-test registration passed.")
+
+# QA-26j: 보관 방식 분리, 통합 목록, 안전한 로컬 제거, 명시 선택 및 유휴 성능.
+assert "var autoConnectNew: Bool? = nil" in model and "var localStorageExceptions: Set<UUID>? = nil" in model
+assert "ledger.shouldKeepRemote(revision.projectID)" in sync and "ledger.shouldKeepRemote(head.projectID)" in sync
+assert "state.setStorageException(project.id, false)" in sync
+evict = sync.split("func removeLocalCopy(", 1)[1].split("func resolve(", 1)[0]
+assert evict.index("try await refreshHeaders") < evict.index("try ProjectBackupCloud.complete") < evict.index("try library.removeSyncedLocalCopy")
+assert evict.index("try input(current") < evict.index("state.setStorageException(projectID, true)") < evict.index("try library.removeSyncedLocalCopy")
+assert "try rollbackSyncJournal(journal)" in library.split("func removeSyncedLocalCopy(", 1)[1].split("func backupInput(", 1)[0]
+assert "ForEach(visibleLibraryEntries)" in home and "HomeLibraryEntry.remote" in home
+assert "projectID: card.id" in home and "sync.connectCreatedProject" in home
+assert "sync.resolveKeepingCopies" in view and "expectedHeads == nil || expectedHeads == graph.heads" in sync
+assert "Task.detached(priority: .utility)" in sync and "request.load()" in sync
+assert "lastFingerprintCheck[id]" in sync and "quietChecks" in sync and "await Task.yield()" in sync
+assert "saved.account == account" in sync and "catalogQueue.async" in sync
+for test in ("testSyncStoragePolicyPreservesLegacyPreferencesAndExplicitExclusion",
+             "testSyncRemovesOnlyLocalCopyAndRestoresSameIdentity"):
+    assert f"func {test}" in tests, test
+print("QA-26j static storage, integrated home, consent, conflict copies, local eviction and adaptive scheduling checks passed.")

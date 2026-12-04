@@ -63,3 +63,9 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 
 - 선택적 ledger preferences와 검증 완료 시각을 추가해 이전 데이터 호환을 유지한다. Home의 루트 task가 활성 상태 및 자동 모드일 때 coordinator를 실행하고 수정/연결/네트워크 복귀를 신호로 즉시 스케줄링한다.
 - ProjectCloudForegroundGate는 백업 관리, 동기화 관리, 명시적 작업의 잠금을 분리한다. 공유 transfer는 동기화 정책 클로저를 시작/실행/완료에 평가하며, 모드 변경은 epoch 및 작업 취소로 늦은 확정을 막는다. 수동 배치가 pending 업로드를 확인하는 동안 재실행을 요구하지 않고 취소 시 원격/로컬 이력을 보존한다.
+
+## DATA-003 통합 동기화 (v1.1.90, 최신)
+
+- ProjectSyncPreferences의 기존 autoDownload 저장 키는 신규 원격 프로젝트를 미리 보관할지에만 사용; 연결된 로컬 프로젝트는 자동 모드에서 필요한 원본 미디어까지 적용. optional autoConnectNew/ledger localStorageExceptions 및 optional revision deviceKind는 이전 JSON과 호환. 원격 형식 및 기존 pending/DAG 보존.
+- ProjectSyncCoordinator는 계정 검증된 advisory 목록 캐시(16 MiB 상한, utility I/O), 변경 시 그래프 갱신, fingerprint 캐시(동일 로컬 stamp+동일 head, 최대 5분) 및 유휴 backoff를 관리. ProjectBackupInputRequest는 immutable snapshot 및 경로만 받아 Undo/파일 검사와 fingerprint를 utility로 준비. 실제 확정은 main actor의 직렬 검증/원자 설치.
+- ProjectLibrary.removeSyncedLocalCopy는 기존 sync journal의 rollback/committed 경계를 재사용. 공유 삭제 marker를 기록하지 않으며 원격 manifest·청크 완료 및 재검증 후 실행. 보관 제외 ledger를 먼저 저장; 명시적 재설치 성공 시 해제. 다른 편집 head 복사 및 공유 확정은 검토한 head 집합이 그대로일 때만 진행.

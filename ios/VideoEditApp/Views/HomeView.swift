@@ -5,6 +5,7 @@ import AVFoundation
 import AVKit
 import UIKit
 import UniformTypeIdentifiers
+import Combine
 
 struct HomeView: View {
     @EnvironmentObject private var library: ProjectLibrary
@@ -28,6 +29,8 @@ struct HomeView: View {
     @State private var showProjectNameEditor = false
     @State private var projectName = ""
     @State private var deletingProject: EditProject?
+    @State private var removingLocalProject: UUID?
+    @State private var deletingRemoteProject: ProjectSyncRevision?
     @State private var showSettings = false
     @State private var showNewTemplate = false
     @State private var openPickerAfterTemplate = false
@@ -116,13 +119,34 @@ struct HomeView: View {
                                 }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 17))
                             }.buttonStyle(.plain)
                         }
-                        HStack { Text("최근 프로젝트").font(.system(size: 19, weight: .semibold)); Spacer(); if !localProjects.isEmpty { Button { sortNewestFirst.toggle() } label: { Label(sortNewestFirst ? "최신순" : "이름순", systemImage: "arrow.up.arrow.down").font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.secondaryText) } } }.accessibilityIdentifier("home.recentProjects")
-                        if !localProjects.isEmpty || !sync.cloudOnly(library: library).isEmpty {
+                        HStack {
+                            Text("최근 프로젝트").font(.system(size: 19, weight: .semibold))
+                            Spacer()
+                            if sync.enabled {
+                                Button { runHomeSync { try await sync.syncNow(library: library, backup: backup) } } label: {
+                                    Image(systemName: "arrow.triangle.2.circlepath").font(.subheadline)
+                                }.accessibilityLabel("지금 동기화").disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
+                                Button { syncRoute = HomeSyncRoute() } label: {
+                                    Image(systemName: "icloud").font(.subheadline)
+                                }.accessibilityLabel("기기 간 동기화")
+                            }
+                            if !libraryEntries.isEmpty {
+                                Button { sortNewestFirst.toggle() } label: {
+                                    Label(sortNewestFirst ? "최신순" : "이름순", systemImage: "arrow.up.arrow.down")
+                                        .font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
+                                }
+                            }
+                        }.accessibilityIdentifier("home.recentProjects")
+                        if sync.enabled {
+                            Label(LocalizedStringKey(sync.preferences.mode == .automatic ? "자동 동기화 사용 중" : "수동 동기화 사용 중"),
+                                  systemImage: "icloud").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        }
+                        if !libraryEntries.isEmpty {
                             HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField("프로젝트 검색", text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                         }
                         if library.indexLoadFailed {
                             EmptyView()
-                        } else if localProjects.isEmpty && sync.cloudOnly(library: library).isEmpty {
+                        } else if libraryEntries.isEmpty {
                             VStack(spacing: 14) {
                                 Image(systemName: "film.stack").font(.system(size: 34, weight: .light)).foregroundStyle(AppTheme.accent)
                                     .frame(width: 76, height: 76).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 24))
@@ -131,7 +155,7 @@ struct HomeView: View {
                                 Button("영상 선택하기") { startNewProject() }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
                             }.frame(maxWidth: .infinity).padding(.vertical, 44).padding(.horizontal, 20).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 24))
                         } else {
-                            if visibleProjects.isEmpty && !localProjects.isEmpty {
+                            if visibleLibraryEntries.isEmpty {
                                 VStack(spacing: 8) {
                                     Image(systemName: "magnifyingglass").font(.title2)
                                     Text("검색 결과가 없어요")
@@ -139,12 +163,16 @@ struct HomeView: View {
                                 }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(145)), spacing: 14)], spacing: 14) {
-                                ForEach(visibleCards) { card in
-                                    localProjectTile(card)
+                                ForEach(visibleLibraryEntries) { entry in
+                                    switch entry {
+                                    case .local(let project): localProjectTile(projectCardData(project))
+                                    case .remote(let revision): remoteProjectTile(revision)
+                                    case .conflict(let revision): conflictProjectTile(revision)
+                                    }
                                 }
                             }
                         }
-                        syncProjectsSection
+                        syncConflictNotice
                         if backup.automatic && (autoBackup || sync.enabled) {
                             HStack(spacing: 10) {
                                 Image(systemName: "icloud.and.arrow.up").foregroundStyle(AppTheme.accent)
@@ -155,7 +183,12 @@ struct HomeView: View {
                             }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                         }
                         if syncOpenTask != nil {
-                            HStack { ProgressView(value: backup.progress); Button("취소") { syncOpenTask?.cancel(); backup.cancel() } }.padding(10)
+                            HStack {
+                                Text("동기화 작업 중…").font(.caption)
+                                if backup.totalBytes > 0 { ProgressView(value: backup.progress) }
+                                else { ProgressView() }
+                                Button("취소") { syncOpenTask?.cancel() }
+                            }.padding(10)
                         }
                         if importing { ProgressView("미디어 가져오는 중…").tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
                     }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
@@ -191,6 +224,7 @@ struct HomeView: View {
                             defer { importing = false }
                             do {
                                 let project = try await library.createProject(from: urls, template: pendingTemplate, addTitle: pendingIntro)
+                                connectCreated(project)
                                 activeProject = project
                                 rememberCreatedTemplate(project)
                             }
@@ -254,13 +288,13 @@ struct HomeView: View {
                     Text("프로젝트 목록에 표시되는 이름이에요.")
                 }
                 .confirmationDialog("프로젝트 삭제", isPresented: Binding(get: { deletingProject != nil }, set: { if !$0 { deletingProject = nil } }), titleVisibility: .visible) {
-                    Button("삭제", role: .destructive) {
+                    Button(LocalizedStringKey(deletingProject.map { sync.linked($0.id) } == true ? "모든 기기에서 삭제" : "삭제"), role: .destructive) {
                         if let project = deletingProject {
                             if sync.linked(project.id) {
-                                do {
+                                runHomeSync {
                                     guard !backup.editing else { throw ProjectBackupError.busy }
                                     try sync.deleteLocally(project)
-                                } catch { errorMessage = error.localizedDescription }
+                                }
                             } else { library.delete(project) }
                         }
                         deletingProject = nil
@@ -271,12 +305,34 @@ struct HomeView: View {
                         "동기화된 기기에도 삭제가 반영됩니다. 30일 동안 휴지통에서 복원할 수 있으며 다른 기기의 미동기화 편집은 보존됩니다." :
                         "프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다."))
                 }
+                .confirmationDialog("이 기기에서 파일 제거", isPresented: Binding(get: { removingLocalProject != nil }, set: { if !$0 { removingLocalProject = nil } }), titleVisibility: .visible) {
+                    Button("이 기기에서 파일 제거", role: .destructive) {
+                        if let id = removingLocalProject {
+                            runHomeSync { try await sync.removeLocalCopy(id, library: library, backup: backup) }
+                        }
+                        removingLocalProject = nil
+                    }
+                    Button("취소", role: .cancel) { removingLocalProject = nil }
+                } message: {
+                    Text("iCloud의 최신 프로젝트는 유지됩니다. 이 기기에서 다시 열 때 파일을 가져옵니다.")
+                }
+                .confirmationDialog("모든 기기에서 삭제", isPresented: Binding(get: { deletingRemoteProject != nil }, set: { if !$0 { deletingRemoteProject = nil } }), titleVisibility: .visible) {
+                    Button("모든 기기에서 삭제", role: .destructive) {
+                        if let revision = deletingRemoteProject {
+                            runHomeSync { try await sync.deleteRemote(revision, library: library, backup: backup) }
+                        }
+                        deletingRemoteProject = nil
+                    }
+                    Button("취소", role: .cancel) { deletingRemoteProject = nil }
+                } message: {
+                    Text("동기화된 기기에도 삭제가 반영됩니다. 30일 동안 휴지통에서 복원할 수 있으며 다른 기기의 미동기화 편집은 보존됩니다.")
+                }
         }.tint(AppTheme.accent)
             // 내비게이션 안쪽 목록이 사라져도 동기화 설정 화면에서는 자동 작업을 계속합니다.
             .task(id: autoSyncAllowed) {
                 if autoSyncAllowed { await sync.run(library: library, backup: backup) }
             }
-            .onChange(of: syncProjectChanges) { _, _ in
+            .onReceive(library.$projects.dropFirst()) { _ in
                 if autoSyncAllowed { sync.requestAutomaticCheck() }
             }
             .onChange(of: backup.connectedNetwork) { _, connected in
@@ -290,19 +346,16 @@ struct HomeView: View {
     private var idleHome: Bool {
         scenePhase == .active && activeProject == nil && !showSettings && backupRoute == nil && syncRoute == nil &&
             syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter && !showNewTemplate &&
-            deletingProject == nil && !showProjectNameEditor
+            deletingProject == nil && removingLocalProject == nil && deletingRemoteProject == nil && !showProjectNameEditor
     }
     private var autoBackupAllowed: Bool { autoBackup && idleHome }
     private var autoSyncAllowed: Bool {
         sync.automaticEnabled && scenePhase == .active && activeProject == nil && backupRoute == nil &&
             syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter &&
-            !showNewTemplate && deletingProject == nil && !showProjectNameEditor
+            !showNewTemplate && deletingProject == nil && removingLocalProject == nil && deletingRemoteProject == nil && !showProjectNameEditor
     }
     private var syncManualBusy: Bool {
         backup.foregroundOperationActive || (sync.running && !sync.runningAutomatically) || (backup.busy && !backup.automatic)
-    }
-    private var syncProjectChanges: [String] {
-        library.projects.map { "\($0.id):\($0.modifiedAt.timeIntervalSince1970):\($0.name)" }
     }
     private var localProjects: [EditProject] { library.projects.filter { !sync.trashed($0.id) } }
 
@@ -314,7 +367,26 @@ struct HomeView: View {
                                    syncStatus: sync.stateKey(project), hasRemoteUpdate: sync.hasRemoteUpdate(project))
     }
 
-    private var visibleCards: [HomeProjectCardData] { visibleProjects.map { projectCardData($0) } }
+    private var libraryEntries: [HomeLibraryEntry] {
+        let locals = localProjects
+        let ids = Set(locals.map(\.id))
+        let remote = sync.cloudOnly(library: library).filter { !ids.contains($0.projectID) }
+        let conflicts = sync.enabled ? sync.graphs.values.compactMap { graph -> HomeLibraryEntry? in
+            guard graph.complete, graph.heads.count > 1, let first = graph.heads.first,
+                  !ids.contains(first.projectID), !sync.paused(first.projectID),
+                  !sync.ledger.detached.contains(first.projectID) else { return nil }
+            return .conflict(first)
+        } : []
+        return locals.map(HomeLibraryEntry.local) + remote.map(HomeLibraryEntry.remote) + conflicts
+    }
+    private var visibleLibraryEntries: [HomeLibraryEntry] {
+        let filtered = libraryEntries.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
+        return filtered.sorted { lhs, rhs in
+            if sortNewestFirst { return lhs.modifiedAt == rhs.modifiedAt ? lhs.id.uuidString < rhs.id.uuidString : lhs.modifiedAt > rhs.modifiedAt }
+            let order = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            return order == .orderedSame ? lhs.id.uuidString < rhs.id.uuidString : order == .orderedAscending
+        }
+    }
     private var recentCard: HomeProjectCardData? {
         localProjects.max(by: { $0.modifiedAt < $1.modifiedAt }).map { projectCardData($0) }
     }
@@ -346,7 +418,12 @@ struct HomeView: View {
                 }
                 Button("복제", systemImage: "plus.square.on.square") {
                     guard let current = localProjects.first(where: { $0.id == card.id }) else { return }
-                    do { activeProject = try library.duplicate(current) } catch { errorMessage = error.localizedDescription }
+                    backup.suspendAutomatic()
+                    do {
+                        let copy = try library.duplicate(current)
+                        connectCreated(copy)
+                        activeProject = copy
+                    } catch { errorMessage = error.localizedDescription }
                 }
                 Button("백업 및 이동", systemImage: "externaldrive.badge.icloud") {
                     backup.suspendAutomatic()
@@ -355,11 +432,30 @@ struct HomeView: View {
                 Button("기기 간 동기화", systemImage: "arrow.triangle.2.circlepath.icloud") {
                     syncRoute = HomeSyncRoute(projectID: card.id)
                 }
+                if sync.enabled {
+                    Button(sync.linked(card.id) ? "동기화 일시 중지" : "동기화 시작", systemImage: sync.linked(card.id) ? "pause.circle" : "icloud") {
+                        do { try sync.updateLinked(card.id, value: !sync.linked(card.id), backup: backup) }
+                        catch { errorMessage = error.localizedDescription }
+                    }.disabled(!sync.canChangeProjectSettings)
+                    if sync.linked(card.id) {
+                        Button("지금 동기화", systemImage: "arrow.triangle.2.circlepath") {
+                            runHomeSync { try await sync.syncNow(library: library, backup: backup, projectID: card.id) }
+                        }.disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
+                        if sync.canRemoveLocalCopy(card.id) {
+                            Button("이 기기에서 파일 제거", systemImage: "internaldrive", role: .destructive) {
+                                removingLocalProject = card.id
+                            }.disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
+                        }
+                    }
+                    if sync.ledger.links[card.id]?.base != nil {
+                        Button("이전 동기화 버전", systemImage: "clock.arrow.circlepath") { syncRoute = HomeSyncRoute(projectID: card.id) }
+                    }
+                }
                 if card.hasRemoteUpdate {
                     Button("이 기기의 버전으로 열기", systemImage: "internaldrive") { openLocalProject(card.id) }
                 }
                 Divider()
-                Button("삭제", systemImage: "trash", role: .destructive) {
+                Button(LocalizedStringKey(sync.linked(card.id) ? "모든 기기에서 삭제" : "삭제"), systemImage: "trash", role: .destructive) {
                     deletingProject = localProjects.first(where: { $0.id == card.id })
                 }
             } label: {
@@ -382,8 +478,8 @@ struct HomeView: View {
     private func syncStatusIcon(_ status: String) -> String {
         switch status {
         case "동기화 완료": return "checkmark.icloud"
-        case "충돌 · 버전 선택 필요": return "exclamationmark.icloud"
-        case "새 버전 있음": return "icloud.and.arrow.down"
+        case "편집 버전 확인 필요": return "exclamationmark.icloud"
+        case "동기화 필요": return "icloud.and.arrow.down"
         case "동기화 대기": return "icloud.and.arrow.up"
         case "동기화 중": return "arrow.triangle.2.circlepath.icloud"
         case "동기화 실패": return "exclamationmark.icloud"
@@ -392,37 +488,82 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder private var syncProjectsSection: some View {
-        if sync.enabled {
-            let remote = sync.cloudOnly(library: library).filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
-            if !remote.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("다른 기기의 프로젝트").font(.headline)
-                    ForEach(remote) { revision in
-                        Button { openProject(revision.projectID) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "icloud.and.arrow.down").foregroundStyle(AppTheme.accent).font(.title2)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText)
-                                    Text("다운로드 필요").font(.caption).foregroundStyle(AppTheme.secondaryText)
-                                }
-                                Spacer()
-                                Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: revision.bytes), countStyle: .file))
-                                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                            }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
-                        }.buttonStyle(.plain).disabled(syncOpenTask != nil || !sync.uploaded.contains(revision.id))
-                    }
+    private func remoteProjectTile(_ revision: ProjectSyncRevision) -> some View {
+        let ready = sync.uploaded.contains(revision.id)
+        return ZStack(alignment: .topTrailing) {
+            Button { openProject(revision.projectID) } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14).fill(AppTheme.elevated)
+                        Image(systemName: "icloud.and.arrow.down").font(.largeTitle).foregroundStyle(AppTheme.accent)
+                    }.frame(height: 100)
+                    Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                    HStack {
+                        Text(revision.displayDevice)
+                        Spacer(minLength: 0)
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: revision.bytes), countStyle: .file))
+                    }.font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Label(LocalizedStringKey(ready ? (sync.preferences.mode == .manual ? "이 기기로 가져오기" : "열어서 편집") : "동기화 대기"),
+                          systemImage: ready ? "icloud" : "clock").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            }.buttonStyle(.plain).disabled(!ready || syncOpenTask != nil || syncManualBusy)
+            Menu {
+                Button("이 기기에 보관", systemImage: "internaldrive") {
+                    runHomeSync { _ = try await sync.open(revision.projectID, library: library, backup: backup) }
+                }.disabled(!ready || syncManualBusy || syncOpenTask != nil)
+                Button("이전 동기화 버전", systemImage: "clock.arrow.circlepath") {
+                    syncRoute = HomeSyncRoute(projectID: revision.projectID)
                 }
-            }
+                Button("모든 기기에서 삭제", systemImage: "trash", role: .destructive) {
+                    deletingRemoteProject = revision
+                }.disabled(!ready || syncManualBusy || syncOpenTask != nil)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(AppTheme.primaryText).frame(width: 44, height: 44)
+            }.accessibilityLabel("프로젝트 메뉴")
+        }
+    }
+
+    private func conflictProjectTile(_ revision: ProjectSyncRevision) -> some View {
+        Button { syncRoute = HomeSyncRoute(projectID: revision.projectID) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14).fill(AppTheme.elevated)
+                    Image(systemName: "exclamationmark.icloud").font(.largeTitle).foregroundStyle(.orange)
+                }.frame(height: 100)
+                Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Label("편집 버전 확인 필요", systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
+            }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var syncConflictNotice: some View {
+        if sync.enabled {
             let count = sync.graphs.values.filter { $0.complete && $0.heads.count > 1 }.count
             if count > 0 {
                 Button { syncRoute = HomeSyncRoute() } label: {
-                    Label("충돌 · 버전 선택 필요", systemImage: "exclamationmark.icloud")
+                    Label("편집 버전 확인 필요", systemImage: "exclamationmark.icloud")
                         .foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                 }.buttonStyle(.plain)
             }
         }
+    }
+
+    private func runHomeSync(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard syncOpenTask == nil, activeProject == nil, !importing else { return }
+        syncOpenTask = Task { @MainActor in
+            defer { syncOpenTask = nil }
+            do { try await sync.performForeground(backup: backup, operation: operation) }
+            catch is CancellationError {}
+            catch { errorMessage = syncErrorDescription(error) }
+        }
+    }
+
+    private func connectCreated(_ project: EditProject) {
+        guard !library.indexSaveFailed else { return }
+        do { try sync.connectCreatedProject(project.id) }
+        catch { errorMessage = error.localizedDescription }
     }
 
     private func openLocalProject(_ id: UUID) {
@@ -434,7 +575,7 @@ struct HomeView: View {
     private func openProject(_ id: UUID) {
         guard syncOpenTask == nil, activeProject == nil else { return }
         if let local = localProjects.first(where: { $0.id == id }), sync.preferences.mode == .manual ||
-            !sync.hasRemoteUpdate(local) || sync.running || backup.busy || backup.foregroundOperationActive {
+            !sync.hasRemoteUpdate(local) {
             openLocalProject(id); return
         }
         syncOpenTask = Task { @MainActor in
@@ -448,7 +589,7 @@ struct HomeView: View {
             } catch is CancellationError {}
             catch {
                 if localProjects.contains(where: { $0.id == id }) { fallbackProjectID = id }
-                errorMessage = error.localizedDescription
+                errorMessage = syncErrorDescription(error)
             }
         }
     }
@@ -477,6 +618,7 @@ struct HomeView: View {
         defer { importing = false }
         do {
             let project = try await library.createProject(fromAssets: assets, template: pendingTemplate, addTitle: pendingIntro)
+            connectCreated(project)
             activeProject = project
             rememberCreatedTemplate(project)
         }
@@ -488,6 +630,7 @@ struct HomeView: View {
         defer { importing = false; selectedItems = [] }
         do {
             let project = try await library.createProject(from: items, template: pendingTemplate, addTitle: pendingIntro)
+            connectCreated(project)
             activeProject = project
             rememberCreatedTemplate(project)
         } catch { errorMessage = error.localizedDescription }
@@ -499,10 +642,13 @@ struct HomeView: View {
         }
     }
 
-    private var visibleProjects: [EditProject] {
-        let filtered = localProjects.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
-        return sortNewestFirst ? filtered.sorted { $0.modifiedAt > $1.modifiedAt } : filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
+}
+
+private enum HomeLibraryEntry: Identifiable {
+    case local(EditProject), remote(ProjectSyncRevision), conflict(ProjectSyncRevision)
+    var id: UUID { switch self { case .local(let p): return p.id; case .remote(let r), .conflict(let r): return r.projectID } }
+    var name: String { switch self { case .local(let p): return p.name; case .remote(let r), .conflict(let r): return r.name } }
+    var modifiedAt: Date { switch self { case .local(let p): return p.modifiedAt; case .remote(let r), .conflict(let r): return r.createdAt } }
 }
 
 private struct HomeSyncRoute: Identifiable {

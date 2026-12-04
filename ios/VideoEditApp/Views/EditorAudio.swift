@@ -290,7 +290,8 @@ extension EditorView {
                             HStack(spacing: 6) {
                                 ForEach(categories, id: \.self) { category in
                                     Button { audioCategory = category } label: {
-                                        Text(LocalizedStringKey(category)).font(.system(size: 12, weight: .medium))
+                                        Text(AudioCatalog.categoryTitle(category, language: editorLocale.identifier))
+                                            .font(.system(size: 12, weight: .medium))
                                             .padding(.horizontal, 10).frame(height: 34)
                                             .foregroundStyle(audioCategory == category ? AppTheme.accent : AppTheme.secondaryText)
                                             .background(audioCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated, in: Capsule())
@@ -325,7 +326,8 @@ extension EditorView {
         let favorite = audioIDs(audioFavorites).contains(entry.id)
         let tempo = entry.bpm.map { "\(Int($0)) BPM · " } ?? ""
         let duration = entry.kind == .music ? entry.duration.timeLabel : FrameLocalization.format("%.2f초", entry.duration)
-        let subtitle = FrameLocalization.text(entry.category) + " · " + tempo + duration
+        let title = entry.displayTitle(language: editorLocale.identifier)
+        let subtitle = entry.displayCategory(language: editorLocale.identifier) + " · " + tempo + duration
         return HStack(spacing: 9) {
             Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; playAudioAudition(entry) } label: {
                 ZStack {
@@ -338,9 +340,9 @@ extension EditorView {
                     }
                 }.frame(width: 44, height: 44)
             }.buttonStyle(.plain).disabled(audioBusy || recorder != nil)
-                .accessibilityLabel(FrameLocalization.format(active && audioPreviewPlaying ? "%@ 일시정지" : "%@ 미리 듣기", FrameLocalization.text(entry.title)))
+                .accessibilityLabel(FrameLocalization.format(active && audioPreviewPlaying ? "%@ 일시정지" : "%@ 미리 듣기", title))
             VStack(alignment: .leading, spacing: 4) {
-                Text(LocalizedStringKey(entry.title)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Text(subtitle)
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
@@ -355,7 +357,7 @@ extension EditorView {
                     .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
                     .frame(width: 52, height: 44)
             }.buttonStyle(.plain).disabled(audioBusy || recorder != nil || project.duration <= 0)
-                .accessibilityLabel(FrameLocalization.format("%@ 타임라인에 추가", FrameLocalization.text(entry.title)))
+                .accessibilityLabel(FrameLocalization.format("%@ 타임라인에 추가", title))
         }.frame(height: 44).padding(8)
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? AppTheme.accent : Color.clear, lineWidth: 1))
@@ -380,7 +382,8 @@ extension EditorView {
     var audioAuditionDockHeader: some View {
         let loading = audioAssetLoading != nil
         let pending = audioAssetLoading.flatMap { id in AudioCatalog.all.first { $0.id == id } }
-        let title = pending?.title ?? auditionEntry?.title ?? "미리 듣기"
+        let title = (pending ?? auditionEntry)?.displayTitle(language: editorLocale.identifier)
+            ?? FrameLocalization.text("미리 듣기")
         let status: String
         if loading { status = "음원 준비 중…" }
         else if auditionEntry == nil { status = "목록에서 재생 버튼을 눌러주세요" }
@@ -406,7 +409,7 @@ extension EditorView {
                 .accessibilityLabel(audioPreviewPlaying ? "미리 듣기 일시정지" : "미리 듣기 재생")
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(status).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                Text(LocalizedStringKey(status)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 if let entry = auditionEntry {
@@ -540,7 +543,8 @@ extension EditorView {
                 guard audioMode, project.id == projectID, scenePhase == .active else { return }
                 // 원본 길이는 기존 음원과 동일합니다. 실제 소스 범위는 로드한 메타데이터를 따릅니다.
                 recordAudioRecent(entry.id)
-                addCue(AudioCue(file: file, label: entry.title, start: start,
+                let label = entry.kind == .music ? entry.displayTitle(language: editorLocale.identifier) : entry.title
+                addCue(AudioCue(file: file, label: label, start: start,
                                 volume: entry.kind == .music ? 0.25 : 1,
                                 kind: entry.kind == .music ? "music" : "effect"))
                 if playhead >= project.duration { seek(to: start) }
