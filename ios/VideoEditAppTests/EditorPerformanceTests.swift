@@ -288,8 +288,18 @@ final class EditorPerformanceTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(100))
             }
             XCTAssertTrue(appeared, "편집기 실제 View 생성 및 진입에 성공해야 합니다.")
-            try await Task.sleep(for: .milliseconds(500))
+            // QA-38: 실제 창의 SwiftUI geometry 및 modifier 계층을 반복 평가합니다.
+            // Development Lite 최적화 빌드에서도 최초 진입/후속 레이아웃이 살아 있어야 합니다.
+            for _ in 0..<5 {
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertTrue(host.view.window === window)
+            XCTAssertEqual(try Data(contentsOf: destination), originalMedia)
             host.rootView = AnyView(Color.clear)
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(200))
         }
     }

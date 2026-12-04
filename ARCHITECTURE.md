@@ -94,3 +94,7 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 
 ## v1.1.100 SUB-001/QA-37
 SubtitleModels의 SubtitleContextWindow는 문맥 묶음 계획 및 엄격한 UUID 응답 매핑, SubtitleTranslationGroup/SubtitleGroupPolicy는 그룹 발견·원문 연결·잠금·재번역·SRT를 모델로 유지. EditorSubtitleViews는 on-device TranslationSession 요청/실패 시 기존 개별 경로와 그룹 UI, EditorLayerTools는 단일 커밋/Undo/저장 실패 원복. 선택형 출처 UUID로 기존 JSON 호환, 미확정 원문 추정 금지.
+
+## v1.1.101 HOME-001/QA-38
+- 이전 HomeView UI만 복원하고 데이터/미디어/백업·동기화 계층과 이후 QA-35/36/37 동작은 보존한다.
+- EditorView 생명주기·프레젠테이션 AnyView getter 연쇄를 `makeEditorContent()`의 명시적 순차 함수 호출로 대체한다. 비인라인 경계로 프레임 중첩을 제한하고 화면 레이아웃도 별도 함수로 평가한다. 상태/기존 modifier 순서·metadata host 및 알림/시트 연결 유지. 실제 Apple SDK 및 스택 측정 대기.

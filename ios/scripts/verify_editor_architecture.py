@@ -38,7 +38,7 @@ more = between(video, "var mainClipMoreControls:", "func beginSmartClipEdit(")
 more_common = between(video, "func sharedVideoMoreControls(", "func sharedVisualAction(")
 pip = between(layers, "func pipMoreGrid(", "// MARK: - 오디오")
 overlay = between(layers, "func overlayMoreGrid(", "func splitContextualPIP(")
-screen = between(editor, "var editorScreen:", ".onChange(of: selectedTrack)")
+screen = between(editor, "private func editorScreenContent(", ".onChange(of: selectedTrack)")
 dedicated = between(video, "func dedicatedTrackWorkspace(", "func standardToolPanel(")
 assert "ForEach(SharedVideoTool.allCases)" in basic
 assert "EditorVideoMenuCatalog.moreVisualTabs" in more_common
@@ -211,13 +211,29 @@ print("QA-17y/23d static guide, revision, and indexed-duration routing check pas
 
 # QA-26b: some View 분리만으로 깊은 ModifiedContent 런타임 타입이 다시 연결되지 않도록
 # 독립 task 호스트 및 실제 타입 소거 경계를 검사합니다. 실제 기기 크래시 재현은 별도입니다.
-for stage in ("editorPlayerLifecycleContent", "editorTextLifecycleContent", "editorToolLifecycleContent",
-              "editorLifecycleContent", "editorAssetPickerContent", "editorDocumentContent",
-              "editorAudioLinkContent", "editorMediaPickerContent", "editorMediaContent",
-              "editorCaptionPresentationContent", "editorSettingsPresentationContent"):
-    assert f"var {stage}: AnyView" in editor, stage
-player_stage = between(editor, "private var editorPlayerLifecycleContent:", "private var editorTextLifecycleContent:")
-assert "AnyView(AnyView(editorScreen)" in player_stage
+stages = ("editorPlayerLifecycleContent", "editorTextLifecycleContent", "editorToolLifecycleContent",
+          "editorLifecycleContent", "editorAssetPickerContent", "editorDocumentContent",
+          "editorAudioLinkContent", "editorMediaImportContent", "editorMediaPickerContent",
+          "editorMediaContent", "editorCaptionPresentationContent", "editorSubtitlePresentationContent",
+          "editorSettingsPresentationContent", "editorKeyboardLifecycleContent",
+          "editorFullPreviewPresentationContent")
+# QA-38: AnyView 반환 getter의 중첩 호출도 스택을 소진할 수 있으므로
+# 실제 자식 View의 생성과 각 modifier 묶음의 적용을 순차 호출로 분리한다.
+for stage in stages:
+    signature = f"@inline(never)\n    private func {stage}(_ content: AnyView) -> AnyView"
+    assert signature + " {\n        AnyView(content" in editor, stage
+    assert f"var {stage}:" not in editor, stage
+    assert editor.count(f"{stage}(content)") == 1, stage
+composition = between(editor, "private func makeEditorContent() -> AnyView {", "\n    }")
+expected = ["var content = editorScreen()"] + [f"content = {stage}(content)" for stage in stages[:-1]] + [f"return {stages[-1]}(content)"]
+assert composition.strip().splitlines() == [expected[0]] + ["        " + line for line in expected[1:]]
+assert "@inline(never)\n    private func makeEditorContent()" in editor
+assert "@inline(never)\n    private func editorScreen() -> AnyView" in editor
+assert "@inline(never)\n    private func editorScreenContent(size modeSize: CGSize) -> AnyView" in editor
+assert "editorScreenContent(size: geometry.size)" in editor
+player_stage = between(editor, "private func editorPlayerLifecycleContent(", "private func editorTextLifecycleContent(")
+assert "AnyView(content" in player_stage and "AnyView(AnyView(editorScreen)" not in player_stage
+print("QA-38 static sequential non-inlined editor composition and screen boundary check passed.")
 assert "EditorTrackMetadataHost(requestID: editorMetadataRequestID)" in player_stage
 assert ".task(id:" not in player_stage
 host_stage = between(editor, "private struct EditorTrackMetadataHost: View", "extension EditorView")

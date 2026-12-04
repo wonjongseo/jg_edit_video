@@ -12,7 +12,6 @@ struct HomeView: View {
     @EnvironmentObject private var backup: ProjectBackupCoordinator
     @EnvironmentObject private var sync: ProjectSyncCoordinator
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(ProjectBackupCoordinator.autoKey) private var autoBackup = false
     @State private var backupRoute: HomeBackupRoute?
     @State private var syncRoute: HomeSyncRoute?
@@ -45,55 +44,155 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { geometry in
-                let contentWidth = max(0, min(geometry.size.width, EditorPlatformUI.control(1100, 1320))
-                                       - 2 * EditorPlatformUI.control(16, 24))
-                ZStack {
-                    AppTheme.background.ignoresSafeArea()
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            homeHeader
-                            if library.indexLoadFailed {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("프로젝트 목록을 불러오지 못했어요").font(.headline)
-                                    Text("기존 데이터를 보호하기 위해 새 프로젝트 저장을 잠시 중지했습니다. 앱을 삭제하지 말고 다시 시도해 주세요.")
-                                        .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
-                                    Button("다시 불러오기") { library.retryLoadIndex() }.buttonStyle(.bordered)
-                                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
+            ZStack {
+                AppTheme.background.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 7) {
+                                    Image(systemName: "viewfinder").font(.system(size: 18, weight: .heavy))
+                                    Text("FRAME").font(.system(size: 16, weight: .heavy, design: .rounded)).tracking(2)
+                                    Text("STUDIO").font(.system(size: 10, weight: .semibold)).tracking(1)
+                                }.foregroundStyle(AppTheme.accent)
+                                Text("당신의 순간,\n하나의 작품으로.").font(.system(size: 32, weight: .bold, design: .rounded)).lineSpacing(2)
                             }
-                            if library.indexSaveFailed && !library.indexLoadFailed {
-                                Text("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
-                                    .font(.subheadline).foregroundStyle(.red)
-                                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
+                            Spacer()
+                            Button { showSettings = true } label: {
+                                Image(systemName: "gearshape").font(.title3).foregroundStyle(AppTheme.primaryText)
+                                    .frame(width: 46, height: 46).background(AppTheme.surface, in: Circle())
+                            }.buttonStyle(.plain).accessibilityLabel("설정").accessibilityIdentifier("home.settings")
+                        }
+                        if library.indexLoadFailed {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("프로젝트 목록을 불러오지 못했어요").font(.headline)
+                                Text("기존 데이터를 보호하기 위해 새 프로젝트 저장을 잠시 중지했습니다. 앱을 삭제하지 말고 다시 시도해 주세요.")
+                                    .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                                Button("다시 불러오기") { library.retryLoadIndex() }.buttonStyle(.bordered)
+                            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        if library.indexSaveFailed && !library.indexLoadFailed {
+                            Text("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
+                                .font(.subheadline).foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        Button { startNewProject() } label: {
+                            ZStack(alignment: .topLeading) {
+                                RoundedRectangle(cornerRadius: 26).fill(
+                                    LinearGradient(colors: [Color(red: 0.31, green: 0.19, blue: 0.66), Color(red: 0.51, green: 0.29, blue: 0.92), Color(red: 0.37, green: 0.22, blue: 0.77)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+                                GeometryReader { proxy in
+                                    let edge = min(140, proxy.size.width * 0.34)
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                                            .frame(width: edge * 0.83, height: edge).rotationEffect(.degrees(-17)).offset(x: -15, y: 5)
+                                        RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.16))
+                                            .frame(width: edge * 0.85, height: edge).rotationEffect(.degrees(13)).offset(x: 14, y: -6)
+                                        Image(systemName: "film.stack").font(.system(size: 42, weight: .light)).foregroundStyle(.white.opacity(0.8))
+                                    }.position(x: proxy.size.width - edge * 0.69, y: proxy.size.height * 0.51)
+                                }.allowsHitTesting(false)
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Label("CREATE SOMETHING", systemImage: "sparkle").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8)
+                                        .foregroundStyle(.white.opacity(0.8))
+                                    Text("새 프로젝트").font(.system(size: 25, weight: .bold))
+                                    Text("영상·사진을 가져와\n나만의 이야기를 완성하세요.").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+                                    Label("편집 시작", systemImage: "plus").font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(Color(red: 0.22, green: 0.12, blue: 0.46))
+                                        .padding(.horizontal, 16).padding(.vertical, 11).background(.white, in: Capsule())
+                                }.foregroundStyle(.white).padding(20)
+                            }.frame(height: 196).clipShape(RoundedRectangle(cornerRadius: 26))
+                        }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil || library.indexLoadFailed).accessibilityIdentifier("home.importVideos")
+                        if let recent = recentCard {
+                            Button { openProject(recent.id) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
+                                        .frame(width: 44, height: 44).background(AppTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                                        .foregroundStyle(AppTheme.accent)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("이어서 편집").font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+                                        Text(recent.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                                    }
+                                    Spacer(); Text(recent.duration.timeLabel).font(.system(size: 12, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                                    Image(systemName: "arrow.right").foregroundStyle(AppTheme.accent)
+                                }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 17))
+                            }.buttonStyle(.plain)
+                        }
+                        HStack {
+                            Text("최근 프로젝트").font(.system(size: 19, weight: .semibold))
+                            Spacer()
+                            if sync.enabled {
+                                Button { runHomeSync { try await sync.syncNow(library: library, backup: backup) } } label: {
+                                    Image(systemName: "arrow.triangle.2.circlepath").font(.subheadline)
+                                }.accessibilityLabel("지금 동기화").disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
+                                Button { syncRoute = HomeSyncRoute() } label: {
+                                    Image(systemName: "icloud").font(.subheadline)
+                                }.accessibilityLabel("기기 간 동기화")
                             }
-                            newProjectButton(availableWidth: contentWidth)
-                            // 작업 상태와 충돌 안내는 프로젝트가 많아도 목록 위에서 확인할 수 있습니다.
-                            syncConflictNotice
-                            if backup.automatic && (autoBackup || sync.enabled) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "icloud.and.arrow.up").foregroundStyle(AppTheme.accent)
-                                    Text(LocalizedStringKey(backup.status)).font(.caption)
-                                    Spacer()
-                                    if backup.totalBytes > 0 { ProgressView(value: backup.progress).frame(maxWidth: 100) }
-                                    else { ProgressView() }
-                                }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                            if !libraryEntries.isEmpty {
+                                Button { sortNewestFirst.toggle() } label: {
+                                    Label(LocalizedStringKey(sortNewestFirst ? "최신순" : "이름순"), systemImage: "arrow.up.arrow.down")
+                                        .font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
+                                }
                             }
-                            if syncOpenTask != nil {
-                                HStack {
-                                    Text("동기화 작업 중…").font(.caption)
-                                    if backup.totalBytes > 0 { ProgressView(value: backup.progress) }
-                                    else { ProgressView() }
-                                    Button("취소") { syncOpenTask?.cancel() }
-                                }.padding(10)
+                        }.accessibilityIdentifier("home.recentProjects")
+                        if sync.enabled {
+                            Label(LocalizedStringKey(sync.preferences.mode == .automatic ? "자동 동기화 사용 중" : "수동 동기화 사용 중"),
+                                  systemImage: "icloud").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        }
+                        if !libraryEntries.isEmpty {
+                            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField("프로젝트 검색", text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                        }
+                        if library.indexLoadFailed {
+                            EmptyView()
+                        } else if libraryEntries.isEmpty {
+                            VStack(spacing: 14) {
+                                Image(systemName: "film.stack").font(.system(size: 34, weight: .light)).foregroundStyle(AppTheme.accent)
+                                    .frame(width: 76, height: 76).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 24))
+                                Text("아직 프로젝트가 없어요").font(.system(size: 16, weight: .semibold))
+                                Text("첫 영상을 가져와 나만의 이야기를 만들어보세요.").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
+                                Button("영상 선택하기") { startNewProject() }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 44).padding(.horizontal, 20).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 24))
+                        } else {
+                            if visibleLibraryEntries.isEmpty {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "magnifyingglass").font(.title2)
+                                    Text("검색 결과가 없어요")
+                                    Button("검색어 지우기") { searchText = "" }.buttonStyle(.bordered)
+                                }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
-                            if importing { ProgressView("미디어 가져오는 중…").tint(AppTheme.accent).frame(maxWidth: .infinity).padding(.vertical, 8) }
-                            projectSection(availableWidth: contentWidth)
-                        }.padding(.horizontal, EditorPlatformUI.control(16, 24))
-                            .padding(.top, 8).padding(.bottom, 24)
-                            .frame(maxWidth: EditorPlatformUI.control(1100, 1320)).frame(maxWidth: .infinity)
-                    }
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(145)), spacing: 14)], spacing: 14) {
+                                ForEach(visibleLibraryEntries) { entry in
+                                    switch entry {
+                                    case .local(let project): localProjectTile(projectCardData(project))
+                                    case .remote(let revision): remoteProjectTile(revision)
+                                    case .conflict(let revision): conflictProjectTile(revision)
+                                    }
+                                }
+                            }
+                        }
+                        syncConflictNotice
+                        if backup.automatic && (autoBackup || sync.enabled) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "icloud.and.arrow.up").foregroundStyle(AppTheme.accent)
+                                Text(LocalizedStringKey(backup.status)).font(.caption)
+                                Spacer()
+                                if backup.totalBytes > 0 { ProgressView(value: backup.progress).frame(maxWidth: 100) }
+                                else { ProgressView() }
+                            }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        if syncOpenTask != nil {
+                            HStack {
+                                Text("동기화 작업 중…").font(.caption)
+                                if backup.totalBytes > 0 { ProgressView(value: backup.progress) }
+                                else { ProgressView() }
+                                Button("취소") { syncOpenTask?.cancel() }
+                            }.padding(10)
+                        }
+                        if importing { ProgressView("미디어 가져오는 중…").tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
+                    }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
+                        .frame(maxWidth: 1100).frame(maxWidth: .infinity)
                 }
             }.toolbar(.hidden, for: .navigationBar)
                 .sheet(isPresented: $showNewTemplate, onDismiss: {
@@ -244,154 +343,6 @@ struct HomeView: View {
             }
     }
 
-    private var homeHeader: some View {
-        HStack(spacing: 4) {
-            Text("FRAME")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(AppTheme.primaryText)
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
-            if sync.enabled {
-                Button { runHomeSync { try await sync.syncNow(library: library, backup: backup) } } label: {
-                    homeToolbarIcon("arrow.triangle.2.circlepath")
-                }.buttonStyle(.plain)
-                    .accessibilityLabel("지금 동기화")
-                    .accessibilityIdentifier("home.syncNow")
-                    .editorPointerHelp("지금 동기화")
-                    .disabled(syncManualBusy || syncOpenTask != nil || backup.editing || importing)
-                    .opacity(syncManualBusy || syncOpenTask != nil || backup.editing || importing ? 0.45 : 1)
-                Button { syncRoute = HomeSyncRoute() } label: {
-                    homeToolbarIcon("icloud")
-                }.buttonStyle(.plain)
-                    .accessibilityLabel("기기 간 동기화")
-                    .accessibilityIdentifier("home.syncManagement")
-                    .editorPointerHelp("기기 간 동기화")
-            }
-            Button { showSettings = true } label: {
-                homeToolbarIcon("gearshape")
-            }.buttonStyle(.plain)
-                .accessibilityLabel("설정")
-                .accessibilityIdentifier("home.settings")
-                .editorPointerHelp("설정")
-        }
-    }
-
-    private func homeToolbarIcon(_ systemName: String) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: EditorPlatformUI.label(18), weight: .medium))
-            .foregroundStyle(AppTheme.primaryText)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-    }
-
-    private func newProjectButton(availableWidth: CGFloat) -> some View {
-        let disabled = importing || syncOpenTask != nil || library.indexLoadFailed
-        return Button { startNewProject() } label: {
-            Label("새 프로젝트", systemImage: "plus")
-                .font(.headline)
-                .foregroundStyle(AppTheme.accentForeground)
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: EditorPlatformUI.control(50, 54))
-                .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .disabled(disabled)
-            .opacity(disabled ? 0.5 : 1)
-            .accessibilityIdentifier("home.importVideos")
-            .frame(maxWidth: availableWidth >= 600 && !dynamicTypeSize.isAccessibilitySize ? 320 : .infinity, alignment: .leading)
-    }
-
-    private func projectSection(availableWidth: CGFloat) -> some View {
-        let entries = libraryEntries
-        let recentID = HomeProjectGridLayout.recentLocalID(in: localProjects)
-        let columnCount = HomeProjectGridLayout.columnCount(
-            availableWidth: availableWidth, isDesktop: EditorPlatformUI.isDesktop,
-            isTablet: EditorPlatformUI.isTablet, accessibilitySize: dynamicTypeSize.isAccessibilitySize)
-        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: HomeProjectGridLayout.spacing,
-                                                alignment: .topLeading), count: columnCount)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("프로젝트")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(AppTheme.primaryText)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("home.recentProjects")
-                    .layoutPriority(1)
-                Spacer(minLength: 0)
-                if !entries.isEmpty {
-                    Button { sortNewestFirst.toggle() } label: {
-                        ViewThatFits(in: .horizontal) {
-                            Label(LocalizedStringKey(sortNewestFirst ? "최신순" : "이름순"), systemImage: "arrow.up.arrow.down")
-                                .fixedSize()
-                            Image(systemName: "arrow.up.arrow.down")
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(AppTheme.secondaryText)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel(Text(LocalizedStringKey(sortNewestFirst ? "최신순" : "이름순")))
-                        .accessibilityIdentifier("home.projectSort")
-                }
-            }
-            if sync.enabled {
-                Label(LocalizedStringKey(sync.preferences.mode == .automatic ? "자동 동기화 사용 중" : "수동 동기화 사용 중"),
-                      systemImage: "icloud")
-                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
-            }
-            if !entries.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText).accessibilityHidden(true)
-                    TextField("프로젝트 검색", text: $searchText)
-                        .font(.subheadline).autocorrectionDisabled()
-                        .accessibilityIdentifier("home.projectSearch")
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(AppTheme.secondaryText)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel("검색어 지우기")
-                    }
-                }.padding(.leading, 12)
-                    .padding(.trailing, searchText.isEmpty ? 12 : 0)
-                    .frame(minHeight: 44)
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 8))
-            }
-            if library.indexLoadFailed {
-                EmptyView()
-            } else if entries.isEmpty {
-                // 새 프로젝트는 상단의 한 버튼만 사용합니다. 빈 상태는 별도 광고 카드가 아닙니다.
-                VStack(spacing: 10) {
-                    Image(systemName: "film").font(.system(size: 30, weight: .light))
-                        .foregroundStyle(AppTheme.secondaryText).accessibilityHidden(true)
-                    Text("아직 프로젝트가 없어요").font(.subheadline)
-                        .foregroundStyle(AppTheme.secondaryText)
-                }.frame(maxWidth: .infinity).padding(.vertical, 36)
-            } else {
-                let visibleEntries = visibleLibraryEntries(entries)
-                if visibleEntries.isEmpty {
-                    VStack(spacing: 8) {
-                        Text("검색 결과가 없어요").foregroundStyle(AppTheme.secondaryText)
-                        Button("검색어 지우기") { searchText = "" }
-                            .frame(minHeight: 44)
-                    }.frame(maxWidth: .infinity).padding(.vertical, 24)
-                } else {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                        ForEach(visibleEntries) { entry in
-                            switch entry {
-                            case .local(let project):
-                                localProjectTile(projectCardData(project), isMostRecent: project.id == recentID)
-                            case .remote(let revision): remoteProjectTile(revision)
-                            case .conflict(let revision): conflictProjectTile(revision)
-                            }
-                        }
-                    }.accessibilityIdentifier("home.projectGrid")
-                }
-            }
-        }
-    }
-
     private var idleHome: Bool {
         scenePhase == .active && activeProject == nil && !showSettings && backupRoute == nil && syncRoute == nil &&
             syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter && !showNewTemplate &&
@@ -428,13 +379,16 @@ struct HomeView: View {
         } : []
         return locals.map(HomeLibraryEntry.local) + remote.map(HomeLibraryEntry.remote) + conflicts
     }
-    private func visibleLibraryEntries(_ entries: [HomeLibraryEntry]) -> [HomeLibraryEntry] {
-        let filtered = entries.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
+    private var visibleLibraryEntries: [HomeLibraryEntry] {
+        let filtered = libraryEntries.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
         return filtered.sorted { lhs, rhs in
             if sortNewestFirst { return lhs.modifiedAt == rhs.modifiedAt ? lhs.id.uuidString < rhs.id.uuidString : lhs.modifiedAt > rhs.modifiedAt }
             let order = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
             return order == .orderedSame ? lhs.id.uuidString < rhs.id.uuidString : order == .orderedAscending
         }
+    }
+    private var recentCard: HomeProjectCardData? {
+        localProjects.max(by: { $0.modifiedAt < $1.modifiedAt }).map { projectCardData($0) }
     }
 
     private func beginProjectRename(_ id: UUID) {
@@ -446,18 +400,17 @@ struct HomeView: View {
         showProjectNameEditor = true
     }
 
-    private func localProjectTile(_ card: HomeProjectCardData, isMostRecent: Bool) -> some View {
+    private func localProjectTile(_ card: HomeProjectCardData) -> some View {
         let status = card.syncStatus
         return ZStack(alignment: .topTrailing) {
             Button { openProject(card.id) } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    ProjectCard(card: card, isMostRecent: isMostRecent)
+                    ProjectCard(card: card)
                     Label(LocalizedStringKey(status), systemImage: syncStatusIcon(status))
                         .font(.caption2).foregroundStyle((status == ProjectSyncStatus.conflict.rawValue || status == ProjectSyncStatus.failed.rawValue) ? .orange : status == ProjectSyncStatus.complete.rawValue ? AppTheme.accent : AppTheme.secondaryText)
-                        .lineLimit(2)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                        .lineLimit(1)
+                }
             }.buttonStyle(.plain)
-                .accessibilityIdentifier("home.project.\(card.id.uuidString)")
 
             Menu {
                 Button("이름 변경", systemImage: "pencil") {
@@ -506,33 +459,20 @@ struct HomeView: View {
                     deletingProject = localProjects.first(where: { $0.id == card.id })
                 }
             } label: {
-                projectMenuIcon
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(.black.opacity(0.65), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("프로젝트 메뉴")
             .accessibilityHint(card.name)
             .accessibilityIdentifier("home.projectActions")
-            .padding(2)
+            .padding(4)
         }
-    }
-
-    private var projectMenuIcon: some View {
-        Image(systemName: "ellipsis")
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
-            .background(.black.opacity(0.7), in: Circle())
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-    }
-
-    private func projectPlaceholder(_ systemName: String, color: Color) -> some View {
-        RoundedRectangle(cornerRadius: 8).fill(AppTheme.elevated)
-            .aspectRatio(HomeProjectGridLayout.thumbnailAspectRatio, contentMode: .fit)
-            .overlay {
-                Image(systemName: systemName).font(.title2).foregroundStyle(color)
-                    .accessibilityHidden(true)
-            }
     }
 
     private func syncStatusIcon(_ status: String) -> String {
@@ -553,18 +493,20 @@ struct HomeView: View {
         return ZStack(alignment: .topTrailing) {
             Button { openProject(revision.projectID) } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    projectPlaceholder("icloud.and.arrow.down", color: AppTheme.secondaryText)
-                    Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(2)
-                    Text(revision.displayDevice)
-                        .font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
-                    Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: revision.bytes), countStyle: .file))
-                        .font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14).fill(AppTheme.elevated)
+                        Image(systemName: "icloud.and.arrow.down").font(.largeTitle).foregroundStyle(AppTheme.accent)
+                    }.frame(height: 100)
+                    Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                    HStack {
+                        Text(revision.displayDevice)
+                        Spacer(minLength: 0)
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: revision.bytes), countStyle: .file))
+                    }.font(.caption).foregroundStyle(AppTheme.secondaryText)
                     Label(LocalizedStringKey(ready ? (sync.preferences.mode == .manual ? "이 기기로 가져오기" : "열어서 편집") : "동기화 대기"),
                           systemImage: ready ? "icloud" : "clock").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                        .lineLimit(2)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain).disabled(!ready || syncOpenTask != nil || syncManualBusy)
-                .accessibilityIdentifier("home.project.\(revision.projectID.uuidString)")
             Menu {
                 Button("이 기기에 보관", systemImage: "internaldrive") {
                     runHomeSync { _ = try await sync.open(revision.projectID, library: library, backup: backup) }
@@ -576,24 +518,23 @@ struct HomeView: View {
                     deletingRemoteProject = revision
                 }.disabled(!ready || syncManualBusy || syncOpenTask != nil)
             } label: {
-                projectMenuIcon
-            }.buttonStyle(.plain)
-                .accessibilityLabel("프로젝트 메뉴")
-                .accessibilityHint(revision.name)
-                .accessibilityIdentifier("home.projectActions")
-                .padding(2)
+                Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(AppTheme.primaryText).frame(width: 44, height: 44)
+            }.accessibilityLabel("프로젝트 메뉴")
         }
     }
 
     private func conflictProjectTile(_ revision: ProjectSyncRevision) -> some View {
         Button { syncRoute = HomeSyncRoute(projectID: revision.projectID) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                projectPlaceholder("exclamationmark.icloud", color: .orange)
-                Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(2)
-                Label("편집 버전 확인 필요", systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange).lineLimit(2)
-            }.frame(maxWidth: .infinity, alignment: .leading)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14).fill(AppTheme.elevated)
+                    Image(systemName: "exclamationmark.icloud").font(.largeTitle).foregroundStyle(.orange)
+                }.frame(height: 100)
+                Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Label("편집 버전 확인 필요", systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
+            }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
         }.buttonStyle(.plain)
-            .accessibilityIdentifier("home.project.\(revision.projectID.uuidString)")
     }
 
     @ViewBuilder private var syncConflictNotice: some View {
@@ -945,33 +886,6 @@ enum ProjectThumbnailLoader {
     }
 }
 
-// 가용 폭에 따라 그리드 열 수를 결정하며 접근성 글자 크기는 더 넓은 타일을 사용합니다.
-enum HomeProjectGridLayout {
-    static let spacing: CGFloat = 12
-    static let thumbnailAspectRatio: CGFloat = 16.0 / 9.0
-
-    static func minimumTileWidth(isDesktop: Bool, isTablet: Bool, accessibilitySize: Bool) -> CGFloat {
-        if accessibilitySize { return 260 }
-        if isDesktop { return 192 }
-        if isTablet { return 168 }
-        return 136
-    }
-
-    static func columnCount(availableWidth: CGFloat, isDesktop: Bool, isTablet: Bool, accessibilitySize: Bool) -> Int {
-        guard availableWidth.isFinite, availableWidth > 0 else { return 1 }
-        let minimum = minimumTileWidth(isDesktop: isDesktop, isTablet: isTablet, accessibilitySize: accessibilitySize)
-        return max(1, Int(((availableWidth + spacing) / (minimum + spacing)).rounded(.down)))
-    }
-
-    // 정렬·검색과 무관하게 실제 로컬 프로젝트 중 가장 최근 수정한 하나를 선택합니다.
-    // 동일 시각은 최신순 정렬과 같은 UUID 오름차순으로 결정합니다.
-    static func recentLocalID(in projects: [EditProject]) -> UUID? {
-        projects.max {
-            $0.modifiedAt == $1.modifiedAt ? $0.id.uuidString > $1.id.uuidString : $0.modifiedAt < $1.modifiedAt
-        }?.id
-    }
-}
-
 // 프로젝트 모델의 동일성(UUID)은 유지하되, 목록에 표시할 값은 실제 내용으로 비교합니다.
 struct HomeProjectCardData: Identifiable, Equatable {
     let id: UUID
@@ -997,42 +911,34 @@ struct HomeProjectCardData: Identifiable, Equatable {
 
 private struct ProjectCard: View {
     let card: HomeProjectCardData
-    let isMostRecent: Bool
     private var thumbnailRequest: ProjectThumbnailRequest? { card.thumbnailRequest }
     @State private var thumbnail: UIImage?
     @State private var loadedRequest: ProjectThumbnailRequest?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geometry in
                 ZStack(alignment: .bottomTrailing) {
                     AppTheme.elevated
                     if let thumbnail, loadedRequest == thumbnailRequest {
                         Image(uiImage: thumbnail).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                            .accessibilityHidden(true)
                     } else {
-                        Image(systemName: "film").font(.system(size: 26, weight: .light))
-                            .foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .accessibilityHidden(true)
+                        Image(systemName: "film").font(.system(size: 28, weight: .light))
+                            .foregroundStyle(AppTheme.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    Text(card.duration.timeLabel).font(.caption2.monospacedDigit())
-                        .foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 3)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 4)).padding(5)
+                    LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)
+                    Text(card.duration.timeLabel).font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white).padding(6).background(.black.opacity(0.58), in: Capsule()).padding(7)
                 }.clipped()
-            }.aspectRatio(HomeProjectGridLayout.thumbnailAspectRatio, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            Text(card.name).font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppTheme.primaryText).lineLimit(2)
-            Text(FrameLocalization.format("%@개 클립 · %@", String(describing: card.clipCount), String(describing: card.modifiedAt.formatted(date: .abbreviated, time: .omitted))))
-                .font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
-            if isMostRecent {
-                Label("이어서 편집", systemImage: "play.fill")
-                    .font(.caption2.weight(.medium)).foregroundStyle(AppTheme.accent)
-                    .lineLimit(2)
-                    .accessibilityIdentifier("home.continueEditing")
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+            }.aspectRatio(1.35, contentMode: .fit)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(card.name).font(.system(size: EditorPlatformUI.label(14), weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Text(FrameLocalization.format("%@개 클립 · %@", String(describing: card.clipCount), String(describing: card.modifiedAt.formatted(date: .abbreviated, time: .omitted))))
+                    .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(11)
+        }.background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
             .task(id: thumbnailRequest) { await loadThumbnail(thumbnailRequest) }
     }
 

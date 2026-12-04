@@ -55,3 +55,8 @@ xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentL
 - 기존 생명주기/프레젠테이션 등록 순서와 단일 상태 소유자를 유지하면서 안정적인 화면 경계만 `AnyView`로 소거한다. 시간/커서/재생 상태에 따른 새로운 뷰 ID는 부여하지 않는다.
 - 원본 트랙 메타데이터는 가벼운 `EditorTrackMetadataHost`의 `.task(id:)`로 관리, 비활성 시 요청 ID nil, 작업 취소 후 PIP 읽기 및 게시 제한. 원래 최대 3개 병렬 읽기 및 묶음 게시를 유지한다.
 - 사용자 데이터와 독립된 번들 영상/임시 저장소로 실제 앱 호스트에서 편집기 마운트·재진입하는 XCTest 추가. Xcode 최적화 구성 및 실기기에서 QA-26b 실행 전 해결 판정 금지.
+
+## v1.1.101 — iPhone 편집기 CPU 스택 오류 대응 (QA-38)
+- `___chkstk_darwin` → `editorScreen.getter [inlined]` → `editorPlayerLifecycleContent.getter`부터 14개의 연쇄 getter가 iPhone Development Lite에서 EXC_BAD_ACCESS(code=2). 기존 v1.1.70 AnyView는 제네릭 깊이를 줄이나 getter 호출의 동시 스택 점유를 줄이지 않는다.
+- `makeEditorContent()`에서 화면을 생성하고 player/text/tool/lifecycle/picker/document/audio/media/caption/subtitle/settings/keyboard 및 전체화면 단계 순서 유지, 각 함수는 AnyView 인자만 받으며 `@inline(never)`. GeometryReader 레이아웃 분리. 단일 EditorView 상태 소유권, 원래 task/handler/환경 및 화면/편집 기능 보존.
+- QA-38 정적 호출 순서/경계 검사, 기존 `testEditorRuntimeMountAndReopenWithMedia` 반복 레이아웃/원본 확인 강화. 스택 소진 가능성에 대한 대응이며 Apple 최적화 빌드와 기기에서 재현·검증 전 해결 확정 금지.

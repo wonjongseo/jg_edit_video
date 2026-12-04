@@ -5596,48 +5596,6 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(undo.last?.clips, [clip])
     }
 
-    func testHomeGridAdaptsToWindowAndAccessibilitySize() {
-        let cases: [(CGFloat, Bool, Bool, Bool, Int)] = [
-            (0, false, false, false, 1),
-            (120, true, false, false, 1),
-            (271, false, false, false, 1),
-            (284, false, false, false, 2), // 두 열의 정확한 최소 폭
-            (288, false, false, false, 2), // 320pt iPhone에서 16pt 좌우 여백
-            (358, false, false, false, 2),
-            (398, false, false, false, 2),
-            (288, false, false, true, 1),
-            (288, false, true, false, 1), // 좁은 iPad 분할 창
-            (736, false, true, false, 4),
-            (992, false, true, false, 5),
-            (528, true, false, false, 2),
-            (1272, true, false, false, 6),
-            (1272, true, false, true, 4)
-        ]
-        for (width, desktop, tablet, accessibility, expected) in cases {
-            XCTAssertEqual(HomeProjectGridLayout.columnCount(availableWidth: width, isDesktop: desktop,
-                isTablet: tablet, accessibilitySize: accessibility), expected, "폭 \(width)")
-        }
-        XCTAssertEqual(HomeProjectGridLayout.thumbnailAspectRatio, 16.0 / 9.0, accuracy: 0.000001)
-    }
-
-    func testHomeRecentLocalIDIsUniqueAndStableAcrossSortAndTies() {
-        var first = EditProject(name: "Z", clips: [])
-        first.id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-        first.modifiedAt = Date(timeIntervalSince1970: 10)
-        var second = EditProject(name: "A", clips: [])
-        second.id = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
-        second.modifiedAt = Date(timeIntervalSince1970: 20)
-        XCTAssertNil(HomeProjectGridLayout.recentLocalID(in: []))
-        XCTAssertEqual(HomeProjectGridLayout.recentLocalID(in: [first, second]), second.id)
-        XCTAssertEqual(HomeProjectGridLayout.recentLocalID(in: [second, first]), second.id)
-        first.modifiedAt = second.modifiedAt
-        XCTAssertEqual(HomeProjectGridLayout.recentLocalID(in: [first, second]), first.id)
-        XCTAssertEqual(HomeProjectGridLayout.recentLocalID(in: [second, first]), first.id)
-        first.modifiedAt = Date(timeIntervalSince1970: 30)
-        XCTAssertEqual(HomeProjectGridLayout.recentLocalID(in: [first, second]), first.id)
-        XCTAssertEqual(HomeProjectGridLayout.recentLocalID(in: [second]), second.id)
-    }
-
     func testHomeProjectCardUpdatesNameWithoutChangingIdentityOrThumbnail() throws {
         let clip = EditClip(fileName: "source.mov", sourceDuration: 6, end: 6)
         var project = EditProject(name: "Old", clips: [clip])

@@ -429,3 +429,7 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## SUB-001/QA-37 v1.1.100
 공유 iPhone/iPad/Mac Catalyst 코드에 그룹 관리·SRT·문맥 번역/제자리 재번역 반영. 번역 OS 조건 기존 유지(iOS/iPadOS 18+, Catalyst 26+), 그룹 관리는 번역 미지원 OS에도 제공. Apple SDK·실기기 모델/레이아웃 검증 대기, Android 보류.
+
+## v1.1.101 — HOME-001/QA-38
+- iPhone/iPad/Mac Catalyst 공통 HomeView를 기존 홈 디자인으로 복원. 최신 프로젝트 및 현지화·동기화 보존. 플랫폼별 실제 레이아웃 미검증.
+- 공통 EditorView의 반복 getter 스택 구조 수정. Development Lite iPhone 보고 검증 및 모든 Apple 구성의 재진입/편집기·시트·내보내기 검증 대기. Android 보류.

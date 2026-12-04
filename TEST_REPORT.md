@@ -417,3 +417,9 @@
 - 실행 `bash ios/scripts/run_static_regression.sh --baseline-ref a074e4d`: 9개 정적 검증, Python BGM/현지화 테스트 10개 전부 통과. 7개 언어 UI 2,874 키/권한 4, 후보 0. 신규 문맥 창·번호 경계 검증/개별 fallback/그룹 UUID·트랙·저장/Undo 경로 검사 포함.
 - 신규 Swift XCTest 7개: 행·언어·시간·크기 제한/변형 번호 경계, 그룹 출처·별도 행·JSON, 잠금/숨김/원문 보호·SRT, 1:1 재번역/ID 순서/기록 round-trip 및 레거시. 테스트 코드는 추가했으나 Apple SDK가 없어 실행하지 못했다.
 - 실기기: `bash ios/scripts/run_apple_regression.sh` 및 실제 모델 설치/번역·문맥 ON/OFF 비교·fallback·취소·재번역·SRT·편집기 저장/Undo·7개 UI 언어/레이아웃 검수. 문맥 품질과 실제 엔진 지원은 미검증.
+
+## 2026-12-05 — v1.1.101 HOME-001/QA-38
+- 기준 main `1e19a01`; v1.1.97의 홈 표시/관련 테스트만 역적용하고 이후 현지화·편집/저장·동기화/자막 그룹 변경 유지. QA-02b 디자인 전용 시험은 철회하고 QA-02a 및 QA-38로 복원 화면을 검사한다.
+- `bash ios/scripts/run_static_regression.sh`: 9개 정적 검사, BGM/현지화 Python 시험 총 10개 통과. 7개 언어 2,876 UI 키/권한 4, 신규/기존 미번역 후보 0. 순차 호출 순서·비인라인 경계, 원래 홈 및 QA-26b/QA-33b/QA-35/36/37 연결 회귀 포함.
+- `testEditorRuntimeMountAndReopenWithMedia` 수정: 기존 실제 앱 호스트 및 7개 언어 반복 진입에 각 레이아웃 5회, 원본 바이트/창 연결 확인 추가. Linux에 Xcode/Swift 컴파일러 및 기기가 없어 Apple SDK/XCTest/실제 스택 측정은 미실행.
+- 실기기: iPhone Development Lite 동일 프로젝트와 신규 프로젝트 반복 열기/종료, 방향 전환·재생·트림·미디어/자막 그룹/시트/내보내기 및 Android 제외 iPad/Mac/타 빌드 구성. 기존 디자인·7개 언어·지속 저장/동기화 확인. 오류가 다시 나타나면 전체 LLDB backtrace와 scheme 기록.

@@ -530,7 +530,8 @@ struct EditorView: View {
 
     // some View만 분리하면 실제 ModifiedContent 제네릭 타입은 계속 중첩됩니다.
     // 화면/생명주기/프레젠테이션 경계에서 실제 타입을 지워 Swift 런타임의
-    // 타입 메타데이터 깊이를 제한합니다. 동일한 정적 경계에서 @State 및 뷰 ID는 유지합니다.
+    // 타입 메타데이터 깊이를 제한합니다. 각 단계는 이미 만들어진 AnyView만 받아
+    // 중첩 getter 호출로 편집기 전체의 스택 프레임이 동시에 유지되지 않게 합니다.
     private var editorMetadataRequestID: String? {
         guard !showExport, scenePhase != .background else { return nil }
         return mediaMetadataKey
@@ -542,8 +543,9 @@ struct EditorView: View {
         timelinePanTrim != nil || trimDragClipID != nil || trackDrag != nil || trackRowDrag != nil || thumbnailMemoryWarning != nil
     }
 
-    private var editorPlayerLifecycleContent: AnyView {
-        AnyView(AnyView(editorScreen)
+    @inline(never)
+    private func editorPlayerLifecycleContent(_ content: AnyView) -> AnyView {
+        AnyView(content
             .environment(\.timelineMediaSuspended, showExport || scenePhase == .background)
             .environment(\.timelineMediaPlaybackActive, wantsPlayback)
             .environment(\.timelineThumbnailBusy, timelineThumbnailWorkBusy)
@@ -572,8 +574,9 @@ struct EditorView: View {
             })
     }
 
-    private var editorTextLifecycleContent: AnyView {
-        AnyView(editorPlayerLifecycleContent
+    @inline(never)
+    private func editorTextLifecycleContent(_ content: AnyView) -> AnyView {
+        AnyView(content
             .onChange(of: textTab) { _, tab in if tab != "입력" { textDictation.cancel() } }
             .onChange(of: textMode) { _, active in if !active { textDictation.cancel() } }
             .onChange(of: editingOverlay) { _, _ in if textDictation.isBusy { textDictation.cancel() } }
@@ -582,8 +585,9 @@ struct EditorView: View {
             })
     }
 
-    private var editorToolLifecycleContent: AnyView {
-        AnyView(editorTextLifecycleContent
+    @inline(never)
+    private func editorToolLifecycleContent(_ content: AnyView) -> AnyView {
+        AnyView(content
             .onChange(of: audioTimelineTool) { _, tool in
                 if tool != .fade, audioSoloPreviewCueID != nil {
                     audioSoloPreviewCueID = nil; fadeAuditionRange = nil
@@ -602,8 +606,9 @@ struct EditorView: View {
             })
     }
 
-    var editorLifecycleContent: AnyView {
-        AnyView(editorToolLifecycleContent
+    @inline(never)
+    private func editorLifecycleContent(_ content: AnyView) -> AnyView {
+        AnyView(content
             .background {
                 EditorThumbnailResourceHost(limited: $thumbnailResourceLimited, memoryWarning: $thumbnailMemoryWarning)
             }
@@ -789,8 +794,9 @@ struct EditorView: View {
         persist()
     }
 
-    var editorAssetPickerContent: AnyView {
-        AnyView(editorLifecycleContent
+    @inline(never)
+    private func editorAssetPickerContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .background {
             Color.clear.frame(width: 1, height: 1)
                 .sheet(isPresented: $showStickerImporter, onDismiss: {
@@ -835,8 +841,9 @@ struct EditorView: View {
         })
     }
 
-    var editorDocumentContent: AnyView {
-        AnyView(editorAssetPickerContent
+    @inline(never)
+    private func editorDocumentContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .fileImporter(isPresented: $showLUTImporter, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .plainText, .plainText]) { result in
             do { try importColorLUT(result.get()) }
             catch {
@@ -872,8 +879,9 @@ struct EditorView: View {
         })
     }
 
-    var editorAudioLinkContent: AnyView {
-        AnyView(editorDocumentContent
+    @inline(never)
+    private func editorAudioLinkContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .background {
             Color.clear.frame(width: 1, height: 1)
                 .alert("원본 오디오 연결", isPresented: $showAudioReconnectConfirmation, presenting: audioReconnectRequest) { request in
@@ -893,8 +901,9 @@ struct EditorView: View {
         })
     }
 
-    private var editorMediaImportContent: AnyView {
-        AnyView(editorAudioLinkContent
+    @inline(never)
+    private func editorMediaImportContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .confirmationDialog("미디어 가져오기", isPresented: $showMacAddSource, titleVisibility: .visible) {
             Button(EditorPlatformUI.isDesktop ? FrameLocalization.text("Finder에서 선택") : FrameLocalization.text("파일 앱에서 선택")) { showMacAddImporter = true }
             Button("사진 보관함") { showAddPicker = true }
@@ -913,8 +922,9 @@ struct EditorView: View {
         })
     }
 
-    private var editorMediaPickerContent: AnyView {
-        AnyView(editorMediaImportContent
+    @inline(never)
+    private func editorMediaPickerContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .sheet(isPresented: $showAddPicker, onDismiss: {
             if !importing { addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil }
         }) {
@@ -969,8 +979,9 @@ struct EditorView: View {
         )
     }
 
-    var editorMediaContent: AnyView {
-        AnyView(editorMediaPickerContent
+    @inline(never)
+    private func editorMediaContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .background {
             Color.clear.frame(width: 1, height: 1)
                 .alert("사진 길이", isPresented: $showPhotoDuration) {
@@ -1077,8 +1088,9 @@ struct EditorView: View {
         }
     }
 
-    private var editorCaptionPresentationContent: AnyView {
-        AnyView(editorMediaContent
+    @inline(never)
+    private func editorCaptionPresentationContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .fileImporter(isPresented: $showMusicPicker,
                       allowedContentTypes: audioImportContentTypes,
                       onCompletion: handleAudioImport)
@@ -1118,8 +1130,9 @@ struct EditorView: View {
         )
     }
 
-    private var editorSubtitlePresentationContent: AnyView {
-        AnyView(editorCaptionPresentationContent
+    @inline(never)
+    private func editorSubtitlePresentationContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .sheet(isPresented: $showSubtitleGroups, onDismiss: {
             if let group = pendingSubtitleRetranslationGroup {
                 pendingSubtitleRetranslationGroup = nil
@@ -1153,8 +1166,9 @@ struct EditorView: View {
         )
     }
 
-    private var editorSettingsPresentationContent: AnyView {
-        AnyView(editorSubtitlePresentationContent
+    @inline(never)
+    private func editorSettingsPresentationContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
                 FrameSettingsView().toolbar {
@@ -1167,8 +1181,9 @@ struct EditorView: View {
         }) { ExportSheet(project: project, library: library) })
     }
 
-    private var editorKeyboardLifecycleContent: AnyView {
-        AnyView(editorSettingsPresentationContent
+    @inline(never)
+    private func editorKeyboardLifecycleContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { notification in
             guard !EditorPlatformUI.isDesktop else { return }
             let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
@@ -1181,7 +1196,34 @@ struct EditorView: View {
     }
 
     var body: some View {
-        editorKeyboardLifecycleContent
+        makeEditorContent()
+    }
+
+    // @ViewBuilder 밖에서 이미 만들어진 자식 뷰를 한 단계씩 적용합니다.
+    // 모든 단계의 View 타입·순서·상태 소유권은 그대로 유지하고 호출 스택만 평탄화합니다.
+    @inline(never)
+    private func makeEditorContent() -> AnyView {
+        var content = editorScreen()
+        content = editorPlayerLifecycleContent(content)
+        content = editorTextLifecycleContent(content)
+        content = editorToolLifecycleContent(content)
+        content = editorLifecycleContent(content)
+        content = editorAssetPickerContent(content)
+        content = editorDocumentContent(content)
+        content = editorAudioLinkContent(content)
+        content = editorMediaImportContent(content)
+        content = editorMediaPickerContent(content)
+        content = editorMediaContent(content)
+        content = editorCaptionPresentationContent(content)
+        content = editorSubtitlePresentationContent(content)
+        content = editorSettingsPresentationContent(content)
+        content = editorKeyboardLifecycleContent(content)
+        return editorFullPreviewPresentationContent(content)
+    }
+
+    @inline(never)
+    private func editorFullPreviewPresentationContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .onChange(of: showFullPreview) { _, showing in
             if showing { stopAudioAudition() }
         }
@@ -1202,15 +1244,23 @@ struct EditorView: View {
                 }.padding(.top, 14).padding(.trailing, 16)
             }.preferredColorScheme(.dark)
         }
-        .alert("내보내기 오류", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("확인", role: .cancel) {} } message: { Text(FrameLocalization.text(exportError ?? "")) }
+        .alert("내보내기 오류", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("확인", role: .cancel) {} } message: { Text(FrameLocalization.text(exportError ?? "")) })
     }
 
-    var editorScreen: some View {
-        GeometryReader { geometry in
+    @inline(never)
+    private func editorScreen() -> AnyView {
+        AnyView(GeometryReader { geometry in
+            editorScreenContent(size: geometry.size)
+        })
+    }
+
+    // GeometryReader의 실제 화면 구성도 각 렌더에서 별도 호출 프레임으로 평가합니다.
+    @inline(never)
+    private func editorScreenContent(size modeSize: CGSize) -> AnyView {
+        AnyView(AnyView(
             // 일반 편집만 전체 타임라인을 소유합니다. 전용 조절 화면은
             // 필요한 경우 자체 선택 구간 탐색만 제공하고 화면 폭과 무관하게 복제하지 않습니다.
-            let modeSize = geometry.size
-            AnyView(VStack(spacing: 0) {
+            VStack(spacing: 0) {
                 Group {
                 if advancedProcessing != nil {
                     AnyView(advancedProcessingView)
@@ -1307,8 +1357,7 @@ struct EditorView: View {
                     EditorProgressStatus(title: "미디어 불러오는 중…",vertical: true)
                         .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 }
-            }
-        }
+            })
     }
 
     func editorSnackbarView(_ notice: EditorSnackbarNotice) -> some View {

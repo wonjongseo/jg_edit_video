@@ -56,7 +56,7 @@ assert "SubtitleGroupPolicy.replacing" in tools
 assert "SubtitleGroupPolicy.applying" in tools
 assert "group.exportCues(duration: project.duration)" in tools
 assert "showSubtitleGroups = false" in tools
-assert "editorSubtitlePresentationContent: AnyView" in editor
+assert "private func editorSubtitlePresentationContent(_ content: AnyView) -> AnyView" in editor
 assert "SubtitleGroupManager(items: project.canvasOverlays" in editor
 assert "openSubtitleTranslation(replacementGroup: group)" in editor
 assert "!showSubtitleGroups" in timeline

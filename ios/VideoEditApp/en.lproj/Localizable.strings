@@ -2912,3 +2912,7 @@
 "이 그룹의 번역 자막만 삭제합니다. 원문과 다른 그룹은 유지됩니다." = "Deletes only this group’s translated subtitles. Originals and other groups are preserved.";
 "이어지는 자막을 함께 번역" = "Translate consecutive subtitles together";
 "그룹 SRT에는 숨긴 번역 자막도 포함됩니다." = "Group SRT also includes hidden translated subtitles.";
+
+/* 기존 홈 디자인 복원 */
+"STUDIO" = "STUDIO";
+"CREATE SOMETHING" = "CREATE SOMETHING";
