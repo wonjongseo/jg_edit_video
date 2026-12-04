@@ -395,7 +395,7 @@
 			buildPhases = (
 				F00000000000000000000001 /* Sources */,
 				F00000000000000000000002 /* Resources */,
-				F00000000000000000000005 /* Package Selected Full BGM */,
+				F00000000000000000000006 /* Package Selected Full BGM */,
 			);
 			buildRules = (
 			);
@@ -506,7 +506,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		F00000000000000000000005 /* Package Selected Full BGM */ = {
+		F00000000000000000000006 /* Package Selected Full BGM */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
