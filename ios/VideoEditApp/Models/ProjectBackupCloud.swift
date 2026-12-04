@@ -232,7 +232,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     }
     private let catalogURL: URL
     private let monitor = NWPathMonitor()
-    private let catalogQueue = DispatchQueue(label: "FRAME.backup.catalog", qos: .utility)
+    private let catalogQueue = DispatchQueue(label: "FRAME.backup.catalog", qos: .utility) // l10n-ignore: 백업 큐 식별자
     @Published private(set) var suitableNetwork = false
     @Published private(set) var connectedNetwork = false
     private var cancelWork: (() -> Void)?
@@ -285,7 +285,7 @@ final class ProjectBackupCoordinator: ObservableObject {
                 // 각 전송의 타이머가 해당 백업/동기화 정책으로 취소를 판단합니다.
             }
         }
-        monitor.start(queue: DispatchQueue(label: "FRAME.backup.network", qos: .utility))
+        monitor.start(queue: DispatchQueue(label: "FRAME.backup.network", qos: .utility)) // l10n-ignore: 백업 큐 식별자
     }
 
     deinit {
@@ -564,7 +564,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     private func discover() async throws -> [URL] {
         let query = NSMetadataQuery()
         query.searchScopes = [NSMetadataQueryUbiquitousDataScope, NSMetadataQueryUbiquitousDocumentsScope]
-        query.predicate = NSPredicate(format: "%K ENDSWITH %@", NSMetadataItemFSNameKey, ProjectBackupCloud.suffix)
+        query.predicate = NSPredicate(format: "%K ENDSWITH %@", NSMetadataItemFSNameKey, ProjectBackupCloud.suffix) // l10n-ignore: 메타데이터 조회 조건식
         guard query.start() else { throw ProjectBackupError.unavailable }
         defer { query.stop() }
         try await Task.sleep(for: .milliseconds(400))

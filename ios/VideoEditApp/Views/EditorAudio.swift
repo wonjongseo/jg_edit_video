@@ -185,7 +185,7 @@ extension EditorView {
 
     var audioAddHeader: some View {
         EditorWorkspaceHeader(title: audioTab.rawValue,
-            subtitle: audioTab == .extract ? "영상의 소리를 분리해요" : "추가 위치 " + audioAddStart.timeLabel,
+            subtitle: audioTab == .extract ? FrameLocalization.text("영상의 소리를 분리해요") : FrameLocalization.format("추가 위치 %@", audioAddStart.timeLabel),
             sideWidth: audioTab == .home ? 44 : 88) {
                 HStack(spacing: 0) {
                     EditorHeaderActionButton(.cancel, label: "타임라인으로 돌아가기", action: closeAudioMode)
@@ -245,7 +245,7 @@ extension EditorView {
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(audioBusy)
-        .accessibilityLabel(tab.rawValue + ", " + tab.subtitle)
+        .accessibilityLabel(FrameLocalization.text(tab.rawValue) + ", " + FrameLocalization.text(tab.subtitle))
     }
 
     func audioIDs(_ value: String) -> [String] { value.split(separator: "|").map(String.init) }
@@ -310,7 +310,7 @@ extension EditorView {
                 if entries.isEmpty {
                     VStack(spacing: 7) {
                     Image(systemName: audioTab == .favorites ? "star" : "magnifyingglass").font(.system(size: 25))
-                    Text(audioTab == .favorites && audioSearch.isEmpty ? "아직 저장한 음원이 없어요" : "검색 결과가 없어요").font(.system(size: 12))
+                    Text(audioTab == .favorites && audioSearch.isEmpty ? FrameLocalization.text("아직 저장한 음원이 없어요") : FrameLocalization.text("검색 결과가 없어요")).font(.system(size: 12))
                     }.frame(maxWidth: .infinity).padding(22).foregroundStyle(AppTheme.secondaryText)
                 }
                 ForEach(entries) { entry in audioCatalogTile(entry).id(entry.id) }
@@ -350,7 +350,7 @@ extension EditorView {
             Button { toggleAudioFavorite(entry.id) } label: {
                 Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 15))
                     .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText).frame(width: 40, height: 44)
-            }.buttonStyle(.plain).accessibilityLabel(favorite ? "즐겨찾기 해제" : "즐겨찾기 추가")
+            }.buttonStyle(.plain).accessibilityLabel(favorite ? FrameLocalization.text("즐겨찾기 해제") : FrameLocalization.text("즐겨찾기 추가"))
             Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; audioSearchFocused = false; insertAudioAsset(entry) } label: {
                 Text("추가").font(.system(size: 12, weight: .bold))
                     .frame(width: 48, height: 34).foregroundStyle(AppTheme.accentForeground)
@@ -406,7 +406,7 @@ extension EditorView {
                     .frame(width: 44, height: 44)
             }.buttonStyle(.plain)
                 .disabled(auditionEntry == nil || audioBusy)
-                .accessibilityLabel(audioPreviewPlaying ? "미리 듣기 일시정지" : "미리 듣기 재생")
+                .accessibilityLabel(audioPreviewPlaying ? FrameLocalization.text("미리 듣기 일시정지") : FrameLocalization.text("미리 듣기 재생"))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Text(LocalizedStringKey(status)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
@@ -451,7 +451,7 @@ extension EditorView {
                 // 로딩 중에도 실제 파형과 동일한 높이의 빈 영역을 유지합니다.
                 RoundedRectangle(cornerRadius: 7).fill(AppTheme.background)
                     .overlay {
-                        Text(audioAssetLoading == nil ? "파형 미리 보기" : "준비 중…")
+                        Text(audioAssetLoading == nil ? FrameLocalization.text("파형 미리 보기") : FrameLocalization.text("준비 중…"))
                             .font(.system(size: 10)).lineLimit(1)
                     }.frame(height: 28)
             }
@@ -466,7 +466,7 @@ extension EditorView {
     func audioAuditionTimeLabel(_ time: Double) -> String {
         // 매우 짧은 효과음도 재생 시간을 구분할 수 있게 합니다.
         if audioPreviewDuration > 0, audioPreviewDuration < 1 {
-            return String(format: "%.2f초", max(0, time))
+            return FrameLocalization.format("%.2f초", max(0, time))
         }
         return time.timeLabel
     }
@@ -600,7 +600,7 @@ extension EditorView {
     func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> some View {
         VStack(spacing: 0) {
             EditorWorkspaceHeader(title: tool.rawValue,
-                                  subtitle: cue.label) {
+                                  subtitle: cue.displayLabel(language: editorLocale.identifier), subtitleVerbatim: true) {
                 if tool == .keyframe || tool == .speed {
                     EditorHeaderActionButton(.cancel, label: "오디오 변경 취소") {
                         closeAudioDetail(cue)
@@ -630,7 +630,7 @@ extension EditorView {
             )) {
                 Button("확인", role: .cancel) { audioEditMessage = nil }
             } message: {
-                Text(audioEditMessage ?? "")
+                Text(FrameLocalization.text(audioEditMessage ?? ""))
             }
     }
 
@@ -684,16 +684,16 @@ extension EditorView {
         EditorSingleRowActions(back: returnToGeneralToolsKeepingSelection, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("audio",id:cue.id)) {
             audioQuickActions(cue)
         }.background(AppTheme.background)
-        .accessibilityHint(cue.locked == true ? "타임라인 트랙 메뉴에서 잠금을 해제할 수 있어요."
-            : cue.kind == "original" ? "영상과 함께 이동 · 분할 · 속도 변경"
-            : "클립 꾹 누르고 좌우: 위치 이동 · 양끝 손잡이: 길이 조절")
+        .accessibilityHint(cue.locked == true ? FrameLocalization.text("타임라인 트랙 메뉴에서 잠금을 해제할 수 있어요.")
+            : cue.kind == "original" ? FrameLocalization.text("영상과 함께 이동 · 분할 · 속도 변경")
+            : FrameLocalization.text("클립 꾹 누르고 좌우: 위치 이동 · 양끝 손잡이: 길이 조절"))
             .alert("오디오 편집", isPresented: Binding(
                 get: { audioEditMessage != nil && !showTimelineManager },
                 set: { if !$0 && !showTimelineManager { audioEditMessage = nil } }
             )) {
                 Button("확인", role: .cancel) { audioEditMessage = nil }
             } message: {
-                Text(audioEditMessage ?? "")
+                Text(FrameLocalization.text(audioEditMessage ?? ""))
             }
     }
 
@@ -729,7 +729,7 @@ extension EditorView {
         return HStack(spacing: EditorToolbarMetrics.spacing) {
             audioQuickButton("분할", icon: "scissors") { splitAudioCue(cue) }
                 .disabled(linked || locked || audioBusy || !canSplitAudio(cue))
-                .accessibilityHint(linked ? "영상과 연결된 원본 소리는 영상에서 분할하세요." : "재생 위치가 오디오 트랙 안에 있을 때 분할할 수 있습니다.")
+                .accessibilityHint(linked ? FrameLocalization.text("영상과 연결된 원본 소리는 영상에서 분할하세요.") : FrameLocalization.text("재생 위치가 오디오 트랙 안에 있을 때 분할할 수 있습니다."))
             audioQuickButton("속도", icon: "speedometer") { toggleAudioTimelineTool(.speed) }
                 .disabled(linked || locked || audioBusy)
             audioQuickButton("음량", icon: "speaker.wave.2") { toggleAudioTimelineTool(.volume) }
@@ -738,7 +738,7 @@ extension EditorView {
                 .disabled(locked || audioBusy)
             audioQuickButton("복제", icon: "plus.square.on.square") { duplicateAudioCue(cue) }
                 .disabled(linked || locked || audioBusy)
-                .accessibilityHint(linked ? "원본 소리를 연결 해제한 후 복제하세요." : "같은 트랙에서 선택한 오디오 바로 뒤에 복제하며 겹치는 뒤 클립만 이동합니다.")
+                .accessibilityHint(linked ? FrameLocalization.text("원본 소리를 연결 해제한 후 복제하세요.") : FrameLocalization.text("같은 트랙에서 선택한 오디오 바로 뒤에 복제하며 겹치는 뒤 클립만 이동합니다."))
             if linked {
                 audioQuickButton("연결 해제", icon: "link", selected: true) { detachOriginalAudio(cue) }
                     .disabled(locked || audioBusy)
@@ -800,7 +800,7 @@ extension EditorView {
                     Image(systemName: wantsPlayback ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 28)).foregroundStyle(AppTheme.accent)
                 }.disabled(previewLoading || audioBusy || recorder != nil)
-                    .accessibilityLabel(wantsPlayback ? "프로젝트 일시정지" : "프로젝트에서 듣기")
+                    .accessibilityLabel(wantsPlayback ? FrameLocalization.text("프로젝트 일시정지") : FrameLocalization.text("프로젝트에서 듣기"))
                 Spacer()
                 Text(range.end.timeLabel)
             }.font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
@@ -832,7 +832,7 @@ extension EditorView {
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Toggle("전체 적용", isOn: $audioVolumeApplyAll).tint(AppTheme.accent)
-                Text(audioVolumeApplyAll ? (project.isLinkedOriginalAudio(cue.id) ? "모든 연결된 메인 영상 원본 소리 (잠긴 클립 제외)" : "같은 오디오 트랙의 모든 클립 (잠긴 클립 제외)") : "현재 클립만 적용")
+                Text(audioVolumeApplyAll ? (project.isLinkedOriginalAudio(cue.id) ? FrameLocalization.text("모든 연결된 메인 영상 원본 소리 (잠긴 클립 제외)") : FrameLocalization.text("같은 오디오 트랙의 모든 클립 (잠긴 클립 제외)")) : FrameLocalization.text("현재 클립만 적용"))
                     .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
             }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
         case .fade:
@@ -894,7 +894,7 @@ extension EditorView {
             HStack(spacing: 5) {
                 ForEach(options, id: \.0) { label, value in
                     Button { action(value) } label: {
-                        Text(label).font(.system(size: 11, weight: .medium)).padding(.horizontal, 10).frame(height: 38)
+                        Text(LocalizedStringKey(label)).font(.system(size: 11, weight: .medium)).padding(.horizontal, 10).frame(height: 38)
                             .foregroundStyle(abs(current - value) < 0.001 ? AppTheme.accent : AppTheme.secondaryText)
                             .background(abs(current - value) < 0.001 ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                                         in: RoundedRectangle(cornerRadius: 9))
@@ -1140,7 +1140,7 @@ extension EditorView {
                     editAudioKeyframeDraft(cue, group: "balance:\(balanceKey?.sourceTime ?? sourceTime)") { $0.setBalancePoint(at:balanceKey?.sourceTime ?? sourceTime,value:next) }
                 }.disabled(!inside || (!audioKeyframeAutoAdd && balanceKey == nil))
                 HStack {
-                    Button(balanceKey == nil ? "밸런스 키 추가" : "밸런스 키 삭제") {
+                    Button(balanceKey == nil ? FrameLocalization.text("밸런스 키 추가") : FrameLocalization.text("밸런스 키 삭제")) {
                         editAudioKeyframeDraft(cue) {
                             if let balanceKey { $0.balancePoints?.removeAll { abs($0.sourceTime-balanceKey.sourceTime)<0.000001 } }
                             else { $0.setBalancePoint(at:sourceTime,value:balance) }
@@ -1213,7 +1213,7 @@ extension EditorView {
             HStack {
                 Image(systemName: "mic.fill").font(.system(size: 27)).foregroundStyle(recorder == nil ? AppTheme.accent : .red)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(recorder == nil ? "내레이션 녹음" : "녹음 중").font(.system(size: 15, weight: .semibold))
+                    Text(recorder == nil ? FrameLocalization.text("내레이션 녹음") : FrameLocalization.text("녹음 중")).font(.system(size: 15, weight: .semibold))
                     Text("시작 위치 " + (recorder == nil ? playhead : recordingStart).timeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
@@ -1230,7 +1230,7 @@ extension EditorView {
                 if recorder != nil { finishRecording() }
                 else { Task { await beginRecording() } }
             } label: {
-                Label(recorder == nil ? "녹음 시작" : "녹음 완료", systemImage: recorder == nil ? "record.circle" : "stop.circle.fill")
+                Label(recorder == nil ? FrameLocalization.text("녹음 시작") : FrameLocalization.text("녹음 완료"), systemImage: recorder == nil ? "record.circle" : "stop.circle.fill")
                     .font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(.white).background(Color.red, in: RoundedRectangle(cornerRadius: 12))
             }.buttonStyle(.plain).disabled(preparingRecording || (recorder == nil && (audioBusy || playhead >= project.duration - 0.05)))
@@ -1321,7 +1321,7 @@ extension EditorView {
         }
         var warnings = ["오디오의 위치·길이·속도가 현재 영상에 맞춰집니다."]
         if related.count > 1 {
-            warnings.append("분리된 오디오 \(related.count)개가 하나의 원본 소리로 바뀝니다. 기준 조각의 음량·페이드 설정만 유지됩니다.")
+            warnings.append(FrameLocalization.format("분리된 오디오 %@개가 하나의 원본 소리로 바뀝니다. 기준 조각의 음량·페이드 설정만 유지됩니다.", String(describing: related.count)))
         } else {
             warnings.append("음량과 페이드는 유지합니다.")
         }
@@ -1554,7 +1554,7 @@ extension EditorView {
         } catch {
             try? FileManager.default.removeItem(at: file)
             do { try configurePlaybackAudio() }
-            catch { importError = "녹음/재생 전환 실패: " + error.localizedDescription; return }
+            catch { importError = FrameLocalization.format("녹음/재생 전환 실패: %@", error.localizedDescription); return }
             importError = error.localizedDescription
         }
     }
@@ -1614,12 +1614,12 @@ extension EditorView {
                 addCue(cue, refresh: canRefresh)
                 recordingNeedsPreviewRefresh = !canRefresh
                 if let sessionError {
-                    importError = "녹음은 저장했습니다. 재생 오디오 세션을 다시 준비하지 못했어요: " + sessionError.localizedDescription
+                    importError = FrameLocalization.format("녹음은 저장했습니다. 재생 오디오 세션을 다시 준비하지 못했어요: %@", sessionError.localizedDescription)
                 }
             } catch {
                 // 실패한 신규 파일만 정리하고 기존 프로젝트나 원본 미디어는 보존합니다.
                 try? FileManager.default.removeItem(at: url)
-                importError = "녹음 파일을 추가하지 못했습니다: " + compositionErrorDetails(error)
+                importError = FrameLocalization.format("녹음 파일을 추가하지 못했습니다: %@", compositionErrorDetails(error))
             }
         }
     }

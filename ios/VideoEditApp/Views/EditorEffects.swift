@@ -250,7 +250,7 @@ extension EditorView {
     }
 
     var effectModeHeader: some View {
-        EditorWorkspaceHeader(title: "영상 효과", subtitle: effectDraft.map { "선택 영상 · \($0.duration.timeLabel)" }) {
+        EditorWorkspaceHeader(title: "영상 효과", subtitle: effectDraft.map { FrameLocalization.format("선택 영상 · %@", String(describing: $0.duration.timeLabel)) }) {
             EditorHeaderActionButton(.cancel, label: "효과 편집 취소") { finishEffectMode(keep: false) }
         } trailing: {
             EditorHeaderActionButton(.confirm, label: "영상 효과 적용 완료") { finishEffectMode(keep: true) }
@@ -265,7 +265,7 @@ extension EditorView {
                 fxTabButton("효과 찾기", icon: "sparkles", active: !effectAppliedTab) {
                     if effectAppliedTab { returnToEffectBrowser() }
                 }
-                fxTabButton("적용된 효과 \(effectDraft?.effects.count ?? 0)", icon: "square.stack", active: effectAppliedTab) {
+                fxTabButton(FrameLocalization.format("적용된 효과 %@", String(describing: effectDraft?.effects.count ?? 0)), icon: "square.stack", active: effectAppliedTab) {
                     showAppliedEffects()
                 }
             }.padding(.horizontal, 12).padding(.vertical, 8)
@@ -313,7 +313,7 @@ extension EditorView {
             }
             Divider()
             HStack(spacing: 8) {
-                Text(effectDraft?.allClips == true ? "모든 클립" : "현재 클립")
+                Text(effectDraft?.allClips == true ? FrameLocalization.text("모든 클립") : FrameLocalization.text("현재 클립"))
                     .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
@@ -327,7 +327,7 @@ extension EditorView {
         .background(AppTheme.background)
         .alert("영상 효과", isPresented: Binding(get: { effectEditError != nil }, set: { if !$0 { effectEditError = nil } })) {
             Button("확인", role: .cancel) {}
-        } message: { Text(effectEditError ?? "") }
+        } message: { Text(FrameLocalization.text(effectEditError ?? "")) }
     }
 
     func fxTabButton(_ title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -339,7 +339,7 @@ extension EditorView {
             if browseMemory.effect.searchVisible {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 13))
-                    TextField("\(VideoEffectCatalog.entries.count)개 효과 검색", text: $browseMemory.effect.query)
+                    TextField(FrameLocalization.format("%@개 효과 검색", String(describing: VideoEffectCatalog.entries.count)), text: $browseMemory.effect.query)
                         .font(.system(size: 13))
                         .focused($effectSearchFocused)
                         .submitLabel(.search)
@@ -390,14 +390,14 @@ extension EditorView {
             Button {
                 fxSampleAutoplay.toggle()
             } label: {
-                Label(fxSampleAutoplay ? "자동 재생" : "정지 미리보기",
+                Label(fxSampleAutoplay ? FrameLocalization.text("자동 재생") : FrameLocalization.text("정지 미리보기"),
                       systemImage: fxSampleAutoplay ? "pause.circle" : "play.circle")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(fxSampleAutoplay ? AppTheme.accent : AppTheme.secondaryText)
                     .padding(.vertical, 5)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(fxSampleAutoplay ? "샘플 자동 재생 끄기" : "샘플 자동 재생 켜기")
+            .accessibilityLabel(fxSampleAutoplay ? FrameLocalization.text("샘플 자동 재생 끄기") : FrameLocalization.text("샘플 자동 재생 켜기"))
         }
         .padding(.horizontal, 14)
     }
@@ -422,7 +422,7 @@ extension EditorView {
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Label(entry.animated ? "움직이는 효과" : "정적 효과",
+                    Label(entry.animated ? FrameLocalization.text("움직이는 효과") : FrameLocalization.text("정적 효과"),
                           systemImage: entry.animated ? "play.circle" : "photo")
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(tint)
@@ -456,7 +456,7 @@ extension EditorView {
                     Image(systemName: fxIcon(entry.kind)).foregroundStyle(fxTint(entry.kind))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(effectTitle(entry.kind)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        Text("강도 \(Int((entry.intensity * 100).rounded()))% · \(entry.start.timeLabel)~\(entry.end.timeLabel)")
+                        Text(FrameLocalization.format("강도 %@%% · %@~%@", String(describing: Int((entry.intensity * 100).rounded())), String(describing: entry.start.timeLabel), String(describing: entry.end.timeLabel)))
                             .font(.system(size: 10, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                     }
                     Spacer(minLength: 0)
@@ -535,7 +535,7 @@ extension EditorView {
             Button(role: .destructive) { removeEffect(effect.id) } label: {
                 Image(systemName: "trash").font(.system(size: 13, weight: .medium))
                     .frame(width: 40, height: 40)
-            }.buttonStyle(.plain).foregroundStyle(.red).accessibilityLabel("\(effectTitle(effect.kind)) 효과 제거")
+            }.buttonStyle(.plain).foregroundStyle(.red).accessibilityLabel(FrameLocalization.format("%@ 효과 제거", String(describing: effectTitle(effect.kind))))
         }.padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5) }
     }
@@ -587,7 +587,7 @@ extension EditorView {
         let isIntensity = parameter == .intensity
         return VStack(spacing: 1) {
             HStack {
-                Text(label).font(.system(size: 12, weight: .medium))
+                Text(LocalizedStringKey(label)).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: label,value: value,range: range,
                     format: isIntensity ? "%.0f%%" : "%.2f초",multiplier: isIntensity ? 100 : 1,
@@ -615,7 +615,7 @@ extension EditorView {
                 scheduleEffectPreview()
             }), in: range, onEditingChanged: { editing in
                 if !editing { scheduleEffectPreview(immediate: true) }
-            }).tint(AppTheme.accent).accessibilityLabel(label)
+            }).tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(label)))
         }
     }
 

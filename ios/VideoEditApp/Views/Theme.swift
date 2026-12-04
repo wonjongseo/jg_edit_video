@@ -69,15 +69,15 @@ enum FontImportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedFormat:
-            return "TTF 또는 OTF 글꼴 파일을 선택해 주세요. ZIP 파일은 먼저 압축을 풀어야 합니다."
+            return FrameLocalization.text("TTF 또는 OTF 글꼴 파일을 선택해 주세요. ZIP 파일은 먼저 압축을 풀어야 합니다.")
         case .invalidFont:
-            return "읽을 수 없는 글꼴 파일입니다. 파일이 손상되었거나 실제 TTF/OTF 형식이 아닐 수 있습니다."
+            return FrameLocalization.text("읽을 수 없는 글꼴 파일입니다. 파일이 손상되었거나 실제 TTF/OTF 형식이 아닐 수 있습니다.")
         case .nameConflict(let name):
-            return "이미 다른 글꼴이 같은 내부 이름(\(name))으로 등록되어 있습니다. 다른 버전 또는 다른 이름의 글꼴 파일을 선택해 주세요."
+            return FrameLocalization.format("이미 다른 글꼴이 같은 내부 이름(%@)으로 등록되어 있습니다. 다른 버전 또는 다른 이름의 글꼴 파일을 선택해 주세요.", String(describing: name))
         case .cannotActivate(let name):
-            return "글꼴(\(name))을 등록하지 못했습니다. 다른 TTF/OTF 파일을 선택해 주세요."
+            return FrameLocalization.format("글꼴(%@)을 등록하지 못했습니다. 다른 TTF/OTF 파일을 선택해 주세요.", String(describing: name))
         case .targetChanged:
-            return "글꼴을 적용할 텍스트가 변경되었습니다. 텍스트를 다시 선택해 주세요."
+            return FrameLocalization.text("글꼴을 적용할 텍스트가 변경되었습니다. 텍스트를 다시 선택해 주세요.")
         }
     }
 }
@@ -289,6 +289,7 @@ struct EditorBackButton: View {
 struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
+    var subtitleVerbatim = false
     var sideWidth: CGFloat = 44
     @ViewBuilder var leading: () -> Leading
     @ViewBuilder var trailing: () -> Trailing
@@ -301,7 +302,7 @@ struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
                     .foregroundStyle(AppTheme.primaryText)
                     .lineLimit(1).minimumScaleFactor(0.75)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(LocalizedStringKey(subtitle)).font(.system(size: EditorPlatformUI.label(10)))
+                    (subtitleVerbatim ? Text(verbatim: subtitle) : Text(LocalizedStringKey(subtitle))).font(.system(size: EditorPlatformUI.label(10)))
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
@@ -340,7 +341,7 @@ struct AllClipsScopeButton: View {
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityLabel(Text(LocalizedStringKey(title)))
-        .accessibilityValue(isOn ? "켜짐" : "꺼짐")
+        .accessibilityValue(isOn ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("editor.scope.all")
     }
@@ -642,9 +643,9 @@ enum StickerMediaError: LocalizedError {
     case invalidImage, tooLarge, tooManyFrames
     var errorDescription: String? {
         switch self {
-        case .invalidImage: return "읽을 수 있는 이미지 또는 GIF 파일을 선택해 주세요."
-        case .tooLarge: return "50MB 이하의 이미지 또는 GIF를 선택해 주세요."
-        case .tooManyFrames: return "GIF는 최대 300프레임까지 가져올 수 있습니다."
+        case .invalidImage: return FrameLocalization.text("읽을 수 있는 이미지 또는 GIF 파일을 선택해 주세요.")
+        case .tooLarge: return FrameLocalization.text("50MB 이하의 이미지 또는 GIF를 선택해 주세요.")
+        case .tooManyFrames: return FrameLocalization.text("GIF는 최대 300프레임까지 가져올 수 있습니다.")
         }
     }
 }

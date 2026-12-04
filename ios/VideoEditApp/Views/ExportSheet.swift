@@ -62,7 +62,7 @@ struct ExportSheet: View {
                                 Text("\(project.duration.timeLabel) · MP4 · \(settings.codec.title) · \(fpsLabel)").font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                             }
                             Spacer()
-                            Text(project.canvas ?? "원본").font(.system(size: 11, weight: .semibold)).padding(7).background(AppTheme.elevated, in: Capsule())
+                            Text(project.canvas ?? FrameLocalization.text("원본")).font(.system(size: 11, weight: .semibold)).padding(7).background(AppTheme.elevated, in: Capsule())
                         }.padding(14).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                         sourceInformation
                         geometryControls.disabled(controlsLocked)
@@ -109,7 +109,7 @@ struct ExportSheet: View {
                     ProgressView().tint(AppTheme.accent)
                 }
                 Text(LocalizedStringKey(exporter.stage.title)).font(.system(size: 13, weight: .semibold))
-                Text("경과 \(elapsedLabel) · 기록 \(ByteCountFormatter.string(fromByteCount: exporter.writtenBytes, countStyle: .file))")
+                Text(FrameLocalization.format("경과 %@ · 기록 %@", String(describing: elapsedLabel), String(describing: ByteCountFormatter.string(fromByteCount: exporter.writtenBytes, countStyle: .file))))
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                 if exporter.composedRequests > 0 {
                     Text("합성 요청 완료 \(exporter.composedRequests)회 · 위치 \(exporter.composedTime.timeLabel)")
@@ -118,7 +118,7 @@ struct ExportSheet: View {
                 Text("관측 최대 메모리 \(exporter.benchmark.memoryLabel)")
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 if let estimate = exporter.estimatedBytes {
-                    Text("예상 파일 크기 약 \(ByteCountFormatter.string(fromByteCount: estimate, countStyle: .file))")
+                    Text(FrameLocalization.format("예상 파일 크기 약 %@", String(describing: ByteCountFormatter.string(fromByteCount: estimate, countStyle: .file))))
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
                 if exporter.waitingForProgress {
@@ -162,7 +162,7 @@ struct ExportSheet: View {
             #endif
                 Button("설정 변경 후 다시 내보내기") { self.outputURL = nil; savedToPhotos = false }
                     .buttonStyle(.bordered).disabled(saving)
-                Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? "사진 앱에 저장 완료" : (saving ? "사진 앱에 저장 중…" : "사진 앱에 저장"), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos)
+                Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? FrameLocalization.text("사진 앱에 저장 완료") : (saving ? FrameLocalization.text("사진 앱에 저장 중…") : FrameLocalization.text("사진 앱에 저장")), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos)
             } else {
                 Button { exportTask = Task { await render(); exportTask = nil } } label: { Text("내보내기 시작").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
             }
@@ -178,10 +178,10 @@ struct ExportSheet: View {
                 if analyzing { ProgressView() }
             }
             if let analysis {
-                Text("\(Int(analysis.firstSize.width.rounded())) × \(Int(analysis.firstSize.height.rounded())) · \(analysis.sourceFPS.map { $0.formatted(.number.precision(.fractionLength(0...2))) + " FPS" } ?? "—") · \(analysis.sourceCodec?.title ?? "—")")
+                Text(verbatim: String(Int(analysis.firstSize.width.rounded())) + " × " + String(Int(analysis.firstSize.height.rounded())) + " · " + (analysis.sourceFPS.map { $0.formatted(.number.precision(.fractionLength(0...2))) + " FPS" } ?? "—") + " · " + (analysis.sourceCodec?.title ?? "—"))
                     .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
                 if let color = analysis.sourceColor {
-                    LabeledContent("색상 범위", value: color.title).font(.caption)
+                    LabeledContent("색상 범위", value: FrameLocalization.text(color.title)).font(.caption)
                 }
                 if let bytes = analysis.sourceBytes {
                     LabeledContent(LocalizedStringKey(analysis.sourceCount > 1 ? "사용 원본 전체 파일 합계" : "원본 파일 크기"), value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
@@ -314,7 +314,7 @@ private struct ExportEncodingControls: View {
             }.pickerStyle(.segmented)
             Text("색상 범위").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
             Picker("색상 범위", selection: $settings.color) {
-                ForEach(ExportColorMode.allCases) { color in Text(color.title).tag(color) }
+                ForEach(ExportColorMode.allCases) { color in Text(LocalizedStringKey(color.title)).tag(color) }
             }.pickerStyle(.segmented)
             if settings.color == .hdrHLG {
                 Text("HDR은 HEVC 10비트 HLG로 출력합니다. 지원하지 않는 기기에서는 오류를 안내하며 품질을 자동으로 낮추지 않습니다.")

@@ -70,7 +70,7 @@ enum StillImageMovieWriter {
         let rendered = centered.composited(over: CIImage(color: .black).cropped(to: bounds)).cropped(to: bounds)
         let renderContext = CIContext(options: [.cacheIntermediates: false])
         let frameCount = max(1,Int((targetDuration * Double(frameRate)).rounded()))
-        let queue = DispatchQueue(label: "com.frame.still-image-encoding")
+        let queue = DispatchQueue(label: "com.frame.still-image-encoding") // l10n-ignore: 인코딩 큐 식별자
         let state = StillWriterState(writer: writer, input: input, adaptor: adaptor)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             var frame = 0

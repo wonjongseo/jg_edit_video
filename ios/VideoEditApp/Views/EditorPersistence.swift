@@ -43,13 +43,14 @@ extension EditorView {
         refreshPreview()
     }
 
-    func persist() {
+    @discardableResult
+    func persist() -> Bool {
         if stickerMode {
             var original = project
             original.overlays = stickerModeOriginal
-            library.save(original, history: EditorHistory(undo: stickerModeHistory, redo: stickerModeRedo))
+            return library.save(original, history: EditorHistory(undo: stickerModeHistory, redo: stickerModeRedo))
         } else {
-            library.save(project, history: EditorHistory(undo: history, redo: redoHistory))
+            return library.save(project, history: EditorHistory(undo: history, redo: redoHistory))
         }
     }
 }

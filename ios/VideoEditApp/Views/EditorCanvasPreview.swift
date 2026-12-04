@@ -74,7 +74,7 @@ extension EditorView {
             } catch {
                 guard !Task.isCancelled, canvasTaskToken == token else { return }
                 if canvasBuiltRevision != revision, !previewLoading { refreshPreview() }
-                else { previewStillError = "캔버스 미리보기 실패: " + error.localizedDescription }
+                else { previewStillError = FrameLocalization.format("캔버스 미리보기 실패: %@", error.localizedDescription) }
             }
         }
     }

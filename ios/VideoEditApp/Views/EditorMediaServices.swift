@@ -82,7 +82,7 @@ enum TextDictationPolicy {
              ns.localizedDescription.localizedCaseInsensitiveContains("disabled")) {
             return "기기에서 Siri 또는 받아쓰기가 비활성화되어 있습니다. 시스템 설정의 키보드 > 받아쓰기 및 Siri 설정을 확인해 주세요. 관리 기기(MDM) 제한은 관리자에게 문의해야 합니다."
         }
-        return "기기 내 음성 입력을 완료하지 못했습니다: " + ns.localizedDescription
+        return FrameLocalization.format("기기 내 음성 입력을 완료하지 못했습니다: %@", ns.localizedDescription)
     }
 }
 
@@ -402,7 +402,7 @@ final class TextDictationController: ObservableObject {
         guard let selected = exact ?? equivalent,
               let recognizer = SFSpeechRecognizer(locale: selected), recognizer.supportsOnDeviceRecognition else {
             let name = Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
-            fail("\(name)의 기기 내 음성 인식을 사용할 수 없습니다. 설정에서 키보드/받아쓰기 언어와 Siri를 확인하거나 다른 지원 언어를 선택해 주세요.", id: id)
+            fail(FrameLocalization.format("%@의 기기 내 음성 인식을 사용할 수 없습니다. 설정에서 키보드/받아쓰기 언어와 Siri를 확인하거나 다른 지원 언어를 선택해 주세요.", String(describing: name)), id: id)
             return
         }
         guard recognizer.isAvailable else {
@@ -559,8 +559,9 @@ final class TextDictationController: ObservableObject {
         guard token == id else { return }
         let handler = report
         cancel()
-        lastError = message
-        handler?(message)
+        let localized = FrameLocalization.text(message)
+        lastError = localized
+        handler?(localized)
     }
 }
 
@@ -576,8 +577,8 @@ enum PreviewPreparationError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .itemFailed: "미리보기 영상을 준비하지 못했습니다."
-        case .timedOut: "미리보기 영상 준비 시간이 초과되었습니다."
+        case .itemFailed: FrameLocalization.text("미리보기 영상을 준비하지 못했습니다.")
+        case .timedOut: FrameLocalization.text("미리보기 영상 준비 시간이 초과되었습니다.")
         }
     }
 }
@@ -586,14 +587,14 @@ enum CaptionRecognitionError: LocalizedError {
     case permission, unavailable, voiceUnavailable, audioExport, projectChanged, noAudio, noSpeech, timedOut
     var errorDescription: String? {
         switch self {
-        case .permission: return "자동 자막을 사용하려면 음성 인식 권한이 필요합니다."
-        case .unavailable: return "이 기기에서 선택한 언어의 온디바이스 음성 인식을 사용할 수 없습니다."
-        case .voiceUnavailable: return "이 기기에서 선택한 언어의 음성을 사용할 수 없습니다."
-        case .audioExport: return "영상의 음성을 자동 자막용으로 읽을 수 없습니다."
-        case .projectChanged: return "자막을 만드는 동안 영상이 변경되어 결과를 적용하지 않았습니다."
-        case .noAudio: return "메인 영상에 읽을 수 있는 오디오 트랙이 없습니다. 음성이 포함된 영상을 확인해 주세요."
-        case .timedOut: return "음성 인식 응답 시간이 초과되었습니다. 다시 시도해 주세요."
-        case .noSpeech: return "영상에서 말을 인식하지 못했습니다. 원본 음성이 들리는지, 선택한 인식 언어가 실제 음성과 같은지 확인해 주세요. 음악이나 무음만 있는 구간에서는 자막을 만들 수 없습니다."
+        case .permission: return FrameLocalization.text("자동 자막을 사용하려면 음성 인식 권한이 필요합니다.")
+        case .unavailable: return FrameLocalization.text("이 기기에서 선택한 언어의 온디바이스 음성 인식을 사용할 수 없습니다.")
+        case .voiceUnavailable: return FrameLocalization.text("이 기기에서 선택한 언어의 음성을 사용할 수 없습니다.")
+        case .audioExport: return FrameLocalization.text("영상의 음성을 자동 자막용으로 읽을 수 없습니다.")
+        case .projectChanged: return FrameLocalization.text("자막을 만드는 동안 영상이 변경되어 결과를 적용하지 않았습니다.")
+        case .noAudio: return FrameLocalization.text("메인 영상에 읽을 수 있는 오디오 트랙이 없습니다. 음성이 포함된 영상을 확인해 주세요.")
+        case .timedOut: return FrameLocalization.text("음성 인식 응답 시간이 초과되었습니다. 다시 시도해 주세요.")
+        case .noSpeech: return FrameLocalization.text("영상에서 말을 인식하지 못했습니다. 원본 음성이 들리는지, 선택한 인식 언어가 실제 음성과 같은지 확인해 주세요. 음악이나 무음만 있는 구간에서는 자막을 만들 수 없습니다.")
         }
     }
 }
@@ -1185,9 +1186,9 @@ enum ObjectTrackingError: LocalizedError {
     case unavailable, lost, changed
     var errorDescription: String? {
         switch self {
-        case .unavailable: return "추적할 영상 구간을 읽을 수 없습니다."
-        case .lost: return "선택한 위치에서 피사체를 계속 추적하지 못했습니다. 피사체의 중앙에 레이어를 놓고 다시 시도하세요."
-        case .changed: return "추적 중 프로젝트가 변경되어 결과를 적용하지 않았습니다."
+        case .unavailable: return FrameLocalization.text("추적할 영상 구간을 읽을 수 없습니다.")
+        case .lost: return FrameLocalization.text("선택한 위치에서 피사체를 계속 추적하지 못했습니다. 피사체의 중앙에 레이어를 놓고 다시 시도하세요.")
+        case .changed: return FrameLocalization.text("추적 중 프로젝트가 변경되어 결과를 적용하지 않았습니다.")
         }
     }
 }
@@ -1229,9 +1230,9 @@ enum AudioPitchError: LocalizedError {
     case unsupported, rendering, changed
     var errorDescription: String? {
         switch self {
-        case .unsupported: return "이 오디오 파일은 음성 변조를 지원하지 않습니다."
-        case .rendering: return "오디오 변조 파일을 만들지 못했습니다."
-        case .changed: return "오디오가 변경되어 변조 결과를 적용하지 않았습니다."
+        case .unsupported: return FrameLocalization.text("이 오디오 파일은 음성 변조를 지원하지 않습니다.")
+        case .rendering: return FrameLocalization.text("오디오 변조 파일을 만들지 못했습니다.")
+        case .changed: return FrameLocalization.text("오디오가 변경되어 변조 결과를 적용하지 않았습니다.")
         }
     }
 }

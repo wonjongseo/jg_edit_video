@@ -87,3 +87,7 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 ## Apple 장시간 편집 성능 (v1.1.98)
 - EditorProjectState에서 활성 레이어 시간 색인 및 키 시각/ID/메타데이터 키 공유; 타임라인 보조 뷰포트 슬라이스와 마커 이진 탐색. 파생 파형/정지 이미지 cache와 원본 및 모델을 분리.
 - TimelineWaveformDiskCache는 파일 지문+창, 64MiB/512개·원자 기록 및 검증, 완전 분석분만 보존. EditorPausedFrameRenderer는 actor 재진입 단일 작업 및 취소·최대 generator 수 제한. CompositionPreparationCadence는 메인 액터 조립의 제어 양보/진행 표시 묶음; 합성 순서 및 AVFoundation 취소 계약 유지.
+
+## v1.1.99 QA-36
+- FrameLocalization은 언어별 Bundle 조회 캐시, 동적 포맷 및 모델별 displayLabel로 표시와 저장값을 분리한다. UI 키 2,842개/언어, strict 부채 0.
+- ProjectLibrary는 인덱스 후보 배열을 먼저 원자 저장한 다음 목록 게시; 실패 시 원본 보존. 신규 import/duplicate의 UUID 폴더 정리, editor persist 실패 시 화면 유지. 기존 별도 history revision 계약은 유지한다.

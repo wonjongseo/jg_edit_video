@@ -45,7 +45,7 @@ struct AudioCatalogEntry: Identifiable, Equatable, Sendable {
     }
 
     func matches(_ search: String) -> Bool {
-        let fields = [title, category, categoryLabel, kind == .music ? "음악 music BGM" : "효과음 sound sfx"] + keywords
+        let fields = [title, category, categoryLabel, kind == .music ? "음악 music BGM" : "효과음 sound sfx"] + keywords // l10n-ignore: 원본 검색 키워드
         // 음악의 모든 언어 제목/카테고리는 이미 키워드에 있어 문자열 리소스를 반복 조회하지 않습니다.
         if kind == .music {
             let searchable = fields + [id, fileName]
@@ -150,6 +150,7 @@ enum AudioCatalog {
                                  id: "sfx-\(value.0)", fileName: "frame_sfx_\(index).caf", bpm: nil, duration: duration)
     }
     static let all = music + effects
+    static let byFileName = Dictionary(all.map { ($0.fileName, $0) }, uniquingKeysWith: { first, _ in first })
 
     // 음악은 각 빌드의 번들 카탈로그에서 제공하고 효과음 번호는 재할당하지 않습니다.
     static let libraryMusic = music

@@ -1,30 +1,31 @@
-name: Apple localization coverage
+name: Apple localization and regression
 on:
   pull_request:
   push:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  localization:
+  static-regression:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify every language and reject new untranslated copy
+      - name: Run all static regression checks and negative fixtures
         env:
           BASE_REVISION: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [ -n "$BASE_REVISION" ]; then
-            python3 ios/scripts/verify_localizations.py --baseline-ref "$BASE_REVISION"
+            bash ios/scripts/run_static_regression.sh --baseline-ref "$BASE_REVISION"
           else
-            python3 ios/scripts/verify_localizations.py
+            bash ios/scripts/run_static_regression.sh
           fi
-      - name: Verify Apple automatic editing and caption routing
-        run: |
-          python3 ios/scripts/verify_auto_edit_caption_platforms.py
-          python3 ios/scripts/verify_editor_recent_layout.py
-      - name: Verify timeline edge scroll and trim routing
-        run: python3 ios/scripts/verify_editor_architecture.py
-      - name: Verify Full and Lite built-in music resources
-        run: python3 ios/scripts/verify_build_resources.py
+  apple-sdk-regression:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Full and Lite for simulator and Catalyst, run XCTest
+        run: bash ios/scripts/run_apple_regression.sh

@@ -671,7 +671,7 @@ struct AudioWaveformView: View {
         }
         .overlay {
             if showsStatus && (waveform == nil || failed || reading) && !mediaSuspended {
-                Text(failed ? "파형을 불러오지 못했어요" : "파형 불러오는 중…").font(.system(size: 11))
+                Text(failed ? FrameLocalization.text("파형을 불러오지 못했어요") : FrameLocalization.text("파형 불러오는 중…")).font(.system(size: 11))
                     .foregroundStyle(AppTheme.secondaryText)
             }
         }
@@ -1179,7 +1179,7 @@ private struct PreviewObjectResizeHandle: View {
                 if !value { DispatchQueue.main.async { if !active { onCancel() } } }
             }
             .onDisappear { onCancel() }
-            .accessibilityLabel(edge.title + " 크기 조절")
+            .accessibilityLabel(FrameLocalization.format("%@ 크기 조절", FrameLocalization.text(edge.title)))
             .accessibilityHint("드래그하여 크기를 조절합니다.")
     }
 }

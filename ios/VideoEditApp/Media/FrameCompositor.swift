@@ -24,7 +24,7 @@ typealias FramePixelBufferAttribute = Any
     private var pixelFormat: OSType { usesHDR ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_32BGRA }
     // 4K BGRA는 프레임 한 장당 32MiB일 수 있으므로 동일 compositor의 GPU 작업을
     // 직렬 처리합니다. seek/취소 후 묵은 프레임은 현재 요청보다 앞서 렌더링하지 않습니다.
-    private let renderingQueue = DispatchQueue(label: "FRAME.VideoCompositor", qos: .userInitiated)
+    private let renderingQueue = DispatchQueue(label: "FRAME.VideoCompositor", qos: .userInitiated) // l10n-ignore: 디코더 큐 식별자
     private let queueKey = DispatchSpecificKey<Bool>()
     private var memoryObserver: NSObjectProtocol?
     override init() {

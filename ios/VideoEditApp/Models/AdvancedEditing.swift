@@ -554,7 +554,7 @@ struct EditTemplate: Identifiable, Equatable {
             }
         }
         if addTitle && result.duration > 0 {
-            var overlay = CanvasOverlay(text:title,x:0.5,y:0.22)
+            var overlay = CanvasOverlay(text:FrameLocalization.text(title),x:0.5,y:0.22)
             overlay.visibleFrom = 0; overlay.visibleUntil = min(3,result.duration)
             overlay.textColor = "FFFFFF"; overlay.textShadow = true
             overlay.animationIn = "fade"; overlay.animationInDuration = 0.35
@@ -687,6 +687,11 @@ enum ProjectTemplateChoice: Identifiable, Equatable {
     }
     var name: String {
         switch self { case .basic: return "기본 편집"; case .builtIn(let item): return item.name; case .user(let item): return item.name }
+    }
+    // 사용자 템플릿 이름은 번역 키로 해석하지 않습니다.
+    func displayName(language: String? = nil) -> String {
+        if case .user(let item) = self { return item.name }
+        return FrameLocalization.text(name, language: language)
     }
     var detail: String {
         switch self {

@@ -204,7 +204,7 @@ struct AudioWaveformScrubber: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("오디오 파형 재생 위치")
-            .accessibilityValue("\(Int(displayedProgress * 100))퍼센트")
+            .accessibilityValue(FrameLocalization.format("%@퍼센트", String(describing: Int(displayedProgress * 100))))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: finish(at: min(1, displayedProgress + 0.05))
@@ -398,8 +398,8 @@ struct AudioFadeSettings: View {
                     let part = Double(min(1, max(0, event.location.x/width)))
                     update(range.duration * (leading ? part : 1-part), leading: leading); finish(leading)
                 })
-            .accessibilityLabel(leading ? "페이드 인 손잡이" : "페이드 아웃 손잡이")
-            .accessibilityValue(String(format: "%.2f초", leading ? incoming : outgoing))
+            .accessibilityLabel(leading ? FrameLocalization.text("페이드 인 손잡이") : FrameLocalization.text("페이드 아웃 손잡이"))
+            .accessibilityValue(FrameLocalization.format("%.2f초", leading ? incoming : outgoing))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: apply((leading ? incoming : outgoing)+0.1, leading: leading)
@@ -518,7 +518,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
                     commit(fraction(along))
                 })
             .onTapGesture(count: 2) { commit(CGFloat(defaultFraction)) }
-            .accessibilityValue("\(Int((fraction(translation ?? 0) * 100).rounded()))퍼센트")
+            .accessibilityValue(FrameLocalization.format("%@퍼센트", String(describing: Int((fraction(translation ?? 0) * 100).rounded()))))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: commit(fraction(-available * 0.05))
@@ -576,7 +576,7 @@ struct EditorNumericValueButton: View {
                 .padding(.horizontal, 8).frame(minHeight: EditorPlatformUI.control(34, 40))
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain)
-        .accessibilityLabel(label + " 값 직접 입력")
+        .accessibilityLabel(FrameLocalization.format("%@ 값 직접 입력", FrameLocalization.text(label)))
         .sheet(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 16) {
                 EditorWorkspaceHeader(title: FrameLocalization.text(label) + " · " + FrameLocalization.text("직접 입력")) {
@@ -594,7 +594,7 @@ struct EditorNumericValueButton: View {
                         if abs(parsed - value) > 0.000001 { onChange(parsed) }
                         editing = false
                     }
-                Text(String(format: "입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
+                Text(FrameLocalization.format("입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 Button("초기화", systemImage: "arrow.counterclockwise") {
                     input = String(format: "%.3f", min(range.upperBound,max(range.lowerBound,resetValue))*multiplier)

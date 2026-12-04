@@ -432,22 +432,25 @@ final class EditorInteractionMetrics {
     }
     func summary(project: EditProject) -> String {
         let memory = ExportBenchmark.currentMemory().map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "측정 불가"
-        return """
-        편집 성능 · \(project.duration.timeLabel) · 메인 \(project.clips.count)개 · PIP \((project.videoLayers ?? []).count)개 · 오버레이 \(project.canvasOverlays.count)개 · 오디오 \((project.cues ?? []).count)개
-        스크럽 프레임 렌더: \(scrub.summary)
-        정밀 seek 완료: \(seek.summary)
-        AVPlayer.pause() 반환: \(pauseCall.summary)
-        정지 요청 → SwiftUI 상태 관측: \(pauseState.summary)
-        재생 시간 콜백 간격: \(observerGap.summary)
-        메인 큐 예약 대기: \(mainQueue.summary)
-        현재 메모리: \(memory) · 발열 상태: \(ProcessInfo.processInfo.thermalState.rawValue)
-        지연은 앱에서 관측한 시간입니다. 물리 입력→콜백 대기, 실제 표시 FPS 및 영상/음성 정지 시각은 기기 계측이 필요합니다.
-        """
+        return [
+            FrameLocalization.format("편집 성능 · %@ · 메인 %@개 · PIP %@개 · 오버레이 %@개 · 오디오 %@개",
+                project.duration.timeLabel, String(project.clips.count), String((project.videoLayers ?? []).count),
+                String(project.canvasOverlays.count), String((project.cues ?? []).count)),
+            FrameLocalization.format("스크럽 프레임 렌더: %@", scrub.summary),
+            FrameLocalization.format("정밀 seek 완료: %@", seek.summary),
+            FrameLocalization.format("AVPlayer.pause() 반환: %@", pauseCall.summary),
+            FrameLocalization.format("정지 요청 → SwiftUI 상태 관측: %@", pauseState.summary),
+            FrameLocalization.format("재생 시간 콜백 간격: %@", observerGap.summary),
+            FrameLocalization.format("메인 큐 예약 대기: %@", mainQueue.summary),
+            FrameLocalization.format("현재 메모리: %@ · 발열 상태: %@", memory, String(ProcessInfo.processInfo.thermalState.rawValue)),
+            FrameLocalization.text("지연은 앱에서 관측한 시간입니다. 물리 입력→콜백 대기, 실제 표시 FPS 및 영상/음성 정지 시각은 기기 계측이 필요합니다.")
+        ].joined(separator: "\n")
     }
 }
 
 final class TimelineReadCache {
     var state: EditorProjectState?
+    var localeIdentifier = ""
     var audioStarts: [String: Double] = [:]
     var audioEnds: [String: Double] = [:]
     var audioDurations: [String: Double] = [:]

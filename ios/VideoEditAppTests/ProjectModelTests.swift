@@ -895,6 +895,96 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testLocalizationPreservesUserContentAndLocalizesGeneratedLabels() throws {
+        let text = "오디오 추가"
+        let overlay = CanvasOverlay(text: text, x: 0.5, y: 0.5)
+        let imported = AudioCue(file: "my_日本語%25.m4a", label: "음악", start: 0, kind: "import")
+        let original = AudioCue(file: "original.m4a", label: "영상 2 · 원본 소리", start: 0, kind: "original")
+        let fileName = "자료_日本語%25.mov"
+        for language in FrameLocalization.supportedLanguages {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            for key in ["오디오 확인 중… %@/%@", "영상 %@ · 원본 소리", "%@ 복사본"] {
+                let missing = "__MISSING_TEST_KEY__"
+                let value = bundle.localizedString(forKey: key, value: missing, table: "Localizable")
+                XCTAssertNotEqual(value, missing, "\(language): \(key)")
+                if language != "ko" { XCTAssertNotEqual(value, key) }
+            }
+            let formatted = FrameLocalization.format("%@ 복사본", fileName, language: language)
+            XCTAssertTrue(formatted.contains(fileName))
+            XCTAssertFalse(formatted.contains("%@"))
+            XCTAssertEqual(overlay.displayLabel(language: language), text)
+            XCTAssertEqual(imported.displayLabel(language: language), imported.label)
+            XCTAssertEqual(original.displayLabel(language: language),
+                           FrameLocalization.format("영상 %@ · 원본 소리", "2", language: language))
+            XCTAssertEqual(original.label, "영상 2 · 원본 소리")
+        }
+    }
+
+    @MainActor
+    func testProjectSaveFailureKeepsOriginalIndexAndMediaAndAllowsRetry() throws {
+        let manager = FileManager.default
+        let documents = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? manager.removeItem(at: documents) }
+        let library = ProjectLibrary(documentsDirectory: documents)
+        let project = EditProject(name: "Original", clips: [EditClip(fileName: "clip.mov", sourceDuration: 2, end: 2)])
+        let media = library.projectFile("clip.mov", projectID: project.id)
+        try manager.createDirectory(at: media.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data([1, 2, 3, 4])
+        try bytes.write(to: media)
+        XCTAssertTrue(library.save(project))
+        let index = documents.appendingPathComponent("projects.json")
+        let previous = try Data(contentsOf: index)
+        let projectsFolder = documents.appendingPathComponent("Projects")
+        let folders = try manager.contentsOfDirectory(atPath: projectsFolder.path).sorted()
+        try manager.removeItem(at: index)
+        try manager.createDirectory(at: index, withIntermediateDirectories: false)
+        var draft = project
+        draft.name = "Unsaved draft"
+        XCTAssertFalse(library.save(draft))
+        XCTAssertTrue(library.indexSaveFailed)
+        XCTAssertEqual(library.projects.first?.name, project.name)
+        library.delete(project)
+        XCTAssertEqual(library.projects.first?.id, project.id)
+        XCTAssertEqual(try Data(contentsOf: media), bytes)
+        XCTAssertThrowsError(try library.duplicate(project))
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: projectsFolder.path).sorted(), folders)
+        try manager.removeItem(at: index)
+        try previous.write(to: index)
+        XCTAssertTrue(library.save(draft))
+        XCTAssertFalse(library.indexSaveFailed)
+        XCTAssertEqual(ProjectLibrary(documentsDirectory: documents).projects.first?.name, draft.name)
+        XCTAssertEqual(try Data(contentsOf: media), bytes)
+    }
+
+    @MainActor
+    func testNewProjectImportFailureDoesNotLeaveOrphanedMedia() async throws {
+        let manager = FileManager.default
+        let documents = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? manager.removeItem(at: documents) }
+        let library = ProjectLibrary(documentsDirectory: documents)
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let originalBytes = try Data(contentsOf: source)
+        let index = documents.appendingPathComponent("projects.json")
+        let projectsFolder = documents.appendingPathComponent("Projects")
+        let previousFolders = try manager.contentsOfDirectory(atPath: projectsFolder.path).sorted()
+        try manager.createDirectory(at: index, withIntermediateDirectories: false)
+        do {
+            _ = try await library.createProject(from: [source])
+            XCTFail("Import must fail when the project index cannot be saved.")
+        } catch {
+            XCTAssertTrue(library.indexSaveFailed, error.localizedDescription)
+        }
+        XCTAssertTrue(library.projects.isEmpty)
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: projectsFolder.path).sorted(), previousFolders)
+        XCTAssertEqual(try Data(contentsOf: source), originalBytes)
+        try manager.removeItem(at: index)
+        let imported = try await library.createProject(from: [source])
+        XCTAssertEqual(library.projects.first?.id, imported.id)
+        XCTAssertFalse(library.indexSaveFailed)
+        XCTAssertEqual(try Data(contentsOf: source), originalBytes)
+    }
+
     func testLocalizedFormattingAndCatalogSearch() {
         XCTAssertEqual(FrameLocalization.format("영상 %lld · %lld 사이", 1, 2, language: "en"),
                        "Between videos 1 and 2")

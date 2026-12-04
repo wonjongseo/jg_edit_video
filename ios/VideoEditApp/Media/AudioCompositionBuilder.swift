@@ -99,7 +99,7 @@ enum AudioCompositionBuilder {
         for (index, input) in inputs.enumerated() {
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: index, count: inputs.count) {
-                preparationProgress?("오디오 확인 중… \(index + 1)/\(inputs.count)")
+                preparationProgress?(FrameLocalization.format("오디오 확인 중… %@/%@", String(describing: index + 1), String(describing: inputs.count)))
             }
             let cue = input.cue
             if cue.muted == true { continue }
@@ -150,7 +150,7 @@ enum AudioCompositionBuilder {
             let (_, item) = entry
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: index, count: ordered.count) {
-                preparationProgress?("오디오 합성 중… \(index + 1)/\(ordered.count)")
+                preparationProgress?(FrameLocalization.format("오디오 합성 중… %@/%@", String(describing: index + 1), String(describing: ordered.count)))
             }
             let cue = item.input.cue
             if let soloCueID, cue.id != soloCueID { continue }
@@ -198,7 +198,7 @@ enum AudioCompositionBuilder {
                 try track.insertTimeRange(actualRange, of: actualTrack, at: insertAt)
             } catch {
                 throw NSError(domain: "FRAME.AudioComposition", code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "오디오 합성 실패: " + cue.label,
+                    userInfo: [NSLocalizedDescriptionKey: FrameLocalization.format("오디오 합성 실패: %@", cue.label),
                                NSUnderlyingErrorKey: error])
             }
             // 같은 길이에 대한 불필요한 scaleTimeRange 호출과 잘못된 PCM 길이 사용을 제거합니다.

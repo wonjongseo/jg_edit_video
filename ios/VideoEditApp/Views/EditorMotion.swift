@@ -80,7 +80,7 @@ extension EditorView {
         case .main(let id):
             guard let clip = editorProject.mainClipIndex.clip(id: id), clip.duration > 0.02,
                   let index = editorProject.mainClipIndex.index(of: id) else { return nil }
-            return VisualMotionDraft(target:target,label:"영상 \(index+1)",timelineStart:clipStart(clip),duration:clip.duration,
+            return VisualMotionDraft(target:target,label:FrameLocalization.format("영상 %@", String(describing: index+1)),timelineStart:clipStart(clip),duration:clip.duration,
                 origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange,storageEnd:clip.end)
         case .pip(let id):
             guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
@@ -91,7 +91,7 @@ extension EditorView {
             let size = layer.fittedSize(in:previewCanvas,source:source)
             let fallback = VisualMotionValue(position:layer.defaultPosition(index:index,in:previewCanvas,size:size),
                 scale:layer.safeScale,rotation:layer.rotation ?? 0,opacity:layer.safeOpacity,colorValues:layer.motionPropertyFallback)
-            return VisualMotionDraft(target:target,label:"PIP 영상",timelineStart:layer.start,duration:duration,
+            return VisualMotionDraft(target:target,label:FrameLocalization.text("PIP 영상"),timelineStart:layer.start,duration:duration,
                 origin:0,rate:1,fallback:fallback,tracks:layer.visualTracks,storageEnd:duration)
         case .overlay(let id):
             guard let item = project.canvasOverlays.first(where:{$0.id == id}),item.locked != true,item.hidden != true else { return nil }
@@ -99,7 +99,7 @@ extension EditorView {
             guard range.upperBound-range.lowerBound > 0.02 else { return nil }
             let fallback = VisualMotionValue(position:CGPoint(x:item.x,y:item.y),scale:item.safeScale,
                 rotation:item.safeRotation,opacity:item.safeOpacity,colorValues:item.motionPropertyFallback)
-            return VisualMotionDraft(target:target,label:item.text == nil ? "스티커" : "텍스트",
+            return VisualMotionDraft(target:target,label:FrameLocalization.text(item.text == nil ? "스티커" : "텍스트"),
                 timelineStart:range.lowerBound,duration:range.upperBound-range.lowerBound,origin:range.lowerBound,
                 rate:1,fallback:fallback,tracks:item.visualTracks,storageEnd:range.upperBound)
         }
@@ -139,7 +139,7 @@ extension EditorView {
             VStack(spacing:2) {
                 Image(systemName:hasKey ? "diamond.fill" : "diamond")
                     .font(.system(size:20,weight:.semibold))
-                Text(!draft.contains(playhead) ? "범위 밖" : title)
+                Text(!draft.contains(playhead) ? FrameLocalization.text("범위 밖") : title)
                     .font(.system(size:9,weight:.semibold)).lineLimit(1)
             }
             .foregroundStyle(active || hasKey ? AppTheme.accent : AppTheme.primaryText)
@@ -150,9 +150,9 @@ extension EditorView {
         }.buttonStyle(.plain)
         .opacity(enabled ? 1 : 0.4)
         .disabled(!enabled)
-        .accessibilityLabel(active ? title : "키프레임 편집 열기")
-        .accessibilityValue(active && motionAutoKeyEnabled ? "자동 추가 켜짐" : "자동 추가 꺼짐")
-        .accessibilityHint(enabled ? (active ? "현재 시각의 키를 추가하거나 삭제합니다." : "기존 키를 변경하지 않고 키프레임 편집 화면을 엽니다.") : "선택한 클립 안으로 재생 헤드를 이동하세요.")
+        .accessibilityLabel(active ? title : FrameLocalization.text("키프레임 편집 열기"))
+        .accessibilityValue(active && motionAutoKeyEnabled ? FrameLocalization.text("자동 추가 켜짐") : FrameLocalization.text("자동 추가 꺼짐"))
+        .accessibilityHint(enabled ? (active ? FrameLocalization.text("현재 시각의 키를 추가하거나 삭제합니다.") : FrameLocalization.text("기존 키를 변경하지 않고 키프레임 편집 화면을 엽니다.")) : FrameLocalization.text("선택한 클립 안으로 재생 헤드를 이동하세요."))
         .accessibilityIdentifier("editor.contextualKeyframe")
     }
 
@@ -728,7 +728,7 @@ extension EditorView {
                             updated.tracks.setSpatialHandles(at:key,handles:h); updated.panRange=nil
                             motionDraft=updated; updateMotionStill()
                         })
-                        .accessibilityLabel(i == 0 ? "이동 경로 첫 핸들" : "이동 경로 두 번째 핸들")
+                        .accessibilityLabel(i == 0 ? FrameLocalization.text("이동 경로 첫 핸들") : FrameLocalization.text("이동 경로 두 번째 핸들"))
                 }
             }.coordinateSpace(name:"motionSpatialPath").frame(width:size.width,height:size.height)
         }
@@ -787,7 +787,7 @@ extension EditorView {
                 Image(systemName: outside ? "arrow.up.left.and.arrow.down.right" : "plus")
                     .font(.system(size: 14, weight: .bold)).foregroundStyle(AppTheme.accent)
             }.position(visible)
-            .accessibilityLabel(outside ? "앵커가 화면 밖에 있습니다" : "현재 앵커 기준점")
+            .accessibilityLabel(outside ? FrameLocalization.text("앵커가 화면 밖에 있습니다") : FrameLocalization.text("현재 앵커 기준점"))
         }
     }
 
@@ -934,7 +934,7 @@ extension EditorView {
 
     var motionEditorHeader: some View {
         EditorWorkspaceHeader(title: "키프레임 편집",
-            subtitle: (motionDraft?.label ?? "") + (motionAutoKeyEnabled ? " · 자동 추가 켜짐" : " · 자동 추가 꺼짐")) {
+            subtitle: (motionDraft?.label ?? "") + FrameLocalization.text(motionAutoKeyEnabled ? " · 자동 추가 켜짐" : " · 자동 추가 꺼짐")) {
             EditorHeaderActionButton(.cancel, label: "키프레임 변경 취소") { finishMotionEditor(save: false) }
         } trailing: {
             EditorHeaderActionButton(.confirm, label: "키프레임 변경 확정") { finishMotionEditor(save: true) }
@@ -1052,13 +1052,13 @@ extension EditorView {
             Toggle("키프레임 자동 추가",isOn: $motionAutoKeyEnabled)
                 .font(.system(size: 14, weight: .medium)).tint(AppTheme.accent)
             Text(motionAutoKeyEnabled
-                 ? "위치나 크기 등 속성을 변경하면 현재 시간에 키프레임이 자동으로 추가됩니다."
-                 : "새 키는 자동으로 추가되지 않습니다. 마름모를 눌러 키를 만든 후 값을 조절하세요.")
+                 ? FrameLocalization.text("위치나 크기 등 속성을 변경하면 현재 시간에 키프레임이 자동으로 추가됩니다.")
+                 : FrameLocalization.text("새 키는 자동으로 추가되지 않습니다. 마름모를 눌러 키를 만든 후 값을 조절하세요."))
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(FrameLocalization.text(message)).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
             HStack {
-                Button(motionCopiedValue == nil ? "현재 값 복사" : "복사됨 · 다시 복사", systemImage: motionCopiedValue == nil ? "doc.on.doc" : "checkmark.circle") { copyCurrentMotionValues() }
+                Button(motionCopiedValue == nil ? FrameLocalization.text("현재 값 복사") : FrameLocalization.text("복사됨 · 다시 복사"), systemImage: motionCopiedValue == nil ? "doc.on.doc" : "checkmark.circle") { copyCurrentMotionValues() }
                     .disabled(!motionCursorInRange || wantsPlayback || motionPlayAfterBuild)
                 Button("이 시점에 붙여넣기", systemImage: "doc.on.clipboard") { pasteCurrentMotionValues() }
                     .disabled(motionCopiedValue == nil || !motionCanEdit)
@@ -1180,7 +1180,7 @@ extension EditorView {
     var motionCurveControls: some View {
         let choices = [("linear","선형"),("easeIn","가속"),("easeOut","감속"),("easeInOut","부드럽게"),("hold","유지"),("bounce","바운스"),("elastic","탄성"),("overshoot","오버슈트")]
         return VStack(alignment:.leading,spacing:9) {
-            Text(motionCurrentKey == nil ? "키프레임을 선택해 주세요" : "선택한 키 → 다음 키").font(.system(size:13,weight:.bold))
+            Text(motionCurrentKey == nil ? FrameLocalization.text("키프레임을 선택해 주세요") : FrameLocalization.text("선택한 키 → 다음 키")).font(.system(size:13,weight:.bold))
             Text("이 키에서 다음 키로 이동하는 방식을 정합니다.").font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
             LazyVGrid(columns:[GridItem(.adaptive(minimum: EditorPlatformUI.sample(90)))],spacing:6) {
                 ForEach(choices,id:\.0) { id,title in
@@ -1235,7 +1235,7 @@ extension EditorView {
                 .foregroundStyle(key == nil ? AppTheme.secondaryText : AppTheme.accent)
                 .frame(width: 30, height: 30)
         }.buttonStyle(.plain).disabled(!motionCanEdit)
-            .accessibilityLabel(channel.title + (key == nil ? " 키 추가" : " 키 삭제"))
+            .accessibilityLabel(FrameLocalization.format(key == nil ? "%@ 키 추가" : "%@ 키 삭제", FrameLocalization.text(channel.title)))
     }
 
     var motionPropertyWorkspace: some View {
@@ -1243,7 +1243,7 @@ extension EditorView {
             HStack {
                 Text("속성별 키프레임").font(.system(size: 13, weight: .bold))
                 Spacer()
-                Button(motionMultiSelect ? "다중 선택 중" : "다중 선택") {
+                Button(motionMultiSelect ? FrameLocalization.text("다중 선택 중") : FrameLocalization.text("다중 선택")) {
                     motionMultiSelect.toggle()
                     if !motionMultiSelect { motionKeySelection.removeAll() }
                 }.font(.caption).foregroundStyle(AppTheme.accent)
@@ -1313,7 +1313,7 @@ extension EditorView {
                                 if !motionKeySelection.contains(key) { motionKeySelection = [key] }
                                 moveSelectedMotionKeys(by: Double(event.translation.width/width)*span/draft.rate)
                             })
-                            .accessibilityLabel(channel.title + String(format: " %.2f초",draft.globalTime(time)))
+                            .accessibilityLabel(FrameLocalization.text(channel.title) + FrameLocalization.format(" %.2f초",draft.globalTime(time)))
                     }
                 }.clipped()
             }.frame(height: 44)
@@ -1433,7 +1433,7 @@ extension EditorView {
                 Button("2배 길이") { transformSelectedMotionKeys(scale: 2) }
             }.buttonStyle(.bordered).disabled(motionActiveSelection.count < 2)
             HStack {
-                Text(String(format: "길이 %.2f배", motionTimeScale)).monospacedDigit()
+                Text(FrameLocalization.format("길이 %.2f배", motionTimeScale)).monospacedDigit()
                 Slider(value: $motionTimeScale, in: 0.1...4, step: 0.05)
                 Button("적용") { transformSelectedMotionKeys(scale: motionTimeScale) }
                     .buttonStyle(.bordered)
@@ -1490,7 +1490,7 @@ extension EditorView {
                     motionActualCurveGraph(easing)
                 }
             } else {
-                Text(motionCurveSegments.isEmpty ? "다음 키가 있는 시작 키를 선택하세요." : "속성마다 다른 곡선이 적용되어 있습니다. 개별 속성을 선택하세요.")
+                Text(motionCurveSegments.isEmpty ? FrameLocalization.text("다음 키가 있는 시작 키를 선택하세요.") : FrameLocalization.text("속성마다 다른 곡선이 적용되어 있습니다. 개별 속성을 선택하세요."))
                     .foregroundStyle(AppTheme.secondaryText)
             }
             if motionEditingBezier {
@@ -1589,12 +1589,12 @@ extension EditorView {
                             motionBezier[i * 2] = min(1, max(0, Double((event.location.x - 16) / w)))
                             motionBezier[i * 2 + 1] = min(2, max(-1, Double(2 - (event.location.y - 12) / h * 3)))
                         })
-                        .accessibilityLabel(i == 0 ? "첫 번째 베지어 핸들" : "두 번째 베지어 핸들")
+                        .accessibilityLabel(i == 0 ? FrameLocalization.text("첫 번째 베지어 핸들") : FrameLocalization.text("두 번째 베지어 핸들"))
                 }
             }.coordinateSpace(name: "motionBezierHandles")
         }.frame(height: 132).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 6))
             .allowsHitTesting(editable)
-            .accessibilityHint(editable ? "핸들을 드래그하고 베지어 적용을 누르세요. 아래 슬라이더에서도 조절할 수 있습니다." : "선택한 곡선의 실제 베지어 핸들")
+            .accessibilityHint(editable ? FrameLocalization.text("핸들을 드래그하고 베지어 적용을 누르세요. 아래 슬라이더에서도 조절할 수 있습니다.") : FrameLocalization.text("선택한 곡선의 실제 베지어 핸들"))
     }
 
     var motionLoopRange: ClosedRange<Double>? {
@@ -1633,7 +1633,7 @@ extension EditorView {
                 ForEach(Array(series.enumerated()), id: \.offset) { index, item in
                     HStack {
                         Circle().fill(colors[index % colors.count]).frame(width:8,height:8)
-                        Text(item.title)
+                        Text(LocalizedStringKey(item.title))
                         Spacer()
                         Text(String(format:"%.2f ~ %.2f",item.values.min() ?? 0,item.values.max() ?? 0) + item.unit)
                     }.font(.caption2)

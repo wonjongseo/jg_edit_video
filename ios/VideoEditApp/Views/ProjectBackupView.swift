@@ -76,7 +76,7 @@ struct ProjectBackupView: View {
             set: { if !$0 { error = nil; message = nil } }
         )) {
             Button("확인", role: .cancel) { error = nil; message = nil }
-        } message: { Text(error ?? message ?? "") }
+        } message: { Text(FrameLocalization.text(error ?? message ?? "")) }
     }
 
     private var automaticSection: some View {

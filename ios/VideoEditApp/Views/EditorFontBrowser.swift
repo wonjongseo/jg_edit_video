@@ -56,7 +56,7 @@ struct TextFontBrowser: View {
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(choice.title).font(.system(size: EditorPlatformUI.label(13), weight: .medium))
                                             .foregroundStyle(AppTheme.primaryText)
-                                        Text(current.text?.isEmpty == false ? String((current.text ?? "").prefix(22)) : "Aa 한글 日本語")
+                                        Text(current.text?.isEmpty == false ? String((current.text ?? "").prefix(22)) : FrameLocalization.text("Aa 한글 日本語"))
                                             .font(choice.name.map { Font.custom($0, size: 23) } ?? Font.system(size: 23, weight: .semibold))
                                             .foregroundStyle(AppTheme.primaryText).lineLimit(1)
                                     }

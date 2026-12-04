@@ -4,7 +4,7 @@ import AVFoundation
 
 enum CubeLUTError: LocalizedError {
     case invalidFormat
-    var errorDescription: String? { "유효한 3D .cube LUT 파일을 선택하세요. 기본 입력 범위 0~1을 지원합니다." }
+    var errorDescription: String? { FrameLocalization.text("유효한 3D .cube LUT 파일을 선택하세요. 기본 입력 범위 0~1을 지원합니다.") }
 }
 
 struct HSLBand: Codable, Equatable {

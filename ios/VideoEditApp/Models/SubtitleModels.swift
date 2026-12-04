@@ -98,8 +98,8 @@ enum SubtitleError: LocalizedError {
     case outsideProject
     var errorDescription: String? {
         switch self {
-        case .invalidFile: "SRT 자막 형식을 읽을 수 없습니다. UTF-8 파일과 시간 형식을 확인해 주세요."
-        case .outsideProject: "자막이 영상 길이를 벗어납니다. 영상 범위에 맞춘 뒤 다시 가져와 주세요."
+        case .invalidFile: FrameLocalization.text("SRT 자막 형식을 읽을 수 없습니다. UTF-8 파일과 시간 형식을 확인해 주세요.")
+        case .outsideProject: FrameLocalization.text("자막이 영상 길이를 벗어납니다. 영상 범위에 맞춘 뒤 다시 가져와 주세요.")
         }
     }
 }

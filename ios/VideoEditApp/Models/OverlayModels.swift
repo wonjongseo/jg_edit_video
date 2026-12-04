@@ -205,6 +205,14 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         if let sticker { return sticker }
         return gifFile != nil ? "이미지·GIF" : shape == nil ? "반짝이" : "도형"
     }
+    // 사용자 자막/스티커 문자열과 저장된 ID는 그대로 유지합니다.
+    func displayLabel(language: String? = nil) -> String {
+        if let text { return text }
+        if let design = StickerPackLibrary.design(stickerPackID) { return FrameLocalization.catalogText(design.motif.title, language: language) }
+        if let gif = StickerGIFLibrary.asset(gifFile) { return FrameLocalization.catalogText(gif.title, language: language) }
+        if let sticker { return sticker }
+        return FrameLocalization.text(label, language: language)
+    }
     var hasBuiltInStickerMotion: Bool { text == nil && gifFile == nil && StickerPackLibrary.design(stickerPackID)?.animated == true }
     var supportsStickerColor: Bool { text == nil && gifFile == nil && (shape != nil || StickerPackLibrary.design(stickerPackID) != nil) }
     var stickerCatalogID: String? {

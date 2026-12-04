@@ -407,3 +407,8 @@
 - 기존 QA-02b/32/33a/33b/34 및 모든 정적 검사 8종과 BGM 패키징 테스트 4종, git diff --check 통과. 보조 레이어 뷰포트, 512 좌표 및 2,468 마커 범위 수치 모델, 색인/캐시/디코더/합성 준비 경로 점검.
 - XCTest 6개 등록: 긴 보조 레이어 경계/키 좌표, 2,400+ 자막/50 PIP 색인과 수정 revision의 전체 스캔 비교, 24,000 key 가시 범위, 파형 파일 cache reopen/eviction/corruption, 합성 진행 cadence, 실제 짧은 영상의 정지 디코더 취소/복구. Linux에서 Apple SDK/XCTest 미실행.
 - 15분·177분 4K60/8·20·50 트랙 실제 기기 동일 설정 성능 검증 대기. 특정 FPS·정지 지연·개선율 및 열/메모리 보장하지 않는다. 실제 출력 해상도/FPS/HDR·시간/A/V 등 회귀 확인.
+
+## 2026-12-04 — v1.1.99 QA-36
+- 실행: `bash ios/scripts/run_static_regression.sh --baseline-ref 823ec53` — 8개 정적 검증 모두 통과, BGM 패키징 4개와 현지화 계약 양성/음성 6개 테스트 통과. 각 언어 동일 2,842 UI 키 및 4 권한 키, 863 카탈로그 표시 키, Full/Lite BGM 100/5곡, 후보 0. 기존 727개 부채 제거. Android 변경 없음.
+- 신규 XCTest: 사용자 입력/파일명 보존과 원본 소리 표시, 7개 언어 편집기 재진입/원본 파일 보존, 인덱스 쓰기 실패 시 저장/삭제/복제/가져오기 및 재시도 보호. 테스트 코드는 추가했으나 Apple SDK가 없어 실행하지 못했다.
+- Mac 명령: `bash ios/scripts/run_apple_regression.sh` (필요 시 FRAME_SIMULATOR_UDID 지정). CI 수동 실행도 가능. 실기기 전체 메뉴/언어별 자연스러움·줄바꿈/VoiceOver, iCloud·미디어 입출력·QA-35 4K 장시간 등은 별도 기기 검수 필요.

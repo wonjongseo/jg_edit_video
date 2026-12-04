@@ -89,7 +89,7 @@ struct ProjectSyncView: View {
         .onChange(of: scenePhase) { _, value in if value == .background { operation?.cancel() } }
         .alert("문제가 발생했습니다", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("확인", role: .cancel) { failure = nil }
-        } message: { Text(failure ?? "") }
+        } message: { Text(FrameLocalization.text(failure ?? "")) }
     }
 
     private var accountSection: some View {
@@ -108,7 +108,7 @@ struct ProjectSyncView: View {
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
             if !sync.enabled, let error = sync.errorMessage {
-                Text(error).font(.caption).foregroundStyle(.orange)
+                Text(FrameLocalization.text(error)).font(.caption).foregroundStyle(.orange)
             }
             if sync.ledger.enabled && !sync.enabled {
                 Text("Apple 계정을 확인하거나 다시 동기화에 동의하세요. 로컬 데이터는 유지됩니다.")
@@ -241,7 +241,7 @@ struct ProjectSyncView: View {
             if let completed = sync.lastSyncedAt {
                 LabeledContent("마지막 동기화") { Text(completed.formatted(date: .abbreviated, time: .shortened)) }
             }
-            if let error = sync.errorMessage { Text(error).font(.caption).foregroundStyle(.orange) }
+            if let error = sync.errorMessage { Text(FrameLocalization.text(error)).font(.caption).foregroundStyle(.orange) }
             if groups.contains(where: { !$0.complete }) {
                 Text("일부 버전 관계를 아직 확인하지 못했습니다. 확인될 때까지 자동 적용하지 않습니다.")
                     .font(.caption).foregroundStyle(.orange)

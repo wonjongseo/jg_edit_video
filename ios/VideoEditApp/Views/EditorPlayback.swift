@@ -394,7 +394,7 @@ extension EditorView {
                   !audioMode || !audioBusy else { return }
             stopAudioAudition()
             do { try configurePlaybackAudio() }
-            catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"; return }
+            catch { importError = FrameLocalization.format("오디오 재생을 시작하지 못했습니다: %@", String(describing: error.localizedDescription)); return }
             timelineViewportOffset = 0
             if let range = detailPlaybackRange {
                 if (advancedVisualDraft != nil && advancedVisualTab == .animation) ||
@@ -505,7 +505,7 @@ extension EditorView {
             } catch {
                 guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item else { return }
                 // 기존 정상 프레임은 지우지 않습니다. 실패를 검정 화면으로 숨기지 않고 재시도를 제공합니다.
-                previewStillError = "정지 미리보기 실패: " + error.localizedDescription
+                previewStillError = FrameLocalization.format("정지 미리보기 실패: %@", error.localizedDescription)
             }
         }
     }
@@ -717,7 +717,7 @@ extension EditorView {
                             try configurePlaybackAudio()
                             startPreparedPlayback()
                         } catch {
-                            importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)"
+                            importError = FrameLocalization.format("오디오 재생을 시작하지 못했습니다: %@", String(describing: error.localizedDescription))
                             seekPreview()
                         }
                     } else { seekPreview() }

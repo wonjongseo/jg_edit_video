@@ -680,7 +680,7 @@ extension EditorView {
                     .clipped().clipShape(RoundedRectangle(cornerRadius: 9))
             }
             Button { showBackgroundPicker = true } label: {
-                Label(canvasImporting ? "사진 불러오는 중" : "사진 가져오기", systemImage: "photo.badge.plus")
+                Label(canvasImporting ? FrameLocalization.text("사진 불러오는 중") : FrameLocalization.text("사진 가져오기"), systemImage: "photo.badge.plus")
                     .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(12)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             }.buttonStyle(.plain).foregroundStyle(AppTheme.accent).disabled(canvasImporting)

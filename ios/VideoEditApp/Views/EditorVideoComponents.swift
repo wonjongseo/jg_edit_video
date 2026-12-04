@@ -49,7 +49,7 @@ struct MainClipRateSlider: View {
         .frame(height: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("영상 속도")
-        .accessibilityValue(String(format: "%.2f배", rate))
+        .accessibilityValue(FrameLocalization.format("%.2f배", rate))
         .accessibilityAdjustableAction { direction in
             let next: Double
             switch direction {
@@ -132,7 +132,7 @@ struct MainClipCropEditor: View {
 
     private var scopeFooter: some View {
         HStack(spacing: 8) {
-            Text(allClips ? "모든 클립 · 상대 위치" : "현재 클립")
+            Text(allClips ? FrameLocalization.text("모든 클립 · 상대 위치") : FrameLocalization.text("현재 클립"))
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             Spacer(minLength: 0)
             AllClipsScopeButton(isOn: allClips) { allClips.toggle() }
@@ -154,7 +154,7 @@ struct MainClipCropEditor: View {
         } else if let loadError {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle").font(.title2)
-                Text(loadError).font(.footnote).multilineTextAlignment(.center)
+                Text(FrameLocalization.text(loadError)).font(.footnote).multilineTextAlignment(.center)
                 Button("다시 시도") { self.loadError = nil; loadRevision += 1 }
                     .buttonStyle(.bordered).tint(AppTheme.accent)
             }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -239,7 +239,7 @@ struct MainClipCropEditor: View {
             .shadow(color: .black.opacity(0.5), radius: 1)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .accessibilityLabel((vertical < 0 ? "위" : "아래") + (horizontal < 0 ? " 왼쪽 모서리" : " 오른쪽 모서리"))
+            .accessibilityLabel(FrameLocalization.text(vertical < 0 ? (horizontal < 0 ? "왼쪽 위 모서리" : "오른쪽 위 모서리") : (horizontal < 0 ? "왼쪽 아래 모서리" : "오른쪽 아래 모서리")))
     }
 
     private func cropDrag(horizontal: Int, vertical: Int, size: CGSize, pixels: CGSize) -> some Gesture {

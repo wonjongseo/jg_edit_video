@@ -875,7 +875,7 @@ struct EditorView: View {
                     Button("취소", role: .cancel) { audioReconnectRequest = nil }
                     Button(request.actionTitle) { completeOriginalAudioReconnect(request) }
                 } message: { request in
-                    Text(request.message)
+                    Text(FrameLocalization.text(request.message))
                 }
         }
         .background {
@@ -977,7 +977,7 @@ struct EditorView: View {
                         Text("이전에 가져온 정지 사진에만 사용하세요. 일반 동영상에는 적용하지 마세요.")
                     } else if let id = photoDurationClipID, let layer = project.videoLayers?.first(where: { $0.id == id }) {
                         Text("사진이 표시될 시간을 초 단위로 입력하세요.") +
-                        Text("\n") + Text("최대 표시 시간") + Text(": " + String(format: "%.2f", max(0, project.duration - layer.start)))
+                        Text(verbatim: "\n") + Text("최대 표시 시간") + Text(": " + String(format: "%.2f", max(0, project.duration - layer.start)))
                     } else {
                         Text("사진이 표시될 시간을 초 단위로 입력하세요.")
                     }
@@ -1242,7 +1242,7 @@ struct EditorView: View {
                 if generatingCaptions {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(captionProgress == nil ? "자동 자막 · 오디오 준비 중…" : "자동 자막 · 음성 인식 중…")
+                            Text(captionProgress == nil ? FrameLocalization.text("자동 자막 · 오디오 준비 중…") : FrameLocalization.text("자동 자막 · 음성 인식 중…"))
                                 .font(.system(size: 12, weight: .semibold))
                             if let progress = captionProgress {
                                 ProgressView(value: progress).tint(AppTheme.accent)
@@ -1354,12 +1354,18 @@ struct EditorView: View {
 
     var topBar: some View {
         HStack(spacing: 4) {
-            Button { checkpointEditorCursor(force: true); finishMotionEditor(save:true,rebuild:false); persist(); dismiss() } label: {
+            Button {
+                checkpointEditorCursor(force: true)
+                finishMotionEditor(save:true,rebuild:false)
+                // 실패한 편집 초안을 화면에 남겨 저장 공간 확보 후 재시도할 수 있게 합니다.
+                if persist() { dismiss() }
+                else { showEditorSnackbar("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.", icon: "exclamationmark.triangle") }
+            } label: {
                 Image(systemName: "chevron.left").font(.system(size: EditorPlatformUI.label(17), weight: .semibold)).frame(width: 44, height: 44)
             }.disabled(importing).accessibilityLabel("프로젝트 목록으로")
             VStack(alignment: .leading, spacing: 3) {
                 projectNameButton
-                Button(motionDraft?.hasChanges == true ? "키프레임 편집 중" : (library.indexSaveFailed || library.historySaveFailed ? "저장 실패 · 재시도" : "자동 저장됨")) {
+                Button(motionDraft?.hasChanges == true ? FrameLocalization.text("키프레임 편집 중") : (library.indexSaveFailed || library.historySaveFailed ? FrameLocalization.text("저장 실패 · 재시도") : FrameLocalization.text("자동 저장됨"))) {
                     finishMotionEditor(save:true)
                     persist()
                 }.disabled(motionDraft?.hasChanges == true || (!library.indexSaveFailed && !library.historySaveFailed))
@@ -1378,7 +1384,7 @@ struct EditorView: View {
                     if previewProxiesEnabled { preparePreviewProxies() }
                     else { refreshPreview() }
                 } label: {
-                    Label(previewProxiesEnabled ? "원본으로 미리보기" : "프록시 미리보기 준비", systemImage: "film")
+                    Label(previewProxiesEnabled ? FrameLocalization.text("원본으로 미리보기") : FrameLocalization.text("프록시 미리보기 준비"), systemImage: "film")
                 }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
                 if previewProxiesEnabled {
                     Button { preparePreviewProxies() } label: {
@@ -1411,7 +1417,7 @@ struct EditorView: View {
                     .font(.system(size: 19, weight: .semibold))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("프로젝트 더보기")
-                .accessibilityValue(editorToolMode == "easy" ? "간편" : "PRO")
+                .accessibilityValue(editorToolMode == "easy" ? FrameLocalization.text("간편") : "PRO")
                 .accessibilityIdentifier("editor.projectMenu")
             Button { finishMotionEditor(save:true, rebuild:false); showExport = true; suspendPreviewForExport() } label: {
                 Group {
@@ -1476,7 +1482,7 @@ extension EditorView {
     var unavailableSubtitleTranslationSheet: some View {
         NavigationStack {
             ContentUnavailableView("자막 번역 미지원", systemImage: "character.bubble",
-                                   description: Text(SubtitleTranslationSupport.unavailableReason))
+                                   description: Text(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason)))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("닫기") { showSubtitleTranslation = false }

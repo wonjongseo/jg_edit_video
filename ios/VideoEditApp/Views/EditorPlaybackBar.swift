@@ -52,7 +52,7 @@ extension EditorView {
                         Text("/ " + (detailPlaybackRange?.upperBound ?? editorDuration).timeLabel).font(.system(size: EditorPlatformUI.label(10), design: .monospaced))
                             .foregroundStyle(AppTheme.secondaryText)
                     }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel("현재 \(playhead.timeLabel), 전체 \(editorDuration.timeLabel)")
+                        .accessibilityLabel(FrameLocalization.format("현재 %@, 전체 %@", String(describing: playhead.timeLabel), String(describing: editorDuration.timeLabel)))
                     playbackTransportButtons(precision: precision, extraDisabled: extraDisabled)
                     Group {
                         if showKeyframe { contextualKeyframeControl }
@@ -75,7 +75,7 @@ extension EditorView {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
                     .font(.system(size: EditorPlatformUI.label(17), weight: .semibold))
                     .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
+            }.accessibilityLabel(wantsPlayback ? FrameLocalization.text("일시정지") : FrameLocalization.text("재생")).accessibilityIdentifier("editor.playPause")
                 .editorPointerHelp(wantsPlayback ? "일시정지" : "재생")
             if precision {
                 Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0 / 30.0)) } label: {
@@ -162,7 +162,7 @@ extension EditorView {
                 }.foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
                     .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(!canToggle).opacity(canToggle ? 1 : 0.35)
-                .accessibilityLabel(hasKey ? "현재 키프레임 삭제" : "현재 위치에 키프레임 추가")
+                .accessibilityLabel(hasKey ? FrameLocalization.text("현재 키프레임 삭제") : FrameLocalization.text("현재 위치에 키프레임 추가"))
                 .accessibilityIdentifier("editor.workspaceKeyframe")
                 .accessibilityAction(named: Text("키프레임 상세 편집")) { if canOpen { open() } }
             Button(action: open) {

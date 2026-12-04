@@ -311,13 +311,13 @@ extension EditorView {
                 }
             }
             if count == 0 {
-                Text(browseMemory.sticker.category == "즐겨찾기" && browseMemory.sticker.query.isEmpty ? "별 아이콘을 눌러 즐겨찾기를 추가하세요." : "표시할 스티커가 없습니다.")
+                Text(browseMemory.sticker.category == "즐겨찾기" && browseMemory.sticker.query.isEmpty ? FrameLocalization.text("별 아이콘을 눌러 즐겨찾기를 추가하세요.") : FrameLocalization.text("표시할 스티커가 없습니다."))
                     .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).padding(18)
             } else {
                 HStack {
                     Text("\(count)개").font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
                     Spacer()
-                    Text(browseMemory.sticker.category == "GIF" ? "선택하면 움직임을 미리 볼 수 있어요" : "스타일로도 검색할 수 있어요").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                    Text(browseMemory.sticker.category == "GIF" ? FrameLocalization.text("선택하면 움직임을 미리 볼 수 있어요") : FrameLocalization.text("스타일로도 검색할 수 있어요")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }
             }
         }
@@ -449,7 +449,7 @@ extension EditorView {
                                display: String, resetValue: Double, change: @escaping (Double) -> Void) -> some View {
         VStack(spacing: 2) {
             HStack {
-                Text(title).font(.system(size: 12, weight: .medium))
+                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: title,value: value,range: bounds,format: "%.2f",multiplier: 1,
                     displayText: display,resetValue: resetValue,onChange: { next in
@@ -457,7 +457,7 @@ extension EditorView {
                     })
             }
             Slider(value: Binding(get: { min(bounds.upperBound, max(bounds.lowerBound, value)) }, set: change), in: bounds, step: step)
-                .tint(AppTheme.accent).accessibilityLabel(title)
+                .tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(title)))
         }.padding(.horizontal, 12)
     }
 

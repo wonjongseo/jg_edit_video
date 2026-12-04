@@ -175,7 +175,7 @@ extension EditorView {
         Group {
             if textDictation.isBusy {
                 // 키보드 편집은 잠그되, 실시간 음성 결과는 일반 Text로 직접 렌더링합니다.
-                Text(titleDraft.isEmpty ? "여기에 입력" : titleDraft)
+                Text(titleDraft.isEmpty ? FrameLocalization.text("여기에 입력") : titleDraft)
                     .foregroundStyle(titleDraft.isEmpty ? AppTheme.secondaryText : Color.primary)
                     .lineLimit(3)
                     .truncationMode(.head)
@@ -199,9 +199,9 @@ extension EditorView {
 
     private var textDictationLanguageControls: some View {
         HStack(spacing: 8) {
-            Text(textDictation.phase == .listening ? "듣는 중…" :
+            Text(textDictation.phase == .listening ? FrameLocalization.text("듣는 중…") :
                  textDictation.phase == .preparing ? textDictation.preparationStatus :
-                 textDictation.phase == .finishing ? "마지막 음성 인식 중…" : "말해서 텍스트 입력")
+                 textDictation.phase == .finishing ? FrameLocalization.text("마지막 음성 인식 중…") : FrameLocalization.text("말해서 텍스트 입력"))
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 .accessibilityIdentifier("editor.textDictation.status")
             Spacer()
@@ -209,7 +209,7 @@ extension EditorView {
                 textFocused = false
                 showTextDictationLanguagePicker = true
             } label: {
-                Label(textDictationLanguage.isEmpty ? "시스템 언어" :
+                Label(textDictationLanguage.isEmpty ? FrameLocalization.text("시스템 언어") :
                       Locale.current.localizedString(forIdentifier: textDictationLanguage) ?? textDictationLanguage,
                       systemImage: "globe")
                     .font(.system(size: 11, weight: .semibold)).lineLimit(1)
@@ -1142,7 +1142,7 @@ struct SharedTextColorControls: View {
                     .padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
             }.buttonStyle(.plain).accessibilityLabel("HEX 색상 코드 입력")
             Button(action: onReset) {
-                Text(resetLabel).font(.system(size: 12, weight: .semibold))
+                Text(LocalizedStringKey(resetLabel)).font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(isReset ? AppTheme.accent : AppTheme.secondaryText)
                     .frame(minHeight: 36)
             }.buttonStyle(.plain)
@@ -1188,7 +1188,7 @@ struct SharedTextColorSwatches: View {
                             .overlay(Circle().strokeBorder(AppTheme.secondaryText.opacity(0.4), lineWidth: 1))
                             .padding(3)
                             .overlay(Circle().strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 2))
-                    }.buttonStyle(.plain).accessibilityLabel("\(label) #\(hex)")
+                    }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text(label) + " #" + hex)
                         .accessibilityAddTraits(selected ? .isSelected : []).id(hex)
                 }
             }.scrollTargetLayout().padding(.horizontal, 12)
@@ -1232,7 +1232,7 @@ private struct TextStyleBatchSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: "자막 서식 일괄 적용", subtitle: "\(selection.count)개 선택") {
+            EditorWorkspaceHeader(title: "자막 서식 일괄 적용", subtitle: FrameLocalization.format("%lld개 선택", selection.count)) {
                 EditorHeaderActionButton(.cancel, label: "취소", action: cancel)
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: "적용", action: apply).disabled(selection.isEmpty)
@@ -1251,7 +1251,7 @@ private struct TextStyleBatchSheet: View {
                             .foregroundStyle(selection.contains(item.id) ? AppTheme.accent : AppTheme.secondaryText)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.text ?? "").lineLimit(2)
-                            Text("\((item.visibleFrom ?? 0).timeLabel) · " + (item.subtitleRole == "translation" ? "번역" : "자막"))
+                            Text((item.visibleFrom ?? 0).timeLabel + " · " + FrameLocalization.text(item.subtitleRole == "translation" ? FrameLocalization.text("번역") : FrameLocalization.text("자막")))
                                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
                         }
                         Spacer()

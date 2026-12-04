@@ -73,7 +73,7 @@ extension EditorView {
             } else if trimDragClipID == nil && pipTrimID == nil, let previewError {
                 VStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle").font(.title2)
-                    Text(previewError).font(.footnote).multilineTextAlignment(.center)
+                    Text(FrameLocalization.text(previewError)).font(.footnote).multilineTextAlignment(.center)
                     Button("미리보기 다시 불러오기") { refreshPreview() }
                         .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 }.foregroundStyle(.white).padding(16)
@@ -91,7 +91,7 @@ extension EditorView {
                 }.padding(8)
             }
             VStack { HStack {
-                Text(canvasDisplayRatio ?? "원본 비율").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                Text(canvasDisplayRatio ?? FrameLocalization.text("원본 비율")).font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .padding(7).foregroundStyle(.white).background(.black.opacity(0.6), in: Capsule())
                 Spacer(minLength: 4)
                 if showPreviewAspectControl {
@@ -103,7 +103,7 @@ extension EditorView {
                     }.buttonStyle(.plain)
                         .disabled(previewObjectDraft != nil)
                         .accessibilityLabel("가로세로 비율 유지")
-                        .accessibilityValue(previewAspectLocked ? "켜짐" : "꺼짐")
+                        .accessibilityValue(previewAspectLocked ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
                 }
                 if colorDraft != nil { colorPreviewCompareControls }
             }; Spacer(); HStack {
@@ -115,7 +115,7 @@ extension EditorView {
                         .background(.black.opacity(0.45), in: Circle())
                 }.buttonStyle(.plain)
                     .accessibilityLabel("경계선")
-                    .accessibilityValue(showCanvasBoundary ? "켜짐" : "꺼짐")
+                    .accessibilityValue(showCanvasBoundary ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
                     .accessibilityAddTraits(showCanvasBoundary ? .isSelected : [])
                     .accessibilityIdentifier("editor.preview.boundary")
                 Spacer(minLength: 4)

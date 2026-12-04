@@ -274,7 +274,7 @@ struct PerformanceLatencyHistogram {
     }
 
     var summary: String {
-        count == 0 ? "측정 없음" : String(format: "%d회 · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.1fms", count, percentile(0.5), percentile(0.95), maximum)
+        count == 0 ? FrameLocalization.text("측정 없음") : FrameLocalization.format("%d회 · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.1fms", count, percentile(0.5), percentile(0.95), maximum)
     }
 }
 

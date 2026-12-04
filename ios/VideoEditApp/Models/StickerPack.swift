@@ -39,12 +39,12 @@ enum StickerPackStyle: String, CaseIterable {
     }
     var keywords: String {
         switch self {
-        case .pastel: return "pastel cute soft パステル かわいい"
-        case .line: return "line minimal outline ミニマル 線画"
-        case .glossy: return "3D glossy dimensional 立体 光沢"
-        case .retro: return "retro comic pop art レトロ ポップ"
-        case .paper: return "paper diecut scrapbook シール 紙"
-        case .motion: return "animated motion moving animation 애니메이션 움직이는 GIF 動く アニメ"
+        case .pastel: return "pastel cute soft パステル かわいい" // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+        case .line: return "line minimal outline ミニマル 線画" // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+        case .glossy: return "3D glossy dimensional 立体 光沢" // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+        case .retro: return "retro comic pop art レトロ ポップ" // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+        case .paper: return "paper diecut scrapbook シール 紙" // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+        case .motion: return "animated motion moving animation 애니메이션 움직이는 GIF 動く アニメ" // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
         }
     }
     var defaultStroke: Double {

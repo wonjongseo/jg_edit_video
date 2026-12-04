@@ -32,7 +32,7 @@ struct EditProject: Identifiable, Codable, Hashable {
         var cursor = 0.0
         var result: [AudioCue] = []
         for (index, clip) in clips.enumerated() {
-            if let cue = clip.linkedOriginalCue(at: cursor, laneID: id, label: "영상 \(index + 1) · 원본 소리") {
+            if let cue = clip.linkedOriginalCue(at: cursor, laneID: id, label: FrameLocalization.format("영상 %@ · 원본 소리", String(index + 1), language: "ko")) {
                 result.append(cue)
             }
             cursor += clip.duration
@@ -91,7 +91,7 @@ struct EditProject: Identifiable, Codable, Hashable {
         var clip = clips[index]
         clip.originalAudioDetached = nil
         let start = clips.prefix(index).reduce(0.0) { $0 + $1.duration }
-        return clip.linkedOriginalCue(at: start, laneID: id, label: "영상 \(index + 1) · 원본 소리")
+        return clip.linkedOriginalCue(at: start, laneID: id, label: FrameLocalization.format("영상 %@ · 원본 소리", String(index + 1), language: "ko"))
     }
 
     // 사용자 확인 후 독립 오디오를 한 번에 원본 영상에 연결합니다.
@@ -651,10 +651,10 @@ struct SmartClipEditPlan: Identifiable {
     var summary: String {
         switch mode {
         case .silence, .highlights:
-            let basis = mode == .highlights ? " (화면 변화·음량 기준)" : " (원본 음량 기준)"
-            return String(format: "%@%@ · %.2f초 제거 · %d개 구간 유지. 잠긴 레이어는 고정하고 나머지 레이어를 함께 편집합니다. 원본은 보존합니다.", mode.rawValue, basis, removedDuration, ranges.count)
-        case .beats: return "\(ranges.count - 1)개 비트 후보. 반복되는 음악 리듬을 추정합니다."
-        case .transients: return "\(ranges.count - 1)개 소리 급상승 후보."
+            let basis = FrameLocalization.text(mode == .highlights ? " (화면 변화·음량 기준)" : " (원본 음량 기준)")
+            return FrameLocalization.format("%@%@ · %.2f초 제거 · %d개 구간 유지. 잠긴 레이어는 고정하고 나머지 레이어를 함께 편집합니다. 원본은 보존합니다.", FrameLocalization.text(mode.rawValue), basis, removedDuration, ranges.count)
+        case .beats: return FrameLocalization.format("%@개 비트 후보. 반복되는 음악 리듬을 추정합니다.", String(describing: ranges.count - 1))
+        case .transients: return FrameLocalization.format("%@개 소리 급상승 후보.", String(describing: ranges.count - 1))
         }
     }
 }

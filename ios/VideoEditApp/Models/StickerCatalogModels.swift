@@ -70,33 +70,33 @@ enum StickerCatalog {
     }
     static let entries: [StickerCatalogEntry] = {
         var result: [StickerCatalogEntry] = [
-            .init(title: "원", category: "도형", keywords: "circle 동그라미", kind: .shape("circle")),
-            .init(title: "사각형", category: "도형", keywords: "square 네모", kind: .shape("square")),
-            .init(title: "화살표", category: "도형", keywords: "arrow 방향", kind: .shape("arrow")),
-            .init(title: "말풍선", category: "도형", keywords: "bubble 대화", kind: .shape("bubble")),
-            .init(title: "삼각형", category: "도형", keywords: "triangle 세모", kind: .shape("triangle")),
+            .init(title: "원", category: "도형", keywords: "circle 동그라미", kind: .shape("circle")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: "사각형", category: "도형", keywords: "square 네모", kind: .shape("square")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: "화살표", category: "도형", keywords: "arrow 방향", kind: .shape("arrow")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: "말풍선", category: "도형", keywords: "bubble 대화", kind: .shape("bubble")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: "삼각형", category: "도형", keywords: "triangle 세모", kind: .shape("triangle")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
             .init(title: "별", category: "도형", keywords: "star", kind: .shape("star")),
-            .init(title: "하트", category: "도형", keywords: "heart 사랑", kind: .shape("heart")),
+            .init(title: "하트", category: "도형", keywords: "heart 사랑", kind: .shape("heart")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
             .init(title: "마름모", category: "도형", keywords: "diamond", kind: .shape("diamond")),
-            .init(title: "FRAME 반짝이", category: "포인트", keywords: "sparkle 빛 별", kind: .sparkle)
+            .init(title: "FRAME 반짝이", category: "포인트", keywords: "sparkle 빛 별", kind: .sparkle) // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
         ]
         result += emojis("감정", [
-            ("❤️","하트","love heart"), ("😊","미소","smile happy"), ("😂","웃음","laugh"), ("🥹","감동","tear"),
+            ("❤️","하트","love heart"), ("😊","미소","smile happy"), ("😂","웃음","laugh"), ("🥹","감동","tear"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
             ("😍","사랑","love"), ("😎","멋짐","cool"), ("🤩","감탄","wow"), ("🙌","만세","celebrate"), ("🥰","행복","love"), ("💜","보라 하트","heart"),
             ("👍","좋아요","like"), ("😭","울음","cry"), ("😴","졸림","sleep"), ("😮","놀람","surprise")
         ])
         result += emojis("여행", [
-            ("✈️","비행기","airplane flight"), ("🌴","야자수","palm beach"), ("🌊","파도","ocean sea"), ("🗼","도쿄타워","tokyo japan"),
-            ("🌅","일출","sunrise sunset"), ("📸","카메라","camera photo"), ("⛩️","신사","japan shrine"), ("🍜","라멘","ramen"),
+            ("✈️","비행기","airplane flight"), ("🌴","야자수","palm beach"), ("🌊","파도","ocean sea"), ("🗼","도쿄타워","tokyo japan"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            ("🌅","일출","sunrise sunset"), ("📸","카메라","camera photo"), ("⛩️","신사","japan shrine"), ("🍜","라멘","ramen"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
             ("🏕️","캠핑","camp"), ("🚗","자동차","car"), ("🗺️","지도","map"), ("🚆","기차","train"), ("⛰️","산","mountain"), ("🧳","캐리어","luggage")
         ])
         result += emojis("포인트", [
-            ("✨","반짝이","sparkle"), ("⭐️","별","star"), ("🔥","불꽃","fire hot"), ("🎉","축하","party"),
+            ("✨","반짝이","sparkle"), ("⭐️","별","star"), ("🔥","불꽃","fire hot"), ("🎉","축하","party"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
             ("🎬","영화","movie"), ("💫","별빛","star"), ("⚡️","번개","lightning"), ("💯","백점","100"),
             ("🎵","음표","music"), ("🌸","벚꽃","flower"), ("🌈","무지개","rainbow"), ("💬","대화","speech"), ("✅","체크","check"), ("❗️","강조","attention")
         ])
         result += emojis("음식", [
-            ("🍕","피자","pizza"), ("🍔","햄버거","burger"), ("🍰","케이크","cake"), ("🍦","아이스크림","ice cream"),
+            ("🍕","피자","pizza"), ("🍔","햄버거","burger"), ("🍰","케이크","cake"), ("🍦","아이스크림","ice cream"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
             ("🍣","초밥","sushi"), ("🍓","딸기","strawberry"), ("☕️","커피","coffee"), ("🍺","맥주","beer"),
             ("🍩","도넛","donut"), ("🍿","팝콘","popcorn"), ("🍱","도시락","bento"), ("🥐","크루아상","croissant")
         ])

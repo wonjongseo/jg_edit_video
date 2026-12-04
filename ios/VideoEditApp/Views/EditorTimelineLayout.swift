@@ -382,7 +382,7 @@ extension EditorView {
                 Section("그룹 표시") {
                     ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
                         let count = studioLanes.filter { timelineGroup($0) == group }.count
-                        Toggle("\(group.rawValue) (\(count))", isOn: Binding(
+                        Toggle(FrameLocalization.format("%@ ( %@ )", FrameLocalization.text(group.rawValue), String(count)), isOn: Binding(
                             get: { !timelineCollapsedGroups.contains(group) },
                             set: { visible in
                                 if visible { timelineCollapsedGroups.remove(group) }
@@ -394,9 +394,9 @@ extension EditorView {
                 }
                 Section("트랙") {
                     HStack {
-                        Label(timelineTrackName("main", fallback: "메인 영상"), systemImage: "film.fill")
+                        Label(timelineTrackName("main", fallback: FrameLocalization.text("메인 영상")), systemImage: "film.fill")
                         Spacer()
-                        Button { renameTimelineTrack("main", fallback: "메인 영상") } label: { Image(systemName: "pencil") }
+                        Button { renameTimelineTrack("main", fallback: FrameLocalization.text("메인 영상")) } label: { Image(systemName: "pencil") }
                             .buttonStyle(.borderless).accessibilityLabel("메인 영상 이름 변경")
                     }
                     ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
@@ -448,7 +448,7 @@ extension EditorView {
             )) {
                 Button("확인", role: .cancel) { audioEditMessage = nil }
             } message: {
-                Text(audioEditMessage ?? "")
+                Text(FrameLocalization.text(audioEditMessage ?? ""))
             }
         }
     }
@@ -461,12 +461,12 @@ extension EditorView {
             if row.id != .music {
                 Button { toggleManagedTrackLock(row.id) } label: {
                     Image(systemName: isTrackLocked(row.id) ? "lock.fill" : "lock.open")
-                }.accessibilityLabel(isTrackLocked(row.id) ? "잠금 해제" : "잠금")
+                }.accessibilityLabel(isTrackLocked(row.id) ? FrameLocalization.text("잠금 해제") : FrameLocalization.text("잠금"))
                 Button { toggleManagedTrackVisibility(row.id) } label: {
                     Image(systemName: isAudioLane(row.id)
                           ? (isTrackHidden(row.id) ? "speaker.slash" : "speaker.wave.2")
                           : (isTrackHidden(row.id) ? "eye.slash" : "eye"))
-                }.disabled(isTrackLocked(row.id)).accessibilityLabel(isAudioLane(row.id) ? "음소거 전환" : "표시 전환")
+                }.disabled(isTrackLocked(row.id)).accessibilityLabel(isAudioLane(row.id) ? FrameLocalization.text("음소거 전환") : FrameLocalization.text("표시 전환"))
                 if !isLinkedOriginalTrack(row.id) {
                     Button { duplicateManagedTrack(row.id) } label: { Image(systemName: "plus.square.on.square") }
                         .disabled(isTrackLocked(row.id)).accessibilityLabel("클립 복제")
@@ -853,7 +853,7 @@ struct EditorWorkspaceResizeHandle: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityHint((vertical ? "좌우" : "위아래") + "로 드래그하여 크기 조절, 두 번 탭하여 기본 크기 복원")
+        .accessibilityHint(FrameLocalization.format("%@로 드래그하여 크기 조절, 두 번 탭하여 기본 크기 복원", FrameLocalization.text(vertical ? "좌우" : "위아래")))
     }
 }
 

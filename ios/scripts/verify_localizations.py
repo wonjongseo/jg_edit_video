@@ -55,8 +55,8 @@ for language in languages:
     assert entries.keys() == base.keys(), f'{language}: different set of keys'
     for key, value in entries.items():
         assert formats(key) == formats(value), f'{language}: placeholder mismatch: {key} -> {value}'
-        if language != 'ko' and re.search('[가-힣]', key):
-            assert key != value, f'{language}: untranslated resource: {key}'
+        if language != 'ko':
+            assert not re.search('[가-힣]', value), f'{language}: untranslated resource: {key}'
     assert load(folder / 'InfoPlist.strings').keys() == permissions, f'{language}: permission keys'
     for resource in ('Localizable.strings', 'InfoPlist.strings'):
         assert f'{language}.lproj/{resource}' in project, f'{language}: unregistered {resource}'
@@ -89,7 +89,39 @@ for source in (app / 'Views').glob('*.swift'):
                    if korean.search(key) and key not in base)
 assert not missing, 'Unregistered direct Korean UI literals: ' + repr(sorted(missing))
 
+def neutral_interpolation(key):
+    # 숫자/시간/해상도/코덱 같은 비언어 표시만 허용합니다.
+    # 균형 잡힌 괄호 안의 값은 데이터이며, 외부 문구는 등록해야 합니다.
+    if r'\(' not in key:
+        return False
+    fragments = []
+    cursor = 0
+    while True:
+        start = key.find(r'\(', cursor)
+        if start < 0:
+            fragments.append(key[cursor:])
+            break
+        fragments.append(key[cursor:start])
+        depth = 1
+        end = start + 2
+        while end < len(key) and depth:
+            if key[end] == '(':
+                depth += 1
+            elif key[end] == ')':
+                depth -= 1
+            end += 1
+        if depth:
+            return False
+        # Interpolation containing string literals is not automatically neutral.
+        if '"' in key[start + 2:end - 1]:
+            return False
+        cursor = end
+    return all(re.fullmatch(r'[\s0-9×·:/%+−°~—.()#-]*', part.replace('MP4', '').replace('FPS', ''))
+               for part in fragments)
+
 def registered(key):
+    if neutral_interpolation(key):
+        return True
     if key in base:
         return True
     # SwiftUI interpolation commonly lowers to these format placeholders.
@@ -134,6 +166,8 @@ def collect_candidates():
                     key = json.loads(match.group())
                 except ValueError:
                     key = raw
+                if not key.strip():
+                    continue
                 is_direct = bool(direct.search(line[:match.start()]))
                 if not (korean.search(key) or is_direct or copy_field.search(line[:match.start()]) or human_phrase.search(key)):
                     continue

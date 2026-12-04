@@ -246,6 +246,15 @@ final class EditorPerformanceTests: XCTestCase {
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: sample, to: destination)
         project.clips = [EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration)]
+        project.overlays = [CanvasOverlay(text: "오디오 추가", x: 0.5, y: 0.5)]
+        XCTAssertTrue(library.save(project))
+        let originalMedia = try Data(contentsOf: destination)
+        let languageKey = FrameLocalization.preferenceKey
+        let oldLanguage = UserDefaults.standard.object(forKey: languageKey)
+        defer {
+            if let oldLanguage { UserDefaults.standard.set(oldLanguage, forKey: languageKey) }
+            else { UserDefaults.standard.removeObject(forKey: languageKey) }
+        }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first)
         let previousWindow = scene.windows.first(where: { $0.isKeyWindow })
@@ -259,11 +268,17 @@ final class EditorPerformanceTests: XCTestCase {
             previousWindow?.makeKeyAndVisible()
             UserDefaults.standard.removeObject(forKey: "frame.editor.cursor." + project.id.uuidString)
         }
-        for _ in 0..<2 {
+        for language in FrameLocalization.supportedLanguages + ["ko"] {
+            UserDefaults.standard.set(language, forKey: languageKey)
+            let reopened = try XCTUnwrap(ProjectLibrary(documentsDirectory: folder).projects.first)
+            XCTAssertEqual(reopened.name, project.name)
+            XCTAssertEqual(reopened.overlays?.first?.text, project.overlays?.first?.text)
+            XCTAssertEqual(try Data(contentsOf: destination), originalMedia)
             var appeared = false
             host.rootView = AnyView(NavigationStack {
-                EditorView(project: project)
+                EditorView(project: reopened)
                     .environmentObject(library)
+                    .environment(\.locale, Locale(identifier: language))
                     .onAppear { appeared = true }
             })
             host.view.setNeedsLayout()

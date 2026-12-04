@@ -23,7 +23,7 @@ struct EditorSpeedPanel: View {
                 EditorNumericValueButton(label: "재생 속도",value: draft.rate,range: 0.25...10,
                     format: "%.2f×",multiplier: 1,resetValue: 1,onChange: onRateChange)
                 Spacer(minLength: 2)
-                Text(String(format: "%.2f초 → %.2f초", draft.originalDuration, draft.proposedDuration))
+                Text(FrameLocalization.format("%.2f초 → %.2f초", draft.originalDuration, draft.proposedDuration))
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.75)
             }

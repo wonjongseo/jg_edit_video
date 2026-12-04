@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 @main
@@ -34,6 +35,7 @@ struct VideoEditAppApp: App {
 enum FrameLocalization {
     static let preferenceKey = "frame.appLanguage"
     static let system = "system"
+    private static let resourceBundles = NSCache<NSString, Bundle>()
 
     static var supportedLanguages: [String] {
         Bundle.main.localizations.filter { $0 != "Base" }
@@ -49,8 +51,8 @@ enum FrameLocalization {
                                  preferred: [String] = Locale.preferredLanguages) -> String {
         let candidates = requested == system ? preferred : [requested]
         for candidate in candidates {
-            let matches = Bundle.preferredLocalizations(from: available, forPreferences: [candidate])
             if let exact = available.first(where: { $0.caseInsensitiveCompare(candidate) == .orderedSame }) { return exact }
+            let matches = Bundle.preferredLocalizations(from: available, forPreferences: [candidate])
             // Foundation의 무관한 기본 언어 선택을 막고 언어가 일치할 때만 사용합니다.
             let root = Locale(identifier: candidate).language.languageCode?.identifier
             if let match = matches.first, Locale(identifier: match).language.languageCode?.identifier == root { return match }
@@ -68,8 +70,15 @@ enum FrameLocalization {
         let identifier = resolvedLanguage(requested, available: bundle.localizations.filter { $0 != "Base" })
         // 실제 누락과 번역 결과가 원문인 경우를 구분합니다.
         for candidate in identifier == "en" ? ["en"] : [identifier, "en"] {
-            guard let path = bundle.path(forResource: candidate, ofType: "lproj"),
-                  let localized = Bundle(path: path) else { continue }
+            guard let path = bundle.path(forResource: candidate, ofType: "lproj") else { continue }
+            let cacheKey = path as NSString
+            let localized: Bundle
+            if let cached = resourceBundles.object(forKey: cacheKey) { localized = cached }
+            else {
+                guard let loaded = Bundle(path: path) else { continue }
+                resourceBundles.setObject(loaded, forKey: cacheKey)
+                localized = loaded
+            }
             let missing = "__FRAME_MISSING_LOCALIZATION__"
             let value = localized.localizedString(forKey: key, value: missing, table: "Localizable")
             if value != missing && !value.isEmpty { return value }

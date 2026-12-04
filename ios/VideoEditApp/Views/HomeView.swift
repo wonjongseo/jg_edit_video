@@ -176,7 +176,7 @@ struct HomeView: View {
                 }
                 .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) { fallbackProjectID = nil }
                     if let fallbackProjectID { Button("이 기기의 버전으로 열기") { self.fallbackProjectID = nil; openLocalProject(fallbackProjectID) } }
-                } message: { Text(errorMessage ?? "") }
+                } message: { Text(FrameLocalization.text(errorMessage ?? "")) }
                 .alert("프로젝트 이름 변경", isPresented: $showProjectNameEditor, presenting: renameProjectID) { projectID in
                     TextField("프로젝트 이름", text: $projectName)
                     Button("취소", role: .cancel) {}
@@ -480,7 +480,7 @@ struct HomeView: View {
                     syncRoute = HomeSyncRoute(projectID: card.id)
                 }
                 if sync.enabled {
-                    Button(sync.linked(card.id) ? "동기화 일시 중지" : "동기화 시작", systemImage: sync.linked(card.id) ? "pause.circle" : "icloud") {
+                    Button(sync.linked(card.id) ? FrameLocalization.text("동기화 일시 중지") : FrameLocalization.text("동기화 시작"), systemImage: sync.linked(card.id) ? "pause.circle" : "icloud") {
                         do { try sync.updateLinked(card.id, value: !sync.linked(card.id), backup: backup) }
                         catch { errorMessage = error.localizedDescription }
                     }.disabled(!sync.canChangeProjectSettings)
@@ -737,7 +737,7 @@ struct FrameSettingsView: View {
     @State private var showManage = false
 
     private var defaultName: String {
-        ProjectTemplateChoice.resolve(defaultID, users: ProjectTemplateChoice.decodeUsers(userData))?.name ?? "매번 선택"
+        ProjectTemplateChoice.resolve(defaultID, users: ProjectTemplateChoice.decodeUsers(userData))?.displayName() ?? FrameLocalization.text("매번 선택")
     }
     private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0" }
 
@@ -781,14 +781,14 @@ struct FrameSettingsView: View {
                     HStack {
                         Label("나만의 템플릿 관리", systemImage: "folder")
                         Spacer()
-                        Text("\(ProjectTemplateChoice.decodeUsers(userData).count)개").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Text(FrameLocalization.format("%@개", String(describing: ProjectTemplateChoice.decodeUsers(userData).count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppTheme.secondaryText)
                     }
                 }.buttonStyle(.plain)
                 Picker(selection: $exportQuality) {
                     Text("원본").tag("source")
                     ForEach(ExportQuality.allCases) { quality in
-                        Text(quality.title).tag(quality.rawValue)
+                        Text(LocalizedStringKey(quality.title)).tag(quality.rawValue)
                     }
                 } label: { Label("기본 내보내기 품질", systemImage: "arrow.up.right.video") }
             }
@@ -1024,7 +1024,7 @@ private struct ProjectCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             Text(card.name).font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppTheme.primaryText).lineLimit(2)
-            Text("\(card.clipCount)개 클립 · \(card.modifiedAt.formatted(date: .abbreviated, time: .omitted))")
+            Text(FrameLocalization.format("%@개 클립 · %@", String(describing: card.clipCount), String(describing: card.modifiedAt.formatted(date: .abbreviated, time: .omitted))))
                 .font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
             if isMostRecent {
                 Label("이어서 편집", systemImage: "play.fill")
@@ -1087,7 +1087,7 @@ struct MediaSelectionView: View {
     private func loadAssets() {
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue) // l10n-ignore: 사진 라이브러리 조회 조건식
         let result: PHFetchResult<PHAsset>
         if let albumID, let album = albums.first(where: { $0.localIdentifier == albumID }) {
             result = PHAsset.fetchAssets(in: album, options: options)
@@ -1124,12 +1124,12 @@ struct MediaSelectionView: View {
             }
             ForEach(albums, id: \.localIdentifier) { album in
                 Button { albumID = album.localIdentifier; loadAssets() } label: {
-                    Label(album.localizedTitle ?? "앨범", systemImage: albumID == album.localIdentifier ? "checkmark" : "folder")
+                    Label(album.localizedTitle ?? FrameLocalization.text("앨범"), systemImage: albumID == album.localIdentifier ? "checkmark" : "folder")
                 }
             }
         } label: {
             HStack {
-                Text(albums.first(where: { $0.localIdentifier == albumID })?.localizedTitle ?? "모든 미디어")
+                Text(albums.first(where: { $0.localIdentifier == albumID })?.localizedTitle ?? FrameLocalization.text("모든 미디어"))
                     .font(.subheadline.weight(.semibold)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption)
                 Spacer()
@@ -1213,7 +1213,7 @@ struct MediaSelectionView: View {
                         Text(LocalizedStringKey(preset.title)).font(.subheadline.weight(.semibold))
                         Text("선택 순서대로 배치 · 메인 영상과 소리 유지").font(.caption2).foregroundStyle(AppTheme.secondaryText)
                         if preset.supportsSplitRatio {
-                            Text("분할 \(Int(splitRatio*100)) : \(100-Int(splitRatio*100))").font(.caption)
+                            Text(FrameLocalization.format("분할 %@ : %@", String(describing: Int(splitRatio*100)), String(describing: 100-Int(splitRatio*100)))).font(.caption)
                             Slider(value:$splitRatio,in:0.2...0.8,step:0.05)
                         }
                     }.frame(maxWidth:.infinity,alignment:.leading)
@@ -1268,7 +1268,7 @@ struct MediaSelectionView: View {
                                                 else { Circle().strokeBorder(.white, lineWidth: 1.5) }
                                             }.frame(width: 25, height: 25).frame(width: 44, height: 44)
                                                 .contentShape(Rectangle())
-                                        }.buttonStyle(.plain).accessibilityLabel(position == nil ? "선택" : "선택 해제")
+                                        }.buttonStyle(.plain).accessibilityLabel(position == nil ? FrameLocalization.text("선택") : FrameLocalization.text("선택 해제"))
                                     }
                                 }
                             }
@@ -1276,9 +1276,9 @@ struct MediaSelectionView: View {
                     }
                     if !selected.isEmpty { Divider(); selectedStrip }
                     HStack {
-                        Text(requiredCount.map { "선택 \(selected.count)/\($0)개" } ?? "선택 \(selected.count)개").foregroundStyle(.secondary)
+                        Text(requiredCount.map { FrameLocalization.format("선택 %@/%@개", String(describing: selected.count), String(describing: $0)) } ?? FrameLocalization.format("선택 %@개", String(describing: selected.count))).foregroundStyle(.secondary)
                         Spacer()
-                        Button("추가 (\(selected.count)개)") {
+                        Button(FrameLocalization.format("추가 (%@개)", String(describing: selected.count))) {
                             let result = selected
                             if let preset = activeLayout, let onLayoutSelect {
                                 onLayoutSelect(result,preset,splitRatio)
@@ -1295,7 +1295,7 @@ struct MediaSelectionView: View {
                     Spacer()
                 }
             }
-            .navigationTitle(activeLayout == nil ? "미디어 선택" : "영상 레이아웃")
+            .navigationTitle(activeLayout == nil ? FrameLocalization.text("미디어 선택") : FrameLocalization.text("영상 레이아웃"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
             .task {
@@ -1342,8 +1342,8 @@ private struct MediaAssetThumbnail: View {
             }
         }
         .onDisappear { if let requestID { PHImageManager.default().cancelImageRequest(requestID) }; requestID = nil }
-        .accessibilityLabel(asset.mediaType == .video ? "동영상 \(asset.duration.timeLabel)" : "사진")
-        .accessibilityValue(position.map { "선택 순서 \($0 + 1)" } ?? "선택 안 됨")
+        .accessibilityLabel(asset.mediaType == .video ? FrameLocalization.format("동영상 %@", String(describing: asset.duration.timeLabel)) : FrameLocalization.text("사진"))
+        .accessibilityValue(position.map { FrameLocalization.format("선택 순서 %@", String(describing: $0 + 1)) } ?? FrameLocalization.text("선택 안 됨"))
     }
 }
 
@@ -1386,7 +1386,7 @@ private struct MediaAssetPreviewView: View {
                     if loading { ProgressView("미디어 불러오는 중…").tint(.white).foregroundStyle(.white) }
                     if let error {
                         VStack(spacing: 12) {
-                            Text(error).multilineTextAlignment(.center)
+                            Text(FrameLocalization.text(error)).multilineTextAlignment(.center)
                             Button("다시 시도") { load() }.buttonStyle(.borderedProminent)
                         }.padding().foregroundStyle(.white)
                     }
@@ -1394,7 +1394,7 @@ private struct MediaAssetPreviewView: View {
                 Button {
                     close(select: true)
                 } label: {
-                    Label(selected ? "선택 해제" : "선택", systemImage: selected ? "checkmark.circle.fill" : "circle")
+                    Label(selected ? FrameLocalization.text("선택 해제") : FrameLocalization.text("선택"), systemImage: selected ? "checkmark.circle.fill" : "circle")
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }.buttonStyle(.borderedProminent).padding().disabled(closing)
             }.navigationBarHidden(true)

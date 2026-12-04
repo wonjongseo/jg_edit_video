@@ -53,7 +53,7 @@ enum CompositionBuilder {
             try await cadence.checkpoint()
             guard let timing, timing.duration > 0.001, index + 1 < media.count else { continue }
             if cadence.shouldPublish(index: index, count: timings.count) {
-                preparationProgress?("화면 전환 준비 중… \(index + 1)/\(timings.count)")
+                preparationProgress?(FrameLocalization.format("화면 전환 준비 중… %@/%@", String(describing: index + 1), String(describing: timings.count)))
             }
             let left = media[index], right = media[index + 1], cut = right.range.start
             let from = CMTimeMaximum(previousEnd, CMTimeMaximum(left.range.start, cut - CMTime(seconds: timing.before, preferredTimescale: 600)))
@@ -229,7 +229,7 @@ enum CompositionBuilder {
         for (index, clip) in usableClips.enumerated() {
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: index, count: usableClips.count) {
-                preparationProgress?("영상 합성 준비 중… \(index + 1)/\(usableClips.count)")
+                preparationProgress?(FrameLocalization.format("영상 합성 준비 중… %@/%@", String(describing: index + 1), String(describing: usableClips.count)))
             }
             let videoTrack = index.isMultiple(of: 2) ? primaryVideoTrack : (secondaryVideoTrack ?? primaryVideoTrack)
             let url = library.mediaURL(for: clip, projectID: project.id)
@@ -371,7 +371,7 @@ enum CompositionBuilder {
             let (index, layer) = entry
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: ordinal, count: orderedPIP.count) {
-                preparationProgress?("영상 레이어 준비 중… \(ordinal + 1)/\(orderedPIP.count)")
+                preparationProgress?(FrameLocalization.format("영상 레이어 준비 중… %@/%@", String(describing: ordinal + 1), String(describing: orderedPIP.count)))
             }
             if layer.hidden == true { continue }
             guard layer.start.isFinite, layer.clip.start.isFinite, layer.clip.end.isFinite,
@@ -584,7 +584,7 @@ enum CompositionBuilder {
         for (index, item) in visible.enumerated() {
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: index, count: visible.count) {
-                preparationProgress?("텍스트·스티커 준비 중… \(index + 1)/\(visible.count)")
+                preparationProgress?(FrameLocalization.format("텍스트·스티커 준비 중… %@/%@", String(describing: index + 1), String(describing: visible.count)))
             }
             let interval = item.interval(duration: duration)
             guard interval.upperBound > interval.lowerBound else { continue }

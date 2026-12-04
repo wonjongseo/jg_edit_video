@@ -275,7 +275,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         if !automatic { try requireManualConditions(backup) }
         let query = NSMetadataQuery()
         query.searchScopes = [NSMetadataQueryUbiquitousDataScope, NSMetadataQueryUbiquitousDocumentsScope]
-        query.predicate = NSPredicate(format: "%K ENDSWITH %@", NSMetadataItemFSNameKey, ProjectSyncIO.suffix)
+        query.predicate = NSPredicate(format: "%K ENDSWITH %@", NSMetadataItemFSNameKey, ProjectSyncIO.suffix) // l10n-ignore: 메타데이터 조회 조건식
         guard query.start() else { throw ProjectBackupError.unavailable }
         defer { query.stop() }
         try await Task.sleep(for: .milliseconds(400))

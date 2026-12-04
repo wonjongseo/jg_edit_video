@@ -156,7 +156,7 @@ extension EditorView {
             return studioTracks.first(where: { $0.id == selectedTrack })?.title
         }
         guard let clip = selectedClip, let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return nil }
-        return "클립 \(index + 1) · \(clip.duration.timeLabel)"
+        return FrameLocalization.format("클립 %@ · %@", String(describing: index + 1), String(describing: clip.duration.timeLabel))
     }
 
     private var standardToolRoute: EditorStandardToolRoute {
@@ -380,7 +380,7 @@ extension EditorView {
     }
 
     func sharedVideoMenuHeader(title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
-        EditorTrackPanelHeader(title: more ? title + " · 더보기" : title, subtitle: detail,
+        EditorTrackPanelHeader(title: more ? FrameLocalization.format("%@ · 더보기", FrameLocalization.text(title)) : title, subtitle: detail,
                                backTitle: more ? "뒤로" : "전체 도구", back: back) { EmptyView() }
     }
 
@@ -411,7 +411,7 @@ extension EditorView {
         Button(action: action) {
             EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive, multilineTitle: multilineTitle, applied: applied)
         }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(title)))
-            .accessibilityValue(applied ? "적용됨" : "")
+            .accessibilityValue(applied ? FrameLocalization.text("적용됨") : "")
     }
 
     func mainClipActionGrid(_ clip: EditClip) -> some View {
@@ -531,7 +531,7 @@ extension EditorView {
                 mainClipAction("초기화", icon: "arrow.counterclockwise") { updateMainClipRotation { $0.resetRotationWithCrop() } }
             }
             HStack(spacing: 8) {
-                Text(String(format: "현재 각도 %.0f°", angle) + (clip.mirrored == true ? " · 반전" : ""))
+                Text(FrameLocalization.format("현재 각도 %.0f°", angle) + (clip.mirrored == true ? FrameLocalization.text(" · 반전") : ""))
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -858,7 +858,7 @@ extension EditorView {
                     let suggestion = settings.retrySuggestion(source: size, sourceFPS: fps)
                     if !Task.isCancelled, project.clips.contains(original) {
                         advancedTimeRequest = AdvancedTimeRequest(clip: original, action: .reverse, localTime: request.localTime,
-                            reverseRetry: suggestion, reverseRetryMessage: "처리 실패: \(error.localizedDescription)\n설정을 확인한 뒤 다시 시도해 주세요.")
+                            reverseRetry: suggestion, reverseRetryMessage: FrameLocalization.format("처리 실패: %@\n설정을 확인한 뒤 다시 시도해 주세요.", String(describing: error.localizedDescription)))
                     }
                 } else {
                     advancedError = error.localizedDescription
@@ -873,7 +873,7 @@ extension EditorView {
                 ProgressView(value:advancedProgress).tint(AppTheme.accent).frame(maxWidth:240)
                 Text("\(Int(advancedProgress*100))%").monospacedDigit().font(.title3)
             } else { ProgressView().tint(AppTheme.accent) }
-            Text((advancedProcessing ?? "편집")+" 처리 중").font(.headline)
+            Text((advancedProcessing ?? FrameLocalization.text("편집"))+" 처리 중").font(.headline)
             Text("원본을 보존하며 편집 데이터를 준비하고 있습니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
             Button("취소") { advancedTask?.cancel() }.buttonStyle(.bordered)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).background(AppTheme.background)
@@ -969,7 +969,7 @@ extension EditorView {
             if shouldPlay, previous == updated, advancedVisualBuiltDraft == updated,
                !previewLoading, previewError == nil, scenePhase == .active {
                 do { try configurePlaybackAudio(); startPreparedPlayback() }
-                catch { importError = "오디오 재생을 시작하지 못했습니다: \(error.localizedDescription)" }
+                catch { importError = FrameLocalization.format("오디오 재생을 시작하지 못했습니다: %@", String(describing: error.localizedDescription)) }
                 return
             }
             previewTask?.cancel(); previewTask = nil
@@ -994,7 +994,7 @@ extension EditorView {
     func advancedVisualScopeFooter(_ draft: AdvancedVisualDraft) -> some View {
         if draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
             HStack(spacing: 8) {
-                Text(draft.allClips ? "모든 클립" : "현재 클립")
+                Text(draft.allClips ? FrameLocalization.text("모든 클립") : FrameLocalization.text("현재 클립"))
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 AllClipsScopeButton(isOn: draft.allClips) {
@@ -1257,8 +1257,8 @@ extension EditorView {
                             } label: {
                                 EditorActionTile(title: title == "자르기" ? "편집" : title, icon: icon, toolbar: true, applied: applied)
                             }.buttonStyle(.plain).id(title)
-                                .accessibilityLabel(title == "자르기" ? "영상 편집" : title)
-                                .accessibilityValue(applied ? "적용됨" : "")
+                                .accessibilityLabel(title == "자르기" ? FrameLocalization.text("영상 편집") : title)
+                                .accessibilityValue(applied ? FrameLocalization.text("적용됨") : "")
                         }
                     }.padding(.horizontal, 12).padding(.vertical, 3)
                     .background {

@@ -168,3 +168,7 @@
 
 - DATA-003 Apple 선택적 프로젝트 동기화: 원격 목록·lazy download, revision DAG/오프라인 경합/명시 merge, 30일 휴지통 및 삭제 충돌 보호, 기존 로컬/백업 독립 유지.
 - ProjectBackupView.start catch error shadowing으로 인한 컴파일 오류 2건 수정, 7언어 문구 45개 추가, 6개 XCTest 작성. Xcode/실기기/iCloud·177분 4K60 성능 검증 대기. Android 보류.
+
+## 2026-12-04 — v1.1.99 QA-36
+- 7개 언어 UI 키 2,165 → 2,842, 정적 미분류/번역 후보 727 → 0. 동적 오류, 접근성, 모델/카탈로그 표시 및 템플릿 번역.
+- 프로젝트 저장/삭제/가져오기/복제 실패 보호, 편집 종료 저장 재시도. 전체 정적 회귀 CI 및 SDK 수동 회귀 명령, 현지화/저장 XCTest 보강. Xcode/실기기 미실행.

@@ -112,7 +112,7 @@ struct SubtitleTranslationView: View {
         .onDisappear { cancelRequest() }
         .alert("번역할 수 없습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("확인", role: .cancel) { errorMessage = nil }
-        } message: { Text(errorMessage ?? "") }
+        } message: { Text(FrameLocalization.text(errorMessage ?? "")) }
     }
 
     private var translationForm: some View {
@@ -121,7 +121,7 @@ struct SubtitleTranslationView: View {
             if isTranslating {
                 Section("번역 진행 상황") {
                     ProgressView(value: Double(results.count), total: Double(max(1, requested.count)))
-                    Text("\(results.count)/\(requested.count)개 · \(Int(Double(results.count) / Double(max(1, requested.count)) * 100))%")
+                    Text(FrameLocalization.format("%@/%@개 · %@%%", String(describing: results.count), String(describing: requested.count), String(describing: Int(Double(results.count) / Double(max(1, requested.count)) * 100))))
                     Text("언어 모델이 필요하면 시스템 다운로드 안내가 표시됩니다.").font(.footnote).foregroundStyle(.secondary)
                     Button("번역 중단", role: .destructive) { cancelRequest() }
                 }
@@ -170,7 +170,7 @@ struct SubtitleTranslationView: View {
                         })) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(item.text ?? "").lineLimit(2)
-                                Text("\(item.interval(duration: duration).lowerBound.timeLabel) · \(item.subtitleRole == "caption" ? "자막" : "텍스트")")
+                                Text(FrameLocalization.format("%@ · %@", String(describing: item.interval(duration: duration).lowerBound.timeLabel), String(describing: FrameLocalization.text(item.subtitleRole == "caption" ? "자막" : "텍스트"))))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -246,7 +246,7 @@ struct SubtitleTranslationView: View {
 
     private var resultPreview: some View {
         Group {
-            Section("번역 결과 · \(requested.count)개") {
+            Section(FrameLocalization.format("번역 결과 · %@개", String(describing: requested.count))) {
                 ForEach(requested) { item in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(item.interval(duration: duration).lowerBound.timeLabel).font(.caption).foregroundStyle(.secondary)
@@ -557,7 +557,7 @@ struct CaptionLanguagePicker: View {
                 Section("음성 언어") {
                     if !loaded { ProgressView("지원 언어 확인 중…") }
                     else if filtered.isEmpty {
-                        Text(search.isEmpty ? "사용 가능한 오프라인 음성 인식 언어가 없습니다." : "검색 결과가 없습니다.")
+                        Text(search.isEmpty ? FrameLocalization.text("사용 가능한 오프라인 음성 인식 언어가 없습니다.") : FrameLocalization.text("검색 결과가 없습니다."))
                             .foregroundStyle(.secondary)
                     }
                     ForEach(filtered.filter { !recentIDs.contains($0.id) }) { entry in
@@ -566,7 +566,7 @@ struct CaptionLanguagePicker: View {
                 }
             }
             .searchable(text: $search, prompt: "언어 검색")
-            .navigationTitle(translateAfter ? "자동 자막 및 번역" : "자동 자막")
+            .navigationTitle(translateAfter ? FrameLocalization.text("자동 자막 및 번역") : FrameLocalization.text("자동 자막"))
             .tint(AppTheme.accent)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -704,7 +704,7 @@ struct TextDictationLanguagePicker: View {
         return Section("기기 내 음성 인식 지원 언어") {
             if loading { ProgressView("지원 언어 확인 중…") }
             else if filtered.filter(\.offline).isEmpty {
-                Text(search.isEmpty ? "현재 확인된 지원 언어가 없습니다." : "검색 결과가 없습니다.")
+                Text(search.isEmpty ? FrameLocalization.text("현재 확인된 지원 언어가 없습니다.") : FrameLocalization.text("검색 결과가 없습니다."))
                     .foregroundStyle(.secondary)
             }
             ForEach(filtered.filter { $0.offline && !ids.contains($0.id) }) { entry in

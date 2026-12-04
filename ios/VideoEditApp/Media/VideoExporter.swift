@@ -38,20 +38,20 @@ struct ExportBenchmark: Equatable {
         peakSampledMemory > 0 ? ByteCountFormatter.string(fromByteCount: peakSampledMemory, countStyle: .memory) : "측정 불가"
     }
     var summary: String {
-        let thermal = ["정상","주의","높음","위험"][min(3, max(0, highestThermalState))]
+        let thermal = FrameLocalization.text(["정상","주의","높음","위험"][min(3, max(0, highestThermalState))])
         let speed = encodingSeconds > 0 ? duration / encodingSeconds : 0
         let output = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         let route = sourceTransfer == .copyMP4 ? FrameLocalization.text("원본 복사 (재인코딩 없음)") :
             (sourceTransfer == .remuxMP4 ? FrameLocalization.text("원본 스트림 유지 (재인코딩 없음)") : FrameLocalization.text("비트레이트 지정 인코딩"))
-        let render = renderRequests > 0 ? String(format: "합성 요청 %d회 · 평균 %.2fms · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : "시스템 합성 경로 (커스텀 요청 없음)"
-        return """
-        결과: \(width)×\(height) · \(String(format:"%.2f",actualFPS))fps · \(String(format:"%.2f",duration))초 · \(output)
-        \(videoFormat) · \(String(format:"%.2f",videoBitrateMbps)) Mbps · \(route)
-        \(FrameLocalization.text("목표 영상 비트레이트")) \(String(format:"%.2f",targetVideoBitrateMbps)) Mbps
-        준비 \(String(format:"%.1f",preparationSeconds))초 · 인코딩/대기 \(String(format:"%.1f",encodingSeconds))초 · 검증 \(String(format:"%.1f",validationSeconds))초
-        인코딩 기준 실시간 대비 \(String(format:"%.2f",speed))배 · 관측 최대 메모리 \(memoryLabel) · 최고 발열 상태 \(thermal)
-        \(render)
-        """
+        let render = renderRequests > 0 ? FrameLocalization.format("합성 요청 %d회 · 평균 %.2fms · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : FrameLocalization.text("시스템 합성 경로 (커스텀 요청 없음)")
+        return [
+            FrameLocalization.format("결과: %@×%@ · %.2f fps · %.2f초 · %@", String(width), String(height), actualFPS, duration, output),
+            videoFormat + " · " + String(format: "%.2f", videoBitrateMbps) + " Mbps · " + route,
+            FrameLocalization.text("목표 영상 비트레이트") + " " + String(format: "%.2f", targetVideoBitrateMbps) + " Mbps",
+            FrameLocalization.format("준비 %.1f초 · 인코딩/대기 %.1f초 · 검증 %.1f초", preparationSeconds, encodingSeconds, validationSeconds),
+            FrameLocalization.format("인코딩 기준 실시간 대비 %.2f배 · 관측 최대 메모리 %@ · 최고 발열 상태 %@", speed, memoryLabel, thermal),
+            render
+        ].joined(separator: "\n")
     }
 
     static func currentMemory() -> Int64? {
@@ -238,7 +238,7 @@ final class VideoExporter: ObservableObject {
         #if !targetEnvironment(macCatalyst)
         let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "FRAME export cleanup") { [weak self] in
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "FRAME export cleanup") { [weak self] in // l10n-ignore: 내보내기 백그라운드 작업 식별자
             Task { @MainActor in
                 guard let self, self.isExporting, self.exportID == currentID else { return }
                 self.backgroundExpired = true
@@ -511,7 +511,7 @@ final class VideoExporter: ObservableObject {
 
 enum PhotosSaveError: LocalizedError {
     case permissionDenied
-    var errorDescription: String? { "사진 보관함 저장 권한이 필요합니다." }
+    var errorDescription: String? { FrameLocalization.text("사진 보관함 저장 권한이 필요합니다.") }
 }
 
 // 합성 결과는 이 작업에서만 읽고 인코더는 단일 백그라운드 작업이 소유합니다.

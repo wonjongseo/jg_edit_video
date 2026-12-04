@@ -217,7 +217,7 @@ struct AdvancedVisualControls: View {
         } label:{
             Circle().fill(color).frame(width:36,height:36)
                 .overlay(Circle().strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText.opacity(0.5),lineWidth:selected ? 3 : 1))
-        }.buttonStyle(.plain).accessibilityLabel(r==1 ? "빨간색" : g==1 ? "초록색" : "파란색")
+        }.buttonStyle(.plain).accessibilityLabel(r==1 ? FrameLocalization.text("빨간색") : g==1 ? FrameLocalization.text("초록색") : FrameLocalization.text("파란색"))
     }
 
     private var cutoutControls: some View {
@@ -282,7 +282,7 @@ struct AdvancedVisualControls: View {
                 HStack {
                     Text("애니메이션 길이")
                     Spacer()
-                    Text(String(format: "%.2f초", effective)).foregroundStyle(AppTheme.accent).monospacedDigit()
+                    Text(FrameLocalization.format("%.2f초", effective)).foregroundStyle(AppTheme.accent).monospacedDigit()
                 }.font(.system(size: 12, weight: .medium))
                 if maximum > 0.2 {
                     Slider(value: Binding(get: { min(maximum, max(0.2, draft.animationSeconds)) },
@@ -356,12 +356,12 @@ struct AdvancedTimePanel: View {
                         info("arrow.uturn.backward","영상을 뒤에서 앞으로 재생합니다.",
                              "한 구간 30초까지 지원합니다. 역재생 영상의 원본 소리는 음소거되며 독립 오디오 트랙은 유지됩니다.")
                         if let message = request.reverseRetryMessage {
-                            Text(message).font(.caption).foregroundStyle(.orange)
+                            Text(FrameLocalization.text(message)).font(.caption).foregroundStyle(.orange)
                         }
                         Text("해상도").font(.subheadline)
                         Picker("해상도", selection: $reverseSettings.quality) {
                             Text("원본").tag(Optional<ExportQuality>.none)
-                            ForEach(ExportQuality.allCases) { quality in Text(quality.title).tag(Optional(quality)) }
+                            ForEach(ExportQuality.allCases) { quality in Text(LocalizedStringKey(quality.title)).tag(Optional(quality)) }
                         }.pickerStyle(.menu)
                         Text("프레임 속도").font(.subheadline)
                         Picker("프레임 속도", selection: $reverseSettings.frameRate) {
@@ -373,11 +373,11 @@ struct AdvancedTimePanel: View {
                     case .freeze:
                         info("snowflake","현재 재생 위치의 프레임을 정지 영상으로 삽입합니다.",
                              "정지 구간에는 원본 소리가 추가되지 않으며 뒤쪽 편집 구간은 정지 길이만큼 이동합니다.")
-                        HStack { Text("정지 길이");Spacer();Text(String(format:"%.1f초",freezeDuration)).foregroundStyle(AppTheme.accent) }
+                        HStack { Text("정지 길이");Spacer();Text(FrameLocalization.format("%.1f초",freezeDuration)).foregroundStyle(AppTheme.accent) }
                         Slider(value:$freezeDuration,in:0.5...10,step:0.5).tint(AppTheme.accent)
                         HStack {
                             ForEach([1.0,2,3,5,10],id:\.self) { seconds in
-                                Button("\(Int(seconds))초") {freezeDuration=seconds}
+                                Button(FrameLocalization.format("%@초", String(describing: Int(seconds)))) {freezeDuration=seconds}
                                     .font(.caption).buttonStyle(.bordered).tint(freezeDuration==seconds ? AppTheme.accent : AppTheme.secondaryText)
                             }
                         }
@@ -386,7 +386,7 @@ struct AdvancedTimePanel: View {
                         .font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
                 }.padding(16)
             }.background(AppTheme.background)
-                .navigationTitle(request.action.rawValue).navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(Text(LocalizedStringKey(request.action.rawValue))).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction) { EditorHeaderActionButton(.cancel, label: "시간 편집 취소") { dismiss() } }
                     ToolbarItem(placement:.confirmationAction) {
@@ -407,7 +407,7 @@ struct AdvancedTimePanel: View {
             HStack {
                 Text("예상 길이").font(.system(size:12,weight:.medium))
                 Spacer()
-                Text(String(format:"%.2f초 → %.2f초",request.clip.duration,curve.duration(from:request.clip.start,to:request.clip.end)))
+                Text(FrameLocalization.format("%.2f초 → %.2f초",request.clip.duration,curve.duration(from:request.clip.start,to:request.clip.end)))
                     .font(.system(size:14,weight:.bold,design:.monospaced)).foregroundStyle(AppTheme.accent)
             }
             curveGraph.frame(height:200)
@@ -617,7 +617,7 @@ struct EditingTemplatesPanel: View {
                     Button("취소", role: .cancel) { renameTarget = nil }
                     Button("저장") { saveOrRename() }
                 } message: {
-                    Text(renameTarget != nil ? "새 이름을 입력하세요." : "선택한 클립의 스타일과 프로젝트 비율·전환을 저장합니다. 원본 미디어, 사용자 LUT, 사진 배경은 저장하지 않습니다.")
+                    Text(renameTarget != nil ? FrameLocalization.text("새 이름을 입력하세요.") : FrameLocalization.text("선택한 클립의 스타일과 프로젝트 비율·전환을 저장합니다. 원본 미디어, 사용자 LUT, 사진 배경은 저장하지 않습니다."))
                 }
                 .confirmationDialog("템플릿을 삭제할까요?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), titleVisibility: .visible) {
                     Button("삭제", role: .destructive) { removeTemplate() }
@@ -625,7 +625,7 @@ struct EditingTemplatesPanel: View {
                 } message: { Text("기존 프로젝트는 변경되지 않습니다.") }
                 .alert("템플릿", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
                     Button("확인", role: .cancel) {}
-                } message: { Text(errorText ?? "") }
+                } message: { Text(FrameLocalization.text(errorText ?? "")) }
                 .onAppear {
                     if selected == nil && selectedID != ProjectTemplateChoice.askID { selectedID = ProjectTemplateChoice.basicID }
                 }
@@ -650,7 +650,7 @@ struct EditingTemplatesPanel: View {
                         } label: {
                             Image(systemName: "ellipsis.circle.fill").font(.system(size: 21))
                                 .foregroundStyle(.white).shadow(radius: 3).frame(width: 44, height: 44)
-                        }.accessibilityLabel(user.name + " 관리")
+                        }.accessibilityLabel(FrameLocalization.format("%@ 관리", user.name))
                     }
                 }.id(item.id)
             }
@@ -662,17 +662,17 @@ struct EditingTemplatesPanel: View {
             TemplateStyleThumbnail(item: item)
                 .frame(height: EditorPlatformUI.sample(92)).clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .bottomTrailing) {
-                    Text(item.ratioLabel).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    Text(LocalizedStringKey(item.ratioLabel)).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                         .padding(5).background(.black.opacity(0.65), in: Capsule()).padding(5)
                 }
             HStack(spacing: 3) {
-                Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Text(item.displayName()).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
                 Spacer(minLength: 0)
                 if mode != .manage && selectedID == item.id {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
                 }
             }
-            Text(item.detail).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
+            Text(LocalizedStringKey(item.detail)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
                 .frame(minHeight: 25, alignment: .topLeading)
         }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
@@ -700,7 +700,7 @@ struct EditingTemplatesPanel: View {
                 }.buttonStyle(.bordered).disabled(selected == nil || project?.clips.isEmpty != false)
             }
             if mode == .defaults {
-                Text(selectedID == ProjectTemplateChoice.askID ? "편집 시작 시 매번 선택할 수 있어요." : "다음 새 프로젝트에 자동 적용됩니다.")
+                Text(selectedID == ProjectTemplateChoice.askID ? FrameLocalization.text("편집 시작 시 매번 선택할 수 있어요.") : FrameLocalization.text("다음 새 프로젝트에 자동 적용됩니다."))
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             }
             if mode == .create {
@@ -775,7 +775,7 @@ private struct TemplateVideoPreview: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
-                if let errorText { Text(errorText).font(.footnote).foregroundStyle(AppTheme.secondaryText) }
+                if let errorText { Text(FrameLocalization.text(errorText)).font(.footnote).foregroundStyle(AppTheme.secondaryText) }
                 else if loading { ProgressView("미리보기 준비 중…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                 else { VideoPlayer(player: player).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 Text("영상 스타일 미리보기 · 텍스트·스티커는 편집 화면에서 확인할 수 있습니다.")
@@ -889,7 +889,7 @@ struct SmartClipReviewPanel: View {
                     Text("잠긴 레이어의 시간 위치와 원본 파일은 보존합니다. 선택만으로 프로젝트를 변경하지 않습니다.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section(plan.mode.removesTime ? "제거 후보" : "분할 후보") {
+                Section(plan.mode.removesTime ? FrameLocalization.text("제거 후보") : FrameLocalization.text("분할 후보")) {
                     HStack {
                         Button("전체 선택") { included = Set(candidates.indices) }
                         Spacer()

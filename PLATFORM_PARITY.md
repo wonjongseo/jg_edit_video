@@ -423,3 +423,6 @@ iPhone/iPad/Mac Catalyst 공통 프로젝트 중심 홈(단색 새 프로젝트 
 
 ## v1.1.98 — Apple QA-35
 iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파형 캐시·정지/스크럽 단일 디코더 및 합성 준비 스케줄링을 공유한다. iPhone 터치, iPad 분할 창/터치 및 포인터, Mac 넓은 창/Space/마우스를 동일 프로젝트로 성능 및 출력 검증. Android 보류.
+
+## QA-36 — v1.1.99
+공유 iPhone/iPad/Mac Catalyst 코드에 7개 UI 언어 리소스 및 저장 실패 보호 적용. 정적 검사 통과; 플랫폼별 Xcode 빌드/실행/접근성·텍스트 넘침 검증 대기. Android 보류.

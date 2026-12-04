@@ -100,7 +100,7 @@ enum EditorOperationFeedback {
         let subject: String
         let verb: String
         var action: String { "\(subject) \(verb)" }
-        var appliedMessage: String { "\(subject)를 \(verb)했습니다." }
+        var appliedMessage: String { "\(subject)를 \(verb)했습니다." } // l10n-ignore: 레거시 회귀용 한국어 메시지; UI는 localizedAppliedMessage 사용
 
         // 기존 의미 판정과 한국어 회귀 테스트용 값은 유지하고 표시 단계만 번역합니다.
         private func localizedSubject(language: String?) -> String {
@@ -168,7 +168,7 @@ enum EditorOperationFeedback {
         let subject: String
         if changedKinds.isEmpty { subject = "페이드 효과" }
         else if changedKinds.count == 1, !fadeChanged, let kind = changedKinds.first,
-                let entry = VideoEffectCatalog.byID[kind] { subject = entry.title + " 효과" }
+                let entry = VideoEffectCatalog.byID[kind] { subject = entry.title + " 효과" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
         else { subject = "영상 효과" }
         let verb = increased && !decreased && !adjusted ? "적용"
             : decreased && !increased && !adjusted ? "삭제"
@@ -261,12 +261,12 @@ enum EditorOperationFeedback {
             let isText = oldText != newText
             let a = isText ? oldText : oldSticker, b = isText ? newText : newSticker
             let name = isText ? "텍스트" : "스티커"
-            if a.count < b.count { return name + " 추가" }
-            if a.count > b.count { return name + " 삭제" }
+            if a.count < b.count { return name + " 추가" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
+            if a.count > b.count { return name + " 삭제" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
             let changes = paired(a, b)
-            if changes.contains(where: { $0.0.visibleFrom != $0.1.visibleFrom || $0.0.visibleUntil != $0.1.visibleUntil }) { return name + " 표시 구간 변경" }
-            if changes.contains(where: { $0.0.x != $0.1.x || $0.0.y != $0.1.y }) { return name + " 위치 이동" }
-            return name + " 편집"
+            if changes.contains(where: { $0.0.visibleFrom != $0.1.visibleFrom || $0.0.visibleUntil != $0.1.visibleUntil }) { return name + " 표시 구간 변경" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
+            if changes.contains(where: { $0.0.x != $0.1.x || $0.0.y != $0.1.y }) { return name + " 위치 이동" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
+            return name + " 편집" // l10n-ignore: 내부 작업 분류 및 비교 문자열
         }
         if before.videoLayers != after.videoLayers {
             let a = before.videoLayers ?? [], b = after.videoLayers ?? []
@@ -306,7 +306,7 @@ enum EditorOperationFeedback {
     static func historyMessage(before: EditorSnapshot, after: EditorSnapshot, undo: Bool) -> String {
         guard before != after else { return undo ? "되돌릴 변경 사항이 없습니다." : "다시 실행할 변경 사항이 없습니다." }
         let name = action(before: before, after: after)
-        return "\(name) 작업을 \(undo ? "되돌렸습니다." : "다시 실행했습니다.")"
+        return "\(name) 작업을 \(undo ? "되돌렸습니다." : "다시 실행했습니다.")" // l10n-ignore: 레거시 회귀용 한국어 메시지; UI는 localizedHistoryMessage 사용
     }
 }
 

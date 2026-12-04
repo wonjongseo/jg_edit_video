@@ -89,6 +89,31 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var fadeOutCurve: AudioFadeCurve? = nil
     var laneID: UUID { trackID ?? id }
 
+    // 내장 음원은 파일 식별자로 조회합니다. 사용자 파일명/입력 라벨은 그대로 둡니다.
+    func displayLabel(language: String? = nil) -> String {
+        let requested = language ?? UserDefaults.standard.string(forKey: FrameLocalization.preferenceKey) ?? FrameLocalization.system
+        if (kind == "music" || kind == "effect"), let entry = AudioCatalog.byFileName[file] {
+            return entry.displayTitle(language: requested)
+        }
+        if kind == "original" || kind == "originalDetached" {
+            let prefix = "영상 ", suffix = " · 원본 소리" // l10n-ignore: 기존 분리 원본 소리 라벨 구문 분석용 내부 값
+            let detached = " · 분리됨"
+            let raw = kind == "originalDetached" && label.hasSuffix(detached)
+                ? String(label.dropLast(detached.count)) : label
+            if raw.hasPrefix(prefix), raw.hasSuffix(suffix),
+               let index = Int(raw.dropFirst(prefix.count).dropLast(suffix.count)), index > 0 {
+                let title = FrameLocalization.format("영상 %@ · 원본 소리", String(index), language: requested)
+                return kind == "originalDetached" ? title + FrameLocalization.text(detached, language: requested) : title
+            }
+            return FrameLocalization.text(label, language: requested)
+        }
+        if kind == "voice", label == "음성 내레이션" || label == "내레이션" {
+            return FrameLocalization.text(label, language: requested)
+        }
+        if kind == "music", label == "배경 음악" { return FrameLocalization.text(label, language: requested) }
+        return label
+    }
+
     func volumeMultiplier(at sourceTime: Double) -> Double {
         let points = (volumePoints ?? []).filter { $0.sourceTime.isFinite && $0.value.isFinite }.sorted { $0.sourceTime < $1.sourceTime }
         guard let first = points.first, let last = points.last else { return 1 }

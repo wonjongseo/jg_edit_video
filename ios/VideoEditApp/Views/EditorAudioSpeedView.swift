@@ -23,7 +23,7 @@ struct AudioSpeedSettings: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("재생 속도").font(.system(size: 14, weight: .semibold))
-                    Text(String(format: "현재 적용값 %.2f×", draft.originalRate))
+                    Text(FrameLocalization.format("현재 적용값 %.2f×", draft.originalRate))
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
@@ -71,7 +71,7 @@ struct AudioSpeedSettings: View {
     private func durationCell(_ title: String, seconds: Double) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(LocalizedStringKey(title)).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
-            Text(String(format: "%.2f초", seconds))
+            Text(FrameLocalization.format("%.2f초", seconds))
                 .font(.system(size: 17, weight: .semibold, design: .monospaced))
         }.padding(9).frame(maxWidth: .infinity, alignment: .leading)
             .background(AppTheme.background, in: RoundedRectangle(cornerRadius: 8))

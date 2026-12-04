@@ -172,7 +172,7 @@ extension EditorView {
                       abs(playhead - time) < 0.025, !wantsPlayback else { return }
                 colorReferenceImage = UIImage(cgImage: frame); colorReferenceTime = time; colorReferenceKey = key
             } catch {
-                if !Task.isCancelled, colorReferenceToken == token { colorError = "비교 프레임을 읽지 못했습니다: " + error.localizedDescription; colorCompare = false }
+                if !Task.isCancelled, colorReferenceToken == token { colorError = FrameLocalization.format("비교 프레임을 읽지 못했습니다: %@", error.localizedDescription); colorCompare = false }
             }
         }
     }
@@ -205,7 +205,7 @@ extension EditorView {
                     } else {
                         Image(systemName: "rectangle.split.2x1")
                     }
-                    Text(colorCompare ? "비교 중" : "비교").lineLimit(1)
+                    Text(colorCompare ? FrameLocalization.text("비교 중") : FrameLocalization.text("비교")).lineLimit(1)
                 }
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(colorCompare ? AppTheme.accentForeground : .white)
@@ -231,7 +231,7 @@ extension EditorView {
                     Button {
                         colorCompareFull.toggle()
                     } label: {
-                        Label(colorCompareFull ? "분할 비교" : "전체 비교", systemImage: "rectangle.split.2x1")
+                        Label(colorCompareFull ? FrameLocalization.text("분할 비교") : FrameLocalization.text("전체 비교"), systemImage: "rectangle.split.2x1")
                     }
                     Button("비교 종료", role: .cancel) { closeColorComparison() }
                 } label: {
@@ -273,7 +273,7 @@ extension EditorView {
                     VStack {
                         Spacer()
                         HStack(spacing: 6) {
-                            Text(colorComparePrevious ? "편집 전" : "원본")
+                            Text(colorComparePrevious ? FrameLocalization.text("편집 전") : FrameLocalization.text("원본"))
                             if !colorCompareFull {
                                 Image(systemName: "arrow.left.and.right")
                                 Text("현재 보정")
@@ -395,7 +395,7 @@ extension EditorView {
         }
         .alert("색상 보정", isPresented: Binding(get: { colorError != nil }, set: { if !$0 { colorError = nil } })) {
             Button("확인", role: .cancel) {}
-        } message: { Text(colorError ?? "") }
+        } message: { Text(FrameLocalization.text(colorError ?? "")) }
     }
 
     var colorModeHeader: some View {
@@ -415,7 +415,7 @@ extension EditorView {
             if browseMemory.color.searchVisible {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12))
-                    TextField("\(ColorFilterCatalog.entries.count)개 필터 검색", text: $browseMemory.color.query)
+                    TextField(FrameLocalization.format("%@개 필터 검색", String(describing: ColorFilterCatalog.entries.count)), text: $browseMemory.color.query)
                         .font(.system(size: 12)).focused($colorSearchFocused).submitLabel(.search)
                         .onSubmit { colorSearchFocused = false }
                     if !browseMemory.color.query.isEmpty {
@@ -840,7 +840,7 @@ extension EditorView {
                     Button("모두 초기화", role: .destructive) { updateColorDraft(immediate: true) { $0 = ClipColorGrade() } }
                 } label: { Image(systemName: "arrow.counterclockwise").frame(width: 34, height: 32) }
             }.font(.system(size: 12, weight: .medium))
-            if let notice = colorCopyNotice { Text(notice).font(.system(size: 11)).foregroundStyle(AppTheme.accent) }
+            if let notice = colorCopyNotice { Text(FrameLocalization.text(notice)).font(.system(size: 11)).foregroundStyle(AppTheme.accent) }
             Divider()
             HStack {
                 Text("LUT · .cube").font(.system(size: 13, weight: .bold))
@@ -874,7 +874,7 @@ extension EditorView {
                         .frame(width: 98, height: 55).clipShape(RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(preset.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                        Text(preset.hasLUT ? "보정 + LUT" : "사용자 보정").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                        Text(preset.hasLUT ? FrameLocalization.text("보정 + LUT") : FrameLocalization.text("사용자 보정")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                     }
                     Spacer(minLength: 0)
                     Button("적용") { applyColorPreset(preset) }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered)
