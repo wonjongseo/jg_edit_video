@@ -98,7 +98,32 @@ struct ProjectSyncLink: Codable, Equatable, Sendable {
     var pendingFingerprint: String? = nil
     // 기존 ledger에 이 키가 없어도 활성 상태로 읽습니다.
     var paused: Bool? = nil
+    var lastSyncedAt: Date? = nil
     var isPaused: Bool { paused == true }
+}
+
+enum ProjectSyncMode: String, Codable, CaseIterable, Hashable {
+    case automatic, manual
+}
+
+// 백업과 독립된 기기별 설정. 기존 ledger에는 키가 없어도 자동 모드로 읽습니다.
+struct ProjectSyncPreferences: Codable, Equatable {
+    var mode: ProjectSyncMode = .automatic
+    var wifiOnly = true
+    var chargingOnly = false
+    var autoDownload = false
+
+    // OS/네트워크 상태는 호출자가 공급하므로 정책 자체를 기기 없이 검증할 수 있습니다.
+    func waitReason(editing: Bool, connected: Bool, unmetered: Bool, lowPower: Bool,
+                    hot: Bool, charging: Bool, supportsCharging: Bool, automatic: Bool) -> String? {
+        if editing { return "편집 종료 후 동기화" }
+        if !connected { return "네트워크 연결 대기" }
+        if wifiOnly && !unmetered { return "Wi-Fi 연결 대기" }
+        if automatic && lowPower { return "저전력 모드 해제 대기" }
+        if automatic && hot { return "기기 온도 안정화 대기" }
+        if chargingOnly && supportsCharging && !charging { return "충전 연결 대기" }
+        return nil
+    }
 }
 
 struct ProjectSyncLedger: Codable {
@@ -106,6 +131,9 @@ struct ProjectSyncLedger: Codable {
     var account: Data? = nil
     var links: [UUID: ProjectSyncLink] = [:]
     var detached: Set<UUID> = []
+    var preferences: ProjectSyncPreferences? = nil
+    var syncPreferences: ProjectSyncPreferences { preferences ?? ProjectSyncPreferences() }
+    var automaticEnabled: Bool { enabled && syncPreferences.mode == .automatic }
 
     func projectEnabled(_ id: UUID) -> Bool { links[id]?.isPaused == false }
     var activeProjectIDs: [UUID] {

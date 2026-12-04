@@ -222,9 +222,9 @@ struct HomeView: View {
                     NavigationStack {
                         ProjectSyncView(initialProjectID: route.projectID)
                             .toolbar { ToolbarItem(placement: .cancellationAction) {
-                                Button("닫기") { syncRoute = nil }.disabled(backup.busy || sync.running || backup.foregroundOperationActive)
+                                Button("닫기") { syncRoute = nil }.disabled(syncManualBusy)
                             } }
-                    }.interactiveDismissDisabled(backup.busy || sync.running || backup.foregroundOperationActive)
+                    }.interactiveDismissDisabled(syncManualBusy)
                 }
                 .onOpenURL { url in
                     guard url.pathExtension.lowercased() == "frameproject" else { return }
@@ -239,9 +239,6 @@ struct HomeView: View {
                 }
                 .task(id: autoBackupAllowed) {
                     if autoBackupAllowed { await backup.autoLoop(library: library, excluded: { sync.hiddenIDs }, canStart: { !sync.running }) }
-                }
-                .task(id: autoSyncAllowed) {
-                    if autoSyncAllowed { await sync.run(library: library, backup: backup) }
                 }
                 .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) { fallbackProjectID = nil }
                     if let fallbackProjectID { Button("이 기기의 버전으로 열기") { self.fallbackProjectID = nil; openLocalProject(fallbackProjectID) } }
@@ -276,6 +273,19 @@ struct HomeView: View {
                         "프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다."))
                 }
         }.tint(AppTheme.accent)
+            // 내비게이션 안쪽 목록이 사라져도 동기화 설정 화면에서는 자동 작업을 계속합니다.
+            .task(id: autoSyncAllowed) {
+                if autoSyncAllowed { await sync.run(library: library, backup: backup) }
+            }
+            .onChange(of: syncProjectChanges) { _, _ in
+                if autoSyncAllowed { sync.requestAutomaticCheck() }
+            }
+            .onChange(of: backup.connectedNetwork) { _, connected in
+                if connected && autoSyncAllowed { sync.requestAutomaticCheck() }
+            }
+            .onChange(of: backup.suitableNetwork) { _, suitable in
+                if suitable && autoSyncAllowed { sync.requestAutomaticCheck() }
+            }
     }
 
     private var idleHome: Bool {
@@ -284,7 +294,17 @@ struct HomeView: View {
             deletingProject == nil && !showProjectNameEditor
     }
     private var autoBackupAllowed: Bool { autoBackup && idleHome }
-    private var autoSyncAllowed: Bool { sync.ledger.enabled && idleHome }
+    private var autoSyncAllowed: Bool {
+        sync.automaticEnabled && scenePhase == .active && activeProject == nil && backupRoute == nil &&
+            syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter &&
+            !showNewTemplate && deletingProject == nil && !showProjectNameEditor
+    }
+    private var syncManualBusy: Bool {
+        backup.foregroundOperationActive || (sync.running && !sync.runningAutomatically) || (backup.busy && !backup.automatic)
+    }
+    private var syncProjectChanges: [String] {
+        library.projects.map { "\($0.id):\($0.modifiedAt.timeIntervalSince1970):\($0.name)" }
+    }
     private var localProjects: [EditProject] { library.projects.filter { !sync.trashed($0.id) } }
 
     private func projectCardData(_ project: EditProject) -> HomeProjectCardData {
@@ -334,7 +354,6 @@ struct HomeView: View {
                     backupRoute = HomeBackupRoute(projectID: card.id)
                 }
                 Button("기기 간 동기화", systemImage: "arrow.triangle.2.circlepath.icloud") {
-                    backup.suspendAutomatic()
                     syncRoute = HomeSyncRoute(projectID: card.id)
                 }
                 if card.hasRemoteUpdate {
@@ -398,7 +417,7 @@ struct HomeView: View {
             }
             let count = sync.graphs.values.filter { $0.complete && $0.heads.count > 1 }.count
             if count > 0 {
-                Button { backup.suspendAutomatic(); syncRoute = HomeSyncRoute() } label: {
+                Button { syncRoute = HomeSyncRoute() } label: {
                     Label("충돌 · 버전 선택 필요", systemImage: "exclamationmark.icloud")
                         .foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
@@ -415,7 +434,8 @@ struct HomeView: View {
 
     private func openProject(_ id: UUID) {
         guard syncOpenTask == nil, activeProject == nil else { return }
-        if let local = localProjects.first(where: { $0.id == id }), !sync.hasRemoteUpdate(local) || sync.running || backup.busy || backup.foregroundOperationActive {
+        if let local = localProjects.first(where: { $0.id == id }), sync.preferences.mode == .manual ||
+            !sync.hasRemoteUpdate(local) || sync.running || backup.busy || backup.foregroundOperationActive {
             openLocalProject(id); return
         }
         syncOpenTask = Task { @MainActor in

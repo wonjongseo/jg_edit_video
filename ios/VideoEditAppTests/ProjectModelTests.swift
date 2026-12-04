@@ -8,6 +8,71 @@ import CoreImage
 
 final class ProjectModelTests: XCTestCase {
 
+    func testSyncModeDefaultsLegacyLedgerAndPersistence() throws {
+        var ledger = ProjectSyncLedger()
+        ledger.enabled = true
+        let id = UUID(), time = Date(timeIntervalSince1970: 1000)
+        ledger.links[id] = ProjectSyncLink(lastSyncedAt: time)
+        let old = try JSONEncoder.projectEncoder.encode(ledger)
+        let legacy = try JSONDecoder.projectDecoder.decode(ProjectSyncLedger.self, from: old)
+        XCTAssertNil(legacy.preferences)
+        XCTAssertTrue(legacy.automaticEnabled)
+        XCTAssertEqual(legacy.syncPreferences, ProjectSyncPreferences())
+        XCTAssertTrue(legacy.syncPreferences.wifiOnly)
+        XCTAssertFalse(legacy.syncPreferences.chargingOnly)
+        XCTAssertFalse(legacy.syncPreferences.autoDownload)
+        ledger.preferences = ProjectSyncPreferences(mode: .manual, wifiOnly: false, chargingOnly: true, autoDownload: true)
+        let restored = try JSONDecoder.projectDecoder.decode(ProjectSyncLedger.self, from: JSONEncoder.projectEncoder.encode(ledger))
+        XCTAssertFalse(restored.automaticEnabled)
+        XCTAssertEqual(restored.syncPreferences, ledger.syncPreferences)
+        XCTAssertTrue(restored.projectEnabled(id))
+        XCTAssertEqual(restored.links[id]?.lastSyncedAt, time)
+        ledger.enabled = false
+        XCTAssertFalse(ledger.automaticEnabled)
+    }
+
+    func testSyncManagementScreenAllowsAutomaticSyncButBlocksBackupAndManualOverlap() {
+        var gate = ProjectCloudForegroundGate()
+        let syncScreen = UUID(), backupScreen = UUID()
+        gate.setSession(syncScreen, active: true, sync: true)
+        XCTAssertTrue(gate.hasPriority)
+        XCTAssertFalse(gate.blocksAutomaticSync)
+        gate.setSession(backupScreen, active: true)
+        XCTAssertTrue(gate.blocksAutomaticSync)
+        gate.setSession(backupScreen, active: false)
+        XCTAssertFalse(gate.blocksAutomaticSync)
+        XCTAssertTrue(gate.acquire())
+        XCTAssertTrue(gate.blocksAutomaticSync)
+        gate.setSession(syncScreen, active: false, sync: true)
+        XCTAssertTrue(gate.blocksAutomaticSync)
+        gate.release()
+        XCTAssertFalse(gate.hasPriority)
+    }
+
+    func testSyncIndependentNetworkPowerPolicyAndManualMode() {
+        var preferences = ProjectSyncPreferences()
+        func reason(automatic: Bool = true, editing: Bool = false, connected: Bool = true, unmetered: Bool = true,
+                    lowPower: Bool = false, hot: Bool = false, charging: Bool = false, supportsCharging: Bool = true) -> String? {
+            preferences.waitReason(editing: editing, connected: connected, unmetered: unmetered,
+                                   lowPower: lowPower, hot: hot, charging: charging,
+                                   supportsCharging: supportsCharging, automatic: automatic)
+        }
+        XCTAssertNil(reason())
+        XCTAssertEqual(reason(editing: true), "편집 종료 후 동기화")
+        XCTAssertEqual(reason(connected: false), "네트워크 연결 대기")
+        XCTAssertEqual(reason(unmetered: false), "Wi-Fi 연결 대기")
+        XCTAssertEqual(reason(automatic: false, unmetered: false), "Wi-Fi 연결 대기")
+        XCTAssertEqual(reason(lowPower: true), "저전력 모드 해제 대기")
+        XCTAssertEqual(reason(hot: true), "기기 온도 안정화 대기")
+        XCTAssertNil(reason(automatic: false, lowPower: true, hot: true))
+        preferences.wifiOnly = false
+        XCTAssertNil(reason(unmetered: false))
+        preferences.chargingOnly = true
+        XCTAssertEqual(reason(), "충전 연결 대기")
+        XCTAssertNil(reason(charging: true))
+        XCTAssertNil(reason(supportsCharging: false))
+    }
+
     func testCloudForegroundGatePreservesPriorityAcrossWindowsAndRequest() {
         var gate = ProjectCloudForegroundGate()
         let first = UUID(), second = UUID()

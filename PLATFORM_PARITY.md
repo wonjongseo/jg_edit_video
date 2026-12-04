@@ -365,3 +365,5 @@ DATA-002 백업/파일 교환 유지. 실시간 공동 편집·원격 이력 자
 - v1.1.83 IMPORT-001/EDIT-001/PLAT-001/UX-012/QA-29: Apple 공통 사진 논리 길이·트림 및 직접 입력, 모바일과 Mac Catalyst 별도 표시 크기/키보드 정책, 가용 폭에 맞는 미디어 목록. 실제 빌드/기기 회귀 검증 대기. Android 보류.
 
 - v1.1.84 AUDIO-001/004/QA-12a: iPhone/iPad/Mac Catalyst 공통 기존 합성 배경 음악 50곡 및 생성 코드 제거, Full/Lite 모두 0곡. 효과음·프로젝트 저장 음원·가져오기/녹음 유지. Android는 내장 음악 카탈로그가 없어 변경 없음. 신규 음악 도입 및 실제 기기 검증 대기.
+
+- v1.1.85 DATA-003/QA-26i: iPhone/iPad/Mac Catalyst 공통 자동/수동 모드, 독립 네트워크/전원 조건(Mac 전원 옵션 없음), 자동 다운로드 및 대기/시간 표시. 실제 Apple SDK 빌드 및 iCloud 다기기 검증 대기. Android 보류.

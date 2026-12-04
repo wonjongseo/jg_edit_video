@@ -162,12 +162,17 @@ struct ProjectBackupStatus: Identifiable {
 // 화면 수명과 수동 작업 수명을 별도로 유지합니다. 화면이 먼저 사라져도 수동 작업 종료 전에는 자동 작업이 시작되지 않습니다.
 struct ProjectCloudForegroundGate {
     private var sessions = Set<UUID>()
+    private var syncSessions = Set<UUID>()
     private(set) var operationActive = false
-    var hasPriority: Bool { !sessions.isEmpty || operationActive }
+    var hasPriority: Bool { !sessions.isEmpty || !syncSessions.isEmpty || operationActive }
+    var blocksAutomaticSync: Bool { !sessions.isEmpty || operationActive }
 
-    mutating func setSession(_ id: UUID, active: Bool) {
-        if active { sessions.insert(id) }
-        else { sessions.remove(id) }
+    mutating func setSession(_ id: UUID, active: Bool, sync: Bool = false) {
+        if sync {
+            if active { syncSessions.insert(id) } else { syncSessions.remove(id) }
+        } else {
+            if active { sessions.insert(id) } else { sessions.remove(id) }
+        }
     }
 
     mutating func acquire() -> Bool {
@@ -221,8 +226,8 @@ final class ProjectBackupCoordinator: ObservableObject {
     private let catalogURL: URL
     private let monitor = NWPathMonitor()
     private let catalogQueue = DispatchQueue(label: "FRAME.backup.catalog", qos: .utility)
-    private var suitableNetwork = false
-    private var connectedNetwork = false
+    @Published private(set) var suitableNetwork = false
+    @Published private(set) var connectedNetwork = false
     private var cancelWork: (() -> Void)?
     private var operationID: UUID?
     @Published private var editorSessions: Set<UUID> = []
@@ -270,7 +275,7 @@ final class ProjectBackupCoordinator: ObservableObject {
             let suitable = connected && !path.isExpensive && !path.isConstrained && (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
             Task { @MainActor [weak self] in
                 self?.connectedNetwork = connected; self?.suitableNetwork = suitable
-                if let self, self.automatic && !self.networkAllowed { self.cancel() }
+                // 각 전송의 타이머가 해당 백업/동기화 정책으로 취소를 판단합니다.
             }
         }
         monitor.start(queue: DispatchQueue(label: "FRAME.backup.network", qos: .utility))
@@ -337,12 +342,38 @@ final class ProjectBackupCoordinator: ObservableObject {
     var hasForegroundPriority: Bool { foregroundGate.hasPriority }
     var automaticWorkPermitted: Bool { !hasForegroundPriority && editorSessions.isEmpty && networkAllowed && powerAllowed }
     var automaticTransferAllowed: Bool { automaticWorkPermitted && !busy && !automaticBackupRunning }
+    // 동기화는 백업의 Wi-Fi/충전 설정과 독립입니다. 동기화 관리 화면은 자동 동기화를 막지 않습니다.
+    func syncBlockReason(_ preferences: ProjectSyncPreferences, automatic: Bool) -> String? {
+        #if targetEnvironment(macCatalyst)
+        let supportsCharging = false
+        let charging = false
+        #else
+        let supportsCharging = true
+        if preferences.chargingOnly {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+        }
+        let charging = [.charging, .full].contains(UIDevice.current.batteryState)
+        #endif
+        return preferences.waitReason(editing: editing, connected: connectedNetwork, unmetered: suitableNetwork,
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            hot: ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue,
+            charging: charging, supportsCharging: supportsCharging, automatic: automatic)
+    }
+    func syncAutomaticWorkPermitted(_ preferences: ProjectSyncPreferences) -> Bool {
+        preferences.mode == .automatic && !foregroundGate.blocksAutomaticSync &&
+            !automaticBackupRunning && syncBlockReason(preferences, automatic: true) == nil
+    }
     var editing: Bool { !editorSessions.isEmpty }
     func cancel() { cancelWork?() }
     func suspendAutomatic() { if automatic { cancel() } }
     func setManagementSession(_ session: UUID, active: Bool) {
         foregroundGate.setSession(session, active: active)
         if active { suspendAutomatic() }
+    }
+    func setSyncManagementSession(_ session: UUID, active: Bool) {
+        foregroundGate.setSession(session, active: active, sync: true)
+        // 백업만 양보시키고 이미 진행 중인 자동 동기화는 중지하지 않습니다.
+        if active && automaticBackupRunning { suspendAutomatic() }
     }
 
     // 여러 번의 transfer/메타데이터 조회 사이에도 자동 작업이 끼어들지 않도록 소유권을 유지합니다.
@@ -381,8 +412,9 @@ final class ProjectBackupCoordinator: ObservableObject {
 
     // 한 번에 하나의 작업, 메인 액터 밖에서 I/O 수행. 모든 진입 경로에서 취소를 전달.
     func transfer<T: Sendable>(_ title: String, automatic: Bool = false, requireBackupEnabled: Bool = true,
+                                      syncPermission: (@MainActor () -> Bool)? = nil,
                                       operation: @escaping @Sendable (@escaping @Sendable (UInt64, UInt64) -> Void) throws -> T) async throws -> T {
-        if automatic && !automaticWorkPermitted { throw CancellationError() }
+        if !(syncPermission?() ?? (!automatic || automaticWorkPermitted)) { throw CancellationError() }
         guard editorSessions.isEmpty else { throw ProjectBackupError.editingActive }
         guard !busy else { throw ProjectBackupError.busy }
         try Task.checkCancellation()
@@ -407,7 +439,8 @@ final class ProjectBackupCoordinator: ObservableObject {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard let self else { return }
-                if automatic && ((requireBackupEnabled && !self.enabled) || !self.automaticWorkPermitted) {
+                if !(syncPermission?() ?? (!automatic || self.automaticWorkPermitted)) ||
+                    (automatic && requireBackupEnabled && !self.enabled) {
                     task.cancel(); return
                 }
             }
@@ -417,6 +450,7 @@ final class ProjectBackupCoordinator: ObservableObject {
             let result = try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
             guard epoch == identityEpoch, !task.isCancelled else { throw CancellationError() }
             try Task.checkCancellation()
+            if !(syncPermission?() ?? (!automatic || automaticWorkPermitted)) { throw CancellationError() }
             status = "작업 완료"; progress = 1
             return result
         } catch {

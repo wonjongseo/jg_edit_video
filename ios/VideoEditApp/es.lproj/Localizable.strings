@@ -824,3 +824,28 @@
 "최대 표시 시간" = "Duración máxima de visualización";
 
 "기본 제공 음악이 없습니다." = "No hay música incluida.";
+
+"편집 종료 후 동기화" = "Esperando a que termine la edición";
+"네트워크 연결 대기" = "Esperando conexión de red";
+"Wi-Fi 연결 대기" = "Esperando Wi-Fi";
+"저전력 모드 해제 대기" = "Esperando que se desactive el modo de bajo consumo";
+"기기 온도 안정화 대기" = "Esperando a que se enfríe el dispositivo";
+"충전 연결 대기" = "Esperando la carga";
+"수동 동기화 대기" = "Esperando la sincronización manual";
+"다른 작업 종료 대기" = "Esperando a que termine otra operación";
+"동기화 방식" = "Modo de sincronización";
+"자동 동기화 (권장)" = "Sincronización automática (recomendada)";
+"수동 동기화" = "Sincronización manual";
+"앱 실행 및 편집 종료 후 변경사항을 자동으로 동기화합니다." = "Sincroniza los cambios al abrir la app y al terminar de editar.";
+"지금 동기화 또는 다운로드를 선택한 경우에만 실행합니다." = "Solo se ejecuta al elegir Sincronizar ahora o Descargar.";
+"Wi-Fi에서만 동기화" = "Sincronizar solo por Wi-Fi";
+"충전 중에만 동기화" = "Sincronizar solo durante la carga";
+"프로젝트 자동 다운로드" = "Descargar proyectos automáticamente";
+"다른 기기의 프로젝트와 새 원본 미디어를 자동으로 다운로드합니다. 저장 공간을 사용할 수 있습니다." = "Descarga proyectos y nuevos archivos originales de otros dispositivos. Usa almacenamiento del dispositivo.";
+"백업 설정과 별도로 이 기기에 저장됩니다." = "Se guarda en este dispositivo por separado de los ajustes de copia de seguridad.";
+"동기화 확인 중…" = "Comprobando sincronización…";
+"파일 준비·다운로드 진행률" = "Progreso de preparación y descarga";
+"마지막 확인" = "Última comprobación";
+"마지막 동기화" = "Última sincronización";
+"지금 동기화" = "Sincronizar ahora";
+"편집 중에는 프로젝트 적용과 전송을 중단합니다. iCloud에 전달한 전송은 앱을 닫아도 계속될 수 있습니다." = "Se pausan las actualizaciones y transferencias durante la edición. Las transferencias entregadas a iCloud pueden continuar al cerrar la app.";
