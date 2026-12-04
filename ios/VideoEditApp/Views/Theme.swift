@@ -14,6 +14,9 @@ enum EditorPlatformUI {
         #endif
     }
 
+    @MainActor static var isTablet: Bool { !isDesktop && UIDevice.current.userInterfaceIdiom == .pad }
+    @MainActor static var usesFileMediaPicker: Bool { isDesktop || isTablet }
+
     static func control(_ mobile: CGFloat, _ desktop: CGFloat, isDesktop: Bool = EditorPlatformUI.isDesktop) -> CGFloat {
         isDesktop ? desktop : mobile
     }

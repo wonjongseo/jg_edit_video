@@ -200,9 +200,10 @@ extension EditorView {
         return true
     }
 
-    func generateCaptions(locale: String, translateAfter: Bool = false) {
-        guard !generatingCaptions, !textDictation.isBusy, !overlayDraftMode,
-              recorder == nil, !preparingRecording else { return }
+    func generateCaptions(locale: String, translateAfter: Bool = false, range: Range<Double>? = nil) {
+        guard !generatingCaptions, captionReview == nil, !textDictation.isBusy, !overlayDraftMode,
+              recorder == nil, !preparingRecording, advancedTask == nil, !showExport,
+              let scope = CaptionRecognitionPolicy.scope(range, duration: project.duration) else { return }
         pausePlayback(); generatingCaptions = true; captionError = nil; captionProgress = nil
         let revision = editorProject
         let snapshot = revision.project
@@ -216,33 +217,17 @@ extension EditorView {
                 }
                 let cues: [SubtitleCue]
                 if mixed {
-                    cues = try await OnDeviceCaptions.transcribeMix(project: snapshot, library: library, locale: locale, shortSegments: short, progress: progress)
+                    cues = try await OnDeviceCaptions.transcribeMix(project: snapshot, library: library, locale: locale, shortSegments: short, range: scope, progress: progress)
                 } else {
-                    cues = try await OnDeviceCaptions.transcribe(clips: snapshot.clips, projectID: snapshot.id, library: library, locale: locale, shortSegments: short, progress: progress)
+                    cues = try await OnDeviceCaptions.transcribe(clips: snapshot.clips, projectID: snapshot.id, library: library, locale: locale, shortSegments: short, range: scope, progress: progress)
                 }
                 try Task.checkCancellation()
                 // EditProject의 == 는 UUID만 비교하므로 변경된 영상의 자막을 잘못 적용할 수 있습니다.
                 guard editorProject == revision, !overlayDraftMode, !showExport else { throw CaptionRecognitionError.projectChanged }
                 guard !cues.isEmpty else { throw CaptionRecognitionError.noSpeech }
-                pushUndo()
-                let lane = UUID()
-                let captions = cues.map { cue -> CanvasOverlay in
-                    var item = CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
-                                             subtitleRole: "caption", subtitleLanguage: locale)
-                    item.textTrackID = lane
-                    if short { item.textColor = "FFDF5D" }
-                    return initializeTextBox(item)
-                }
-                project.overlays = project.canvasOverlays + captions
-                persist(); refreshPreview()
-                rememberRecent(CaptionLanguageCatalog.canonicalIdentifier(locale), scope: .caption)
-                showEditorSnackbar(FrameLocalization.format("자동 자막 %lld개를 추가했습니다.", cues.count), icon: "captions.bubble")
-                if translateAfter {
-                    if SubtitleTranslationSupport.isAvailable {
-                        subtitleTranslationSelection = Set(captions.map(\.id))
-                        showSubtitleTranslation = true
-                    }
-                }
+                captionReviewBase = revision
+                captionReview = CaptionGenerationReview(cues: cues, locale: locale, shortSegments: short,
+                                                         translateAfter: translateAfter, scope: scope)
             } catch is CancellationError {
                 // 취소는 오류 경고를 표시하지 않습니다.
             } catch {
@@ -250,11 +235,39 @@ extension EditorView {
                     captionError = error.localizedDescription
                 } else {
                     let detail = error as NSError
-                    captionError = "자동 자막 처리에 실패했습니다.\n" + detail.localizedDescription
+                    captionError = FrameLocalization.text("자동 자막 처리에 실패했습니다.") + "\n" + detail.localizedDescription
                         + "\n(" + detail.domain + " " + String(detail.code) + ")"
                 }
             }
         }
+    }
+
+    func applyCaptionReview(_ review: CaptionGenerationReview, rows: [CaptionReviewRow]) {
+        guard captionReview?.id == review.id, captionReviewBase == editorProject,
+              !overlayDraftMode, !showExport, scenePhase != .background else {
+            captionReview = nil; captionReviewBase = nil
+            captionError = FrameLocalization.text(CaptionRecognitionError.projectChanged.localizedDescription)
+            return
+        }
+        let approved = CaptionReviewRow.approved(rows, scope: review.scope)
+        guard !approved.isEmpty else { return }
+        pausePlayback(); pushUndo()
+        let lane = UUID()
+        let captions = approved.map { cue -> CanvasOverlay in
+            var item = CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
+                                     subtitleRole: "caption", subtitleLanguage: review.locale)
+            item.textTrackID = lane
+            if review.shortSegments { item.textColor = "FFDF5D" }
+            return initializeTextBox(item)
+        }
+        project.overlays = project.canvasOverlays + captions
+        persist(); refreshPreview()
+        rememberRecent(CaptionLanguageCatalog.canonicalIdentifier(review.locale), scope: .caption)
+        showEditorSnackbar(FrameLocalization.format("자동 자막 %lld개를 추가했습니다.", captions.count), icon: "captions.bubble")
+        if review.translateAfter && SubtitleTranslationSupport.isAvailable {
+            captionPendingTranslationIDs = Set(captions.map(\.id))
+        }
+        captionReview = nil; captionReviewBase = nil
     }
 
     // MARK: - 선택 항목 전용 메뉴
@@ -299,7 +312,7 @@ extension EditorView {
                 mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
                     .disabled(project.duration <= 0)
                 mainClipAction(generatingCaptions ? "생성 중…" : "자동 자막", icon: "captions.bubble") {
-                    pendingCaptionLocale = nil
+                    pendingCaptionLocale = nil; pendingCaptionRange = nil
                     captionLanguageTranslateAfter = false
                     showCaptionLanguagePicker = true
                 }.disabled(generatingCaptions || project.duration <= 0)
@@ -321,7 +334,7 @@ extension EditorView {
                     .disabled(!project.canvasOverlays.contains { $0.text != nil })
                 if SubtitleTranslationSupport.isAvailable {
                     mainClipAction("자동 자막 및 번역", icon: "captions.bubble.fill") {
-                        pendingCaptionLocale = nil
+                        pendingCaptionLocale = nil; pendingCaptionRange = nil
                         captionLanguageTranslateAfter = true
                         showCaptionLanguagePicker = true
                     }.disabled(generatingCaptions || project.duration <= 0)

@@ -621,6 +621,38 @@ enum CaptionRecognitionPolicy {
         return result
     }
 
+    static func mixedWindows(_ scope: Range<Double>) -> [Range<Double>] {
+        guard scope.lowerBound.isFinite, scope.upperBound.isFinite else { return [] }
+        var result: [Range<Double>] = []
+        var start = scope.lowerBound
+        while start < scope.upperBound {
+            let end = min(scope.upperBound, start + 120)
+            guard end > start else { break }
+            result.append(start..<end)
+            start = end
+        }
+        return result
+    }
+
+    // 프로젝트 시간의 선택 범위를 원본 트림/배속에 정확히 대응합니다.
+    static func scope(_ requested: Range<Double>?, duration: Double) -> Range<Double>? {
+        guard duration.isFinite, duration > 0 else { return nil }
+        guard let requested else { return 0..<duration }
+        guard requested.lowerBound.isFinite, requested.upperBound.isFinite else { return nil }
+        let start = max(0, requested.lowerBound), end = min(duration, requested.upperBound)
+        return end > start ? start..<end : nil
+    }
+
+    static func sourceSlice(clip: EditClip, cursor: Double, scope: Range<Double>) -> Range<Double>? {
+        let rate = min(10, max(0.25, clip.speed))
+        guard cursor.isFinite, clip.start.isFinite, clip.end.isFinite, clip.duration.isFinite else { return nil }
+        let a = max(cursor, scope.lowerBound), b = min(cursor + clip.duration, scope.upperBound)
+        guard b > a else { return nil }
+        let from = max(clip.start, clip.start + (a - cursor) * rate)
+        let to = min(clip.end, clip.start + (b - cursor) * rate)
+        return to > from ? from..<to : nil
+    }
+
     static func cues(segments: [(String, Double, Double)], sourceStart: Double, sourceEnd: Double,
                      clipStart: Double, clipDuration: Double, speed: Double, cursor: Double,
                      locale: String, shortSegments: Bool = false) -> [SubtitleCue] {
@@ -824,7 +856,7 @@ final class CaptionRecognitionGate: @unchecked Sendable {
 enum OnDeviceCaptions {
     static func transcribe(clips: [EditClip], projectID: UUID, library: ProjectLibrary, locale: String,
                            sourceURL: URL? = nil, shortSegments: Bool = false,
-                           progress: ((Double, Double) -> Void)? = nil) async throws -> [SubtitleCue] {
+                           range: Range<Double>? = nil, progress: ((Double, Double) -> Void)? = nil) async throws -> [SubtitleCue] {
         let permission = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
@@ -857,20 +889,29 @@ enum OnDeviceCaptions {
 
         var output: [SubtitleCue] = []
         var cursor = 0.0
-        let total = clips.reduce(0.0) { $0 + $1.duration }
+        let fullDuration = clips.reduce(0.0) { $0 + $1.duration }
+        guard let selection = CaptionRecognitionPolicy.scope(range, duration: fullDuration) else { throw CaptionRecognitionError.noAudio }
+        let total = selection.upperBound - selection.lowerBound
+        func report(_ position: Double) {
+            progress?(min(total, max(0, position - selection.lowerBound)), total)
+        }
         var hasAudio = false
         progress?(0, total)
         for clip in clips {
             try Task.checkCancellation()
+            guard let slice = CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: cursor, scope: selection) else {
+                cursor += clip.duration
+                continue
+            }
             let asset = AVURLAsset(url: sourceURL ?? library.mediaURL(for: clip, projectID: projectID))
             guard let source = try await asset.loadTracks(withMediaType: .audio).first else {
                 cursor += clip.duration
-                progress?(cursor, total)
+                report(cursor)
                 continue
             }
             let available = try await source.load(.timeRange)
-            let from = max(clip.start, available.start.seconds)
-            let to = min(clip.end, available.end.seconds)
+            let from = max(slice.lowerBound, available.start.seconds)
+            let to = min(slice.upperBound, available.end.seconds)
             for chunk in CaptionRecognitionPolicy.chunks(from: from, to: to) {
                 try Task.checkCancellation()
                 // 600 타임스케일로 변환 후 유효한 오디오 범위 안에서만 내보냅니다.
@@ -884,33 +925,74 @@ enum OnDeviceCaptions {
                     sourceStart: a.seconds, sourceEnd: b.seconds, clipStart: clip.start,
                     clipDuration: clip.duration, speed: clip.speed, cursor: cursor, locale: locale, shortSegments: shortSegments))
                 let rate = min(10, max(0.25, clip.speed))
-                progress?(min(cursor + clip.duration, cursor + (b.seconds - clip.start) / rate), total)
+                report(min(cursor + clip.duration, cursor + (b.seconds - clip.start) / rate))
             }
             cursor += clip.duration
-            progress?(cursor, total)
+            report(cursor)
         }
         guard hasAudio else { throw CaptionRecognitionError.noAudio }
         guard !output.isEmpty else { throw CaptionRecognitionError.noSpeech }
-        return CaptionRecognitionPolicy.nonOverlapping(output)
+        return CaptionRecognitionPolicy.nonOverlapping(output.compactMap { cue in
+            let start = max(selection.lowerBound, cue.start)
+            let end = min(selection.upperBound, cue.end)
+            return end > start ? SubtitleCue(start: start, end: end, text: cue.text) : nil
+        })
     }
 
     // 최종 타임라인의 오디오 믹스를 추출하므로 내레이션/PIP/배속/음량이 반영됩니다.
     static func transcribeMix(project: EditProject, library: ProjectLibrary, locale: String,
-                              shortSegments: Bool, progress: ((Double, Double) -> Void)? = nil) async throws -> [SubtitleCue] {
-        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("caption_mix_\(UUID().uuidString).m4a")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        try await exportMixedAudio(project: project, library: library, to: temporary, start: 0, duration: project.duration)
-        let asset = AVURLAsset(url: temporary)
-        let length = min(project.duration, try await asset.load(.duration).seconds)
-        guard length.isFinite, length > 0.02 else { throw CaptionRecognitionError.noAudio }
-        let clip = EditClip(fileName: temporary.lastPathComponent, sourceDuration: length, end: length)
-        return try await transcribe(clips: [clip], projectID: project.id, library: library,
-                                    locale: locale, sourceURL: temporary, shortSegments: shortSegments, progress: progress)
+                              shortSegments: Bool, range: Range<Double>? = nil,
+                              progress: ((Double, Double) -> Void)? = nil) async throws -> [SubtitleCue] {
+        guard let selection = CaptionRecognitionPolicy.scope(range, duration: project.duration) else { throw CaptionRecognitionError.noAudio }
+        let duration = selection.upperBound - selection.lowerBound
+        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
+        try Task.checkCancellation()
+        var output: [SubtitleCue] = []
+        var hadAudio = false
+        progress?(0, duration)
+        // Keep temporary mixed audio bounded; preserve absolute project offsets.
+        for window in CaptionRecognitionPolicy.mixedWindows(selection) {
+            try Task.checkCancellation()
+            let length = window.upperBound - window.lowerBound
+            let offset = window.lowerBound - selection.lowerBound
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("caption_mix_\(UUID().uuidString).m4a")
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            do {
+                try await exportMixedAudio(result: result, to: temporary, start: window.lowerBound, duration: length)
+                let asset = AVURLAsset(url: temporary)
+                let actual = min(length, try await asset.load(.duration).seconds)
+                guard actual.isFinite, actual > 0.02 else { throw CaptionRecognitionError.noAudio }
+                let clip = EditClip(fileName: temporary.lastPathComponent, sourceDuration: actual, end: actual)
+                let cues = try await transcribe(clips: [clip], projectID: project.id, library: library,
+                    locale: locale, sourceURL: temporary, shortSegments: shortSegments,
+                    progress: { done, _ in progress?(min(duration, offset + done), duration) })
+                hadAudio = true
+                output.append(contentsOf: cues.compactMap { cue in
+                    let start = cue.start + window.lowerBound
+                    let end = min(window.upperBound, cue.end + window.lowerBound)
+                    return end > start ? SubtitleCue(start: start, end: end, text: cue.text) : nil
+                })
+            } catch CaptionRecognitionError.noSpeech {
+                hadAudio = true
+            } catch CaptionRecognitionError.noAudio {
+                // A later window may contain speech.
+            }
+            try Task.checkCancellation()
+            progress?(min(duration, offset + length), duration)
+        }
+        guard hadAudio else { throw CaptionRecognitionError.noAudio }
+        guard !output.isEmpty else { throw CaptionRecognitionError.noSpeech }
+        return CaptionRecognitionPolicy.nonOverlapping(output)
     }
 
     static func exportMixedAudio(project: EditProject, library: ProjectLibrary, to url: URL,
                                  start: Double, duration: Double) async throws {
         let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
+        try await exportMixedAudio(result: result, to: url, start: start, duration: duration)
+    }
+
+    private static func exportMixedAudio(result: CompositionResult, to url: URL,
+                                         start: Double, duration: Double) async throws {
         try Task.checkCancellation()
         guard let exporter = AVAssetExportSession(asset: result.composition, presetName: AVAssetExportPresetAppleM4A),
               exporter.supportedFileTypes.contains(.m4a) else { throw CaptionRecognitionError.audioExport }

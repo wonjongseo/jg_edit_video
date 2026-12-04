@@ -177,9 +177,8 @@ struct HomeView: View {
                         showNewTemplate = false
                     }
                 }
-                #if targetEnvironment(macCatalyst)
                 .confirmationDialog("미디어 가져오기", isPresented: $showMacMediaSource, titleVisibility: .visible) {
-                    Button("Finder에서 선택") { showFileImporter = true }
+                    Button(EditorPlatformUI.isDesktop ? FrameLocalization.text("Finder에서 선택") : FrameLocalization.text("파일 앱에서 선택")) { showFileImporter = true }
                     Button("사진 보관함") { showPicker = true }
                     Button("취소", role: .cancel) {}
                 }
@@ -197,10 +196,10 @@ struct HomeView: View {
                             }
                             catch { errorMessage = error.localizedDescription }
                         }
-                    case .failure(let error): errorMessage = error.localizedDescription
+                    case .failure(let error):
+                        if (error as NSError).code != NSUserCancelledError { errorMessage = error.localizedDescription }
                     }
                 }
-                #endif
                 .sheet(isPresented: $showPicker) {
                     MediaSelectionView { assets in Task { await importAssets(assets) } }
                 }
@@ -455,11 +454,8 @@ struct HomeView: View {
     }
 
     private func presentMediaSource() {
-        #if targetEnvironment(macCatalyst)
-        showMacMediaSource = true
-        #else
-        showPicker = true
-        #endif
+        if EditorPlatformUI.usesFileMediaPicker { showMacMediaSource = true }
+        else { showPicker = true }
     }
 
     private func startNewProject() {

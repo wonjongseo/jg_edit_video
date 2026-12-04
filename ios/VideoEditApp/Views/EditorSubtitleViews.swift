@@ -441,7 +441,24 @@ struct CaptionLanguagePicker: View {
     let translateAfter: Bool
     @Binding var useMixedAudio: Bool
     @Binding var shortSegments: Bool
-    let onSelect: (String) -> Void
+    let duration: Double
+    let selectedRange: Range<Double>?
+    let onSelect: (String, Range<Double>) -> Void
+    @Environment(\.locale) private var displayLocale
+    private enum Scope: String { case entire, selected, custom }
+    @State private var scope = Scope.entire
+    @State private var start = 0.0
+    @State private var end = 0.0
+
+    private var chosenRange: Range<Double>? {
+        switch scope {
+        case .entire: return CaptionRecognitionPolicy.scope(nil, duration: duration)
+        case .selected: return selectedRange.flatMap { CaptionRecognitionPolicy.scope($0, duration: duration) }
+        case .custom:
+            guard start.isFinite, end.isFinite, end > start, start >= 0, end <= duration else { return nil }
+            return start..<end
+        }
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @Environment(\.scenePhase) private var scenePhase
@@ -453,7 +470,7 @@ struct CaptionLanguagePicker: View {
     @State private var loaded = false
 
     private func displayName(_ entry: CaptionLanguageCatalog.Entry) -> String {
-        Locale.current.localizedString(forIdentifier: entry.id) ?? entry.id
+        displayLocale.localizedString(forIdentifier: entry.id) ?? entry.id
     }
 
     private var filtered: [CaptionLanguageCatalog.Entry] {
@@ -474,15 +491,16 @@ struct CaptionLanguagePicker: View {
 
     private func languageRow(_ entry: CaptionLanguageCatalog.Entry) -> some View {
         Button {
-            onSelect(entry.recognitionIdentifier)
+            guard let range = chosenRange else { return }
+            onSelect(entry.recognitionIdentifier, range)
             dismiss()
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(displayName(entry))
-                Text(entry.offline ? entry.id : "\(entry.id) · 오프라인 미지원")
+                Text(entry.offline ? entry.id : FrameLocalization.format("%@ · 오프라인 미지원", entry.id))
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-        }.disabled(!entry.offline)
+        }.disabled(!entry.offline || chosenRange == nil)
     }
 
     var body: some View {
@@ -500,6 +518,30 @@ struct CaptionLanguagePicker: View {
                         Label("언어 목록 새로고침", systemImage: "arrow.clockwise")
                     }
                     Toggle("지원 언어 모두 보기", isOn: $showAllLanguages)
+                }
+                Section("인식 범위") {
+                    Picker("인식 범위", selection: $scope) {
+                        Text("전체 프로젝트").tag(Scope.entire)
+                        if selectedRange != nil { Text("선택 클립").tag(Scope.selected) }
+                        Text("직접 시간 지정").tag(Scope.custom)
+                    }
+                    if scope == .custom {
+                        HStack {
+                            Text("시작 시간 (초)")
+                            TextField("시작", value: $start, format: .number.precision(.fractionLength(0...3)))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        }
+                        HStack {
+                            Text("종료 시간 (초)")
+                            TextField("종료", value: $end, format: .number.precision(.fractionLength(0...3)))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        }
+                        if chosenRange == nil { Text("프로젝트 안에서 시작보다 큰 종료 시간을 입력해 주세요.").foregroundStyle(.orange) }
+                    }
+                    if let range = chosenRange {
+                        Text(verbatim: range.lowerBound.timeLabel + " – " + range.upperBound.timeLabel)
+                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
                 }
                 Section("인식 설정") {
                     Toggle("전체 오디오 믹스 인식", isOn: $useMixedAudio)
@@ -538,9 +580,9 @@ struct CaptionLanguagePicker: View {
                 }
                 Button("닫기", role: .cancel) {}
             } message: {
-                Text("iPhone 설정 > 일반 > 키보드에서 원하는 언어의 키보드를 추가하고 받아쓰기를 활성화해 보세요. FRAME 설정에서는 음성 인식 권한을 확인할 수 있습니다. 키보드를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다.")
+                Text("기기의 설정에서 원하는 언어의 받아쓰기 및 음성 인식 권한을 확인하세요. 언어를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다.")
             }
-            .task { await reloadLanguages() }
+            .task { if end == 0 { end = duration }; await reloadLanguages() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await reloadLanguages() } }
             }
@@ -715,5 +757,57 @@ struct TextDictationLanguagePicker: View {
         guard !Task.isCancelled, revision == current else { return }
         entries = languages
         loading = false
+    }
+}
+
+// 결과 수정 및 선택을 마친 뒤에만 자막 행을 한 번의 Undo로 추가합니다.
+struct CaptionReviewPanel: View {
+    let review: CaptionGenerationReview
+    let onApply: ([CaptionReviewRow]) -> Void
+    let onCancel: () -> Void
+    @State private var rows: [CaptionReviewRow]
+
+    init(review: CaptionGenerationReview, onApply: @escaping ([CaptionReviewRow]) -> Void, onCancel: @escaping () -> Void) {
+        self.review = review
+        self.onApply = onApply
+        self.onCancel = onCancel
+        _rows = State(initialValue: CaptionReviewRow.rows(from: review.cues))
+    }
+
+    var body: some View {
+        let count = rows.filter { $0.included && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+        return NavigationStack {
+            List {
+                Section {
+                    Text(FrameLocalization.format("선택한 자막 %lld개", count))
+                    Text("인식된 문장을 수정하거나 제외할 수 있습니다. 적용하면 새 자막 트랙을 만들며 기존 자막은 보존합니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack {
+                        Button("전체 선택") { for index in rows.indices { rows[index].included = true } }
+                        Spacer()
+                        Button("전체 해제") { for index in rows.indices { rows[index].included = false } }
+                    }.buttonStyle(.borderless)
+                }
+                ForEach($rows) { $row in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: $row.included) {
+                            Text(verbatim: row.original.start.timeLabel + " – " + row.original.end.timeLabel)
+                                .font(.caption).monospacedDigit()
+                        }
+                        TextField("자막 내용", text: $row.text, axis: .vertical)
+                            .lineLimit(1...5)
+                            .disabled(!row.included)
+                    }.padding(.vertical, 4)
+                }
+            }
+            .navigationTitle("자동 자막 검토")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("적용") { onApply(rows) }.disabled(count == 0)
+                }
+            }
+        }
     }
 }

@@ -20,3 +20,7 @@ jobs:
           else
             python3 ios/scripts/verify_localizations.py
           fi
+      - name: Verify Apple automatic editing and caption routing
+        run: |
+          python3 ios/scripts/verify_auto_edit_caption_platforms.py
+          python3 ios/scripts/verify_editor_recent_layout.py

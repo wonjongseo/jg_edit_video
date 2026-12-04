@@ -65,7 +65,7 @@ extension EditorView {
     func responsiveWorkspace(size: CGSize) -> some View {
         // 폭이 충분한 iPad/Mac 창은 하단 전폭 타임라인을 사용합니다.
         // 작은 분할 창과 iPhone 가로 화면은 기존 좌우 작업 공간을 유지합니다.
-        let landscape = EditorAdaptiveLayout.isLandscape(size) && !EditorAdaptiveLayout.usesFullWidthTimeline(size)
+        let landscape = EditorAdaptiveLayout.isLandscape(size) && !EditorAdaptiveLayout.usesFullWidthTimeline(size, desktop: EditorPlatformUI.isDesktop, tablet: EditorPlatformUI.isTablet)
         let axis = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         return VStack(spacing: 0) {
             topBar.disabled(advancedVisualDraft != nil || textMode)
@@ -80,7 +80,7 @@ extension EditorView {
                     : workspacePortraitBase(height: budget).movingUpper(by: workspaceUpperTranslation).movingLower(by: usesSingleRowTools ? 0 : -workspaceLowerTranslation)
                 let widths = workspaceLandscapeWidths(width: geometry.size.width).moving(by: workspaceSideTranslation)
                 let previewHeight = typing ? height * 0.27 : heights.preview
-                if !landscape, EditorAdaptiveLayout.usesWideInspector(geometry.size), !usesSingleRowTools, !typing {
+                if !landscape, EditorAdaptiveLayout.usesWideInspector(geometry.size, desktop: EditorPlatformUI.isDesktop, tablet: EditorPlatformUI.isTablet), !usesSingleRowTools, !typing {
                     // iPad landscape and larger Catalyst windows: preview and details share
                     // the upper region, while every timeline lane keeps the full width.
                     let upper = heights.preview + heights.work + EditorWorkspaceHeights.handleHeight
@@ -643,15 +643,29 @@ enum EditorAdaptiveLayout {
     static func isLandscape(_ size: CGSize) -> Bool {
         size.width >= 560 && size.width > size.height
     }
-    static func usesFullWidthTimeline(_ size: CGSize) -> Bool {
+    static func usesFullWidthTimeline(_ size: CGSize, desktop: Bool = false, tablet: Bool = false) -> Bool {
         guard size.width.isFinite, size.height.isFinite else { return false }
+        if desktop && size.width >= 900 && size.height >= 500 { return true }
+        if tablet && size.width >= 800 && size.height >= 600 { return true }
         // 일반 편집의 iPad 세로/분할 창도 가용 높이가 충분하면 전폭 타임라인을 사용합니다.
         return (size.width >= 960 && size.height >= 560) ||
                (size.width >= 768 && size.height >= 740)
     }
 
-    static func usesWideInspector(_ size: CGSize) -> Bool {
-        size.width.isFinite && size.height.isFinite && size.width >= 960 && size.height >= 500
+    static func usesWideInspector(_ size: CGSize, desktop: Bool = false, tablet: Bool = false) -> Bool {
+        guard size.width.isFinite, size.height.isFinite else { return false }
+        if desktop { return size.width >= 900 && size.height >= 440 }
+        if tablet { return size.width >= 900 && size.height >= 500 }
+        return size.width >= 960 && size.height >= 500
+    }
+}
+
+// 키보드 프레임 이동은 고정 30fps가 아니라 현재 합성 프레임 간격을 사용합니다.
+enum TimelineKeyboardPolicy {
+    static func steppedTime(_ time: Double, direction: Double, frameDuration: Double, bounds: ClosedRange<Double>) -> Double {
+        let step = frameDuration.isFinite && frameDuration > 0 ? frameDuration : 1.0 / 30
+        let position = time.isFinite ? time : bounds.lowerBound
+        return min(bounds.upperBound, max(bounds.lowerBound, position + direction * step))
     }
 }
 

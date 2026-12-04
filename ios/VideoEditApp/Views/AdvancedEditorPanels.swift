@@ -804,3 +804,117 @@ private struct TemplateVideoPreview: View {
         }
     }
 }
+
+
+// 분석 옵션과 검토는 기존 프로젝트 데이터와 분리된 임시 초안입니다.
+struct SmartClipAnalysisPanel: View {
+    let mode: SmartClipEditMode
+    let onAnalyze: (SmartClipAnalysisOptions) -> Void
+    let onCancel: () -> Void
+    @State private var options = SmartClipAnalysisOptions()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if mode == .silence {
+                        parameter("무음 기준", value: $options.silenceThresholdDB, range: -60 ... -24, step: 1, format: "%.0f dBFS")
+                        parameter("최소 무음 길이", value: $options.minimumSilence, range: 0.4 ... 2, step: 0.05, format: "%.2f초")
+                        parameter("음성 보호 여백", value: $options.silencePadding, range: 0.05 ... 0.3, step: 0.01, format: "%.2f초")
+                    } else if mode == .transients {
+                        parameter("최소 분할 간격", value: $options.transientSpacing, range: 0.2 ... 2, step: 0.05, format: "%.2f초")
+                    } else if mode == .highlights {
+                        parameter("목표 유지 비율", value: $options.highlightFraction, range: 0.2 ... 0.8, step: 0.05, format: "%.2f")
+                        Text("화면 움직임과 음량 변화가 큰 구간을 우선 선택합니다. 실제 남는 길이는 후보에 따라 달라집니다.")
+                    } else {
+                        Text("선택 구간의 실제 오디오 믹스에서 반복 리듬을 추정합니다. 박자는 검토 후 적용할 수 있습니다.")
+                    }
+                    Text("원본 파일은 변경하지 않습니다. 분석 후 원하는 후보만 적용하세요.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("기본값 복원") { options = SmartClipAnalysisOptions() }
+                }
+            }
+            .navigationTitle(Text(LocalizedStringKey(mode.rawValue)))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) { Button("분석 시작") { onAnalyze(options.validated) } }
+            }
+        }
+    }
+
+    private func parameter(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                           step: Double, format: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(LocalizedStringKey(title))
+                Spacer()
+                Text(FrameLocalization.format(format, value.wrappedValue)).monospacedDigit()
+            }
+            Slider(value: value, in: range, step: step) {
+                Text(LocalizedStringKey(title))
+            }
+        }
+    }
+}
+
+struct SmartClipReviewPanel: View {
+    let plan: SmartClipEditPlan
+    let onApply: (SmartClipEditPlan) -> Void
+    let onCancel: () -> Void
+    @State private var included: Set<Int>
+
+    init(plan: SmartClipEditPlan, onApply: @escaping (SmartClipEditPlan) -> Void, onCancel: @escaping () -> Void) {
+        self.plan = plan
+        self.onApply = onApply
+        self.onCancel = onCancel
+        _included = State(initialValue: Set(plan.reviewCandidates.indices))
+    }
+
+    var body: some View {
+        let candidates = plan.reviewCandidates
+        let reviewed = plan.reviewed(including: included)
+        NavigationStack {
+            List {
+                Section("분석 결과") {
+                    if let reviewed {
+                        if plan.mode.removesTime {
+                            Text(FrameLocalization.format("선택 결과 · %.2f초 제거 · %lld개 구간 유지", reviewed.removedDuration, reviewed.ranges.count))
+                        } else {
+                            Text(FrameLocalization.format("선택 결과 · %lld개 경계에서 분할", reviewed.ranges.count - 1))
+                        }
+                    } else {
+                        Text("적용할 후보를 선택해 주세요.")
+                    }
+                    Text("잠긴 레이어의 시간 위치와 원본 파일은 보존합니다. 선택만으로 프로젝트를 변경하지 않습니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section(plan.mode.removesTime ? "제거 후보" : "분할 후보") {
+                    HStack {
+                        Button("전체 선택") { included = Set(candidates.indices) }
+                        Spacer()
+                        Button("전체 해제") { included.removeAll() }
+                    }.buttonStyle(.borderless)
+                    ForEach(candidates.indices, id: \.self) { index in
+                        let candidate = candidates[index]
+                        Toggle(isOn: Binding(get: { included.contains(index) }, set: { enabled in
+                            if enabled { included.insert(index) } else { included.remove(index) }
+                        })) {
+                            HStack {
+                                Text(verbatim: candidate.lowerBound.timeLabel + (plan.mode.removesTime ? " – " + candidate.upperBound.timeLabel : ""))
+                            }.monospacedDigit()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(Text(LocalizedStringKey(plan.mode.rawValue)))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("적용") { if let reviewed { onApply(reviewed) } }.disabled(reviewed == nil)
+                }
+            }
+        }
+    }
+}

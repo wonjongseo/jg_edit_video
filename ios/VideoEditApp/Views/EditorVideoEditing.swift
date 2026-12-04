@@ -594,14 +594,21 @@ extension EditorView {
             return
         }
         pausePlayback()
+        smartEditRequest = SmartClipEditRequest(clip: clip, mode: mode)
+    }
+
+    func runSmartClipEdit(_ request: SmartClipEditRequest, options: SmartClipAnalysisOptions) {
+        let clip = request.clip, mode = request.mode
+        guard !audioBusy, advancedTask == nil, selectedTrack == nil, selectedClip == clip else { return }
+        guard project.smartClipEditIssue(clip, mode: mode) == nil else { return }
+        pausePlayback()
         smartEditPlan = nil; smartEditBase = nil
-        advancedProcessing = mode.rawValue
+        advancedProcessing = FrameLocalization.text(mode.rawValue)
         advancedProgress = nil
         let url = library.mediaURL(for: clip, projectID: project.id)
         let revision = editorProject
         let snapshot = revision.project
         let offset = clipStart(clip)
-        let ends = audioSourceEnds, starts = audioSourceStarts
         advancedTask = Task { @MainActor in
             defer { advancedProcessing = nil; advancedProgress = nil; advancedTask = nil }
             do {
@@ -620,7 +627,7 @@ extension EditorView {
                     try Task.checkCancellation()
                     let end = min(clip.duration, available.duration.seconds)
                     if let parts = try await AudioWaveform.analyzeSelection(url: temporary, start: available.start.seconds,
-                        duration: end, speed: 1, mode: mode) {
+                        duration: end, speed: 1, mode: mode, options: options, progress: { advancedProgress = $0 }) {
                         // AAC 끝 패딩/반올림 차이는 마지막 구간에만 흡수합니다.
                         ranges = parts.last.map { Array(parts.dropLast()) + [$0.lowerBound..<clip.duration] }
                     } else { ranges = nil }
@@ -628,7 +635,7 @@ extension EditorView {
                     let waveform = try? await AudioWaveform.read(url: url, sourceRange: clip.start..<clip.end)
                     try Task.checkCancellation()
                     ranges = try await AudioWaveform.activityHighlights(url: url, start: clip.start,
-                        duration: clip.duration, speed: min(10, max(0.25, clip.speed)), waveform: waveform) {
+                        duration: clip.duration, speed: min(10, max(0.25, clip.speed)), waveform: waveform, options: options) {
                             advancedProgress = $0
                         }
                 } else {
@@ -641,7 +648,7 @@ extension EditorView {
                     }
                     let speed = min(10, max(0.25, clip.speed))
                     ranges = try await AudioWaveform.analyzeSelection(url: url, start: clip.start,
-                        duration: clip.duration, speed: speed, mode: mode)
+                        duration: clip.duration, speed: speed, mode: mode, options: options) { advancedProgress = $0 }
                 }
                 try Task.checkCancellation()
                 guard editorProject == revision else {
@@ -655,11 +662,6 @@ extension EditorView {
                 let plan = SmartClipEditPlan(original: clip, mode: mode, ranges: ranges)
                 guard plan.hasEffectiveChange else {
                     advancedError = mode.noCandidateMessage
-                    return
-                }
-                var check = project
-                guard check.applySmartClipEdit(plan, audioSourceEnds: ends, audioSourceStarts: starts) else {
-                    advancedError = "분석 후보를 찾았지만 현재 클립·레이어에 안전하게 적용할 수 없습니다. 프로젝트는 변경되지 않았습니다."
                     return
                 }
                 smartEditBase = revision
@@ -680,13 +682,17 @@ extension EditorView {
         }
     }
 
-    func confirmSmartClipEdit() {
-        guard let plan = smartEditPlan else { return }
+    func confirmSmartClipEdit(_ reviewed: SmartClipEditPlan) {
+        guard let plan = smartEditPlan, reviewed.original == plan.original, reviewed.mode == plan.mode else { return }
         smartEditPlan = nil
         let base = smartEditBase; smartEditBase = nil
         var updated = project
-        guard base == editorProject, updated.applySmartClipEdit(plan, audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else {
+        guard base == editorProject else {
             advancedError = "프로젝트가 변경되었습니다. 다시 분석해 주세요."
+            return
+        }
+        guard updated.applySmartClipEdit(reviewed, audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else {
+            advancedError = "분석 후보를 찾았지만 현재 클립·레이어에 안전하게 적용할 수 없습니다. 프로젝트는 변경되지 않았습니다."
             return
         }
         pausePlayback()

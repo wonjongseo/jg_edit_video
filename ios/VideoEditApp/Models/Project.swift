@@ -553,7 +553,7 @@ enum SmartClipEditMode: String {
     var noCandidateMessage: String {
         switch self {
         case .silence:
-            return "적용할 무음·저음량 구간을 찾지 못했습니다. 기준(-42 dBFS 이하, 0.65초 이상)을 충족하지 않거나 전체가 조용한 경우, 한 번에 처리할 구간이 너무 많은 경우에는 삭제하지 않습니다."
+            return "설정한 무음·저음량 기준에 맞는 안전한 제거 구간이 없습니다. 전체가 조용하거나 한 번에 처리할 구간이 너무 많으면 삭제하지 않습니다."
         case .transients:
             return "분할할 만큼 뚜렷한 음량 급상승 지점을 찾지 못했습니다."
         case .beats:
@@ -562,6 +562,34 @@ enum SmartClipEditMode: String {
             return "추출할 만큼 뚜렷한 화면 변화 또는 음량이 높은 구간을 찾지 못했습니다. 4초 이상의 영상에서 분석할 수 있습니다."
         }
     }
+}
+
+// 분석 설정은 프로젝트 저장과 분리하고 실제 후보 계산에만 사용합니다.
+struct SmartClipAnalysisOptions: Equatable, Sendable {
+    var silenceThresholdDB: Double = -42
+    var minimumSilence: Double = 0.65
+    var silencePadding: Double = 0.12
+    var transientSpacing: Double = 0.35
+    var highlightFraction: Double = 0.4
+
+    var validated: Self {
+        func bound(_ value: Double, _ range: ClosedRange<Double>, _ fallback: Double) -> Double {
+            value.isFinite ? min(range.upperBound, max(range.lowerBound, value)) : fallback
+        }
+        var result = self
+        result.silenceThresholdDB = bound(silenceThresholdDB, -60 ... -24, -42)
+        result.silencePadding = bound(silencePadding, 0.05 ... 0.3, 0.12)
+        result.minimumSilence = max(result.silencePadding * 2 + 0.08, bound(minimumSilence, 0.4 ... 2.0, 0.65))
+        result.transientSpacing = bound(transientSpacing, 0.2 ... 2.0, 0.35)
+        result.highlightFraction = bound(highlightFraction, 0.2 ... 0.8, 0.4)
+        return result
+    }
+}
+
+struct SmartClipEditRequest: Identifiable {
+    let id = UUID()
+    let clip: EditClip
+    let mode: SmartClipEditMode
 }
 
 struct SmartClipEditPlan: Identifiable {
@@ -574,6 +602,36 @@ struct SmartClipEditPlan: Identifiable {
     }
     var hasEffectiveChange: Bool {
         mode.removesTime ? removedDuration > 0.05 && !ranges.isEmpty : ranges.count > 1
+    }
+
+    // 제거 모드는 제외할 구간, 분할 모드는 실제 경계만 제시합니다.
+    // 검토 결과는 새 계획이며 원본의 후보 배열과 프로젝트를 변경하지 않습니다.
+    var reviewCandidates: [Range<Double>] {
+        if !mode.removesTime { return ranges.dropLast().map { $0.upperBound..<$0.upperBound } }
+        var removed: [Range<Double>] = []
+        var cursor = 0.0
+        for part in ranges {
+            if part.lowerBound > cursor + 0.000001 { removed.append(cursor..<part.lowerBound) }
+            cursor = part.upperBound
+        }
+        if original.duration > cursor + 0.000001 { removed.append(cursor..<original.duration) }
+        return removed
+    }
+
+    func reviewed(including indices: Set<Int>) -> Self? {
+        let selected = reviewCandidates.enumerated().filter { indices.contains($0.offset) }.map(\.element)
+        guard !selected.isEmpty else { return nil }
+        var kept: [Range<Double>] = []
+        var cursor = 0.0
+        for candidate in selected {
+            if candidate.lowerBound > cursor + 0.000001 { kept.append(cursor..<candidate.lowerBound) }
+            cursor = candidate.upperBound
+        }
+        if original.duration > cursor + 0.000001 { kept.append(cursor..<original.duration) }
+        // 분할 모드의 후보는 0폭 경계이므로 동일 알고리즘이 연속 구간을 만듭니다.
+        guard !kept.isEmpty, kept.count <= 120, kept.allSatisfy({ $0.upperBound - $0.lowerBound >= 0.08 }) else { return nil }
+        let result = Self(original: original, mode: mode, ranges: kept)
+        return result.hasEffectiveChange ? result : nil
     }
 
     var summary: String {

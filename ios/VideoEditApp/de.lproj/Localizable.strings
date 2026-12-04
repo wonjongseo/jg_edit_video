@@ -2113,3 +2113,45 @@
 
 /* 카탈로그 및 공통 표시 문구 */
 "VHS" = "VHS";
+
+/* Smart edit and caption review */
+"기본값 복원" = "Standardwerte wiederherstellen";
+"분석 시작" = "Analyse starten";
+"선택 구간의 실제 오디오 믹스에서 반복 리듬을 추정합니다. 박자는 검토 후 적용할 수 있습니다." = "Schätzt wiederkehrende Rhythmen aus dem ausgewählten Audiomix. Prüfe die Beats vor dem Anwenden.";
+"선택 클립" = "Ausgewählter Clip";
+"시작 시간 (초)" = "Startzeit (s)";
+"종료 시간 (초)" = "Endzeit (s)";
+"원본 파일은 변경하지 않습니다. 분석 후 원하는 후보만 적용하세요." = "Originaldateien bleiben unverändert. Wende nach der Analyse nur gewünschte Vorschläge an.";
+"인식 범위" = "Erkennungsbereich";
+"인식된 문장을 수정하거나 제외할 수 있습니다. 적용하면 새 자막 트랙을 만들며 기존 자막은 보존합니다." = "Bearbeite oder entferne erkannte Texte. Beim Anwenden entsteht eine neue Untertitelspur; vorhandene Untertitel bleiben erhalten.";
+"자막 내용" = "Untertiteltext";
+"잠긴 레이어의 시간 위치와 원본 파일은 보존합니다. 선택만으로 프로젝트를 변경하지 않습니다." = "Zeitpositionen gesperrter Ebenen und Originaldateien bleiben erhalten. Die Auswahl allein ändert das Projekt nicht.";
+"적용할 후보를 선택해 주세요." = "Wähle die anzuwendenden Vorschläge aus.";
+"전체 프로젝트" = "Gesamtes Projekt";
+"직접 시간 지정" = "Benutzerdefinierter Zeitbereich";
+"프로젝트 안에서 시작보다 큰 종료 시간을 입력해 주세요." = "Gib eine Endzeit nach dem Start innerhalb der Projektdauer ein.";
+"화면 움직임과 음량 변화가 큰 구간을 우선 선택합니다. 실제 남는 길이는 후보에 따라 달라집니다." = "Bevorzugt Abschnitte mit starken Bildbewegungen und Lautstärkeänderungen. Die verbleibende Dauer hängt von den Vorschlägen ab.";
+"무음 기준" = "Stille-Schwellenwert";
+"최소 무음 길이" = "Minimale Stillendauer";
+"음성 보호 여백" = "Sprachschutz-Puffer";
+"최소 분할 간격" = "Minimaler Teilungsabstand";
+"목표 유지 비율" = "Ziel-Anteil beibehalten";
+"선택 결과 · %.2f초 제거 · %lld개 구간 유지" = "Auswahl · %.2f s entfernen · %lld Abschnitte behalten";
+"선택 결과 · %lld개 경계에서 분할" = "Auswahl · an %lld Stellen teilen";
+"제거 후보" = "Entfernungsvorschläge";
+"분할 후보" = "Teilungsvorschläge";
+"자동 자막 검토" = "Automatische Untertitel prüfen";
+"선택한 자막 %lld개" = "%lld Untertitel ausgewählt";
+"파일 앱에서 선택" = "Aus der Dateien-App wählen";
+"무음·저음량 구간 제거" = "Stille und leise Abschnitte entfernen";
+"음량 급상승 분할" = "Bei Lautstärkespitzen teilen";
+"음악 박자 추정 분할" = "An geschätzten Musikbeats teilen";
+"화면·음량 변화 구간 추출" = "Bild- und Lautstärkeänderungen extrahieren";
+"분석 기반 편집" = "Analysebasierte Bearbeitung";
+"삽입 위치가 변경되었습니다. 다시 선택해 주세요." = "Die Einfügeposition wurde geändert. Wähle sie erneut aus.";
+"%.0f dBFS" = "%.0f dBFS";
+"%.2f" = "%.2f";
+"설정한 무음·저음량 기준에 맞는 안전한 제거 구간이 없습니다. 전체가 조용하거나 한 번에 처리할 구간이 너무 많으면 삭제하지 않습니다." = "Keine sicheren Abschnitte entsprechen den gewählten Stillekriterien. Bei durchgehend leisen Clips oder zu vielen Abschnitten wird nichts entfernt.";
+"기기의 설정에서 원하는 언어의 받아쓰기 및 음성 인식 권한을 확인하세요. 언어를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다." = "Prüfe in den Geräteeinstellungen Diktat und Spracherkennungsberechtigungen für die gewünschte Sprache. Das Hinzufügen einer Sprache garantiert keine Offline-Erkennung. Die Sprachenliste wird bei der Rückkehr zur App aktualisiert.";
+"%@ · 오프라인 미지원" = "%@ · Offline nicht verfügbar";
+"자동 자막 처리에 실패했습니다." = "Automatische Untertitel konnten nicht verarbeitet werden.";

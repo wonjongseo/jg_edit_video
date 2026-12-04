@@ -112,11 +112,8 @@ extension EditorView {
     }
 
     func presentAddMediaSource() {
-        #if targetEnvironment(macCatalyst)
-        showMacAddSource = true
-        #else
-        showAddPicker = true
-        #endif
+        if EditorPlatformUI.usesFileMediaPicker { showMacAddSource = true }
+        else { showAddPicker = true }
     }
 
     func resetMacMediaInsertion() {
@@ -125,12 +122,14 @@ extension EditorView {
     }
 
     func appendFileMedia(_ urls: [URL]) async {
+        let revision = editorProject
+        let projectID = revision.project.id
         defer { importing = false; resetMacMediaInsertion() }
         var imported: [EditClip] = []
         var accepted = false
         defer {
             if !accepted {
-                for clip in imported { try? FileManager.default.removeItem(at: library.mediaURL(for: clip, projectID: project.id)) }
+                for clip in imported { try? FileManager.default.removeItem(at: library.mediaURL(for: clip, projectID: projectID)) }
             }
         }
         do {
@@ -138,7 +137,12 @@ extension EditorView {
                 importError = "레이아웃에 필요한 미디어 개수를 확인해 주세요."
                 return
             }
-            imported = try await library.importClips(from: urls, projectID: project.id)
+            imported = try await library.importClips(from: urls, projectID: projectID)
+            try Task.checkCancellation()
+            guard editorProject == revision else {
+                importError = FrameLocalization.text("삽입 위치가 변경되었습니다. 다시 선택해 주세요.")
+                return
+            }
             if addingVideoLayer {
                 guard insertVideoLayers(imported) else { return }
             } else {
@@ -154,7 +158,8 @@ extension EditorView {
                 activeTool = "자르기"; playhead = time
             }
             accepted = true; persist(); refreshPreview()
-        } catch { importError = error.localizedDescription }
+        } catch is CancellationError { }
+        catch { importError = error.localizedDescription }
     }
 
     private func insertVideoLayers(_ clips: [EditClip]) -> Bool {

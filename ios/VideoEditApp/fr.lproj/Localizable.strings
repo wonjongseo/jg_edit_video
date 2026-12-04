@@ -2113,3 +2113,45 @@
 
 /* 카탈로그 및 공통 표시 문구 */
 "VHS" = "VHS";
+
+/* Smart edit and caption review */
+"기본값 복원" = "Rétablir les valeurs par défaut";
+"분석 시작" = "Lancer l’analyse";
+"선택 구간의 실제 오디오 믹스에서 반복 리듬을 추정합니다. 박자는 검토 후 적용할 수 있습니다." = "Estime les rythmes répétitifs du mixage sélectionné. Vérifiez les temps avant de les appliquer.";
+"선택 클립" = "Clip sélectionné";
+"시작 시간 (초)" = "Début (s)";
+"종료 시간 (초)" = "Fin (s)";
+"원본 파일은 변경하지 않습니다. 분석 후 원하는 후보만 적용하세요." = "Les fichiers d’origine restent inchangés. Appliquez uniquement les propositions souhaitées après l’analyse.";
+"인식 범위" = "Plage de reconnaissance";
+"인식된 문장을 수정하거나 제외할 수 있습니다. 적용하면 새 자막 트랙을 만들며 기존 자막은 보존합니다." = "Modifiez ou excluez le texte reconnu. L’application crée une nouvelle piste et conserve les sous-titres existants.";
+"자막 내용" = "Texte du sous-titre";
+"잠긴 레이어의 시간 위치와 원본 파일은 보존합니다. 선택만으로 프로젝트를 변경하지 않습니다." = "Les positions des calques verrouillés et les fichiers d’origine sont conservés. La sélection seule ne modifie pas le projet.";
+"적용할 후보를 선택해 주세요." = "Sélectionnez les propositions à appliquer.";
+"전체 프로젝트" = "Projet entier";
+"직접 시간 지정" = "Plage personnalisée";
+"프로젝트 안에서 시작보다 큰 종료 시간을 입력해 주세요." = "Saisissez une fin postérieure au début, dans la durée du projet.";
+"화면 움직임과 음량 변화가 큰 구간을 우선 선택합니다. 실제 남는 길이는 후보에 따라 달라집니다." = "Privilégie les sections aux mouvements et variations de volume importants. La durée conservée dépend des propositions.";
+"무음 기준" = "Seuil de silence";
+"최소 무음 길이" = "Durée minimale de silence";
+"음성 보호 여백" = "Marge de protection de la voix";
+"최소 분할 간격" = "Intervalle minimal de coupe";
+"목표 유지 비율" = "Proportion cible conservée";
+"선택 결과 · %.2f초 제거 · %lld개 구간 유지" = "Sélection · retirer %.2f s · conserver %lld segments";
+"선택 결과 · %lld개 경계에서 분할" = "Sélection · scinder à %lld points";
+"제거 후보" = "Propositions de suppression";
+"분할 후보" = "Propositions de coupe";
+"자동 자막 검토" = "Vérifier les sous-titres automatiques";
+"선택한 자막 %lld개" = "%lld sous-titres sélectionnés";
+"파일 앱에서 선택" = "Choisir dans Fichiers";
+"무음·저음량 구간 제거" = "Retirer les passages silencieux et faibles";
+"음량 급상승 분할" = "Scinder aux pics de volume";
+"음악 박자 추정 분할" = "Scinder aux temps musicaux estimés";
+"화면·음량 변화 구간 추출" = "Extraire les variations d’image et de volume";
+"분석 기반 편집" = "Montage basé sur l’analyse";
+"삽입 위치가 변경되었습니다. 다시 선택해 주세요." = "Le point d’insertion a changé. Sélectionnez-le à nouveau.";
+"%.0f dBFS" = "%.0f dBFS";
+"%.2f" = "%.2f";
+"설정한 무음·저음량 기준에 맞는 안전한 제거 구간이 없습니다. 전체가 조용하거나 한 번에 처리할 구간이 너무 많으면 삭제하지 않습니다." = "Aucun segment sûr ne correspond aux critères de silence. Rien n’est supprimé si tout le clip est silencieux ou si les segments sont trop nombreux.";
+"기기의 설정에서 원하는 언어의 받아쓰기 및 음성 인식 권한을 확인하세요. 언어를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다." = "Vérifiez la dictée et les autorisations de reconnaissance vocale de la langue souhaitée dans les réglages de l’appareil. L’ajout d’une langue ne garantit pas la reconnaissance hors ligne. La liste est actualisée au retour dans l’app.";
+"%@ · 오프라인 미지원" = "%@ · Hors ligne indisponible";
+"자동 자막 처리에 실패했습니다." = "Échec du traitement des sous-titres automatiques.";

@@ -122,6 +122,10 @@ struct EditorView: View {
     @State var showCaptionLanguagePicker = false
     @State var captionLanguageTranslateAfter = false
     @State var pendingCaptionLocale: String?
+    @State var pendingCaptionRange: Range<Double>?
+    @State var captionReview: CaptionGenerationReview?
+    @State var captionReviewBase: EditorProjectState?
+    @State var captionPendingTranslationIDs: Set<UUID> = []
     @State var showSubtitleTranslation = false
     @State var subtitleTranslationSelection: Set<UUID> = []
     @State var subtitleDocument = SubtitleDocument(text: "")
@@ -442,6 +446,8 @@ struct EditorView: View {
     @State var advancedVisualPlayAfterBuild = false
     @State var advancedVisualBuiltDraft: AdvancedVisualDraft?
     @State var advancedTimeRequest: AdvancedTimeRequest?
+    @State var smartEditRequest: SmartClipEditRequest?
+    @State var pendingSmartEditOptions: (SmartClipEditRequest, SmartClipAnalysisOptions)?
     @State var smartEditPlan: SmartClipEditPlan?
     @State var smartEditBase: EditorProjectState?
     @State var showEditingTemplates = false
@@ -628,6 +634,7 @@ struct EditorView: View {
         }
         if phase == .background {
             captionRecognitionTask?.cancel()
+            advancedTask?.cancel()
             if trimDragClipID != nil { scrubNeedsResumeSeek = true }
             cancelMainTrim()
             cancelTrackTrim(restorePreview: false)
@@ -720,8 +727,10 @@ struct EditorView: View {
         advancedVisualRefresh?.cancel()
         advancedTask?.cancel()
         captionRecognitionTask?.cancel()
+        captionReview = nil; captionReviewBase = nil; captionPendingTranslationIDs = []
         textDictation.cancel()
         if textMode { finishTextMode(save: false) }
+        smartEditRequest = nil; pendingSmartEditOptions = nil
         smartEditPlan = nil; smartEditBase = nil
         effectRefreshTask?.cancel()
         transitionRefreshTask?.cancel(); transitionRefreshTask = nil
@@ -842,10 +851,9 @@ struct EditorView: View {
     }
 
     private var editorMediaImportContent: AnyView {
-        #if targetEnvironment(macCatalyst)
-        return AnyView(editorAudioLinkContent
+        AnyView(editorAudioLinkContent
         .confirmationDialog("미디어 가져오기", isPresented: $showMacAddSource, titleVisibility: .visible) {
-            Button("Finder에서 선택") { showMacAddImporter = true }
+            Button(EditorPlatformUI.isDesktop ? FrameLocalization.text("Finder에서 선택") : FrameLocalization.text("파일 앱에서 선택")) { showMacAddImporter = true }
             Button("사진 보관함") { showAddPicker = true }
             Button("취소", role: .cancel) { resetMacMediaInsertion() }
         }
@@ -857,12 +865,9 @@ struct EditorView: View {
                 Task { await appendFileMedia(urls) }
             case .failure(let error):
                 resetMacMediaInsertion()
-                importError = error.localizedDescription
+                if (error as NSError).code != NSUserCancelledError { importError = error.localizedDescription }
             }
         })
-        #else
-        return editorAudioLinkContent
-        #endif
     }
 
     private var editorMediaPickerContent: AnyView {
@@ -884,32 +889,24 @@ struct EditorView: View {
                     Task { await appendAssets(assets) }
                 }
         }
+        .sheet(item: $smartEditRequest, onDismiss: {
+            if let (request, options) = pendingSmartEditOptions {
+                pendingSmartEditOptions = nil
+                runSmartClipEdit(request, options: options)
+            }
+        }) { request in
+            SmartClipAnalysisPanel(mode: request.mode) { options in
+                pendingSmartEditOptions = (request, options)
+                smartEditRequest = nil
+            } onCancel: {
+                smartEditRequest = nil
+            }
+        }
         .sheet(item: $smartEditPlan, onDismiss: { smartEditBase = nil }) { plan in
-            NavigationStack {
-                List {
-                    Section("분석 결과") { Text(plan.summary) }
-                    Section(plan.mode.removesTime ? "유지할 구간" : "분할될 구간") {
-                        ForEach(Array(plan.ranges.enumerated()), id: \.offset) { index, range in
-                            HStack {
-                                Text("\(index + 1).")
-                                Text("\(range.lowerBound.timeLabel) – \(range.upperBound.timeLabel)")
-                                Spacer()
-                                Text(String(format: "%.2f초", range.upperBound - range.lowerBound))
-                                    .foregroundStyle(.secondary)
-                            }.monospacedDigit()
-                        }
-                    }
-                    Section { Text("시간은 선택한 영상의 시작 기준이며, 적용 전에는 원본과 프로젝트가 변경되지 않습니다.").font(.footnote) }
-                }
-                .navigationTitle(plan.mode.rawValue)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("취소") { smartEditPlan = nil; smartEditBase = nil }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("적용") { confirmSmartClipEdit() }
-                    }
-                }
+            SmartClipReviewPanel(plan: plan) { reviewed in
+                confirmSmartClipEdit(reviewed)
+            } onCancel: {
+                smartEditPlan = nil; smartEditBase = nil
             }
         }
         .sheet(item: $advancedTimeRequest) { request in
@@ -1045,12 +1042,32 @@ struct EditorView: View {
         .sheet(isPresented: $showCaptionLanguagePicker, onDismiss: {
             if let locale = pendingCaptionLocale {
                 pendingCaptionLocale = nil
-                generateCaptions(locale: locale, translateAfter: captionLanguageTranslateAfter)
+                let range = pendingCaptionRange
+                pendingCaptionRange = nil
+                generateCaptions(locale: locale, translateAfter: captionLanguageTranslateAfter, range: range)
             }
         }) {
             CaptionLanguagePicker(translateAfter: captionLanguageTranslateAfter,
-                                  useMixedAudio: $captionUseMixedAudio, shortSegments: $captionShortSegments) { locale in
+                                  useMixedAudio: $captionUseMixedAudio, shortSegments: $captionShortSegments,
+                                  duration: project.duration, selectedRange: selectedClip.map {
+                                      clipStart($0)..<(clipStart($0) + $0.duration)
+                                  }) { locale, range in
                 pendingCaptionLocale = locale
+                pendingCaptionRange = range
+            }
+        }
+        .sheet(item: $captionReview, onDismiss: {
+            captionReviewBase = nil
+            if !captionPendingTranslationIDs.isEmpty {
+                subtitleTranslationSelection = captionPendingTranslationIDs
+                captionPendingTranslationIDs = []
+                showSubtitleTranslation = true
+            }
+        }) { review in
+            CaptionReviewPanel(review: review) { selected in
+                applyCaptionReview(review, rows: selected)
+            } onCancel: {
+                captionReview = nil; captionReviewBase = nil
             }
         }
         .sheet(isPresented: $showTimelineManager) { timelineManager }

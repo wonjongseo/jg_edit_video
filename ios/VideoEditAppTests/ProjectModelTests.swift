@@ -6488,6 +6488,76 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.duration, 4)
     }
 
+    func testSmartReviewSelectsOnlyApprovedRemovalOrSplit() throws {
+        let clip = EditClip(fileName: "review.mp4", sourceDuration: 10, end: 10)
+        let removal = SmartClipEditPlan(original: clip, mode: .silence, ranges: [0..<2, 4..<6, 8..<10])
+        XCTAssertEqual(removal.reviewCandidates, [2..<4, 6..<8])
+        XCTAssertNil(removal.reviewed(including: []))
+        let reviewed = try XCTUnwrap(removal.reviewed(including: [1]))
+        XCTAssertEqual(reviewed.ranges, [0..<6, 8..<10])
+        XCTAssertEqual(reviewed.removedDuration, 2)
+        let split = SmartClipEditPlan(original: clip, mode: .beats, ranges: [0..<2, 2..<5, 5..<10])
+        XCTAssertEqual(try XCTUnwrap(split.reviewed(including: [1])).ranges, [0..<5, 5..<10])
+        var project = EditProject(name: "review", clips: [clip])
+        XCTAssertEqual(project.clips, [clip])
+        XCTAssertTrue(project.applySmartClipEdit(reviewed))
+        XCTAssertEqual(project.duration, 8)
+        XCTAssertEqual(removal.ranges, [0..<2, 4..<6, 8..<10])
+    }
+
+    func testSmartAnalysisSettingsChangeSilenceCandidates() throws {
+        var options = SmartClipAnalysisOptions()
+        options.silenceThresholdDB = -100
+        options.silencePadding = 0.3
+        options.minimumSilence = 0.4
+        options.highlightFraction = 1
+        XCTAssertEqual(options.validated.silenceThresholdDB, -60)
+        XCTAssertGreaterThanOrEqual(options.validated.minimumSilence, 0.68 - 0.000001)
+        XCTAssertEqual(options.validated.highlightFraction, 0.8)
+        var peaks = [Float](repeating: 0.2, count: 1000)
+        for index in 300..<600 { peaks[index] = 0.01 }
+        let waveform = AudioWaveform(start: 0, duration: 10, peaks: peaks)
+        let defaultRanges = try XCTUnwrap(waveform.smartEditRanges(clipStart: 0, clipEnd: 10, speed: 1, mode: .silence))
+        XCTAssertEqual(defaultRanges, [0..<10])
+        let adjusted = try XCTUnwrap(waveform.smartEditRanges(clipStart: 0, clipEnd: 10, speed: 1, mode: .silence,
+            options: SmartClipAnalysisOptions(silenceThresholdDB: -30)))
+        XCTAssertEqual(adjusted.count, 2)
+        XCTAssertEqual(adjusted[0].upperBound, 3.12, accuracy: 0.02)
+        XCTAssertEqual(adjusted[1].lowerBound, 5.88, accuracy: 0.02)
+    }
+
+    func testCaptionSelectedScopeAndBoundedMixedAudioWindows() throws {
+        let clip = EditClip(fileName: "scope.mp4", sourceDuration: 15, start: 3, end: 13, speed: 2)
+        XCTAssertEqual(CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: 10, scope: 11..<13), 5..<9)
+        XCTAssertNil(CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: 10, scope: 15..<17))
+        XCTAssertEqual(CaptionRecognitionPolicy.scope(-1..<20, duration: 10), 0..<10)
+        XCTAssertNil(CaptionRecognitionPolicy.scope(11..<20, duration: 10))
+        XCTAssertEqual(CaptionRecognitionPolicy.mixedWindows(30..<300), [30..<150, 150..<270, 270..<300])
+    }
+
+    func testCaptionReviewEditsExcludesAndClampsBeforeApply() {
+        let cues = [SubtitleCue(start: 1, end: 3, text: "one"), SubtitleCue(start: 3, end: 4, text: "two"),
+                    SubtitleCue(start: 4, end: 6, text: "three"), SubtitleCue(start: 6, end: 7, text: "four")]
+        var rows = CaptionReviewRow.rows(from: cues)
+        rows[0].text = " corrected "
+        rows[1].included = false
+        rows[2].text = "  "
+        let approved = CaptionReviewRow.approved(rows, scope: 2..<6.5)
+        XCTAssertEqual(approved, [SubtitleCue(start: 2, end: 3, text: "corrected"), SubtitleCue(start: 6, end: 6.5, text: "four")])
+        XCTAssertEqual(cues[0].text, "one")
+    }
+
+    func testAdaptiveAppleWorkspaceAndFrameAccurateKeyboard() {
+        XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width: 820, height: 650), tablet: true))
+        XCTAssertFalse(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width: 500, height: 900), tablet: true))
+        XCTAssertTrue(EditorAdaptiveLayout.usesFullWidthTimeline(CGSize(width: 920, height: 520), desktop: true))
+        XCTAssertTrue(EditorAdaptiveLayout.usesWideInspector(CGSize(width: 920, height: 450), desktop: true))
+        XCTAssertFalse(EditorAdaptiveLayout.usesWideInspector(CGSize(width: 700, height: 900), tablet: true))
+        XCTAssertEqual(TimelineKeyboardPolicy.steppedTime(1, direction: 1, frameDuration: 1.0 / 60, bounds: 0...2), 1 + 1.0 / 60, accuracy: 0.000001)
+        XCTAssertEqual(TimelineKeyboardPolicy.steppedTime(0, direction: -1, frameDuration: 1.0 / 60, bounds: 0...2), 0)
+        XCTAssertEqual(TimelineKeyboardPolicy.steppedTime(2, direction: 1, frameDuration: 1.0 / 60, bounds: 0...2), 2)
+    }
+
     func testSmartEditInputAndNoChangeFeedback() throws {
         let clip = EditClip(fileName: "a.mp4", sourceDuration: 10, end: 10)
         let project = EditProject(name: "feedback", clips: [clip])

@@ -61,6 +61,38 @@ struct SubtitleCue: Equatable {
     var text: String
 }
 
+
+// 자동 인식 결과는 명시적인 적용 전까지 저장되지 않습니다.
+struct CaptionGenerationReview: Identifiable {
+    let id = UUID()
+    let cues: [SubtitleCue]
+    let locale: String
+    let shortSegments: Bool
+    let translateAfter: Bool
+    let scope: Range<Double>
+}
+
+struct CaptionReviewRow: Identifiable, Equatable {
+    let id: Int
+    let original: SubtitleCue
+    var text: String
+    var included = true
+
+    static func rows(from cues: [SubtitleCue]) -> [Self] {
+        cues.enumerated().map { Self(id: $0.offset, original: $0.element, text: $0.element.text) }
+    }
+
+    static func approved(_ rows: [Self], scope: Range<Double>) -> [SubtitleCue] {
+        let cues = rows.compactMap { row -> SubtitleCue? in
+            let value = row.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let start = max(scope.lowerBound, row.original.start), end = min(scope.upperBound, row.original.end)
+            guard row.included, !value.isEmpty, start.isFinite, end.isFinite, end > start else { return nil }
+            return SubtitleCue(start: start, end: end, text: value)
+        }
+        return cues.sorted { $0.start < $1.start }
+    }
+}
+
 enum SubtitleError: LocalizedError {
     case invalidFile
     case outsideProject

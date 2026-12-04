@@ -50,7 +50,8 @@ struct AudioWaveform: Sendable {
     }
 
     static func analyzeSelection(url: URL, start: Double, duration: Double, speed: Double,
-                                 mode: SmartClipEditMode) async throws -> [Range<Double>]? {
+                                 mode: SmartClipEditMode, options: SmartClipAnalysisOptions = .init(),
+                                 progress: (@MainActor (Double) -> Void)? = nil) async throws -> [Range<Double>]? {
         guard start.isFinite, speed.isFinite, speed >= 0.25, speed <= 10 else { return nil }
         let windows = smartEditWindows(duration: duration)
         var all: [Range<Double>] = []
@@ -65,7 +66,7 @@ struct AudioWaveform: Sendable {
             guard from >= waveform.start-0.001, to <= waveform.start+waveform.duration+0.001 else {
                 throw ProjectError.cannotReadSelectedMedia
             }
-            let local = waveform.smartEditRanges(clipStart: from, clipEnd: to, speed: speed, mode: mode)
+            let local = waveform.smartEditRanges(clipStart: from, clipEnd: to, speed: speed, mode: mode, options: options)
             if let local, !local.isEmpty {
                 effective = effective || (mode.removesTime
                     ? local.reduce(0.0) { $0+$1.upperBound-$1.lowerBound } < length-0.05 : local.count > 1)
@@ -79,6 +80,7 @@ struct AudioWaveform: Sendable {
                     all[all.count-1] = previous.lowerBound..<next.upperBound
                 } else { all.append(next) }
             }
+            await progress?(min(1, window.upperBound / duration))
         }
         return effective && !all.isEmpty ? all : nil
     }
@@ -120,7 +122,8 @@ struct AudioWaveform: Sendable {
 
     // 원본 시간축 피크를 사용하여 후보만 계산합니다. 음성/음악 분류 모델이 아닙니다.
     func smartEditRanges(clipStart: Double, clipEnd: Double, speed: Double,
-                         mode: SmartClipEditMode) -> [Range<Double>]? {
+                         mode: SmartClipEditMode, options: SmartClipAnalysisOptions = .init()) -> [Range<Double>]? {
+        let options = options.validated
         guard smartEditInputIssue(clipStart: clipStart, clipEnd: clipEnd, speed: speed, mode: mode) == nil else { return nil }
         let bin = duration / Double(peaks.count)
         let length = (clipEnd - clipStart) / speed
@@ -136,7 +139,7 @@ struct AudioWaveform: Sendable {
         case .highlights:
             return highlightRanges(first: first, last: last, bin: bin / speed, length: length, origin: time(first))
         case .silence:
-            let threshold = Float(pow(10.0, -42.0 / 20))
+            let threshold = Float(pow(10.0, options.silenceThresholdDB / 20))
             var quietStart: Int? = nil
             var removals: [Range<Double>] = []
             // 급격한 음성 자르기를 방지하기 위해 0.65초 이상 무음, 양쪽 0.12초 보호.
@@ -145,7 +148,7 @@ struct AudioWaveform: Sendable {
                     if quietStart == nil { quietStart = i }
                 } else if let begin = quietStart {
                     let lo = time(begin), hi = time(i)
-                    if hi - lo >= 0.65 { removals.append((lo + 0.12)..<(hi - 0.12)) }
+                    if hi - lo >= options.minimumSilence { removals.append((lo + options.silencePadding)..<(hi - options.silencePadding)) }
                     quietStart = nil
                 }
             }
@@ -172,7 +175,7 @@ struct AudioWaveform: Sendable {
                 if i >= first + window, current >= 0.12,
                    current >= baseline * 2.5 + 0.04, current > Double(peaks[i - 1]) * 1.5 {
                     let t = time(i)
-                    if t - (cuts.last ?? 0) >= 0.35, length - t >= 0.35, cuts.count < 120 {
+                    if t - (cuts.last ?? 0) >= options.transientSpacing, length - t >= options.transientSpacing, cuts.count < 120 {
                         cuts.append(t)
                     }
                 }
@@ -255,7 +258,7 @@ struct AudioWaveform: Sendable {
     // 최대 600개의 작은 회색 프레임과 오디오 활동도로 장면 변화/움직임 후보를 점수화합니다.
     // 의미 기반 장면 분류는 아니며, 음성이 없는 영상에서도 동작합니다.
     static func activityHighlights(url: URL, start: Double, duration: Double, speed: Double,
-                                   waveform: AudioWaveform?, progress: (@MainActor (Double) -> Void)? = nil) async throws -> [Range<Double>]? {
+                                   waveform: AudioWaveform?, options: SmartClipAnalysisOptions = .init(), progress: (@MainActor (Double) -> Void)? = nil) async throws -> [Range<Double>]? {
         guard start.isFinite, duration.isFinite, duration >= 4, speed.isFinite, speed > 0 else { return nil }
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
@@ -307,7 +310,7 @@ struct AudioWaveform: Sendable {
         }
         guard decoded >= 2 else { throw ProjectError.cannotReadSelectedMedia }
         guard !candidates.isEmpty else { return nil }
-        var budget = max(2, duration*0.4), selected: [Range<Double>] = []
+        var budget = max(2, duration*options.validated.highlightFraction), selected: [Range<Double>] = []
         for (range, _) in candidates.sorted(by: { $0.1 > $1.1 }) where budget > 0 && selected.count < 120 {
             selected.append(range); budget -= range.upperBound-range.lowerBound
         }

@@ -5,11 +5,15 @@ app = Path(__file__).resolve().parents[1] / "VideoEditApp"
 def read(name):
     return (app / name).read_text()
 history = read("Models/EditorHistory.swift")
+caption = read("Views/EditorLayerTools.swift")
+recognition = caption.split("func generateCaptions(", 1)[1].split("func applyCaptionReview(", 1)[0]
+assert "rememberRecent(" not in recognition and "pushUndo()" not in recognition
+
 assert "case .caption, .translationSource, .translationTarget, .dictation: 5" in history
 assert "default: 20" in history and "seen.insert" in history
 assert "defaults.set(recording(id, scope: scope, in: data)" in history
 for name, marker in [
-    ("EditorLayerTools.swift", "rememberRecent(CaptionLanguageCatalog.canonicalIdentifier(locale), scope: .caption)"),
+    ("EditorLayerTools.swift", "rememberRecent(CaptionLanguageCatalog.canonicalIdentifier(review.locale), scope: .caption)"),
     ("EditorSubtitleViews.swift", "if onApply(requested, translated, options)"),
     ("EditorTransitions.swift", "rememberRecent(kind, scope: .transition)"),
     ("EditorEffects.swift", "rememberRecent(effect.kind, scope: .effect)"),

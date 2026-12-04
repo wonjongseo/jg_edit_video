@@ -12,6 +12,13 @@ import Vision
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
+    private var canHandleTimelineKeyboard: Bool {
+        !textMode && !textFocused && !previewLoading && previewError == nil &&
+        player.currentItem != nil && previewObjectDraft == nil && advancedVisualDraft == nil &&
+        timelineRenameID == nil && !importing && !audioBusy && !generatingCaptions &&
+        captionReview == nil && !showSubtitleTranslation && advancedTask == nil && !showExport
+    }
+
     var mediaMetadataKey: String {
         let video = (project.videoLayers ?? []).map { $0.id.uuidString + $0.clip.fileName }
         let audio = project.clips.map(\.fileName) + (project.cues ?? []).map(\.file) + [project.musicFile].compactMap { $0 }
@@ -360,16 +367,18 @@ extension EditorView {
         // Keyboard transport is scoped to the focused timeline, not global shortcuts that
         // would steal Space or arrows from title, caption, numeric and other text inputs.
         .focusable(!textMode && !textFocused)
-        .onKeyPress(keys: [.space, .leftArrow, .rightArrow], phases: .down) { key in
-            guard !textMode, !textFocused, !previewLoading, previewError == nil,
-                  player.currentItem != nil, previewObjectDraft == nil, advancedVisualDraft == nil,
-                  timelineRenameID == nil, !importing, !audioBusy else { return .ignored }
-            switch key.key {
-            case .space: togglePlayback()
-            case .leftArrow: seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - 1.0/30))
-            case .rightArrow: seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0/30))
-            default: return .ignored
-            }
+        .onKeyPress(keys: [.space], phases: .down) { _ in
+            guard canHandleTimelineKeyboard else { return .ignored }
+            togglePlayback()
+            return .handled
+        }
+        .onKeyPress(keys: [.leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
+            guard canHandleTimelineKeyboard else { return .ignored }
+            let lower = detailPlaybackRange?.lowerBound ?? 0
+            let upper = max(lower, detailPlaybackRange?.upperBound ?? editorDuration)
+            let target = TimelineKeyboardPolicy.steppedTime(playhead, direction: key.key == .leftArrow ? -1 : 1,
+                frameDuration: motionFrameDuration, bounds: lower...upper)
+            seek(to: target)
             return .handled
         }
         .alert("트랙 이름 변경", isPresented: Binding(get: { timelineRenameID != nil && !showTimelineManager },
