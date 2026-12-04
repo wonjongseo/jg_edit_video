@@ -1,0 +1,22 @@
+name: Apple localization coverage
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+jobs:
+  localization:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify every language and reject new untranslated copy
+        env:
+          BASE_REVISION: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE_REVISION" ]; then
+            python3 ios/scripts/verify_localizations.py --baseline-ref "$BASE_REVISION"
+          else
+            python3 ios/scripts/verify_localizations.py
+          fi

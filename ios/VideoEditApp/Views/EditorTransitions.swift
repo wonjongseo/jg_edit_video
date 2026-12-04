@@ -327,7 +327,7 @@ extension EditorView {
                     VStack(alignment:.leading,spacing:4) {
                         Text(LocalizedStringKey(entry.title)).font(.system(size:EditorPlatformUI.label(13),weight:selected ? .bold : .semibold)).lineLimit(1)
                             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                        Text(entry.detail).font(.system(size:EditorPlatformUI.label(10))).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
+                        Text(LocalizedStringKey(entry.detail)).font(.system(size:EditorPlatformUI.label(10))).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
                     }
                     Spacer(minLength:0)
                     Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent)

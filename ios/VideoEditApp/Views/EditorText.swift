@@ -154,7 +154,7 @@ extension EditorView {
                 }, restoreAudio: {
                     if scenePhase == .active && editorViewVisible {
                         do { try configurePlaybackAudio() }
-                        catch { showEditorSnackbar("재생 오디오 준비 실패: " + error.localizedDescription, icon: "speaker.slash") }
+                        catch { showEditorSnackbar(FrameLocalization.format("재생 오디오 준비 실패: %@", error.localizedDescription), icon: "speaker.slash") }
                     } else {
                         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
                     }
@@ -167,7 +167,7 @@ extension EditorView {
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
         }
         .disabled(textDictation.phase == .finishing || generatingCaptions || recorder != nil || preparingRecording)
-        .accessibilityLabel(textDictation.isBusy ? "음성 입력 중지" : "음성으로 텍스트 입력")
+        .accessibilityLabel(FrameLocalization.text(textDictation.isBusy ? "음성 입력 중지" : "음성으로 텍스트 입력"))
         .accessibilityIdentifier("editor.textDictation.microphone")
     }
 
@@ -266,7 +266,7 @@ extension EditorView {
                 }.padding(.horizontal, 12).padding(.top, 12)
                 textDictationLanguageControls
                 if let message = textDictation.lastError {
-                    Text(message)
+                    Text(FrameLocalization.text(message))
                         .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 12)
@@ -1069,7 +1069,7 @@ extension EditorView {
                             storeTextPresets(userTextPresets.filter { $0.id != preset.id })
                         } label: {
                             Image(systemName: "trash").foregroundStyle(.red).frame(width: 44, height: 44)
-                        }.accessibilityLabel(preset.name + " 프리셋 삭제")
+                        }.accessibilityLabel(FrameLocalization.format("%@ 프리셋 삭제", preset.name))
                     }
                 }
             }

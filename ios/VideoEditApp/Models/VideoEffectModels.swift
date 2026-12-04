@@ -159,8 +159,7 @@ enum VideoEffectCatalog {
         if !query.isEmpty {
             // 검색은 카테고리와 무관하게 이름, 영문 ID, 카테고리를 모두 대상으로 합니다.
             return entries.filter {
-                $0.title.localizedStandardContains(query) || $0.id.replacingOccurrences(of: "_", with: " ").localizedStandardContains(query)
-                || $0.id.localizedStandardContains(query) || $0.category.rawValue.localizedStandardContains(query)
+                FrameLocalization.catalogMatches(query, fields: [$0.title, $0.id, $0.id.replacingOccurrences(of: "_", with: " "), $0.category.rawValue, $0.detail])
             }
         }
         if category == "최근 사용" { return EditorRecentUsage.ordered(entries, ids: recent, id: \.id) }

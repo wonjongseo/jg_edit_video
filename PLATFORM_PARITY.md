@@ -367,3 +367,8 @@ DATA-002 백업/파일 교환 유지. 실시간 공동 편집·원격 이력 자
 - v1.1.84 AUDIO-001/004/QA-12a: iPhone/iPad/Mac Catalyst 공통 기존 합성 배경 음악 50곡 및 생성 코드 제거, Full/Lite 모두 0곡. 효과음·프로젝트 저장 음원·가져오기/녹음 유지. Android는 내장 음악 카탈로그가 없어 변경 없음. 신규 음악 도입 및 실제 기기 검증 대기.
 
 - v1.1.85 DATA-003/QA-26i: iPhone/iPad/Mac Catalyst 공통 자동/수동 모드, 독립 네트워크/전원 조건(Mac 전원 옵션 없음), 자동 다운로드 및 대기/시간 표시. 실제 Apple SDK 빌드 및 iCloud 다기기 검증 대기. Android 보류.
+
+
+## Apple 다국어 공통 기준 (v1.1.86)
+- iPhone/iPad/Mac Catalyst는 동일 7개 언어 문자열 자원·표시/검색 helper를 사용하고 플랫폼별로 긴 문장, 대체 입력과 VoiceOver, 저장/복원 동작을 검수한다.
+- 신규 UI/카탈로그/오류/접근성 텍스트는 같은 커밋에서 7개 언어 등록 및 정적 검사 통과 필수. 기존 후보 strict gate 및 실제 SDK/기기 검증 대기. Android 코드 변경 및 개발 재개 없음.

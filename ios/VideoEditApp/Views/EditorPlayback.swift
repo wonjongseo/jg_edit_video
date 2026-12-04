@@ -518,7 +518,7 @@ extension EditorView {
             }
             // 취소해도 사용 가능한 원본/완성 프록시로 재생할 수 있습니다.
             if !Task.isCancelled {
-                showEditorSnackbar("프록시 \(prepared.count)/\(urls.count)개 준비 · 나머지는 원본 사용", icon: "film")
+                showEditorSnackbar(FrameLocalization.format("프록시 %lld/%lld개 준비 · 나머지는 원본 사용", prepared.count, urls.count), icon: "film")
             }
             refreshPreview()
         }

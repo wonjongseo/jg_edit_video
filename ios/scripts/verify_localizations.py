@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check registered FRAME language resources and report remaining UI literals.
+"""Check registered FRAME languages and block new untranslated copy.
 
 This is a resource/coverage check, not a translation or UI layout test.
 New languages are discovered from the actual .lproj folders.
@@ -9,16 +9,19 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import subprocess
 
 root = Path(__file__).resolve().parents[1]
 app = root / 'VideoEditApp'
 project = (root / 'VideoEditApp.xcodeproj/project.pbxproj').read_text()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--report-missing', action='store_true')
+parser.add_argument('--strict-complete', action='store_true', help='Fail until every legacy candidate is classified or translated')
+parser.add_argument('--baseline-ref', help='Compare legacy inventory with a previous Git revision; it must not grow')
 args = parser.parse_args()
 
 entry = re.compile(r'^("(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*");$')
-placeholder = re.compile(r'%(?:(\d+)\$)?(?:[-+ 0#]*\d*(?:\.\d+)?)?(lld|ld|llu|lu|d|u|f|@|s)')
+placeholder = re.compile(r'%(?:(\d+)\$)?(?:[-+ 0#]*\d*(?:\.\d+)?)?(lld|ld|llu|lu|lf|d|u|f|@|s)')
 permissions = {'NSSpeechRecognitionUsageDescription', 'NSMicrophoneUsageDescription',
                'NSPhotoLibraryAddUsageDescription', 'NSPhotoLibraryUsageDescription'}
 
@@ -37,7 +40,11 @@ def load(path):
     return result
 
 def formats(value):
-    return Counter(match[1] for match in placeholder.findall(value.replace('%%', '')))
+    matches = placeholder.findall(value.replace('%%', ''))
+    # Explicit positional placeholders may reorder arguments, but changing argument
+    # type/order without positional indices is unsafe. Treat %lf and %f equally.
+    return sorted((int(position) if position else index, 'f' if kind == 'lf' else kind)
+                  for index, (position, kind) in enumerate(matches, 1))
 
 languages = sorted(p.name.removesuffix('.lproj') for p in app.glob('*.lproj'))
 assert {'ko', 'en', 'ja', 'zh-Hans', 'es', 'fr', 'de'}.issubset(languages)
@@ -58,14 +65,157 @@ known_regions = project.split('knownRegions = (', 1)[1].split(');', 1)[0]
 assert all(re.search(r'(?<![\w-])' + re.escape(language) + r'(?![\w-])', known_regions) for language in languages)
 assert all(f'{resource} in Resources' in project for resource in ('Localizable.strings', 'InfoPlist.strings'))
 
-# Coverage is deliberately informational until all legacy UI, formatted strings and catalogs are migrated.
-direct = re.compile(r'(?:Text|Button|Label|Toggle|Picker|Section|TextField|EditorWorkspaceHeader|EditorActionSection|mainClipAction|EditorActionTile)\((?:title: )?"([^"\\\n]+)"')
+# Every new literal that looks like app copy must be translated or explicitly
+# identified as non-UI data. Legacy candidates are inventoried without pretending
+# that a static scan can distinguish every stored identifier from display text.
+# Scan ordinary strings, including interpolated text. Swift comments are skipped.
+literal = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+korean = re.compile('[가-힣]')
+# Also catch English/other-language copy assigned to variables and model fields,
+# not just literal arguments to SwiftUI Text.
+copy_field = re.compile(r'\b(?:title|detail|message|hint|label|placeholder|caption|subtitle|errorDescription|accessibilityLabel|accessibilityHint)\s*[:=]\s*$')
+human_phrase = re.compile(r'[^\W\d_]\s+[^\W\d_]', re.UNICODE)
+direct = re.compile(
+    r'(?:\b(?:Text|Button|Label|Toggle|Picker|Section|TextField|SecureField|'
+    r'EditorWorkspaceHeader|EditorActionSection|mainClipAction|EditorActionTile|'
+    r'LocalizedStringKey|FrameLocalization\.(?:text|format|catalogText))|'
+    r'\.(?:alert|confirmationDialog|accessibilityLabel|accessibilityHint|'
+    r'navigationTitle|help|searchable))\s*\(\s*(?:\w+\s*:\s*)?$')
+# Preserve the old narrow gate as a separately reported coverage measure.
+direct_static = re.compile(r'(?:Text|Button|Label|Toggle|Picker|Section|TextField|EditorWorkspaceHeader|EditorActionSection|mainClipAction|EditorActionTile)\((?:title: )?"([^"\\\n]+)"')
 missing = set()
 for source in (app / 'Views').glob('*.swift'):
-    for key in direct.findall(source.read_text()):
-        if re.search('[가-힣]', key) and key not in base:
-            missing.add(key)
-print(f'Resource check passed; {len(missing)} distinct unmatched direct Korean UI literals in this scan (dynamic strings and catalogs require separate review).')
-if args.report_missing:
-    for key in sorted(missing):
-        print(f'  {key}')
+    missing.update(key for key in direct_static.findall(source.read_text())
+                   if korean.search(key) and key not in base)
+assert not missing, 'Unregistered direct Korean UI literals: ' + repr(sorted(missing))
+
+def registered(key):
+    if key in base:
+        return True
+    # SwiftUI interpolation commonly lowers to these format placeholders.
+    if r'\(' in key:
+        candidates = [key]
+        for _ in range(key.count(r'\(')):
+            candidates = [re.sub(r'\\\([^()]*\)', replacement, candidate, count=1)
+                          for candidate in candidates for replacement in ('%@', '%lld', '%lf', '%d')
+                          if r'\(' in candidate]
+            # Avoid exponential expansion on unusually long copy.
+            if len(candidates) > 256:
+                return False
+        return any(candidate in base for candidate in candidates)
+    return False
+
+def collect_candidates():
+    found = Counter()
+    for source in sorted(app.rglob('*.swift')):
+        relative = str(source.relative_to(app))
+        # Swift source has ordinary literals and occasionally multiline comments.
+        in_comment = False
+        for line in source.read_text(encoding='utf-8').splitlines():
+            if in_comment:
+                if '*/' not in line:
+                    continue
+                line = line.split('*/', 1)[1]
+                in_comment = False
+            if line.lstrip().startswith('//'):
+                continue
+            if line.lstrip().startswith('/*'):
+                if '*/' not in line:
+                    in_comment = True
+                    continue
+                line = line.split('*/', 1)[1]
+            if re.search(r'//\s*l10n-ignore:\s*\S', line):
+                continue
+            for match in literal.finditer(line):
+                raw = match.group()[1:-1]
+                if not raw.strip():
+                    continue
+                try:
+                    key = json.loads(match.group())
+                except ValueError:
+                    key = raw
+                is_direct = bool(direct.search(line[:match.start()]))
+                if not (korean.search(key) or is_direct or copy_field.search(line[:match.start()]) or human_phrase.search(key)):
+                    continue
+                if not registered(key):
+                    found[(relative, key)] += 1
+    for relative in ('StickerPack.json', 'BuiltInGIFs/catalog.json',
+                     'ResourcesLite/StickerPack.json', 'ResourcesLite/BuiltInGIFs/catalog.json'):
+        for item in json.loads((app / relative).read_text(encoding='utf-8')):
+            for field in ('title', 'category'):
+                key = item[field]
+                if key in base:
+                    continue
+                for part in key.split(' · '):
+                    if part not in base:
+                        found[(relative, part)] += 1
+    return found
+
+# These known catalog structures have explicit display fields, including single
+# English words. Do not permit any missing catalog key as legacy debt.
+def catalog_display_keys():
+    models = app / 'Models'
+    keys = set()
+    for name in ('ColorFilters.swift', 'VideoEffectModels.swift', 'StickerCatalogModels.swift'):
+        source = (models / name).read_text(encoding='utf-8')
+        keys.update(re.findall(r'\b(?:title|detail|category):\s*"([^"\\]+)"', source))
+        if name != 'StickerCatalogModels.swift':
+            category_block = source.split('enum Category:', 1)[1].split('}', 1)[0]
+            keys.update(re.findall(r'=\s*"([^"\\]+)"', category_block))
+    source = (models / 'ColorFilters.swift').read_text(encoding='utf-8')
+    keys.update(re.findall(r'\bgrade\(\s*"[^"]+"\s*,\s*"([^"]+)"', source))
+    source = (models / 'TransitionModels.swift').read_text(encoding='utf-8')
+    entries = source.split('static let entries:', 1)[1].split('static let categories', 1)[0]
+    # The transition tuple is ID, title, detail, category, icon.
+    for match in re.findall(r'\.init\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",', entries):
+        keys.update(match[1:4])
+    source = (models / 'AudioCatalog.swift').read_text(encoding='utf-8')
+    source = source.split('static let fullSoundCategories:', 1)[1].split('static let effects:', 1)[0]
+    keys.update(re.findall(r'"([^"]+)"', source))
+    source = (models / 'StickerCatalogModels.swift').read_text(encoding='utf-8')
+    keys.update(re.findall(r'emojis\("([^"]+)"', source))
+    keys.update(re.findall(r'\("[^"]+",\s*"([^"]+)",\s*"[^"]+"\)', source))
+    for relative in ('StickerPack.json', 'BuiltInGIFs/catalog.json',
+                     'ResourcesLite/StickerPack.json', 'ResourcesLite/BuiltInGIFs/catalog.json'):
+        for item in json.loads((app / relative).read_text(encoding='utf-8')):
+            keys.update(item[field] for field in ('title', 'category'))
+    return keys
+
+catalog_keys = catalog_display_keys()
+missing_catalog = sorted(key for key in catalog_keys
+                         if key not in base and not all(part in base for part in key.split(' · ')))
+assert not missing_catalog, 'Unregistered catalog display keys: ' + repr(missing_catalog)
+print(f'Catalog display coverage passed: {len(catalog_keys)} distinct display keys.')
+
+candidates = collect_candidates()
+baseline_file = Path(__file__).with_name('localization_existing_debt.json')
+legacy = Counter({(row['file'], row['key']): row['count']
+                  for row in json.loads(baseline_file.read_text(encoding='utf-8'))})
+if args.baseline_ref and set(args.baseline_ref) != {'0'}:
+    repo = root.parent
+    relative = str(baseline_file.relative_to(repo))
+    previous_tree = subprocess.run(['git', 'cat-file', '-e', args.baseline_ref + '^{commit}'],
+                                   cwd=repo, capture_output=True)
+    assert previous_tree.returncode == 0, f'Cannot verify baseline Git reference: {args.baseline_ref}'
+    previous_file = subprocess.run(['git', 'show', args.baseline_ref + ':' + relative],
+                                   cwd=repo, capture_output=True, text=True)
+    if previous_file.returncode == 0:
+        previous = Counter({(row['file'], row['key']): row['count']
+                            for row in json.loads(previous_file.stdout)})
+        assert not legacy - previous, 'Existing localization debt inventory must not grow.'
+    else:
+        print('Previous revision predates the localization debt inventory.')
+new = candidates - legacy
+print(f'Resource check passed; {len(missing)} unmatched direct Korean UI literals.')
+print(f'Legacy unresolved candidates: {len(candidates - new)} distinct file/key pairs; '
+      f'{sum((candidates - new).values())} occurrences (includes non-UI data; manual classification required).')
+if args.report_missing or args.strict_complete:
+    for (file, key), count in sorted(candidates.items()):
+        print(f'  {file}: {key} ({count})')
+if new:
+    for (file, key), count in sorted(new.items()):
+        print(f'NEW untranslated candidate: {file}: {key} (+{count})')
+    raise SystemExit('Register translations in every language; for non-UI data only, document // l10n-ignore: reason.')
+if args.strict_complete and candidates:
+    raise SystemExit('Full coverage gate failed: classify/translate remaining existing candidates.')
+print('New localization coverage gate passed.')

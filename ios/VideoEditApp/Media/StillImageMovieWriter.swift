@@ -135,9 +135,9 @@ enum StillImageError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidImage: "선택한 사진을 읽을 수 없습니다."
-        case .cannotCreateVideo: "사진 클립을 만들 수 없습니다."
-        case .writer(let message): "사진 클립 생성 실패: \(message)"
+        case .invalidImage: FrameLocalization.text("선택한 사진을 읽을 수 없습니다.")
+        case .cannotCreateVideo: FrameLocalization.text("사진 클립을 만들 수 없습니다.")
+        case .writer(let message): FrameLocalization.format("사진 클립 생성 실패: %@", message)
         }
     }
 }

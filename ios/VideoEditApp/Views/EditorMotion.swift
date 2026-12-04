@@ -1057,7 +1057,7 @@ extension EditorView {
                  : "새 키는 자동으로 추가되지 않습니다. 마름모를 눌러 키를 만든 후 값을 조절하세요.")
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let message = motionManageMessage { Text(message).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
+            if let message = motionManageMessage { Text(FrameLocalization.text(message)).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
             HStack {
                 Button(motionCopiedValue == nil ? "현재 값 복사" : "복사됨 · 다시 복사", systemImage: motionCopiedValue == nil ? "doc.on.doc" : "checkmark.circle") { copyCurrentMotionValues() }
                     .disabled(!motionCursorInRange || wantsPlayback || motionPlayAfterBuild)
@@ -1473,7 +1473,7 @@ extension EditorView {
                     }
                 }
             }.disabled(motionUserPresets.isEmpty)
-            if let message = motionManageMessage { Text(message).font(.caption).foregroundStyle(AppTheme.secondaryText) }
+            if let message = motionManageMessage { Text(FrameLocalization.text(message)).font(.caption).foregroundStyle(AppTheme.secondaryText) }
         }.font(.system(size: 11,weight: .medium)).tint(AppTheme.accent).disabled(!motionCanEdit)
     }
 

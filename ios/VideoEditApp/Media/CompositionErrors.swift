@@ -19,7 +19,7 @@ enum ExportError: LocalizedError {
         switch self {
         case .cannotCreateTrack: FrameLocalization.text("영상 또는 오디오 트랙을 만들지 못했습니다.")
         case .exportFailed: FrameLocalization.text("영상 내보내기에 실패했습니다.")
-        case .unsupportedQuality(let quality): "이 기기에서 \(quality) MP4 출력을 지원하지 않습니다. 다른 해상도를 선택해 주세요."
+        case .unsupportedQuality(let quality): FrameLocalization.format("이 기기에서 %@ MP4 출력을 지원하지 않습니다. 다른 해상도를 선택해 주세요.", quality)
         case .noClips: FrameLocalization.text("내보낼 영상 클립이 없습니다.")
         case .invalidTargetSize: FrameLocalization.text("목표 용량에 맞는 비트레이트를 설정할 수 없습니다. 목표 용량을 조정해 주세요.")
         case .unsupportedVideoSettings: FrameLocalization.text("선택한 코덱, HDR 또는 비트레이트를 이 기기에서 인코딩하지 못했습니다. 설정을 변경해 다시 시도해 주세요.")
@@ -42,12 +42,12 @@ enum CompositionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingMedia(let file): "원본 영상 파일을 찾을 수 없습니다: \(file)"
-        case .noVideoTrack(let file): "영상 트랙을 읽을 수 없습니다: \(file)"
-        case .invalidClipRange(let file): "클립의 시작/종료 구간이 원본 영상 범위를 벗어났습니다: \(file)"
-        case .invalidDimensions(let file): "영상 크기 정보를 읽을 수 없습니다: \(file)"
-        case .invalidAudioRange(let label): "오디오 구간을 읽을 수 없습니다: \(label)"
-        case .missingCompositionFrame(let time): "효과 합성에 필요한 원본 영상 프레임을 읽지 못했습니다 (\(String(format: "%.2f", time))초)."
+        case .missingMedia(let file): FrameLocalization.format("원본 영상 파일을 찾을 수 없습니다: %@", file)
+        case .noVideoTrack(let file): FrameLocalization.format("영상 트랙을 읽을 수 없습니다: %@", file)
+        case .invalidClipRange(let file): FrameLocalization.format("클립의 시작/종료 구간이 원본 영상 범위를 벗어났습니다: %@", file)
+        case .invalidDimensions(let file): FrameLocalization.format("영상 크기 정보를 읽을 수 없습니다: %@", file)
+        case .invalidAudioRange(let label): FrameLocalization.format("오디오 구간을 읽을 수 없습니다: %@", label)
+        case .missingCompositionFrame(let time): FrameLocalization.format("효과 합성에 필요한 원본 영상 프레임을 읽지 못했습니다 (%.2f초).", time)
         }
     }
 }

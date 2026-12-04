@@ -44,6 +44,35 @@ enum EditorOperationFeedback {
         let verb: String
         var action: String { "\(subject) \(verb)" }
         var appliedMessage: String { "\(subject)를 \(verb)했습니다." }
+
+        // 기존 의미 판정과 한국어 회귀 테스트용 값은 유지하고 표시 단계만 번역합니다.
+        private func localizedSubject(language: String?) -> String {
+            let translated = FrameLocalization.text(subject, language: language)
+            if translated != subject { return translated }
+            let delimiter = " 효과" // l10n-ignore: 기존 내부 작업 분류 문자열 접미사
+            guard subject.hasSuffix(delimiter) else { return translated }
+            let name = String(subject.dropLast(delimiter.count))
+            return FrameLocalization.format("%@ 효과", FrameLocalization.text(name, language: language), language: language)
+        }
+        func localizedAction(language: String? = nil) -> String {
+            let key: String
+            switch verb {
+            case "적용": key = "%@ 적용"
+            case "삭제": key = "%@ 삭제"
+            default: key = "%@ 조절"
+            }
+            return FrameLocalization.format(key, localizedSubject(language: language), language: language)
+        }
+        func localizedAppliedMessage(language: String? = nil) -> String {
+            let key: String
+            switch verb {
+            case "적용": key = "%@를 적용했습니다."
+            case "삭제": key = "%@를 삭제했습니다."
+            default: key = "%@를 조절했습니다."
+            }
+            return FrameLocalization.format(key, localizedSubject(language: language), language: language)
+        }
+
     }
 
     private struct EffectValue: Equatable {
@@ -198,6 +227,23 @@ enum EditorOperationFeedback {
     private static func paired<T: Identifiable>(_ before: [T], _ after: [T]) -> [(T, T)] {
         let previous = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return after.compactMap { item in previous[item.id].map { ($0, item) } }
+    }
+
+    static func localizedHistoryMessage(before: EditorSnapshot, after: EditorSnapshot, undo: Bool,
+                                        language: String? = nil) -> String {
+        guard before != after else {
+            return FrameLocalization.text(undo ? "되돌릴 변경 사항이 없습니다." : "다시 실행할 변경 사항이 없습니다.",
+                                          language: language)
+        }
+        let name = action(before: before, after: after)
+        let localized: String
+        if let effect = effectChange(before: before.clips, after: after.clips), effect.action == name {
+            localized = effect.localizedAction(language: language)
+        } else {
+            localized = FrameLocalization.text(name, language: language)
+        }
+        return FrameLocalization.format(undo ? "%@ 작업을 되돌렸습니다." : "%@ 작업을 다시 실행했습니다.",
+                                        localized, language: language)
     }
 
     static func historyMessage(before: EditorSnapshot, after: EditorSnapshot, undo: Bool) -> String {

@@ -201,12 +201,12 @@ extension EditorView {
                         } label: {
                             VStack(spacing: 4) {
                                 Image(systemName: icon).font(.system(size: 19, weight: .medium))
-                                Text(tab).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                                Text(LocalizedStringKey(tab)).font(.system(size: 10, weight: .medium)).lineLimit(1)
                             }.frame(minWidth: 58, minHeight: 48)
                                 .foregroundStyle(stickerTab == tab ? AppTheme.accent : AppTheme.secondaryText)
                                 .background(stickerTab == tab ? AppTheme.accent.opacity(0.13) : Color.clear,
                                             in: RoundedRectangle(cornerRadius: 10))
-                        }.accessibilityLabel(tab).accessibilityAddTraits(stickerTab == tab ? .isSelected : []).id(tab)
+                        }.accessibilityLabel(Text(LocalizedStringKey(tab))).accessibilityAddTraits(stickerTab == tab ? .isSelected : []).id(tab)
                     }
                 }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 7)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.tabs"), anchor: .leading)
@@ -283,7 +283,7 @@ extension EditorView {
                 Menu {
                     Picker("카테고리", selection: $browseMemory.sticker.category) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
-                            Text(category).tag(category)
+                            Text(LocalizedStringKey(category)).tag(category)
                         }
                     }
                 } label: {
@@ -297,7 +297,7 @@ extension EditorView {
                     HStack(spacing: 6) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
                             Button { browseMemory.sticker.category = category } label: {
-                                Text(category).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10)
+                                Text(LocalizedStringKey(category)).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10)
                                     .frame(minHeight: 34)
                                     .foregroundStyle(browseMemory.sticker.category == category ? AppTheme.accent : AppTheme.secondaryText)
                                     .background(browseMemory.sticker.category == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,
@@ -344,18 +344,18 @@ extension EditorView {
                                     .foregroundStyle(AppTheme.accent).background(AppTheme.surface, in: Circle())
                             }
                         }
-                    Text(entry.title).font(.system(size: EditorPlatformUI.label(10), weight: selected ? .semibold : .regular))
+                    Text(FrameLocalization.catalogText(entry.title)).font(.system(size: EditorPlatformUI.label(10), weight: selected ? .semibold : .regular))
                         .lineLimit(1)
                 }.frame(maxWidth: .infinity, minHeight: EditorPlatformUI.sample(68))
                     .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                     .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
-            }.accessibilityLabel(entry.title + (entry.isGIF ? ", GIF 스티커" : entry.animated ? ", 움직이는 스티커" : "")).accessibilityAddTraits(selected ? .isSelected : [])
+            }.accessibilityLabel(entry.isGIF ? FrameLocalization.format("%@, GIF 스티커", FrameLocalization.catalogText(entry.title)) : entry.animated ? FrameLocalization.format("%@, 움직이는 스티커", FrameLocalization.catalogText(entry.title)) : FrameLocalization.catalogText(entry.title)).accessibilityAddTraits(selected ? .isSelected : [])
             Button { toggleStickerFavorite(entry.id) } label: {
                 Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText)
                     .frame(width: 28, height: 28).contentShape(Rectangle())
-            }.accessibilityLabel(favorite ? "\(entry.title) 즐겨찾기 해제" : "\(entry.title) 즐겨찾기 추가")
+            }.accessibilityLabel(FrameLocalization.format(favorite ? "%@ 즐겨찾기 해제" : "%@ 즐겨찾기 추가", FrameLocalization.catalogText(entry.title)))
         }
     }
 

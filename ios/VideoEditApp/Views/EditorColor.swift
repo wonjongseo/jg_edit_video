@@ -434,7 +434,7 @@ extension EditorView {
                     HStack(spacing: 5) {
                         ForEach(ColorFilterCatalog.categories, id: \.self) { category in
                             Button { browseMemory.color.category = category; browseMemory.color.query = "" } label: {
-                                Text(category).font(.system(size: 12, weight: .medium))
+                                Text(LocalizedStringKey(category)).font(.system(size: 12, weight: .medium))
                                     .padding(.horizontal, 10).frame(height: 30)
                                     .foregroundStyle(browseMemory.color.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
                                     .background(browseMemory.color.category == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
@@ -491,7 +491,7 @@ extension EditorView {
                     ColorFilterThumbnail(key: "builtin:" + (id ?? "original"), grade: thumbnailGrade, lutURL: nil, source: colorSource)
                         .frame(height: EditorPlatformUI.sample(62))
                         .clipShape(RoundedRectangle(cornerRadius: 7))
-                    Text(entry?.title ?? "필터 없음").font(.system(size: EditorPlatformUI.label(11), weight: selected ? .bold : .medium))
+                    Text(LocalizedStringKey(entry?.title ?? "필터 없음")).font(.system(size: EditorPlatformUI.label(11), weight: selected ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 }.padding(5).frame(maxWidth: .infinity)
@@ -510,9 +510,9 @@ extension EditorView {
     }
 
     var colorScopeLabel: String {
-        guard let draft = colorDraft else { return "현재 클립" }
-        if draft.allClips { return "모든 클립 (\(project.clips.count))" }
-        return draft.additionalClipIDs.isEmpty ? "현재 클립" : "선택 클립 (\(draft.additionalClipIDs.count + 1))"
+        guard let draft = colorDraft else { return FrameLocalization.text("현재 클립") }
+        if draft.allClips { return FrameLocalization.format("모든 클립 (%lld)", project.clips.count) }
+        return draft.additionalClipIDs.isEmpty ? FrameLocalization.text("현재 클립") : FrameLocalization.format("선택 클립 (%lld)", draft.additionalClipIDs.count + 1)
     }
 
     func changeColorScope(all: Bool, ids: Set<UUID> = []) {

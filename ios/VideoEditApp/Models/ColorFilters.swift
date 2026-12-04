@@ -162,8 +162,7 @@ enum ColorFilterCatalog {
     static func filtered(category: String, search: String, favorites: Set<String>, recent: [String] = []) -> [Entry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
-            return entries.filter { $0.title.localizedStandardContains(query) ||
-                $0.id.localizedStandardContains(query) || $0.category.rawValue.localizedStandardContains(query) }
+            return entries.filter { FrameLocalization.catalogMatches(query, fields: [$0.title, $0.id, $0.category.rawValue]) }
         }
         if category == "인기" { return popularIDs.compactMap { byID[$0] } }
         if category == "전체" { return entries }

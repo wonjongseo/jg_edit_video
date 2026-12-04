@@ -16,9 +16,7 @@ struct AudioCatalogEntry: Identifiable, Equatable, Sendable {
     let duration: Double
     func matches(_ search: String) -> Bool {
         let fields = [title, category, kind == .music ? "음악 music BGM" : "효과음 sound sfx"]
-        return search.split(whereSeparator: { $0.isWhitespace }).allSatisfy { term in
-            fields.contains { $0.localizedCaseInsensitiveContains(String(term)) }
-        }
+        return FrameLocalization.catalogMatches(search, fields: fields)
     }
 }
 

@@ -62,12 +62,43 @@ enum FrameLocalization {
         Locale(identifier: resolvedLanguage(requested))
     }
 
-    // SwiftUI 밖에서 사용하는 오류와 상태 문구. 없는 키는 한국어 원문으로 안전하게 복귀.
+    // SwiftUI 밖에서 사용하는 오류와 상태 문구. 선택 언어 → 영어 → 원문 순으로 안전하게 복귀.
     static func text(_ key: String, language: String? = nil, bundle: Bundle = .main) -> String {
         let requested = language ?? UserDefaults.standard.string(forKey: preferenceKey) ?? system
         let identifier = resolvedLanguage(requested, available: bundle.localizations.filter { $0 != "Base" })
-        guard let path = bundle.path(forResource: identifier, ofType: "lproj"),
-              let localized = Bundle(path: path) else { return key }
-        return localized.localizedString(forKey: key, value: key, table: "Localizable")
+        // 실제 누락과 번역 결과가 원문인 경우를 구분합니다.
+        for candidate in identifier == "en" ? ["en"] : [identifier, "en"] {
+            guard let path = bundle.path(forResource: candidate, ofType: "lproj"),
+                  let localized = Bundle(path: path) else { continue }
+            let missing = "__FRAME_MISSING_LOCALIZATION__"
+            let value = localized.localizedString(forKey: key, value: missing, table: "Localizable")
+            if value != missing && !value.isEmpty { return value }
+        }
+        return key
+    }
+
+    static func format(_ key: String, _ arguments: CVarArg...,
+                       language: String? = nil, bundle: Bundle = .main) -> String {
+        let requested = language ?? UserDefaults.standard.string(forKey: preferenceKey) ?? system
+        let resolved = resolvedLanguage(requested, available: bundle.localizations.filter { $0 != "Base" })
+        return String(format: text(key, language: requested, bundle: bundle),
+                      locale: Locale(identifier: resolved), arguments: arguments)
+    }
+
+    // 복합 카탈로그 제목(모티프 · 스타일)만 조각별 번역합니다.
+    // 사용자 프로젝트명, 자막, 파일명 등에는 이 함수를 사용하지 않습니다.
+    static func catalogText(_ key: String, language: String? = nil) -> String {
+        let translated = text(key, language: language)
+        if translated != key || !key.contains(" · ") { return translated }
+        return key.components(separatedBy: " · ").map { text($0, language: language) }.joined(separator: " · ")
+    }
+
+    // 기존 한국어 제목, 영문 ID/키워드 및 현재 표시 언어 모두 검색 가능하게 유지합니다.
+    static func catalogMatches(_ query: String, fields: [String], language: String? = nil) -> Bool {
+        let tokens = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !tokens.isEmpty else { return true }
+        if tokens.allSatisfy({ term in fields.contains { $0.localizedStandardContains(term) } }) { return true }
+        let searchable = fields + fields.map { catalogText($0, language: language) }
+        return tokens.allSatisfy { term in searchable.contains { $0.localizedStandardContains(term) } }
     }
 }

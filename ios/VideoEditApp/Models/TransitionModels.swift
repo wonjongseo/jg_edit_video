@@ -71,7 +71,7 @@ enum TransitionCatalog {
     static func filtered(category: String, search: String, favorites: Set<String>, recent: [String] = []) -> [Entry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
-            return entries.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) || $0.detail.localizedCaseInsensitiveContains(query) }
+            return entries.filter { FrameLocalization.catalogMatches(query, fields: [$0.title, $0.id, $0.detail, $0.category]) }
         }
         if category == "최근 사용" { return EditorRecentUsage.ordered(entries, ids: recent, id: \.id) }
         if category == "인기" { return popular.compactMap { byID[$0] } }

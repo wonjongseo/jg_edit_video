@@ -80,11 +80,11 @@ enum ExportStage: Equatable {
     var title: String {
         switch self {
         case .preparing(let detail): return detail
-        case .waiting: return "인코더 준비 중…"
-        case .encoding: return "영상 내보내는 중…"
-        case .validating: return "결과 영상 확인 중…"
-        case .cancelling: return "내보내기 취소 및 정리 중…"
-        case .finished: return "내보내기 완료"
+        case .waiting: return FrameLocalization.text("인코더 준비 중…")
+        case .encoding: return FrameLocalization.text("영상 내보내는 중…")
+        case .validating: return FrameLocalization.text("결과 영상 확인 중…")
+        case .cancelling: return FrameLocalization.text("내보내기 취소 및 정리 중…")
+        case .finished: return FrameLocalization.text("내보내기 완료")
         }
     }
 }

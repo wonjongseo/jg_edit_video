@@ -239,7 +239,7 @@ extension EditorView {
                     .foregroundStyle(AppTheme.accent).frame(height: 27)
                 Text(LocalizedStringKey(tab.rawValue)).font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
-                Text(tab.subtitle).font(.system(size: 10))
+                Text(LocalizedStringKey(tab.subtitle)).font(.system(size: 10))
                     .foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
@@ -290,7 +290,7 @@ extension EditorView {
                             HStack(spacing: 6) {
                                 ForEach(categories, id: \.self) { category in
                                     Button { audioCategory = category } label: {
-                                        Text(category).font(.system(size: 12, weight: .medium))
+                                        Text(LocalizedStringKey(category)).font(.system(size: 12, weight: .medium))
                                             .padding(.horizontal, 10).frame(height: 34)
                                             .foregroundStyle(audioCategory == category ? AppTheme.accent : AppTheme.secondaryText)
                                             .background(audioCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated, in: Capsule())
@@ -324,8 +324,8 @@ extension EditorView {
         let selected = active || browseMemory.audioSelection[audioBrowsePage] == entry.id
         let favorite = audioIDs(audioFavorites).contains(entry.id)
         let tempo = entry.bpm.map { "\(Int($0)) BPM · " } ?? ""
-        let duration = entry.kind == .music ? entry.duration.timeLabel : String(format: "%.2f초", entry.duration)
-        let subtitle = entry.category + " · " + tempo + duration
+        let duration = entry.kind == .music ? entry.duration.timeLabel : FrameLocalization.format("%.2f초", entry.duration)
+        let subtitle = FrameLocalization.text(entry.category) + " · " + tempo + duration
         return HStack(spacing: 9) {
             Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; playAudioAudition(entry) } label: {
                 ZStack {
@@ -338,9 +338,9 @@ extension EditorView {
                     }
                 }.frame(width: 44, height: 44)
             }.buttonStyle(.plain).disabled(audioBusy || recorder != nil)
-                .accessibilityLabel("\(entry.title) \(active && audioPreviewPlaying ? "일시정지" : "미리 듣기")")
+                .accessibilityLabel(FrameLocalization.format(active && audioPreviewPlaying ? "%@ 일시정지" : "%@ 미리 듣기", FrameLocalization.text(entry.title)))
             VStack(alignment: .leading, spacing: 4) {
-                Text(entry.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(LocalizedStringKey(entry.title)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Text(subtitle)
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
@@ -355,7 +355,7 @@ extension EditorView {
                     .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
                     .frame(width: 52, height: 44)
             }.buttonStyle(.plain).disabled(audioBusy || recorder != nil || project.duration <= 0)
-                .accessibilityLabel("\(entry.title) 타임라인에 추가")
+                .accessibilityLabel(FrameLocalization.format("%@ 타임라인에 추가", FrameLocalization.text(entry.title)))
         }.frame(height: 44).padding(8)
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? AppTheme.accent : Color.clear, lineWidth: 1))

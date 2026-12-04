@@ -29,9 +29,7 @@ struct StickerCatalogEntry: Identifiable, Equatable {
     var isGIF: Bool { if case .gif = kind { return true }; return false }
 
     func matches(search: String) -> Bool {
-        let terms = search.split(whereSeparator: { $0.isWhitespace })
-        let fields = [id, title, category, keywords]
-        return terms.allSatisfy { term in fields.contains { $0.localizedCaseInsensitiveContains(String(term)) } }
+        FrameLocalization.catalogMatches(search, fields: [id, title, category, keywords])
     }
 
     func apply(to item: inout CanvasOverlay) {

@@ -196,7 +196,7 @@ extension EditorView {
             return initializeTextBox(item)
         }
         persist(); refreshPreview()
-        showEditorSnackbar("자막 \(translated.count)개 번역 적용", icon: "character.bubble")
+        showEditorSnackbar(FrameLocalization.format("자막 %lld개 번역 적용", translated.count), icon: "character.bubble")
         return true
     }
 
@@ -236,7 +236,7 @@ extension EditorView {
                 project.overlays = project.canvasOverlays + captions
                 persist(); refreshPreview()
                 rememberRecent(CaptionLanguageCatalog.canonicalIdentifier(locale), scope: .caption)
-                showEditorSnackbar("자동 자막 \(cues.count)개를 추가했습니다.", icon: "captions.bubble")
+                showEditorSnackbar(FrameLocalization.format("자동 자막 %lld개를 추가했습니다.", cues.count), icon: "captions.bubble")
                 if translateAfter {
                     if SubtitleTranslationSupport.isAvailable {
                         subtitleTranslationSelection = Set(captions.map(\.id))

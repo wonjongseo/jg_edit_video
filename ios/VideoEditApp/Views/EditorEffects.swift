@@ -87,7 +87,7 @@ extension EditorView {
                 for effect in draft.effects where !draft.original.allEffects.contains(effect) {
                     rememberRecent(effect.kind, scope: .effect)
                 }
-                if let feedback { showEditorSnackbar(feedback.appliedMessage, icon: "checkmark.circle.fill") }
+                if let feedback { showEditorSnackbar(feedback.localizedAppliedMessage(), icon: "checkmark.circle.fill") }
             }
         }
         browseMemory.effectAppliedTabs[draft.original.id] = effectAppliedTab
@@ -359,7 +359,7 @@ extension EditorView {
                     HStack(spacing: 6) {
                         ForEach(fxCategories, id: \.self) { category in
                             Button { browseMemory.effect.category = category } label: {
-                                Text(LocalizedStringKey(category == "전체" ? "전체 \(VideoEffectCatalog.entries.count)" : category))
+                                Text(category == "전체" ? FrameLocalization.format("전체 %lld", VideoEffectCatalog.entries.count) : FrameLocalization.text(category))
                                     .font(.system(size: 12, weight: browseMemory.effect.category == category ? .semibold : .medium))
                                     .padding(.horizontal, 13).frame(minHeight: 34)
                                     .foregroundStyle(browseMemory.effect.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
@@ -417,7 +417,7 @@ extension EditorView {
                         .font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
                         .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                         .lineLimit(2)
-                    Text(entry.detail)
+                    Text(LocalizedStringKey(entry.detail))
                         .font(.system(size: EditorPlatformUI.label(11)))
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(2)
@@ -444,8 +444,8 @@ extension EditorView {
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(entry.title)
-        .accessibilityHint(entry.detail + " 탭하면 편집 영상에 적용됩니다.")
+        .accessibilityLabel(Text(LocalizedStringKey(entry.title)))
+        .accessibilityHint(FrameLocalization.text(entry.detail) + " " + FrameLocalization.text("탭하면 편집 영상에 적용됩니다."))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

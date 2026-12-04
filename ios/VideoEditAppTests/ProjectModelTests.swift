@@ -838,6 +838,47 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testLocalizedFormattingAndCatalogSearch() {
+        XCTAssertEqual(FrameLocalization.format("영상 %lld · %lld 사이", 1, 2, language: "en"),
+                       "Between videos 1 and 2")
+        let fileName = "my_日本語_영상.mov"
+        let error = FrameLocalization.format("원본 영상 파일을 찾을 수 없습니다: %@", fileName, language: "ja")
+        XCTAssertTrue(error.contains(fileName))
+        XCTAssertFalse(error.hasPrefix("원본 영상"))
+        XCTAssertEqual(FrameLocalization.text("미소", language: "en"), "Smile")
+        XCTAssertEqual(FrameLocalization.catalogText("미소 · 파스텔", language: "ja"),
+                       FrameLocalization.text("미소", language: "ja") + " · " +
+                       FrameLocalization.text("파스텔", language: "ja"))
+        XCTAssertTrue(FrameLocalization.catalogMatches("Smile", fields: ["미소"], language: "en"))
+        XCTAssertTrue(FrameLocalization.catalogMatches("笑顔", fields: ["미소"], language: "ja"))
+        XCTAssertTrue(FrameLocalization.catalogMatches("미소", fields: ["미소"], language: "en"))
+        XCTAssertFalse(FrameLocalization.catalogMatches("not-a-match", fields: ["미소"], language: "en"))
+        XCTAssertEqual(FrameLocalization.text("미소", language: "unsupported"), "Smile")
+    }
+
+    func testEveryBuiltInCatalogDisplayKeyExistsInEveryLanguage() throws {
+        var keys = AudioCatalog.all.flatMap { [$0.title, $0.category] }
+        keys += ColorFilterCatalog.entries.flatMap { [$0.title, $0.category.rawValue] }
+        keys += TransitionCatalog.entries.flatMap { [$0.title, $0.detail, $0.category] }
+        keys += VideoEffectCatalog.entries.flatMap { [$0.title, $0.detail, $0.category.rawValue] }
+        let stickerKeys = StickerCatalog.entries.flatMap { [$0.title, $0.category] }
+        for language in FrameLocalization.supportedLanguages {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            let missing = "__MISSING_TEST_KEY__"
+            func hasKey(_ key: String) -> Bool {
+                bundle.localizedString(forKey: key, value: missing, table: "Localizable") != missing
+            }
+            for key in Set(keys) {
+                XCTAssertTrue(hasKey(key), "\(language): \(key)")
+            }
+            for key in Set(stickerKeys) {
+                XCTAssertTrue(hasKey(key) || key.components(separatedBy: " · ").allSatisfy(hasKey),
+                              "\(language): \(key)")
+            }
+        }
+    }
+
     func testVideoToolAppliedIndicatorsFollowSavedValuesAndReset() {
         let original = EditClip(fileName: "video.mov", sourceDuration: 10, end: 10)
         XCTAssertFalse(SharedVideoTool.allCases.contains { $0.isApplied(to: original) })
@@ -5563,6 +5604,8 @@ final class ProjectModelTests: XCTestCase {
         let after = EditorSnapshot(clips: draft.applying(to: [clip]), name: "test")
         let applied = try XCTUnwrap(EditorOperationFeedback.effectChange(before: before.clips, after: after.clips))
         XCTAssertEqual(applied.appliedMessage, "모자이크 효과를 적용했습니다.")
+        XCTAssertEqual(applied.localizedAppliedMessage(language: "en"), "Applied Mosaic effect.")
+        XCTAssertEqual(EditorOperationFeedback.localizedHistoryMessage(before: before, after: after, undo: true, language: "en"), "Undid: Apply Mosaic effect")
         XCTAssertEqual(EditorOperationFeedback.historyMessage(before: before, after: after, undo: true), "모자이크 효과 적용 작업을 되돌렸습니다.")
         XCTAssertEqual(EditorOperationFeedback.historyMessage(before: before, after: after, undo: false), "모자이크 효과 적용 작업을 다시 실행했습니다.")
         draft.set(.intensity, value: 0.4, id: id)

@@ -755,7 +755,7 @@ struct EditorView: View {
                     set: { if !$0 { stickerImportError = nil } }
                 )) {
                     Button("확인", role: .cancel) { stickerImportError = nil }
-                } message: { Text(stickerImportError ?? "") }
+                } message: { Text(FrameLocalization.text(stickerImportError ?? "")) }
         }
         .background {
             // 독립적인 프레젠테이션 호스트에서 글꼴 선택기와 오류창을 표시합니다.
@@ -778,7 +778,7 @@ struct EditorView: View {
                 )) {
                     Button("확인", role: .cancel) { fontImportError = nil }
                 } message: {
-                    Text(fontImportError ?? "")
+                    Text(FrameLocalization.text(fontImportError ?? ""))
                 }
         })
     }
@@ -837,7 +837,7 @@ struct EditorView: View {
                     get: { audioLinkError != nil }, set: { if !$0 { audioLinkError = nil } }
                 )) {
                     Button("확인", role: .cancel) { audioLinkError = nil }
-                } message: { Text(audioLinkError ?? "") }
+                } message: { Text(FrameLocalization.text(audioLinkError ?? "")) }
         })
     }
 
@@ -952,7 +952,7 @@ struct EditorView: View {
             Color.clear.frame(width:1,height:1)
                 .alert("고급 편집", isPresented: Binding(get:{ advancedError != nil },set:{ if !$0 { advancedError = nil } })) {
                     Button("확인",role:.cancel) { advancedError = nil }
-                } message: { Text(advancedError ?? "") }
+                } message: { Text(FrameLocalization.text(advancedError ?? "")) }
         }
         .background {
             Color.clear.frame(width: 1, height: 1)
@@ -961,14 +961,14 @@ struct EditorView: View {
                     set: { if !$0 { captionError = nil } }
                 )) {
                     Button("확인", role: .cancel) { captionError = nil }
-                } message: { Text(captionError ?? "") }
+                } message: { Text(FrameLocalization.text(captionError ?? "")) }
         }
         .alert("미디어를 추가하지 못했습니다", isPresented: Binding(
             get: { importError != nil },
             set: { if !$0 { importError = nil } }
         )) {
             Button("확인", role: .cancel) { importError = nil }
-        } message: { Text(importError ?? "") }
+        } message: { Text(FrameLocalization.text(importError ?? "")) }
         .alert("영상 제목", isPresented: $showTitleEditor) {
             TextField("제목", text: $titleDraft)
             Button("취소", role: .cancel) {}
@@ -1122,7 +1122,7 @@ struct EditorView: View {
                 }.padding(.top, 14).padding(.trailing, 16)
             }.preferredColorScheme(.dark)
         }
-        .alert("내보내기 오류", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("확인", role: .cancel) {} } message: { Text(exportError ?? "") }
+        .alert("내보내기 오류", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("확인", role: .cancel) {} } message: { Text(FrameLocalization.text(exportError ?? "")) }
     }
 
     var editorScreen: some View {
@@ -1252,9 +1252,9 @@ struct EditorView: View {
 
     func showEditorSnackbar(_ message: String, icon: String) {
         withAnimation(.easeOut(duration: 0.18)) {
-            editorSnackbar = EditorSnackbarNotice(message: message, icon: icon)
+            editorSnackbar = EditorSnackbarNotice(message: FrameLocalization.text(message), icon: icon)
         }
-        UIAccessibility.post(notification: .announcement, argument: message)
+        UIAccessibility.post(notification: .announcement, argument: FrameLocalization.text(message))
     }
 
     // 영상 위에 배치하는 제목과 별개인 프로젝트 이름 편집입니다.
