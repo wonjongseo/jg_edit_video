@@ -8,12 +8,26 @@
 - 키/ID/파일명은 신규 네임스페이스를 사용해 이전 카탈로그 ID와 충돌하지 않게 구성했습니다.
 - 상용 편집 앱용 원본 음원으로 생성했습니다. 제3자 원곡·샘플 사용은 없으나 독립적으로 법적 독점권이나 타 작품과의 우연한 유사성 여부를 보증하지는 않습니다.
 
-## 앱 통합 (v1.1.89)
+## 앱 통합 (v1.1.92)
 
-- Full: `VideoEditApp/BuiltInMusic/catalog.json` 및 `full_m4a/` 100곡.
+- Full 원본: `VideoEditApp/BuiltInMusic/catalog.json` 및 `full_m4a/` 100곡은 그대로 저장. 빌드에서는 선택 곡만 포함(아래 참조).
 - Lite: `VideoEditApp/ResourcesLite/BuiltInMusic/`에서 대표 5곡(01/05/07/11/15). Full과 완전히 동일한 ID, 메타데이터 및 파일 바이트. 빌드 시 상대편 폴더 전체 제외.
 - 카탈로그 스키마 1, pack_id `frame_original_bgm_v1`, 한국어/일본어/영어/중국어 간체/스페인어/프랑스어/독일어 제목·카테고리 및 검색어. 지원 외 언어는 영어 표시. 현재 앱 선택 언어에 따라 표시만 바꾸며 원본 ID와 파일 경로는 유지.
 - 앱 내 오디오 → 음악에서 무료 기본 제공. 파일을 별도 다운로드하거나 기기에서 가져올 필요 없음.
 - 미리 듣기는 앱 번들의 해당 M4A에서 직접 재생. 실제 추가 시 선택한 파일만 프로젝트 폴더에 원자적 복사. 기존 파일은 덮어쓰지 않음. 기존 효과음 합성 및 기존 프로젝트 음악은 변경하지 않음.
 - 리소스 검증: `python3 ios/scripts/verify_build_resources.py`; 실제 빌드 산출물은 `--app /path/to/VideoEditApp.app --mode full` 또는 `--mode lite`로 검증. Apple SDK/기기에서 목록, 파형, 트림, 반복, 페이드, 출력 검증은 별도.
 - Android는 기존 플랫폼 보류 방침에 따라 변경하지 않고, 후속 포팅 시 같은 카탈로그/파일을 재사용. 새 100곡은 기존 보류된 400종 팩과 별개.
+
+## Full 앱에 포함할 곡 선택
+
+Xcode 프로젝트 탐색기의 `FullMusicSelection.txt` (저장소 경로 `ios/FullMusicSelection.txt`)를 편집합니다. 기본은 100곡 모두 활성입니다.
+
+```text
+frame_bgm_01_morning_little_things.m4a
+# frame_bgm_02_coffee_by_the_window.m4a
+```
+
+- 첫 곡은 포함, 두 번째 곡은 제외합니다. 파일명 앞 `#`를 제거하면 다시 포함됩니다. 빈 줄/전체 줄 주석은 무시하며 잘못된 파일명·중복 활성 파일명은 빌드 오류로 안내합니다. 전곡 제외도 가능.
+- Full Debug/Release 및 Mac Catalyst에서 동일 설정으로 적용합니다. Xcode의 Package Selected Full BGM 단계(Python 3 필요)가 선택된 원본 바이트와 일치하는 파일만 복사하고 번들용 JSON을 생성합니다. 제외된 이전 파일도 증분 빌드 시 제거합니다.
+- 원본 100곡/전체 카탈로그는 수정되지 않으며, Lite 대표 5곡과 이미 프로젝트에 복사된 파일에도 영향 없습니다. 제외한 음원의 크기만큼 Full 앱의 음원 리소스가 감소합니다. 실제 배포/설치 크기는 별도 측정합니다.
+- `python3 ios/scripts/verify_build_resources.py`로 현재 선택 곡 수 및 원본/선택 용량 확인, `python3 ios/scripts/test_package_full_music.py`로 패키징 회귀 검사.

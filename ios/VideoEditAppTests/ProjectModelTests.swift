@@ -3753,19 +3753,28 @@ final class ProjectModelTests: XCTestCase {
     }
 
 
+    private func bundledMusicRows() throws -> [[String: Any]] {
+        let root = try XCTUnwrap(AudioCatalog.musicResourceDirectory)
+        let data = try Data(contentsOf: root.appendingPathComponent("catalog.json"))
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try XCTUnwrap(manifest["tracks"] as? [[String: Any]])
+    }
+
     func testAudioCatalogOriginalMusicAndPreservesEffectsAndSearch() throws {
+        let rows = try bundledMusicRows()
+        let ids = try rows.map { try XCTUnwrap($0["id"] as? String) }
+        let categories = try rows.map { try XCTUnwrap($0["category_id"] as? String) }
+        let count = rows.count
         #if JG_LITE_RESOURCES
-        let count = 5, categories = 5
+        XCTAssertEqual(ids, ["01", "05", "07", "11", "15"].map { "frame_original_bgm_v1_" + $0 })
         #else
-        let count = 100, categories = 20
+        XCTAssertLessThanOrEqual(count, 100)
         #endif
-        XCTAssertEqual(AudioCatalog.music.count, count)
+        XCTAssertEqual(AudioCatalog.music.map(\.id), ids)
         XCTAssertEqual(AudioCatalog.libraryMusic.count, count)
-        XCTAssertEqual(AudioCatalog.musicCategories.count, categories)
-        #if !JG_LITE_RESOURCES
-        XCTAssertTrue(AudioCatalog.musicCategories.allSatisfy { $0.1.count == 5 })
-        XCTAssertEqual(AudioCatalog.music.last?.id, "frame_original_bgm_v1_100")
-        #endif
+        XCTAssertEqual(Set(AudioCatalog.musicCategories.map { $0.0 }), Set(categories))
+        let grouped = Dictionary(grouping: categories, by: { $0 })
+        XCTAssertTrue(AudioCatalog.musicCategories.allSatisfy { $0.1.count == grouped[$0.0]?.count })
         XCTAssertEqual(AudioCatalog.effects.count, 58)
         XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, count + 58)
         XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, count + 58)
@@ -3779,12 +3788,13 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(AudioCatalog.libraryEffects.count, 58)
         #endif
         XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "전체", search: "").count, count)
+        let morning = ids.contains("frame_original_bgm_v1_01") ? ["frame_original_bgm_v1_01"] : []
         XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "vlog", search: "아침 Morning 朝").map(\.id),
-                       ["frame_original_bgm_v1_01"])
+                       morning)
         XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "travel", search: "햇살").isEmpty)
         XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), ["버튼 톡"])
         XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["frame_original_bgm_v1_01", "sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
-                       ["frame_original_bgm_v1_01", "sfx-팝"])
+                       morning + ["sfx-팝"])
         XCTAssertEqual(AudioCatalog.removingRetiredMusicIDs(from: "music-0|sfx-팝|music-49|new-music-1"),
                        "sfx-팝|new-music-1")
         XCTAssertEqual(AudioCatalog.effects[0].duration, 0.16, accuracy: 0.0001)
@@ -3795,22 +3805,37 @@ final class ProjectModelTests: XCTestCase {
         let ko = AudioCatalog.loadMusicCatalog(from: root, language: "ko-KR")
         let ja = AudioCatalog.loadMusicCatalog(from: root, language: "ja-JP")
         let en = AudioCatalog.loadMusicCatalog(from: root, language: "en-US")
-        XCTAssertEqual(ko.first?.title, "아침의 작은 행복")
-        XCTAssertEqual(ja.first?.title, "朝の小さな幸せ")
-        XCTAssertEqual(en.first?.title, "Morning Little Things")
-        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "fr").first?.title, "Les petits bonheurs du matin")
-        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "zh-Hans").first?.title, "清晨的小幸福")
-        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "es").first?.title, "Pequeñas alegrías matutinas")
-        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "de").first?.title, "Kleine Freuden am Morgen")
+        let rows = try bundledMusicRows()
+        XCTAssertEqual(ko.count, rows.count)
+        for (language, locale) in [("ko", "ko-KR"), ("ja", "ja-JP"), ("en", "en-US"),
+                                   ("zh-Hans", "zh_Hans_CN"), ("es", "es"), ("fr", "fr"), ("de", "de")] {
+            let entries = AudioCatalog.loadMusicCatalog(from: root, language: locale)
+            XCTAssertEqual(entries.count, rows.count)
+            for (row, entry) in zip(rows, entries) {
+                let titles = try XCTUnwrap(row["title"] as? [String: String])
+                let categories = try XCTUnwrap(row["category"] as? [String: String])
+                XCTAssertEqual(entry.title, titles[language])
+                XCTAssertEqual(entry.displayTitle(language: locale), titles[language])
+                XCTAssertEqual(entry.displayCategory(language: locale), categories[language])
+                XCTAssertTrue(entry.matches(entry.id))
+                XCTAssertEqual(AudioCatalog.musicResourceURL(for: entry),
+                               AudioCatalog.musicResourceURL(for: try XCTUnwrap(AudioCatalog.music.first { $0.id == entry.id })))
+            }
+        }
+        if let morning = AudioCatalog.music.first(where: { $0.id == "frame_original_bgm_v1_01" }) {
+            XCTAssertEqual(morning.displayTitle(language: "ko-KR"), "아침의 작은 행복")
+            XCTAssertEqual(morning.displayTitle(language: "ja-JP"), "朝の小さな幸せ")
+            XCTAssertEqual(morning.displayTitle(language: "en-US"), "Morning Little Things")
+            XCTAssertEqual(morning.displayTitle(language: "zh_Hans_CN"), "清晨的小幸福")
+            XCTAssertEqual(morning.displayTitle(language: "fr"), "Les petits bonheurs du matin")
+            XCTAssertEqual(morning.displayCategory(language: "es"), "Videoblog")
+            XCTAssertTrue(morning.matches("清晨 matin Morgen"))
+        }
         XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "xx"), en)
         XCTAssertEqual(ko.map(\.id), ja.map(\.id))
         XCTAssertEqual(ja.map(\.fileName), en.map(\.fileName))
-        let first = try XCTUnwrap(AudioCatalog.music.first)
-        XCTAssertEqual(first.displayTitle(language: "zh_Hans_CN"), "清晨的小幸福")
-        XCTAssertEqual(first.displayTitle(language: "fr"), "Les petits bonheurs du matin")
-        XCTAssertEqual(first.displayCategory(language: "es"), "Videoblog")
-        XCTAssertTrue(first.matches("清晨 matin Morgen"))
-        XCTAssertEqual(AudioCatalog.musicResourceURL(for: ko[0]), AudioCatalog.musicResourceURL(for: first))
+        let disk = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("full_m4a").path)
+        XCTAssertEqual(Set(disk), Set(AudioCatalog.music.map(\.fileName)))
         for entry in AudioCatalog.music {
             let url = try XCTUnwrap(AudioCatalog.musicResourceURL(for: entry))
             let player = try AVAudioPlayer(contentsOf: url)
@@ -3821,13 +3846,13 @@ final class ProjectModelTests: XCTestCase {
 
     @MainActor
     func testBuiltInMusicAuditionAndProjectCopyAreIndependent() async throws {
+        guard let entry = AudioCatalog.music.first else { throw XCTSkip("Full BGM 선택이 0곡입니다.") }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let library = ProjectLibrary(documentsDirectory: directory)
         let id = UUID()
         let folder = library.projectFile("placeholder", projectID: id).deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let entry = try XCTUnwrap(AudioCatalog.music.first)
         let source = try XCTUnwrap(AudioCatalog.musicResourceURL(for: entry))
         let audition = try await library.prepareAudioAudition(entry, projectID: id)
         XCTAssertEqual(audition, source)

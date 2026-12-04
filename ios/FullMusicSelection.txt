@@ -1,0 +1,144 @@
+# FRAME Full BGM 빌드 선택 목록 (Lite에는 영향 없음)
+# 파일명 앞에 #을 붙이면 Full 앱에서 제외되고, #을 제거하면 다시 포함됩니다.
+# 원본 M4A 파일과 catalog.json은 수정하거나 삭제할 필요가 없습니다.
+# Debug / Release / Mac Catalyst Full 빌드에 공통 적용됩니다.
+
+# 브이로그 (vlog)
+frame_bgm_01_morning_little_things.m4a
+frame_bgm_02_coffee_by_the_window.m4a
+frame_bgm_25_the_first_scene.m4a
+frame_bgm_26_afternoon_alley.m4a
+frame_bgm_27_evening_windows.m4a
+
+# 어쿠스틱 (acoustic)
+frame_bgm_03_sunlit_stroll.m4a
+frame_bgm_04_garden_afternoon.m4a
+frame_bgm_28_wooden_chair_sunlight.m4a
+frame_bgm_29_wildflower_road.m4a
+frame_bgm_30_moonlit_cottage.m4a
+
+# 여행 (travel)
+frame_bgm_05_road_to_the_sea.m4a
+frame_bgm_06_a_new_city.m4a
+frame_bgm_31_train_at_daybreak.m4a
+frame_bgm_32_blue_island_afternoon.m4a
+frame_bgm_33_faraway_mountains.m4a
+
+# 힐링·잔잔함 (calm)
+frame_bgm_07_cloud_pace.m4a
+frame_bgm_08_quiet_room.m4a
+frame_bgm_34_still_lake.m4a
+frame_bgm_35_slow_breathing.m4a
+frame_bgm_36_rainy_window.m4a
+
+# 감성·추억 (emotional)
+frame_bgm_09_film_of_that_day.m4a
+frame_bgm_10_a_letter_left_behind.m4a
+frame_bgm_37_returning_season.m4a
+frame_bgm_38_forgotten_photograph.m4a
+frame_bgm_39_a_late_goodbye.m4a
+
+# 시네마틱 (cinematic)
+frame_bgm_11_dawn_horizon.m4a
+frame_bgm_12_starlight_voyage.m4a
+frame_bgm_40_to_the_edge_of_the_world.m4a
+frame_bgm_41_glorious_expedition.m4a
+frame_bgm_42_when_the_stars_rise.m4a
+
+# 귀여움·밝음 (cute)
+frame_bgm_13_tiny_adventure.m4a
+frame_bgm_14_paper_airplane.m4a
+frame_bgm_43_little_kitchen.m4a
+frame_bgm_44_kitten_mischief.m4a
+frame_bgm_45_cloud_candy.m4a
+
+# 쇼츠·운동 (energetic)
+frame_bgm_15_neon_run.m4a
+frame_bgm_16_right_now.m4a
+frame_bgm_46_beyond_the_limit.m4a
+frame_bgm_47_high_speed.m4a
+frame_bgm_48_finish_line.m4a
+
+# 그루브 (groove)
+frame_bgm_17_rhythm_of_steps.m4a
+frame_bgm_18_evening_groove.m4a
+frame_bgm_49_sunshine_steps.m4a
+frame_bgm_50_city_disco.m4a
+frame_bgm_51_midnight_conversation.m4a
+
+# 테크·디지털 (technology)
+frame_bgm_19_digital_morning.m4a
+frame_bgm_20_blue_signal.m4a
+frame_bgm_52_neon_architecture.m4a
+frame_bgm_53_future_circuit.m4a
+frame_bgm_54_glass_city.m4a
+
+# 긴장·미스터리 (tension)
+frame_bgm_21_the_locked_door.m4a
+frame_bgm_22_beyond_the_shadow.m4a
+frame_bgm_55_closed_hallway.m4a
+frame_bgm_56_hidden_clue.m4a
+frame_bgm_57_footsteps_in_the_dark.m4a
+
+# 소개·홍보 (corporate)
+frame_bgm_23_bright_tomorrow.m4a
+frame_bgm_24_fresh_start.m4a
+frame_bgm_58_building_change_together.m4a
+frame_bgm_59_clear_ideas.m4a
+frame_bgm_60_one_step_forward.m4a
+
+# 재즈·라운지 (jazz)
+frame_bgm_61_afternoon_jazz_cafe.m4a
+frame_bgm_62_rainy_lounge.m4a
+frame_bgm_63_after_hours_piano.m4a
+frame_bgm_64_city_blue_notes.m4a
+frame_bgm_65_little_cocktail_bar.m4a
+
+# 힙합·비트 (hiphop)
+frame_bgm_66_day_on_the_block.m4a
+frame_bgm_67_late_night_notes.m4a
+frame_bgm_68_concrete_lights.m4a
+frame_bgm_69_follow_the_rhythm.m4a
+frame_bgm_70_hazy_skyline.m4a
+
+# 록·밴드 (rock)
+frame_bgm_71_summer_drive.m4a
+frame_bgm_72_rough_waves.m4a
+frame_bgm_73_rise_again.m4a
+frame_bgm_74_the_old_rehearsal_room.m4a
+frame_bgm_75_sunset_band.m4a
+
+# 클래식·실내악 (classical)
+frame_bgm_76_winter_waltz.m4a
+frame_bgm_77_petit_string_quartet.m4a
+frame_bgm_78_palace_gallery.m4a
+frame_bgm_79_nocturne_at_night.m4a
+frame_bgm_80_spring_sonata.m4a
+
+# 댄스·EDM (dance)
+frame_bgm_81_dawn_dancefloor.m4a
+frame_bgm_82_violet_current.m4a
+frame_bgm_83_orbit_of_light.m4a
+frame_bgm_84_swing_neon.m4a
+frame_bgm_85_speed_of_light.m4a
+
+# 라틴·트로피컬 (latin)
+frame_bgm_86_beach_cafe.m4a
+frame_bgm_87_salsa_in_the_plaza.m4a
+frame_bgm_88_warm_evening.m4a
+frame_bgm_89_carnival_street.m4a
+frame_bgm_90_palm_breeze.m4a
+
+# 전통·월드 (world)
+frame_bgm_91_bamboo_path.m4a
+frame_bgm_92_dance_on_the_green_hill.m4a
+frame_bgm_93_mediterranean_sun.m4a
+frame_bgm_94_earth_of_echoes.m4a
+frame_bgm_95_sandwind_journey.m4a
+
+# 다큐멘터리 (documentary)
+frame_bgm_96_the_record_begins.m4a
+frame_bgm_97_clue_in_time.m4a
+frame_bgm_98_mountains_and_rivers.m4a
+frame_bgm_99_observing_change.m4a
+frame_bgm_100_traces_of_history.m4a

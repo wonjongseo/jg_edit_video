@@ -397,3 +397,7 @@ Apple 공통 오리지널 BGM Full 100곡/Lite 대표 5곡/7개 언어를 동일
 
 ## v1.1.91 — QA-32 재생 응답성
 iPhone/iPad/Mac Catalyst는 공통 정지·재생 의도/seek 보호, 메인 타임라인 표시 범위 제한, 적응형 편집기 갱신과 독립 오버레이 시계, 캐시/디코더 제한 및 계측을 공유한다. 실제 터치/마우스/Space, 창 크기·스크럽·트림·영상/음성/오버레이 동등성 검증 대기. 원본 및 출력 품질은 그대로, Android 보류.
+
+## v1.1.92 — AUDIO-001/BUILD-001/QA-12a
+
+Apple iPhone/iPad/Mac Catalyst Full은 동일 `ios/FullMusicSelection.txt` 및 빌드 단계 사용(원본 100곡 보존, 실제 0~100곡 선택, 기본 100곡). Lite 고정 5곡, 기존 프로젝트·효과음 유지. 빌드 스크립트 회귀 검사와 실제 Apple SDK/서명/기기 검증은 구분한다. Android 보류.

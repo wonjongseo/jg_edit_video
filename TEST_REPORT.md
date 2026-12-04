@@ -366,3 +366,9 @@
 - 사용자 보고: Mac 단일 15분 영상, Space 및 마우스 정지 시 수 초 뒤 아이콘 변경. 코드에서 긴 메인 클립의 전체 논리 폭 View·반복적인 전역 playhead 갱신·미디어 디코더 경쟁 경로 확인. 실제 원인/병목 비중은 기기 측정 필요.
 - 정적 검사 8종 및 git diff --check, QA-32 독립 좌표 모델 336개 조합 통과. XCTest 4개 작성: 적응형 갱신/지연 이후 최신 샘플, 15/177분 화면 폭·좌표·경계, 원본 썸네일 셀 격자, 정지 상태 관측/콜백 기록 분리. Apple SDK 없는 환경이라 Swift 컴파일/XCTest 미실행.
 - 실기기에서 편집기 상단 더보기 → 편집 성능 기록 초기화 → 동일 15분 영상 재생/정지 20회 → 편집 성능 기록 복사. 정지 버튼/Space 각각 테스트하고 영상·소리·아이콘의 실제 정지 및 재개 시각, 현재 위치·이전 프레임 노출 여부 확인. Instruments Time Profiler/Animation Hitches로 실제 입력 지연 및 수동 스크롤 FPS 확인. 일반/복합 레이어·4K60·긴 영상·Source/Proxy 기존 모드·Full/Lite·iPhone/iPad/Mac Catalyst 회귀. 측정치와 목표 달성 여부는 미확인.
+
+## 2026-12-04 — v1.1.92 Full BGM 선택 빌드 (QA-12a)
+- 원본 100곡(88.00 MiB) 및 Lite 5곡(4.15 MiB)의 메타데이터/파일/SHA-256 검사 통과. 기본 선택 100곡.
+- Python 패키징 회귀 4개 통과: 전체→2곡(1.58 MiB)→3곡(2.38 MiB)→0곡→1곡→Lite 변경 시 물리 파일·카탈로그 일치, 기존 유지곡의 수정 시각 불변, 잘못된/중복 파일명 거절, 원본·Lite 경로 보호.
+- Xcode 등록된 실제 셸 명령을 Linux 임시 모의 .app에서 Full(Catalyst 경로) 및 Lite(iOS 경로)로 실행하고 `verify_build_resources.py --app` 검사 통과. 기존 정적 검사 8종 통과(다국어 신규 누락 0), git diff --check 통과.
+- 실제 Xcode 빌드·XCTest·Archive 코드 서명·기기 설치 및 실제 앱 크기/기존 프로젝트 재생은 환경 제약으로 미실행. Android 보류.

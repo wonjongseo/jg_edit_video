@@ -13,7 +13,6 @@
 		F1D000000000000000000005 /* ProjectSyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000005 /* ProjectSyncCoordinator.swift */; };
 		F1D000000000000000000001 /* ProjectBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000001 /* ProjectBackup.swift */; };
 		F1D000000000000000000004 /* ProjectSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000004 /* ProjectSync.swift */; };
-		A00000000000000000000035 /* BuiltInMusic in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000035 /* BuiltInMusic */; };
 		A00000000000000000000034 /* ResourcesLite in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000034 /* ResourcesLite */; };
 		A00000000000000000000032 /* AdvancedEditorPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000032 /* AdvancedEditorPanels.swift */; };
 		A00000000000000000000031 /* AdvancedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000031 /* AdvancedMedia.swift */; };
@@ -229,6 +228,7 @@
 		F1C000000000000000000005 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "es"; path = "es.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		F1C000000000000000000006 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "fr"; path = "fr.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		F1C000000000000000000007 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "de"; path = "de.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		B00000000000000000000036 /* FullMusicSelection.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = FullMusicSelection.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -236,6 +236,7 @@
 			isa = PBXGroup;
 			children = (
 				C00000000000000000000002 /* VideoEditApp */,
+				B00000000000000000000036 /* FullMusicSelection.txt */,
 				C00000000000000000000003 /* Products */,
 				C00000000000000000000007 /* VideoEditAppTests */,
 			);
@@ -394,6 +395,7 @@
 			buildPhases = (
 				F00000000000000000000001 /* Sources */,
 				F00000000000000000000002 /* Resources */,
+				F00000000000000000000005 /* Package Selected Full BGM */,
 			);
 			buildRules = (
 			);
@@ -478,7 +480,6 @@
 				F1A000000000000000000002 /* Localizable.strings in Resources */,
 				A00000000000000000000022 /* StickerPack.json in Resources */,
 				A00000000000000000000033 /* BuiltInGIFs in Resources */,
-				A00000000000000000000035 /* BuiltInMusic in Resources */,
 				A00000000000000000000034 /* ResourcesLite in Resources */,
 				A00000000000000000000024 /* EffectSample.mp4 in Resources */,
 				A00000000000000000000029 /* TransitionSampleB.mp4 in Resources */,
@@ -503,6 +504,27 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		F00000000000000000000005 /* Package Selected Full BGM */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/scripts/package_full_music.py",
+				"$(SRCROOT)/FullMusicSelection.txt",
+				"$(SRCROOT)/VideoEditApp/BuiltInMusic",
+			);
+			name = "Package Selected Full BGM";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltInMusic",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nexec /usr/bin/env python3 \"$SRCROOT/scripts/package_full_music.py\" --source \"$SRCROOT/VideoEditApp/BuiltInMusic\" --selection \"$SRCROOT/FullMusicSelection.txt\" --destination \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/BuiltInMusic\" --mode \"$FRAME_BGM_MODE\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		F00000000000000000000001 /* Sources */ = {
@@ -663,6 +685,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );
+				FRAME_BGM_MODE = full;
 				JG_APP_DISPLAY_NAME = FRAME;
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -690,6 +713,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );
+				FRAME_BGM_MODE = full;
 				JG_APP_DISPLAY_NAME = FRAME;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
@@ -780,6 +804,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
+				FRAME_BGM_MODE = lite;
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -807,6 +832,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
+				FRAME_BGM_MODE = lite;
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
@@ -883,6 +909,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
+				FRAME_BGM_MODE = lite;
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
