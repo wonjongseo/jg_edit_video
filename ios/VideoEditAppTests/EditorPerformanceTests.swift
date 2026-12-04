@@ -409,6 +409,48 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(recovered?.width, 16)
     }
 
+    func testThumbnailWorkPolicyPacesWithoutBlockingAndPreservesTimeRange() {
+        let idle = TimelineThumbnailWorkPolicy(busy: false, limited: false)
+        let busy = TimelineThumbnailWorkPolicy(busy: true, limited: false)
+        let limited = TimelineThumbnailWorkPolicy(busy: true, limited: true)
+        XCTAssertEqual(idle.headerDelay, 0)
+        XCTAssertGreaterThan(busy.minimumRest, idle.minimumRest)
+        XCTAssertGreaterThan(limited.minimumRest, busy.minimumRest)
+        XCTAssertLessThan(limited.frameDelay, 180)
+        XCTAssertEqual(TimelineThumbnailWorkPolicy.retryDelays, [250, 750, 1500])
+        let cached = TimelineThumbnailGrid.Cell(index: 0, start: 2, end: 4)
+        // 허용 오차 0.5초까지 포함한 [2.5, 3.5]가 새 셀에 포함되어야 합니다.
+        XCTAssertTrue(TimelineThumbnailGrid.Cell(index: 1, start: 2.5, end: 3.5).containsRepresentative(of: cached))
+        XCTAssertFalse(TimelineThumbnailGrid.Cell(index: 2, start: 3, end: 4).containsRepresentative(of: cached))
+        XCTAssertFalse(TimelineThumbnailGrid.Cell(index: 3, start: 4, end: 6).containsRepresentative(of: cached))
+    }
+
+    @MainActor
+    func testBusyTimelineThumbnailCacheFillsAndReusesValidRepresentative() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder); TimelineThumbnailCache.clearMemory() }
+        let fixture = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 18)).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 32, height: 18))
+        }
+        let file = folder.appendingPathComponent("thumbnail-fixture.mp4")
+        _ = try await StillImageMovieWriter.write(frame: try XCTUnwrap(fixture.cgImage), to: file, duration: 1)
+        let resolved = await TimelineThumbnailCache.source(file)
+        let source = try XCTUnwrap(resolved)
+        let work = TimelineThumbnailWorkPolicy(busy: true, limited: true)
+        let cells = (0..<4).map { TimelineThumbnailGrid.Cell(index: $0, start: Double($0) * 0.25, end: Double($0 + 1) * 0.25) }
+        for cell in cells {
+            let generated = await TimelineThumbnailCache.thumbnail(source: source, cell: cell, still: false, work: work)
+            XCTAssertNotNil(generated)
+            XCTAssertNotNil(TimelineThumbnailCache.cached(source: source, cell: cell, still: false))
+        }
+        let wider = TimelineThumbnailGrid.Cell(index: 0, start: 0, end: 0.5)
+        XCTAssertNil(TimelineThumbnailCache.cached(source: source, cell: wider, still: false))
+        XCTAssertNotNil(TimelineThumbnailCache.cachedRepresentative(source: source, cell: wider))
+        let unrelated = TimelineThumbnailGrid.Cell(index: 9, start: 1.5, end: 2)
+        XCTAssertNil(TimelineThumbnailCache.cachedRepresentative(source: source, cell: unrelated))
+    }
+
     func testKeyframeSnapHysteresisAndToggle() {
         var snap = TimelineKeyframeSnap(keys: [3, 1, 3, .nan])
         XCTAssertEqual(snap.resolve(1.07,pixelsPerSecond:100,enabled:true),1)

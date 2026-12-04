@@ -354,12 +354,11 @@ for marker in ("spacing: 100", "spacing: 125", "spacing: 150", "duration >= 3600
                "idleRelease?.cancel()", "TimelineThumbnailDiskCache.shared.read(cacheID)",
                "TimelineThumbnailDiskCache.shared.store(image, key: cacheID)", "SHA256.hash(data:",
                "64 * 1024 * 1024", "countLimit: Int = 3000", "prune(reservingBytes:",
-               "systemFileNumber", "modificationDate", 'still ? "still" : cell.id',
-               "guard !deferred else { return }", ".milliseconds(180)", ".milliseconds(150)"):
+               "systemFileNumber", "modificationDate", 'still ? "still" : cell.id'):
     assert marker in media_views, marker
 assert "static let thumbnails = TimelineDecodeGate(limit:1)" in media_views
 assert "still: clip.isStillImage" in timeline
-assert "timelineThumbnailWorkDeferred" in editor and "timelineZoomGestureActive" in timeline
+assert "timelineThumbnailWorkBusy" in editor and "timelineZoomGestureActive" in timeline
 assert "thumbnailMemoryConstrained" in editor and "thumbnailMemoryWarning" in editor
 assert "TimelineThumbnailCache.clearMemory()" in editor and "TimelineThumbnailCache.clearMemory()" in playback
 for test in ("testThumbnailDensityAdaptsToResolutionFrameRateDurationBytesAndPressure",
@@ -377,3 +376,23 @@ for pps in (5, 30, 120, 600):
             assert viewport / (step * pps) <= 32 * 2**.5
             adaptive_cases += 1
 print(f"QA-33 static adaptive thumbnail/cache routing and {adaptive_cases} density model cases passed; runtime decode/cache performance requires Apple SDK/device.")
+
+# QA-33a: 재생/탐색 중 정지하지 않는 가시 썸네일 채우기, 시간 범위 내 캐시 재사용.
+strip = between(media_views, "struct ClipThumbnailStrip: View", "// AVPlayerLayer")
+assert "guard !deferred" not in strip and "guard source == nil, !deferred" not in strip
+assert '.task(id: url.path + "|" + String(mediaSuspended))' in strip
+assert '.task(id: key + "|" + String(mediaSuspended))' in strip
+assert "TimelineThumbnailWorkPolicy(busy: busy, limited: limited)" in strip
+assert "TimelineDecodeGate.thumbnailMetadata.run" in media_views
+assert "TimelineDecodeGate.thumbnails.run(minimumRest: work.minimumRest)" in media_views
+assert "if began { lastCompletion" in media_views
+assert "TimelineThumbnailWorkPolicy.retryDelays[attempt]" in strip
+assert "TimelineThumbnailCache.cachedRepresentative" in strip
+assert "cached.sample - cached.tolerance >= start" in media_views and "cached.sample + cached.tolerance <= end" in media_views
+assert "source.identity as NSString" in media_views and "index.samples.count > 64" in media_views
+assert "representativeKey == key" in strip and "loadedKey == key ? image" in strip
+assert "generator = nil\n            throw error" in media_views
+for test in ("testThumbnailWorkPolicyPacesWithoutBlockingAndPreservesTimeRange",
+             "testBusyTimelineThumbnailCacheFillsAndReusesValidRepresentative"):
+    assert "func " + test in perf_tests
+print("QA-33a static continuous fill, pacing, key stability, bounded retry and representative reuse checks passed; actual Apple decoding requires XCTest/device.")

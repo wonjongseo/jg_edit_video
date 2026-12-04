@@ -405,3 +405,7 @@ Apple iPhone/iPad/Mac Catalyst Full은 동일 `ios/FullMusicSelection.txt` 및 �
 ## v1.1.93 — PERF-001/TL-001/QA-33
 
 iPhone/iPad/Mac Catalyst 공통 원본 부하 및 리소스 기반 적응형 썸네일, 동일 가시 범위/원본 시간, 재생/제스처 우선, 제한 캐시 및 원본 폴백. Mac의 넓은 창에 동일 밀도 정책 적용; 터치/마우스·창 변경과 자원 상태 및 실제 성능은 각 기기 검증 대기. Android는 기존 구현 유지(보류).
+
+## v1.1.94 — QA-33a
+
+iPhone/iPad/Mac Catalyst 공통 지속 가시 썸네일 채우기/유한 pacing, 동일 원본/시간 범위 대표 캐시와 동적 밀도 유지. 실제 기기별 채우기 지연, FPS 및 조작 응답성 검증 대기. Android 보류.

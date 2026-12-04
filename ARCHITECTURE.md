@@ -74,3 +74,7 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 
 - TimelineThumbnailPolicy는 원본 크기/해상도/FPS/길이와 리소스 상태를 밀도에만 적용. TimelineThumbnailGrid는 v1.1.91의 실제 뷰포트 슬라이스·전체 원본 폭과 별도 밀도 창 폭을 사용한다. 원본 헤더 요청은 utility·공유 ticket·취소, TimelineThumbnailDecoder는 원본별 직렬 게이트/160px generator 재사용 및 유휴 해제를 담당한다.
 - TimelineThumbnailCache의 32MiB NSCache→TimelineThumbnailDiskCache의 별도 actor JPEG(64MiB/3000개, 원본 식별/시간 SHA-256, LRU 근사, 원자 기록)→원본 추출. 훼손·삭제·실패 폴백. EditorThumbnailResourceHost 및 작업 defer 환경은 생명주기 타입 경계 유지; 새 생성 억제와 내보내기/배경의 hard suspend를 분리한다.
+
+## PERF-001 썸네일 연속 채우기 (v1.1.94)
+
+- TimelineThumbnailWorkPolicy의 idle/busy/limited 지연 및 단일 디코더 완료 후 휴지 시간. task ID는 원본/셀 및 hard suspend만 포함하며 busy 변경으로 취소하지 않음. 별도 헤더 게이트와 제한 재시도/실패 generator 해제. 캐시 이미지 범위 포함 검사 및 원본별 제한 대표 인덱스는 별도 이미지 소유 없이 메모리 적중만 제공.

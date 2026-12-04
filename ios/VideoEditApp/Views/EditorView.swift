@@ -528,7 +528,7 @@ struct EditorView: View {
         return mediaMetadataKey
     }
 
-    private var timelineThumbnailWorkDeferred: Bool {
+    private var timelineThumbnailWorkBusy: Bool {
         wantsPlayback || isSeeking || previewLoading || importing || timelineScrubActive || scrubStart != nil ||
         timelineZoomGestureActive || trackClipGestureActive || mainMoveGestureActive || timelineHeldClip != nil ||
         timelinePanTrim != nil || trimDragClipID != nil || trackDrag != nil || trackRowDrag != nil || thumbnailMemoryWarning != nil
@@ -538,7 +538,7 @@ struct EditorView: View {
         AnyView(AnyView(editorScreen)
             .environment(\.timelineMediaSuspended, showExport || scenePhase == .background)
             .environment(\.timelineMediaPlaybackActive, wantsPlayback)
-            .environment(\.timelineThumbnailDeferred, timelineThumbnailWorkDeferred)
+            .environment(\.timelineThumbnailBusy, timelineThumbnailWorkBusy)
             .environment(\.timelineThumbnailResourceLimited, thumbnailResourceLimited || thumbnailMemoryConstrained)
             .onPreferenceChange(EditingPreviewSizeKey.self) { size in
                 if motionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil && size.width > 0 && size.height > 0 {

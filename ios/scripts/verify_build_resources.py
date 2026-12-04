@@ -5,6 +5,7 @@ from collections import Counter
 import hashlib
 import json
 import plistlib
+import re
 from pathlib import Path
 
 from package_full_music import selected_catalog
@@ -88,8 +89,12 @@ def main():
     require("/* BuiltInMusic in Resources */" not in pbx and
             "/* BuiltInMusic */ = {isa = PBXFileReference; lastKnownFileType = folder;" in pbx,
             "Full BGM 원본 폴더는 프로젝트에만 등록하고 자동 전체 복사하지 않아야 합니다.")
-    require("F00000000000000000000002 /* Resources */,\n"
-            "\t\t\t\tF00000000000000000000005 /* Package Selected Full BGM */," in pbx and
+    # Xcode object ID는 고정 사양이 아닙니다. 실제 정의 및 연결을 검사하고 중복 ID 회귀를 차단합니다.
+    definitions = re.findall(r"(?m)^\t\t([0-9A-Fa-f]{24})\s*(?:/\*[^\n]*?\*/\s*)?=\s*\{", pbx)
+    require(len(definitions) == len(set(definitions)), "Xcode 프로젝트 객체 ID 중복")
+    phases = re.findall(r"(?m)^\s*([0-9A-Fa-f]{24})\s*/\* Package Selected Full BGM \*/\s*=\s*\{\s*isa = PBXShellScriptBuildPhase;", pbx)
+    require(len(phases) == 1, "선택 BGM 빌드 단계 정의 오류")
+    require(re.search(r"/\* Resources \*/,\s+" + re.escape(phases[0]) + r"\s*/\* Package Selected Full BGM \*/,", pbx) and
             "$(SRCROOT)/FullMusicSelection.txt" in pbx and
             "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltInMusic" in pbx and
             "package_full_music.py" in pbx and

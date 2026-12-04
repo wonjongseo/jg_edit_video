@@ -17,7 +17,7 @@ private struct TimelineMediaSuspendedKey: EnvironmentKey {
 private struct TimelineMediaPlaybackKey: EnvironmentKey {
     static let defaultValue = false
 }
-private struct TimelineThumbnailDeferredKey: EnvironmentKey {
+private struct TimelineThumbnailBusyKey: EnvironmentKey {
     static let defaultValue = false
 }
 private struct TimelineThumbnailResourceLimitedKey: EnvironmentKey {
@@ -32,9 +32,9 @@ extension EnvironmentValues {
         get { self[TimelineMediaPlaybackKey.self] }
         set { self[TimelineMediaPlaybackKey.self] = newValue }
     }
-    var timelineThumbnailDeferred: Bool {
-        get { self[TimelineThumbnailDeferredKey.self] }
-        set { self[TimelineThumbnailDeferredKey.self] = newValue }
+    var timelineThumbnailBusy: Bool {
+        get { self[TimelineThumbnailBusyKey.self] }
+        set { self[TimelineThumbnailBusyKey.self] = newValue }
     }
     var timelineThumbnailResourceLimited: Bool {
         get { self[TimelineThumbnailResourceLimitedKey.self] }
@@ -46,9 +46,11 @@ extension EnvironmentValues {
 actor TimelineDecodeGate {
     // 미디어 플레이어와 동시에 여러 원본 디코더가 CPU/GPU를 점유하지 않게 합니다.
     static let thumbnails = TimelineDecodeGate(limit:1)
+    static let thumbnailMetadata = TimelineDecodeGate(limit:1)
     static let waveforms = TimelineDecodeGate(limit:1)
     static let gifs = TimelineDecodeGate(limit:2)
     private var available: Int
+    private var lastCompletion: Double = -.infinity
     init(limit: Int) { available = max(1,limit) }
     private var waiters: [(UUID, CheckedContinuation<Void, Error>)] = []
 
@@ -77,12 +79,31 @@ actor TimelineDecodeGate {
         else { waiters.removeFirst().1.resume(returning: ()) }
     }
 
-    func run<T: Sendable>(_ operation: @Sendable () async throws -> T) async throws -> T {
+    func run<T: Sendable>(minimumRest: Double = 0, _ operation: @Sendable () async throws -> T) async throws -> T {
         try await acquire()
-        defer { release() }
+        var began = false
+        defer {
+            if began { lastCompletion = ProcessInfo.processInfo.systemUptime }
+            release()
+        }
         try Task.checkCancellation()
+        let delay = minimumRest - (ProcessInfo.processInfo.systemUptime - lastCompletion)
+        if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+        try Task.checkCancellation()
+        began = true
         return try await operation()
     }
+}
+
+// 재생/조작 상태는 프레임 생성을 차단하지 않고 작업 사이 휴지 시간에만 사용합니다.
+// 같은 셀의 작업 ID는 재생 상태가 바뀌어도 유지됩니다.
+struct TimelineThumbnailWorkPolicy: Equatable, Sendable {
+    let busy: Bool
+    let limited: Bool
+    var headerDelay: Int { limited ? 70 : busy ? 40 : 0 }
+    var frameDelay: Int { limited ? 100 : busy ? 60 : 16 }
+    var minimumRest: Double { limited ? 0.14 : busy ? 0.09 : 0.035 }
+    static let retryDelays = [250, 750, 1500]
 }
 
 // 원본 메타데이터만으로 부하를 추정합니다. 원본 전체 읽기/변환은 하지 않습니다.
@@ -115,6 +136,12 @@ struct TimelineThumbnailGrid {
         let end: Double
         var id: String { "\(start)|\(end)" }
         var sample: Double { start + (end - start) / 2 }
+        var tolerance: Double { min(1.5, (end - start) / 4) }
+        // 확대/밀도 변경 중 같은 원본의 이전 대표 프레임을 재사용하되,
+        // 그 프레임의 허용 시간 범위 전체가 현재 셀 안에 있는 경우만 표시합니다.
+        func containsRepresentative(of cached: Cell) -> Bool {
+            cached.sample - cached.tolerance >= start && cached.sample + cached.tolerance <= end
+        }
     }
 
     static func visible(start: Double, end: Double, width: Double,
@@ -165,9 +192,9 @@ actor TimelineThumbnailDecoder {
 
     init(url: URL) { self.url = url }
 
-    func image(at seconds: Double, tolerance: Double) async throws -> CGImage {
+    func image(at seconds: Double, tolerance: Double, work: TimelineThumbnailWorkPolicy) async throws -> CGImage {
         try await serial.run {
-            try await TimelineDecodeGate.thumbnails.run {
+            try await TimelineDecodeGate.thumbnails.run(minimumRest: work.minimumRest) {
                 try await self.decode(at: seconds, tolerance: tolerance)
             }
         }
@@ -194,12 +221,18 @@ actor TimelineThumbnailDecoder {
         let delta = CMTime(seconds: tolerance, preferredTimescale: 60000)
         reader.requestedTimeToleranceBefore = delta
         reader.requestedTimeToleranceAfter = delta
-        return try await withTaskCancellationHandler(operation: {
-            try Task.checkCancellation()
-            let result = try await reader.image(at: CMTime(seconds: seconds, preferredTimescale: 60000))
-            try Task.checkCancellation()
-            return result.image
-        }, onCancel: { reader.cancelAllCGImageGeneration() })
+        do {
+            return try await withTaskCancellationHandler(operation: {
+                try Task.checkCancellation()
+                let result = try await reader.image(at: CMTime(seconds: seconds, preferredTimescale: 60000))
+                try Task.checkCancellation()
+                return result.image
+            }, onCancel: { reader.cancelAllCGImageGeneration() })
+        } catch {
+            // 취소 또는 디코더 실패 이후 다음 요청은 새 generator로 복구합니다.
+            generator = nil
+            throw error
+        }
     }
 
     private func releaseIdleGenerator() {
@@ -358,11 +391,41 @@ enum TimelineThumbnailCache {
         return cache
     }()
     private static var pendingSources: [String: SourceEntry] = [:]
+    private final class SampleIndex {
+        var samples: [(key: String, cell: TimelineThumbnailGrid.Cell)] = []
+    }
+    private static let sampleIndices: NSCache<NSString, SampleIndex> = {
+        let cache = NSCache<NSString, SampleIndex>()
+        cache.countLimit = 8
+        return cache
+    }()
 
     static func cachedSource(_ url: URL) -> TimelineThumbnailSource? { sources.object(forKey: url.path as NSString) }
 
     static func cached(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell, still: Bool) -> UIImage? {
         images.object(forKey: source.key(cell: cell, still: still) as NSString)
+    }
+
+    static func cachedRepresentative(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell) -> UIImage? {
+        guard let index = sampleIndices.object(forKey: source.identity as NSString) else { return nil }
+        var best: UIImage? = nil
+        var distance = Double.infinity
+        for sample in index.samples.reversed() where cell.containsRepresentative(of: sample.cell) {
+            let delta = abs(cell.sample - sample.cell.sample)
+            if delta < distance, let image = images.object(forKey: sample.key as NSString) {
+                best = image; distance = delta
+            }
+        }
+        return best
+    }
+
+    private static func rememberRepresentative(source: TimelineThumbnailSource, key: String, cell: TimelineThumbnailGrid.Cell) {
+        let sourceKey = source.identity as NSString
+        let index = sampleIndices.object(forKey: sourceKey) ?? SampleIndex()
+        index.samples.removeAll { $0.key == key }
+        index.samples.append((key, cell))
+        if index.samples.count > 64 { index.samples.removeFirst(index.samples.count - 64) }
+        sampleIndices.setObject(index, forKey: sourceKey)
     }
 
     static func source(_ url: URL) async -> TimelineThumbnailSource? {
@@ -373,7 +436,7 @@ enum TimelineThumbnailCache {
             current.tickets.insert(ticket); pendingSources[key] = current; entry = current
         } else {
             let task = Task.detached(priority: .utility) {
-                try? await TimelineDecodeGate.thumbnails.run { await TimelineThumbnailSource.read(url) }
+                try? await TimelineDecodeGate.thumbnailMetadata.run { await TimelineThumbnailSource.read(url) }
             }
             entry = SourceEntry(id: UUID(), task: task, tickets: [ticket]); pendingSources[key] = entry
         }
@@ -396,10 +459,11 @@ enum TimelineThumbnailCache {
         for entry in pending.values { entry.task.cancel() }
         for entry in pendingSources.values { entry.task.cancel() }
         pending.removeAll(); pendingSources.removeAll()
-        images.removeAllObjects(); sources.removeAllObjects()
+        images.removeAllObjects(); sources.removeAllObjects(); sampleIndices.removeAllObjects()
     }
 
-    static func thumbnail(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell, still: Bool) async -> UIImage? {
+    static func thumbnail(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell, still: Bool,
+                          work: TimelineThumbnailWorkPolicy) async -> UIImage? {
         let cacheID = source.key(cell: cell, still: still)
         let key = cacheID as NSString
         if let cached = images.object(forKey: key) { return cached }
@@ -412,8 +476,8 @@ enum TimelineThumbnailCache {
                 if source.persistent, let cached = await TimelineThumbnailDiskCache.shared.read(cacheID) { return cached }
                 guard !Task.isCancelled else { return nil }
                 // 썸네일은 대표 프레임용입니다. 정밀 스크럽/출력의 허용 오차에는 영향 없음.
-                let tolerance = still ? 0 : min(1.5, (cell.end - cell.start) / 4)
-                guard let image = try? await source.decoder.image(at: still ? 0 : cell.sample, tolerance: tolerance),
+                let tolerance = still ? 0 : cell.tolerance
+                guard let image = try? await source.decoder.image(at: still ? 0 : cell.sample, tolerance: tolerance, work: work),
                       !Task.isCancelled else { return nil }
                 if source.persistent { await TimelineThumbnailDiskCache.shared.store(image, key: cacheID) }
                 return Task.isCancelled ? nil : image
@@ -426,6 +490,7 @@ enum TimelineThumbnailCache {
         let result = decoded.map { UIImage(cgImage: $0) }
         if pending[cacheID]?.id == entry.id, let result, let decoded {
             images.setObject(result, forKey: key, cost: decoded.bytesPerRow * decoded.height)
+            if !still { rememberRepresentative(source: source, key: cacheID, cell: cell) }
         }
         release(cacheID, id: entry.id, ticket: ticket)
         return Task.isCancelled ? nil : result
@@ -606,7 +671,7 @@ struct AudioWaveformView: View {
 
 struct ClipThumbnailStrip: View {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
-    @Environment(\.timelineThumbnailDeferred) private var deferred
+    @Environment(\.timelineThumbnailBusy) private var busy
     @Environment(\.timelineThumbnailResourceLimited) private var limited
     let url: URL
     let start: Double
@@ -639,20 +704,25 @@ struct ClipThumbnailStrip: View {
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
         }.clipped().clipShape(RoundedRectangle(cornerRadius: 7))
-        .task(id: url.path + "|" + String(mediaSuspended) + "|" + String(deferred)) {
+        .task(id: url.path + "|" + String(mediaSuspended)) {
             guard !mediaSuspended else { source = nil; return }
             if source?.url == url { return }
             source = TimelineThumbnailCache.cachedSource(url)
-            guard source == nil, !deferred else { return }
+            guard source == nil else { return }
             let requestedURL = url
-            // 짧게 스쳐 지나가는 클립에는 메타데이터/프레임 추출을 요청하지 않습니다.
-            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            for attempt in 0..<2 {
+            let work = TimelineThumbnailWorkPolicy(busy: busy, limited: limited)
+            // 가시 영역이 유지되면 재생 중에도 헤더를 읽습니다. 화면 밖 요청만 취소합니다.
+            if work.headerDelay > 0 {
+                do { try await Task.sleep(for: .milliseconds(work.headerDelay)) } catch { return }
+            }
+            for attempt in 0...TimelineThumbnailWorkPolicy.retryDelays.count {
                 guard !Task.isCancelled else { return }
                 let resolved = await TimelineThumbnailCache.source(requestedURL)
                 guard !Task.isCancelled, requestedURL == url else { return }
                 if let resolved { source = resolved; return }
-                if attempt == 0 { try? await Task.sleep(for: .milliseconds(250)) }
+                if attempt < TimelineThumbnailWorkPolicy.retryDelays.count {
+                    do { try await Task.sleep(for: .milliseconds(TimelineThumbnailWorkPolicy.retryDelays[attempt])) } catch { return }
+                }
             }
         }
     }
@@ -660,7 +730,8 @@ struct ClipThumbnailStrip: View {
 
 private struct TimelineThumbnailCell: View, Equatable {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
-    @Environment(\.timelineThumbnailDeferred) private var deferred
+    @Environment(\.timelineThumbnailBusy) private var busy
+    @Environment(\.timelineThumbnailResourceLimited) private var limited
     let source: TimelineThumbnailSource
     let cell: TimelineThumbnailGrid.Cell
     let still: Bool
@@ -668,6 +739,8 @@ private struct TimelineThumbnailCell: View, Equatable {
     let mirrored: Bool
     @State private var image: UIImage?
     @State private var loadedKey: String?
+    @State private var representative: UIImage?
+    @State private var representativeKey: String?
     private var key: String { source.key(cell: cell, still: still) }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -679,7 +752,7 @@ private struct TimelineThumbnailCell: View, Equatable {
         GeometryReader { geometry in
             ZStack {
                 AppTheme.elevated
-                if loadedKey == key, let image {
+                if let image = (loadedKey == key ? image : (representativeKey == key ? representative : nil)) {
                     // 원본 메타데이터 방향은 이미 디코딩 때 적용됩니다.
                     // 사용자 회전/반전은 이미지 뷰만 갱신하여 같은 캐시를 재사용합니다.
                     let angle = ClipCropGeometry.angle(rotation)
@@ -694,23 +767,26 @@ private struct TimelineThumbnailCell: View, Equatable {
                 }
             }.clipped()
         }
-        .task(id: key + "|" + String(mediaSuspended) + "|" + String(deferred)) {
-            guard !mediaSuspended else { image = nil; loadedKey = nil; return }
+        .task(id: key + "|" + String(mediaSuspended)) {
+            guard !mediaSuspended else { image = nil; loadedKey = nil; representative = nil; representativeKey = nil; return }
             let request = key
             if loadedKey == request, image != nil { return }
             if let cached = TimelineThumbnailCache.cached(source: source, cell: cell, still: still) {
-                image = cached; loadedKey = request; return
+                image = cached; loadedKey = request; representative = nil; representativeKey = nil; return
             }
-            // 재생/스크럽/트림/확대 중에는 기존 이미지와 캐시 적중만 표시합니다.
-            guard !deferred else { return }
-            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-            for attempt in 0..<2 {
+            // 같은 원본/시간 범위에서 이미 준비된 대표 프레임을 먼저 유지하고 실제 셀은 계속 준비합니다.
+            representative = still ? nil : TimelineThumbnailCache.cachedRepresentative(source: source, cell: cell)
+            representativeKey = representative == nil ? nil : request
+            let work = TimelineThumbnailWorkPolicy(busy: busy, limited: limited)
+            do { try await Task.sleep(for: .milliseconds(work.frameDelay)) } catch { return }
+            for attempt in 0...TimelineThumbnailWorkPolicy.retryDelays.count {
                 guard !Task.isCancelled else { return }
-                let result = await TimelineThumbnailCache.thumbnail(source: source, cell: cell, still: still)
+                let result = await TimelineThumbnailCache.thumbnail(source: source, cell: cell, still: still, work: work)
                 guard !Task.isCancelled, request == key else { return }
-                if let result { image = result; loadedKey = request; return }
-                if attempt == 0 { try? await Task.sleep(for: .milliseconds(250)) }
-                guard !Task.isCancelled else { return }
+                if let result { image = result; loadedKey = request; representative = nil; representativeKey = nil; return }
+                if attempt < TimelineThumbnailWorkPolicy.retryDelays.count {
+                    do { try await Task.sleep(for: .milliseconds(TimelineThumbnailWorkPolicy.retryDelays[attempt])) } catch { return }
+                }
             }
         }
     }
