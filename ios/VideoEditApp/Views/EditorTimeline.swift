@@ -67,7 +67,7 @@ extension EditorView {
         await withTaskGroup(of: (String, Double?, Double?, Bool).self) { group in
             var next = min(3, urls.count)
             for item in urls.prefix(next) {
-                group.addTask {
+                group.addTask(priority: .utility) {
                     let result = await Self.readTimelineAudioMetadata(item.url)
                     return (item.file, result.start, result.end, result.silent)
                 }
@@ -95,7 +95,7 @@ extension EditorView {
                 if pending.count >= 6 || ProcessInfo.processInfo.systemUptime-lastPublish >= 0.08 { publish() }
                 if next < urls.count {
                     let item = urls[next]; next += 1
-                    group.addTask {
+                    group.addTask(priority: .utility) {
                         let result = await Self.readTimelineAudioMetadata(item.url)
                         return (item.file, result.start, result.end, result.silent)
                     }
@@ -643,13 +643,15 @@ extension EditorView {
                                 // Keep the original clip coordinate system; only cull offscreen content.
                                 ForEach(visibleMainSegments(width: width, pps: pps)) { segment in
                                     let clip = segment.clip
-                                    let tileWidth = max(1, pps * clip.duration)
                                     let displayStart = segment.start + mainDragShift(clip.id)
-                                    clipTile(clip, timelineWidth: width, clipWidth: tileWidth, segmentStart: displayStart, center: center, pps: pps)
-                                        .frame(width: tileWidth)
-                                        .offset(x: width / 2 + CGFloat(displayStart - center) * pps)
-                                        .transition(.identity)
-                                        .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
+                                    if let slice = TimelineMainClipSlice.make(start: displayStart, duration: clip.duration,
+                                                                               center: center, pps: pps, viewport: width) {
+                                        clipTile(clip, timelineWidth: width, slice: slice, segmentStart: displayStart, pps: pps)
+                                            .frame(width: slice.width)
+                                            .offset(x: slice.x)
+                                            .transition(.identity)
+                                            .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
+                                    }
                                 }
                                 if motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
                                     trackDrag == nil && trackRowDrag == nil && timelineHeldClip == nil && timelinePanTrim == nil {
@@ -1581,20 +1583,24 @@ extension EditorView {
 
     // 선택한 클립의 마름모를 눌러 이동할 수 있습니다. 자동 키 모드 밖에서는 추가하지 않습니다.
     func motionTimelineMarkers(times: [Double], range: ClosedRange<Double>, pps: CGFloat,
-                                       active: Bool, markerY: CGFloat, mainClipID: UUID? = nil, visualTarget: VisualMotionTarget? = nil) -> some View {
+                                       active: Bool, markerY: CGFloat, mainClipID: UUID? = nil, visualTarget: VisualMotionTarget? = nil,
+                                       viewportRange: ClosedRange<Double>? = nil) -> some View {
         GeometryReader { geo in
-            let visible = times.filter { $0 >= range.lowerBound-0.000001 && $0 <= range.upperBound+0.000001 }
-            if active, let first = visible.first, let last = visible.last, last > first {
+            let display = viewportRange ?? range
+            let keys = times.filter { $0 >= range.lowerBound-0.000001 && $0 <= range.upperBound+0.000001 }
+            let visible = keys.filter { $0 >= display.lowerBound-0.000001 && $0 <= display.upperBound+0.000001 }
+            if active, let first = keys.first, let last = keys.last,
+               min(last, display.upperBound) > max(first, display.lowerBound) {
                 Path { path in
-                    let left = TimelineVisualKeyTimes.x(time: first, start: range.lowerBound, pointsPerSecond: pps)
-                    let right = TimelineVisualKeyTimes.x(time: last, start: range.lowerBound, pointsPerSecond: pps)
+                    let left = TimelineVisualKeyTimes.x(time: max(first, display.lowerBound), start: display.lowerBound, pointsPerSecond: pps)
+                    let right = TimelineVisualKeyTimes.x(time: min(last, display.upperBound), start: display.lowerBound, pointsPerSecond: pps)
                     path.move(to:CGPoint(x:left,y:markerY+5))
                     path.addLine(to:CGPoint(x:right,y:markerY+5))
                 }.stroke(AppTheme.accent.opacity(0.85),style:StrokeStyle(lineWidth:1.5,dash:[3,2]))
                     .allowsHitTesting(false)
             }
             ForEach(visible,id: \.self) { time in
-                let x = TimelineVisualKeyTimes.x(time: time, start: range.lowerBound, pointsPerSecond: pps)
+                let x = TimelineVisualKeyTimes.x(time: time, start: display.lowerBound, pointsPerSecond: pps)
                 let snapped = timelineKeyframeSnap.latched == time
                 if active {
                     let selected = abs(playhead-time)<0.5*motionFrameDuration &&
@@ -2122,13 +2128,13 @@ extension EditorView {
         }
     }
 
-    func pipHandles(canvas: CGSize) -> some View {
+    func pipHandles(canvas: CGSize, time: Double) -> some View {
         ForEach(Array((project.videoLayers ?? []).enumerated()), id: \.element.id) { index, original in
             let layer = previewObjectDraft?.pip?.id == original.id ? (previewObjectDraft?.pip ?? original) : original
-            if layer.hidden != true && playhead >= layer.start && playhead < layer.start+layer.clip.duration,
+            if layer.hidden != true && time >= layer.start && time < layer.start+layer.clip.duration,
                let source = pipSizes[layer.id] {
                 let size = layer.fittedSize(in:canvas,source:source)
-                let pose = layer.motionValue(at:playhead,position:layer.defaultPosition(index:index,in:canvas,size:size))
+                let pose = layer.motionValue(at:time,position:layer.defaultPosition(index:index,in:canvas,size:size))
                 let target = TrackKind.pip(layer.id)
                 let geometry = PreviewObjectGeometry(center:CGPoint(x:pose.position.x*canvas.width,y:pose.position.y*canvas.height),
                     size:size,anchor:pose.anchor,scaleX:pose.scale/layer.safeScale*pose.axisScale.width,
@@ -2161,7 +2167,7 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
-    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, clipWidth: CGFloat, segmentStart: Double, center: Double, pps: CGFloat) -> some View {
+    func clipTile(_ clip: EditClip, timelineWidth: CGFloat, slice: TimelineMainClipSlice, segmentStart: Double, pps: CGFloat) -> some View {
         let selected = selectedClipID == clip.id && selectedTrack == nil
         let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
         let paired = linked && selectedTrack == .cue(clip.id)
@@ -2171,12 +2177,15 @@ extension EditorView {
                 ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
                                    start: clip.isStillImage ? 0 : (trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.start ?? clip.start) : clip.start),
                                    end: clip.isStillImage ? 0.05 : (trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.end ?? clip.end) : clip.end),
-                                   viewportStart: (center - segmentStart) * Double(clipWidth) / max(0.000001,clip.duration) - Double(timelineWidth)/2,
-                                   viewportWidth: timelineWidth,
+                                   viewportStart: Double(slice.localOffset),
+                                   fullClipWidth: slice.fullWidth,
+                                   densityViewportWidth: timelineWidth,
                                    rotation: clip.rotationDegrees ?? 0, mirrored: clip.mirrored == true)
-                Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
+                if slice.showsStart {
+                    Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
+                }
             }.overlay(alignment: .topTrailing) {
-                if videoHasOriginalAudio(clip) {
+                if slice.showsEnd && videoHasOriginalAudio(clip) {
                     Image(systemName: linked ? "link" : "link.badge.plus")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(linked ? Color.white : Color.orange)
@@ -2214,25 +2223,26 @@ extension EditorView {
                 }
         }
         .overlay(alignment: .leading) {
-            if motionDraft == nil && (selected || trimDragClipID == clip.id) {
+            if slice.showsStart && motionDraft == nil && (selected || trimDragClipID == clip.id) {
                 trimHandle(clip: clip, leading: true, timelineWidth: timelineWidth)
-                    .frame(width: 44, height: mainTimelineLaneHeight).offset(x: -22 - max(0, (44 - clipWidth) / 2))
+                    .frame(width: 44, height: mainTimelineLaneHeight).offset(x: -22 - max(0, (44 - slice.fullWidth) / 2))
             }
         }
         .overlay(alignment: .trailing) {
-            if motionDraft == nil && (selected || trimDragClipID == clip.id) {
+            if slice.showsEnd && motionDraft == nil && (selected || trimDragClipID == clip.id) {
                 trimHandle(clip: clip, leading: false, timelineWidth: timelineWidth)
-                    .frame(width: 44, height: mainTimelineLaneHeight).offset(x: 22 + max(0, (44 - clipWidth) / 2))
+                    .frame(width: 44, height: mainTimelineLaneHeight).offset(x: 22 + max(0, (44 - slice.fullWidth) / 2))
             }
         }
         .overlay(alignment: .top) {
             let range = segmentStart...(segmentStart+clip.duration)
+            let viewportRange = slice.visibleTime(start: segmentStart, duration: clip.duration)
             if let draft = motionDraft, draft.target == .main(clip.id) {
                 motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
-                                      range:range,pps:pps,active:true,markerY:7,mainClipID:clip.id)
+                                      range:range,pps:pps,active:true,markerY:7,mainClipID:clip.id,viewportRange:viewportRange)
             } else if clip.mainMotion != nil {
                 motionTimelineMarkers(times:TimelineVisualKeyTimes.main(clip, start: segmentStart),
-                    range:range,pps:pps,active:motionDraft == nil,markerY:7,mainClipID:clip.id)
+                    range:range,pps:pps,active:motionDraft == nil,markerY:7,mainClipID:clip.id,viewportRange:viewportRange)
             }
         }
     }

@@ -10,6 +10,15 @@ import Translation
 import AudioToolbox
 import Vision
 
+private struct EditorPlaybackOverlayHost: View {
+    let clock: EditorPlaybackPreviewClock
+    let playing: Bool
+    let fallback: Double
+    let content: (Double) -> AnyView
+
+    var body: some View { content(playing ? clock.time : fallback) }
+}
+
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     var preview: some View {
@@ -166,25 +175,30 @@ extension EditorView {
     }
 
     var overlayPreview: some View {
-        GeometryReader { proxy in
-            if previewCanvas.width > 0, previewCanvas.height > 0, player.currentItem != nil || previewStillImage != nil {
-                let scale = min(proxy.size.width / previewCanvas.width, proxy.size.height / previewCanvas.height)
-                let canvas = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                    if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil {
-                        pipHandles(canvas:canvas)
-                    }
-                    ForEach(previewOverlays.filter {
-                        $0.hidden != true && ($0.interval(duration:project.duration).contains(trimOverlayTime ?? playhead) ||
-                            (!wantsPlayback && overlayDraftMode && editingOverlay == $0.id))
-                    }) { item in
-                        previewOverlayObject(item,canvas:canvas)
-                    }
-                    overlayCenterGuides(width:canvas.width,height:canvas.height)
-                }.frame(width:canvas.width,height:canvas.height)
-                    .position(x:proxy.size.width/2,y:proxy.size.height/2)
-            }
+        let overlays = previewOverlays
+        let hasLayers = !overlays.isEmpty || project.videoLayers?.isEmpty == false
+        return EditorPlaybackOverlayHost(clock: playbackPreviewClock, playing: wantsPlayback && trimOverlayTime == nil && hasLayers,
+                                         fallback: trimOverlayTime ?? playhead) { time in
+            AnyView(GeometryReader { proxy in
+                if previewCanvas.width > 0, previewCanvas.height > 0, player.currentItem != nil || previewStillImage != nil {
+                    let scale = min(proxy.size.width / previewCanvas.width, proxy.size.height / previewCanvas.height)
+                    let canvas = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
+                    ZStack(alignment: .topLeading) {
+                        Color.clear
+                        if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil {
+                            pipHandles(canvas:canvas, time: time)
+                        }
+                        ForEach(overlays.filter {
+                            $0.hidden != true && ($0.interval(duration:editorDuration).contains(time) ||
+                                (!wantsPlayback && overlayDraftMode && editingOverlay == $0.id))
+                        }) { item in
+                            previewOverlayObject(item,canvas:canvas,time:time)
+                        }
+                        overlayCenterGuides(width:canvas.width,height:canvas.height)
+                    }.frame(width:canvas.width,height:canvas.height)
+                        .position(x:proxy.size.width/2,y:proxy.size.height/2)
+                }
+            })
         }.allowsHitTesting(!previewLoading && previewError == nil && !showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
                            !usesDedicatedTrackWorkspace && !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of:previewObjectMoveActive) { _,active in
@@ -200,8 +214,7 @@ extension EditorView {
     }
 
     @ViewBuilder
-    func previewOverlayObject(_ item: CanvasOverlay, canvas: CGSize) -> some View {
-        let time = trimOverlayTime ?? playhead
+    func previewOverlayObject(_ item: CanvasOverlay, canvas: CGSize, time: Double) -> some View {
         let pose = item.motionValue(at:time)
         let layoutItem = textPreviewItem(item.animatedText(at:time))
         let layout = OverlayArtwork.layout(for:layoutItem,in:canvas)
@@ -221,9 +234,9 @@ extension EditorView {
                     return OverlayAnimationState()
                 }
                 let part: OverlayAnimationState.PreviewPart = animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
-                return OverlayAnimationState.preview(for:item,elapsed:textAnimationPreviewTime,duration:project.duration,part:part)
+                return OverlayAnimationState.preview(for:item,elapsed:textAnimationPreviewTime,duration:editorDuration,part:part)
             }
-            return OverlayAnimationState.value(for:item,time:time,duration:project.duration)
+            return OverlayAnimationState.value(for:item,time:time,duration:editorDuration)
         }()
         let displayed = item.text != nil && moving && previewObjectDraft?.operation == .move ? OverlayAnimationState() : animation
         let geometry = PreviewObjectGeometry(center:CGPoint(x:(pose.position.x+displayed.x)*canvas.width,

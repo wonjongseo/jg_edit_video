@@ -295,3 +295,52 @@ for test in ("testTimelineTrimEdgeScrollUsesSamePixelSpeedAtEveryZoom",
              "testShortTimelineTrimHandlesHaveSeparateHitTargetsWithoutChangingTimeWidth"):
     assert "func " + test in test_src
 print("QA-31 static common edge scroll, trim/cancellation routing and short-handle regression registration passed.")
+
+# QA-32: 입력 의도/실제 재생과 표시 부하 분리, 메인 클립의 뷰포트 한정 렌더.
+pause = between(playback, "func pausePlayback(", "func seek(by")
+assert pause.index("wantsPlayback = false") < pause.index("player.pause()")
+assert pause.index("playAfterPreviewSeek = false") < pause.index("player.pause()")
+assert pause.index("player.pause()") < pause.index("player.currentTime().seconds")
+assert "if wasPlaying { cancelPreviewStill(clear:true) }" in pause
+assert "player.seek(" not in pause and "refreshPreview()" not in pause
+observer = playback.split("player.addPeriodicTimeObserver(", 1)[1]
+assert "timescale: 30" in observer and "if publishPosition" in observer
+assert observer.index("playbackPreviewClock.time = next") < observer.index("if publishPosition")
+assert "gap > 0.09" in session and "constrainedUIInterval = 1.0 / 15.0" in session
+assert "normalUIInterval = 1.0 / 30.0" in session
+preview_views = (views / "EditorPreview.swift").read_text()
+media_views = (views / "EditorPreviewComponents.swift").read_text()
+assert "content(playing ? clock.time : fallback)" in preview_views
+assert "previewOverlayObject(item,canvas:canvas,time:time)" in preview_views
+assert "TimelineMainClipSlice.make(" in timeline and ".frame(width: slice.width)" in timeline
+assert "viewportStart: Double(slice.localOffset)" in timeline and "fullClipWidth: slice.fullWidth" in timeline
+assert "if slice.showsStart && motionDraft == nil" in timeline and "if slice.showsEnd && motionDraft == nil" in timeline
+assert "viewportRange:viewportRange" in timeline
+assert "width - viewportStart" in media_views
+assert "TimelineDecodeGate(limit:1)" in media_views
+assert "TimelineWaveformCache.cached" in media_views and "TimelineThumbnailCache.cached" in media_views
+assert ".environment(\\.timelineMediaPlaybackActive, wantsPlayback)" in editor
+assert "EditorMainQueueProbe" in session and "!pending" in session and "mainQueue.stop()" in editor
+perf_tests = (root / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
+for test in ("testPlaybackCadenceKeepsLatestSamplesWithoutCatchUp",
+             "testLongMainClipPaintWidthAndSourceCoordinatesAreBounded",
+             "testSlicedThumbnailGridUsesStableOriginalSourceGrid",
+             "testPauseMetricsMeasureStateObservationNotPhysicalInput"):
+    assert "func " + test in perf_tests
+# 수치 좌표 독립 모델: 긴 클립에서도 시간/원본 좌표를 바꾸지 않고 픽셀 폭만 제한.
+import math
+cases = 0
+for duration in (900, 177 * 60):
+    for pps in (0.15, 1, 15, 60, 240, 1920):
+        for viewport in (320, 768, 1200, 2560):
+            for fraction in (0, .01, .2, .5, .8, .99, 1):
+                center = duration * fraction
+                origin = viewport / 2 - center * pps
+                full = max(1, duration * pps)
+                left, right = max(-44, origin), min(viewport + 44, origin + full)
+                assert 0 < right - left <= viewport + 88
+                local_offset = left - origin
+                logical = local_offset / full * duration
+                assert math.isclose(left + (center - logical) * pps, viewport / 2, abs_tol=1e-6)
+                cases += 1
+print(f"QA-32 static routing and {cases} viewport coordinate cases passed; Apple latency/FPS and XCTest remain unmeasured.")

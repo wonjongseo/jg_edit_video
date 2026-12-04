@@ -13,17 +13,25 @@ import Vision
 private struct TimelineMediaSuspendedKey: EnvironmentKey {
     static let defaultValue = false
 }
+private struct TimelineMediaPlaybackKey: EnvironmentKey {
+    static let defaultValue = false
+}
 extension EnvironmentValues {
     var timelineMediaSuspended: Bool {
         get { self[TimelineMediaSuspendedKey.self] }
         set { self[TimelineMediaSuspendedKey.self] = newValue }
     }
+    var timelineMediaPlaybackActive: Bool {
+        get { self[TimelineMediaPlaybackKey.self] }
+        set { self[TimelineMediaPlaybackKey.self] = newValue }
+    }
 }
 
 // 하나의 편집 화면에서 동시 디코더 수를 제한합니다. FIFO 대기 중 취소는 즉시 제거합니다.
 actor TimelineDecodeGate {
-    static let thumbnails = TimelineDecodeGate(limit:2)
-    static let waveforms = TimelineDecodeGate(limit:2)
+    // 미디어 플레이어와 동시에 여러 원본 디코더가 CPU/GPU를 점유하지 않게 합니다.
+    static let thumbnails = TimelineDecodeGate(limit:1)
+    static let waveforms = TimelineDecodeGate(limit:1)
     static let gifs = TimelineDecodeGate(limit:2)
     private var available: Int
     init(limit: Int) { available = max(1,limit) }
@@ -74,7 +82,7 @@ struct TimelineThumbnailGrid {
     }
 
     static func visible(start: Double, end: Double, width: Double,
-                        viewportStart: Double, viewportWidth: Double) -> [Cell] {
+                        viewportStart: Double, viewportWidth: Double, densityViewportWidth: Double? = nil) -> [Cell] {
         let duration = end - start
         guard start.isFinite, end.isFinite, duration.isFinite, duration > 0, width.isFinite, width > 0,
               viewportStart.isFinite, viewportWidth.isFinite, viewportWidth > 0 else { return [] }
@@ -82,7 +90,7 @@ struct TimelineThumbnailGrid {
         let upper = min(width, viewportStart + viewportWidth)
         guard upper > lower else { return [] }
         // 기본 60pt, 매우 넓은 창에서도 표시 셀과 디코드 요청을 제한합니다.
-        let desired = max(60, viewportWidth / 48)
+        let desired = max(60, (densityViewportWidth ?? viewportWidth) / 48)
         let step = pow(2, (log2(duration / width * desired)).rounded())
         guard step.isFinite, step > 0, duration / step < Double(Int.max / 2) else { return [] }
         let first = max(0, Int(floor(lower / width * duration / step)) - 1)
@@ -124,6 +132,10 @@ enum TimelineThumbnailCache {
         var tickets: Set<UUID>
     }
     private static var pending: [String: Entry] = [:]
+
+    static func cached(url: URL, cell: TimelineThumbnailGrid.Cell) -> UIImage? {
+        images.object(forKey: (url.path + "|" + cell.id) as NSString)
+    }
 
     static func thumbnail(url: URL, cell: TimelineThumbnailGrid.Cell) async -> UIImage? {
         let cacheID = url.path + "|" + cell.id
@@ -193,6 +205,10 @@ enum TimelineWaveformCache {
     }
     private static var pending: [String: Entry] = [:]
 
+    static func cached(for url: URL, window: TimelineWaveformWindow?) -> AudioWaveform? {
+        values.object(forKey: (url.path + "|" + (window?.key ?? "all")) as NSString)?.value
+    }
+
     // 같은 원본의 분할 구간은 요청을 공유하고, 모든 표시 뷰가 없어지면 읽기를 취소합니다.
     static func waveform(for url: URL, window: TimelineWaveformWindow?,
                          onPartial: @escaping (AudioWaveform) -> Void = { _ in }) async -> AudioWaveform? {
@@ -244,6 +260,7 @@ enum TimelineWaveformCache {
 
 struct AudioWaveformView: View {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
+    @Environment(\.timelineMediaPlaybackActive) private var playbackActive
     let url: URL
     let sourceStart: Double
     let sourceLength: Double
@@ -259,7 +276,7 @@ struct AudioWaveformView: View {
     @State private var requestID = UUID()
 
     var body: some View {
-        Canvas { context, size in
+        Canvas(rendersAsynchronously: gain == nil) { context, size in
             guard loadedURL == url, let waveform, !waveform.peaks.isEmpty, waveform.duration > 0, sourceLength > 0, size.width > 1 else { return }
             let count = max(1, min(640, Int(size.width / max(1, barSpacing))))
             var path = Path()
@@ -297,15 +314,22 @@ struct AudioWaveformView: View {
             }
         }
         .allowsHitTesting(false)
-        .task(id: url.path + "|" + (TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)?.key ?? "all") + "|" + String(mediaSuspended)) {
+        .task(id: url.path + "|" + (TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)?.key ?? "all") + "|" + String(mediaSuspended) + "|" + String(playbackActive)) {
             let token = UUID()
             requestID = token
             failed = false
             if loadedURL != url || mediaSuspended { waveform = nil }
             guard !mediaSuspended else { reading = false; return }
+            let window = TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)
+            if let cached = TimelineWaveformCache.cached(for: url, window: window) {
+                waveform = cached; loadedURL = url; reading = false; return
+            }
             reading = true
             defer { if requestID == token { reading = false } }
-            let window = TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)
+            // 재생 전환과 빠른 좌우 이동 때 이전 요청을 취소하고, 이미 그린 파형은 유지합니다.
+            // 화면이 안정되면 재생 중에도 새 구간이 한 번에 한 개씩 채워집니다.
+            if playbackActive { try? await Task.sleep(for: .milliseconds(350)) }
+            guard !Task.isCancelled, requestID == token else { return }
             for attempt in 0..<3 {
                 let value = await TimelineWaveformCache.waveform(for: url, window: window, onPartial: { partial in
                     guard requestID == token else { return }
@@ -329,30 +353,34 @@ struct ClipThumbnailStrip: View {
     let start: Double
     let end: Double
     let viewportStart: Double
-    let viewportWidth: CGFloat
+    let fullClipWidth: CGFloat
+    let densityViewportWidth: CGFloat
     var rotation: Double = 0
     var mirrored: Bool = false
 
     var body: some View {
         GeometryReader { geometry in
-            let width = max(1, Double(geometry.size.width))
+            let width = max(1, Double(fullClipWidth))
             let duration = max(0.000001, end - start)
             let cells = TimelineThumbnailGrid.visible(start: start, end: end, width: width,
-                viewportStart: viewportStart, viewportWidth: Double(viewportWidth))
+                viewportStart: viewportStart, viewportWidth: Double(geometry.size.width),
+                densityViewportWidth: Double(densityViewportWidth))
             ZStack(alignment: .leading) {
                 ForEach(cells) { cell in
                     let cellWidth = (cell.end - cell.start) / duration * width
                     TimelineThumbnailCell(url: url, cell: cell, rotation: rotation, mirrored: mirrored)
+                        .equatable()
                         .frame(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)
-                        .offset(x: CGFloat((cell.start - start) / duration * width))
+                        .offset(x: CGFloat((cell.start - start) / duration * width - viewportStart))
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
         }.clipped().clipShape(RoundedRectangle(cornerRadius: 7))
     }
 }
 
-private struct TimelineThumbnailCell: View {
+private struct TimelineThumbnailCell: View, Equatable {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
+    @Environment(\.timelineMediaPlaybackActive) private var playbackActive
     let url: URL
     let cell: TimelineThumbnailGrid.Cell
     let rotation: Double
@@ -360,6 +388,10 @@ private struct TimelineThumbnailCell: View {
     @State private var image: UIImage?
     @State private var loadedKey: String?
     private var key: String { url.path + "|" + cell.id }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.url == rhs.url && lhs.cell == rhs.cell && lhs.rotation == rhs.rotation && lhs.mirrored == rhs.mirrored
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -380,9 +412,15 @@ private struct TimelineThumbnailCell: View {
                 }
             }.clipped()
         }
-        .task(id: key + "|" + String(mediaSuspended)) {
+        .task(id: key + "|" + String(mediaSuspended) + "|" + String(playbackActive)) {
             guard !mediaSuspended else { image = nil; loadedKey = nil; return }
             let request = key
+            if loadedKey == request, image != nil { return }
+            if let cached = TimelineThumbnailCache.cached(url: url, cell: cell) {
+                image = cached; loadedKey = request; return
+            }
+            if playbackActive { try? await Task.sleep(for: .milliseconds(180)) }
+            guard !Task.isCancelled, request == key else { return }
             for attempt in 0..<2 {
                 let result = await TimelineThumbnailCache.thumbnail(url: url, cell: cell)
                 guard !Task.isCancelled, request == key else { return }

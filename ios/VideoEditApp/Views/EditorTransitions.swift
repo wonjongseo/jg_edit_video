@@ -145,7 +145,10 @@ extension EditorView {
     }
 
     func playTransitionPreview() {
-        if wantsPlayback { pausePlayback(); return }
+        if wantsPlayback {
+            if let stoppedAt = pausePlayback() { playhead = min(editorDuration, max(0, stoppedAt)) }
+            return
+        }
         guard transitionDraft != nil, !previewLoading, previewError == nil, transitionRefreshTask == nil,
               player.currentItem != nil else { return }
         let range = transitionReplayRange

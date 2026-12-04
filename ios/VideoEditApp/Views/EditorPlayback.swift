@@ -12,16 +12,31 @@ import Vision
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
-    func pausePlayback(keepAdvancedVisualRequest: Bool = false) {
+    @discardableResult
+    func pausePlayback(keepAdvancedVisualRequest: Bool = false) -> Double? {
+        let hadIntent = wantsPlayback
+        let wasPlaying = hadIntent || player.timeControlStatus != .paused
+        let wasSeeking = isSeeking
+        // 먼저 재생 의도와 지연된 seek의 자동 재생을 철회합니다. 새 합성이나 디코딩을 기다리지 않습니다.
+        if wasPlaying {
+            let started = ProcessInfo.processInfo.systemUptime
+            interactionMetrics.beginPause(at: started, observesState: hadIntent)
+            wantsPlayback = false
+            playAfterPreviewSeek = false
+            let pauseStarted = ProcessInfo.processInfo.systemUptime
+            player.pause()
+            interactionMetrics.pauseCall.record(seconds: ProcessInfo.processInfo.systemUptime - pauseStarted)
+        } else {
+            playAfterPreviewSeek = false
+        }
+        let stoppedAt = wasPlaying && !wasSeeking ? player.currentTime().seconds : nil
         if !keepAdvancedVisualRequest { advancedVisualPlayAfterBuild = false }
         transitionPlaybackRange = nil
         fadeAuditionRange = nil
-        let wasPlaying = wantsPlayback || player.timeControlStatus == .playing
-        player.pause()
         // 재생 전에 보관했던 정지 이미지가 정지 직후 새 이미지가 준비될 때까지
         // 플레이어의 마지막 프레임을 덮어쓰지 않도록 폐기합니다.
         if wasPlaying { cancelPreviewStill(clear:true) }
-        wantsPlayback = false
+        return stoppedAt.flatMap { $0.isFinite ? $0 : nil }
     }
 
     func seek(by delta: Double) { seek(to: playhead + delta) }
@@ -236,6 +251,7 @@ extension EditorView {
     }
 
     func seekPreview(playAfter: Bool = false, immediateStill: Bool = false) {
+        if playAfter { playbackPreviewClock.time = playhead }
         if scrubStart != nil {
             if playAfter { stopTimelineScrub() }
             else { requestScrubPreview(); return }
@@ -340,10 +356,9 @@ extension EditorView {
         if transitionDraft != nil { playTransitionPreview(); return }
         if wantsPlayback || player.timeControlStatus != .paused {
             let wasSeeking = isSeeking
-            let stoppedAt = player.currentTime().seconds
             let range = detailPlaybackRange ?? (0...editorDuration)
-            pausePlayback()
-            if !wasSeeking && stoppedAt.isFinite {
+            let stoppedAt = pausePlayback()
+            if !wasSeeking, let stoppedAt {
                 playhead = min(range.upperBound, max(range.lowerBound, stoppedAt))
                 // 정상적인 정지는 AVPlayerLayer의 마지막 실제 화면을 그대로 유지합니다.
                 // 다른 디코더로 다시 그리면 키/전환/반올림 시 이전 프레임이 잠깐 노출될 수 있습니다.
@@ -390,6 +405,7 @@ extension EditorView {
     func startPreparedPlayback() {
         guard !textDictation.isBusy else { return }
         guard let item = player.currentItem, item.status == .readyToPlay else { return }
+        playbackPreviewClock.time = playhead
         wantsPlayback = true
         let target = previewDecodeTime(playhead, item: item)
         let current = player.currentTime().seconds
@@ -705,8 +721,17 @@ extension EditorView {
                         forInterval: CMTime(value: 1, timescale: 30), queue: .main
                     ) { time in
                         MainActor.assumeIsolated {
-                            guard !previewLoading, !isSeeking, time.seconds.isFinite else { return }
+                            guard !previewLoading, !isSeeking, time.seconds.isFinite else {
+                                interactionMetrics.resetPlaybackClock()
+                                return
+                            }
                             if wantsPlayback && player.timeControlStatus == .playing {
+                                let next = min(editorDuration, max(0, time.seconds))
+                                if playbackPreviewClock.time != next { playbackPreviewClock.time = next }
+                                let largeProject = editorDuration >= 300 || project.clips.count >= 50 ||
+                                    (project.videoLayers?.count ?? 0) + project.canvasOverlays.count + (project.cues?.count ?? 0) >= 12
+                                let publishPosition = interactionMetrics.observePlaybackTick(at: ProcessInfo.processInfo.systemUptime,
+                                                                                              largeProject: largeProject)
                                 if let range = motionLoopRange ?? transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
                                     playhead = range.lowerBound
                                     seekPreview(playAfter: true)
@@ -716,11 +741,13 @@ extension EditorView {
                                     playhead = end
                                     trimPausedBoundary = (logical: end, lower: range.lowerBound)
                                     seekPreview(immediateStill: true)
-                                } else {
-                                    timelineViewportOffset = 0
-                                    playhead = min(editorDuration, max(0, time.seconds))
+                                } else if publishPosition {
+                                    // AVPlayer의 실제 재생/경계 검사는 그대로 수행하고,
+                                    // 편집기 전역 상태는 한 번에 최신 샘플만 반영합니다.
+                                    if timelineViewportOffset != 0 { timelineViewportOffset = 0 }
+                                    if playhead != next { playhead = next }
                                 }
-                            }
+                            } else { interactionMetrics.resetPlaybackClock() }
                         }
                     }
                 }

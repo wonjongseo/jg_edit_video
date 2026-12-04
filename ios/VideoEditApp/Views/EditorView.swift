@@ -19,6 +19,7 @@ struct EditorView: View {
     @State var browseMemory = EditorBrowseMemory()
     @State var timelineReadCache = TimelineReadCache()
     @State var interactionMetrics = EditorInteractionMetrics()
+    @State var playbackPreviewClock = EditorPlaybackPreviewClock()
     var editorDuration: Double { editorProject.mainClipIndex.duration }
 
     var project: EditProject {
@@ -524,6 +525,7 @@ struct EditorView: View {
     private var editorPlayerLifecycleContent: AnyView {
         AnyView(AnyView(editorScreen)
             .environment(\.timelineMediaSuspended, showExport || scenePhase == .background)
+            .environment(\.timelineMediaPlaybackActive, wantsPlayback)
             .onPreferenceChange(EditingPreviewSizeKey.self) { size in
                 if motionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil && size.width > 0 && size.height > 0 {
                     editingPreviewSize = size
@@ -542,7 +544,10 @@ struct EditorView: View {
                     await loadTrackMetadata()
                 }
             }
-            .onChange(of: playhead) { _, _ in checkpointEditorCursor() })
+            .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
+            .onChange(of: wantsPlayback) { _, playing in
+                interactionMetrics.observePlaybackState(playing: playing, at: ProcessInfo.processInfo.systemUptime)
+            })
     }
 
     private var editorTextLifecycleContent: AnyView {
@@ -740,6 +745,7 @@ struct EditorView: View {
         cancelColorFastPreview(); colorSourceTask?.cancel(); colorReferenceTask?.cancel()
         cancelPreviewStill(clear: true)
         finishRecording(); previewTask?.cancel(); trimPreviewTask?.cancel(); trimPreviewGenerator?.cancelAllCGImageGeneration(); trimCompositionGenerator?.cancelAllCGImageGeneration(); pausePlayback()
+        interactionMetrics.mainQueue.stop()
         stopAudioAudition()
         audioMode = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

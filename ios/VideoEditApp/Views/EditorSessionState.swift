@@ -9,6 +9,7 @@ import Speech
 import Translation
 import AudioToolbox
 import Vision
+import Observation
 
 enum MainClipTool: String {
     case actions = "영상 편집"
@@ -306,19 +307,141 @@ final class TimelineScrubFrameState {
 // 프로젝트 내용 revision 또는 원본 메타데이터가 바뀔 때만 다시 구성되는 읽기 전용 타임라인 색인.
 // playhead / 스크럽 / 화면 스크롤은 이 캐시를 무효화하지 않습니다.
 // MainActor에서만 기록합니다. Observable 상태를 프레임마다 갱신하지 않습니다.
+// 플레이어의 경계 검사와 실제 영상 FPS는 유지하고 비싼 편집기 UI 갱신만 제한합니다.
+// 메인 큐가 밀린 뒤에도 놓친 표시 프레임을 재실행하지 않습니다.
+struct EditorPlaybackCadence {
+    static let normalUIInterval = 1.0 / 30.0
+    static let constrainedUIInterval = 1.0 / 15.0
+    private(set) var lastPublication: Double?
+    private var constrainedUntil: Double = -.infinity
+
+    mutating func shouldPublish(at time: Double, gap: Double? = nil, largeProject: Bool = false) -> Bool {
+        guard time.isFinite else { return false }
+        // 장시간 클립 또는 메인 큐 지연이 관측된 경우에만 표시 갱신을 줄입니다.
+        // 재생 프레임과 상세 편집의 실제 스크럽/트림 경로는 바꾸지 않습니다.
+        if let gap, gap > 0.09 { constrainedUntil = time + 2 }
+        let interval = largeProject || time < constrainedUntil ? Self.constrainedUIInterval : Self.normalUIInterval
+        if let lastPublication, time >= lastPublication,
+           time - lastPublication < interval - 0.003 { return false }
+        lastPublication = time
+        return true
+    }
+
+    mutating func reset() { lastPublication = nil; constrainedUntil = -.infinity }
+}
+
+// 편집기 전체 상태와 별개로 실제 프리뷰 오버레이는 매 플레이어 샘플을 구독합니다.
+// 장시간 프로젝트에서 타임라인 표시 빈도가 줄어도 자막 경계·GIF·키프레임 애니메이션은 유지합니다.
+@Observable final class EditorPlaybackPreviewClock {
+    var time: Double = 0
+}
+
+// 독립적인 낮은 우선순위 타이머에서 메인 큐까지의 대기 시간을 측정합니다.
+// 메인 큐가 몇 초 막혀도 한 개만 예약해 측정 자체가 지연을 악화시키지 않습니다.
+final class EditorMainQueueProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var timer: DispatchSourceTimer?
+    private var pending = false
+    private var generation = UUID()
+    private var samples = PerformanceLatencyHistogram()
+
+    func start() {
+        lock.lock(); defer { lock.unlock() }
+        guard timer == nil else { return }
+        let source = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        source.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100), leeway: .milliseconds(20))
+        source.setEventHandler { [weak self] in self?.enqueue() }
+        timer = source
+        source.resume()
+    }
+
+    func stop() {
+        lock.lock()
+        let source = timer
+        timer = nil
+        lock.unlock()
+        source?.cancel()
+    }
+
+    private func enqueue() {
+        lock.lock()
+        guard timer != nil, !pending else { lock.unlock(); return }
+        pending = true
+        let token = generation
+        let started = ProcessInfo.processInfo.systemUptime
+        lock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); defer { self.lock.unlock() }
+            if self.generation == token {
+                self.samples.record(seconds: ProcessInfo.processInfo.systemUptime - started)
+            }
+            self.pending = false
+        }
+    }
+
+    func reset() {
+        lock.lock(); defer { lock.unlock() }
+        generation = UUID(); samples = PerformanceLatencyHistogram()
+    }
+
+    var summary: String {
+        lock.lock(); defer { lock.unlock() }
+        return samples.summary
+    }
+
+    deinit { timer?.cancel() }
+}
+
 final class EditorInteractionMetrics {
     var scrub = PerformanceLatencyHistogram()
     var seek = PerformanceLatencyHistogram()
+    var pauseCall = PerformanceLatencyHistogram()
+    var pauseState = PerformanceLatencyHistogram()
+    var observerGap = PerformanceLatencyHistogram()
+    var playbackCadence = EditorPlaybackCadence()
+    let mainQueue = EditorMainQueueProbe()
+    private var lastObserver: Double?
+    private var pauseRequestedAt: Double?
 
-    func reset() { scrub = PerformanceLatencyHistogram(); seek = PerformanceLatencyHistogram() }
+    func beginPause(at time: Double, observesState: Bool) {
+        pauseRequestedAt = observesState ? time : nil
+        resetPlaybackClock()
+    }
+
+    func observePlaybackState(playing: Bool, at time: Double) {
+        if playing { mainQueue.start() }
+        else { mainQueue.stop() }
+        if !playing, let requested = pauseRequestedAt { pauseState.record(seconds: time - requested) }
+        pauseRequestedAt = nil
+    }
+
+    func observePlaybackTick(at time: Double, largeProject: Bool) -> Bool {
+        let gap = lastObserver.map { time - $0 }
+        if let gap { observerGap.record(seconds: gap) }
+        lastObserver = time
+        return playbackCadence.shouldPublish(at: time, gap: gap, largeProject: largeProject)
+    }
+
+    func resetPlaybackClock() { lastObserver = nil; playbackCadence.reset() }
+
+    func reset() {
+        scrub = PerformanceLatencyHistogram(); seek = PerformanceLatencyHistogram()
+        pauseCall = PerformanceLatencyHistogram(); pauseState = PerformanceLatencyHistogram()
+        observerGap = PerformanceLatencyHistogram(); pauseRequestedAt = nil; resetPlaybackClock(); mainQueue.reset()
+    }
     func summary(project: EditProject) -> String {
         let memory = ExportBenchmark.currentMemory().map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "측정 불가"
         return """
         편집 성능 · \(project.duration.timeLabel) · 메인 \(project.clips.count)개 · PIP \((project.videoLayers ?? []).count)개 · 오버레이 \(project.canvasOverlays.count)개 · 오디오 \((project.cues ?? []).count)개
         스크럽 프레임 렌더: \(scrub.summary)
         정밀 seek 완료: \(seek.summary)
+        AVPlayer.pause() 반환: \(pauseCall.summary)
+        정지 요청 → SwiftUI 상태 관측: \(pauseState.summary)
+        재생 시간 콜백 간격: \(observerGap.summary)
+        메인 큐 예약 대기: \(mainQueue.summary)
         현재 메모리: \(memory) · 발열 상태: \(ProcessInfo.processInfo.thermalState.rawValue)
-        지연은 완료된 요청의 관측 시간이며 화면 표시 FPS 또는 입력-디스플레이 지연이 아닙니다.
+        지연은 앱에서 관측한 시간입니다. 물리 입력→콜백 대기, 실제 표시 FPS 및 영상/음성 정지 시각은 기기 계측이 필요합니다.
         """
     }
 }

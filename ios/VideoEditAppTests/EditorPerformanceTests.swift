@@ -8,6 +8,83 @@ import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
+    func testPlaybackCadenceKeepsLatestSamplesWithoutCatchUp() {
+        var cadence = EditorPlaybackCadence()
+        XCTAssertTrue(cadence.shouldPublish(at: 1))
+        XCTAssertTrue(cadence.shouldPublish(at: 1 + 1.0 / 30))
+        cadence.reset()
+        XCTAssertTrue(cadence.shouldPublish(at: 2, largeProject: true))
+        XCTAssertFalse(cadence.shouldPublish(at: 2 + 1.0 / 30, largeProject: true))
+        XCTAssertTrue(cadence.shouldPublish(at: 2 + 2.0 / 30, largeProject: true))
+        // 메인 큐가 장시간 밀린 경우에도 이전 프레임은 재실행하지 않습니다.
+        XCTAssertTrue(cadence.shouldPublish(at: 5, gap: 2.9))
+        XCTAssertFalse(cadence.shouldPublish(at: 5 + 1.0 / 30))
+        XCTAssertTrue(cadence.shouldPublish(at: 5 + 2.0 / 30))
+        XCTAssertTrue(cadence.shouldPublish(at: 8))
+        XCTAssertTrue(cadence.shouldPublish(at: 8 + 1.0 / 30))
+        XCTAssertFalse(cadence.shouldPublish(at: .nan))
+        cadence.reset()
+        XCTAssertTrue(cadence.shouldPublish(at: 8 + 1.0 / 30))
+    }
+
+    func testLongMainClipPaintWidthAndSourceCoordinatesAreBounded() throws {
+        for duration in [900.0, 177 * 60.0] {
+            for scale in [CGFloat(15), 60, 240, 1920] {
+                let viewWidth: CGFloat = 1200
+                for center in [0.0, duration / 2, duration] {
+                    let slice = try XCTUnwrap(TimelineMainClipSlice.make(start: 0, duration: duration,
+                        center: center, pps: scale, viewport: viewWidth))
+                    XCTAssertLessThanOrEqual(slice.width, viewWidth + 88)
+                    XCTAssertEqual(slice.fullWidth, CGFloat(duration) * scale, accuracy: 0.001)
+                    XCTAssertEqual(slice.x, viewWidth / 2 - CGFloat(center) * scale + slice.localOffset, accuracy: 0.001)
+                    XCTAssertEqual(slice.showsStart, center == 0)
+                    XCTAssertEqual(slice.showsEnd, center == duration)
+                    let range = slice.visibleTime(start: 0, duration: duration)
+                    XCTAssertEqual((center - range.lowerBound) * Double(scale) + Double(slice.x), Double(viewWidth / 2), accuracy: 0.001)
+                }
+            }
+        }
+        XCTAssertNil(TimelineMainClipSlice.make(start: 0, duration: 1, center: 60, pps: 60, viewport: 600))
+        let short = try XCTUnwrap(TimelineMainClipSlice.make(start: 10, duration: 0.01, center: 10, pps: 60, viewport: 600))
+        XCTAssertEqual(short.fullWidth, 1)
+        XCTAssertTrue(short.showsStart && short.showsEnd)
+    }
+
+    func testSlicedThumbnailGridUsesStableOriginalSourceGrid() throws {
+        let first = try XCTUnwrap(TimelineMainClipSlice.make(start: 10, duration: 900, center: 510, pps: 60, viewport: 1200))
+        let next = try XCTUnwrap(TimelineMainClipSlice.make(start: 10, duration: 900, center: 511, pps: 60, viewport: 1200))
+        func cells(_ slice: TimelineMainClipSlice) -> [TimelineThumbnailGrid.Cell] {
+            TimelineThumbnailGrid.visible(start: 40, end: 940, width: Double(slice.fullWidth),
+                viewportStart: Double(slice.localOffset), viewportWidth: Double(slice.width), densityViewportWidth: 1200)
+        }
+        let a = cells(first), b = cells(next)
+        XCTAssertFalse(a.isEmpty)
+        XCTAssertLessThanOrEqual(a.count, 52)
+        XCTAssertGreaterThan(Set(a.map(\.id)).intersection(b.map(\.id)).count, 5)
+        for cell in a {
+            let worldX = first.x + CGFloat((cell.start - 40) * 60) - first.localOffset
+            let expected = 600 + CGFloat((10 + cell.start - 40 - 510) * 60)
+            XCTAssertEqual(worldX, expected, accuracy: 0.001)
+        }
+    }
+
+    func testPauseMetricsMeasureStateObservationNotPhysicalInput() {
+        let metrics = EditorInteractionMetrics()
+        metrics.beginPause(at: 1, observesState: true)
+        metrics.pauseCall.record(seconds: 0.01)
+        metrics.observePlaybackState(playing: false, at: 1.04)
+        XCTAssertEqual(metrics.pauseCall.count, 1)
+        XCTAssertEqual(metrics.pauseState.count, 1)
+        XCTAssertEqual(metrics.pauseState.maximum, 40, accuracy: 0.001)
+        XCTAssertTrue(metrics.observePlaybackTick(at: 2, largeProject: false))
+        XCTAssertTrue(metrics.observePlaybackTick(at: 3, largeProject: false))
+        XCTAssertEqual(metrics.observerGap.maximum, 1000, accuracy: 0.001)
+        metrics.reset()
+        XCTAssertEqual(metrics.pauseCall.count, 0)
+        XCTAssertEqual(metrics.pauseState.count, 0)
+        XCTAssertEqual(metrics.observerGap.count, 0)
+    }
+
     // 실제 앱 호스트에서 EditorView의 body와 생명주기/메타데이터 task를
     // 최초 진입 및 재진입 시 평가합니다. 사용자 프로젝트에는 접근하지 않습니다.
     @MainActor

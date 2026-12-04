@@ -626,9 +626,8 @@ extension EditorView {
 
     func toggleMotionPlayback() {
         if wantsPlayback {
-            let stoppedAt = player.currentTime().seconds
-            pausePlayback()
-            if stoppedAt.isFinite && !isSeeking {
+            let stoppedAt = pausePlayback()
+            if let stoppedAt, !isSeeking {
                 playhead = min(editorDuration,max(0,stoppedAt))
             }
             if !isOverlayMotionDraft { updateMotionStill() }

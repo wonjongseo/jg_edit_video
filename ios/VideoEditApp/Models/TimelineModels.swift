@@ -400,6 +400,38 @@ enum TimelineTrackOrder {
 
 
 // 시간축 표시 전용 계산입니다. 프로젝트 데이터나 재생 위치는 변경하지 않습니다.
+// 긴 클립은 논리 좌표를 보존하고 화면 + 손잡이 여유 범위만 실제 View로 만듭니다.
+// 예: 15분 × 60pt/s = 54,000pt. 이 폭으로 clipShape/마스크를 렌더하지 않습니다.
+struct TimelineMainClipSlice: Equatable {
+    let x: CGFloat
+    let width: CGFloat
+    let localOffset: CGFloat
+    let fullWidth: CGFloat
+    let showsStart: Bool
+    let showsEnd: Bool
+
+    static func make(start: Double, duration: Double, center: Double, pps: CGFloat, viewport: CGFloat,
+                     overscan: CGFloat = 44) -> Self? {
+        guard start.isFinite, duration.isFinite, duration > 0, center.isFinite,
+              pps.isFinite, pps > 0, viewport.isFinite, viewport > 0,
+              overscan.isFinite, overscan >= 0 else { return nil }
+        let origin = viewport / 2 + CGFloat(start - center) * pps
+        let full = max(1, CGFloat(duration) * pps)
+        guard origin.isFinite, full.isFinite, (origin + full).isFinite else { return nil }
+        let left = max(-overscan, origin)
+        let right = min(viewport + overscan, origin + full)
+        guard right > left else { return nil }
+        return Self(x: left, width: right - left, localOffset: left - origin, fullWidth: full,
+                    showsStart: left == origin, showsEnd: right == origin + full)
+    }
+
+    func visibleTime(start: Double, duration: Double) -> ClosedRange<Double> {
+        let lower = start + duration * Double(localOffset / fullWidth)
+        let upper = start + duration * Double(min(fullWidth, localOffset + width) / fullWidth)
+        return lower...max(lower, upper)
+    }
+}
+
 enum TimelineWorkspaceMath {
     // 방향이 모호한 대각선 제스처는 트랙 탐색을 우선합니다.
     static func prefersHorizontalPan(dx: CGFloat, dy: CGFloat) -> Bool {
