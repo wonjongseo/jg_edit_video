@@ -556,7 +556,7 @@ extension EditorView {
             } else {
                 EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("pip",id:layer.id)) {
                     sharedVideoActionGrid(layer.clip, layer: layer)
-                }.frame(height: 52)
+                }.frame(height: EditorToolbarMetrics.rowHeight)
             }
         }.background(AppTheme.background).accessibilityIdentifier("editor.pipContextPanel")
     }

@@ -4,6 +4,44 @@ import UIKit
 import CoreText
 import UniformTypeIdentifiers
 
+// 편집 의미와 시간/픽셀 좌표는 공통입니다. 화면에 표시하는 컨트롤만 입력 장치에 맞춥니다.
+enum EditorPlatformUI {
+    static var isDesktop: Bool {
+        #if targetEnvironment(macCatalyst)
+        true
+        #else
+        false
+        #endif
+    }
+
+    static func control(_ mobile: CGFloat, _ desktop: CGFloat, isDesktop: Bool = EditorPlatformUI.isDesktop) -> CGFloat {
+        isDesktop ? desktop : mobile
+    }
+
+    static func sample(_ size: CGFloat, isDesktop: Bool = EditorPlatformUI.isDesktop) -> CGFloat {
+        isDesktop ? (size * 1.25).rounded() : size
+    }
+
+    static func label(_ size: CGFloat, isDesktop: Bool = EditorPlatformUI.isDesktop) -> CGFloat {
+        isDesktop ? size + 2 : size
+    }
+
+    static func usesSoftwareKeyboardLayout(focused: Bool, keyboardVisible: Bool, isDesktop: Bool = EditorPlatformUI.isDesktop) -> Bool {
+        focused && keyboardVisible && !isDesktop
+    }
+}
+
+extension View {
+    // 모바일 접근성 레이블은 유지하고 데스크톱에만 마우스 툴팁을 제공합니다.
+    @ViewBuilder func editorPointerHelp(_ title: String) -> some View {
+        #if targetEnvironment(macCatalyst)
+        self.help(LocalizedStringKey(title))
+        #else
+        self
+        #endif
+    }
+}
+
 // 파일 이름을 함께 보존하여 프로젝트를 다시 열거나 내보낼 때도 가져온 글꼴을 복원합니다.
 struct TextFontChoice: Identifiable, Equatable {
     let title: String
@@ -213,7 +251,7 @@ struct EditorHeaderActionButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: kind == .confirm ? "checkmark" : "xmark")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: EditorPlatformUI.label(18), weight: .semibold))
                 .foregroundStyle(kind == .confirm ? AppTheme.accentForeground : AppTheme.secondaryText)
                 .frame(width: 40, height: 40)
                 .background(kind == .confirm ? AppTheme.accent : Color.clear, in: Circle())
@@ -223,6 +261,7 @@ struct EditorHeaderActionButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(LocalizedStringKey(label)))
+        .editorPointerHelp(label)
     }
 }
 
@@ -235,12 +274,12 @@ struct EditorBackButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "chevron.left")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: EditorPlatformUI.label(18), weight: .semibold))
                 .foregroundStyle(AppTheme.secondaryText)
                 .frame(width: 44, height: 44)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(label)))
+        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(label))).editorPointerHelp(label)
     }
 }
 
@@ -255,11 +294,11 @@ struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
         HStack(spacing: 4) {
             leading().frame(width: sideWidth, height: 44, alignment: .leading)
             VStack(spacing: 2) {
-                Text(LocalizedStringKey(title)).font(.system(size: 15, weight: .semibold))
+                Text(LocalizedStringKey(title)).font(.system(size: EditorPlatformUI.label(15), weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
                     .lineLimit(1).minimumScaleFactor(0.75)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(LocalizedStringKey(subtitle)).font(.system(size: 10))
+                    Text(LocalizedStringKey(subtitle)).font(.system(size: EditorPlatformUI.label(10)))
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }

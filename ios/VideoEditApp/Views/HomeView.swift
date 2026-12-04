@@ -138,7 +138,7 @@ struct HomeView: View {
                                     Button("검색어 지우기") { searchText = "" }.buttonStyle(.bordered)
                                 }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 14)], spacing: 14) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(145)), spacing: 14)], spacing: 14) {
                                 ForEach(visibleCards) { card in
                                     localProjectTile(card)
                                 }
@@ -771,7 +771,7 @@ private struct ProjectCard: View {
                 }.clipped()
             }.aspectRatio(1.35, contentMode: .fit)
             VStack(alignment: .leading, spacing: 5) {
-                Text(card.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Text(card.name).font(.system(size: EditorPlatformUI.label(14), weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
                 Text("\(card.clipCount)개 클립 · \(card.modifiedAt.formatted(date: .abbreviated, time: .omitted))")
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(11)
@@ -887,7 +887,7 @@ struct MediaSelectionView: View {
                 ForEach(Array(selected.enumerated()), id: \.element.localIdentifier) { index, asset in
                     VStack(spacing: 2) {
                         Button { previewAsset = MediaPreviewSelection(asset: asset) } label: {
-                            MediaAssetThumbnail(asset: asset, position: index).frame(width: 68, height: 68)
+                            MediaAssetThumbnail(asset: asset, position: index).frame(width: EditorPlatformUI.sample(68), height: EditorPlatformUI.sample(68))
                         }.buttonStyle(.plain)
                         HStack(spacing: 0) {
                             Button { if index > 0 { selected.swapAt(index, index-1) } } label: {
@@ -966,7 +966,16 @@ struct MediaSelectionView: View {
         }.padding(.bottom,8)
     }
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
+    @Environment(\.horizontalSizeClass) private var mediaSizeClass
+    private var columns: [GridItem] {
+        if EditorPlatformUI.isDesktop {
+            return [GridItem(.adaptive(minimum: 140, maximum: 210), spacing: 4)]
+        }
+        if mediaSizeClass == .regular {
+            return [GridItem(.adaptive(minimum: 96, maximum: 154), spacing: 2)]
+        }
+        return Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
+    }
 
     var body: some View {
         NavigationStack {

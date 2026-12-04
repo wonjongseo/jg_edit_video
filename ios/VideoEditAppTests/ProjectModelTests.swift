@@ -492,6 +492,76 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(video.physicalSampleTime(2), 2)
     }
 
+    func testPhotoDurationMainAndPIPHaveIndependentLogicalLengths() throws {
+        let photo = EditClip.photo(fileName: "photo.mp4", duration: 3)
+        let movie = EditClip(fileName: "movie.mp4", sourceDuration: 3, end: 3, stillImage: false)
+        var layer = VideoLayer(clip: EditClip.photo(fileName: "layer.mp4", duration: 3), start: 3)
+        var project = EditProject(name: "Photo", clips: [photo, movie], videoLayers: [layer])
+        XCTAssertTrue(project.setPhotoDuration(id: photo.id, seconds: 177 * 60))
+        XCTAssertEqual(project.clips[0].duration, 177 * 60, accuracy: 0.000001)
+        XCTAssertEqual(project.videoLayers?.first?.start, 177 * 60)
+        XCTAssertFalse(project.setPhotoDuration(id: movie.id, seconds: 60, confirmedLegacyPhoto: true))
+        XCTAssertFalse(project.setPhotoDuration(id: photo.id, seconds: .infinity))
+        XCTAssertTrue(project.setPhotoDuration(id: photo.id, seconds: 120))
+        layer.start = 10
+        project.videoLayers = [layer]
+        XCTAssertTrue(project.setPhotoDuration(id: layer.id, seconds: 90))
+        XCTAssertEqual(project.videoLayers?.first?.clip.duration, 90)
+        XCTAssertEqual(project.duration, 123)
+        XCTAssertFalse(project.setPhotoDuration(id: layer.id, seconds: 114))
+        project.videoLayers?[0].locked = true
+        XCTAssertFalse(project.setPhotoDuration(id: layer.id, seconds: 40))
+        let legacy = EditClip(fileName: "legacy.mp4", sourceDuration: 3, end: 3)
+        project.clips = [legacy]
+        XCTAssertFalse(project.setPhotoDuration(id: legacy.id, seconds: 60))
+        XCTAssertTrue(project.setPhotoDuration(id: legacy.id, seconds: 60, confirmedLegacyPhoto: true))
+        XCTAssertTrue(project.clips[0].isStillImage)
+    }
+
+    @MainActor
+    func testImportedPhotoExtendedCompositionAndReopen() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.png")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 36)).image { ctx in
+            UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 36))
+        }
+        try XCTUnwrap(image.pngData()).write(to: source)
+        let library = ProjectLibrary(documentsDirectory: directory)
+        var project = try await library.createProject(from: [source])
+        let clip = try XCTUnwrap(project.clips.first)
+        XCTAssertTrue(clip.isStillImage)
+        XCTAssertEqual(clip.duration, 3, accuracy: 0.05)
+        let carrier = library.mediaURL(for: clip, projectID: project.id)
+        let bytes = try Data(contentsOf: carrier)
+        XCTAssertTrue(project.setPhotoDuration(id: clip.id, seconds: 90))
+        var pip = clip; pip.id = UUID()
+        project.videoLayers = [VideoLayer(clip: pip, start: 4)]
+        XCTAssertTrue(project.setPhotoDuration(id: pip.id, seconds: 64))
+        XCTAssertTrue(library.save(project))
+        let reopened = try XCTUnwrap(ProjectLibrary(documentsDirectory: directory).projects.first(where: { $0.id == project.id }))
+        XCTAssertEqual(reopened.clips.first?.duration, 90)
+        XCTAssertEqual(reopened.videoLayers?.first?.clip.duration, 64)
+        let result = try await CompositionBuilder.make(project: reopened, library: library, quality: .p480, forceCustomVideoComposition: true)
+        let duration = try await result.composition.load(.duration)
+        XCTAssertEqual(duration.seconds, 90, accuracy: 0.05)
+        let frame = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition, videoComposition: result.videoComposition, time: 60)
+        XCTAssertGreaterThan(frame.width, 0)
+        XCTAssertEqual(try Data(contentsOf: carrier), bytes)
+    }
+
+    func testDesktopControlsAndPhysicalKeyboardPolicy() {
+        XCTAssertEqual(EditorPlatformUI.control(64, 80, isDesktop: false), 64)
+        XCTAssertEqual(EditorPlatformUI.control(64, 80, isDesktop: true), 80)
+        XCTAssertEqual(EditorPlatformUI.sample(112, isDesktop: true), 140)
+        XCTAssertEqual(EditorPlatformUI.sample(112, isDesktop: false), 112)
+        XCTAssertTrue(EditorPlatformUI.usesSoftwareKeyboardLayout(focused: true, keyboardVisible: true, isDesktop: false))
+        XCTAssertFalse(EditorPlatformUI.usesSoftwareKeyboardLayout(focused: true, keyboardVisible: true, isDesktop: true))
+        XCTAssertFalse(EditorPlatformUI.usesSoftwareKeyboardLayout(focused: true, keyboardVisible: false, isDesktop: false))
+        XCTAssertFalse(EditorPlatformUI.usesSoftwareKeyboardLayout(focused: false, keyboardVisible: true, isDesktop: false))
+    }
+
     func testExportSettingsCodecHDRAndAverageBitrate() throws {
         let original = ExportVideoSettings()
         XCTAssertTrue(original.isValid)
@@ -2246,7 +2316,7 @@ final class ProjectModelTests: XCTestCase {
 
     func testCommonEditorGridFitsNormalPanelAndPreservesActionSlots() {
         XCTAssertEqual(EditorActionLayout.columns,4)
-        XCTAssertEqual(EditorActionLayout.standardGridHeight,95)
+        XCTAssertEqual(EditorActionLayout.standardGridHeight, EditorPlatformUI.isDesktop ? 111 : 95)
         XCTAssertEqual(EditorActionLayout.copyIndex,4)
         XCTAssertEqual(EditorActionLayout.deleteIndex,6)
         XCTAssertEqual(EditorActionLayout.moreIndex,7)
@@ -2255,7 +2325,7 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testStandardToolPanelAndTimelineGeometryRemainBounded() {
-        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 800),145)
+        XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 800), EditorPlatformUI.isDesktop ? 165 : 145)
         XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 400),120)
         XCTAssertEqual(EditorStandardPanelLayout.toolHeight(available: 200),76)
         XCTAssertEqual(EditorStandardPanelLayout.timelineHeight(available: 800,
@@ -2272,11 +2342,11 @@ final class ProjectModelTests: XCTestCase {
 
     func testCompactBottomPanelOnlyReservesSpaceForVisibleTools() {
         typealias Layout = EditorStandardPanelLayout
-        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .navigation), 58)
-        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .inspectorCollapsed), 88)
-        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .inspectorExpanded), 136)
-        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .trackEditing), 145)
-        XCTAssertEqual(Layout.toolHeight(available: 400, mode: .navigation), 58)
+        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .navigation), EditorPlatformUI.isDesktop ? 66 : 58)
+        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .inspectorCollapsed), EditorPlatformUI.isDesktop ? 96 : 88)
+        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .inspectorExpanded), EditorPlatformUI.isDesktop ? 152 : 136)
+        XCTAssertEqual(Layout.toolHeight(available: 800, mode: .trackEditing), EditorPlatformUI.isDesktop ? 165 : 145)
+        XCTAssertEqual(Layout.toolHeight(available: 400, mode: .navigation), EditorPlatformUI.isDesktop ? 66 : 58)
         XCTAssertEqual(Layout.toolHeight(available: 400, mode: .trackEditing), 120)
         let normalTimeline = Layout.timelineHeight(available: 800,
             hasAdditionalTracks: true, hasAudioTracks: true, storedHeight: nil, focused: false, mode: .navigation)
@@ -6193,7 +6263,7 @@ final class ProjectModelTests: XCTestCase {
                             XCTAssertGreaterThanOrEqual(value.timeline + 0.001, value.minTimeline)
                             XCTAssertGreaterThanOrEqual(value.preview + 0.001, value.minPreview)
                             XCTAssertGreaterThanOrEqual(value.work + 0.001, value.minWork)
-                            if quick && value.total >= 133 { XCTAssertEqual(value.work, 52, accuracy: 0.001) }
+                            if quick && value.total >= 81 + EditorToolbarMetrics.rowHeight { XCTAssertEqual(value.work, EditorToolbarMetrics.rowHeight, accuracy: 0.001) }
                         }
                     }
                 }
@@ -6539,10 +6609,10 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testFlatToolbarUsesSharedMetrics() {
-        XCTAssertEqual(EditorToolbarMetrics.iconSize, 15)
-        XCTAssertEqual(EditorToolbarMetrics.labelSize, 9)
-        XCTAssertEqual(EditorToolbarMetrics.height, 44)
-        XCTAssertEqual(EditorToolbarMetrics.width, 64)
+        XCTAssertEqual(EditorToolbarMetrics.iconSize, EditorPlatformUI.isDesktop ? 20 : 15)
+        XCTAssertEqual(EditorToolbarMetrics.labelSize, EditorPlatformUI.isDesktop ? 12 : 9)
+        XCTAssertEqual(EditorToolbarMetrics.height, EditorPlatformUI.isDesktop ? 52 : 44)
+        XCTAssertEqual(EditorToolbarMetrics.width, EditorPlatformUI.isDesktop ? 80 : 64)
     }
 
     func testVideoMenusHaveFixedDisjointToolOwnership() {
@@ -6771,7 +6841,7 @@ final class ProjectModelTests: XCTestCase {
             let inline = EditorWorkspaceHeights.streamlined(available: 440, landscape: landscape, quick: true,
                 previewFraction: 0.4, workFraction: 0.25, mainLaneHeight: 56, hasTransitions: false)
             XCTAssertEqual(withStrip.minTimeline - inline.minTimeline, 40, accuracy: 0.001)
-            XCTAssertEqual(inline.work, 52, accuracy: 0.001)
+            XCTAssertEqual(inline.work, EditorToolbarMetrics.rowHeight, accuracy: 0.001)
         }
     }
 

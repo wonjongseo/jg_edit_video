@@ -468,7 +468,7 @@ extension EditorView {
         return VStack(spacing: 2) {
             colorFilterCategoryBar
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 6)], spacing: 6) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(95)), spacing: 6)], spacing: 6) {
                     colorFilterCard(nil).id("color.none")
                     ForEach(entries) { entry in
                         colorFilterCard(entry).id(entry.id)
@@ -489,9 +489,9 @@ extension EditorView {
             Button { chooseColorFilter(id) } label: {
                 VStack(spacing: 5) {
                     ColorFilterThumbnail(key: "builtin:" + (id ?? "original"), grade: thumbnailGrade, lutURL: nil, source: colorSource)
-                        .frame(height: 62)
+                        .frame(height: EditorPlatformUI.sample(62))
                         .clipShape(RoundedRectangle(cornerRadius: 7))
-                    Text(entry?.title ?? "필터 없음").font(.system(size: 11, weight: selected ? .bold : .medium))
+                    Text(entry?.title ?? "필터 없음").font(.system(size: EditorPlatformUI.label(11), weight: selected ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 }.padding(5).frame(maxWidth: .infinity)

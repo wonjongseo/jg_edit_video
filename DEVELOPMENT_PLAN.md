@@ -157,3 +157,8 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 
 - [x] DATA-003 프로젝트별 pause ledger, 대상 전송만 취소, 늦은 결과 보호, 재개 시 pending 및 기존 청크 보존, 실제 iCloud 상태/오류 표시, 7개 언어 및 QA-26h 정적 검사·XCTest 추가.
 - [ ] Xcode 빌드 및 XCTest, iPhone/iPad/Mac 실제 iCloud에서 55분 프로젝트와 다중 프로젝트의 OFF/ON·재시작·업로드 중단/원격 충돌·수동 작업/백업 독립성 검증.
+
+## Apple v1.1.83 — 사진 길이 및 플랫폼 맞춤 UI
+
+- [x] IMPORT-001/EDIT-001 사진 길이 직접 입력·모델 검증·구형 사진과 새 영상 구분·짧은 PIP 트림, PLAT-001/UX-012 Mac 확대 및 모바일 입력/그리드 적응, 7개 언어, QA-29 정적 검사와 XCTest 추가.
+- [ ] Xcode 5개 구성 및 iPhone/iPad/Mac 실기기: 신규/구형 사진 3초 이후 트림·직접 입력·Undo/재실행·장시간 프리뷰 및 내보내기, PIP 최대 시간, Mac 좁은/넓은 창 및 iPad 외장 키보드/가상 키보드 확인.

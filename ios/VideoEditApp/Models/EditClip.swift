@@ -83,6 +83,18 @@ struct EditClip: Identifiable, Codable, Equatable {
         }
     }
 
+    // 표시 시간은 편집 시간입니다. 사진의 물리 캐리어 길이는 상한이 아닙니다.
+    func settingPhotoDuration(_ seconds: Double) -> EditClip? {
+        guard isStillImage, seconds.isFinite, seconds >= 0.1,
+              start.isFinite, speed.isFinite else { return nil }
+        let rate = min(10, max(0.25, speed))
+        let endpoint = start + seconds * rate
+        guard endpoint.isFinite, endpoint < Double(Int64.max) / 60_000 else { return nil }
+        var edited = self
+        edited.setTrimEnd(endpoint, minimum: 0.1 * rate)
+        return edited
+    }
+
     func physicalSampleTime(_ time: Double) -> Double { isStillImage ? 0 : time }
     var sourceStart: Double? = nil
     // 연결된 원본 소리의 편집값만 저장합니다. 기존 프로젝트에서는 모두 nil입니다.
@@ -101,9 +113,10 @@ struct EditClip: Identifiable, Codable, Equatable {
         return cue
     }
 
-    init(id: UUID = UUID(), fileName: String, sourceDuration: Double, start: Double = 0, end: Double, speed: Double = 1) {
+    init(id: UUID = UUID(), fileName: String, sourceDuration: Double, start: Double = 0, end: Double, speed: Double = 1, stillImage: Bool? = nil) {
         self.id = id; self.fileName = fileName; self.sourceDuration = sourceDuration
         self.start = start; self.end = end; self.speed = speed; self.sourceStart = start > 0 ? start : nil
+        self.stillImage = stillImage
     }
 
     var allEffects: [ClipEffect] {

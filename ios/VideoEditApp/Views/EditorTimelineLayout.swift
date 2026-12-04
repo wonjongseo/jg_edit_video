@@ -70,7 +70,7 @@ extension EditorView {
         return VStack(spacing: 0) {
             topBar.disabled(advancedVisualDraft != nil || textMode)
             GeometryReader { geometry in
-                let typing = textMode && textFocused
+                let typing = textMode && textUsesSoftwareKeyboardLayout
                 let height = max(0, geometry.size.height)
                 let transport = min(landscape ? EditorAdaptiveLayout.compactTransportHeight : EditorAdaptiveLayout.transportHeight, height)
                 // 재생 컨트롤은 타임라인 쪽에 고정하고 나머지 세 영역만 독립적으로 조절합니다.
@@ -605,10 +605,10 @@ enum EditorStandardPanelLayout {
     static func toolHeight(available: CGFloat, mode: Mode = .trackEditing) -> CGFloat {
         let target: CGFloat
         switch mode {
-        case .navigation: target = 58
-        case .inspectorCollapsed: target = 88
-        case .inspectorExpanded: target = 136
-        case .trackEditing: target = 145
+        case .navigation: target = EditorPlatformUI.control(58, 66)
+        case .inspectorCollapsed: target = EditorPlatformUI.control(88, 96)
+        case .inspectorExpanded: target = EditorPlatformUI.control(136, 152)
+        case .trackEditing: target = EditorPlatformUI.control(145, 165)
         }
         guard available.isFinite, available > 0 else { return target }
         // 작은 화면에서만 높이를 제한하고 넘치는 도구는 내부 스크롤로 제공합니다.
@@ -768,7 +768,7 @@ struct EditorWorkspaceHeights: Equatable {
         let lane = mainLaneHeight.isFinite ? max(1, mainLaneHeight) : 56
         let rowTarget = chrome + lane
         // 일반 도구는 한 줄. 극히 낮은 창에서는 가능한 범위 내에서 트랙을 우선합니다.
-        let minWork = min(58, max(0, total - rowTarget))
+        let minWork = min(EditorPlatformUI.control(58, 66), max(0, total - rowTarget))
         let minTimeline = min(total - minWork, rowTarget + (hasTransitions ? 40 : 0))
         let ratio = workFraction.isFinite ? min(1, max(0, workFraction)) : 0.25
         let work = min(total - minTimeline, max(minWork, total * CGFloat(ratio)))
@@ -786,7 +786,7 @@ struct EditorWorkspaceHeights: Equatable {
         let row = EditorAdaptiveLayout.compactTimelineRulerHeight + EditorAdaptiveLayout.compactTimelineTopPadding + lane
         let minTimeline = min(total, row)
         let remaining = max(0, total - minTimeline)
-        let minWork = min(quick ? 52 : 100, remaining)
+        let minWork = min(quick ? EditorToolbarMetrics.rowHeight : EditorPlatformUI.control(100, 116), remaining)
         let minPreview: CGFloat = landscape ? 0 : min(116, max(0, remaining - minWork))
         let targetTimeline = min(max(0, total - minWork - minPreview), minTimeline + (hasTransitions ? 40 : 0))
         let workRatio = workFraction.isFinite ? min(1, max(0, workFraction)) : 0.25

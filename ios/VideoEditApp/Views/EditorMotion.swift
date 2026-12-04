@@ -1183,7 +1183,7 @@ extension EditorView {
         return VStack(alignment:.leading,spacing:9) {
             Text(motionCurrentKey == nil ? "키프레임을 선택해 주세요" : "선택한 키 → 다음 키").font(.system(size:13,weight:.bold))
             Text("이 키에서 다음 키로 이동하는 방식을 정합니다.").font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:90))],spacing:6) {
+            LazyVGrid(columns:[GridItem(.adaptive(minimum: EditorPlatformUI.sample(90)))],spacing:6) {
                 ForEach(choices,id:\.0) { id,title in
                     let active = motionSelectedSegmentEasing == id
                     Button { setMotionEasing(id) } label: {
@@ -1198,7 +1198,7 @@ extension EditorView {
                                         path.addLine(to:CGPoint(x:3+(w-6)*t,y:h-3-(h-6)*y))
                                     }
                                 }.stroke(active ? AppTheme.accent : AppTheme.secondaryText,style:StrokeStyle(lineWidth:2,lineCap:.round))
-                            }.frame(height:35)
+                            }.frame(height:EditorPlatformUI.sample(35))
                             Text(LocalizedStringKey(title)).font(.system(size:11,weight:.semibold))
                         }.padding(8).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
                             .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(active ? AppTheme.accent : AppTheme.line,lineWidth:active ? 2 : 1) }

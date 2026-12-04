@@ -351,7 +351,7 @@ extension EditorView {
         return Button { customRatioVisible = false; setCanvasRatio(ratio == "원본" ? nil : ratio) } label: {
             VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 3).strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText, lineWidth: 1.6)
-                    .frame(width: width, height: height).frame(height: 44)
+                    .frame(width: EditorPlatformUI.sample(width), height: EditorPlatformUI.sample(height)).frame(height: EditorPlatformUI.sample(44))
                 Text(ratio).font(.system(size: 12, weight: .bold))
                 Text(LocalizedStringKey(subtitle)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
             }.frame(maxWidth: .infinity).padding(.vertical, 7)
@@ -372,7 +372,7 @@ extension EditorView {
                         .foregroundStyle(showCanvasSafeArea ? AppTheme.accent : AppTheme.secondaryText)
                 }.buttonStyle(.plain)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 6)], spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(74)), spacing: 6)], spacing: 6) {
                 ForEach(canvasRatios, id: \.0) { ratio, title in canvasRatioCard(ratio, subtitle: title).id(ratio) }
                 if let custom = canvasDisplayRatio, !canvasRatios.contains(where: { $0.0 == custom }) {
                     canvasRatioCard(custom, subtitle: "사용자 지정").id(custom)
@@ -503,8 +503,8 @@ extension EditorView {
                                                       action: @escaping () -> Void, @ViewBuilder thumbnail: () -> Content) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                thumbnail().frame(height: 44).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 7))
-                Text(LocalizedStringKey(label)).font(.system(size: 10, weight: selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                thumbnail().frame(height: EditorPlatformUI.sample(44)).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 7))
+                Text(LocalizedStringKey(label)).font(.system(size: EditorPlatformUI.label(10), weight: selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
             }.padding(5).frame(maxWidth: .infinity)
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
@@ -542,7 +542,7 @@ extension EditorView {
 
     var canvasSolidContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 50), spacing: 5)], spacing: 5) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(50)), spacing: 5)], spacing: 5) {
                 ForEach(CanvasBackdrop.solids, id: \.1) { title, hex in
                     canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .solid(hex)) {
                         canvasSolidHex = hex; chooseCanvasBackground(.solid(hex))
@@ -581,7 +581,7 @@ extension EditorView {
 
     var canvasGradientContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 70), spacing: 6)], spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(70)), spacing: 6)], spacing: 6) {
                 ForEach(CanvasBackdrop.gradients, id: \.0) { title, a, b in
                     canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .gradient(a,b,45)) {
                         canvasGradientA = a; canvasGradientB = b; canvasGradientAngle = 45
@@ -663,7 +663,7 @@ extension EditorView {
     }
 
     var canvasPatternContent: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 6)], spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(88)), spacing: 6)], spacing: 6) {
             ForEach(CanvasBackdrop.patterns, id: \.0) { id, title, a, b in
                 canvasBackgroundCard(title, selected: CanvasBackdrop.parse(canvasDraft?.clip.backdrop) == .pattern(id)) {
                     chooseCanvasBackground(.pattern(id))
@@ -676,7 +676,7 @@ extension EditorView {
         VStack(spacing: 8) {
             if let clip = canvasDraft?.clip, clip.backdrop == "image", let file = clip.backgroundFile,
                let image = UIImage(contentsOfFile: library.projectFile(file, projectID: project.id).path) {
-                Image(uiImage: image).resizable().scaledToFill().frame(height: 84).frame(maxWidth: .infinity)
+                Image(uiImage: image).resizable().scaledToFill().frame(height: EditorPlatformUI.sample(84)).frame(maxWidth: .infinity)
                     .clipped().clipShape(RoundedRectangle(cornerRadius: 9))
             }
             Button { showBackgroundPicker = true } label: {

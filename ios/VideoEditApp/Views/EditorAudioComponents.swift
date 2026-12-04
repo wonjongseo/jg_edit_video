@@ -571,9 +571,9 @@ struct EditorNumericValueButton: View {
             editing = true
         } label: {
             Text(displayText ?? String(format: format, value * multiplier))
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .font(.system(size: EditorPlatformUI.label(13), weight: .semibold, design: .monospaced))
                 .foregroundStyle(AppTheme.accent)
-                .padding(.horizontal, 8).frame(minHeight: 34)
+                .padding(.horizontal, 8).frame(minHeight: EditorPlatformUI.control(34, 40))
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain)
         .accessibilityLabel(label + " 값 직접 입력")
@@ -589,13 +589,23 @@ struct EditorNumericValueButton: View {
                 }
                 TextField(label, text: $input).keyboardType(.numbersAndPunctuation)
                     .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        guard EditorPlatformUI.isDesktop, let parsed else { return }
+                        if abs(parsed - value) > 0.000001 { onChange(parsed) }
+                        editing = false
+                    }
                 Text(String(format: "입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 Button("초기화", systemImage: "arrow.counterclockwise") {
                     input = String(format: "%.3f", min(range.upperBound,max(range.lowerBound,resetValue))*multiplier)
                 }.buttonStyle(.bordered)
                 Spacer(minLength: 0)
-            }.padding(16).presentationDetents([.height(260), .medium])
+            }.padding(16)
+            #if targetEnvironment(macCatalyst)
+            .frame(minWidth: 360, minHeight: 260)
+            #else
+            .presentationDetents([.height(260), .medium])
+            #endif
         }
     }
 }
@@ -743,17 +753,18 @@ enum EditorDetailWorkspaceMath {
 
 // 일반 트랙의 버튼과 더보기 그리드가 같은 시각 규칙을 사용합니다.
 enum EditorToolbarMetrics {
-    static let width: CGFloat = 64
-    static let height: CGFloat = 44
-    static let iconSize: CGFloat = 15
-    static let labelSize: CGFloat = 9
-    static let spacing: CGFloat = 6
+    static let width: CGFloat = EditorPlatformUI.control(64, 80)
+    static let height: CGFloat = EditorPlatformUI.control(44, 52)
+    static let iconSize: CGFloat = EditorPlatformUI.control(15, 20)
+    static let labelSize: CGFloat = EditorPlatformUI.control(9, 12)
+    static let spacing: CGFloat = EditorPlatformUI.control(6, 8)
     static let contentSpacing: CGFloat = 3
+    static var rowHeight: CGFloat { height + 8 }
 }
 
 enum EditorActionLayout {
     static let columns = 4
-    static let tileHeight: CGFloat = 46
+    static let tileHeight: CGFloat = EditorPlatformUI.control(46, 54)
     static let spacing: CGFloat = 3
     static var standardGridHeight: CGFloat { tileHeight * 2 + spacing }
     static let copyIndex = 4
@@ -782,7 +793,7 @@ struct EditorSingleRowActions<Content: View>: View {
     var body: some View {
         HStack(spacing: 4) {
             EditorBackButton(label: "전체 도구", action: back).frame(width: 44, height: 44)
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal, showsIndicators: EditorPlatformUI.isDesktop) {
                 HStack(spacing: EditorToolbarMetrics.spacing) {
                     content()
                 }.fixedSize(horizontal: true, vertical: false)
@@ -795,7 +806,7 @@ struct EditorSingleRowActions<Content: View>: View {
                         }
                     }
             }.id(scope)
-        }.padding(.leading, 4).frame(height: 52)
+        }.padding(.leading, 4).frame(height: EditorToolbarMetrics.rowHeight)
             .background(AppTheme.background)
     }
 }
@@ -815,7 +826,7 @@ struct EditorActionTile: View {
     var body: some View {
         let flat = toolbar || singleRow
         return VStack(spacing: flat ? EditorToolbarMetrics.contentSpacing : 4) {
-            Image(systemName: icon).font(.system(size: flat ? EditorToolbarMetrics.iconSize : 17, weight: .semibold))
+            Image(systemName: icon).font(.system(size: flat ? EditorToolbarMetrics.iconSize : EditorPlatformUI.label(17), weight: .semibold))
                 .overlay(alignment: .topTrailing) {
                     if applied {
                         Image(systemName: "checkmark.circle.fill")
@@ -825,22 +836,23 @@ struct EditorActionTile: View {
                             .accessibilityHidden(true)
                     }
                 }
-            Text(LocalizedStringKey(title)).font(.system(size: flat ? EditorToolbarMetrics.labelSize : 10, weight: .medium))
+            Text(LocalizedStringKey(title)).font(.system(size: flat ? EditorToolbarMetrics.labelSize : EditorPlatformUI.label(10), weight: .medium))
                 .lineLimit(!flat && (multilineTitle || status != nil) ? 2 : 1).minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
             if let status, !flat {
-                Text(status).font(.system(size: 9, weight: .medium))
+                Text(status).font(.system(size: EditorPlatformUI.label(9), weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
         }
         .foregroundStyle(destructive ? Color.red : (emphasized || applied) ? AppTheme.accent : flat ? AppTheme.secondaryText : AppTheme.primaryText)
         .frame(width: flat ? EditorToolbarMetrics.width : nil)
         .frame(maxWidth: flat ? nil : .infinity)
-        .frame(height: flat ? EditorToolbarMetrics.height : (status == nil ? EditorActionLayout.tileHeight : 66))
+        .frame(height: flat ? EditorToolbarMetrics.height : (status == nil ? EditorActionLayout.tileHeight : EditorPlatformUI.control(66, 76)))
         .background(flat ? Color.clear : emphasized ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                     in: RoundedRectangle(cornerRadius: 10))
         .opacity(enabled ? 1 : 0.4)
         .contentShape(Rectangle())
+        .editorPointerHelp(title)
     }
 }
 
@@ -858,7 +870,7 @@ struct EditorActionSection<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold))
+            Text(LocalizedStringKey(title)).font(.system(size: EditorPlatformUI.label(12), weight: .semibold))
                 .foregroundStyle(AppTheme.secondaryText)
             EditorActionGrid(content: content)
         }
@@ -880,8 +892,8 @@ struct EditorTrackPanelHeader<Trailing: View>: View {
                 EditorBackButton(label: backTitle, action: back)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(LocalizedStringKey(title)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Text(LocalizedStringKey(subtitle)).font(.system(size: 10))
+                Text(LocalizedStringKey(title)).font(.system(size: EditorPlatformUI.label(13), weight: .semibold)).lineLimit(1)
+                Text(LocalizedStringKey(subtitle)).font(.system(size: EditorPlatformUI.label(10)))
                     .foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -902,13 +914,13 @@ struct EditorControlTab: View {
             HStack(spacing: 4) {
                 if let icon { Image(systemName: icon) }
                 Text(LocalizedStringKey(title))
-            }.font(.system(size: 12, weight: selected ? .bold : .medium))
+            }.font(.system(size: EditorPlatformUI.label(12), weight: selected ? .bold : .medium))
                 .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 38)
+                .frame(maxWidth: .infinity, minHeight: EditorPlatformUI.control(38, 44))
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
                 .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                             in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).editorPointerHelp(title)
     }
 }
 

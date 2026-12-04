@@ -10,6 +10,7 @@ enum PreviewClipOptimizer {
             if let previous = result.last,
                !(result.count > 1 && result[result.count - 2].transitionOut != nil && result[result.count - 2].transitionTarget == previous.id),
                previous.fileName == clip.fileName,
+               previous.isStillImage == clip.isStillImage,
                previous.end == clip.start,
                previous.speed == clip.speed,
                previous.transitionOut == nil, clip.transitionOut == nil,

@@ -48,8 +48,8 @@ extension EditorView {
             } else {
                 HStack(spacing: 4) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(playhead.timeLabel).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        Text("/ " + (detailPlaybackRange?.upperBound ?? editorDuration).timeLabel).font(.system(size: 10, design: .monospaced))
+                        Text(playhead.timeLabel).font(.system(size: EditorPlatformUI.label(13), weight: .semibold, design: .monospaced))
+                        Text("/ " + (detailPlaybackRange?.upperBound ?? editorDuration).timeLabel).font(.system(size: EditorPlatformUI.label(10), design: .monospaced))
                             .foregroundStyle(AppTheme.secondaryText)
                     }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel("현재 \(playhead.timeLabel), 전체 \(editorDuration.timeLabel)")
@@ -59,7 +59,7 @@ extension EditorView {
                     }.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-        }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(AppTheme.primaryText)
+        }.buttonStyle(.plain).font(.system(size: EditorPlatformUI.label(14))).foregroundStyle(AppTheme.primaryText)
             .padding(.horizontal, showTimelineSettings ? 4 : 8).padding(.vertical, compact ? 0 : 2)
             .background(AppTheme.surface)
     }
@@ -69,17 +69,18 @@ extension EditorView {
             if precision {
                 Button { seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - 1.0 / 30.0)) } label: {
                     Image(systemName: "backward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("이전 프레임")
+                }.accessibilityLabel("이전 프레임").editorPointerHelp("이전 프레임")
             }
             Button { togglePlayback() } label: {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: EditorPlatformUI.label(17), weight: .semibold))
                     .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(wantsPlayback ? "일시정지" : "재생").accessibilityIdentifier("editor.playPause")
+                .editorPointerHelp(wantsPlayback ? "일시정지" : "재생")
             if precision {
                 Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0 / 30.0)) } label: {
                     Image(systemName: "forward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("다음 프레임")
+                }.accessibilityLabel("다음 프레임").editorPointerHelp("다음 프레임")
             }
         }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil || previewObjectDraft != nil)
     }

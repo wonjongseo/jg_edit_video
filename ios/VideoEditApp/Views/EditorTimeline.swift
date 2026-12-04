@@ -1420,17 +1420,20 @@ extension EditorView {
         let hidden = isTrackHidden(row.id)
         let tileWidth = TimelineWorkspaceMath.standardClipWidth(duration: range.upperBound - range.lowerBound,
                                                                  pps: pps, grouped: row.laneID != nil)
+        let shortPhoto = isPhotoLayer(row) && tileWidth < 48
+        let showHandles = !lifted && selected && canAdjust && row.editableEdges && (tileWidth >= 48 || shortPhoto)
+        let handleWidth: CGFloat = shortPhoto ? min(18, tileWidth / 3) : 18
         let clipIcon = lifted ? (timelineHeldClip?.vertical == true ? "arrow.up.and.down" : "arrow.left.and.right") :
             locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon
         let offset = TimelineWorkspaceMath.clipStartX(time: range.lowerBound,
             center: timelineRenderCenter(width: width, pps: pps), width: width, pps: pps)
         return HStack(spacing: 0) {
-                if !lifted && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4)) }
+                if showHandles { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4), width: handleWidth) }
                 HStack(spacing: 4) {
                     Image(systemName: clipIcon).font(.system(size: 10, weight: .medium))
                     Text(moving && row.icon == "textformat" ? String(format: "%.2f초", range.lowerBound) : row.title)
                         .font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                }.padding(.horizontal, 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                }.padding(.horizontal, shortPhoto ? 0 : 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).clipped()
                 .contentShape(Rectangle())
     
                 .simultaneousGesture(TapGesture().onEnded { _ in
@@ -1446,7 +1449,7 @@ extension EditorView {
                     contextualMoreTrack = nil
                     beginTextMode(item, tab: "입력")
                 })
-                if !lifted && selected && canAdjust && row.editableEdges && tileWidth >= 48 { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4)) }
+                if showHandles { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4), width: handleWidth) }
             }
             .frame(width: tileWidth, height: max(22, laneHeight - 4))
             .foregroundStyle(row.color)
@@ -1551,9 +1554,14 @@ extension EditorView {
         }
     }
 
-    func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat, height: CGFloat = 34) -> some View {
+    func isPhotoLayer(_ row: StudioTrack) -> Bool {
+        guard case .pip(let id) = row.id else { return false }
+        return project.videoLayers?.first(where: { $0.id == id })?.clip.isStillImage == true
+    }
+
+    func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat, height: CGFloat = 34, width: CGFloat = 18) -> some View {
         RoundedRectangle(cornerRadius: 2).fill(trackDrag?.id == row.id && trackDrag?.leading == leading ? Color.red : AppTheme.accent).frame(width: 4, height: max(22, height - 12))
-            .frame(width: 18, height: height).contentShape(Rectangle())
+            .frame(width: width, height: height).contentShape(Rectangle())
 
             .accessibilityLabel(leading ? "시작점 조절" : "종료점 조절")
     }
@@ -1617,13 +1625,16 @@ extension EditorView {
                 }
             }
             let start = position(row.start)
-            let tileWidth = row.icon == "textformat" ?
+            let tileWidth = row.icon == "textformat" || isPhotoLayer(row) ?
                 TimelineWorkspaceMath.standardClipWidth(duration: row.end - row.start, pps: pps, grouped: row.laneID != nil) :
                 position(row.end) - start
             let end = start + tileWidth
             if tileWidth >= 48 {
                 if x >= start, x <= start + 18 { return .track(row, true) }
                 if x >= end - 18, x <= end { return .track(row, false) }
+            } else if isPhotoLayer(row), x >= start - 8, x <= end + 8 {
+                // 전체 보기에서 3초짜리 사진 막대가 48pt 미만이어도 두 경계를 조절할 수 있습니다.
+                return .track(row, abs(x - start) <= abs(x - end))
             }
         }
         return nil

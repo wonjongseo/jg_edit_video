@@ -379,6 +379,35 @@ struct EditProject: Identifiable, Codable, Hashable {
         return copy
     }
 
+    // 사진의 논리 길이만 변경합니다. 기존 파일과 모든 레이어 소스는 그대로 유지합니다.
+    // 구형 사진의 변환은 사용자 확인과 실제 트랙 검증을 마친 호출자에게만 허용합니다.
+    mutating func setPhotoDuration(id: UUID, seconds: Double, confirmedLegacyPhoto: Bool = false) -> Bool {
+        func editedPhoto(_ original: EditClip, duration: Double) -> EditClip? {
+            guard original.isStillImage || (confirmedLegacyPhoto && original.stillImage == nil) else { return nil }
+            var photo = original
+            photo.stillImage = true
+            guard let edited = photo.settingPhotoDuration(duration), edited != original else { return nil }
+            return edited
+        }
+        if let index = clips.firstIndex(where: { $0.id == id }) {
+            let original = clips[index]
+            guard let edited = editedPhoto(original, duration: seconds) else { return false }
+            let boundary = clips.prefix(index + 1).reduce(0.0) { $0 + $1.duration }
+            clips[index] = edited
+            shiftLayers(startingAt: boundary, by: edited.duration - original.duration)
+            return true
+        }
+        if let index = videoLayers?.firstIndex(where: { $0.id == id }), let layer = videoLayers?[index] {
+            let remaining = duration - layer.start
+            guard layer.locked != true, layer.hidden != true, seconds.isFinite,
+                  remaining >= 0.1, seconds <= remaining + 0.000001,
+                  let edited = editedPhoto(layer.clip, duration: min(seconds, remaining)) else { return false }
+            videoLayers?[index].clip = edited
+            return true
+        }
+        return false
+    }
+
     // 편집 경계 뒤에 시작하는 레이어의 영상과의 상대 위치를 유지합니다.
     mutating func shiftLayers(startingAt boundary: Double, by delta: Double) {
         guard boundary.isFinite, delta.isFinite, abs(delta) > 0.000001 else { return }

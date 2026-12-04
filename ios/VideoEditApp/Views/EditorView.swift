@@ -41,6 +41,11 @@ struct EditorView: View {
     @State var showPhotoDuration = false
     @State var photoDurationClipID: UUID?
     @State var photoDurationDraft = ""
+    @State var textSoftwareKeyboardVisible = false
+
+    var textUsesSoftwareKeyboardLayout: Bool {
+        EditorPlatformUI.usesSoftwareKeyboardLayout(focused: textFocused, keyboardVisible: textSoftwareKeyboardVisible)
+    }
 
     @State var wantsPlayback = false
     @State var isSeeking = false
@@ -933,8 +938,11 @@ struct EditorView: View {
                     Button("취소", role: .cancel) {}
                     Button("적용") { applyPhotoDuration() }
                 } message: {
-                    if let id = photoDurationClipID, project.clips.first(where: { $0.id == id })?.isStillImage != true {
+                    if let id = photoDurationClipID, photoDurationClip(id)?.isStillImage != true {
                         Text("이전에 가져온 정지 사진에만 사용하세요. 일반 동영상에는 적용하지 마세요.")
+                    } else if let id = photoDurationClipID, let layer = project.videoLayers?.first(where: { $0.id == id }) {
+                        Text("사진이 표시될 시간을 초 단위로 입력하세요.") +
+                        Text("\n") + Text("최대 표시 시간") + Text(": " + String(format: "%.2f", max(0, project.duration - layer.start)))
                     } else {
                         Text("사진이 표시될 시간을 초 단위로 입력하세요.")
                     }
@@ -1079,8 +1087,21 @@ struct EditorView: View {
         }) { ExportSheet(project: project, library: library) })
     }
 
+    private var editorKeyboardLifecycleContent: AnyView {
+        AnyView(editorSettingsPresentationContent
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { notification in
+            guard !EditorPlatformUI.isDesktop else { return }
+            let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+            // 하드웨어 키보드의 짧은 추천/입력 보조 막대는 편집 탭을 숨길 필요가 없습니다.
+            textSoftwareKeyboardVisible = (frame?.height ?? 0) > 100
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            textSoftwareKeyboardVisible = false
+        })
+    }
+
     var body: some View {
-        editorSettingsPresentationContent
+        editorKeyboardLifecycleContent
         .onChange(of: showFullPreview) { _, showing in
             if showing { stopAudioAudition() }
         }
@@ -1245,10 +1266,10 @@ struct EditorView: View {
         } label: {
             HStack(spacing: 4) {
                 Text(project.name)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: EditorPlatformUI.label(15), weight: .semibold))
                     .lineLimit(1).truncationMode(.tail)
                 Image(systemName: "pencil")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: EditorPlatformUI.label(10), weight: .semibold))
                     .foregroundStyle(AppTheme.secondaryText)
                     .fixedSize()
             }.contentShape(Rectangle())
@@ -1279,7 +1300,7 @@ struct EditorView: View {
     var topBar: some View {
         HStack(spacing: 4) {
             Button { checkpointEditorCursor(force: true); finishMotionEditor(save:true,rebuild:false); persist(); dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44)
+                Image(systemName: "chevron.left").font(.system(size: EditorPlatformUI.label(17), weight: .semibold)).frame(width: 44, height: 44)
             }.disabled(importing).accessibilityLabel("프로젝트 목록으로")
             VStack(alignment: .leading, spacing: 3) {
                 projectNameButton
@@ -1339,10 +1360,10 @@ struct EditorView: View {
                 .accessibilityIdentifier("editor.projectMenu")
             Button { finishMotionEditor(save:true, rebuild:false); showExport = true; suspendPreviewForExport() } label: {
                 Group {
-                    if horizontalSizeClass == .compact {
+                    if horizontalSizeClass == .compact && !EditorPlatformUI.isDesktop {
                         Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .bold)).frame(width: 44)
                     } else {
-                        Label("내보내기", systemImage: "arrow.up.right").font(.system(size: 12, weight: .bold))
+                        Label("내보내기", systemImage: "arrow.up.right").font(.system(size: EditorPlatformUI.label(12), weight: .bold))
                             .padding(.horizontal, 12)
                     }
                 }.frame(minHeight: 44).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))

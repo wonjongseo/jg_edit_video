@@ -35,10 +35,10 @@ struct TransitionSampleThumbnail: View {
             else {
                 VStack(spacing: 4) {
                     Image(systemName: entry.icon).font(.system(size: 20, weight: .medium))
-                    Text(failed ? "샘플 없음" : "준비 중").font(.system(size: 9))
+                    Text(failed ? "샘플 없음" : "준비 중").font(.system(size: EditorPlatformUI.label(9)))
                 }.foregroundStyle(AppTheme.secondaryText)
             }
-        }.frame(width: 112, height: 63).clipShape(RoundedRectangle(cornerRadius: 8))
+        }.frame(width: EditorPlatformUI.sample(112), height: EditorPlatformUI.sample(63)).clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(alignment: .bottomTrailing) {
                 Image(systemName: mode == 2 && loop != nil ? "repeat" : "play.fill")
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
@@ -85,7 +85,7 @@ struct TransitionSampleThumbnail: View {
     }
     private func sample(_ frame: CGImage) -> some View {
         Image(decorative: frame, scale: 1, orientation: .up).resizable().scaledToFill()
-            .frame(width: 112,height: 63).clipped()
+            .frame(width: EditorPlatformUI.sample(112), height: EditorPlatformUI.sample(63)).clipped()
     }
 }
 
@@ -126,12 +126,12 @@ struct EffectSampleThumbnail: View {
                 VStack(spacing: 4) {
                     Image(systemName: failed ? "film" : "film.stack")
                         .font(.system(size: 19, weight: .medium)).foregroundStyle(tint)
-                    Text(failed ? "미리보기 없음" : "샘플 준비 중").font(.system(size: 9))
+                    Text(failed ? "미리보기 없음" : "샘플 준비 중").font(.system(size: EditorPlatformUI.label(9)))
                         .foregroundStyle(AppTheme.secondaryText)
                 }
             }
         }
-        .frame(width: 124, height: 70)
+        .frame(width: EditorPlatformUI.sample(124), height: EditorPlatformUI.sample(70))
         .clipShape(RoundedRectangle(cornerRadius: 9))
         .overlay(alignment: .bottomTrailing) {
             if entry.animated {
@@ -203,7 +203,7 @@ struct EffectSampleThumbnail: View {
         Image(decorative: image, scale: 1, orientation: .up)
             .resizable()
             .scaledToFill()
-            .frame(width: 124, height: 70)
+            .frame(width: EditorPlatformUI.sample(124), height: EditorPlatformUI.sample(70))
             .clipped()
     }
 }

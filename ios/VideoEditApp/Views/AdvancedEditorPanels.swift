@@ -135,7 +135,7 @@ struct AdvancedVisualControls: View {
 
     private func layerPresets(_ values: [Double], value: Double, format: String, multiplier: Double = 1,
                               change: @escaping (Double) -> Void) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: EditorInlinePanelMetrics.buttonSpacing)], spacing: EditorInlinePanelMetrics.buttonSpacing) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(62)), spacing: EditorInlinePanelMetrics.buttonSpacing)], spacing: EditorInlinePanelMetrics.buttonSpacing) {
             ForEach(values, id: \.self) { preset in
                 let active = abs(value - preset) < 0.005
                 Button { change(preset) } label: {
@@ -633,7 +633,7 @@ struct EditingTemplatesPanel: View {
     }
 
     private func templateGrid(_ choices: [ProjectTemplateChoice]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 142), spacing: 9)], spacing: 9) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(142)), spacing: 9)], spacing: 9) {
             ForEach(choices) { item in
                 ZStack(alignment: .topTrailing) {
                     if mode == .manage {
@@ -660,7 +660,7 @@ struct EditingTemplatesPanel: View {
     private func templateCard(_ item: ProjectTemplateChoice) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             TemplateStyleThumbnail(item: item)
-                .frame(height: 92).clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(height: EditorPlatformUI.sample(92)).clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .bottomTrailing) {
                     Text(item.ratioLabel).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                         .padding(5).background(.black.opacity(0.65), in: Capsule()).padding(5)

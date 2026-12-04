@@ -351,7 +351,7 @@ final class ProjectLibrary: ObservableObject {
                     let destination = folder.appendingPathComponent("clip_\(UUID().uuidString).\(ext)")
                     created.append(destination)
                     try FileManager.default.copyItem(at: source, to: destination)
-                    clips.append(EditClip(fileName: destination.lastPathComponent, sourceDuration: end, start: start, end: end))
+                    clips.append(EditClip(fileName: destination.lastPathComponent, sourceDuration: end, start: start, end: end, stillImage: false))
                 }
             }
             try Task.checkCancellation()
@@ -411,7 +411,7 @@ final class ProjectLibrary: ObservableObject {
                         let dest = folder.appendingPathComponent(name)
                         created.append(dest)
                         try FileManager.default.copyItem(at: temp, to: dest)
-                        clips.append(EditClip(fileName: name, sourceDuration: range.end.seconds, start: range.start.seconds, end: range.end.seconds))
+                        clips.append(EditClip(fileName: name, sourceDuration: range.end.seconds, start: range.start.seconds, end: range.end.seconds, stillImage: false))
                     } else {
                         let name = "clip_\(UUID().uuidString).mp4"
                         let dest = folder.appendingPathComponent(name)
@@ -462,7 +462,7 @@ final class ProjectLibrary: ObservableObject {
                     let movieDestination = folder.appendingPathComponent(movieName)
                     createdFiles.append(movieDestination)
                     try FileManager.default.copyItem(at: source, to: movieDestination)
-                    clips.append(EditClip(fileName: movieName, sourceDuration: duration, start: start, end: duration))
+                    clips.append(EditClip(fileName: movieName, sourceDuration: duration, start: start, end: duration, stillImage: false))
                 } else {
                     guard let imageData = try await item.loadTransferable(type: Data.self) else {
                         throw ProjectError.cannotReadSelectedMedia

@@ -241,3 +241,33 @@ pcm_tests = (root / "VideoEditAppTests/ProjectModelTests.swift").read_text()
 for name in ("Float32", "Int16", "Int32", "RejectsIncompatibleDestination"):
     assert f"func testDictationPCMBufferCopy{name}(" in pcm_tests
 print("QA-26c static Catalyst-compatible PCM copy and regression test registration check passed.")
+
+# QA-29: 사진의 표시 시간 및 입력 장치에 따른 공통 UI 정책. 정적 검사만 수행.
+clip = (app / "Models" / "EditClip.swift").read_text()
+project = (app / "Models" / "Project.swift").read_text()
+importer = (app / "Models" / "ProjectLibrary.swift").read_text()
+theme = (views / "Theme.swift").read_text()
+text_ui = (views / "EditorText.swift").read_text()
+timeline = (views / "EditorTimeline.swift").read_text()
+components = (views / "EditorAudioComponents.swift").read_text()
+samples = (views / "EditorSampleComponents.swift").read_text()
+test_src = (root / "VideoEditAppTests" / "ProjectModelTests.swift").read_text()
+assert "func settingPhotoDuration" in clip and "edited.setTrimEnd(endpoint" in clip
+assert "func setPhotoDuration(id:" in project and "confirmedLegacyPhoto && original.stillImage == nil" in project
+assert "shiftLayers(startingAt: boundary, by: edited.duration - original.duration)" in project
+assert importer.count("EditClip.photo(") == 3
+assert importer.count("stillImage: false") == 3
+assert 'if clip.isStillImage || isLegacyPhotoCandidate(clip)' in video
+assert 'mainClipAction(clip.isStillImage ? "사진 길이" : "이전 사진 길이"' in video
+assert "updated.setPhotoDuration(" in video and "photoDurationClip(id)" in editor
+assert "shortPhoto = isPhotoLayer(row) && tileWidth < 48" in timeline
+assert "else if isPhotoLayer(row), x >= start - 8" in timeline
+assert "focused && keyboardVisible && !isDesktop" in theme
+assert "textUsesSoftwareKeyboardLayout" in text_ui and "keyboardWillShowNotification" in editor
+assert "EditorPlatformUI.control(64, 80)" in components and "EditorPlatformUI.control(44, 52)" in components
+assert "EditorToolbarMetrics.rowHeight" in workspace and "EditorToolbarMetrics.rowHeight" in video and "EditorToolbarMetrics.rowHeight" in layers
+assert samples.count("EditorPlatformUI.sample(112)") == 2 and samples.count("EditorPlatformUI.sample(124)") == 2
+assert "testPhotoDurationMainAndPIPHaveIndependentLogicalLengths" in test_src
+assert "testImportedPhotoExtendedCompositionAndReopen" in test_src
+assert "testDesktopControlsAndPhysicalKeyboardPolicy" in test_src
+print("QA-29 static still-photo, desktop presentation and keyboard policy checks passed; Apple runtime verification remains required.")

@@ -235,7 +235,7 @@ extension EditorView {
             }
             Divider()
             // 입력 중에는 키보드 공간을 확보하고 나머지 도구는 닫을 때 복원합니다.
-            if !textFocused {
+            if !textUsesSoftwareKeyboardLayout {
             ScrollViewReader { tabs in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
@@ -248,7 +248,7 @@ extension EditorView {
                                 restartOverlayAnimationPreview()
                                 if let range = detailPlaybackRange, !range.contains(playhead) { seek(to: range.lowerBound) }
                             }
-                        }.frame(minWidth: 74).id(tool.rawValue)
+                        }.frame(minWidth: EditorPlatformUI.control(74, 94)).id(tool.rawValue)
                     }
                 }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.tabs"),
@@ -272,7 +272,7 @@ extension EditorView {
                         .padding(.horizontal, 12)
                         .accessibilityIdentifier("editor.textDictation.error")
                 }
-                if textFocused {
+                if textUsesSoftwareKeyboardLayout {
                     Button("키보드 닫기") { textFocused = false }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
@@ -334,10 +334,10 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 5) {
                 content()
-                Text(LocalizedStringKey(label)).font(.system(size: 11, weight: selected ? .semibold : .regular))
+                Text(LocalizedStringKey(label)).font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .regular))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 10).frame(minWidth: 58, minHeight: 58)
+            .padding(.horizontal, 10).frame(minWidth: EditorPlatformUI.sample(58), minHeight: EditorPlatformUI.sample(58))
             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
             .background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.elevated,
                         in: RoundedRectangle(cornerRadius: 12))
@@ -424,7 +424,7 @@ extension EditorView {
             }) {
                 let sample = CanvasOverlay(text: "Aa", x: 0.5, y: 0.5, style: style)
                 Image(uiImage: OverlayArtwork.previewImage(for: sample, size: CGSize(width: 100, height: 52), fontSize: 32))
-                    .resizable().scaledToFit().frame(width: 50, height: 26)
+                    .resizable().scaledToFit().frame(width: EditorPlatformUI.sample(50), height: EditorPlatformUI.sample(26))
             }.id(style)
         }
     }
@@ -1060,7 +1060,7 @@ extension EditorView {
                             HStack {
                                 Image(uiImage: OverlayArtwork.previewImage(for: preset.style(for: project.id),
                                     size: CGSize(width: 90, height: 48), fontSize: 18))
-                                    .resizable().scaledToFit().frame(width: 64, height: 38)
+                                    .resizable().scaledToFit().frame(width: EditorPlatformUI.sample(64), height: EditorPlatformUI.sample(38))
                                 Text(preset.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
                                 Spacer()
                             }.frame(minHeight: 44)
@@ -1096,18 +1096,19 @@ extension EditorView {
 
     func textEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
+        let typing = textUsesSoftwareKeyboardLayout
         // 입력 탭의 포커스 상태는 EditorView가 그대로 소유합니다.
         return EditorResizableSplit(size: size,
-            storedFraction: textFocused ? (landscape ? 0.65 : 0.73) : sharedDetailFraction(landscape: landscape),
+            storedFraction: typing ? (landscape ? 0.65 : 0.73) : sharedDetailFraction(landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: "텍스트 편집 패널 크기",
             save: { fraction in
-                if !textFocused { saveSharedDetailFraction(fraction, landscape: landscape) }
+                if !typing { saveSharedDetailFraction(fraction, landscape: landscape) }
             }, preview: AnyView(VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(GeometryReader { proxy in
                         Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
                     })
-                if !textFocused { effectPreviewTransport }
+                if !typing { effectPreviewTransport }
             }), panel: AnyView(textModePanel(scrollOptions: true)))
     }
 

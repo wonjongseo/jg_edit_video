@@ -298,8 +298,8 @@ extension EditorView {
                             if visibleEffectKinds.isEmpty {
                                 VStack(spacing: 8) {
                                     Image(systemName: "magnifyingglass").font(.system(size: 25))
-                                    Text("검색 결과가 없어요").font(.system(size: 13, weight: .semibold))
-                                    Text("다른 효과 이름을 검색해 보세요.").font(.system(size: 11))
+                                    Text("검색 결과가 없어요").font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
+                                    Text("다른 효과 이름을 검색해 보세요.").font(.system(size: EditorPlatformUI.label(11)))
                                 }.foregroundStyle(AppTheme.secondaryText)
                                     .frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
@@ -314,7 +314,7 @@ extension EditorView {
             Divider()
             HStack(spacing: 8) {
                 Text(effectDraft?.allClips == true ? "모든 클립" : "현재 클립")
-                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
                     guard var draft = effectDraft else { return }
@@ -414,11 +414,11 @@ extension EditorView {
                                       tint: tint)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(LocalizedStringKey(entry.title))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
                         .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                         .lineLimit(2)
                     Text(entry.detail)
-                        .font(.system(size: 11))
+                        .font(.system(size: EditorPlatformUI.label(11)))
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -471,7 +471,7 @@ extension EditorView {
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
             } else {
                 Text("샘플을 탭하면 편집 중인 영상에 바로 적용됩니다.")
-                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(AppTheme.surface)
     }
@@ -492,8 +492,8 @@ extension EditorView {
             if draft.effects.isEmpty {
                 VStack(spacing: 9) {
                     Image(systemName: "sparkles").font(.system(size: 28)).foregroundStyle(AppTheme.accent)
-                    Text("아직 적용된 효과가 없어요").font(.system(size: 13, weight: .semibold))
-                    Text("효과를 찾아 영상을 꾸며보세요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    Text("아직 적용된 효과가 없어요").font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
+                    Text("효과를 찾아 영상을 꾸며보세요.").font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
                 }.frame(maxWidth: .infinity).padding(.vertical, 24)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
             }
@@ -529,7 +529,7 @@ extension EditorView {
                             .font(.system(size: 10, design: .monospaced)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
                     }
                     Spacer()
-                    Image(systemName: selected ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    Image(systemName: selected ? "chevron.up" : "chevron.down").font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             Button(role: .destructive) { removeEffect(effect.id) } label: {

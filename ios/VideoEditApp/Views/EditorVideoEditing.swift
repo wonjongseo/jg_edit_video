@@ -346,7 +346,7 @@ extension EditorView {
         if tool == .actions {
             EditorSingleRowActions(back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("main",id:clip.id)) {
                 sharedVideoActionGrid(clip, layer: nil)
-            }.frame(height: 52).accessibilityIdentifier("editor.mainClipPanel")
+            }.frame(height: EditorToolbarMetrics.rowHeight).accessibilityIdentifier("editor.mainClipPanel")
         } else {
         VStack(spacing: 2) {
             mainClipPanelHeader(clip, tool: tool)
@@ -420,6 +420,10 @@ extension EditorView {
 
     func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
         HStack(spacing: EditorToolbarMetrics.spacing) {
+            if clip.isStillImage || isLegacyPhotoCandidate(clip) {
+                mainClipAction(clip.isStillImage ? "사진 길이" : "이전 사진 길이", icon: "clock") { beginPhotoDuration(clip) }
+                    .disabled(!canUseSharedVideoTool(.speed, clip: clip, layer: layer))
+            }
             ForEach(SharedVideoTool.allCases) { tool in
                 mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete,
                                applied: tool.isApplied(to: clip, layer: layer)) {
@@ -544,13 +548,6 @@ extension EditorView {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls().id("visual")
             EditorActionSection(title: "시간 및 움직임") {
-                if let clip = selectedClip, clip.isStillImage || isLegacyPhotoCandidate(clip) {
-                    mainClipAction(clip.isStillImage ? "사진 길이" : "이전 사진 길이", icon: "clock") {
-                        photoDurationClipID = clip.id
-                        photoDurationDraft = String(format: "%.2f", clip.duration)
-                        showPhotoDuration = true
-                    }
-                }
                 mainClipAction("Pan & Zoom", icon: "viewfinder", applied: selectedClip?.mainPanRange != nil) {
                     if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
@@ -706,9 +703,19 @@ extension EditorView {
             abs(clip.sourceDuration - 3) < 0.08 && !videoHasOriginalAudio(clip)
     }
 
+    func photoDurationClip(_ id: UUID) -> EditClip? {
+        project.clips.first(where: { $0.id == id }) ?? project.videoLayers?.first(where: { $0.id == id })?.clip
+    }
+
+    func beginPhotoDuration(_ clip: EditClip) {
+        pausePlayback()
+        photoDurationClipID = clip.id
+        photoDurationDraft = String(format: "%.3f", clip.duration)
+        showPhotoDuration = true
+    }
+
     func applyPhotoDuration() {
-        guard let id = photoDurationClipID, let index = project.clips.firstIndex(where: { $0.id == id }) else { return }
-        let old = project.clips[index]
+        guard let id = photoDurationClipID, let old = photoDurationClip(id) else { return }
         guard old.isStillImage || isLegacyPhotoCandidate(old) else { return }
         let parser = NumberFormatter()
         parser.locale = FrameLocalization.locale(for: UserDefaults.standard.string(forKey: FrameLocalization.preferenceKey) ?? FrameLocalization.system); parser.numberStyle = .decimal
@@ -726,25 +733,30 @@ extension EditorView {
                       duration.isFinite, abs(duration - 3) < 0.08 else {
                     advancedError = FrameLocalization.text("유효한 사진 길이를 입력해 주세요."); return
                 }
-                guard let current = project.clips.firstIndex(where: { $0.id == old.id }),
-                      project.clips[current] == old else { return }
-                updatePhotoDuration(old, index: current, seconds: seconds)
+                guard photoDurationClip(old.id) == old else { return }
+                updatePhotoDuration(old, seconds: seconds)
             }
             return
         }
-        updatePhotoDuration(old, index: index, seconds: seconds)
+        updatePhotoDuration(old, seconds: seconds)
     }
 
-    private func updatePhotoDuration(_ old: EditClip, index: Int, seconds: Double) {
-        let rate = min(10, max(0.25, old.speed))
-        var edited = old
-        edited.stillImage = true
-        edited.setTrimEnd(old.start + seconds * rate, minimum: 0.1 * rate)
-        guard edited != old else { return }
+    private func updatePhotoDuration(_ old: EditClip, seconds: Double) {
+        guard !audioBusy, !importing, photoDurationClip(old.id) == old else { return }
+        var updated = project
+        if let layer = updated.videoLayers?.first(where: { $0.id == old.id }) {
+            // 독립 레이어는 메인 영상의 끝을 늘리지 않습니다. 물리 3초와 무관하게
+            // 남은 메인 시간 전체를 사용할 수 있습니다.
+            let remaining = updated.duration - layer.start
+            guard remaining >= 0.1, seconds <= remaining + 0.000001 else {
+                advancedError = FrameLocalization.text("최대 표시 시간") + ": " + String(format: "%.2f", max(0, remaining))
+                return
+            }
+        }
+        guard updated.setPhotoDuration(id: old.id, seconds: seconds, confirmedLegacyPhoto: !old.isStillImage) else { return }
         pausePlayback(); pushUndo()
-        let boundary = clipStart(old) + old.duration
-        project.clips[index] = edited
-        project.shiftLayers(startingAt: boundary, by: edited.duration - old.duration)
+        project = updated
+        playhead = min(playhead, editorDuration)
         persist(); refreshPreview()
     }
 
@@ -1229,7 +1241,7 @@ extension EditorView {
     }
 
     var toolNavigation: some View {
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal, showsIndicators: EditorPlatformUI.isDesktop) {
                     HStack(spacing: EditorToolbarMetrics.spacing) {
                         ForEach(visibleTools, id: \.1) { icon, title in
                             let applied = EditorVideoMenuCatalog.isApplied(title, clip: selectedClip, canvas: project.canvas)
