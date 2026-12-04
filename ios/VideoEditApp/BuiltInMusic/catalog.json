@@ -1,0 +1,920 @@
+{
+  "schema_version": 1,
+  "pack_id": "frame_original_bgm_v1",
+  "format": "AAC-LC / M4A",
+  "purpose": "FRAME video editor built-in music replacement",
+  "tracks": [
+    {
+      "id": "frame_original_bgm_v1_01",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_01_morning_little_things.m4a",
+      "title": {
+        "ko": "아침의 작은 행복",
+        "en": "Morning Little Things",
+        "ja": "朝の小さな幸せ"
+      },
+      "category_id": "vlog",
+      "category": {
+        "ko": "브이로그",
+        "en": "Vlog",
+        "ja": "Vlog"
+      },
+      "bpm": 92,
+      "duration_seconds": 52.9,
+      "meter": "4/4",
+      "key_midi_tonic": 60,
+      "mode": "major",
+      "keywords": [
+        "브이로그",
+        "Vlog",
+        "Vlog",
+        "lofi",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 899297,
+      "sha256": "e293023a54384695e0788bb78c9b4f69920f0f24f17e61572ee59bcbb4947695",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_02",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_02_coffee_by_the_window.m4a",
+      "title": {
+        "ko": "창가의 커피",
+        "en": "Coffee by the Window",
+        "ja": "窓辺のコーヒー"
+      },
+      "category_id": "vlog",
+      "category": {
+        "ko": "브이로그",
+        "en": "Vlog",
+        "ja": "Vlog"
+      },
+      "bpm": 84,
+      "duration_seconds": 46.5,
+      "meter": "4/4",
+      "key_midi_tonic": 62,
+      "mode": "dorian",
+      "keywords": [
+        "브이로그",
+        "Vlog",
+        "Vlog",
+        "coffee",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 778574,
+      "sha256": "1fbf83a8122e7ea2a08476e1c5e9478a5d2a33bd4f989d36dc9ce61bd363315f",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_03",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_03_sunlit_stroll.m4a",
+      "title": {
+        "ko": "햇살 아래 산책",
+        "en": "Sunlit Stroll",
+        "ja": "陽だまりの散歩"
+      },
+      "category_id": "acoustic",
+      "category": {
+        "ko": "어쿠스틱",
+        "en": "Acoustic",
+        "ja": "アコースティック"
+      },
+      "bpm": 104,
+      "duration_seconds": 46.9,
+      "meter": "4/4",
+      "key_midi_tonic": 67,
+      "mode": "major",
+      "keywords": [
+        "어쿠스틱",
+        "Acoustic",
+        "アコースティック",
+        "acoustic",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 799218,
+      "sha256": "0f6ba2afdb3156b202f81a59e62200d49dac1ca83e194f9c5ac03777dcbc214a",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_04",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_04_garden_afternoon.m4a",
+      "title": {
+        "ko": "작은 정원의 오후",
+        "en": "Garden Afternoon",
+        "ja": "小さな庭の午後"
+      },
+      "category_id": "acoustic",
+      "category": {
+        "ko": "어쿠스틱",
+        "en": "Acoustic",
+        "ja": "アコースティック"
+      },
+      "bpm": 98,
+      "duration_seconds": 49.7,
+      "meter": "4/4",
+      "key_midi_tonic": 65,
+      "mode": "major",
+      "keywords": [
+        "어쿠스틱",
+        "Acoustic",
+        "アコースティック",
+        "folk",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 843820,
+      "sha256": "6b8b8957eb73d7b2fb63b00aee4f5a4f7f9abdcbb2fe606cfcf2fdef88ad70dc",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_05",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_05_road_to_the_sea.m4a",
+      "title": {
+        "ko": "바다로 향하는 길",
+        "en": "Road to the Sea",
+        "ja": "海へ向かう道"
+      },
+      "category_id": "travel",
+      "category": {
+        "ko": "여행",
+        "en": "Travel",
+        "ja": "旅行"
+      },
+      "bpm": 118,
+      "duration_seconds": 49.6,
+      "meter": "4/4",
+      "key_midi_tonic": 62,
+      "mode": "major",
+      "keywords": [
+        "여행",
+        "Travel",
+        "旅行",
+        "travel",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 847679,
+      "sha256": "1f37837b0d2f5e951945ca04fc6f3376fb1baae62492418a9b8fc3194e6a2220",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_06",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_06_a_new_city.m4a",
+      "title": {
+        "ko": "새로운 도시",
+        "en": "A New City",
+        "ja": "新しい街"
+      },
+      "category_id": "travel",
+      "category": {
+        "ko": "여행",
+        "en": "Travel",
+        "ja": "旅行"
+      },
+      "bpm": 112,
+      "duration_seconds": 52.2,
+      "meter": "4/4",
+      "key_midi_tonic": 69,
+      "mode": "mixolydian",
+      "keywords": [
+        "여행",
+        "Travel",
+        "旅行",
+        "indie",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 897949,
+      "sha256": "573620642a70cc8c8fde0eb5f13798586ab1f1309d6fd7a87ebe49dfbbdb31d8",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_07",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_07_cloud_pace.m4a",
+      "title": {
+        "ko": "구름의 속도",
+        "en": "Cloud Pace",
+        "ja": "雲の歩幅"
+      },
+      "category_id": "calm",
+      "category": {
+        "ko": "힐링·잔잔함",
+        "en": "Calm",
+        "ja": "癒やし・穏やか"
+      },
+      "bpm": 70,
+      "duration_seconds": 55.6,
+      "meter": "4/4",
+      "key_midi_tonic": 60,
+      "mode": "major",
+      "keywords": [
+        "힐링·잔잔함",
+        "Calm",
+        "癒やし・穏やか",
+        "ambient",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 898140,
+      "sha256": "17999e65c651f4ef3b2a94261697bce9c61cae8a68328c570d810f960201bbe5",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_08",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_08_quiet_room.m4a",
+      "title": {
+        "ko": "조용한 방",
+        "en": "Quiet Room",
+        "ja": "静かな部屋"
+      },
+      "category_id": "calm",
+      "category": {
+        "ko": "힐링·잔잔함",
+        "en": "Calm",
+        "ja": "癒やし・穏やか"
+      },
+      "bpm": 76,
+      "duration_seconds": 51.3,
+      "meter": "4/4",
+      "key_midi_tonic": 65,
+      "mode": "major",
+      "keywords": [
+        "힐링·잔잔함",
+        "Calm",
+        "癒やし・穏やか",
+        "piano",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 834997,
+      "sha256": "249326453519e36f5f048307d558d4a5f48aa474331fbbd0ee1e9d426d664219",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_09",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_09_film_of_that_day.m4a",
+      "title": {
+        "ko": "그날의 필름",
+        "en": "Film of That Day",
+        "ja": "あの日のフィルム"
+      },
+      "category_id": "emotional",
+      "category": {
+        "ko": "감성·추억",
+        "en": "Emotional",
+        "ja": "感性・思い出"
+      },
+      "bpm": 78,
+      "duration_seconds": 50.0,
+      "meter": "4/4",
+      "key_midi_tonic": 57,
+      "mode": "minor",
+      "keywords": [
+        "감성·추억",
+        "Emotional",
+        "感性・思い出",
+        "emotive",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 833559,
+      "sha256": "02d40e42385cab783d74bb18d3f3e836066915fe4ae4f2931798cafff87aefa0",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_10",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_10_a_letter_left_behind.m4a",
+      "title": {
+        "ko": "너에게 남긴 편지",
+        "en": "A Letter Left Behind",
+        "ja": "君に残した手紙"
+      },
+      "category_id": "emotional",
+      "category": {
+        "ko": "감성·추억",
+        "en": "Emotional",
+        "ja": "感性・思い出"
+      },
+      "bpm": 86,
+      "duration_seconds": 56.6,
+      "meter": "4/4",
+      "key_midi_tonic": 64,
+      "mode": "minor",
+      "keywords": [
+        "감성·추억",
+        "Emotional",
+        "感性・思い出",
+        "ballad",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 960716,
+      "sha256": "602e7964769beaebe73a1eed5b6ee05b264096cfcfedcdb8e1eee76e97ce8647",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_11",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_11_dawn_horizon.m4a",
+      "title": {
+        "ko": "새벽의 지평선",
+        "en": "Dawn Horizon",
+        "ja": "夜明けの地平線"
+      },
+      "category_id": "cinematic",
+      "category": {
+        "ko": "시네마틱",
+        "en": "Cinematic",
+        "ja": "シネマティック"
+      },
+      "bpm": 88,
+      "duration_seconds": 55.3,
+      "meter": "4/4",
+      "key_midi_tonic": 50,
+      "mode": "minor",
+      "keywords": [
+        "시네마틱",
+        "Cinematic",
+        "シネマティック",
+        "cinematic",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 922367,
+      "sha256": "72f9f9c89815e5fbb1c7b1cb9a4f6fee28ec69760dd97af981a0b2f76aac91d2",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_12",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_12_starlight_voyage.m4a",
+      "title": {
+        "ko": "별빛의 여정",
+        "en": "Starlight Voyage",
+        "ja": "星明かりの旅"
+      },
+      "category_id": "cinematic",
+      "category": {
+        "ko": "시네마틱",
+        "en": "Cinematic",
+        "ja": "シネマティック"
+      },
+      "bpm": 102,
+      "duration_seconds": 47.8,
+      "meter": "4/4",
+      "key_midi_tonic": 55,
+      "mode": "minor",
+      "keywords": [
+        "시네마틱",
+        "Cinematic",
+        "シネマティック",
+        "epic",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 786954,
+      "sha256": "3dab0b09294b7bd27be4efb4034246f1ace341e5c3a6027dda1e829b312282a3",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_13",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_13_tiny_adventure.m4a",
+      "title": {
+        "ko": "작은 모험",
+        "en": "Tiny Adventure",
+        "ja": "小さな冒険"
+      },
+      "category_id": "cute",
+      "category": {
+        "ko": "귀여움·밝음",
+        "en": "Playful",
+        "ja": "かわいい・明るい"
+      },
+      "bpm": 126,
+      "duration_seconds": 46.5,
+      "meter": "4/4",
+      "key_midi_tonic": 60,
+      "mode": "major",
+      "keywords": [
+        "귀여움·밝음",
+        "Playful",
+        "かわいい・明るい",
+        "cute",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 789909,
+      "sha256": "080e43fd4e18946b39cc348bb1ebf18719a6a4f2d81d0e887fc20a65dd7dd397",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_14",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_14_paper_airplane.m4a",
+      "title": {
+        "ko": "종이비행기",
+        "en": "Paper Airplane",
+        "ja": "紙飛行機"
+      },
+      "category_id": "cute",
+      "category": {
+        "ko": "귀여움·밝음",
+        "en": "Playful",
+        "ja": "かわいい・明るい"
+      },
+      "bpm": 116,
+      "duration_seconds": 42.1,
+      "meter": "4/4",
+      "key_midi_tonic": 65,
+      "mode": "major",
+      "keywords": [
+        "귀여움·밝음",
+        "Playful",
+        "かわいい・明るい",
+        "bounce",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 713281,
+      "sha256": "ad6226fb80806dd693278e26173117ff78c1eeef98d15ecacec959e740aef1ec",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_15",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_15_neon_run.m4a",
+      "title": {
+        "ko": "네온 러닝",
+        "en": "Neon Run",
+        "ja": "ネオンラン"
+      },
+      "category_id": "energetic",
+      "category": {
+        "ko": "쇼츠·운동",
+        "en": "Energetic",
+        "ja": "ショート・スポーツ"
+      },
+      "bpm": 128,
+      "duration_seconds": 45.8,
+      "meter": "4/4",
+      "key_midi_tonic": 57,
+      "mode": "minor",
+      "keywords": [
+        "쇼츠·운동",
+        "Energetic",
+        "ショート・スポーツ",
+        "dance",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 782768,
+      "sha256": "2566229da3d154debdf0894bb6f583745d1ab629cd87268976cbf1a1538782a7",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_16",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_16_right_now.m4a",
+      "title": {
+        "ko": "지금 이 순간",
+        "en": "Right Now",
+        "ja": "今この瞬間"
+      },
+      "category_id": "energetic",
+      "category": {
+        "ko": "쇼츠·운동",
+        "en": "Energetic",
+        "ja": "ショート・スポーツ"
+      },
+      "bpm": 136,
+      "duration_seconds": 50.2,
+      "meter": "4/4",
+      "key_midi_tonic": 62,
+      "mode": "minor",
+      "keywords": [
+        "쇼츠·운동",
+        "Energetic",
+        "ショート・スポーツ",
+        "sport",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 855719,
+      "sha256": "db262ed8b7421c83ce155f74d1f1288f0071c4e8502fca739651501fcd0c85e8",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_17",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_17_rhythm_of_steps.m4a",
+      "title": {
+        "ko": "발걸음의 리듬",
+        "en": "Rhythm of Steps",
+        "ja": "足取りのリズム"
+      },
+      "category_id": "groove",
+      "category": {
+        "ko": "그루브",
+        "en": "Groove",
+        "ja": "グルーヴ"
+      },
+      "bpm": 105,
+      "duration_seconds": 46.5,
+      "meter": "4/4",
+      "key_midi_tonic": 60,
+      "mode": "dorian",
+      "keywords": [
+        "그루브",
+        "Groove",
+        "グルーヴ",
+        "funk",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 790104,
+      "sha256": "a852529813dcc3c694a8afa21c3b0382d6f03bd0a08045e5c6313cea56fbe5fb",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_18",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_18_evening_groove.m4a",
+      "title": {
+        "ko": "이브닝 그루브",
+        "en": "Evening Groove",
+        "ja": "イブニンググルーヴ"
+      },
+      "category_id": "groove",
+      "category": {
+        "ko": "그루브",
+        "en": "Groove",
+        "ja": "グルーヴ"
+      },
+      "bpm": 96,
+      "duration_seconds": 50.8,
+      "meter": "4/4",
+      "key_midi_tonic": 65,
+      "mode": "dorian",
+      "keywords": [
+        "그루브",
+        "Groove",
+        "グルーヴ",
+        "soul",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 858930,
+      "sha256": "1b5beada2880e28e2d342af8dff44dbfb912220aa26c6dd3ac39ea15eb7be9cb",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_19",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_19_digital_morning.m4a",
+      "title": {
+        "ko": "디지털 아침",
+        "en": "Digital Morning",
+        "ja": "デジタルな朝"
+      },
+      "category_id": "technology",
+      "category": {
+        "ko": "테크·디지털",
+        "en": "Technology",
+        "ja": "テック・デジタル"
+      },
+      "bpm": 120,
+      "duration_seconds": 48.8,
+      "meter": "4/4",
+      "key_midi_tonic": 60,
+      "mode": "major",
+      "keywords": [
+        "테크·디지털",
+        "Technology",
+        "テック・デジタル",
+        "tech",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 843042,
+      "sha256": "6514aebd54561379eeb80fa4b3f78ed133dcf292d99bc42f03d6afb05d1544f8",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_20",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_20_blue_signal.m4a",
+      "title": {
+        "ko": "파란 신호",
+        "en": "Blue Signal",
+        "ja": "青い信号"
+      },
+      "category_id": "technology",
+      "category": {
+        "ko": "테크·디지털",
+        "en": "Technology",
+        "ja": "テック・デジタル"
+      },
+      "bpm": 114,
+      "duration_seconds": 42.9,
+      "meter": "4/4",
+      "key_midi_tonic": 57,
+      "mode": "minor",
+      "keywords": [
+        "테크·디지털",
+        "Technology",
+        "テック・デジタル",
+        "minimal",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 739204,
+      "sha256": "8a957409c4ffa73ca39248fbd716cb11588eea7abd1752c916470a6e72204ddc",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_21",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_21_the_locked_door.m4a",
+      "title": {
+        "ko": "잠긴 문",
+        "en": "The Locked Door",
+        "ja": "閉ざされた扉"
+      },
+      "category_id": "tension",
+      "category": {
+        "ko": "긴장·미스터리",
+        "en": "Tension",
+        "ja": "緊張・ミステリー"
+      },
+      "bpm": 90,
+      "duration_seconds": 54.1,
+      "meter": "4/4",
+      "key_midi_tonic": 52,
+      "mode": "minor",
+      "keywords": [
+        "긴장·미스터리",
+        "Tension",
+        "緊張・ミステリー",
+        "suspense",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 904082,
+      "sha256": "16bd77e2b791ab3eada6db0e1f93fd700d30e6c40b04d3d2089b97944db9981f",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_22",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_22_beyond_the_shadow.m4a",
+      "title": {
+        "ko": "그림자 너머",
+        "en": "Beyond the Shadow",
+        "ja": "影の向こう"
+      },
+      "category_id": "tension",
+      "category": {
+        "ko": "긴장·미스터리",
+        "en": "Tension",
+        "ja": "緊張・ミステリー"
+      },
+      "bpm": 82,
+      "duration_seconds": 47.6,
+      "meter": "4/4",
+      "key_midi_tonic": 48,
+      "mode": "minor",
+      "keywords": [
+        "긴장·미스터리",
+        "Tension",
+        "緊張・ミステリー",
+        "dark",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 771043,
+      "sha256": "5f8f100dcce94ae3b3793ffed21cc4b4f473d0e8b26980f440a89cdd305ba3d2",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_23",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_23_bright_tomorrow.m4a",
+      "title": {
+        "ko": "밝은 내일",
+        "en": "Bright Tomorrow",
+        "ja": "明るい明日"
+      },
+      "category_id": "corporate",
+      "category": {
+        "ko": "소개·홍보",
+        "en": "Corporate",
+        "ja": "紹介・プロモーション"
+      },
+      "bpm": 110,
+      "duration_seconds": 44.4,
+      "meter": "4/4",
+      "key_midi_tonic": 62,
+      "mode": "major",
+      "keywords": [
+        "소개·홍보",
+        "Corporate",
+        "紹介・プロモーション",
+        "uplift",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 768119,
+      "sha256": "259ff39443bb0325444f5ee344d6a5abc6220c8b4c75aaf2bd23b5ef98d8d5bc",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    },
+    {
+      "id": "frame_original_bgm_v1_24",
+      "type": "music",
+      "file": "full_m4a/frame_bgm_24_fresh_start.m4a",
+      "title": {
+        "ko": "새로운 시작",
+        "en": "Fresh Start",
+        "ja": "新しい始まり"
+      },
+      "category_id": "corporate",
+      "category": {
+        "ko": "소개·홍보",
+        "en": "Corporate",
+        "ja": "紹介・プロモーション"
+      },
+      "bpm": 100,
+      "duration_seconds": 48.8,
+      "meter": "4/4",
+      "key_midi_tonic": 67,
+      "mode": "major",
+      "keywords": [
+        "소개·홍보",
+        "Corporate",
+        "紹介・プロモーション",
+        "clean",
+        "instrumental",
+        "BGM"
+      ],
+      "codec": "AAC-LC",
+      "sample_rate_hz": 44100,
+      "channels": 2,
+      "bitrate_kbps_nominal": 128,
+      "bytes": 824797,
+      "sha256": "eb9ed17827b0502c308815cff13276cec2a72099af63b1f6820653e51276b468",
+      "source": "original procedural composition; synthesized instruments and percussion; no third-party samples",
+      "loop_seamless": false,
+      "vocals": false
+    }
+  ]
+}

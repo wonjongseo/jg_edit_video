@@ -367,3 +367,5 @@ DATA-002 백업/파일 교환 유지. 실시간 공동 편집·원격 이력 자
 - v1.1.84 AUDIO-001/004/QA-12a: iPhone/iPad/Mac Catalyst 공통 기존 합성 배경 음악 50곡 및 생성 코드 제거, Full/Lite 모두 0곡. 효과음·프로젝트 저장 음원·가져오기/녹음 유지. Android는 내장 음악 카탈로그가 없어 변경 없음. 신규 음악 도입 및 실제 기기 검증 대기.
 
 - v1.1.85 DATA-003/QA-26i: iPhone/iPad/Mac Catalyst 공통 자동/수동 모드, 독립 네트워크/전원 조건(Mac 전원 옵션 없음), 자동 다운로드 및 대기/시간 표시. 실제 Apple SDK 빌드 및 iCloud 다기기 검증 대기. Android 보류.
+
+- v1.1.86 AUDIO-001/BUILD-001/QA-12a: iPhone/iPad/Mac Catalyst 공통 기본 오리지널 BGM Full 24곡/Lite 5곡, 같은 파일/ID 및 다국어 메타데이터·미리 듣기·프로젝트 복사. Apple SDK/실기기 검증 대기. Android 카탈로그 포팅 보류, 원본 재사용 가능.

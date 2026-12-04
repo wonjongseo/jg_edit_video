@@ -3575,13 +3575,18 @@ final class ProjectModelTests: XCTestCase {
     }
 
 
-    func testAudioCatalogRemovesMusicAndPreservesEffectsAndSearch() throws {
-        XCTAssertTrue(AudioCatalog.music.isEmpty)
-        XCTAssertTrue(AudioCatalog.libraryMusic.isEmpty)
-        XCTAssertTrue(AudioCatalog.musicCategories.isEmpty)
+    func testAudioCatalogOriginalMusicAndPreservesEffectsAndSearch() throws {
+        #if JG_LITE_RESOURCES
+        let count = 5, categories = 5
+        #else
+        let count = 24, categories = 12
+        #endif
+        XCTAssertEqual(AudioCatalog.music.count, count)
+        XCTAssertEqual(AudioCatalog.libraryMusic.count, count)
+        XCTAssertEqual(AudioCatalog.musicCategories.count, categories)
         XCTAssertEqual(AudioCatalog.effects.count, 58)
-        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, 58)
-        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, 58)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, count + 58)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, count + 58)
         XCTAssertEqual(AudioCatalog.effects.first?.title, "팝")
         XCTAssertEqual(AudioCatalog.effects[8].title, "버튼 톡")
         XCTAssertEqual(AudioCatalog.effects[8].fileName, "frame_sfx_8.caf")
@@ -3591,14 +3596,60 @@ final class ProjectModelTests: XCTestCase {
         #else
         XCTAssertEqual(AudioCatalog.libraryEffects.count, 58)
         #endif
-        XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "전체", search: "").isEmpty)
-        XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "여행", search: "햇살").isEmpty)
+        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "전체", search: "").count, count)
+        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "vlog", search: "아침 Morning 朝").map(\.id),
+                       ["frame_original_bgm_v1_01"])
+        XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "travel", search: "햇살").isEmpty)
         XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), ["버튼 톡"])
-        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
-                       ["sfx-팝"])
+        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["frame_original_bgm_v1_01", "sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
+                       ["frame_original_bgm_v1_01", "sfx-팝"])
         XCTAssertEqual(AudioCatalog.removingRetiredMusicIDs(from: "music-0|sfx-팝|music-49|new-music-1"),
                        "sfx-팝|new-music-1")
         XCTAssertEqual(AudioCatalog.effects[0].duration, 0.16, accuracy: 0.0001)
+    }
+
+    func testBuiltInMusicCatalogLocalizesAndContainsPlayableFiles() throws {
+        let root = try XCTUnwrap(AudioCatalog.musicResourceDirectory)
+        let ko = AudioCatalog.loadMusicCatalog(from: root, language: "ko-KR")
+        let ja = AudioCatalog.loadMusicCatalog(from: root, language: "ja-JP")
+        let en = AudioCatalog.loadMusicCatalog(from: root, language: "en-US")
+        XCTAssertEqual(ko.first?.title, "아침의 작은 행복")
+        XCTAssertEqual(ja.first?.title, "朝の小さな幸せ")
+        XCTAssertEqual(en.first?.title, "Morning Little Things")
+        XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "fr"), en)
+        XCTAssertEqual(ko.map(\.id), ja.map(\.id))
+        XCTAssertEqual(ja.map(\.fileName), en.map(\.fileName))
+        for entry in AudioCatalog.music {
+            let url = try XCTUnwrap(AudioCatalog.musicResourceURL(for: entry))
+            let player = try AVAudioPlayer(contentsOf: url)
+            XCTAssertTrue(player.prepareToPlay())
+            XCTAssertEqual(player.duration, entry.duration, accuracy: 0.2)
+        }
+    }
+
+    @MainActor
+    func testBuiltInMusicAuditionAndProjectCopyAreIndependent() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let id = UUID()
+        let folder = library.projectFile("placeholder", projectID: id).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let entry = try XCTUnwrap(AudioCatalog.music.first)
+        let source = try XCTUnwrap(AudioCatalog.musicResourceURL(for: entry))
+        let audition = try await library.prepareAudioAudition(entry, projectID: id)
+        XCTAssertEqual(audition, source)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.projectFile(entry.fileName, projectID: id).path))
+        let name = try await library.prepareBuiltInAudio(entry, projectID: id)
+        XCTAssertEqual(name, entry.fileName)
+        let destination = library.projectFile(name, projectID: id)
+        XCTAssertNotEqual(destination, source)
+        XCTAssertEqual(try Data(contentsOf: destination), try Data(contentsOf: source))
+        let audio = try AVAudioFile(forReading: destination)
+        XCTAssertGreaterThan(audio.length, 0)
+        let second = try await library.prepareBuiltInAudio(entry, projectID: id)
+        XCTAssertEqual(second, name)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [name])
     }
 
     @MainActor

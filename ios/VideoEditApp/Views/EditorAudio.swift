@@ -290,7 +290,8 @@ extension EditorView {
                             HStack(spacing: 6) {
                                 ForEach(categories, id: \.self) { category in
                                     Button { audioCategory = category } label: {
-                                        Text(category).font(.system(size: 12, weight: .medium))
+                                        Text(category == "전체" ? NSLocalizedString("전체", comment: "") : AudioCatalog.categoryTitle(category))
+                                            .font(.system(size: 12, weight: .medium))
                                             .padding(.horizontal, 10).frame(height: 34)
                                             .foregroundStyle(audioCategory == category ? AppTheme.accent : AppTheme.secondaryText)
                                             .background(audioCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated, in: Capsule())
@@ -325,7 +326,7 @@ extension EditorView {
         let favorite = audioIDs(audioFavorites).contains(entry.id)
         let tempo = entry.bpm.map { "\(Int($0)) BPM · " } ?? ""
         let duration = entry.kind == .music ? entry.duration.timeLabel : String(format: "%.2f초", entry.duration)
-        let subtitle = entry.category + " · " + tempo + duration
+        let subtitle = entry.categoryLabel + " · " + tempo + duration
         return HStack(spacing: 9) {
             Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; playAudioAudition(entry) } label: {
                 ZStack {

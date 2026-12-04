@@ -62,8 +62,13 @@ final class ProjectLibrary: ObservableObject {
         return entry.fileName
     }
 
-    // 미리 듣기는 앱 캐시에만 생성하고, 실제 추가할 때 프로젝트 폴더에 저장합니다.
+    // 음악은 번들에서 직접 미리 듣고, 효과음은 필요할 때 캐시에 생성합니다.
     func prepareAudioAudition(_ entry: AudioCatalogEntry, projectID: UUID) async throws -> URL {
+        // 내장 음악은 변환/캐시 복제 없이 선택한 번들 M4A를 바로 재생합니다.
+        if entry.kind == .music {
+            guard let url = AudioCatalog.musicResourceURL(for: entry) else { throw ProjectError.cannotReadSelectedMedia }
+            return url
+        }
         guard AudioCatalog.effects.contains(entry) else { throw ProjectError.cannotReadSelectedMedia }
         let projectURL = projectFile(entry.fileName, projectID: projectID)
         if FileManager.default.fileExists(atPath: projectURL.path) { return projectURL }
@@ -77,6 +82,23 @@ final class ProjectLibrary: ObservableObject {
 
     // 요청한 음원만 백그라운드에서 준비합니다. 이전 프로젝트와 같은 파일명을 유지합니다.
     func prepareBuiltInAudio(_ entry: AudioCatalogEntry, projectID: UUID) async throws -> String {
+        if entry.kind == .music {
+            guard let source = AudioCatalog.musicResourceURL(for: entry) else { throw ProjectError.cannotReadSelectedMedia }
+            let destination = projectFile(entry.fileName, projectID: projectID)
+            try await Task.detached(priority: .userInitiated) {
+                // 프로젝트/백업/다른 기기에서 번들 없이도 재생되도록 실제 음원만 복사합니다.
+                // 기존 파일은 덮어쓰지 않고 임시 파일을 통한 원자적 이동을 사용합니다.
+                if FileManager.default.fileExists(atPath: destination.path) { return }
+                let temp = destination.deletingLastPathComponent().appendingPathComponent("audio_tmp_\(UUID().uuidString).m4a")
+                defer { try? FileManager.default.removeItem(at: temp) }
+                try FileManager.default.copyItem(at: source, to: temp)
+                do { try FileManager.default.moveItem(at: temp, to: destination) }
+                catch {
+                    guard FileManager.default.fileExists(atPath: destination.path) else { throw error }
+                }
+            }.value
+            return entry.fileName
+        }
         guard AudioCatalog.effects.contains(entry) else { throw ProjectError.cannotReadSelectedMedia }
         let url = projectFile(entry.fileName, projectID: projectID)
         let cached = Self.audioAuditionCacheURL(entry)
