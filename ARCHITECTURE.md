@@ -78,3 +78,8 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 ## PERF-001 썸네일 연속 채우기 (v1.1.94)
 
 - TimelineThumbnailWorkPolicy의 idle/busy/limited 지연 및 단일 디코더 완료 후 휴지 시간. task ID는 원본/셀 및 hard suspend만 포함하며 busy 변경으로 취소하지 않음. 별도 헤더 게이트와 제한 재시도/실패 generator 해제. 캐시 이미지 범위 포함 검사 및 원본별 제한 대표 인덱스는 별도 이미지 소유 없이 메모리 적중만 제공.
+
+## PERF-001 실제 타임라인 장면 복구 (v1.1.95; v1.1.93 공유 decoder 및 표시 경로 대체)
+
+- ClipThumbnailStrip은 기본 정책으로 즉시 셀을 만들고 TimelineThumbnailSource는 헤더 기반 밀도만 제공한다. TimelineThumbnailCache는 URL/셀 기반 세션 메모리·요청 ticket·대표 인덱스를 사용하며, 파일 지문은 utility 프레임 작업에서 별도로 확인한다. 메타데이터 task는 프레임 생성의 선행 조건이 아니다.
+- 전역 직렬 게이트 내 요청별 AVAssetImageGenerator(160px)를 사용, 이미지가 준비되면 디스크 기록 완료를 기다리지 않고 반환한다. 캐시 실패 시 직접 디코딩, 배경/내보내기 취소 및 메모리 해제 유지. ClipThumbnailStrip과 셀의 실제 크기를 명시하고 Equatable 래퍼 없는 상태 기반 이미지 렌더링을 사용한다.

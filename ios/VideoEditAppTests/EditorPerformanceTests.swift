@@ -435,20 +435,84 @@ final class EditorPerformanceTests: XCTestCase {
         }
         let file = folder.appendingPathComponent("thumbnail-fixture.mp4")
         _ = try await StillImageMovieWriter.write(frame: try XCTUnwrap(fixture.cgImage), to: file, duration: 1)
-        let resolved = await TimelineThumbnailCache.source(file)
-        let source = try XCTUnwrap(resolved)
+        TimelineThumbnailCache.clearMemory()
+        XCTAssertNil(TimelineThumbnailCache.cachedSource(file))
         let work = TimelineThumbnailWorkPolicy(busy: true, limited: true)
         let cells = (0..<4).map { TimelineThumbnailGrid.Cell(index: $0, start: Double($0) * 0.25, end: Double($0 + 1) * 0.25) }
         for cell in cells {
-            let generated = await TimelineThumbnailCache.thumbnail(source: source, cell: cell, still: false, work: work)
+            let generated = await TimelineThumbnailCache.thumbnail(url: file, cell: cell, still: false, work: work)
             XCTAssertNotNil(generated)
-            XCTAssertNotNil(TimelineThumbnailCache.cached(source: source, cell: cell, still: false))
+            XCTAssertNotNil(TimelineThumbnailCache.cached(url: file, cell: cell, still: false))
         }
         let wider = TimelineThumbnailGrid.Cell(index: 0, start: 0, end: 0.5)
-        XCTAssertNil(TimelineThumbnailCache.cached(source: source, cell: wider, still: false))
-        XCTAssertNotNil(TimelineThumbnailCache.cachedRepresentative(source: source, cell: wider))
+        XCTAssertNil(TimelineThumbnailCache.cached(url: file, cell: wider, still: false))
+        XCTAssertNotNil(TimelineThumbnailCache.cachedRepresentative(url: file, cell: wider))
         let unrelated = TimelineThumbnailGrid.Cell(index: 9, start: 1.5, end: 2)
-        XCTAssertNil(TimelineThumbnailCache.cachedRepresentative(source: source, cell: unrelated))
+        XCTAssertNil(TimelineThumbnailCache.cachedRepresentative(url: file, cell: unrelated))
+        XCTAssertNil(TimelineThumbnailCache.cachedSource(file), "실제 프레임 생성은 메타데이터 캐시에 의존하지 않습니다.")
+    }
+
+    // 캐시 생성 성공만으로는 실제 SwiftUI 표시 회귀를 잡을 수 없으므로
+    // 실제 영상의 픽셀이 여러 셀에 나타나는지 앱 호스트에서 검사합니다.
+    @MainActor
+    func testClipThumbnailStripRendersRealVideoPixels() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { TimelineThumbnailCache.clearMemory(); try? FileManager.default.removeItem(at: folder) }
+        let fixture = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 36)).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 64, height: 36))
+        }
+        let file = folder.appendingPathComponent("thumbnail-display.mp4")
+        let duration = try await StillImageMovieWriter.write(frame: try XCTUnwrap(fixture.cgImage), to: file, duration: 3)
+        TimelineThumbnailCache.clearMemory()
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first)
+        let previousWindow = scene.windows.first(where: { $0.isKeyWindow })
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AnyView(ZStack {
+            Color.black
+            ClipThumbnailStrip(url: file, start: 0, end: duration, viewportStart: 0,
+                               fullClipWidth: 240, densityViewportWidth: 240)
+                .frame(width: 240, height: 48)
+                .environment(\.timelineThumbnailBusy, true)
+        }.ignoresSafeArea()))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            host.rootView = AnyView(Color.clear)
+            window.isHidden = true
+            window.rootViewController = nil
+            previousWindow?.makeKeyAndVisible()
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        var allBlue = false
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(100))
+            host.view.layoutIfNeeded()
+            let bounds = host.view.bounds
+            guard bounds.width >= 240, bounds.height >= 48 else { continue }
+            let screenshot = UIGraphicsImageRenderer(size: bounds.size, format: format).image { _ in
+                _ = host.view.drawHierarchy(in: bounds, afterScreenUpdates: true)
+            }
+            guard let cgImage = screenshot.cgImage else { continue }
+            allBlue = [-80.0, 0.0, 80.0].allSatisfy { offset in
+                let rect = CGRect(x: floor(bounds.midX + offset), y: floor(bounds.midY), width: 1, height: 1)
+                guard let sample = cgImage.cropping(to: rect) else { return false }
+                var rgba = [UInt8](repeating: 0, count: 4)
+                return rgba.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) -> Bool in
+                    guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                                  bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                                      CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                    context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                    return bytes[2] > 140 && bytes[0] < 90 && bytes[1] < 90
+                }
+            }
+            if allBlue { break }
+        }
+        XCTAssertTrue(allBlue, "타임라인의 왼쪽·중앙·오른쪽에 실제 영상 픽셀이 표시되어야 합니다.")
     }
 
     func testKeyframeSnapHysteresisAndToggle() {

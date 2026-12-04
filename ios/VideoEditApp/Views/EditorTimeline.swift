@@ -2184,6 +2184,7 @@ extension EditorView {
                                    densityViewportWidth: timelineWidth,
                                    still: clip.isStillImage,
                                    rotation: clip.rotationDegrees ?? 0, mirrored: clip.mirrored == true)
+                    .frame(width: slice.width, height: mainTimelineLaneHeight)
                 if slice.showsStart {
                     Text([clip.derivedEditLabel, clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
                 }

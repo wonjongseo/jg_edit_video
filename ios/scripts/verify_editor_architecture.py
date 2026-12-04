@@ -349,10 +349,10 @@ print(f"QA-32 static routing and {cases} viewport coordinate cases passed; Apple
 assert "struct TimelineThumbnailPolicy" in media_views
 for marker in ("spacing: 100", "spacing: 125", "spacing: 150", "duration >= 3600", "duration >= 1800",
                "bytes >= gigabyte", "fps >= 50", "longEdge >= 3840", "policy.spacing / 100",
-               "densityViewportWidth ?? viewportWidth", "source.policy", "adjusted(limited: limited)",
-               "TimelineThumbnailDecoder", "private let serial = TimelineDecodeGate(limit: 1)",
-               "idleRelease?.cancel()", "TimelineThumbnailDiskCache.shared.read(cacheID)",
-               "TimelineThumbnailDiskCache.shared.store(image, key: cacheID)", "SHA256.hash(data:",
+               "densityViewportWidth ?? viewportWidth", "sourcePolicy ?? .unknown", "adjusted(limited: limited)",
+               "AVAssetImageGenerator(asset: AVURLAsset(url: url))",
+               "TimelineThumbnailDiskCache.shared.read(diskID)",
+               "TimelineThumbnailDiskCache.shared.store(image, key: diskID)", "SHA256.hash(data:",
                "64 * 1024 * 1024", "countLimit: Int = 3000", "prune(reservingBytes:",
                "systemFileNumber", "modificationDate", 'still ? "still" : cell.id'):
     assert marker in media_views, marker
@@ -389,10 +389,27 @@ assert "if began { lastCompletion" in media_views
 assert "TimelineThumbnailWorkPolicy.retryDelays[attempt]" in strip
 assert "TimelineThumbnailCache.cachedRepresentative" in strip
 assert "cached.sample - cached.tolerance >= start" in media_views and "cached.sample + cached.tolerance <= end" in media_views
-assert "source.identity as NSString" in media_views and "index.samples.count > 64" in media_views
+assert "url.path as NSString" in media_views and "index.samples.count > 64" in media_views
 assert "representativeKey == key" in strip and "loadedKey == key ? image" in strip
-assert "generator = nil\n            throw error" in media_views
+assert "generator.cancelAllCGImageGeneration()" in media_views
 for test in ("testThumbnailWorkPolicyPacesWithoutBlockingAndPreservesTimeRange",
              "testBusyTimelineThumbnailCacheFillsAndReusesValidRepresentative"):
     assert "func " + test in perf_tests
 print("QA-33a static continuous fill, pacing, key stability, bounded retry and representative reuse checks passed; actual Apple decoding requires XCTest/device.")
+
+# QA-33b: 메타데이터/공유 디코더에 종속되지 않는 실제 장면 표시.
+assert "if !mediaSuspended {" in strip and "if let source, source.url == url" not in strip
+assert "TimelineThumbnailCell(url: url" in strip and ".equatable()" not in strip
+assert "size: CGSize(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)" in strip
+assert ".frame(width: slice.width, height: mainTimelineLaneHeight)" in timeline
+assert "TimelineThumbnailCache.thumbnail(url: url, cell: cell" in strip
+frame_request = between(media_views, "static func thumbnail(url: URL", "private static func release(")
+assert "AVAssetImageGenerator(asset: AVURLAsset(url: url))" in frame_request
+assert "source(" not in frame_request and "source.decoder" not in frame_request
+assert "TimelineThumbnailSource.diskIdentity(url)" in frame_request
+assert "Task { await TimelineThumbnailDiskCache.shared.store(image, key: diskID) }" in frame_request
+assert "Image(uiImage: image).resizable().scaledToFill()" in strip
+for test in ("testClipThumbnailStripRendersRealVideoPixels", "testBusyTimelineThumbnailCacheFillsAndReusesValidRepresentative"):
+    assert "func " + test in perf_tests
+assert "drawHierarchy(in: bounds" in perf_tests and "XCTAssertTrue(allBlue" in perf_tests
+print("QA-33b static metadata-independent rendering and direct URL decoding checks passed; actual displayed pixels require Apple XCTest/device.")

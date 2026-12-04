@@ -182,84 +182,27 @@ struct TimelineWaveformWindow: Hashable, Sendable {
     var key: String { "\(start)|\(end)" }
 }
 
-// 같은 원본의 프레임 요청은 직렬로 처리하며 AVAssetImageGenerator를 재사용합니다.
-// 서로 다른 원본을 포함한 전체 디코더 동시 작업은 v1.1.91의 1개 제한을 유지합니다.
-actor TimelineThumbnailDecoder {
-    private let url: URL
-    private let serial = TimelineDecodeGate(limit: 1)
-    private var generator: AVAssetImageGenerator?
-    private var idleRelease: Task<Void, Never>?
-
-    init(url: URL) { self.url = url }
-
-    func image(at seconds: Double, tolerance: Double, work: TimelineThumbnailWorkPolicy) async throws -> CGImage {
-        try await serial.run {
-            try await TimelineDecodeGate.thumbnails.run(minimumRest: work.minimumRest) {
-                try await self.decode(at: seconds, tolerance: tolerance)
-            }
-        }
-    }
-
-    private func decode(at seconds: Double, tolerance: Double) async throws -> CGImage {
-        try Task.checkCancellation()
-        idleRelease?.cancel(); idleRelease = nil
-        defer {
-            idleRelease = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                guard !Task.isCancelled else { return }
-                await self?.releaseIdleGenerator()
-            }
-        }
-        let reader: AVAssetImageGenerator
-        if let generator { reader = generator }
-        else {
-            reader = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            reader.appliesPreferredTrackTransform = true
-            reader.maximumSize = CGSize(width: 160, height: 160)
-            generator = reader
-        }
-        let delta = CMTime(seconds: tolerance, preferredTimescale: 60000)
-        reader.requestedTimeToleranceBefore = delta
-        reader.requestedTimeToleranceAfter = delta
-        do {
-            return try await withTaskCancellationHandler(operation: {
-                try Task.checkCancellation()
-                let result = try await reader.image(at: CMTime(seconds: seconds, preferredTimescale: 60000))
-                try Task.checkCancellation()
-                return result.image
-            }, onCancel: { reader.cancelAllCGImageGeneration() })
-        } catch {
-            // 취소 또는 디코더 실패 이후 다음 요청은 새 generator로 복구합니다.
-            generator = nil
-            throw error
-        }
-    }
-
-    private func releaseIdleGenerator() {
-        guard !Task.isCancelled else { return }
-        generator = nil; idleRelease = nil
-    }
-}
-
+// 메타데이터는 밀도 조절 전용입니다. 이 객체가 없어도 URL에서 바로 썸네일을 생성합니다.
 final class TimelineThumbnailSource: @unchecked Sendable {
     let url: URL
-    let identity: String
-    let persistent: Bool
     let policy: TimelineThumbnailPolicy
-    let decoder: TimelineThumbnailDecoder
 
-    private init(url: URL, identity: String, persistent: Bool, policy: TimelineThumbnailPolicy) {
-        self.url = url; self.identity = identity; self.persistent = persistent; self.policy = policy
-        decoder = TimelineThumbnailDecoder(url: url)
+    private init(url: URL, policy: TimelineThumbnailPolicy) {
+        self.url = url; self.policy = policy
+    }
+
+    // 디스크 캐시 식별에 영상 헤더 로딩/AVAsset이 필요하지 않습니다.
+    static func diskIdentity(_ url: URL) -> String? {
+        let values = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let bytes = (values?[.size] as? NSNumber)?.int64Value ?? 0
+        guard let date = values?[.modificationDate] as? Date, bytes > 0 else { return nil }
+        let fileNumber = (values?[.systemFileNumber] as? NSNumber)?.stringValue ?? "-"
+        return url.path + "|" + fileNumber + "|" + String(bytes) + "|" + String(date.timeIntervalSince1970)
     }
 
     static func read(_ url: URL) async -> TimelineThumbnailSource {
         let values = try? FileManager.default.attributesOfItem(atPath: url.path)
         let bytes = (values?[.size] as? NSNumber)?.int64Value ?? 0
-        let date = values?[.modificationDate] as? Date
-        let fileNumber = (values?[.systemFileNumber] as? NSNumber)?.stringValue ?? "-"
-        let persistent = date != nil && bytes > 0
-        let identity = url.path + "|" + fileNumber + "|" + String(bytes) + "|" + (date.map { String($0.timeIntervalSince1970) } ?? UUID().uuidString)
         let asset = AVURLAsset(url: url)
         let duration = (try? await asset.load(.duration))?.seconds ?? 0
         let track = try? await asset.loadTracks(withMediaType: .video).first
@@ -270,12 +213,7 @@ final class TimelineThumbnailSource: @unchecked Sendable {
         }
         let policy = TimelineThumbnailPolicy.source(width: Double(size.width), height: Double(size.height),
             fps: Double(fps), duration: duration, bytes: bytes)
-        return TimelineThumbnailSource(url: url, identity: identity, persistent: persistent, policy: policy)
-    }
-
-    func key(cell: TimelineThumbnailGrid.Cell, still: Bool) -> String {
-        // 정지 사진은 모든 시간 셀이 같은 물리 캐리어 프레임을 공유합니다.
-        identity + "|" + (still ? "still" : cell.id)
+        return TimelineThumbnailSource(url: url, policy: policy)
     }
 }
 
@@ -402,12 +340,17 @@ enum TimelineThumbnailCache {
 
     static func cachedSource(_ url: URL) -> TimelineThumbnailSource? { sources.object(forKey: url.path as NSString) }
 
-    static func cached(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell, still: Bool) -> UIImage? {
-        images.object(forKey: source.key(cell: cell, still: still) as NSString)
+    nonisolated static func key(url: URL, cell: TimelineThumbnailGrid.Cell, still: Bool) -> String {
+        // 편집 세션의 원본 URL은 불변이며 세션 종료 시 메모리 캐시를 비웁니다.
+        url.path + "|" + (still ? "still" : cell.id)
     }
 
-    static func cachedRepresentative(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell) -> UIImage? {
-        guard let index = sampleIndices.object(forKey: source.identity as NSString) else { return nil }
+    static func cached(url: URL, cell: TimelineThumbnailGrid.Cell, still: Bool) -> UIImage? {
+        images.object(forKey: key(url: url, cell: cell, still: still) as NSString)
+    }
+
+    static func cachedRepresentative(url: URL, cell: TimelineThumbnailGrid.Cell) -> UIImage? {
+        guard let index = sampleIndices.object(forKey: url.path as NSString) else { return nil }
         var best: UIImage? = nil
         var distance = Double.infinity
         for sample in index.samples.reversed() where cell.containsRepresentative(of: sample.cell) {
@@ -419,8 +362,8 @@ enum TimelineThumbnailCache {
         return best
     }
 
-    private static func rememberRepresentative(source: TimelineThumbnailSource, key: String, cell: TimelineThumbnailGrid.Cell) {
-        let sourceKey = source.identity as NSString
+    private static func rememberRepresentative(url: URL, key: String, cell: TimelineThumbnailGrid.Cell) {
+        let sourceKey = url.path as NSString
         let index = sampleIndices.object(forKey: sourceKey) ?? SampleIndex()
         index.samples.removeAll { $0.key == key }
         index.samples.append((key, cell))
@@ -462,9 +405,9 @@ enum TimelineThumbnailCache {
         images.removeAllObjects(); sources.removeAllObjects(); sampleIndices.removeAllObjects()
     }
 
-    static func thumbnail(source: TimelineThumbnailSource, cell: TimelineThumbnailGrid.Cell, still: Bool,
+    static func thumbnail(url: URL, cell: TimelineThumbnailGrid.Cell, still: Bool,
                           work: TimelineThumbnailWorkPolicy) async -> UIImage? {
-        let cacheID = source.key(cell: cell, still: still)
+        let cacheID = key(url: url, cell: cell, still: still)
         let key = cacheID as NSString
         if let cached = images.object(forKey: key) { return cached }
         let ticket = UUID()
@@ -473,13 +416,27 @@ enum TimelineThumbnailCache {
             current.tickets.insert(ticket); pending[cacheID] = current; entry = current
         } else {
             let task = Task.detached(priority: .utility) { () -> CGImage? in
-                if source.persistent, let cached = await TimelineThumbnailDiskCache.shared.read(cacheID) { return cached }
+                let diskID = TimelineThumbnailSource.diskIdentity(url).map { $0 + "|" + (still ? "still" : cell.id) }
+                if let diskID, let cached = await TimelineThumbnailDiskCache.shared.read(diskID) { return cached }
                 guard !Task.isCancelled else { return nil }
-                // 썸네일은 대표 프레임용입니다. 정밀 스크럽/출력의 허용 오차에는 영향 없음.
-                let tolerance = still ? 0 : cell.tolerance
-                guard let image = try? await source.decoder.image(at: still ? 0 : cell.sample, tolerance: tolerance, work: work),
-                      !Task.isCancelled else { return nil }
-                if source.persistent { await TimelineThumbnailDiskCache.shared.store(image, key: cacheID) }
+                // v1.1.92의 직접 URL 디코딩을 복원합니다. 헤더 작업이나 공유 generator가
+                // 실패하더라도 다음 셀은 독립 생성하며 동시 디코딩은 1개로 제한합니다.
+                let decoded = try? await TimelineDecodeGate.thumbnails.run(minimumRest: work.minimumRest) {
+                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                    generator.appliesPreferredTrackTransform = true
+                    generator.maximumSize = CGSize(width: 160, height: 160)
+                    let delta = CMTime(seconds: still ? 0 : min(0.25, cell.tolerance), preferredTimescale: 60000)
+                    generator.requestedTimeToleranceBefore = delta
+                    generator.requestedTimeToleranceAfter = delta
+                    return try await withTaskCancellationHandler(operation: {
+                        try Task.checkCancellation()
+                        let result = try await generator.image(at: CMTime(seconds: still ? 0 : cell.sample, preferredTimescale: 60000))
+                        try Task.checkCancellation()
+                        return result.image
+                    }, onCancel: { generator.cancelAllCGImageGeneration() })
+                }
+                guard let image = decoded, !Task.isCancelled else { return nil }
+                if let diskID { Task { await TimelineThumbnailDiskCache.shared.store(image, key: diskID) } }
                 return Task.isCancelled ? nil : image
             }
             entry = Entry(id: UUID(), task: task, tickets: [ticket])
@@ -490,7 +447,7 @@ enum TimelineThumbnailCache {
         let result = decoded.map { UIImage(cgImage: $0) }
         if pending[cacheID]?.id == entry.id, let result, let decoded {
             images.setObject(result, forKey: key, cost: decoded.bytesPerRow * decoded.height)
-            if !still { rememberRepresentative(source: source, key: cacheID, cell: cell) }
+            if !still { rememberRepresentative(url: url, key: cacheID, cell: cell) }
         }
         release(cacheID, id: entry.id, ticket: ticket)
         return Task.isCancelled ? nil : result
@@ -689,15 +646,16 @@ struct ClipThumbnailStrip: View {
             let width = max(1, Double(fullClipWidth))
             let duration = max(0.000001, end - start)
             ZStack(alignment: .leading) {
-                if let source, source.url == url, !mediaSuspended {
-                    let policy = (still ? TimelineThumbnailPolicy.normal : source.policy).adjusted(limited: limited)
+                if !mediaSuspended {
+                    let sourcePolicy = source?.url == url ? source?.policy : nil
+                    let policy = (still ? TimelineThumbnailPolicy.normal : (sourcePolicy ?? .unknown)).adjusted(limited: limited)
                     let cells = TimelineThumbnailGrid.visible(start: start, end: end, width: width,
                         viewportStart: viewportStart, viewportWidth: Double(geometry.size.width),
                         densityViewportWidth: Double(densityViewportWidth), policy: policy)
                     ForEach(cells) { cell in
                         let cellWidth = (cell.end - cell.start) / duration * width
-                        TimelineThumbnailCell(source: source, cell: cell, still: still, rotation: rotation, mirrored: mirrored)
-                            .equatable()
+                        TimelineThumbnailCell(url: url, cell: cell, still: still, rotation: rotation, mirrored: mirrored,
+                                              size: CGSize(width: max(1, CGFloat(cellWidth)), height: geometry.size.height))
                             .frame(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)
                             .offset(x: CGFloat((cell.start - start) / duration * width - viewportStart))
                     }
@@ -705,7 +663,7 @@ struct ClipThumbnailStrip: View {
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
         }.clipped().clipShape(RoundedRectangle(cornerRadius: 7))
         .task(id: url.path + "|" + String(mediaSuspended)) {
-            guard !mediaSuspended else { source = nil; return }
+            guard !mediaSuspended, !still else { source = nil; return }
             if source?.url == url { return }
             source = TimelineThumbnailCache.cachedSource(url)
             guard source == nil else { return }
@@ -728,60 +686,54 @@ struct ClipThumbnailStrip: View {
     }
 }
 
-private struct TimelineThumbnailCell: View, Equatable {
+private struct TimelineThumbnailCell: View {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
     @Environment(\.timelineThumbnailBusy) private var busy
     @Environment(\.timelineThumbnailResourceLimited) private var limited
-    let source: TimelineThumbnailSource
+    let url: URL
     let cell: TimelineThumbnailGrid.Cell
     let still: Bool
     let rotation: Double
     let mirrored: Bool
+    let size: CGSize
     @State private var image: UIImage?
     @State private var loadedKey: String?
     @State private var representative: UIImage?
     @State private var representativeKey: String?
-    private var key: String { source.key(cell: cell, still: still) }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.source.identity == rhs.source.identity && lhs.cell == rhs.cell && lhs.still == rhs.still &&
-        lhs.rotation == rhs.rotation && lhs.mirrored == rhs.mirrored
-    }
+    private var key: String { TimelineThumbnailCache.key(url: url, cell: cell, still: still) }
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                AppTheme.elevated
-                if let image = (loadedKey == key ? image : (representativeKey == key ? representative : nil)) {
-                    // 원본 메타데이터 방향은 이미 디코딩 때 적용됩니다.
-                    // 사용자 회전/반전은 이미지 뷰만 갱신하여 같은 캐시를 재사용합니다.
-                    let angle = ClipCropGeometry.angle(rotation)
-                    let radians = angle * .pi / 180
-                    let w = abs(cos(radians)) * geometry.size.width + abs(sin(radians)) * geometry.size.height
-                    let h = abs(sin(radians)) * geometry.size.width + abs(cos(radians)) * geometry.size.height
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: w, height: h).clipped()
-                        .rotationEffect(.degrees(angle))
-                        .scaleEffect(x: mirrored ? -1 : 1, y: 1)
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                }
-            }.clipped()
-        }
+        ZStack {
+            AppTheme.elevated
+            if let image = (loadedKey == key ? image : (representativeKey == key ? representative : nil)) {
+                // 원본 메타데이터 방향은 이미 디코딩 때 적용됩니다.
+                // 사용자 회전/반전은 이미지 뷰만 갱신하여 같은 캐시를 재사용합니다.
+                let angle = ClipCropGeometry.angle(rotation)
+                let radians = angle * .pi / 180
+                let w = abs(cos(radians)) * size.width + abs(sin(radians)) * size.height
+                let h = abs(sin(radians)) * size.width + abs(cos(radians)) * size.height
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: w, height: h).clipped()
+                    .rotationEffect(.degrees(angle))
+                    .scaleEffect(x: mirrored ? -1 : 1, y: 1)
+                    .frame(width: size.width, height: size.height)
+            }
+        }.frame(width: size.width, height: size.height).clipped()
         .task(id: key + "|" + String(mediaSuspended)) {
             guard !mediaSuspended else { image = nil; loadedKey = nil; representative = nil; representativeKey = nil; return }
             let request = key
             if loadedKey == request, image != nil { return }
-            if let cached = TimelineThumbnailCache.cached(source: source, cell: cell, still: still) {
+            if let cached = TimelineThumbnailCache.cached(url: url, cell: cell, still: still) {
                 image = cached; loadedKey = request; representative = nil; representativeKey = nil; return
             }
             // 같은 원본/시간 범위에서 이미 준비된 대표 프레임을 먼저 유지하고 실제 셀은 계속 준비합니다.
-            representative = still ? nil : TimelineThumbnailCache.cachedRepresentative(source: source, cell: cell)
+            representative = still ? nil : TimelineThumbnailCache.cachedRepresentative(url: url, cell: cell)
             representativeKey = representative == nil ? nil : request
             let work = TimelineThumbnailWorkPolicy(busy: busy, limited: limited)
             do { try await Task.sleep(for: .milliseconds(work.frameDelay)) } catch { return }
             for attempt in 0...TimelineThumbnailWorkPolicy.retryDelays.count {
                 guard !Task.isCancelled else { return }
-                let result = await TimelineThumbnailCache.thumbnail(source: source, cell: cell, still: still, work: work)
+                let result = await TimelineThumbnailCache.thumbnail(url: url, cell: cell, still: still, work: work)
                 guard !Task.isCancelled, request == key else { return }
                 if let result { image = result; loadedKey = request; representative = nil; representativeKey = nil; return }
                 if attempt < TimelineThumbnailWorkPolicy.retryDelays.count {
