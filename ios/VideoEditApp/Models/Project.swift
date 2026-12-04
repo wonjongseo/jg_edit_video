@@ -255,6 +255,7 @@ struct EditProject: Identifiable, Codable, Hashable {
                 }
                 if overlays[index].visibleFrom != nil { overlays[index].visibleFrom = mapped(start) }
                 if overlays[index].visibleUntil != nil { overlays[index].visibleUntil = mapped(end) }
+                overlays[index].mapAnimationReference(mapped)
                 func mapScalar(_ points: [MotionPoint]?) -> [MotionPoint]? {
                     guard let points, !points.isEmpty else { return points }
                     var result = points.filter { $0.time < range.lowerBound || $0.time > range.upperBound }
@@ -430,6 +431,7 @@ struct EditProject: Identifiable, Codable, Hashable {
                 guard let start = overlays[index].visibleFrom, start >= boundary else { continue }
                 overlays[index].visibleFrom = max(0, start + delta)
                 if let end = overlays[index].visibleUntil { overlays[index].visibleUntil = max(0, end + delta) }
+                overlays[index].mapAnimationReference { $0 + delta }
                 if let points = overlays[index].motion {
                     overlays[index].motion = points.map { MotionPoint(time: max(0, $0.time + delta), x: $0.x, y: $0.y, easing: $0.easing) }
                 }
@@ -487,6 +489,18 @@ struct EditProject: Identifiable, Codable, Hashable {
         copy.textTrackID = nil
         overlays = canvasOverlays + [copy]
         return copy
+    }
+
+    // 같은 실제 타임라인 행의 연속 구간으로 분할하며 기존 합성 순서를 유지합니다.
+    @discardableResult
+    mutating func splitTextOverlay(id: UUID, at time: Double) -> CanvasOverlay? {
+        var items = canvasOverlays
+        guard let index = items.firstIndex(where: { $0.id == id }),
+              let row = textTimelineRows[id],
+              let parts = items[index].splitText(at: time, duration: duration, row: row) else { return nil }
+        items.replaceSubrange(index...index, with: [parts.0, parts.1])
+        overlays = items
+        return parts.1
     }
 
     // Row-only changes never alter timing, position or composition order.
@@ -731,6 +745,7 @@ extension EditProject {
                 var shifted = item
                 shifted.visibleFrom = item.visibleFrom.map { $0 - delta }
                 shifted.visibleUntil = item.visibleUntil.map { $0 - delta }
+                shifted.mapAnimationReference { $0 - delta }
                 var tracks = item.visualTracks; tracks.shiftTimes(by: -delta); shifted.visualTracks = tracks
                 nextText.append(shifted); continue
             }
@@ -741,6 +756,7 @@ extension EditProject {
                 let newStart = mapped(part.lowerBound)
                 piece.visibleFrom = newStart
                 piece.visibleUntil = newStart + part.upperBound - part.lowerBound
+                piece.mapAnimationReference { $0 + newStart - part.lowerBound }
                 var tracks = item.visualTracks
                 for channel in VisualMotionChannel.allCases {
                     tracks[channel] = MotionPoint.slice(tracks[channel], from: part.lowerBound, to: part.upperBound)?.map {

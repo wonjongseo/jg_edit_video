@@ -409,3 +409,6 @@ iPhone/iPad/Mac Catalyst 공통 원본 부하 및 리소스 기반 적응형 썸
 ## v1.1.94 — QA-33a
 
 iPhone/iPad/Mac Catalyst 공통 지속 가시 썸네일 채우기/유한 pacing, 동일 원본/시간 범위 대표 캐시와 동적 밀도 유지. 실제 기기별 채우기 지연, FPS 및 조작 응답성 검증 대기. Android 보류.
+
+## v1.1.95 — TL-001/TL-003/TEXT-001/QA-34
+Apple 공통 전체 맞춤 가로 탐색 및 같은 행 텍스트/자막 분할 구현. 배율/시간/출력 및 합성 순서 규약 동일. 실제 SDK·기기 검증 대기. Android 사용자 보류 유지.

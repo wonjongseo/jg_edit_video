@@ -202,7 +202,8 @@ extension EditorView {
     // 렌더링은 비동기로 전달되는 global frame이 아니라 현재 GeometryReader의 폭을 사용합니다.
     func timelineRenderCenter(width: CGFloat, pps: CGFloat) -> Double {
         TimelineZoomLayout.center(playhead: playhead, offset: timelineViewportOffset,
-            duration: editorDuration, width: width, zoom: pps / 60)
+            duration: editorDuration, width: width, zoom: pps / 60,
+            overviewPinned: timelineOverviewPinned)
     }
 
     func visibleMainSegments(width: CGFloat, pps: CGFloat) -> [TimelineMainSegment] {
@@ -404,7 +405,7 @@ extension EditorView {
                 previousTick = now
                 guard timelineMovingID == id, timelineEdgeDirection != 0 else { continue }
                 if let hold = timelineHeldClip, hold.vertical == false, let move = hold.textMove {
-                    guard !TimelineZoomLayout.fits(duration: move.duration, width: move.viewportWidth, zoom: move.pps / 60) else { continue }
+                    guard !timelineOverviewPinned || !TimelineZoomLayout.fits(duration: move.duration, width: move.viewportWidth, zoom: move.pps / 60) else { continue }
                     let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
                     let step = TimelineWorkspaceMath.edgeScrollSeconds(direction: timelineEdgeDirection, pps: move.pps, elapsed: elapsed)
                     let next = min(move.duration, max(0, center + step))
@@ -418,7 +419,7 @@ extension EditorView {
                 let step = TimelineWorkspaceMath.edgeScrollSeconds(direction: timelineEdgeDirection, pps: pps, elapsed: elapsed)
                 let next = min(editorDuration, max(0, center + step))
                 let delta = next - center
-                guard !TimelineZoomLayout.fits(duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
+                guard !timelineOverviewPinned || !TimelineZoomLayout.fits(duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
                 guard abs(delta) > 0.0000001 else { continue }
                 timelineViewportOffset = next - playhead
                 timelineEdgeOffset += delta
@@ -518,7 +519,8 @@ extension EditorView {
                     timelineTrimScroll = session
                     updateTimelineTrim(target, translation: session.effectiveTranslation, width: session.width, pps: session.pps)
                 } else if let start = scrubStart {
-                    updateSeekPosition(snappedTimelineDrag(start: start, translation: translation, pps: pps, velocity: velocity, sampleTime: sampleTime))
+                    let target = snappedTimelineDrag(start: start, translation: translation, pps: pps, velocity: velocity, sampleTime: sampleTime)
+                    updateTimelineContentScrub(target, translation: translation, pps: pps)
                     requestScrubPreview()
                 }
             },
@@ -540,7 +542,11 @@ extension EditorView {
                         }
                     }
                 } else if let start = scrubStart {
-                    finishTimelineScrub(at: cancelled ? playhead : snappedTimelineDrag(start: start, translation: translation, pps: pps, velocity: velocity, sampleTime: sampleTime, isEnding: true))
+                    if !cancelled {
+                        let target = snappedTimelineDrag(start: start, translation: translation, pps: pps, velocity: velocity, sampleTime: sampleTime, isEnding: true)
+                        updateTimelineContentScrub(target, translation: translation, pps: pps)
+                    }
+                    finishTimelineScrub(at: playhead)
                 }
             })
     }
@@ -570,7 +576,7 @@ extension EditorView {
 
     func advanceTimelineTrimEdge(elapsed: Double) {
         guard let target = timelinePanTrim, var session = timelineTrimScroll,
-              !TimelineZoomLayout.fits(duration: editorDuration, width: session.width, zoom: session.pps / 60),
+              (!timelineOverviewPinned || !TimelineZoomLayout.fits(duration: editorDuration, width: session.width, zoom: session.pps / 60)),
               let step = session.nextStep(elapsed: elapsed),
               let before = activeTrimBoundary(target) else { return }
         updateTimelineTrim(target, translation: session.effectiveTranslation + step, width: session.width, pps: session.pps)
@@ -1128,7 +1134,10 @@ extension EditorView {
         timelineZoom = fit ? TimelineZoomLayout.fit(duration: editorDuration, width: width) :
             min(TimelineZoomLayout.maximum, max(minimum, timelineZoom * factor))
         timelineFitActive = fit
-        if fit { timelineViewportOffset = 0 }
+        if fit {
+            timelineOverviewPinned = true
+            timelineViewportOffset = 0
+        }
         lastScale = timelineZoom
     }
 
@@ -1195,13 +1204,16 @@ extension EditorView {
                 beginTimelineScrub(width: width, pps: pps, includeOtherTracks: true)
             }
             guard let start = scrubStart else { return }
-            updateSeekPosition(snappedTimelineDrag(start: start, translation: value.translation.width, pps: pps, sampleTime: value.time.timeIntervalSinceReferenceDate))
+            let target = snappedTimelineDrag(start: start, translation: value.translation.width, pps: pps, sampleTime: value.time.timeIntervalSinceReferenceDate)
+            updateTimelineContentScrub(target, translation: value.translation.width, pps: pps)
             requestScrubPreview()
         }.onEnded { value in
             timelineScrubDirectionRejected = false
             guard let start = scrubStart else { return }
-            finishTimelineScrub(at: snappedTimelineDrag(start: start, translation: value.translation.width, pps: pps,
-                sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true))
+            let target = snappedTimelineDrag(start: start, translation: value.translation.width, pps: pps,
+                sampleTime: value.time.timeIntervalSinceReferenceDate, isEnding: true)
+            updateTimelineContentScrub(target, translation: value.translation.width, pps: pps)
+            finishTimelineScrub(at: playhead)
         }
     }
 

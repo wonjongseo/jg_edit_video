@@ -396,3 +396,61 @@ for test in ("testThumbnailWorkPolicyPacesWithoutBlockingAndPreservesTimeRange",
              "testBusyTimelineThumbnailCacheFillsAndReusesValidRepresentative"):
     assert "func " + test in perf_tests
 print("QA-33a static continuous fill, pacing, key stability, bounded retry and representative reuse checks passed; actual Apple decoding requires XCTest/device.")
+
+# QA-34: 전체 맞춤은 배율과 최초 중심만 결정하고 가로 탐색을 막지 않습니다.
+assert "overviewPinned && fits(duration: duration, width: width, zoom: zoom)" in layout
+assert "overviewPinned: timelineOverviewPinned" in timeline and "overviewPinned: timelineOverviewPinned" in editor
+assert "timelineScrubInitialCenter = center" in playback and "timelineOverviewPinned = false" in playback
+assert "timelineViewportOffset = center - playhead" in playback
+assert "if let fittedOffset { timelineViewportOffset = fittedOffset }" in playback
+assert timeline.count("updateTimelineContentScrub(target, translation:") == 4
+assert "timelineOverviewPinned = true" in between(timeline, "func zoomTimeline(", "func laneLabel(")
+assert "(!timelineOverviewPinned || !TimelineZoomLayout.fits(" in timeline
+fitted_cases = 0
+for duration in (.2, 1, 18, 900, 10620):
+    for width in (180, 360, 780, 1440):
+        pps = min(32 * 60, width * .92 / duration)
+        initial = duration / 2
+        for cursor in (0, duration / 3, duration):
+            for shift in (-2, -1, -.3, 0, .2, 1, 2):
+                raw = cursor + shift * duration
+                target = min(duration, max(0, raw))
+                position = raw if raw < 0 or raw > duration else target
+                center = min(duration, max(0, initial + position - cursor))
+                x = width / 2 + (target - center) * pps
+                assert -1e-6 <= x <= width + 1e-6
+                assert 0 <= center <= duration
+                if shift == 0:
+                    assert math.isclose(center, initial)
+                if shift == -2:
+                    assert center == target == 0
+                if shift == 2:
+                    assert center == target == duration
+                if 0 < raw < duration:
+                    assert math.isclose(center, min(duration, max(0, initial + shift * duration)))
+                fitted_cases += 1
+
+# 선택한 텍스트/자막만 좌우 두 구간으로 분할하고 기존 Undo 및 합성 규약을 사용합니다.
+overlay_models = (app / "Models/OverlayModels.swift").read_text()
+project_models = (app / "Models/Project.swift").read_text()
+animation_models = (app / "Models/StickerCatalogModels.swift").read_text()
+text_panel = between(layers, "func contextualOverlayPanel(", "func overlayTransformMenu(")
+split_action = between(layers, "func splitContextualText(", "func duplicateContextualOverlay(")
+split_model = between(project_models, "mutating func splitTextOverlay(", "mutating func moveTextOverlay(")
+assert 'mainClipAction("분할", icon: "scissors") { splitContextualText(item) }' in text_panel
+assert "item.canSplitText(at: playhead" in text_panel and "guard !overlayDraftMode" in split_action
+assert split_action.count("pushUndo()") == 1 and "selectedTrack = .overlay(right.id)" in split_action
+assert "persist(); refreshPreview()" in split_action and "let row = textTimelineRows[id]" in split_model
+assert "items.replaceSubrange(index...index, with: [parts.0, parts.1])" in split_model
+assert "left.visibleUntil = time" in overlay_models and "right.visibleFrom = time" in overlay_models
+assert "left.textTrackID = row; right.textTrackID = row" in overlay_models
+assert "left.animationReference = reference; right.animationReference = reference" in overlay_models
+assert "let interval = item.animationInterval(duration: duration)" in animation_models
+assert "$0.isVisible(at: time, duration: editorDuration)" in preview_views
+assert "edge.logical.nextDown" in preview_views
+for test in ("testFittedTimelineCanScrollToBothProjectEdgesWithoutChangingZoom",
+             "testFittedTimelineKeepsGestureAndSnappedTimeAligned",
+             "testTextSplitPreservesRowOrderContentMotionAndAnimation",
+             "testTextSplitRejectsLockedHiddenStickerAndInvalidTimesWithoutMutation"):
+    assert "func " + test in test_src
+print(f"QA-34 static fitted scroll/text split routing and {fitted_cases} coordinate model cases passed; XCTest and runtime remain separate.")

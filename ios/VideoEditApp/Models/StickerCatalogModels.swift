@@ -150,8 +150,8 @@ struct OverlayAnimationState {
     var rotation: Double = 0
 
     // 이미 저장된 프로젝트의 기존 0.5초/1배속 애니메이션은 그대로 유지됩니다.
-    static func span(for item: CanvasOverlay, duration: Double, entering: Bool) -> Double {
-        let range = item.interval(duration: duration)
+    static func span(for item: CanvasOverlay, duration: Double, entering: Bool, useReference: Bool = true) -> Double {
+        let range = useReference ? item.animationInterval(duration: duration) : item.interval(duration: duration)
         let requested = entering ? item.animationInDuration : item.animationOutDuration
         let seconds = requested.flatMap { $0.isFinite ? $0 : nil } ?? 0.5
         return min(min(2, max(0.1, seconds)), max(0.001, range.upperBound - range.lowerBound) / 2)
@@ -193,7 +193,7 @@ struct OverlayAnimationState {
     }
 
     static func value(for item: CanvasOverlay, time: Double, duration: Double) -> OverlayAnimationState {
-        let interval = item.interval(duration: duration)
+        let interval = item.animationInterval(duration: duration)
         let incoming = min(1, max(0, (time - interval.lowerBound) / span(for: item, duration: duration, entering: true)))
         let outgoing = min(1, max(0, (interval.upperBound - time) / span(for: item, duration: duration, entering: false)))
         var result = StickerPackLibrary.motion(for: item, elapsed: time - interval.lowerBound)
@@ -275,8 +275,8 @@ struct OverlayAnimationState {
         let range = item.interval(duration: duration)
         let length = max(0, range.upperBound - range.lowerBound)
         switch part {
-        case .entrance: return item.animationIn == nil || item.animationIn == "none" ? 0 : span(for: item, duration: duration, entering: true)
-        case .exit: return item.animationOut == nil || item.animationOut == "none" ? 0 : span(for: item, duration: duration, entering: false) + 0.25
+        case .entrance: return item.animationIn == nil || item.animationIn == "none" ? 0 : span(for: item, duration: duration, entering: true, useReference: false)
+        case .exit: return item.animationOut == nil || item.animationOut == "none" ? 0 : span(for: item, duration: duration, entering: false, useReference: false) + 0.25
         case .loop:
             guard let kind = item.animationLoop, kind != "none" else { return 0 }
             let cycle: Double = kind == "rotate" ? 3 : (["breathe", "drift"].contains(kind) ? 2 : 1)
@@ -287,6 +287,7 @@ struct OverlayAnimationState {
     // 자동 샘플은 한 번만 재생하고 원래 자세로 복귀합니다. 실제 재생은 value를 사용합니다.
     static func preview(for item: CanvasOverlay, elapsed: Double, duration: Double, part: PreviewPart) -> OverlayAnimationState {
         var sample = item
+        sample.animationReference = nil
         let range = item.interval(duration: duration)
         let clock = max(0, elapsed)
         guard clock < previewDuration(for: item, duration: duration, part: part) else { return OverlayAnimationState() }
@@ -294,11 +295,11 @@ struct OverlayAnimationState {
         switch part {
         case .entrance:
             sample.animationOut = nil; sample.animationLoop = nil
-            let span = span(for: item, duration: duration, entering: true)
+            let span = span(for: sample, duration: duration, entering: true)
             time = range.lowerBound + min(span, clock)
         case .exit:
             sample.animationIn = nil; sample.animationLoop = nil
-            let span = span(for: item, duration: duration, entering: false)
+            let span = span(for: sample, duration: duration, entering: false)
             time = range.upperBound - span + min(span, clock)
         case .loop:
             sample.animationIn = nil; sample.animationOut = nil

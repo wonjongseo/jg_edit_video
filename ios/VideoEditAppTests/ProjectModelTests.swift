@@ -7000,6 +7000,134 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(TimelineZoomLayout.maximum, 32)
     }
 
+    func testFittedTimelineCanScrollToBothProjectEdgesWithoutChangingZoom() {
+        for duration: Double in [0.2, 1, 18, 900, 10620] {
+            for width: CGFloat in [180, 360, 780, 1440] {
+                let zoom = TimelineZoomLayout.fit(duration: duration, width: width)
+                let pps = 60 * zoom
+                let initial = duration / 2
+                for cursor in [0, duration / 3, duration] {
+                    XCTAssertEqual(TimelineZoomLayout.center(playhead: cursor, offset: 0, duration: duration,
+                        width: width, zoom: zoom), initial, accuracy: 0.000001)
+                    let start = TimelineZoomLayout.center(playhead: cursor, offset: initial - cursor,
+                        duration: duration, width: width, zoom: zoom, overviewPinned: false)
+                    XCTAssertEqual(start, initial, accuracy: 0.000001)
+                    let still = TimelineZoomLayout.fittedDragCenter(initialCenter: start, initialPlayhead: cursor,
+                        target: cursor, translation: 0, pps: pps, duration: duration)
+                    XCTAssertEqual(still, initial, accuracy: 0.000001)
+                    for (translation, target, edge) in [(CGFloat(duration * 2) * pps, 0.0, 0.0),
+                                                        (-CGFloat(duration * 2) * pps, duration, duration)] {
+                        let moved = TimelineZoomLayout.fittedDragCenter(initialCenter: start, initialPlayhead: cursor,
+                            target: target, translation: translation, pps: pps, duration: duration)
+                        XCTAssertEqual(moved, edge, accuracy: 0.000001)
+                        let released = TimelineZoomLayout.center(playhead: target, offset: moved - target,
+                            duration: duration, width: width, zoom: zoom, overviewPinned: false)
+                        XCTAssertEqual(width / 2 + CGFloat(target - released) * pps, width / 2, accuracy: 0.001)
+                    }
+                }
+            }
+        }
+    }
+
+    func testFittedTimelineKeepsGestureAndSnappedTimeAligned() {
+        let center = TimelineZoomLayout.fittedDragCenter(initialCenter: 5, initialPlayhead: 2,
+            target: 3, translation: -60, pps: 60, duration: 10)
+        XCTAssertEqual(center, 6, accuracy: 0.000001)
+        let snapped = TimelineZoomLayout.fittedDragCenter(initialCenter: 5, initialPlayhead: 2,
+            target: 3.1, translation: -60, pps: 60, duration: 10)
+        XCTAssertEqual(snapped - 3.1, 3, accuracy: 0.000001)
+        XCTAssertEqual(TimelineZoomLayout.fittedDragCenter(initialCenter: 5, initialPlayhead: 0,
+            target: 0, translation: 120, pps: 60, duration: 10), 3, accuracy: 0.000001)
+        XCTAssertEqual(TimelineZoomLayout.center(playhead: 3, offset: 4, duration: 30,
+            width: 300, zoom: 1, overviewPinned: false), 7, accuracy: 0.000001)
+    }
+
+    func testTextSplitPreservesRowOrderContentMotionAndAnimation() throws {
+        let clip = EditClip(fileName: "a.mp4", sourceDuration: 12, end: 12)
+        var item = CanvasOverlay(text: "caption", x: 0.2, y: 0.6, visibleFrom: 1, visibleUntil: 9)
+        item.textColor = "#ff0000"; item.fontName = "Helvetica"; item.textDesign = TextDesign()
+        item.subtitleRole = "source"; item.subtitleLanguage = "ja"; item.subtitleTranslationGroup = UUID()
+        item.motion = [MotionPoint(time: 1, x: 0.2, y: 0.6, easing: "easeInOut"),
+                       MotionPoint(time: 9, x: 0.8, y: 0.4)]
+        var tracks = item.visualTracks
+        tracks[.scaleX] = [MotionPoint(time: 2, x: 1, y: 0, easing: "easeOut"), MotionPoint(time: 8, x: 1.5, y: 0)]
+        item.visualTracks = tracks
+        item.animationIn = "fade"; item.animationOut = "zoomFade"; item.animationLoop = "float"
+        item.animationInDuration = 2; item.animationOutDuration = 2; item.animationLoopSpeed = 1.2
+        var sibling = CanvasOverlay(text: "next", x: 0.5, y: 0.5, visibleFrom: 9, visibleUntil: 11)
+        sibling.textTrackID = item.id
+        let other = CanvasOverlay(text: nil, x: 0.7, y: 0.1, visibleFrom: 0, visibleUntil: 12)
+        var project = EditProject(name: "split", clips: [clip], overlays: [other, item, sibling])
+        let order = [TrackKind.overlay(item.id).storageID]
+        project.timelineTrackOrder = order
+        let right = try XCTUnwrap(project.splitTextOverlay(id: item.id, at: 1.7))
+        let left = project.canvasOverlays[1]
+        XCTAssertEqual(project.canvasOverlays.map(\.id), [other.id, item.id, right.id, sibling.id])
+        XCTAssertEqual(project.canvasOverlays[0], other)
+        XCTAssertEqual(project.canvasOverlays[3], sibling)
+        XCTAssertEqual(project.textTimelineRows[left.id], item.id)
+        XCTAssertEqual(project.textTimelineRows[right.id], item.id)
+        XCTAssertEqual(project.textTimelineRows[sibling.id], item.id)
+        XCTAssertEqual(project.timelineTrackOrder, order)
+        XCTAssertEqual(left.interval(duration: 12), 1...1.7)
+        XCTAssertEqual(right.interval(duration: 12), 1.7...9)
+        for part in [left, right] {
+            XCTAssertEqual(part.text, item.text); XCTAssertEqual(part.textDesign, item.textDesign)
+            XCTAssertEqual(part.fontName, item.fontName); XCTAssertEqual(part.textColor, item.textColor)
+            XCTAssertEqual(part.subtitleTranslationGroup, item.subtitleTranslationGroup)
+            XCTAssertEqual(part.visualTracks, item.visualTracks)
+            XCTAssertEqual(part.animationReference, OverlayAnimationReference(start: 1, end: 9))
+        }
+        for time in [1.0, 1.15, 1.69, 1.7, 2.3, 4.5, 7.9, 8.99] {
+            let part = time < 1.7 ? left : right
+            let before = item.motionValue(at: time), after = part.motionValue(at: time)
+            XCTAssertEqual(before.position, after.position)
+            XCTAssertEqual(before.axisScale, after.axisScale)
+            let a = OverlayAnimationState.value(for: item, time: time, duration: 12)
+            let b = OverlayAnimationState.value(for: part, time: time, duration: 12)
+            XCTAssertEqual(a.opacity, b.opacity, accuracy: 0.000001)
+            XCTAssertEqual(a.scale, b.scale, accuracy: 0.000001)
+            XCTAssertEqual(a.y, b.y, accuracy: 0.000001)
+        }
+        // 출력의 반개구간 인덱스와 정지/재생 프리뷰에서 경계 프레임이 한 번만 표시됩니다.
+        XCTAssertFalse(left.isVisible(at: 1.7, duration: 12))
+        XCTAssertTrue(right.isVisible(at: 1.7, duration: 12))
+        let index = FrameIntervalIndex([left, right]) { item in
+            let range = item.interval(duration: 12)
+            return (range.lowerBound, range.upperBound)
+        }
+        XCTAssertEqual(index.at(1.7).map(\.id), [right.id])
+        let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(decoded.canvasOverlays, project.canvasOverlays)
+        XCTAssertEqual(decoded.textTimelineRows, project.textTimelineRows)
+        var moved = right
+        moved.move(to: 2.7...10, from: 1.7)
+        XCTAssertEqual(moved.animationReference, OverlayAnimationReference(start: 2, end: 10))
+        XCTAssertNil(moved.applyingTimelineRange(3...10, movingFrom: nil).animationReference)
+    }
+
+    func testTextSplitRejectsLockedHiddenStickerAndInvalidTimesWithoutMutation() throws {
+        let clip = EditClip(fileName: "a.mp4", sourceDuration: 10, end: 10)
+        let item = CanvasOverlay(text: "text", x: 0.5, y: 0.5, visibleFrom: 2, visibleUntil: 7)
+        var locked = item; locked.id = UUID(); locked.locked = true
+        var hidden = item; hidden.id = UUID(); hidden.hidden = true
+        var sticker = item; sticker.id = UUID(); sticker.text = nil
+        var project = EditProject(name: "invalid", clips: [clip], overlays: [item, locked, hidden, sticker])
+        let before = project.canvasOverlays
+        for time in [0, 2, 2.01, 6.99, 7, 8, Double.nan, Double.infinity] {
+            XCTAssertNil(project.splitTextOverlay(id: item.id, at: time))
+        }
+        for id in [locked.id, hidden.id, sticker.id, UUID()] {
+            XCTAssertNil(project.splitTextOverlay(id: id, at: 4))
+        }
+        XCTAssertEqual(project.canvasOverlays, before)
+        let right = try XCTUnwrap(project.splitTextOverlay(id: item.id, at: 4))
+        let last = try XCTUnwrap(project.splitTextOverlay(id: right.id, at: 5))
+        XCTAssertEqual(project.textTimelineRows[item.id], project.textTimelineRows[right.id])
+        XCTAssertEqual(project.textTimelineRows[right.id], project.textTimelineRows[last.id])
+        XCTAssertEqual(project.canvasOverlays.prefix(3).map { $0.interval(duration: 10) }, [2...4, 4...5, 5...7])
+    }
+
     func testTextDropCreatesNewRowAtRequestedPositionAndPreservesAttributes() throws {
         let clip = EditClip(fileName: "a.mp4", sourceDuration: 12, end: 12)
         var a = CanvasOverlay(text: "A", x: 0.2, y: 0.6, visibleFrom: 1, visibleUntil: 3)

@@ -178,8 +178,16 @@ extension EditorView {
         let overlays = previewOverlays
         let hasLayers = !overlays.isEmpty || project.videoLayers?.isEmpty == false
         return EditorPlaybackOverlayHost(clock: playbackPreviewClock, playing: wantsPlayback && trimOverlayTime == nil && hasLayers,
-                                         fallback: trimOverlayTime ?? playhead) { time in
-            AnyView(GeometryReader { proxy in
+                                         fallback: trimOverlayTime ?? playhead) { position in
+            // 끝 트림을 잡았을 때는 기존 실제 프레임처럼 경계 직전 객체를 표시합니다.
+            // 일반 탐색/분할에서는 오른쪽 구간을 보여 주는 반개구간 규칙을 사용합니다.
+            let time: Double = {
+                if !wantsPlayback, let edge = trimPausedBoundary, abs(position - edge.logical) < 0.000001 {
+                    return max(edge.lower, edge.logical.nextDown)
+                }
+                return position
+            }()
+            return AnyView(GeometryReader { proxy in
                 if previewCanvas.width > 0, previewCanvas.height > 0, player.currentItem != nil || previewStillImage != nil {
                     let scale = min(proxy.size.width / previewCanvas.width, proxy.size.height / previewCanvas.height)
                     let canvas = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
@@ -189,7 +197,7 @@ extension EditorView {
                             pipHandles(canvas:canvas, time: time)
                         }
                         ForEach(overlays.filter {
-                            $0.hidden != true && ($0.interval(duration:editorDuration).contains(time) ||
+                            $0.hidden != true && ($0.isVisible(at: time, duration: editorDuration) ||
                                 (!wantsPlayback && overlayDraftMode && editingOverlay == $0.id))
                         }) { item in
                             previewOverlayObject(item,canvas:canvas,time:time)
