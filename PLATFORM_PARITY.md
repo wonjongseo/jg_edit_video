@@ -380,3 +380,7 @@ iPhone/iPad/Mac Catalyst에서 분석 옵션, 부분 범위, 개별 후보 검�
 ## v1.1.88 — QA-31
 
 Apple 공통 시간축에서 텍스트/자막 및 기타 트랙 이동의 가속 자동 스크롤을 통일하고, 선택된 모든 편집 가능 타임라인 손잡이의 가장자리 연속 트림·경계 누적 제한·짧은 막대 판정을 연결한다. iPhone 터치, iPad 터치/트랙패드·분할 창, Mac Catalyst 포인터/창 변경의 실제 제스처 및 프리뷰 검증은 남아 있다. Android 보류 및 기존 파일/데이터/언어 정책 유지.
+
+## v1.1.89 — AUDIO-001/BUILD-001/QA-12a
+
+Apple 공통 오리지널 BGM Full 100곡/Lite 대표 5곡/7개 언어를 동일 엔진·원본 ID 및 파일명으로 제공한다. Apple 실제 빌드 및 iPhone/iPad/Mac Catalyst 재생·출력 검증은 대기. Android 보류, 추후 원본 재사용 가능.

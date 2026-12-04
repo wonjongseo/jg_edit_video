@@ -13,6 +13,7 @@
 		F1D000000000000000000005 /* ProjectSyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000005 /* ProjectSyncCoordinator.swift */; };
 		F1D000000000000000000001 /* ProjectBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000001 /* ProjectBackup.swift */; };
 		F1D000000000000000000004 /* ProjectSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000004 /* ProjectSync.swift */; };
+		A00000000000000000000035 /* BuiltInMusic in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000035 /* BuiltInMusic */; };
 		A00000000000000000000034 /* ResourcesLite in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000034 /* ResourcesLite */; };
 		A00000000000000000000032 /* AdvancedEditorPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000032 /* AdvancedEditorPanels.swift */; };
 		A00000000000000000000031 /* AdvancedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000031 /* AdvancedMedia.swift */; };
@@ -122,6 +123,7 @@
 		F1E000000000000000000005 /* ProjectSyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSyncCoordinator.swift; sourceTree = "<group>"; };
 		F1E000000000000000000001 /* ProjectBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectBackup.swift; sourceTree = "<group>"; };
 		F1E000000000000000000004 /* ProjectSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSync.swift; sourceTree = "<group>"; };
+		B00000000000000000000035 /* BuiltInMusic */ = {isa = PBXFileReference; lastKnownFileType = folder; path = BuiltInMusic; sourceTree = "<group>"; };
 		B00000000000000000000034 /* ResourcesLite */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ResourcesLite; sourceTree = "<group>"; };
 		B00000000000000000000032 /* AdvancedEditorPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedEditorPanels.swift; sourceTree = "<group>"; };
 		B00000000000000000000031 /* AdvancedMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedMedia.swift; sourceTree = "<group>"; };
@@ -252,6 +254,7 @@
 				ABCDEF000000000000000002,
 				B00000000000000000000022 /* StickerPack.json */,
 				B00000000000000000000033 /* BuiltInGIFs */,
+				B00000000000000000000035 /* BuiltInMusic */,
 				B00000000000000000000034 /* ResourcesLite */,
 				B00000000000000000000024 /* EffectSample.mp4 */,
 				B00000000000000000000029 /* TransitionSampleB.mp4 */,
@@ -475,6 +478,7 @@
 				F1A000000000000000000002 /* Localizable.strings in Resources */,
 				A00000000000000000000022 /* StickerPack.json in Resources */,
 				A00000000000000000000033 /* BuiltInGIFs in Resources */,
+				A00000000000000000000035 /* BuiltInMusic in Resources */,
 				A00000000000000000000034 /* ResourcesLite in Resources */,
 				A00000000000000000000024 /* EffectSample.mp4 in Resources */,
 				A00000000000000000000029 /* TransitionSampleB.mp4 in Resources */,
@@ -775,7 +779,7 @@
 		E0000000000000000000000E /* Debug Lite */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, );
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -802,7 +806,7 @@
 		E0000000000000000000000F /* Release Lite */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, );
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
@@ -878,7 +882,7 @@
 		E00000000000000000000013 /* Development Lite */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, );
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";

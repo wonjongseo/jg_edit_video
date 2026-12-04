@@ -12,6 +12,7 @@ import Vision
 
 struct EditorView: View {
     @EnvironmentObject var library: ProjectLibrary
+    @Environment(\.locale) var editorLocale
     @Environment(\.dismiss) var dismiss
     // EditProject는 ID만 비교하므로 직접 @State에 넣으면 내용 변경이 무시될 수 있습니다.
     // 편집 상태마다 새로운 revision을 부여해 SwiftUI가 즉시 화면을 갱신하도록 합니다.
