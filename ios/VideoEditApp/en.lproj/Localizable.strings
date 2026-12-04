@@ -822,3 +822,28 @@
 "프로젝트별 동기화를 일시 중지하거나 다시 시작할 수 있습니다. 로컬 편집본과 iCloud 버전은 유지되며, 이미 iCloud에 전달된 전송은 계속될 수 있습니다." = "Pause or resume sync for each project. Local edits and iCloud versions are kept. Transfers already handed to iCloud may continue.";
 
 "최대 표시 시간" = "Maximum display duration";
+
+"편집 종료 후 동기화" = "Waiting for editing to finish";
+"네트워크 연결 대기" = "Waiting for a network connection";
+"Wi-Fi 연결 대기" = "Waiting for Wi-Fi";
+"저전력 모드 해제 대기" = "Waiting for Low Power Mode to end";
+"기기 온도 안정화 대기" = "Waiting for device to cool down";
+"충전 연결 대기" = "Waiting for charging";
+"수동 동기화 대기" = "Waiting for manual sync";
+"다른 작업 종료 대기" = "Waiting for another operation to finish";
+"동기화 방식" = "Sync mode";
+"자동 동기화 (권장)" = "Automatic sync (recommended)";
+"수동 동기화" = "Manual sync";
+"앱 실행 및 편집 종료 후 변경사항을 자동으로 동기화합니다." = "Automatically sync changes when the app opens and after editing.";
+"지금 동기화 또는 다운로드를 선택한 경우에만 실행합니다." = "Runs only when you choose Sync now or Download.";
+"Wi-Fi에서만 동기화" = "Sync over Wi-Fi only";
+"충전 중에만 동기화" = "Sync only while charging";
+"프로젝트 자동 다운로드" = "Automatically download projects";
+"다른 기기의 프로젝트와 새 원본 미디어를 자동으로 다운로드합니다. 저장 공간을 사용할 수 있습니다." = "Automatically downloads projects and new original media from other devices. This uses device storage.";
+"백업 설정과 별도로 이 기기에 저장됩니다." = "Saved on this device separately from backup settings.";
+"동기화 확인 중…" = "Checking sync…";
+"파일 준비·다운로드 진행률" = "File preparation/download progress";
+"마지막 확인" = "Last checked";
+"마지막 동기화" = "Last synced";
+"지금 동기화" = "Sync now";
+"편집 중에는 프로젝트 적용과 전송을 중단합니다. iCloud에 전달한 전송은 앱을 닫아도 계속될 수 있습니다." = "Project updates and transfers pause while editing. Transfers already handed to iCloud may continue after closing the app.";

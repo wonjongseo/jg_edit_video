@@ -4,6 +4,7 @@ struct ProjectSyncView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @EnvironmentObject private var backup: ProjectBackupCoordinator
     @EnvironmentObject private var sync: ProjectSyncCoordinator
+    @Environment(\.scenePhase) private var scenePhase
     @State private var consent = false
     @State private var operation: Task<Void, Never>?
     @State private var managementSession = UUID()
@@ -15,7 +16,11 @@ struct ProjectSyncView: View {
 
     init(initialProjectID: UUID? = nil) { self.initialProjectID = initialProjectID }
 
-    private var locked: Bool { operation != nil || sync.running || backup.busy || backup.foregroundOperationActive }
+    private var locked: Bool {
+        operation != nil || backup.foregroundOperationActive ||
+            (sync.running && !sync.runningAutomatically) || (backup.busy && !backup.automatic)
+    }
+    private var activity: Bool { locked || sync.running || backup.busy }
     private var transferLocked: Bool { locked || backup.editing }
     private var waitingForAutomaticWork: Bool {
         operation != nil && (sync.runningAutomatically || backup.automaticBackupRunning || backup.automatic)
@@ -52,6 +57,7 @@ struct ProjectSyncView: View {
     var body: some View {
         Form {
             accountSection
+            preferencesSection
             if sync.enabled {
                 statusSection
                 projectSection
@@ -69,11 +75,12 @@ struct ProjectSyncView: View {
         }
         .navigationTitle("기기 간 동기화").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(AppTheme.background)
-        .onAppear { backup.setManagementSession(managementSession, active: true) }
+        .onAppear { backup.setSyncManagementSession(managementSession, active: true) }
         .onDisappear {
             operation?.cancel()
-            backup.setManagementSession(managementSession, active: false)
+            backup.setSyncManagementSession(managementSession, active: false)
         }
+        .onChange(of: scenePhase) { _, value in if value == .background { operation?.cancel() } }
         .alert("문제가 발생했습니다", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("확인", role: .cancel) { failure = nil }
         } message: { Text(failure ?? "") }
@@ -106,14 +113,58 @@ struct ProjectSyncView: View {
         }
     }
 
+    private func preferenceBinding<T>(_ keyPath: WritableKeyPath<ProjectSyncPreferences, T>) -> Binding<T> {
+        Binding(get: { sync.preferences[keyPath: keyPath] }, set: { value in
+            var preferences = sync.preferences
+            preferences[keyPath: keyPath] = value
+            do { try sync.updatePreferences(preferences, backup: backup) }
+            catch { failure = error.localizedDescription }
+        })
+    }
+
+    private var preferencesSection: some View {
+        Section("동기화 방식") {
+            Picker("동기화 방식", selection: preferenceBinding(\.mode)) {
+                Text("자동 동기화 (권장)").tag(ProjectSyncMode.automatic)
+                Text("수동 동기화").tag(ProjectSyncMode.manual)
+            }.pickerStyle(.inline)
+            Text(LocalizedStringKey(sync.preferences.mode == .automatic
+                 ? "앱 실행 및 편집 종료 후 변경사항을 자동으로 동기화합니다."
+                 : "지금 동기화 또는 다운로드를 선택한 경우에만 실행합니다."))
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Toggle("Wi-Fi에서만 동기화", isOn: preferenceBinding(\.wifiOnly))
+            #if !targetEnvironment(macCatalyst)
+            Toggle("충전 중에만 동기화", isOn: preferenceBinding(\.chargingOnly))
+            #endif
+            if sync.preferences.mode == .automatic {
+                Toggle("프로젝트 자동 다운로드", isOn: preferenceBinding(\.autoDownload))
+                Text("다른 기기의 프로젝트와 새 원본 미디어를 자동으로 다운로드합니다. 저장 공간을 사용할 수 있습니다.")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+            Text("백업 설정과 별도로 이 기기에 저장됩니다.")
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+        }.disabled(locked)
+    }
+
     private var statusSection: some View {
         Section("동기화 상태") {
-            if locked {
+            if activity {
                 Text(LocalizedStringKey(waitingForAutomaticWork ? "자동 작업 종료를 기다리는 중…"
-                    : backup.busy ? backup.status : "동기화 목록 확인 중…"))
-                if !waitingForAutomaticWork, backup.busy, backup.totalBytes > 0 { ProgressView(value: backup.progress) }
+                    : backup.busy ? backup.status : "동기화 확인 중…"))
+                if !waitingForAutomaticWork, backup.busy, backup.totalBytes > 0 {
+                    ProgressView(value: backup.progress)
+                    Text("파일 준비·다운로드 진행률").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
                 else { ProgressView() }
                 if operation != nil { Button("취소", role: .cancel) { operation?.cancel() } }
+            } else if let reason = sync.automaticWaitReason(backup) {
+                Text(LocalizedStringKey(reason)).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+            if let checked = sync.lastCheckedAt {
+                LabeledContent("마지막 확인") { Text(checked.formatted(date: .abbreviated, time: .shortened)) }
+            }
+            if let completed = sync.lastSyncedAt {
+                LabeledContent("마지막 동기화") { Text(completed.formatted(date: .abbreviated, time: .shortened)) }
             }
             if let error = sync.errorMessage { Text(error).font(.caption).foregroundStyle(.orange) }
             if groups.contains(where: { !$0.complete }) {
@@ -121,8 +172,8 @@ struct ProjectSyncView: View {
                     .font(.caption).foregroundStyle(.orange)
             }
             Button("동기화 목록 새로고침") { perform { try await sync.refresh(backup: backup) } }.disabled(transferLocked)
-            Button("지금 동기화 확인") { perform { try await sync.syncNow(library: library, backup: backup) } }.disabled(transferLocked)
-            Text("홈에서 자동 확인합니다. 편집 중에는 준비와 적용을 중단합니다. Wi-Fi·충전 설정은 백업과 같습니다.")
+            Button("지금 동기화") { perform { try await sync.syncNow(library: library, backup: backup) } }.disabled(transferLocked)
+            Text("편집 중에는 프로젝트 적용과 전송을 중단합니다. iCloud에 전달한 전송은 앱을 닫아도 계속될 수 있습니다.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
         }
     }
@@ -142,6 +193,10 @@ struct ProjectSyncView: View {
                     }.foregroundStyle(row.failure != nil ? .orange : AppTheme.secondaryText)
                     if let detail = row.failure {
                         Text(detail).font(.caption).foregroundStyle(.orange)
+                    }
+                    if let last = sync.ledger.links[row.id]?.lastSyncedAt {
+                        Text(last.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption2).foregroundStyle(AppTheme.secondaryText)
                     }
                     if row.hasRemoteUpdate {
                         Button("새 버전 다운로드") { perform {
