@@ -694,10 +694,22 @@ enum TimelineZoomLayout {
         duration.isFinite && duration > 0 && width.isFinite && width > 0 && zoom.isFinite && zoom > 0 &&
             CGFloat(duration) * 60 * zoom <= width + 0.000001
     }
-    static func center(playhead: Double, offset: Double, duration: Double, width: CGFloat, zoom: CGFloat) -> Double {
+    static func center(playhead: Double, offset: Double, duration: Double, width: CGFloat, zoom: CGFloat,
+                       overviewPinned: Bool = true) -> Double {
         guard width > 0, zoom > 0, duration.isFinite, duration > 0 else { return playhead + offset }
-        if fits(duration: duration, width: width, zoom: zoom) { return duration / 2 }
+        if overviewPinned && fits(duration: duration, width: width, zoom: zoom) { return duration / 2 }
         return min(duration, max(0, playhead + offset))
+    }
+
+    // 전체가 보이는 첫 화면에서도 기존 스크럽 방향/배율을 유지합니다.
+    // 시작 시의 중심과 커서 차이를 보존하여 첫 드래그에서 화면이 갑자기 뛰지 않게 합니다.
+    // 커서가 끝에 도달하면 남은 이동으로 중심을 경계까지 가져올 수 있습니다.
+    static func fittedDragCenter(initialCenter: Double, initialPlayhead: Double, target: Double,
+                                 translation: CGFloat, pps: CGFloat, duration: Double) -> Double {
+        guard pps.isFinite, pps > 0, translation.isFinite, duration.isFinite, duration > 0 else { return initialCenter }
+        let raw = initialPlayhead - Double(translation / pps)
+        let position = raw < 0 || raw > duration ? raw : target
+        return min(duration, max(0, initialCenter + position - initialPlayhead))
     }
     static func tickInterval(pps: CGFloat) -> Double {
         guard pps.isFinite, pps > 0 else { return 1 }

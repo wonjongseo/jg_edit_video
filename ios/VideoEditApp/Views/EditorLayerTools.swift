@@ -342,6 +342,20 @@ extension EditorView {
         }.accessibilityIdentifier("editor.textCreationPanel")
     }
 
+    func splitContextualText(_ item: CanvasOverlay) {
+        guard !overlayDraftMode, !trackingOverlay, !generatingCaptions,
+              !timelineScrubActive, scrubStart == nil, trackDrag == nil,
+              timelineHeldClip == nil, timelinePanTrim == nil else { return }
+        var updated = project
+        guard let right = updated.splitTextOverlay(id: item.id, at: playhead) else { return }
+        pausePlayback()
+        trimPausedBoundary = nil
+        pushUndo(); project = updated
+        overlaySelection = right.id; selectedTrack = .overlay(right.id)
+        activeTool = "텍스트"; contextualMoreTrack = nil
+        persist(); refreshPreview()
+    }
+
     func duplicateContextualOverlay(_ item: CanvasOverlay) {
         guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
         var updated = project
@@ -392,6 +406,10 @@ extension EditorView {
                     if isText {
                     mainClipAction("텍스트 추가", icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
                         .disabled(project.duration <= 0)
+                    mainClipAction("분할", icon: "scissors") { splitContextualText(item) }
+                        .disabled(!editable || !item.canSplitText(at: playhead, duration: project.duration) ||
+                                  overlayDraftMode || trackingOverlay || generatingCaptions || timelineScrubActive ||
+                                  scrubStart != nil || trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil)
                     ForEach(SharedTextTool.allCases) { tool in
                         mainClipAction(tool.rawValue, icon: tool.icon) { beginTextMode(item, tab: tool.rawValue) }
                             .disabled(!editable)
@@ -477,9 +495,9 @@ extension EditorView {
                             trackingChoices { size in contextualOption = nil; trackOverlay(item, boxSize: size) }
                                 .disabled(trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
                         case .timing:
-                            mainClipAction("재생 헤드부터 표시", icon: "arrow.right.to.line") { editOverlay(item) { $0.visibleFrom = playhead } }
+                            mainClipAction("재생 헤드부터 표시", icon: "arrow.right.to.line") { editOverlay(item) { $0.visibleFrom = playhead; $0.animationReference = nil } }
                                 .disabled(playhead >= (item.visibleUntil ?? project.duration))
-                            mainClipAction("재생 헤드까지 표시", icon: "arrow.left.to.line") { editOverlay(item) { $0.visibleUntil = playhead } }
+                            mainClipAction("재생 헤드까지 표시", icon: "arrow.left.to.line") { editOverlay(item) { $0.visibleUntil = playhead; $0.animationReference = nil } }
                                 .disabled(playhead <= (item.visibleFrom ?? 0))
                         }
                     } else if let layer, option == .tracking {

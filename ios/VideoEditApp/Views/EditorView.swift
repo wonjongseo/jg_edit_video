@@ -485,12 +485,15 @@ struct EditorView: View {
     @State var trimOverlayTime: Double?
     @State var trimDragSecondsPerPoint: Double = 0
     @State var timelineViewportOffset: Double = 0
+    @State var timelineOverviewPinned = true
+    @State var timelineScrubInitialCenter: Double?
     @State var trimInitialViewportOffset: Double = 0
     @State var trimInitialPlayhead: Double = 0
     @State var trimInitialCenterTime: Double = 0
     var timelineCenterTime: Double {
         TimelineZoomLayout.center(playhead: playhead, offset: timelineViewportOffset,
-            duration: project.duration, width: timelineViewportFrame.width, zoom: timelineZoom)
+            duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom,
+            overviewPinned: timelineOverviewPinned)
     }
     @AppStorage("editorToolMode") var editorToolMode = "pro"
     @State var lastScale: CGFloat = 1

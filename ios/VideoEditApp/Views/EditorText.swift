@@ -76,7 +76,7 @@ extension EditorView {
         pipSelection = nil
         textMode = true
         let range = item.interval(duration: project.duration)
-        if !range.contains(playhead) || playhead >= project.duration { seek(to: range.lowerBound) }
+        if !item.isVisible(at: playhead, duration: project.duration) || playhead >= project.duration { seek(to: range.lowerBound) }
         textFocused = tab == "입력"
     }
 
@@ -682,6 +682,7 @@ extension EditorView {
             textOption(label, selected: (current ?? "none") == value, action: {
                 let selected = value == "none" ? nil : value
                 updateOverlayDraft { overlay in
+                    overlay.animationReference = nil
                     if animationTab == "인" { overlay.animationIn = selected }
                     else if animationTab == "아웃" { overlay.animationOut = selected }
                     else { overlay.animationLoop = selected }
@@ -698,12 +699,13 @@ extension EditorView {
         let interval = item.interval(duration: project.duration)
         let limit = min(2, max(0.001, interval.upperBound - interval.lowerBound) / 2)
         let minimum = min(0.1, limit)
-        let value = loop ? OverlayAnimationState.loopSpeed(for: item) : OverlayAnimationState.span(for: item, duration: project.duration, entering: entering)
+        let value = loop ? OverlayAnimationState.loopSpeed(for: item) : OverlayAnimationState.span(for: item, duration: project.duration, entering: entering, useReference: false)
         return textDesignSlider(loop ? "반복 속도" : "효과 길이", value: value,
             range: loop ? 0.5...2.0 : minimum...max(minimum + 0.00001, limit),
             step: loop ? 0.01 : min(0.01, max(0.00001, limit - minimum)),
             format: loop ? "%.2f×" : "%.2f초", resetValue: loop ? 1 : min(0.5, limit)) { next in
                 updateOverlayDraft {
+                    $0.animationReference = nil
                     if loop { $0.animationLoopSpeed = next }
                     else if entering { $0.animationInDuration = next }
                     else { $0.animationOutDuration = next }

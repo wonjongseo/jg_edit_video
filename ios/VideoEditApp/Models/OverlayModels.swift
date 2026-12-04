@@ -101,6 +101,12 @@ enum TextStyleBatchPolicy {
     }
 }
 
+// 분할 직후 기존 프리셋의 시작/종료 및 반복 위상을 유지하는 원본 시간 문맥입니다.
+struct OverlayAnimationReference: Codable, Equatable {
+    var start: Double
+    var end: Double
+}
+
 struct CanvasOverlay: Codable, Identifiable, Equatable {
     var id = UUID()
     var text: String?
@@ -163,6 +169,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var animationInDuration: Double? = nil
     var animationOutDuration: Double? = nil
     var animationLoopSpeed: Double? = nil
+    var animationReference: OverlayAnimationReference? = nil
     // nil은 기존 일반 텍스트/분류되지 않은 자막입니다. 이전 JSON과 호환됩니다.
     var subtitleRole: String? = nil
     var subtitleLanguage: String? = nil
@@ -240,11 +247,56 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         return lower...max(lower, min(duration, visibleUntil ?? duration))
     }
 
+    // 실제 합성과 같은 반개구간을 사용합니다. 프로젝트 끝의 정지 화면만 유지합니다.
+    func isVisible(at time: Double, duration: Double) -> Bool {
+        let range = interval(duration: duration)
+        return range.lowerBound < range.upperBound && time >= range.lowerBound &&
+            (time < range.upperBound || (time == duration && range.upperBound == duration))
+    }
+
+    func animationInterval(duration: Double) -> ClosedRange<Double> {
+        if let reference = animationReference, reference.start.isFinite, reference.end.isFinite,
+           reference.end > reference.start { return reference.start...reference.end }
+        return interval(duration: duration)
+    }
+
+    mutating func mapAnimationReference(_ transform: (Double) -> Double) {
+        guard let reference = animationReference else { return }
+        let start = transform(reference.start), end = transform(reference.end)
+        animationReference = start.isFinite && end.isFinite && end > start ?
+            OverlayAnimationReference(start: start, end: end) : nil
+    }
+
+    func canSplitText(at time: Double, duration: Double) -> Bool {
+        guard text != nil, locked != true, hidden != true, time.isFinite, duration.isFinite, duration > 0 else { return false }
+        let range = interval(duration: duration)
+        // 기존 텍스트 트림의 최소 길이와 동일합니다.
+        return time - range.lowerBound >= 0.05 - 0.0000001 && range.upperBound - time >= 0.05 - 0.0000001
+    }
+
+    func splitText(at time: Double, duration: Double, row: UUID) -> (CanvasOverlay, CanvasOverlay)? {
+        guard canSplitText(at: time, duration: duration) else { return nil }
+        var left = self, right = self
+        left.visibleUntil = time
+        right.visibleFrom = time
+        right.id = UUID()
+        left.textTrackID = row; right.textTrackID = row
+        // 프로젝트 절대시간 키는 원본 그대로 복사합니다. 범위 밖 키는 표시되지 않지만
+        // 비선형 곡선의 경계 보간 및 향후 트림 복원을 위해 보존합니다.
+        if [animationIn, animationOut, animationLoop].contains(where: { $0 != nil && $0 != "none" }) {
+            let range = animationInterval(duration: duration)
+            let reference = OverlayAnimationReference(start: range.lowerBound, end: range.upperBound)
+            left.animationReference = reference; right.animationReference = reference
+        }
+        return (left, right)
+    }
+
     // 전체 클립만 이동합니다. 프로젝트 시간 기준의 키프레임도 같은 만큼 옮깁니다.
     mutating func move(to range: ClosedRange<Double>, from previousStart: Double) {
         let delta = range.lowerBound - previousStart
         visibleFrom = range.lowerBound
         visibleUntil = range.upperBound
+        mapAnimationReference { $0 + delta }
         func shifted(_ points: [MotionPoint]?) -> [MotionPoint]? {
             points?.map { point in
                 var value = point
@@ -264,6 +316,9 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         if let previousStart {
             item.move(to: range, from: previousStart)
         } else {
+            if range.lowerBound != visibleFrom || range.upperBound != visibleUntil {
+                item.animationReference = nil
+            }
             item.visibleFrom = range.lowerBound
             item.visibleUntil = range.upperBound
         }

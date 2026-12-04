@@ -164,9 +164,17 @@ extension EditorView {
     func beginTimelineScrub(width: CGFloat? = nil, pps: CGFloat? = nil, includeOtherTracks: Bool = false) {
         timelineKeyframeSnap = makeTimelineKeyframeSnap(includeOtherTracks: includeOtherTracks, width: width)
         timelineScrubPPS = pps
+        timelineScrubInitialCenter = nil
         if let width, let pps {
-            scrubStart = TimelineZoomLayout.fits(duration: editorDuration, width: width, zoom: pps / 60) ?
-                playhead : timelineRenderCenter(width: width, pps: pps)
+            let center = timelineRenderCenter(width: width, pps: pps)
+            if TimelineZoomLayout.fits(duration: editorDuration, width: width, zoom: pps / 60) {
+                scrubStart = playhead
+                timelineScrubInitialCenter = center
+                timelineViewportOffset = center - playhead
+                timelineOverviewPinned = false
+            } else {
+                scrubStart = center
+            }
         } else {
             scrubStart = TimelineZoomLayout.fits(duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
         }
@@ -196,13 +204,25 @@ extension EditorView {
         resetScrubFrameRequests()
         timelineKeyframeSnap = TimelineKeyframeSnap()
         timelineScrubPPS = nil
+        timelineScrubInitialCenter = nil
         scrubStart = nil
     }
 
+    func updateTimelineContentScrub(_ target: Double, translation: CGFloat, pps: CGFloat) {
+        updateSeekPosition(target)
+        if let initialCenter = timelineScrubInitialCenter, let start = scrubStart {
+            let center = TimelineZoomLayout.fittedDragCenter(initialCenter: initialCenter, initialPlayhead: start,
+                target: playhead, translation: translation, pps: timelineScrubPPS ?? pps, duration: editorDuration)
+            timelineViewportOffset = center - playhead
+        }
+    }
+
     func finishTimelineScrub(at target: Double) {
+        let fittedOffset = timelineScrubInitialCenter != nil ? timelineViewportOffset : nil
         stopTimelineScrub()
         // 손을 뗄 때는 원래의 정밀 seek/합성 렌더러로 최종 프레임을 요청합니다.
         seek(to: target, immediateStill: true)
+        if let fittedOffset { timelineViewportOffset = fittedOffset }
     }
 
     func requestScrubPreview() {
