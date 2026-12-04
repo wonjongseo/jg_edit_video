@@ -7,6 +7,8 @@ import json
 import plistlib
 from pathlib import Path
 
+from package_full_music import selected_catalog
+
 source = Path(__file__).resolve().parent.parent / "VideoEditApp"
 
 
@@ -66,6 +68,7 @@ def main():
     lite_gifs = catalog(lite / "BuiltInGIFs", "catalog.json")
     full_music = catalog(source / "BuiltInMusic", "catalog.json")
     lite_music = catalog(lite / "BuiltInMusic", "catalog.json")
+    selected_music = selected_catalog(source / "BuiltInMusic", source.parent / "FullMusicSelection.txt")
     full_tracks = full_music["tracks"]
     counts = Counter(t["category_id"] for t in full_tracks)
     require(len(full_tracks) == 100 and len(counts) == 20 and set(counts.values()) == {5},
@@ -82,10 +85,16 @@ def main():
     full_music_bytes = verify_music(source / "BuiltInMusic", full_music)
     lite_music_bytes = verify_music(lite / "BuiltInMusic", lite_music)
     pbx = (source.parent / "VideoEditApp.xcodeproj/project.pbxproj").read_text()
-    require("/* BuiltInMusic in Resources */ = {isa = PBXBuildFile;" in pbx and
-            "/* BuiltInMusic */ = {isa = PBXFileReference; lastKnownFileType = folder;" in pbx and
-            "A00000000000000000000035 /* BuiltInMusic in Resources */," in pbx,
-            "Xcode Full 음악 폴더 리소스 등록 누락")
+    require("/* BuiltInMusic in Resources */" not in pbx and
+            "/* BuiltInMusic */ = {isa = PBXFileReference; lastKnownFileType = folder;" in pbx,
+            "Full BGM 원본 폴더는 프로젝트에만 등록하고 자동 전체 복사하지 않아야 합니다.")
+    require("F00000000000000000000002 /* Resources */,\n"
+            "\t\t\t\tF00000000000000000000005 /* Package Selected Full BGM */," in pbx and
+            "$(SRCROOT)/FullMusicSelection.txt" in pbx and
+            "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltInMusic" in pbx and
+            "package_full_music.py" in pbx and
+            pbx.count("FRAME_BGM_MODE = full;") == 2 and pbx.count("FRAME_BGM_MODE = lite;") == 3,
+            "선택 BGM 리소스 빌드 단계/모드 등록 오류")
     require(pbx.count('EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );') == 3,
             "Lite 3개 빌드의 Full 음악 제외 누락")
     require(pbx.count('EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );') == 2,
@@ -104,7 +113,8 @@ def main():
                 f"원본과 다른 GIF: {name}")
     print(f"Full: 모티프 {len(full_stickers)}종, GIF {len(full_gifs)}개, GIF {full_bytes / 1024**2:.2f} MiB")
     print(f"Lite: 모티프 {len(lite_stickers)}종, GIF {len(lite_gifs)}개, GIF {lite_bytes / 1024**2:.2f} MiB")
-    print(f"Full: BGM {len(full_music['tracks'])}곡 {full_music_bytes / 1024**2:.2f} MiB / Lite: BGM {len(lite_music['tracks'])}곡 {lite_music_bytes / 1024**2:.2f} MiB")
+    print(f"Full 원본: BGM {len(full_music['tracks'])}곡 {full_music_bytes / 1024**2:.2f} MiB / Lite: BGM {len(lite_music['tracks'])}곡 {lite_music_bytes / 1024**2:.2f} MiB")
+    print(f"Full 선택: BGM {len(selected_music['tracks'])}곡 {sum(t['bytes'] for t in selected_music['tracks']) / 1024**2:.2f} MiB")
 
     if args.app:
         require(args.mode is not None, "--app과 --mode를 함께 지정하세요.")
@@ -129,7 +139,7 @@ def main():
             require(not (bundle / "ResourcesLite").exists(), "Full 앱에 Lite 리소스가 들어 있습니다.")
         require(catalog(resource_root, "StickerPack.json") == expected_stickers, "앱 스티커 카탈로그 불일치")
         verify_gifs(resource_root / "BuiltInGIFs", expected_gifs)
-        verify_music(resource_root / "BuiltInMusic", lite_music if is_lite else full_music)
+        verify_music(resource_root / "BuiltInMusic", lite_music if is_lite else selected_music)
         print(f"{args.mode.upper()} 앱 번들 검사 통과: {bundle}")
     print("리소스 검사 통과")
 

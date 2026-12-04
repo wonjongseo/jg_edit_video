@@ -204,3 +204,7 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 - [x] 증분 청크 재사용 유지, 유휴 30/60/120초, 변경 병합·fingerprint 캐시, utility 준비/검증, 직렬 전송, 편집 우선.
 - [x] 7개 언어 UI/오류, QA-26j 정적 검사 및 XCTest 사례 등록. BGM Full 100곡/Lite 5곡 유지.
 - [ ] 실제 Apple SDK 빌드/XCTest, iPhone/iPad/Mac 동일 계정 및 오프라인/수동/계정 변경/중단/저장 공간/충돌 및 7개 언어 UI, 동기화 ON/OFF 177분 4K60 성능 비교. Android 보류.
+
+## Apple v1.1.91 — Full BGM 선택 빌드 (QA-12a)
+- [x] 전체 원본 보존, 단일 파일의 주석/해제로 Full 0~100곡 선택, 물리 파일 및 카탈로그 동시 필터링, 증분 제외/복원, Lite 고정 구성 유지. 기본은 100곡.
+- [ ] Xcode Full Debug/Release 및 Mac Catalyst Archive, 선택 변경 후 실제 앱 크기 및 서명·기기 실행/재생, XCTest, 기존 프로젝트 재생, Lite 3개 구성 검증. Android 보류.

@@ -394,3 +394,7 @@ Apple 공통 오리지널 BGM Full 100곡/Lite 대표 5곡/7개 언어를 동일
 | 편집 우선·증분·캐시·유휴 backoff·7개 언어 | 코드 반영 | Apple 공통 | Apple 공통 | 보류 |
 
 정적 검사 통과; 실제 Xcode 및 다기기 iCloud·성능·UI 검증 대기. 다른 채팅의 100곡 BGM 변경 보존.
+
+## v1.1.91 — AUDIO-001/BUILD-001/QA-12a
+
+Apple iPhone/iPad/Mac Catalyst Full은 동일 `ios/FullMusicSelection.txt` 및 빌드 단계 사용(원본 100곡 보존, 실제 0~100곡 선택, 기본 100곡). Lite 고정 5곡, 기존 프로젝트·효과음 유지. 빌드 스크립트 회귀 검사와 실제 Apple SDK/서명/기기 검증은 구분한다. Android 보류.
