@@ -412,3 +412,8 @@
 - 실행: `bash ios/scripts/run_static_regression.sh --baseline-ref 823ec53` — 8개 정적 검증 모두 통과, BGM 패키징 4개와 현지화 계약 양성/음성 6개 테스트 통과. 각 언어 동일 2,842 UI 키 및 4 권한 키, 863 카탈로그 표시 키, Full/Lite BGM 100/5곡, 후보 0. 기존 727개 부채 제거. Android 변경 없음.
 - 신규 XCTest: 사용자 입력/파일명 보존과 원본 소리 표시, 7개 언어 편집기 재진입/원본 파일 보존, 인덱스 쓰기 실패 시 저장/삭제/복제/가져오기 및 재시도 보호. 테스트 코드는 추가했으나 Apple SDK가 없어 실행하지 못했다.
 - Mac 명령: `bash ios/scripts/run_apple_regression.sh` (필요 시 FRAME_SIMULATOR_UDID 지정). CI 수동 실행도 가능. 실기기 전체 메뉴/언어별 자연스러움·줄바꿈/VoiceOver, iCloud·미디어 입출력·QA-35 4K 장시간 등은 별도 기기 검수 필요.
+
+## 2026-12-04 — v1.1.100 QA-37
+- 실행 `bash ios/scripts/run_static_regression.sh --baseline-ref a074e4d`: 9개 정적 검증, Python BGM/현지화 테스트 10개 전부 통과. 7개 언어 UI 2,874 키/권한 4, 후보 0. 신규 문맥 창·번호 경계 검증/개별 fallback/그룹 UUID·트랙·저장/Undo 경로 검사 포함.
+- 신규 Swift XCTest 7개: 행·언어·시간·크기 제한/변형 번호 경계, 그룹 출처·별도 행·JSON, 잠금/숨김/원문 보호·SRT, 1:1 재번역/ID 순서/기록 round-trip 및 레거시. 테스트 코드는 추가했으나 Apple SDK가 없어 실행하지 못했다.
+- 실기기: `bash ios/scripts/run_apple_regression.sh` 및 실제 모델 설치/번역·문맥 ON/OFF 비교·fallback·취소·재번역·SRT·편집기 저장/Undo·7개 UI 언어/레이아웃 검수. 문맥 품질과 실제 엔진 지원은 미검증.

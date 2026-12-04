@@ -167,13 +167,14 @@ extension EditorView {
         }
     }
 
-    func openSubtitleTranslation(selection: Set<UUID> = []) {
+    func openSubtitleTranslation(selection: Set<UUID> = [], replacementGroup: SubtitleTranslationGroup? = nil) {
         guard !generatingCaptions, !overlayDraftMode else { return }
         guard SubtitleTranslationSupport.isAvailable else {
             showEditorSnackbar(SubtitleTranslationSupport.unavailableReason, icon: "info.circle")
             return
         }
         pausePlayback()
+        subtitleReplacementGroup = replacementGroup
         subtitleTranslationSelection = selection
         showSubtitleTranslation = true
     }
@@ -186,17 +187,81 @@ extension EditorView {
     }
 
     func applyTranslatedCaptions(original: [CanvasOverlay], translated: [String], options: SubtitleTranslationOptions) -> Bool {
-        guard let overlays = SubtitleTranslationPolicy.applying(original: original, translated: translated,
-                to: project.canvasOverlays, options: options) else { return false }
+        let updated: [CanvasOverlay]?
+        if let group = subtitleReplacementGroup {
+            updated = SubtitleGroupPolicy.replacing(group: group, original: original, translated: translated,
+                language: options.language, in: project.canvasOverlays, duration: project.duration)
+        } else {
+            updated = SubtitleTranslationPolicy.applying(original: original, translated: translated,
+                to: project.canvasOverlays, options: options, rows: project.textTimelineRows)
+        }
+        guard let overlays = updated else { return false }
         guard overlays != project.canvasOverlays else { return true }
         let existingIDs = Set(project.canvasOverlays.map(\.id))
-        pausePlayback(); pushUndo()
-        project.overlays = overlays.map { item in
+        let next = overlays.map { item in
             guard !existingIDs.contains(item.id), item.textBoxWidth == nil || item.textBoxHeight == nil else { return item }
             return initializeTextBox(item)
         }
-        persist(); refreshPreview()
-        showEditorSnackbar(FrameLocalization.format("자막 %lld개 번역 적용", translated.count), icon: "character.bubble")
+        guard commitSubtitleOverlays(next) else { return false }
+        if !library.historySaveFailed {
+            showEditorSnackbar(FrameLocalization.format("자막 %lld개 번역 적용", translated.count), icon: "character.bubble")
+        }
+        return true
+    }
+
+    // 프로젝트 인덱스 실패 시 새 자막과 Undo/Redo를 모두 되돌립니다.
+    // 기록 파일만 실패한 경우 인덱스는 이미 저장되므로 편집 결과를 보존하고 재시도를 안내합니다.
+    private func commitSubtitleOverlays(_ next: [CanvasOverlay]) -> Bool {
+        guard next != project.canvasOverlays else { return true }
+        let before = project, beforeUndo = history, beforeRedo = redoHistory
+        pausePlayback(); pushUndo()
+        project.overlays = next
+        let saved = persist()
+        if !saved && library.indexSaveFailed {
+            project = before; history = beforeUndo; redoHistory = beforeRedo
+            refreshPreview()
+            return false
+        }
+        if !saved { showEditorSnackbar("저장 실패 · 재시도", icon: "exclamationmark.triangle") }
+        refreshPreview()
+        return true
+    }
+
+    func openSubtitleGroups(groupID: UUID? = nil) {
+        guard !generatingCaptions, !overlayDraftMode, motionDraft == nil, advancedTask == nil, !showExport else { return }
+        pausePlayback()
+        initialSubtitleGroupID = groupID
+        showSubtitleGroups = true
+    }
+
+    func applySubtitleGroupAction(_ group: SubtitleTranslationGroup, _ action: SubtitleGroupAction) -> Bool {
+        guard let next = SubtitleGroupPolicy.applying(action, group: group, to: project.canvasOverlays,
+                                                       duration: project.duration) else { return false }
+        guard commitSubtitleOverlays(next) else { return false }
+        // 삭제/숨김으로 선택 대상이 사라졌을 때만 기존 선택을 정리합니다.
+        if let selected = overlaySelection,
+           !next.contains(where: { $0.id == selected && $0.hidden != true }) { clearTimelineSelection() }
+        return true
+    }
+
+    func requestSubtitleGroupRetranslation(_ group: SubtitleTranslationGroup) -> Bool {
+        guard SubtitleTranslationSupport.isAvailable,
+              SubtitleTranslationGroup.groups(project.canvasOverlays, duration: project.duration)
+                    .first(where: { $0.id == group.id }) == group,
+              group.retranslationSources(in: project.canvasOverlays, duration: project.duration) != nil else { return false }
+        pendingSubtitleRetranslationGroup = group
+        showSubtitleGroups = false
+        return true
+    }
+
+    func requestSubtitleGroupExport(_ group: SubtitleTranslationGroup) -> Bool {
+        guard SubtitleTranslationGroup.groups(project.canvasOverlays, duration: project.duration)
+                .first(where: { $0.id == group.id }) == group else { return false }
+        let cues = group.exportCues(duration: project.duration)
+        guard !cues.isEmpty else { return false }
+        subtitleDocument = SubtitleDocument(text: SubtitleCodec.encode(cues))
+        pendingSubtitleGroupExport = true
+        showSubtitleGroups = false
         return true
     }
 
@@ -328,6 +393,7 @@ extension EditorView {
                         .disabled(true).accessibilityHint(SubtitleTranslationSupport.unavailableReason)
                     #endif
                 }
+                mainClipAction("번역 그룹 관리", icon: "rectangle.stack") { openSubtitleGroups() }
                 mainClipAction("SRT 가져오기", icon: "square.and.arrow.down") { showSubtitleImporter = true }
                     .disabled(project.duration <= 0)
                 mainClipAction("SRT 내보내기", icon: "square.and.arrow.up") { saveTextSRT() }
@@ -526,6 +592,16 @@ extension EditorView {
                     mainClipAction("선택 번역", icon: "character.bubble") {
                         openSubtitleTranslation(selection: [item.id])
                     }.disabled(item.locked == true || item.hidden == true || generatingCaptions)
+                }
+                let linkedGroups = Set(project.canvasOverlays.compactMap { overlay -> UUID? in
+                    guard overlay.text != nil, overlay.subtitleRole != "source", overlay.subtitleRole != "caption",
+                          overlay.id == item.id || overlay.subtitleTranslationSourceID == item.id else { return nil }
+                    return overlay.subtitleTranslationGroup
+                })
+                if !linkedGroups.isEmpty {
+                    mainClipAction("번역 그룹 관리", icon: "rectangle.stack") {
+                        openSubtitleGroups(groupID: linkedGroups.count == 1 ? linkedGroups.first : nil)
+                    }
                 }
                 contextualOptionButton(.speech, icon: "waveform", title: generatingSpeech ? "생성 중…" : "음성 생성")
                     .disabled(item.locked == true || generatingSpeech || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

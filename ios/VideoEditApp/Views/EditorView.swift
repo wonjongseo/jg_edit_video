@@ -136,6 +136,11 @@ struct EditorView: View {
     @State var captionPendingTranslationIDs: Set<UUID> = []
     @State var showSubtitleTranslation = false
     @State var subtitleTranslationSelection: Set<UUID> = []
+    @State var showSubtitleGroups = false
+    @State var initialSubtitleGroupID: UUID?
+    @State var subtitleReplacementGroup: SubtitleTranslationGroup?
+    @State var pendingSubtitleRetranslationGroup: SubtitleTranslationGroup?
+    @State var pendingSubtitleGroupExport = false
     @State var subtitleDocument = SubtitleDocument(text: "")
     @Environment(\.scenePhase) var scenePhase
     @State var playhead: Double = 0
@@ -1098,6 +1103,7 @@ struct EditorView: View {
             captionReviewBase = nil
             if !captionPendingTranslationIDs.isEmpty {
                 subtitleTranslationSelection = captionPendingTranslationIDs
+                subtitleReplacementGroup = nil
                 captionPendingTranslationIDs = []
                 showSubtitleTranslation = true
             }
@@ -1109,12 +1115,31 @@ struct EditorView: View {
             }
         }
         .sheet(isPresented: $showTimelineManager) { timelineManager }
-        .sheet(isPresented: $showSubtitleTranslation) {
+        )
+    }
+
+    private var editorSubtitlePresentationContent: AnyView {
+        AnyView(editorCaptionPresentationContent
+        .sheet(isPresented: $showSubtitleGroups, onDismiss: {
+            if let group = pendingSubtitleRetranslationGroup {
+                pendingSubtitleRetranslationGroup = nil
+                openSubtitleTranslation(replacementGroup: group)
+            } else if pendingSubtitleGroupExport {
+                pendingSubtitleGroupExport = false
+                showSubtitleExporter = true
+            }
+        }) {
+            SubtitleGroupManager(items: project.canvasOverlays, duration: project.duration,
+                initialGroupID: initialSubtitleGroupID, onAction: applySubtitleGroupAction,
+                onRetranslate: requestSubtitleGroupRetranslation, onExport: requestSubtitleGroupExport)
+        }
+        .sheet(isPresented: $showSubtitleTranslation, onDismiss: { subtitleReplacementGroup = nil }) {
             #if !targetEnvironment(macCatalyst) || compiler(>=6.2)
             if #available(iOS 18.0, macCatalyst 26.0, *) {
-                SubtitleTranslationView(items: SubtitleTranslationPolicy.eligible(project.canvasOverlays),
+                SubtitleTranslationView(items: project.canvasOverlays,
                     duration: project.duration, initialSelection: subtitleTranslationSelection,
-                    savedLanguages: project.subtitleTranslationLanguages,
+                    savedLanguages: project.subtitleTranslationLanguages, rows: project.textTimelineRows,
+                    replacementGroup: subtitleReplacementGroup,
                     onLanguageChange: rememberSubtitleTranslationLanguages) { original, translated, options in
                     applyTranslatedCaptions(original: original, translated: translated, options: options)
                 }
@@ -1129,7 +1154,7 @@ struct EditorView: View {
     }
 
     private var editorSettingsPresentationContent: AnyView {
-        AnyView(editorCaptionPresentationContent
+        AnyView(editorSubtitlePresentationContent
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
                 FrameSettingsView().toolbar {

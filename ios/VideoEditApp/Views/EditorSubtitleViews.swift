@@ -17,9 +17,12 @@ struct SubtitleTranslationView: View {
     let duration: Double
     let initialSelection: Set<UUID>
     let savedLanguages: SubtitleTranslationLanguageSettings?
+    let rows: [UUID: UUID]
+    let replacementGroup: SubtitleTranslationGroup?
     let onLanguageChange: (SubtitleTranslationLanguageSettings) -> Void
     let onApply: ([CanvasOverlay], [String], SubtitleTranslationOptions) -> Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var displayLocale
     @AppStorage(EditorRecentUsage.key) private var recentUsageData = Data()
     @State private var sourceLanguage = ""
     @State private var targetLanguage = ""
@@ -29,6 +32,8 @@ struct SubtitleTranslationView: View {
     @State private var includeGeneralText = false
     @State private var rangeStart = 0.0
     @State private var rangeEnd = 0.0
+    @State private var useContext = true
+    @State private var contextMatched = 0
     @State private var keepOriginal = true
     @State private var verticalOffset = -0.12
     @State private var scaleMultiplier = 1.0
@@ -55,11 +60,14 @@ struct SubtitleTranslationView: View {
     }
 
     private var targets: [CanvasOverlay] {
-        SubtitleTranslationPolicy.targets(items, scope: scope, selected: selected,
+        if let replacementGroup {
+            return replacementGroup.retranslationSources(in: items, duration: duration) ?? []
+        }
+        return SubtitleTranslationPolicy.targets(items, scope: scope, selected: selected,
             includeGeneralText: includeGeneralText, start: rangeStart, end: rangeEnd, duration: duration)
     }
     private func name(_ language: Locale.Language) -> String {
-        Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.minimalIdentifier
+        displayLocale.localizedString(forIdentifier: language.minimalIdentifier) ?? language.minimalIdentifier
     }
     private var options: SubtitleTranslationOptions {
         SubtitleTranslationOptions(keepOriginal: keepOriginal, verticalOffset: verticalOffset,
@@ -86,7 +94,7 @@ struct SubtitleTranslationView: View {
                         .id(attempt.id)
                 }
             }
-            .navigationTitle("자막 번역")
+            .navigationTitle(replacementGroup == nil ? FrameLocalization.text("자막 번역") : FrameLocalization.text("그룹 다시 번역"))
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.accent)
             .toolbar {
@@ -160,35 +168,48 @@ struct SubtitleTranslationView: View {
                 if languages.isEmpty { Text("지원 언어 확인 중…").foregroundStyle(.secondary) }
             }.disabled(languages.isEmpty)
             Section("번역 범위") {
-                Picker("대상", selection: $scope) {
-                    ForEach(SubtitleTranslationScope.allCases) { value in Text(LocalizedStringKey(value.rawValue)).tag(value) }
-                }.pickerStyle(.segmented)
-                if scope == .selected {
-                    ForEach(SubtitleTranslationPolicy.eligible(items)) { item in
-                        Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: { value in
-                            if value { selected.insert(item.id) } else { selected.remove(item.id) }
-                        })) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.text ?? "").lineLimit(2)
-                                Text(FrameLocalization.format("%@ · %@", String(describing: item.interval(duration: duration).lowerBound.timeLabel), String(describing: FrameLocalization.text(item.subtitleRole == "caption" ? "자막" : "텍스트"))))
-                                    .font(.caption).foregroundStyle(.secondary)
+                if replacementGroup != nil {
+                    Text("그룹의 원문 전체를 다시 번역하며 기존 번역 자막의 위치와 스타일을 유지합니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Picker("대상", selection: $scope) {
+                        ForEach(SubtitleTranslationScope.allCases) { value in Text(LocalizedStringKey(value.rawValue)).tag(value) }
+                    }.pickerStyle(.segmented)
+                    if scope == .selected {
+                        ForEach(SubtitleTranslationPolicy.eligible(items)) { item in
+                            Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: { value in
+                                if value { selected.insert(item.id) } else { selected.remove(item.id) }
+                            })) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(item.text ?? "").lineLimit(2)
+                                    Text(FrameLocalization.format("%@ · %@", String(describing: item.interval(duration: duration).lowerBound.timeLabel), String(describing: FrameLocalization.text(item.subtitleRole == "caption" ? "자막" : "텍스트"))))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
-                    }
-                } else {
-                    Toggle("제목 및 직접 추가한 텍스트도 번역", isOn: $includeGeneralText)
-                    Text("끄면 자동 생성하거나 SRT에서 가져온 자막만 번역합니다. 켜면 제목, 직접 추가한 텍스트, 이전에 만든 자막이나 번역본도 포함합니다.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if scope == .range {
-                        TextField("시작 (초)", value: $rangeStart, format: .number).keyboardType(.decimalPad)
-                        TextField("종료 (초)", value: $rangeEnd, format: .number).keyboardType(.decimalPad)
-                        Text("0 ~ \(duration.timeLabel) · 범위와 겹치는 자막 전체를 번역합니다.").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Toggle("제목 및 직접 추가한 텍스트도 번역", isOn: $includeGeneralText)
+                        Text("끄면 자동 생성하거나 SRT에서 가져온 자막만 번역합니다. 켜면 제목, 직접 추가한 텍스트, 이전에 만든 자막이나 번역본도 포함합니다.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if scope == .range {
+                            TextField("시작 (초)", value: $rangeStart, format: .number).keyboardType(.decimalPad)
+                            TextField("종료 (초)", value: $rangeEnd, format: .number).keyboardType(.decimalPad)
+                            Text("0 ~ \(duration.timeLabel) · 범위와 겹치는 자막 전체를 번역합니다.").font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Text("번역 대상 \(targets.count)개").font(.footnote).foregroundStyle(.secondary)
-                if targets.isEmpty { Text("자막을 선택하거나 다른 텍스트도 번역하도록 설정하세요.").font(.footnote) }
+                if targets.isEmpty {
+                    Text(replacementGroup == nil ? FrameLocalization.text("자막을 선택하거나 다른 텍스트도 번역하도록 설정하세요.") :
+                        FrameLocalization.text("그룹을 변경할 수 없습니다")).font(.footnote)
+                }
             }
-            displayOptions
+            Section("문맥 번역") {
+                Toggle("이어지는 자막을 함께 번역", isOn: $useContext)
+                Text("같은 트랙에서 이어지는 자막을 묶어 번역합니다. 자동 감지에서는 원본 언어 정보가 같은 자막만 묶습니다. 구분을 확인할 수 없으면 개별 번역합니다.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if replacementGroup == nil { displayOptions }
         }.disabled(isTranslating)
     }
 
@@ -247,6 +268,10 @@ struct SubtitleTranslationView: View {
     private var resultPreview: some View {
         Group {
             Section(FrameLocalization.format("번역 결과 · %@개", String(describing: requested.count))) {
+                if useContext {
+                    Text(FrameLocalization.format("문맥 번역 %@개 · 개별 번역 %@개", String(contextMatched), String(requested.count - contextMatched)))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 ForEach(requested) { item in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(item.interval(duration: duration).lowerBound.timeLabel).font(.caption).foregroundStyle(.secondary)
@@ -254,17 +279,19 @@ struct SubtitleTranslationView: View {
                         TextField("번역 내용", text: Binding(get: { results[item.id] ?? "" },
                             set: { results[item.id] = $0 }), axis: .vertical)
                             .lineLimit(1...5)
-                        Text(results[item.id] ?? "")
-                            .font(.system(size: CGFloat(18 * (scaleMultiplier == 1 ? item.safeScale : min(2, max(0.35, item.safeScale * scaleMultiplier))))))
-                            .foregroundStyle(Color(uiColor: color.isEmpty ? OverlayArtwork.textForegroundColor(for: item) : (OverlayArtwork.color(hex: color) ?? .white)))
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(8)
-                            .background(Color.black, in: RoundedRectangle(cornerRadius: 6))
-                            .accessibilityLabel("글자 크기와 색상 예시")
+                        if replacementGroup == nil {
+                            Text(results[item.id] ?? "")
+                                .font(.system(size: CGFloat(18 * (scaleMultiplier == 1 ? item.safeScale : min(2, max(0.35, item.safeScale * scaleMultiplier))))))
+                                .foregroundStyle(Color(uiColor: color.isEmpty ? OverlayArtwork.textForegroundColor(for: item) : (OverlayArtwork.color(hex: color) ?? .white)))
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(8)
+                                .background(Color.black, in: RoundedRectangle(cornerRadius: 6))
+                                .accessibilityLabel("글자 크기와 색상 예시")
+                        }
                     }.padding(.vertical, 3)
                 }
             }
-            displayOptions
+            if replacementGroup == nil { displayOptions }
         }
     }
 
@@ -279,7 +306,12 @@ struct SubtitleTranslationView: View {
         let restored = SubtitleTranslationLanguageSettings.restored(savedLanguages,
             supportedIdentifiers: supported.map(\.minimalIdentifier))
         sourceLanguage = restored.sourceLanguage
-        targetLanguage = restored.targetLanguage
+        if let group = replacementGroup {
+            if group.languages.count == 1, let language = group.languages.first,
+               supported.contains(where: { $0.minimalIdentifier == language }) { targetLanguage = language }
+            else { targetLanguage = "" }
+            if sourceLanguage == targetLanguage { sourceLanguage = "" }
+        } else { targetLanguage = restored.targetLanguage }
         languages = supported
         if languages.isEmpty { errorMessage = "이 기기에서 사용 가능한 번역 언어를 확인하지 못했습니다." }
     }
@@ -287,8 +319,8 @@ struct SubtitleTranslationView: View {
     private func begin() {
         guard canStart else { return }
         requested = targets
-        results = [:]; ready = false; errorMessage = nil
-        let attempt = SubtitleTranslationAttempt(languages: languageSettings)
+        results = [:]; ready = false; errorMessage = nil; contextMatched = 0
+        let attempt = SubtitleTranslationAttempt(languages: languageSettings, useContext: useContext)
         activeAttempt = attempt
         // 기본 언어 조합으로 처음 번역하더라도 다음 진입에서 그대로 사용합니다.
         onLanguageChange(attempt.languages)
@@ -313,43 +345,47 @@ struct SubtitleTranslationView: View {
                     return
                 }
             }
-            // 자동 감지에서는 서로 다른 언어가 섞인 자막을 한 배치에 강제하지 않습니다.
-            if attempt.languages.sourceLanguage.isEmpty {
-                for item in batch {
-                    try Task.checkCancellation()
-                    guard activeAttempt == attempt else { return }
-                    let response = try await session.translate(item.text ?? "")
+            let windows = SubtitleContextWindow.plan(batch, rows: rows, duration: duration,
+                sourceLanguage: attempt.languages.sourceLanguage, enabled: attempt.useContext)
+            var pending: [CanvasOverlay] = []
+            for window in windows {
+                try Task.checkCancellation()
+                guard activeAttempt == attempt else { return }
+                if let marked = window.markedText {
+                    if !pending.isEmpty {
+                        try await translateIndividually(pending, session: session, attempt: attempt)
+                        pending = []
+                    }
                     guard activeAttempt == attempt, !Task.isCancelled else { return }
-                    results[item.id] = response.targetText
-                }
-            } else {
-                // Bound the in-flight request size for thousands of captions. Partial
-                // responses are staged by ID; a missing result is retried individually.
-                for offset in stride(from: 0, to: batch.count, by: 24) {
-                    try Task.checkCancellation()
-                    guard activeAttempt == attempt else { return }
-                    let window = batch[offset..<min(batch.count,offset+24)]
-                    let ids = Set(window.map(\.id))
-                    let requests = window.map { TranslationSession.Request(sourceText: $0.text ?? "", clientIdentifier: $0.id.uuidString) }
-                    var completed: [UUID: String] = [:]
-                    for try await response in session.translate(batch: requests) {
+                    // 하나의 요청으로 인접 자막을 전달하여 번역 엔진이 앞뒤 문맥을 이용할 수 있게 합니다.
+                    // 엔진이 경계를 수정했거나 실패하면 원래 UUID별 개별 번역으로 복귀합니다.
+                    var matched: [UUID: String]?
+                    do {
+                        let response = try await session.translate(marked)
+                        matched = window.decode(response.targetText)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
                         try Task.checkCancellation()
                         guard activeAttempt == attempt else { return }
-                        if let identifier = response.clientIdentifier, let id = UUID(uuidString: identifier),
-                           ids.contains(id), !response.targetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            completed[id] = response.targetText
-                        }
+                        // 일반 요청으로 재시도하여 경계/길이 관련 실패를 격리합니다.
                     }
-                    for item in window where completed[item.id] == nil {
-                        try Task.checkCancellation()
-                        guard activeAttempt == attempt else { return }
-                        let response = try await session.translate(item.text ?? "")
-                        guard activeAttempt == attempt, !Task.isCancelled else { return }
-                        completed[item.id] = response.targetText
+                    guard activeAttempt == attempt, !Task.isCancelled else { return }
+                    if let matched {
+                        results.merge(matched) { _, latest in latest }
+                        contextMatched += matched.count
+                    } else {
+                        try await translateIndividually(window.items, session: session, attempt: attempt)
                     }
-                    results.merge(completed) { _, latest in latest }
+                } else {
+                    pending.append(contentsOf: window.items)
+                    if pending.count >= 24 {
+                        try await translateIndividually(pending, session: session, attempt: attempt)
+                        pending = []
+                    }
                 }
             }
+            if !pending.isEmpty { try await translateIndividually(pending, session: session, attempt: attempt) }
             guard activeAttempt == attempt, !Task.isCancelled else { return }
             guard batch.allSatisfy({ !(results[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
                 cancelRequest(); errorMessage = "일부 자막을 번역하지 못했습니다. 언어를 확인해 주세요."; return
@@ -362,11 +398,53 @@ struct SubtitleTranslationView: View {
         }
     }
 
+    @MainActor private func translateIndividually(_ items: [CanvasOverlay], session: TranslationSession,
+                                                  attempt: SubtitleTranslationAttempt) async throws {
+        try Task.checkCancellation()
+        guard activeAttempt == attempt else { return }
+        if attempt.languages.sourceLanguage.isEmpty {
+            // 언어가 섞일 수 있는 자동 감지는 기존 항목별 요청을 유지합니다.
+            for item in items {
+                try Task.checkCancellation()
+                guard activeAttempt == attempt else { return }
+                let response = try await session.translate(item.text ?? "")
+                guard activeAttempt == attempt, !Task.isCancelled else { return }
+                results[item.id] = response.targetText
+            }
+            return
+        }
+        for offset in stride(from: 0, to: items.count, by: 24) {
+            try Task.checkCancellation()
+            guard activeAttempt == attempt else { return }
+            let window = items[offset..<min(items.count, offset + 24)]
+            let ids = Set(window.map(\.id))
+            let requests = window.map { TranslationSession.Request(sourceText: $0.text ?? "", clientIdentifier: $0.id.uuidString) }
+            var completed: [UUID: String] = [:]
+            for try await response in session.translate(batch: requests) {
+                try Task.checkCancellation()
+                guard activeAttempt == attempt else { return }
+                if let identifier = response.clientIdentifier, let id = UUID(uuidString: identifier),
+                   ids.contains(id), !response.targetText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    completed[id] = response.targetText
+                }
+            }
+            for item in window where completed[item.id] == nil {
+                try Task.checkCancellation()
+                guard activeAttempt == attempt else { return }
+                let response = try await session.translate(item.text ?? "")
+                guard activeAttempt == attempt, !Task.isCancelled else { return }
+                completed[item.id] = response.targetText
+            }
+            guard activeAttempt == attempt, !Task.isCancelled else { return }
+            results.merge(completed) { _, latest in latest }
+        }
+    }
+
     private func cancelRequest() {
         // 실행별 호스트를 제거해 이전 세션을 종료하고 응답을 무효화합니다.
         // 언어·번역 범위·배치 설정은 유지해 즉시 다시 시작할 수 있습니다.
         activeAttempt = nil
-        ready = false; requested = []; results = [:]
+        ready = false; requested = []; results = [:]; contextMatched = 0
     }
 
     @ViewBuilder
@@ -392,7 +470,7 @@ struct SubtitleTranslationView: View {
             EditorRecentUsage.remember(targetLanguage, scope: .translationTarget)
             dismiss()
         }
-        else { errorMessage = "번역 중 원본이 변경되었거나 결과가 비어 있습니다. 다시 번역해 주세요." }
+        else { errorMessage = "번역 중 원본이 변경되었거나 결과가 비어 있거나 저장하지 못했습니다. 다시 확인해 주세요." }
     }
 }
 
@@ -420,6 +498,172 @@ private struct SubtitleTranslationTaskHost: View {
 }
 
 #endif
+
+// 번역 모델이 지원되지 않는 OS에서도 저장된 그룹은 관리할 수 있습니다.
+struct SubtitleGroupManager: View {
+    let items: [CanvasOverlay]
+    let duration: Double
+    let initialGroupID: UUID?
+    let onAction: (SubtitleTranslationGroup, SubtitleGroupAction) -> Bool
+    let onRetranslate: (SubtitleTranslationGroup) -> Bool
+    let onExport: (SubtitleTranslationGroup) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @State private var path: [UUID]
+    @State private var pendingDelete: SubtitleTranslationGroup?
+    @State private var pendingUngroup: SubtitleTranslationGroup?
+    @State private var failed = false
+
+    init(items: [CanvasOverlay], duration: Double, initialGroupID: UUID?,
+         onAction: @escaping (SubtitleTranslationGroup, SubtitleGroupAction) -> Bool,
+         onRetranslate: @escaping (SubtitleTranslationGroup) -> Bool,
+         onExport: @escaping (SubtitleTranslationGroup) -> Bool) {
+        self.items = items; self.duration = duration; self.initialGroupID = initialGroupID
+        self.onAction = onAction; self.onRetranslate = onRetranslate; self.onExport = onExport
+        _path = State(initialValue: initialGroupID.map { [$0] } ?? [])
+    }
+
+    private var groups: [SubtitleTranslationGroup] { SubtitleTranslationGroup.groups(items, duration: duration) }
+
+    private func languageName(_ group: SubtitleTranslationGroup) -> String {
+        let names = group.languages.map { locale.localizedString(forIdentifier: $0) ?? $0 }
+        return names.isEmpty ? FrameLocalization.text("언어 정보 없음") : names.joined(separator: " · ")
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    Text("번역 그룹은 한 번의 번역으로 생성된 자막입니다. 원문은 별도로 보존되며 그룹 조작은 번역본에만 적용됩니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if groups.isEmpty {
+                    ContentUnavailableView("번역 그룹 없음", systemImage: "character.bubble",
+                        description: Text("원본과 번역을 함께 표시하도록 번역하면 그룹이 생성됩니다."))
+                }
+                ForEach(groups) { group in
+                    NavigationLink(value: group.id) { groupSummary(group) }
+                }
+            }
+            .navigationTitle("번역 그룹 관리")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorHeaderActionButton(.cancel, label: "닫기") { dismiss() }
+                }
+            }
+            .navigationDestination(for: UUID.self) { id in
+                if let group = groups.first(where: { $0.id == id }) {
+                    groupDetail(group)
+                } else {
+                    ContentUnavailableView("번역 그룹 없음", systemImage: "character.bubble")
+                }
+            }
+        }
+        .tint(AppTheme.accent)
+        .alert("번역 그룹 삭제", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+               presenting: pendingDelete) { group in
+            Button("취소", role: .cancel) { pendingDelete = nil }
+            Button("삭제", role: .destructive) { commit(group, .delete); pendingDelete = nil }
+        } message: { _ in
+            Text("이 그룹의 번역 자막만 삭제합니다. 원문과 다른 그룹은 유지됩니다.")
+        }
+        .alert("번역 그룹 해제", isPresented: Binding(get: { pendingUngroup != nil }, set: { if !$0 { pendingUngroup = nil } }),
+               presenting: pendingUngroup) { group in
+            Button("취소", role: .cancel) { pendingUngroup = nil }
+            Button("그룹 해제") { commit(group, .ungroup); pendingUngroup = nil }
+        } message: { _ in
+            Text("그룹 연결만 해제합니다. 모든 자막과 원문 연결은 그대로 유지됩니다.")
+        }
+        .alert("그룹을 변경할 수 없습니다", isPresented: $failed) {
+            Button("확인", role: .cancel) {}
+        } message: {
+            Text("그룹이나 원문이 변경되었거나 잠겨 있거나 저장하지 못했습니다. 다시 확인해 주세요.")
+        }
+    }
+
+    private func groupSummary(_ group: SubtitleTranslationGroup) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(verbatim: languageName(group)).font(.headline)
+                Spacer()
+                if group.anyLocked { Image(systemName: "lock").accessibilityLabel("잠금") }
+                if group.allHidden { Image(systemName: "eye.slash").accessibilityLabel("숨김") }
+            }
+            Text(FrameLocalization.format("번역 자막 %@개", String(group.members.count)))
+                .font(.caption).foregroundStyle(.secondary)
+            if let first = group.members.first {
+                Text(first.text ?? "").lineLimit(2)
+            }
+        }.padding(.vertical, 3)
+    }
+
+    private func groupDetail(_ group: SubtitleTranslationGroup) -> some View {
+        let lookup = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let canRetranslate = SubtitleTranslationSupport.isAvailable &&
+            group.retranslationSources(in: items, duration: duration) != nil
+        return List {
+            Section {
+                groupSummary(group)
+                Button("그룹 모두 표시") { commit(group, .visibility(hidden: false)) }
+                    .disabled(group.anyLocked || group.members.allSatisfy { $0.hidden != true })
+                Button("그룹 모두 숨기기") { commit(group, .visibility(hidden: true)) }
+                    .disabled(group.anyLocked || group.allHidden)
+                Button("그룹 모두 잠그기") { commit(group, .lock(locked: true)) }
+                    .disabled(group.allLocked)
+                Button("그룹 모두 잠금 해제") { commit(group, .lock(locked: false)) }
+                    .disabled(!group.anyLocked)
+                Button("그룹 다시 번역") { if !onRetranslate(group) { failed = true } }
+                    .disabled(!canRetranslate)
+                if !canRetranslate {
+                    Text("다시 번역하려면 지원 OS와 잠금·숨김이 없는 번역본, 시간이 일치하는 원문 연결이 모두 필요합니다. 이전 그룹의 원문은 자동 추정하지 않습니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Button("그룹 SRT 내보내기") { if !onExport(group) { failed = true } }
+                Text("그룹 SRT에는 숨긴 번역 자막도 포함됩니다.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("원문 및 번역") {
+                ForEach(group.members) { member in
+                    memberRow(member, source: member.subtitleTranslationSourceID.flatMap { lookup[$0] })
+                }
+            }
+            Section {
+                Button("그룹 해제") { pendingUngroup = group }.disabled(group.anyLocked)
+                Button("번역 그룹 삭제", role: .destructive) { pendingDelete = group }.disabled(group.anyLocked)
+            }
+        }
+        .navigationTitle("번역 그룹 관리")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func memberRow(_ member: CanvasOverlay, source: CanvasOverlay?) -> some View {
+        let interval = member.interval(duration: duration)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: interval.lowerBound.timeLabel + " – " + interval.upperBound.timeLabel)
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            if let source {
+                Text("원문").font(.caption).foregroundStyle(.secondary)
+                Text(source.text ?? "").font(.subheadline)
+                if source.interval(duration: duration) != interval {
+                    Text("원문과 번역 시간이 다릅니다.").font(.caption).foregroundStyle(.orange)
+                }
+            } else {
+                Text("연결된 원문 없음").font(.caption).foregroundStyle(.secondary)
+            }
+            Text("번역 내용").font(.caption).foregroundStyle(.secondary)
+            Text(member.text ?? "")
+            HStack {
+                if member.hidden == true { Label("숨김", systemImage: "eye.slash") }
+                if member.locked == true { Label("잠금", systemImage: "lock") }
+            }.font(.caption).foregroundStyle(.secondary)
+        }.padding(.vertical, 4)
+    }
+
+    private func commit(_ group: SubtitleTranslationGroup, _ action: SubtitleGroupAction) {
+        guard onAction(group, action) else { failed = true; return }
+        if action == .delete || action == .ungroup { path = [] }
+    }
+}
 
 struct SubtitleDocument: FileDocument {
     static var readableContentTypes: [UTType] { [UTType(filenameExtension: "srt") ?? .plainText, .plainText] }

@@ -426,3 +426,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-36 — v1.1.99
 공유 iPhone/iPad/Mac Catalyst 코드에 7개 UI 언어 리소스 및 저장 실패 보호 적용. 정적 검사 통과; 플랫폼별 Xcode 빌드/실행/접근성·텍스트 넘침 검증 대기. Android 보류.
+
+## SUB-001/QA-37 v1.1.100
+공유 iPhone/iPad/Mac Catalyst 코드에 그룹 관리·SRT·문맥 번역/제자리 재번역 반영. 번역 OS 조건 기존 유지(iOS/iPadOS 18+, Catalyst 26+), 그룹 관리는 번역 미지원 OS에도 제공. Apple SDK·실기기 모델/레이아웃 검증 대기, Android 보류.

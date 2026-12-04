@@ -2086,6 +2086,171 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(unchanged.last?.textColor, caption.textColor)
     }
 
+    func testContextWindowsKeepTrackLanguageTimeAndScopeBoundaries() {
+        let row = UUID(), otherRow = UUID()
+        func caption(_ text: String, _ start: Double, _ language: String?, _ track: UUID? = nil) -> CanvasOverlay {
+            CanvasOverlay(text: text, x: 0.5, y: 0.8, textTrackID: track ?? row,
+                          visibleFrom: start, visibleUntil: start + 1,
+                          subtitleRole: "caption", subtitleLanguage: language)
+        }
+        let first = caption("We went", 0, "en")
+        let second = caption("to the park.", 1, "en")
+        let overlappingTrack = caption("Other track", 1, "en", otherRow)
+        let distant = caption("Later", 7, "en")
+        let japanese = caption("こんにちは", 8, "ja")
+        let unknown = caption("Unknown", 9, nil)
+        let items = [unknown, overlappingTrack, japanese, second, distant, first]
+        let plan = SubtitleContextWindow.plan(items, rows: [:], duration: 20, sourceLanguage: "", enabled: true)
+        XCTAssertEqual(plan.filter { $0.items.count > 1 }.map { $0.items.map(\.id) }, [[first.id, second.id]])
+        XCTAssertEqual(Set(plan.flatMap { $0.items.map(\.id) }), Set(items.map(\.id)))
+        XCTAssertEqual(plan.flatMap(\.items).count, items.count)
+        XCTAssertEqual(SubtitleContextWindow.plan(items, rows: [:], duration: 20, sourceLanguage: "", enabled: false).count, items.count)
+        let noMetadata = [caption("Good", 0, nil), caption("morning", 1, nil)]
+        XCTAssertEqual(SubtitleContextWindow.plan(noMetadata, rows: [:], duration: 20, sourceLanguage: "", enabled: true).count, 2)
+        XCTAssertEqual(SubtitleContextWindow.plan(noMetadata, rows: [:], duration: 20, sourceLanguage: "en", enabled: true).count, 1)
+        let separatedRows = [first.id: UUID(), second.id: UUID()]
+        XCTAssertEqual(SubtitleContextWindow.plan([first, second], rows: separatedRows, duration: 20, sourceLanguage: "en", enabled: true).count, 2)
+        var interposed = second; interposed.id = UUID(); interposed.visibleFrom = 0.5
+        XCTAssertEqual(SubtitleContextWindow.plan([first, interposed], rows: [:], duration: 20, sourceLanguage: "en", enabled: true).count, 2)
+    }
+
+    func testContextWindowBoundedAndRejectsChangedOrAmbiguousMarkers() throws {
+        let row = UUID()
+        let items = (0..<15).map { index in
+            CanvasOverlay(text: "Caption " + String(index), x: 0.5, y: 0.8, textTrackID: row,
+                          visibleFrom: Double(index), visibleUntil: Double(index + 1),
+                          subtitleRole: "caption", subtitleLanguage: "en")
+        }
+        let plan = SubtitleContextWindow.plan(items, rows: [:], duration: 20, sourceLanguage: "en", enabled: true)
+        XCTAssertEqual(plan.map { $0.items.count }, [6, 6, 3])
+        let window = SubtitleContextWindow(items: Array(items.prefix(2)))
+        XCTAssertEqual(window.markedText, "⟦1⟧ Caption 0\n⟦2⟧ Caption 1")
+        XCTAssertEqual(window.decode("⟦1⟧ 最初\n⟦2⟧ 次"), [items[0].id: "最初", items[1].id: "次"])
+        for invalid in ["first", "⟦1⟧ one", "⟦2⟧ two ⟦1⟧ one", "prefix ⟦1⟧ one ⟦2⟧ two",
+                        "⟦1⟧ one ⟦1⟧ duplicate ⟦2⟧ two", "⟦1⟧ one ⟦2⟧ ", "⟦1⟧ one ⟦2⟧ two ⟦3⟧ extra"] {
+            XCTAssertNil(window.decode(invalid), invalid)
+        }
+        var reserved = items[0]; reserved.text = "⟦1⟧ user text"
+        XCTAssertNil(SubtitleContextWindow(items: [reserved, items[1]]).markedText)
+        var long = items[0]; long.text = String(repeating: "あ", count: 1600)
+        XCTAssertNil(SubtitleContextWindow(items: [long, items[1]]).markedText)
+    }
+
+    func testTranslationGroupsTrackSourceIDsAndKeepOriginalRowsSeparate() throws {
+        let row = UUID()
+        let a = CanvasOverlay(text: "First", x: 0.5, y: 0.8, textTrackID: row, visibleFrom: 0, visibleUntil: 2, subtitleRole: "caption")
+        let b = CanvasOverlay(text: "Second", x: 0.5, y: 0.8, textTrackID: row, visibleFrom: 2, visibleUntil: 4, subtitleRole: "caption")
+        let title = CanvasOverlay(text: "Title", x: 0.5, y: 0.2, visibleFrom: 0, visibleUntil: 4)
+        let original = [a, b, title]
+        let next = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: original,
+            translated: ["一", "二", "タイトル"], to: original, options: SubtitleTranslationOptions(language: "ja")))
+        XCTAssertEqual(Array(next.prefix(3)), original)
+        let group = try XCTUnwrap(SubtitleTranslationGroup.groups(next, duration: 4).first)
+        XCTAssertEqual(group.members.count, 3)
+        XCTAssertEqual(group.languages, ["ja"])
+        XCTAssertEqual(Set(group.members.compactMap(\.subtitleTranslationSourceID)), Set(original.map(\.id)))
+        XCTAssertTrue(group.members.allSatisfy { $0.subtitleRole == "translation" })
+        let translatedA = try XCTUnwrap(group.members.first { $0.subtitleTranslationSourceID == a.id })
+        let translatedB = try XCTUnwrap(group.members.first { $0.subtitleTranslationSourceID == b.id })
+        XCTAssertEqual(translatedA.textTrackID, translatedB.textTrackID)
+        XCTAssertNotEqual(translatedA.textTrackID, row)
+        let encoded = try JSONEncoder.projectEncoder.encode(next)
+        XCTAssertEqual(try JSONDecoder.projectDecoder.decode([CanvasOverlay].self, from: encoded), next)
+        let second = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [a], translated: ["Uno"],
+            to: next, options: SubtitleTranslationOptions(language: "es")))
+        XCTAssertEqual(SubtitleTranslationGroup.groups(second, duration: 4).count, 2)
+    }
+
+    func testGroupActionsAreAtomicAndProtectOriginalsAndOtherGroups() throws {
+        let source = CanvasOverlay(text: "source", x: 0.5, y: 0.8, visibleFrom: 0, visibleUntil: 2)
+        let first = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [source], translated: ["One"],
+            to: [source], options: SubtitleTranslationOptions(language: "en")))
+        let all = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [source], translated: ["Eins"],
+            to: first, options: SubtitleTranslationOptions(language: "de")))
+        let group = try XCTUnwrap(SubtitleTranslationGroup.groups(all, duration: 2).first { $0.languages == ["en"] })
+        let hidden = try XCTUnwrap(SubtitleGroupPolicy.applying(.visibility(hidden: true), group: group, to: all, duration: 2))
+        let current = try XCTUnwrap(SubtitleTranslationGroup.groups(hidden, duration: 2).first { $0.id == group.id })
+        XCTAssertTrue(current.allHidden)
+        XCTAssertEqual(current.exportCues(duration: 2), [SubtitleCue(start: 0, end: 2, text: "One")])
+        XCTAssertEqual(hidden.first, source)
+        XCTAssertEqual(hidden.last, all.last)
+        XCTAssertNil(SubtitleGroupPolicy.applying(.delete, group: group, to: hidden, duration: 2))
+        let locked = try XCTUnwrap(SubtitleGroupPolicy.applying(.lock(locked: true), group: current, to: hidden, duration: 2))
+        let lockedGroup = try XCTUnwrap(SubtitleTranslationGroup.groups(locked, duration: 2).first { $0.id == group.id })
+        XCTAssertTrue(lockedGroup.allLocked)
+        let protectedActions: [SubtitleGroupAction] = [.delete, .ungroup, .visibility(hidden: false)]
+        for action in protectedActions {
+            XCTAssertNil(SubtitleGroupPolicy.applying(action, group: lockedGroup, to: locked, duration: 2))
+        }
+        let unlocked = try XCTUnwrap(SubtitleGroupPolicy.applying(.lock(locked: false), group: lockedGroup, to: locked, duration: 2))
+        let unlockedGroup = try XCTUnwrap(SubtitleTranslationGroup.groups(unlocked, duration: 2).first { $0.id == group.id })
+        let ungrouped = try XCTUnwrap(SubtitleGroupPolicy.applying(.ungroup, group: unlockedGroup, to: unlocked, duration: 2))
+        XCTAssertEqual(ungrouped.count, all.count)
+        XCTAssertNil(ungrouped[1].subtitleTranslationGroup)
+        XCTAssertEqual(ungrouped[1].subtitleTranslationSourceID, source.id)
+        XCTAssertEqual(try XCTUnwrap(SubtitleGroupPolicy.applying(.delete, group: unlockedGroup, to: unlocked, duration: 2)), [source, all[2]])
+    }
+
+    func testGroupRetranslationReplacesOnlyTextsAndRejectsStaleOrAmbiguousSources() throws {
+        let source = CanvasOverlay(text: "Original", x: 0.5, y: 0.8, visibleFrom: 0, visibleUntil: 2, subtitleRole: "caption")
+        let current = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [source], translated: ["原文"],
+            to: [source], options: SubtitleTranslationOptions(language: "ja")))
+        let group = try XCTUnwrap(SubtitleTranslationGroup.groups(current, duration: 3).first)
+        XCTAssertEqual(group.retranslationSources(in: current, duration: 3), [source])
+        let next = try XCTUnwrap(SubtitleGroupPolicy.replacing(group: group, original: [source], translated: ["Translated"],
+            language: "en", in: current, duration: 3))
+        XCTAssertEqual(next.first, source)
+        var expected = current[1]; expected.text = "Translated"; expected.subtitleLanguage = "en"
+        XCTAssertEqual(next[1], expected)
+        var stale = source; stale.text = "changed"
+        XCTAssertNil(SubtitleGroupPolicy.replacing(group: group, original: [source], translated: ["Translated"],
+            language: "en", in: [stale, current[1]], duration: 3))
+        var changedTime = source; changedTime.visibleUntil = 1
+        XCTAssertNil(group.retranslationSources(in: [changedTime, current[1]], duration: 3))
+        XCTAssertNil(group.retranslationSources(in: [current[1]], duration: 3))
+        var repeated = current[1]; repeated.id = UUID()
+        let repeatedGroup = try XCTUnwrap(SubtitleTranslationGroup.groups(current + [repeated], duration: 3).first)
+        XCTAssertNil(repeatedGroup.retranslationSources(in: current + [repeated], duration: 3))
+    }
+
+    func testGroupRetranslationUsesIdentityRatherThanResultOrder() throws {
+        let sources = [
+            CanvasOverlay(text: "First", x: 0.5, y: 0.8, visibleFrom: 0, visibleUntil: 2),
+            CanvasOverlay(text: "Second", x: 0.5, y: 0.8, visibleFrom: 2, visibleUntil: 4)
+        ]
+        let current = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: sources, translated: ["一", "二"],
+            to: sources, options: SubtitleTranslationOptions(language: "ja")))
+        let group = try XCTUnwrap(SubtitleTranslationGroup.groups(current, duration: 4).first)
+        let reversed = Array(sources.reversed())
+        let result = try XCTUnwrap(SubtitleGroupPolicy.replacing(group: group, original: reversed, translated: ["Deux", "Un"],
+            language: "fr", in: current, duration: 4))
+        XCTAssertEqual(Array(result.prefix(2)), sources)
+        XCTAssertEqual(result[2].text, "Un")
+        XCTAssertEqual(result[3].text, "Deux")
+        XCTAssertEqual(result.map(\.id), current.map(\.id))
+        let before = EditorSnapshot(clips: [], overlays: current, name: "Before")
+        let after = EditorSnapshot(clips: [], overlays: result, name: "After")
+        let data = try JSONEncoder.projectEncoder.encode(EditorHistory(undo: [before], redo: [after]))
+        let reopened = try JSONDecoder.projectDecoder.decode(EditorHistory.self, from: data)
+        XCTAssertEqual(reopened.undo.first?.overlays, current)
+        XCTAssertEqual(reopened.redo.first?.overlays, result)
+    }
+
+    func testLegacyTranslationGroupsDoNotGuessOriginalLinksAndCanBeManaged() throws {
+        let source = CanvasOverlay(text: "Original", x: 0.5, y: 0.8, visibleFrom: 0, visibleUntil: 2)
+        var legacy = CanvasOverlay(text: "Legacy", x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: 2)
+        legacy.subtitleLanguage = "en"; legacy.subtitleTranslationGroup = UUID()
+        let data = try JSONEncoder.projectEncoder.encode(legacy)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "subtitleTranslationSourceID")
+        let decoded = try JSONDecoder.projectDecoder.decode(CanvasOverlay.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(decoded.subtitleTranslationSourceID)
+        let items = [source, decoded]
+        let group = try XCTUnwrap(SubtitleTranslationGroup.groups(items, duration: 3).first)
+        XCTAssertNil(group.retranslationSources(in: items, duration: 3))
+        XCTAssertEqual(try XCTUnwrap(SubtitleGroupPolicy.applying(.delete, group: group, to: items, duration: 3)), [source])
+    }
+
     func testRepeatedTranslationAttemptsHaveIndependentIdentities() {
         let settings = SubtitleTranslationLanguageSettings(sourceLanguage: "ko", targetLanguage: "ja")
         let first = SubtitleTranslationAttempt(languages: settings)

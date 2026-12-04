@@ -174,6 +174,8 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var subtitleRole: String? = nil
     var subtitleLanguage: String? = nil
     var subtitleTranslationGroup: UUID? = nil
+    // 번역에 실제 사용한 원문 ID. 레거시 그룹은 nil이며 시간/문구로 추정하지 않습니다.
+    var subtitleTranslationSourceID: UUID? = nil
 
     mutating func applyTextStyle(from source: CanvasOverlay) {
         scale = source.scale; opacity = source.opacity; style = source.style

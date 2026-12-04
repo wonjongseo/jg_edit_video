@@ -91,3 +91,6 @@ AVMutableComposition에 클립/오디오 구간과 재생 속도를 순차 반�
 ## v1.1.99 QA-36
 - FrameLocalization은 언어별 Bundle 조회 캐시, 동적 포맷 및 모델별 displayLabel로 표시와 저장값을 분리한다. UI 키 2,842개/언어, strict 부채 0.
 - ProjectLibrary는 인덱스 후보 배열을 먼저 원자 저장한 다음 목록 게시; 실패 시 원본 보존. 신규 import/duplicate의 UUID 폴더 정리, editor persist 실패 시 화면 유지. 기존 별도 history revision 계약은 유지한다.
+
+## v1.1.100 SUB-001/QA-37
+SubtitleModels의 SubtitleContextWindow는 문맥 묶음 계획 및 엄격한 UUID 응답 매핑, SubtitleTranslationGroup/SubtitleGroupPolicy는 그룹 발견·원문 연결·잠금·재번역·SRT를 모델로 유지. EditorSubtitleViews는 on-device TranslationSession 요청/실패 시 기존 개별 경로와 그룹 UI, EditorLayerTools는 단일 커밋/Undo/저장 실패 원복. 선택형 출처 UUID로 기존 JSON 호환, 미확정 원문 추정 금지.

@@ -16,7 +16,7 @@ extension EditorView {
         !textMode && !textFocused && !previewLoading && previewError == nil &&
         player.currentItem != nil && previewObjectDraft == nil && advancedVisualDraft == nil &&
         timelineRenameID == nil && !importing && !audioBusy && !generatingCaptions &&
-        captionReview == nil && !showSubtitleTranslation && advancedTask == nil && !showExport
+        captionReview == nil && !showSubtitleTranslation && !showSubtitleGroups && advancedTask == nil && !showExport
     }
 
     var mediaMetadataKey: String { editorProject.mediaMetadataKey }

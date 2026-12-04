@@ -182,6 +182,7 @@ struct SubtitleTranslationLanguageSettings: Codable, Equatable {
 struct SubtitleTranslationAttempt: Identifiable, Equatable {
     let id = UUID()
     let languages: SubtitleTranslationLanguageSettings
+    var useContext = true
 }
 
 struct SubtitleTranslationOptions {
@@ -218,15 +219,16 @@ enum SubtitleTranslationPolicy {
 
     // 번역 확정 전에는 프로젝트를 건드리지 않으며 오래된 스냅샷도 적용하지 않습니다.
     static func applying(original: [CanvasOverlay], translated: [String], to current: [CanvasOverlay],
-                         options: SubtitleTranslationOptions) -> [CanvasOverlay]? {
-        guard !original.isEmpty, original.count == translated.count,
-              Set(original.map(\.id)).count == original.count,
-              original.allSatisfy({ current.contains($0) && $0.locked != true && $0.hidden != true }),
-              translated.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+                         options: SubtitleTranslationOptions, rows: [UUID: UUID] = [:]) -> [CanvasOverlay]? {
+        guard validResults(original: original, translated: translated, current: current),
+              !options.language.isEmpty, options.verticalOffset.isFinite,
+              options.scaleMultiplier.isFinite, options.scaleMultiplier > 0 else { return nil }
         var result = current
+        let indices = Dictionary(uniqueKeysWithValues: current.enumerated().map { ($0.element.id, $0.offset) })
         let group = UUID()
+        var groupRows: [UUID: UUID] = [:]
         for (item, text) in zip(original, translated) {
-            guard let index = result.firstIndex(where: { $0.id == item.id }) else { return nil }
+            guard let index = indices[item.id] else { return nil }
             var copy = item
             copy.text = text
             copy.subtitleLanguage = options.language
@@ -235,7 +237,14 @@ enum SubtitleTranslationPolicy {
             }
             if options.keepOriginal {
                 copy.id = UUID()
+                copy.subtitleRole = "translation"
                 copy.subtitleTranslationGroup = group
+                copy.subtitleTranslationSourceID = item.id
+                // 원문 행과 별도의 번역 행. 실제 원문 행이 같으면 번역도 같은 행에 배치합니다.
+                let row = rows[item.id] ?? item.textTrackID ?? item.id
+                let translatedRow = groupRows[row] ?? UUID()
+                groupRows[row] = translatedRow
+                copy.textTrackID = translatedRow
                 let offset = options.verticalOffset
                 copy.y = min(0.95, max(0.05, item.y + offset))
                 copy.motion = item.motion?.map { point in
@@ -253,5 +262,205 @@ enum SubtitleTranslationPolicy {
             if options.keepOriginal { result.append(copy) } else { result[index] = copy }
         }
         return result
+    }
+
+    static func validResults(original: [CanvasOverlay], translated: [String], current: [CanvasOverlay]) -> Bool {
+        guard !original.isEmpty, original.count == translated.count,
+              Set(original.map(\.id)).count == original.count,
+              Set(current.map(\.id)).count == current.count,
+              translated.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return false }
+        let byID = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+        return original.allSatisfy { byID[$0.id] == $0 && $0.locked != true && $0.hidden != true &&
+            !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+}
+
+// 같은 행의 인접 자막을 한 요청의 문맥으로 전달합니다. 자막 사이에 시간/
+// 언어/행 경계를 두고, 원문과 결과의 경계 식별자가 완전히 일치할 때만 채택합니다.
+struct SubtitleContextWindow {
+    let items: [CanvasOverlay]
+    static let maxItems = 6
+    static let maxUTF8Bytes = 3600
+    static let maxGap = 2.0
+
+    private static func marker(_ index: Int) -> String { "⟦" + String(index + 1) + "⟧" }
+
+    private static func canMark(_ text: String) -> Bool {
+        !text.contains("⟦") && !text.contains("⟧") && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var markedText: String? {
+        guard items.count > 1, items.count <= Self.maxItems,
+              items.allSatisfy({ Self.canMark($0.text ?? "") }) else { return nil }
+        let text = items.enumerated().map { Self.marker($0.offset) + " " + ($0.element.text ?? "") }.joined(separator: "\n")
+        return text.utf8.count <= Self.maxUTF8Bytes ? text : nil
+    }
+
+    func decode(_ translated: String) -> [UUID: String]? {
+        guard markedText != nil, Set(items.map(\.id)).count == items.count else { return nil }
+        var ranges: [Range<String.Index>] = []
+        var cursor = translated.startIndex
+        for index in items.indices {
+            guard let range = translated.range(of: Self.marker(index), range: cursor..<translated.endIndex) else { return nil }
+            if index == 0, !String(translated[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
+            ranges.append(range)
+            cursor = range.upperBound
+        }
+        var result: [UUID: String] = [:]
+        for index in items.indices {
+            let upper = index + 1 < ranges.count ? ranges[index + 1].lowerBound : translated.endIndex
+            let value = String(translated[ranges[index].upperBound..<upper]).trimmingCharacters(in: .whitespacesAndNewlines)
+            // 누락/변형/중복/재정렬된 경계나 빈 구간은 전체 창을 개별 번역합니다.
+            guard Self.canMark(value) else { return nil }
+            result[items[index].id] = value
+        }
+        return result
+    }
+
+    static func plan(_ items: [CanvasOverlay], rows: [UUID: UUID], duration: Double,
+                     sourceLanguage: String, enabled: Bool) -> [Self] {
+        guard enabled, duration.isFinite, duration > 0 else { return items.map { Self(items: [$0]) } }
+        func start(_ item: CanvasOverlay) -> Double { item.interval(duration: duration).lowerBound }
+        func earlier(_ a: CanvasOverlay, _ b: CanvasOverlay) -> Bool {
+            start(a) == start(b) ? a.id.uuidString < b.id.uuidString : start(a) < start(b)
+        }
+        func language(_ item: CanvasOverlay) -> String {
+            CaptionLanguageCatalog.canonicalIdentifier(item.subtitleLanguage ?? "")
+        }
+        let byRow = Dictionary(grouping: items) { rows[$0.id] ?? $0.textTrackID ?? $0.id }
+        var windows: [Self] = []
+        for row in byRow.values {
+            var pending: [CanvasOverlay] = []
+            func flush() {
+                if !pending.isEmpty { windows.append(Self(items: pending)); pending = [] }
+            }
+            for item in row.sorted(by: earlier) {
+                let interval = item.interval(duration: duration)
+                // 제목/스티커·분리된 언어·알 수 없는 자동 감지는 문맥 창에 섞지 않습니다.
+                let known = language(item)
+                guard item.subtitleRole == "caption" || item.subtitleRole == "translation",
+                      Self.canMark(item.text ?? ""), interval.upperBound > interval.lowerBound,
+                      !sourceLanguage.isEmpty || !known.isEmpty,
+                      (item.text ?? "").utf8.count < maxUTF8Bytes else {
+                    flush(); windows.append(Self(items: [item])); continue
+                }
+                if let previous = pending.last {
+                    let gap = start(item) - previous.interval(duration: duration).upperBound
+                    let candidate = Self(items: pending + [item])
+                    let knownLanguages = Set((pending + [item]).map(language).filter { !$0.isEmpty })
+                    let sameLanguage = knownLanguages.count <= 1
+                    if gap < -0.000001 || gap > maxGap || !sameLanguage || candidate.markedText == nil { flush() }
+                }
+                pending.append(item)
+            }
+            flush()
+        }
+        return windows.sorted { earlier($0.items[0], $1.items[0]) }
+    }
+}
+
+// 그룹은 적용 작업 단위입니다. 원문은 여러 그룹의 입력이 될 수 있으므로
+// 원문에 단일 그룹 ID를 강제하지 않고 번역본의 선택형 출처 ID로 연결합니다.
+struct SubtitleTranslationGroup: Identifiable, Equatable {
+    let id: UUID
+    let members: [CanvasOverlay]
+
+    var languages: [String] { Set(members.compactMap(\.subtitleLanguage).filter { !$0.isEmpty }).sorted() }
+    var anyLocked: Bool { members.contains { $0.locked == true } }
+    var allLocked: Bool { members.allSatisfy { $0.locked == true } }
+    var allHidden: Bool { members.allSatisfy { $0.hidden == true } }
+
+    // 명시적인 그룹 내보내기는 숨김 여부와 무관하게 해당 그룹만 내보냅니다.
+    func exportCues(duration: Double) -> [SubtitleCue] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        return members.compactMap { item in
+            guard let text = item.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            let interval = item.interval(duration: duration)
+            guard interval.upperBound > interval.lowerBound else { return nil }
+            return SubtitleCue(start: interval.lowerBound, end: interval.upperBound, text: text)
+        }
+    }
+
+    static func groups(_ items: [CanvasOverlay], duration: Double) -> [Self] {
+        let pairs = items.compactMap { item -> (UUID, CanvasOverlay)? in
+            // 이전 버전은 일반 텍스트 번역본에 role을 기록하지 않았습니다.
+            guard let group = item.subtitleTranslationGroup, item.text != nil,
+                  item.subtitleRole != "source", item.subtitleRole != "caption" else { return nil }
+            return (group, item)
+        }
+        func earlier(_ a: CanvasOverlay, _ b: CanvasOverlay) -> Bool {
+            let x = a.interval(duration: duration).lowerBound, y = b.interval(duration: duration).lowerBound
+            return x == y ? a.id.uuidString < b.id.uuidString : x < y
+        }
+        return Dictionary(grouping: pairs, by: { $0.0 }).map { entry in
+            Self(id: entry.key, members: entry.value.map { $0.1 }.sorted(by: earlier))
+        }.sorted { earlier($0.members[0], $1.members[0]) }
+    }
+
+    // 정확한 ID 연결과 1:1 원문이 모두 존재하는 경우에만 제자리 재번역합니다.
+    // 분할/복제·삭제·과거 그룹은 추정하지 않고 일반 번역/수동 수정으로 남겨 둡니다.
+    func retranslationSources(in items: [CanvasOverlay], duration: Double) -> [CanvasOverlay]? {
+        guard !anyLocked, !members.contains(where: { $0.hidden == true }),
+              Set(items.map(\.id)).count == items.count else { return nil }
+        let lookup = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let memberIDs = Set(members.map(\.id))
+        let sources = members.compactMap { member -> CanvasOverlay? in
+            guard let source = member.subtitleTranslationSourceID, !memberIDs.contains(source) else { return nil }
+            guard let original = lookup[source],
+                  original.interval(duration: duration) == member.interval(duration: duration) else { return nil }
+            return original
+        }
+        guard !sources.isEmpty, sources.count == members.count, Set(sources.map(\.id)).count == sources.count,
+              SubtitleTranslationPolicy.eligible(sources).count == sources.count else { return nil }
+        return sources
+    }
+}
+
+enum SubtitleGroupAction: Equatable {
+    case visibility(hidden: Bool)
+    case lock(locked: Bool)
+    case ungroup
+    case delete
+}
+
+enum SubtitleGroupPolicy {
+    static func applying(_ action: SubtitleGroupAction, group: SubtitleTranslationGroup,
+                         to current: [CanvasOverlay], duration: Double) -> [CanvasOverlay]? {
+        guard !group.members.isEmpty, Set(current.map(\.id)).count == current.count,
+              SubtitleTranslationGroup.groups(current, duration: duration).first(where: { $0.id == group.id }) == group else { return nil }
+        switch action {
+        case .lock: break
+        default: guard !group.anyLocked else { return nil }
+        }
+        let ids = Set(group.members.map(\.id))
+        if action == .delete { return current.filter { !ids.contains($0.id) } }
+        return current.map { member in
+            guard ids.contains(member.id) else { return member }
+            var copy = member
+            switch action {
+            case .visibility(let hidden): if (copy.hidden == true) != hidden { copy.hidden = hidden }
+            case .lock(let locked): if (copy.locked == true) != locked { copy.locked = locked }
+            case .ungroup: copy.subtitleTranslationGroup = nil
+            case .delete: break
+            }
+            return copy
+        }
+    }
+
+    static func replacing(group: SubtitleTranslationGroup, original: [CanvasOverlay], translated: [String],
+                          language: String, in current: [CanvasOverlay], duration: Double) -> [CanvasOverlay]? {
+        guard !language.isEmpty,
+              SubtitleTranslationGroup.groups(current, duration: duration).first(where: { $0.id == group.id }) == group,
+              let sources = group.retranslationSources(in: current, duration: duration),
+              Set(sources.map(\.id)) == Set(original.map(\.id)),
+              SubtitleTranslationPolicy.validResults(original: original, translated: translated, current: current) else { return nil }
+        let values = Dictionary(uniqueKeysWithValues: zip(original.map(\.id), translated))
+        let ids = Set(group.members.map(\.id))
+        return current.map { member in
+            guard ids.contains(member.id), let source = member.subtitleTranslationSourceID, let value = values[source] else { return member }
+            var copy = member
+            copy.text = value; copy.subtitleLanguage = language
+            return copy
+        }
     }
 }

@@ -2878,3 +2878,37 @@
 "편집 성능 · %@ · 메인 %@개 · PIP %@개 · 오버레이 %@개 · 오디오 %@개" = "Rendimiento · %@ · Principal %@ · PIP %@ · Superposiciones %@ · Audio %@";
 "현재 메모리: %@ · 발열 상태: %@" = "Memoria actual: %@ · Estado térmico: %@";
 "추가 위치 %@" = "Insertar en %@";
+
+/* QA-37: subtitle context and group management */
+"같은 트랙에서 이어지는 자막을 묶어 번역합니다. 자동 감지에서는 원본 언어 정보가 같은 자막만 묶습니다. 구분을 확인할 수 없으면 개별 번역합니다." = "Traduce juntas las secuencias de subtítulos de la misma pista. En la detección automática, solo agrupa subtítulos con la misma información del idioma original. Si no se pueden verificar los límites, se traducen por separado.";
+"그룹 SRT 내보내기" = "Exportar grupo como SRT";
+"그룹 다시 번역" = "Volver a traducir el grupo";
+"그룹 모두 숨기기" = "Ocultar todo el grupo";
+"그룹 모두 잠그기" = "Bloquear todo el grupo";
+"그룹 모두 잠금 해제" = "Desbloquear todo el grupo";
+"그룹 모두 표시" = "Mostrar todo el grupo";
+"그룹 연결만 해제합니다. 모든 자막과 원문 연결은 그대로 유지됩니다." = "Solo se deshace el grupo. Se conservan todos los subtítulos y sus vínculos con el original.";
+"그룹 해제" = "Desagrupar";
+"그룹을 변경할 수 없습니다" = "No se puede modificar el grupo";
+"그룹의 원문 전체를 다시 번역하며 기존 번역 자막의 위치와 스타일을 유지합니다." = "Vuelve a traducir todos los originales vinculados al grupo sin cambiar la posición ni el estilo de las traducciones existentes.";
+"그룹이나 원문이 변경되었거나 잠겨 있거나 저장하지 못했습니다. 다시 확인해 주세요." = "El grupo o el original ha cambiado, está bloqueado o no se ha podido guardar. Compruébalo de nuevo.";
+"다시 번역하려면 지원 OS와 잠금·숨김이 없는 번역본, 시간이 일치하는 원문 연결이 모두 필요합니다. 이전 그룹의 원문은 자동 추정하지 않습니다." = "Para volver a traducir se necesita un sistema compatible, traducciones visibles y desbloqueadas y originales vinculados con los mismos tiempos. No se infieren los originales de grupos antiguos.";
+"문맥 번역" = "Traducción contextual";
+"문맥 번역 %@개 · 개별 번역 %@개" = "%@ con contexto · %@ por separado";
+"번역 그룹 관리" = "Gestionar grupos de traducción";
+"번역 그룹 삭제" = "Eliminar grupo de traducción";
+"번역 그룹 없음" = "No hay grupos de traducción";
+"번역 그룹 해제" = "Desagrupar traducciones";
+"번역 그룹은 한 번의 번역으로 생성된 자막입니다. 원문은 별도로 보존되며 그룹 조작은 번역본에만 적용됩니다." = "Un grupo contiene los subtítulos generados en una sola traducción. Los originales se conservan por separado; las acciones del grupo solo afectan a las traducciones.";
+"번역 자막 %@개" = "%@ subtítulos traducidos";
+"번역 중 원본이 변경되었거나 결과가 비어 있거나 저장하지 못했습니다. 다시 확인해 주세요." = "El original cambió durante la traducción, hay un resultado vacío o no se pudo guardar. Compruébalo de nuevo.";
+"숨김" = "Oculto";
+"언어 정보 없음" = "Sin información de idioma";
+"연결된 원문 없음" = "Sin original vinculado";
+"원문" = "Texto original";
+"원문 및 번역" = "Originales y traducciones";
+"원문과 번역 시간이 다릅니다." = "Los tiempos del original y de la traducción no coinciden.";
+"원본과 번역을 함께 표시하도록 번역하면 그룹이 생성됩니다." = "Se crea un grupo al traducir con la opción de mostrar el original y la traducción juntos.";
+"이 그룹의 번역 자막만 삭제합니다. 원문과 다른 그룹은 유지됩니다." = "Elimina únicamente los subtítulos traducidos de este grupo. Los originales y otros grupos se conservan.";
+"이어지는 자막을 함께 번역" = "Traducir juntos los subtítulos consecutivos";
+"그룹 SRT에는 숨긴 번역 자막도 포함됩니다." = "El SRT del grupo también incluye los subtítulos traducidos ocultos.";
