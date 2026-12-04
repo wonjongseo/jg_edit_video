@@ -425,6 +425,28 @@ enum TimelineWorkspaceMath {
         return distance <= margin ? distance : nil
     }
 
+    // 짧은 막대의 시간 표시 폭은 늘리지 않고 양끝 손잡이만 바깥으로 분리합니다.
+    static func trimHandleOffset(width: CGFloat, leading: Bool) -> CGFloat {
+        guard width.isFinite, width > 0, width < 48 else { return 0 }
+        return leading ? -14 : 14
+    }
+
+    static func trimHandleHit(x: CGFloat, start: CGFloat, width: CGFloat) -> Bool? {
+        guard x.isFinite, start.isFinite, width.isFinite, width > 0 else { return nil }
+        let end = start + width
+        if width < 48 {
+            let left = x >= start - 14 && x <= start + 4
+            let right = x >= end - 4 && x <= end + 14
+            if left && right { return x <= start + width / 2 }
+            if left { return true }
+            if right { return false }
+            return nil
+        }
+        if x >= start, x <= start + 18 { return true }
+        if x >= end - 18, x <= end { return false }
+        return nil
+    }
+
     static func isVisible(_ range: ClosedRange<Double>, center: Double, width: CGFloat, pps: CGFloat) -> Bool {
         guard center.isFinite, width.isFinite, pps.isFinite, pps > 0 else { return true }
         let half = Double((max(0, width) / 2 + 80) / pps)

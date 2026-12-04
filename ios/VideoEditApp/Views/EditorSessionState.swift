@@ -121,6 +121,51 @@ enum TimelinePanTrim {
     case track(StudioTrack, Bool)
 }
 
+// 트림 중 손가락의 실제 변위와 연속 스크롤로 얻은 추가 변위를 분리합니다.
+struct TimelineTrimScrollSession {
+    let id = UUID()
+    let width: CGFloat
+    let pps: CGFloat
+    private(set) var fingerTranslation: CGFloat = 0
+    private(set) var scrollTranslation: CGFloat = 0
+    private(set) var pointerX: CGFloat?
+    private(set) var blockedDirection: Double = 0
+
+    init(width: CGFloat, pps: CGFloat) {
+        self.width = width
+        self.pps = pps
+    }
+
+    var effectiveTranslation: CGFloat { fingerTranslation + scrollTranslation }
+
+    mutating func recordFinger(translation: CGFloat, x: CGFloat) {
+        guard translation.isFinite, x.isFinite else { return }
+        let pointerChanged = pointerX.map { abs($0 - x) > 0.001 } ?? true
+        if abs(translation - fingerTranslation) > 0.001 || pointerChanged {
+            blockedDirection = 0
+        }
+        fingerTranslation = translation
+        pointerX = x
+    }
+
+    func nextStep(elapsed: Double) -> CGFloat? {
+        guard let pointerX, width.isFinite, width > 0, pps.isFinite, pps > 0 else { return nil }
+        let direction = TimelineWorkspaceMath.edgeDirection(x: pointerX, frame: CGRect(x: 0, y: 0, width: width, height: 1))
+        guard direction != 0, direction * blockedDirection <= 0 else { return nil }
+        let step = CGFloat(TimelineWorkspaceMath.edgeScrollSeconds(direction: direction, pps: pps, elapsed: elapsed)) * pps
+        return abs(step) > 0.001 ? step : nil
+    }
+
+    // 원본/프로젝트/최소 길이/오디오 간격 한계에 의해 실제 반영된 변위만 누적합니다.
+    // 제한에 걸린 방향은 다음 실제 손가락 이동 전까지 반복 갱신하지 않습니다.
+    mutating func accept(step: CGFloat, actual: CGFloat) {
+        guard step.isFinite, actual.isFinite, step != 0 else { return }
+        let accepted = step > 0 ? max(0, min(step, actual)) : min(0, max(step, actual))
+        scrollTranslation += accepted
+        if abs(accepted - step) > 0.001 { blockedDirection = step > 0 ? 1 : -1 }
+    }
+}
+
 enum TimelineTextDropTarget: Equatable {
     case existing(TrackKind)
     case new(before: TrackKind?)

@@ -260,8 +260,9 @@ assert importer.count("stillImage: false") == 3
 assert 'if clip.isStillImage || isLegacyPhotoCandidate(clip)' in video
 assert 'mainClipAction(clip.isStillImage ? "사진 길이" : "이전 사진 길이"' in video
 assert "updated.setPhotoDuration(" in video and "photoDurationClip(id)" in editor
-assert "shortPhoto = isPhotoLayer(row) && tileWidth < 48" in timeline
-assert "else if isPhotoLayer(row), x >= start - 8" in timeline
+assert "let shortClip = tileWidth < 48" in timeline
+assert "TimelineWorkspaceMath.trimHandleOffset(width: tileWidth" in timeline
+assert "TimelineWorkspaceMath.trimHandleHit(x: x, start: start, width: tileWidth)" in timeline
 assert "focused && keyboardVisible && !isDesktop" in theme
 assert "textUsesSoftwareKeyboardLayout" in text_ui and "keyboardWillShowNotification" in editor
 assert "EditorPlatformUI.control(64, 80)" in components and "EditorPlatformUI.control(44, 52)" in components
@@ -271,3 +272,26 @@ assert "testPhotoDurationMainAndPIPHaveIndependentLogicalLengths" in test_src
 assert "testImportedPhotoExtendedCompositionAndReopen" in test_src
 assert "testDesktopControlsAndPhysicalKeyboardPolicy" in test_src
 print("QA-29 static still-photo, desktop presentation and keyboard policy checks passed; Apple runtime verification remains required.")
+
+# QA-31: 동일 화면 속도·손잡이 연속 스크롤·누적 변위 제한·짧은 막대.
+session = (views / "EditorSessionState.swift").read_text()
+layout = (views / "EditorTimelineLayout.swift").read_text()
+model = (root / "VideoEditApp" / "Models" / "TimelineModels.swift").read_text()
+assert "TimelineWorkspaceMath.edgeScrollSeconds(direction: timelineEdgeDirection, pps: move.pps" in timeline
+assert "TimelineWorkspaceMath.edgeScrollSeconds(direction: timelineEdgeDirection, pps: pps" in timeline
+assert "timelineEdgeDirection * 0.06" not in timeline
+assert "TimelineWorkspaceMath.edgeScrollSeconds(direction: direction, pps: pps" in session
+assert ".task(id: timelineTrimScroll?.id)" in timeline
+assert "session.effectiveTranslation + step" in timeline and "session.accept(step: step, actual:" in timeline
+assert "translation + session.scrollTranslation" in timeline
+assert "timelineTrimScroll = nil" in timeline and editor.count("timelineTrimScroll = nil") >= 2
+assert "if widthChanged, timelinePanTrim != nil" in layout and "cancelActiveTimelineTrim()" in layout
+assert "configuration.onPanChange(translation, velocity, sampleTime, viewportX)" in layout
+assert "scrollTranslation += accepted" in session and "blockedDirection" in session
+assert "func trimHandleHit(" in model and "func trimHandleOffset(" in model
+for test in ("testTimelineTrimEdgeScrollUsesSamePixelSpeedAtEveryZoom",
+             "testTimelineTrimEdgeScrollStopsAtLimitsWithoutAccumulatingOvershoot",
+             "testTimelineTrimEdgeScrollChangesOnlySelectedBoundary",
+             "testShortTimelineTrimHandlesHaveSeparateHitTargetsWithoutChangingTimeWidth"):
+    assert "func " + test in test_src
+print("QA-31 static common edge scroll, trim/cancellation routing and short-handle regression registration passed.")

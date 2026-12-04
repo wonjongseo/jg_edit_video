@@ -404,7 +404,8 @@ extension EditorView {
                 if let hold = timelineHeldClip, hold.vertical == false, let move = hold.textMove {
                     guard !TimelineZoomLayout.fits(duration: move.duration, width: move.viewportWidth, zoom: move.pps / 60) else { continue }
                     let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
-                    let next = min(move.duration, max(0, center + timelineEdgeDirection * 0.06 * elapsed / 0.032))
+                    let step = TimelineWorkspaceMath.edgeScrollSeconds(direction: timelineEdgeDirection, pps: move.pps, elapsed: elapsed)
+                    let next = min(move.duration, max(0, center + step))
                     guard next != center else { continue }
                     timelineViewportOffset = next - playhead
                     trackDrag = move.previewDrag(center: next)
@@ -424,6 +425,18 @@ extension EditorView {
                 } else {
                     trackDrag?.delta = timelineMoveTranslation + timelineEdgeOffset
                 }
+            }
+        }
+        .task(id: timelineTrimScroll?.id) {
+            guard let id = timelineTrimScroll?.id else { return }
+            var previousTick = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled, timelineTrimScroll?.id == id {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                let elapsed = now - previousTick
+                previousTick = now
+                guard !Task.isCancelled, timelineTrimScroll?.id == id else { return }
+                advanceTimelineTrimEdge(elapsed: elapsed)
             }
         }
         .onChange(of: timelineScrubActive) { _, active in
@@ -490,40 +503,87 @@ extension EditorView {
                 timelineZoom = pps / 60
                 lastScale = timelineZoom
                 timelinePanTrim = timelineTrimTarget(at: point, labelWidth: labelWidth, width: width, pps: pps)
-                if timelinePanTrim == nil { beginTimelineScrub(width: width, pps: pps, includeOtherTracks: true) }
+                if timelinePanTrim != nil {
+                    timelineTrimScroll = TimelineTrimScrollSession(width: width, pps: pps)
+                } else {
+                    beginTimelineScrub(width: width, pps: pps, includeOtherTracks: true)
+                }
                 return true
             },
-            onPanChange: { translation, velocity, sampleTime in
-                if let target = timelinePanTrim {
-                    switch target {
-                    case .main(let clip, let leading): updateMainTrim(clip: clip, leading: leading, timelineWidth: width, translation: translation)
-                    case .track(let row, let leading): updateTrackTrim(row, leading: leading, translation: translation, pps: pps)
-                    }
+            onPanChange: { translation, velocity, sampleTime, pointerX in
+                if let target = timelinePanTrim, var session = timelineTrimScroll {
+                    session.recordFinger(translation: translation, x: pointerX)
+                    timelineTrimScroll = session
+                    updateTimelineTrim(target, translation: session.effectiveTranslation, width: session.width, pps: session.pps)
                 } else if let start = scrubStart {
                     updateSeekPosition(snappedTimelineDrag(start: start, translation: translation, pps: pps, velocity: velocity, sampleTime: sampleTime))
                     requestScrubPreview()
                 }
             },
             onPanFinish: { translation, velocity, sampleTime, cancelled in
-                if let target = timelinePanTrim {
-                    timelinePanTrim = nil
+                if let target = timelinePanTrim, let session = timelineTrimScroll {
                     if cancelled {
-                        cancelMainTrim()
-                        cancelTrackTrim()
-                        if !previewLoading { seekPreview(immediateStill: true) }
+                        cancelActiveTimelineTrim()
                     } else {
+                        // 마지막 이벤트의 실제 변위에 이미 확정된 스크롤 변위만 합산합니다.
+                        let effective = translation + session.scrollTranslation
+                        timelineTrimScroll = nil
+                        timelinePanTrim = nil
+                        updateTimelineTrim(target, translation: effective, width: session.width, pps: session.pps)
                         switch target {
                         case .main(let clip, let leading):
-                            updateMainTrim(clip: clip, leading: leading, timelineWidth: width, translation: translation)
                             finishMainTrim(clip: clip, leading: leading)
                         case .track(let row, let leading):
-                            finishTrackTrim(row, leading: leading, translation: translation, pps: pps)
+                            finishTrackTrim(row, leading: leading, translation: effective, pps: session.pps)
                         }
                     }
                 } else if let start = scrubStart {
                     finishTimelineScrub(at: cancelled ? playhead : snappedTimelineDrag(start: start, translation: translation, pps: pps, velocity: velocity, sampleTime: sampleTime, isEnding: true))
                 }
             })
+    }
+
+    func updateTimelineTrim(_ target: TimelinePanTrim, translation: CGFloat, width: CGFloat, pps: CGFloat) {
+        guard translation.isFinite, pps.isFinite, pps > 0 else { return }
+        switch target {
+        case .main(let clip, let leading):
+            updateMainTrim(clip: clip, leading: leading, timelineWidth: width, translation: translation)
+        case .track(let row, let leading):
+            updateTrackTrim(row, leading: leading, translation: translation, pps: pps, width: width)
+        }
+    }
+
+    // 메인 원본 트림은 배속을 반영한 시간, 그 외 레이어는 프로젝트 시간으로 비교합니다.
+    func activeTrimBoundary(_ target: TimelinePanTrim) -> Double? {
+        switch target {
+        case .main(let clip, let leading):
+            guard trimDragClipID == clip.id, let live = project.clips.first(where: { $0.id == clip.id }) else { return nil }
+            return (leading ? live.start : live.end) / min(10, max(0.25, live.speed))
+        case .track(let row, let leading):
+            guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return nil }
+            let range = displayRange(row)
+            return leading ? range.lowerBound : range.upperBound
+        }
+    }
+
+    func advanceTimelineTrimEdge(elapsed: Double) {
+        guard let target = timelinePanTrim, var session = timelineTrimScroll,
+              !TimelineZoomLayout.fits(duration: editorDuration, width: session.width, zoom: session.pps / 60),
+              let step = session.nextStep(elapsed: elapsed),
+              let before = activeTrimBoundary(target) else { return }
+        updateTimelineTrim(target, translation: session.effectiveTranslation + step, width: session.width, pps: session.pps)
+        guard let after = activeTrimBoundary(target) else { return }
+        session.accept(step: step, actual: CGFloat(after - before) * session.pps)
+        timelineTrimScroll = session
+    }
+
+    func cancelActiveTimelineTrim() {
+        timelineTrimScroll = nil
+        timelinePanTrim = nil
+        let hadMainTrim = trimDragClipID != nil
+        cancelMainTrim()
+        cancelTrackTrim()
+        if hadMainTrim, !previewLoading { seekPreview(immediateStill: true) }
     }
 
     var timelineSettingsMenu: some View {
@@ -1321,10 +1381,11 @@ extension EditorView {
         if audioTimelineTool == .keyframe, let draft = audioKeyframeDraft, draft.id == displayCue?.id { displayCue = draft }
         let annotations = TimelineAudioAnnotations(cue: displayCue, range: media.range)
         let draggingEdge = trackDrag?.id == row.id ? trackDrag?.leading : nil
+        let audioClipWidth = CGFloat(media.range.duration) * pps
         let leadingHandle = !moving && selected && canAdjust && row.editableEdges &&
-            ((slice.showsStart && slice.width >= 48) || draggingEdge == true)
+            (slice.showsStart || draggingEdge == true)
         let trailingHandle = !moving && selected && canAdjust && row.editableEdges &&
-            ((slice.showsEnd && slice.width >= 48) || draggingEdge == false)
+            (slice.showsEnd || draggingEdge == false)
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Image(systemName: moving ? "arrow.left.and.right" : locked ? "lock.fill" : muted ? "speaker.slash.fill" : row.icon)
@@ -1359,11 +1420,13 @@ extension EditorView {
         .overlay(alignment: .leading) {
             if leadingHandle {
                 laneHandle(row, leading: true, pps: pps, height: height)
+                    .offset(x: TimelineWorkspaceMath.trimHandleOffset(width: audioClipWidth, leading: true))
             }
         }
         .overlay(alignment: .trailing) {
             if trailingHandle {
                 laneHandle(row, leading: false, pps: pps, height: height)
+                    .offset(x: TimelineWorkspaceMath.trimHandleOffset(width: audioClipWidth, leading: false))
             }
         }
         .overlay {
@@ -1429,20 +1492,19 @@ extension EditorView {
         let hidden = isTrackHidden(row.id)
         let tileWidth = TimelineWorkspaceMath.standardClipWidth(duration: range.upperBound - range.lowerBound,
                                                                  pps: pps, grouped: row.laneID != nil)
-        let shortPhoto = isPhotoLayer(row) && tileWidth < 48
-        let showHandles = !lifted && selected && canAdjust && row.editableEdges && (tileWidth >= 48 || shortPhoto)
-        let handleWidth: CGFloat = shortPhoto ? min(18, tileWidth / 3) : 18
+        let shortClip = tileWidth < 48
+        let showHandles = !lifted && selected && canAdjust && row.editableEdges
         let clipIcon = lifted ? (timelineHeldClip?.vertical == true ? "arrow.up.and.down" : "arrow.left.and.right") :
             locked ? "lock.fill" : hidden ? "eye.slash.fill" : row.icon
         let offset = TimelineWorkspaceMath.clipStartX(time: range.lowerBound,
             center: timelineRenderCenter(width: width, pps: pps), width: width, pps: pps)
         return HStack(spacing: 0) {
-                if showHandles { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4), width: handleWidth) }
+                if showHandles && !shortClip { laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4)) }
                 HStack(spacing: 4) {
                     Image(systemName: clipIcon).font(.system(size: 10, weight: .medium))
                     Text(moving && row.icon == "textformat" ? String(format: "%.2f초", range.lowerBound) : row.title)
                         .font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                }.padding(.horizontal, shortPhoto ? 0 : 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).clipped()
+                }.padding(.horizontal, shortClip ? 0 : 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).clipped()
                 .contentShape(Rectangle())
     
                 .simultaneousGesture(TapGesture().onEnded { _ in
@@ -1458,7 +1520,7 @@ extension EditorView {
                     contextualMoreTrack = nil
                     beginTextMode(item, tab: "입력")
                 })
-                if showHandles { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4), width: handleWidth) }
+                if showHandles && !shortClip { laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4)) }
             }
             .frame(width: tileWidth, height: max(22, laneHeight - 4))
             .foregroundStyle(row.color)
@@ -1476,6 +1538,18 @@ extension EditorView {
                     let target = motionTarget(for: row.id)
                     let interactive = motionDraft == nil && target != nil && !locked && !hidden
                     motionTimelineMarkers(times: visualTrackKeyTimes(row), range: range, pps: pps, active: interactive, markerY: 5, visualTarget: target)
+                }
+            }
+            .overlay(alignment: .leading) {
+                if showHandles && shortClip {
+                    laneHandle(row, leading: true, pps: pps, height: max(22, laneHeight - 4))
+                        .offset(x: TimelineWorkspaceMath.trimHandleOffset(width: tileWidth, leading: true))
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if showHandles && shortClip {
+                    laneHandle(row, leading: false, pps: pps, height: max(22, laneHeight - 4))
+                        .offset(x: TimelineWorkspaceMath.trimHandleOffset(width: tileWidth, leading: false))
                 }
             }
             .background { textClipHitFrame(row) }
@@ -1563,11 +1637,6 @@ extension EditorView {
         }
     }
 
-    func isPhotoLayer(_ row: StudioTrack) -> Bool {
-        guard case .pip(let id) = row.id else { return false }
-        return project.videoLayers?.first(where: { $0.id == id })?.clip.isStillImage == true
-    }
-
     func laneHandle(_ row: StudioTrack, leading: Bool, pps: CGFloat, height: CGFloat = 34, width: CGFloat = 18) -> some View {
         RoundedRectangle(cornerRadius: 2).fill(trackDrag?.id == row.id && trackDrag?.leading == leading ? Color.red : AppTheme.accent).frame(width: 4, height: max(22, height - 12))
             .frame(width: width, height: height).contentShape(Rectangle())
@@ -1634,16 +1703,11 @@ extension EditorView {
                 }
             }
             let start = position(row.start)
-            let tileWidth = row.icon == "textformat" || isPhotoLayer(row) ?
-                TimelineWorkspaceMath.standardClipWidth(duration: row.end - row.start, pps: pps, grouped: row.laneID != nil) :
-                position(row.end) - start
-            let end = start + tileWidth
-            if tileWidth >= 48 {
-                if x >= start, x <= start + 18 { return .track(row, true) }
-                if x >= end - 18, x <= end { return .track(row, false) }
-            } else if isPhotoLayer(row), x >= start - 8, x <= end + 8 {
-                // 전체 보기에서 3초짜리 사진 막대가 48pt 미만이어도 두 경계를 조절할 수 있습니다.
-                return .track(row, abs(x - start) <= abs(x - end))
+            let tileWidth = timelineAudioMedia(row, display: displayRange(row)) != nil ?
+                position(row.end) - start :
+                TimelineWorkspaceMath.standardClipWidth(duration: row.end - row.start, pps: pps, grouped: row.laneID != nil)
+            if let leading = TimelineWorkspaceMath.trimHandleHit(x: x, start: start, width: tileWidth) {
+                return .track(row, leading)
             }
         }
         return nil
@@ -1864,7 +1928,7 @@ extension EditorView {
         if let row = studioTracks.first(where: { $0.id == .overlay(move.id) }) { selectTrack(row) }
     }
 
-    func updateTrackTrim(_ row: StudioTrack, leading: Bool, translation: CGFloat, pps: CGFloat) {
+    func updateTrackTrim(_ row: StudioTrack, leading: Bool, translation: CGFloat, pps: CGFloat, width: CGFloat) {
             guard motionDraft == nil, audioTimelineTool != .keyframe, trimDragClipID == nil,
                   (scrubStart == nil || (trackDrag?.id == row.id && trackDrag?.leading == leading)),
                   clipDragID == nil, !isLinkedOriginalTrack(row.id), !isTrackLocked(row.id), trackRowDrag == nil,
@@ -1880,7 +1944,7 @@ extension EditorView {
             trackDrag?.delta = Double(translation / pps)
             let range = displayRange(row)
             followTrimEdge(start: range.lowerBound, end: range.upperBound, leading: leading,
-                           width: timelineViewportFrame.width, pps: pps)
+                           width: width, pps: pps)
             if case .pip(let id) = row.id {
                 requestPIPTrimFrame(id: id, row: row, leading: leading)
             } else {

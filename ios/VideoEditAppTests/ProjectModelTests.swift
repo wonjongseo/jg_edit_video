@@ -1795,6 +1795,86 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(TimelineWorkspaceMath.edgeDirection(x: 0, frame: .zero), 0)
     }
 
+    func testTimelineTrimEdgeScrollUsesSamePixelSpeedAtEveryZoom() throws {
+        for pps in [CGFloat(15), 60, 240] {
+            var session = TimelineTrimScrollSession(width: 300, pps: pps)
+            XCTAssertNil(session.nextStep(elapsed: 0.016))
+            session.recordFinger(translation: 12, x: 300)
+            let right = try XCTUnwrap(session.nextStep(elapsed: 0.016))
+            XCTAssertEqual(right, 19.2, accuracy: 0.001)
+            let move = TimelineWorkspaceMath.edgeScrollSeconds(direction: 1, pps: pps, elapsed: 0.016)
+            XCTAssertEqual(right / pps, CGFloat(move), accuracy: 0.000001)
+            session.accept(step: right, actual: right)
+            XCTAssertEqual(session.effectiveTranslation, 31.2, accuracy: 0.001)
+            session.recordFinger(translation: 15, x: 150)
+            XCTAssertNil(session.nextStep(elapsed: 0.016))
+            XCTAssertEqual(session.effectiveTranslation, 34.2, accuracy: 0.001)
+            session.recordFinger(translation: -10, x: 0)
+            let left = try XCTUnwrap(session.nextStep(elapsed: 0.016))
+            XCTAssertEqual(left, -19.2, accuracy: 0.001)
+        }
+    }
+
+    func testTimelineTrimEdgeScrollStopsAtLimitsWithoutAccumulatingOvershoot() throws {
+        var session = TimelineTrimScrollSession(width: 300, pps: 60)
+        session.recordFinger(translation: 22, x: 299)
+        let step = try XCTUnwrap(session.nextStep(elapsed: 0.016))
+        session.accept(step: step, actual: 3)
+        XCTAssertEqual(session.scrollTranslation, 3, accuracy: 0.001)
+        XCTAssertEqual(session.effectiveTranslation, 25, accuracy: 0.001)
+        XCTAssertNil(session.nextStep(elapsed: 0.016))
+        session.recordFinger(translation: 22, x: 299)
+        XCTAssertNil(session.nextStep(elapsed: 0.016))
+        session.recordFinger(translation: 18, x: 295)
+        let resumed = try XCTUnwrap(session.nextStep(elapsed: 0.016))
+        session.accept(step: resumed, actual: 0)
+        XCTAssertEqual(session.scrollTranslation, 3, accuracy: 0.001)
+        XCTAssertNil(session.nextStep(elapsed: 0.016))
+        session.recordFinger(translation: -20, x: 0)
+        let reverse = try XCTUnwrap(session.nextStep(elapsed: 0.016))
+        session.accept(step: reverse, actual: -2)
+        XCTAssertEqual(session.scrollTranslation, 1, accuracy: 0.001)
+        XCTAssertNil(session.nextStep(elapsed: 0.016))
+    }
+
+    func testTimelineTrimEdgeScrollChangesOnlySelectedBoundary() throws {
+        let id = TrackKind.overlay(UUID())
+        for leading in [true, false] {
+            var session = TimelineTrimScrollSession(width: 300, pps: 60)
+            session.recordFinger(translation: 0, x: leading ? 0 : 300)
+            var drag = TrackDrag(id: id, start: 3, end: 5, leading: leading)
+            for _ in 0..<100 {
+                guard let step = session.nextStep(elapsed: 0.016) else { break }
+                let before = drag.displayRange(duration: 12)
+                drag.delta = Double((session.effectiveTranslation + step) / session.pps)
+                let after = drag.displayRange(duration: 12)
+                let delta = leading ? after.lowerBound - before.lowerBound : after.upperBound - before.upperBound
+                session.accept(step: step, actual: CGFloat(delta) * session.pps)
+            }
+            drag.delta = Double(session.effectiveTranslation / session.pps)
+            let result = drag.displayRange(duration: 12)
+            XCTAssertEqual(result.lowerBound, leading ? 0 : 3, accuracy: 0.000001)
+            XCTAssertEqual(result.upperBound, leading ? 5 : 12, accuracy: 0.000001)
+            XCTAssertNil(session.nextStep(elapsed: 0.016))
+        }
+    }
+
+    func testShortTimelineTrimHandlesHaveSeparateHitTargetsWithoutChangingTimeWidth() {
+        let width = TimelineWorkspaceMath.standardClipWidth(duration: 0.1, pps: 20, grouped: true)
+        XCTAssertEqual(width, 1)
+        XCTAssertEqual(TimelineWorkspaceMath.trimHandleOffset(width: width, leading: true), -14)
+        XCTAssertEqual(TimelineWorkspaceMath.trimHandleOffset(width: width, leading: false), 14)
+        XCTAssertEqual(TimelineWorkspaceMath.trimHandleHit(x: 95, start: 100, width: width), true)
+        XCTAssertEqual(TimelineWorkspaceMath.trimHandleHit(x: 106, start: 100, width: width), false)
+        XCTAssertEqual(TimelineWorkspaceMath.trimHandleHit(x: 100.25, start: 100, width: width), true)
+        XCTAssertEqual(TimelineWorkspaceMath.trimHandleHit(x: 100.75, start: 100, width: width), false)
+        XCTAssertNil(TimelineWorkspaceMath.trimHandleHit(x: 80, start: 100, width: width))
+        XCTAssertNil(TimelineWorkspaceMath.trimHandleHit(x: 120, start: 100, width: 40))
+        XCTAssertNil(TimelineWorkspaceMath.trimHandleHit(x: 150, start: 100, width: 100))
+        XCTAssertEqual(TimelineWorkspaceMath.trimHandleHit(x: 110, start: 100, width: 100), true)
+        XCTAssertEqual(TimelineWorkspaceMath.trimHandleHit(x: 192, start: 100, width: 100), false)
+    }
+
     func testTimelineTrackNamesRoundTripAndHistory() throws {
         var project = EditProject(name: "timeline", clips: [])
         let legacy = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))

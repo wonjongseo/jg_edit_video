@@ -24,3 +24,5 @@ jobs:
         run: |
           python3 ios/scripts/verify_auto_edit_caption_platforms.py
           python3 ios/scripts/verify_editor_recent_layout.py
+      - name: Verify timeline edge scroll and trim routing
+        run: python3 ios/scripts/verify_editor_architecture.py

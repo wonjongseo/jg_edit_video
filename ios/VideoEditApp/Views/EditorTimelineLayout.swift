@@ -330,6 +330,9 @@ extension EditorView {
             if widthChanged, timelineHeldClip != nil {
                 finishHeldTimelineClip(.zero, cancelled: true, pps: timelineZoom * 60)
             }
+            if widthChanged, timelinePanTrim != nil {
+                cancelActiveTimelineTrim()
+            }
             if widthChanged, trackRowGestureActive {
                 finishTrackHeaderReorder(translation: .zero, cancelled: true)
             }
@@ -871,7 +874,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let allowsEdgeScroll: () -> Bool
     let canBeginPan: () -> Bool
     let onPanBegin: (CGPoint) -> Bool
-    let onPanChange: (CGFloat, CGFloat, Double) -> Void
+    let onPanChange: (CGFloat, CGFloat, Double, CGFloat) -> Void
     let onPanFinish: (CGFloat, CGFloat, Double, Bool) -> Void
 
     static func canStartReorder(_ translation: CGPoint) -> Bool {
@@ -1069,16 +1072,18 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             let translation = recognizer.translation(in: scrollView).x
             let velocity = recognizer.velocity(in: scrollView).x
             let sampleTime = CACurrentMediaTime()
+            // 화면의 실제 손가락 위치는 시간축 이동·콘텐츠 좌표 변화와 독립적입니다.
+            let viewportX = recognizer.location(in: scrollView).x - scrollView.bounds.minX - configuration.labelWidth
             switch recognizer.state {
             case .began:
                 guard !started else { return }
                 panStarted = configuration.onPanBegin(panStartPoint)
                 lastPanTranslation = translation
-                if panStarted { configuration.onPanChange(translation, velocity, sampleTime) }
+                if panStarted { configuration.onPanChange(translation, velocity, sampleTime, viewportX) }
             case .changed:
                 guard panStarted else { return }
                 lastPanTranslation = translation
-                configuration.onPanChange(translation, velocity, sampleTime)
+                configuration.onPanChange(translation, velocity, sampleTime, viewportX)
             case .ended, .cancelled, .failed:
                 guard panStarted else { return }
                 panStarted = false
