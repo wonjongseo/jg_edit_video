@@ -2209,86 +2209,149 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
+    // SwiftUI의 큰 제네릭 표현식을 독립적인 타입 검사 경계로 분리합니다.
     func clipTile(_ clip: EditClip, timelineWidth: CGFloat, slice: TimelineMainClipSlice, segmentStart: Double, pps: CGFloat) -> some View {
-        let selected = selectedClipID == clip.id && selectedTrack == nil
-        let linked = videoHasOriginalAudio(clip) && clip.originalAudioDetached != true
-        let paired = linked && selectedTrack == .cue(clip.id)
+        let selected: Bool = selectedClipID == clip.id && selectedTrack == nil
+        let hasOriginalAudio: Bool = videoHasOriginalAudio(clip)
+        let linked: Bool = hasOriginalAudio && clip.originalAudioDetached != true
+        let paired: Bool = linked && selectedTrack == .cue(clip.id)
+        let showTrim: Bool = motionDraft == nil && (selected || trimDragClipID == clip.id)
+        let handleInset: CGFloat = max(0, (44 - slice.fullWidth) / 2)
+        let handleOffset: CGFloat = 22 + handleInset
+
         return ZStack {
-            ZStack(alignment: .bottomLeading) {
-                RoundedRectangle(cornerRadius: 7).fill(AppTheme.elevated)
-                ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
-                                   start: clip.isStillImage ? 0 : (trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.start ?? clip.start) : clip.start),
-                                   end: clip.isStillImage ? 0.05 : (trimDragClipID == clip.id ? (trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })?.end ?? clip.end) : clip.end),
-                                   viewportStart: Double(slice.localOffset),
-                                   fullClipWidth: slice.fullWidth,
-                                   densityViewportWidth: timelineWidth,
-                                   still: clip.isStillImage,
-                                   rotation: clip.rotationDegrees ?? 0, mirrored: clip.mirrored == true)
-                    .frame(width: slice.width, height: mainTimelineLaneHeight)
-                if slice.showsStart {
-                    Text(verbatim: [clip.displayDerivedEditLabel(language: editorLocale.identifier), clip.duration.timeLabel].compactMap { $0 }.joined(separator:" · ")).lineLimit(1).foregroundStyle(.white).font(.system(size: 9, weight: .medium, design: .monospaced)).padding(4).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).padding(5)
-                }
-            }.overlay(alignment: .topTrailing) {
-                if slice.showsEnd && videoHasOriginalAudio(clip) {
-                    Image(systemName: linked ? "link" : "link.badge.plus")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(linked ? Color.white : Color.orange)
-                        .padding(4)
-                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
-                        .padding(4)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            // 썸네일 로딩 전에도 각 클립의 영역/경계를 즉시 식별할 수 있습니다.
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
-                selected ? AppTheme.accent : paired ? AppTheme.accent.opacity(0.75) : AppTheme.secondaryText.opacity(0.36),
-                lineWidth: selected || paired ? 2 : 1))
-                .simultaneousGesture(TapGesture().onEnded {
-                    guard canSelectTimelineClipByTap else { return }
-                    selectMainTimelineClip(clip)
-                })
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(AppString.videoClipDurationValue.format( String(describing: clip.duration.timeLabel)) + (videoHasOriginalAudio(clip) ? FrameLocalization.text(linked ? AppString.originalAudioLinked.rawValue : AppString.originalAudioDetached.rawValue) : ""))
-                .accessibilityHint(AppString.tapToSelectAndHoldToReorder.localized)
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                .accessibilityAction {
-                    selectMainTimelineClip(clip)
-                }
-                .accessibilityAction(named: Text(AppString.transitionFromPreviousClip.localized)) {
-                    if let index = project.clips.firstIndex(where: { $0.id == clip.id }), index > 0 {
-                        beginTransitionEditor(leftID: project.clips[index - 1].id, rightID: clip.id)
-                    }
-                }
-                .accessibilityAction(named: Text(AppString.transitionToNextClip.localized)) {
-                    if let index = project.clips.firstIndex(where: { $0.id == clip.id }), index + 1 < project.clips.count {
-                        beginTransitionEditor(leftID: clip.id, rightID: project.clips[index + 1].id)
-                    }
-                }
+            accessibleClipTileFace(clip, timelineWidth: timelineWidth, slice: slice,
+                                   selected: selected, paired: paired, linked: linked, hasOriginalAudio: hasOriginalAudio)
         }
         .overlay(alignment: .leading) {
-            if slice.showsStart && motionDraft == nil && (selected || trimDragClipID == clip.id) {
-                trimHandle(clip: clip, leading: true, timelineWidth: timelineWidth)
-                    .frame(width: 44, height: mainTimelineLaneHeight).offset(x: -22 - max(0, (44 - slice.fullWidth) / 2))
-            }
+            clipTileTrimHandle(clip, leading: true, timelineWidth: timelineWidth,
+                               visible: slice.showsStart && showTrim, offset: -handleOffset)
         }
         .overlay(alignment: .trailing) {
-            if slice.showsEnd && motionDraft == nil && (selected || trimDragClipID == clip.id) {
-                trimHandle(clip: clip, leading: false, timelineWidth: timelineWidth)
-                    .frame(width: 44, height: mainTimelineLaneHeight).offset(x: 22 + max(0, (44 - slice.fullWidth) / 2))
-            }
+            clipTileTrimHandle(clip, leading: false, timelineWidth: timelineWidth,
+                               visible: slice.showsEnd && showTrim, offset: handleOffset)
         }
         .overlay(alignment: .top) {
-            let range = segmentStart...(segmentStart+clip.duration)
-            let viewportRange = slice.visibleTime(start: segmentStart, duration: clip.duration)
-            if let draft = motionDraft, draft.target == .main(clip.id) {
-                motionTimelineMarkers(times:draft.times.map { draft.globalTime($0) },
-                                      range:range,pps:pps,active:true,markerY:7,mainClipID:clip.id,viewportRange:viewportRange)
-            } else if clip.mainMotion != nil {
-                let keys = editorProject.mainClipIndex.start(of: clip.id) == segmentStart ?
-                    editorProject.mainKeyTimes[clip.id] ?? [] : TimelineVisualKeyTimes.main(clip, start: segmentStart)
-                motionTimelineMarkers(times:keys, range:range,pps:pps,active:motionDraft == nil,markerY:7,mainClipID:clip.id,viewportRange:viewportRange)
+            clipTileMotionOverlay(clip, slice: slice, segmentStart: segmentStart, pps: pps)
+        }
+    }
+
+    private func clipTileThumbnails(_ clip: EditClip, timelineWidth: CGFloat, slice: TimelineMainClipSlice) -> some View {
+        let original: EditClip? = trimDragClipID == clip.id
+            ? trimUndoSnapshot?.clips.first(where: { $0.id == clip.id }) : nil
+        let still: Bool = clip.isStillImage
+        let start: Double = still ? 0 : (original?.start ?? clip.start)
+        let end: Double = still ? 0.05 : (original?.end ?? clip.end)
+        let strip = ClipThumbnailStrip(url: library.mediaURL(for: clip, projectID: project.id),
+                                      start: start, end: end,
+                                      viewportStart: Double(slice.localOffset),
+                                      fullClipWidth: slice.fullWidth, densityViewportWidth: timelineWidth,
+                                      still: still, rotation: clip.rotationDegrees ?? 0, mirrored: clip.mirrored == true)
+        return strip.frame(width: slice.width, height: mainTimelineLaneHeight)
+    }
+
+    private func clipTileDurationLabel(_ clip: EditClip) -> some View {
+        let duration: String = clip.duration.timeLabel
+        let derived: String? = clip.displayDerivedEditLabel(language: editorLocale.identifier)
+        let title: String = derived.map { $0 + " · " + duration } ?? duration
+        return Text(verbatim: title)
+            .lineLimit(1)
+            .foregroundStyle(.white)
+            .font(.system(size: 9, weight: .medium, design: .monospaced))
+            .padding(4)
+            .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+            .padding(5)
+    }
+
+    private func clipTileAudioBadge(linked: Bool) -> some View {
+        Image(systemName: linked ? "link" : "link.badge.plus")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(linked ? Color.white : Color.orange)
+            .padding(4)
+            .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+            .padding(4)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private func clipTileFace(_ clip: EditClip, timelineWidth: CGFloat, slice: TimelineMainClipSlice,
+                              selected: Bool, paired: Bool, linked: Bool, hasOriginalAudio: Bool) -> some View {
+        let border: Color = selected ? AppTheme.accent : (paired ? AppTheme.accent.opacity(0.75) : AppTheme.secondaryText.opacity(0.36))
+        let borderWidth: CGFloat = selected || paired ? 2 : 1
+        return ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 7).fill(AppTheme.elevated)
+            clipTileThumbnails(clip, timelineWidth: timelineWidth, slice: slice)
+            if slice.showsStart {
+                clipTileDurationLabel(clip)
             }
+        }
+        .overlay(alignment: .topTrailing) {
+            if slice.showsEnd && hasOriginalAudio {
+                clipTileAudioBadge(linked: linked)
+            }
+        }
+        // 썸네일 로딩 전에도 각 클립의 영역/경계를 즉시 식별할 수 있습니다.
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(border, lineWidth: borderWidth))
+    }
+
+    private func accessibleClipTileFace(_ clip: EditClip, timelineWidth: CGFloat, slice: TimelineMainClipSlice,
+                                        selected: Bool, paired: Bool, linked: Bool, hasOriginalAudio: Bool) -> some View {
+        let durationLabel: String = AppString.videoClipDurationValue.format(String(describing: clip.duration.timeLabel))
+        let audioLabel: String = hasOriginalAudio
+            ? (linked ? AppString.originalAudioLinked : AppString.originalAudioDetached).localized : ""
+        let label: String = durationLabel + audioLabel
+        let traits: AccessibilityTraits = selected ? [.isButton, .isSelected] : .isButton
+        let face = clipTileFace(clip, timelineWidth: timelineWidth, slice: slice,
+                               selected: selected, paired: paired, linked: linked, hasOriginalAudio: hasOriginalAudio)
+        let selectable = face.simultaneousGesture(TapGesture().onEnded {
+            guard canSelectTimelineClipByTap else { return }
+            selectMainTimelineClip(clip)
+        })
+        let accessible = selectable
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityHint(AppString.tapToSelectAndHoldToReorder.localized)
+            .accessibilityAddTraits(traits)
+            .accessibilityAction {
+                selectMainTimelineClip(clip)
+            }
+        return accessible
+            .accessibilityAction(named: Text(AppString.transitionFromPreviousClip.localized)) {
+                if let index = project.clips.firstIndex(where: { $0.id == clip.id }), index > 0 {
+                    beginTransitionEditor(leftID: project.clips[index - 1].id, rightID: clip.id)
+                }
+            }
+            .accessibilityAction(named: Text(AppString.transitionToNextClip.localized)) {
+                if let index = project.clips.firstIndex(where: { $0.id == clip.id }), index + 1 < project.clips.count {
+                    beginTransitionEditor(leftID: clip.id, rightID: project.clips[index + 1].id)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func clipTileTrimHandle(_ clip: EditClip, leading: Bool, timelineWidth: CGFloat,
+                                    visible: Bool, offset: CGFloat) -> some View {
+        if visible {
+            trimHandle(clip: clip, leading: leading, timelineWidth: timelineWidth)
+                .frame(width: 44, height: mainTimelineLaneHeight)
+                .offset(x: offset)
+        }
+    }
+
+    @ViewBuilder
+    private func clipTileMotionOverlay(_ clip: EditClip, slice: TimelineMainClipSlice,
+                                       segmentStart: Double, pps: CGFloat) -> some View {
+        let range: ClosedRange<Double> = segmentStart...(segmentStart + clip.duration)
+        let viewportRange = slice.visibleTime(start: segmentStart, duration: clip.duration)
+        if let draft = motionDraft, draft.target == .main(clip.id) {
+            let times: [Double] = draft.times.map { draft.globalTime($0) }
+            motionTimelineMarkers(times: times, range: range, pps: pps, active: true, markerY: 7,
+                                  mainClipID: clip.id, viewportRange: viewportRange)
+        } else if clip.mainMotion != nil {
+            let keys: [Double] = editorProject.mainClipIndex.start(of: clip.id) == segmentStart
+                ? (editorProject.mainKeyTimes[clip.id] ?? []) : TimelineVisualKeyTimes.main(clip, start: segmentStart)
+            motionTimelineMarkers(times: keys, range: range, pps: pps, active: motionDraft == nil, markerY: 7,
+                                  mainClipID: clip.id, viewportRange: viewportRange)
         }
     }
 

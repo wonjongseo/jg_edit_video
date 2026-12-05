@@ -331,8 +331,37 @@ assert "content(playing ? clock.time : fallback)" in preview_views
 assert "previewOverlayObject(item,canvas:canvas,time:time)" in preview_views
 assert "TimelineMainClipSlice.make(" in timeline and ".frame(width: slice.width)" in timeline
 assert "viewportStart: Double(slice.localOffset)" in timeline and "fullClipWidth: slice.fullWidth" in timeline
-assert "if slice.showsStart && motionDraft == nil" in timeline and "if slice.showsEnd && motionDraft == nil" in timeline
-assert "viewportRange:viewportRange" in timeline
+clip_tile = between(timeline, "func clipTile(_ clip:", "private func clipTileThumbnails(")
+assert "let showTrim: Bool = motionDraft == nil && (selected || trimDragClipID == clip.id)" in clip_tile
+assert "visible: slice.showsStart && showTrim, offset: -handleOffset" in clip_tile
+assert "visible: slice.showsEnd && showTrim, offset: handleOffset" in clip_tile
+assert "viewportRange: viewportRange" in timeline
+# QA-46: 메인 클립의 SwiftUI 타입 검사 경계와 이전 표시/제스처 계약.
+assert "let handleInset: CGFloat = max(0, (44 - slice.fullWidth) / 2)" in clip_tile
+assert "let handleOffset: CGFloat = 22 + handleInset" in clip_tile
+assert "accessibleClipTileFace(clip," in clip_tile and "clipTileMotionOverlay(clip," in clip_tile
+assert clip_tile.count("clipTileTrimHandle(clip,") == 2
+tile_thumbnails = between(timeline, "private func clipTileThumbnails(", "private func clipTileDurationLabel(")
+assert "trimUndoSnapshot?.clips.first(where: { $0.id == clip.id })" in tile_thumbnails
+assert "let start: Double = still ? 0 : (original?.start ?? clip.start)" in tile_thumbnails
+assert "let end: Double = still ? 0.05 : (original?.end ?? clip.end)" in tile_thumbnails
+assert "viewportStart: Double(slice.localOffset)" in tile_thumbnails and "fullClipWidth: slice.fullWidth" in tile_thumbnails
+tile_face = between(timeline, "private func clipTileFace(", "private func accessibleClipTileFace(")
+assert "if slice.showsStart" in tile_face and "if slice.showsEnd && hasOriginalAudio" in tile_face
+assert "selected || paired ? 2 : 1" in tile_face
+tile_accessible = between(timeline, "private func accessibleClipTileFace(", "private func clipTileTrimHandle(")
+assert "guard canSelectTimelineClipByTap" in tile_accessible and "selectMainTimelineClip(clip)" in tile_accessible
+assert "AppString.videoClipDurationValue.format(" in tile_accessible
+assert "AppString.transitionFromPreviousClip.localized" in tile_accessible and "AppString.transitionToNextClip.localized" in tile_accessible
+tile_trim = between(timeline, "private func clipTileTrimHandle(", "private func clipTileMotionOverlay(")
+assert "if visible" in tile_trim and "trimHandle(clip: clip, leading: leading, timelineWidth: timelineWidth)" in tile_trim
+assert ".frame(width: 44, height: mainTimelineLaneHeight)" in tile_trim and ".offset(x: offset)" in tile_trim
+tile_motion = between(timeline, "private func clipTileMotionOverlay(", "func trimFrameImage(")
+assert "draft.target == .main(clip.id)" in tile_motion and "editorProject.mainKeyTimes[clip.id]" in tile_motion
+assert "slice.visibleTime(start: segmentStart, duration: clip.duration)" in tile_motion
+assert tile_motion.count("viewportRange: viewportRange") == 2
+assert "AnyView" not in clip_tile
+print("QA-46 static clip tile type-check boundaries and interaction contract passed; Xcode build remains required.")
 assert "width - viewportStart" in media_views
 assert "TimelineDecodeGate(limit:1)" in media_views
 assert "TimelineWaveformCache.cached" in media_views and "TimelineThumbnailCache.cached" in media_views
@@ -374,7 +403,7 @@ for marker in ("spacing: 100", "spacing: 125", "spacing: 150", "duration >= 3600
                "systemFileNumber", "modificationDate", 'still ? "still" : cell.id'):
     assert marker in media_views, marker
 assert "static let thumbnails = TimelineDecodeGate(limit:1)" in media_views
-assert "still: clip.isStillImage" in timeline
+assert "let still: Bool = clip.isStillImage" in tile_thumbnails and "still: still" in tile_thumbnails
 assert "timelineThumbnailWorkBusy" in editor and "timelineZoomGestureActive" in timeline
 assert "thumbnailMemoryConstrained" in editor and "thumbnailMemoryWarning" in editor
 assert "TimelineThumbnailCache.clearMemory()" in editor and "TimelineThumbnailCache.clearMemory()" in playback
