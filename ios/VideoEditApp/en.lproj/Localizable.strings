@@ -2892,3 +2892,10 @@
 "ui.zoom_trails_radiating_from_the_center" = "Zoom trails radiating from the center";
 "ui.zooms_and_stretches_elastically" = "Zooms and stretches elastically.";
 "ui.zooms_in_sharply_for_an_instant" = "Zooms in sharply for an instant.";
+"ui.drag_select_media" = "Drag sideways to select or deselect multiple items.";
+"ui.replace_photo_selection_with_files" = "Import from Files instead of the selected photos and videos? Cancel file selection to keep them.";
+"ui.retrying_caption_range" = "Retrying a caption segment";
+"ui.caption_failed_ranges" = "Segments that could not be processed";
+"ui.caption_partial_failure" = "Some segments could not be processed. Completed captions and your edits are kept. You can retry only the failed segments.";
+"ui.caption_retry_failed_ranges" = "Retry failed segments only";
+"ui.caption_apply_partial" = "Some segments remain unprocessed. Apply only the completed captions?";

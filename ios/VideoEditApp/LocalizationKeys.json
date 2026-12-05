@@ -11570,5 +11570,33 @@
   "히어로": {
     "key": "ui.hero",
     "member": "hero"
+  },
+  "ui.drag_select_media": {
+    "key": "ui.drag_select_media",
+    "member": "dragSelectMedia"
+  },
+  "ui.replace_photo_selection_with_files": {
+    "key": "ui.replace_photo_selection_with_files",
+    "member": "replacePhotoSelectionWithFiles"
+  },
+  "ui.retrying_caption_range": {
+    "key": "ui.retrying_caption_range",
+    "member": "retryingCaptionRange"
+  },
+  "ui.caption_failed_ranges": {
+    "key": "ui.caption_failed_ranges",
+    "member": "captionFailedRanges"
+  },
+  "ui.caption_partial_failure": {
+    "key": "ui.caption_partial_failure",
+    "member": "captionPartialFailure"
+  },
+  "ui.caption_retry_failed_ranges": {
+    "key": "ui.caption_retry_failed_ranges",
+    "member": "captionRetryFailedRanges"
+  },
+  "ui.caption_apply_partial": {
+    "key": "ui.caption_apply_partial",
+    "member": "captionApplyPartial"
   }
 }

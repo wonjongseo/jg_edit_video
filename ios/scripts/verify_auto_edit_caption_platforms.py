@@ -19,7 +19,7 @@ apply = layer.split("func applyCaptionReview(", 1)[1].split("// MARK:", 1)[0]
 assert apply.index("captionReviewBase == editorProject") < apply.index("CaptionReviewRow.approved") < apply.index("pushUndo()")
 assert "project.canvasOverlays + captions" in apply and "Set(captions.map" in apply
 service = read("Views/EditorMediaServices.swift")
-assert "func mixedWindows(" in service and "start + 120" in service and "CaptionRecognitionPolicy.sourceSlice" in service
+assert "func recognitionWindows(" in service and "maximumChunkDuration - 2 * overlap" in service and "CaptionRecognitionPolicy.sourceSlice" in service
 assert "requiresOnDeviceRecognition = true" in service
 for name in ("Views/HomeView.swift", "Views/EditorCommands.swift"):
     assert "EditorPlatformUI.usesFileMediaPicker" in read(name)

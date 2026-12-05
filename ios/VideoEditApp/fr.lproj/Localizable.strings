@@ -2892,3 +2892,10 @@
 "ui.zoom_trails_radiating_from_the_center" = "Traînées de zoom rayonnant du centre";
 "ui.zooms_and_stretches_elastically" = "Zoome et s’étire avec élasticité.";
 "ui.zooms_in_sharply_for_an_instant" = "Zoome fortement pendant un instant.";
+"ui.drag_select_media" = "Balayez horizontalement pour sélectionner ou désélectionner plusieurs éléments.";
+"ui.replace_photo_selection_with_files" = "Importer depuis Fichiers plutôt que les photos et vidéos sélectionnées ? Annulez la sélection de fichiers pour les conserver.";
+"ui.retrying_caption_range" = "Nouvelle tentative sur un segment de sous-titres";
+"ui.caption_failed_ranges" = "Segments qui n’ont pas pu être traités";
+"ui.caption_partial_failure" = "Certains segments n’ont pas pu être traités. Les sous-titres terminés et vos modifications sont conservés. Vous pouvez réessayer uniquement les segments en échec.";
+"ui.caption_retry_failed_ranges" = "Réessayer uniquement les segments en échec";
+"ui.caption_apply_partial" = "Certains segments restent non traités. Appliquer uniquement les sous-titres terminés ?";

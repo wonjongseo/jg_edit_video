@@ -467,3 +467,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 ## 2026-12-05 — v1.1.108
 
 - QA-45: Apple 공통 Swift에서 타입 기반 AppString/의미 enum으로 표시와 ID를 분리한다. Android는 보류하고 재개 시 동일 의미와 안정적 ID 원칙을 적용한다.
+
+
+- QA-47: iPhone/iPad 미디어 사진첩·파일/드래그 UX 공통화, Mac Finder 유지. Apple 공통 자동 자막 안정화 및 오디오 전용 합성; Android 보류.

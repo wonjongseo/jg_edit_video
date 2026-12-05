@@ -609,12 +609,12 @@ enum CaptionRecognitionPolicy {
         return detail.domain == "kAFAssistantErrorDomain" && detail.code == 1110
     }
 
-    static func chunks(from: Double, to: Double) -> [Range<Double>] {
-        guard from.isFinite, to.isFinite, to > from else { return [] }
+    static func chunks(from: Double, to: Double, maximumDuration: Double = CaptionRecognitionPolicy.maximumChunkDuration) -> [Range<Double>] {
+        guard from.isFinite, to.isFinite, to > from, maximumDuration.isFinite, maximumDuration > 0 else { return [] }
         var result: [Range<Double>] = []
         var start = from
         while start < to {
-            let end = min(to, start + maximumChunkDuration)
+            let end = min(to, start + maximumDuration)
             guard end > start else { break }
             result.append(start..<end)
             start = end
@@ -622,17 +622,52 @@ enum CaptionRecognitionPolicy {
         return result
     }
 
-    static func mixedWindows(_ scope: Range<Double>) -> [Range<Double>] {
-        guard scope.lowerBound.isFinite, scope.upperBound.isFinite else { return [] }
-        var result: [Range<Double>] = []
-        var start = scope.lowerBound
-        while start < scope.upperBound {
-            let end = min(scope.upperBound, start + 120)
-            guard end > start else { break }
-            result.append(start..<end)
-            start = end
+    struct RecognitionWindow: Equatable {
+        let core: Range<Double>
+        let input: Range<Double>
+    }
+
+    static let overlap: Double = 1
+    static func recognitionWindows(core: Range<Double>, context: Range<Double>) -> [RecognitionWindow] {
+        guard core.lowerBound.isFinite, core.upperBound.isFinite,
+              context.lowerBound.isFinite, context.upperBound.isFinite else { return [] }
+        let lower = max(core.lowerBound, context.lowerBound)
+        let upper = min(core.upperBound, context.upperBound)
+        guard upper > lower else { return [] }
+        let length = maximumChunkDuration - 2 * overlap
+        return chunks(from: lower, to: upper, maximumDuration: length).map { window in
+            let readStart = max(context.lowerBound, window.lowerBound - overlap)
+            let readEnd = min(context.upperBound, window.upperBound + overlap)
+            return RecognitionWindow(core: window, input: readStart..<readEnd)
         }
-        return result
+    }
+
+    // 실제 인식 구간의 중앙 시각이 속한 core가 그 단어/구절의 소유자입니다.
+    // 중첩 입력을 읽더라도 같은 구절을 두 번 적용하지 않으며 실제 타임스탬프는 보존합니다.
+    static func ownedSegments(_ segments: [(String, Double, Double)], inputStart: Double,
+                              core: Range<Double>) -> [(String, Double, Double)] {
+        segments.filter { _, time, duration in
+            guard time.isFinite, duration.isFinite, time >= 0, duration >= 0 else { return false }
+            let midpoint = inputStart + time + duration / 2
+            return core.contains(midpoint)
+        }
+    }
+
+    // 재시도 범위만 읽되 원래 사용자가 지정한 범위를 벗어나지 않습니다.
+    static func workRanges(_ requested: [Range<Double>]?, in scope: Range<Double>) -> [Range<Double>] {
+        guard let requested else { return [scope] }
+        let sorted = requested.compactMap { range -> Range<Double>? in
+            let start = max(scope.lowerBound, range.lowerBound)
+            let end = min(scope.upperBound, range.upperBound)
+            return start.isFinite && end.isFinite && end > start ? start..<end : nil
+        }.sorted { $0.lowerBound < $1.lowerBound }
+        var merged: [Range<Double>] = []
+        for range in sorted {
+            if let previous = merged.last, range.lowerBound <= previous.upperBound {
+                merged[merged.count - 1] = previous.lowerBound..<max(previous.upperBound, range.upperBound)
+            } else { merged.append(range) }
+        }
+        return merged
     }
 
     // 프로젝트 시간의 선택 범위를 원본 트림/배속에 정확히 대응합니다.
@@ -853,11 +888,29 @@ final class CaptionRecognitionGate: @unchecked Sendable {
     func cancel() { finish(.failure(CancellationError()), cancelTask: true) }
 }
 
+enum CaptionRecognitionStage {
+    case preparingLanguage, downloadingLanguage, preparingAudio, recognizing, retrying
+
+    var titleKey: AppString {
+        switch self {
+        case .preparingLanguage: return .checkingSupportedLanguages
+        case .downloadingLanguage: return .downloadingLanguageModelFirstSetup
+        case .preparingAudio: return .autoCaptionsPreparingAudio
+        case .recognizing: return .autoCaptionsRecognizingSpeech
+        case .retrying: return .retryingCaptionRange
+        }
+    }
+}
+
 @MainActor
 enum OnDeviceCaptions {
-    static func transcribe(clips: [EditClip], projectID: UUID, library: ProjectLibrary, locale: String,
-                           sourceURL: URL? = nil, shortSegments: Bool = false,
-                           range: Range<Double>? = nil, progress: ((Double, Double) -> Void)? = nil) async throws -> [SubtitleCue] {
+    private struct RecognitionContext {
+        let recognizer: SFSpeechRecognizer?
+        let modernLocale: Locale?
+    }
+
+    private static func prepare(locale: String, stage: ((CaptionRecognitionStage) -> Void)?) async throws -> RecognitionContext {
+        stage?(.preparingLanguage)
         let permission = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
@@ -865,8 +918,6 @@ enum OnDeviceCaptions {
         guard permission == .authorized else { throw CaptionRecognitionError.permission }
         let requested = Locale(identifier: locale)
         let canonical = CaptionLanguageCatalog.canonicalIdentifier(locale).lowercased()
-        // Use the legacy engine's own locale identifier for fallback, even if
-        // the selection came from the newer engine with a different spelling.
         let legacyLocales = SFSpeechRecognizer.supportedLocales()
             .filter { CaptionLanguageCatalog.canonicalIdentifier($0.identifier).lowercased() == canonical }
             .sorted { $0.identifier < $1.identifier }
@@ -878,136 +929,218 @@ enum OnDeviceCaptions {
         var modernLocale: Locale?
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            do { modernLocale = try await prepareModernLocale(requested) }
+            do { modernLocale = try await prepareModernLocale(requested, stage: stage) }
             catch is CancellationError { throw CancellationError() }
             catch {
-                // Apple's system asset installation may fail offline. Never use server recognition.
+                try Task.checkCancellation()
                 if recognizer == nil { throw error }
             }
         }
         #endif
         guard recognizer != nil || modernLocale != nil else { throw CaptionRecognitionError.unavailable }
+        return RecognitionContext(recognizer: recognizer, modernLocale: modernLocale)
+    }
 
-        var output: [SubtitleCue] = []
-        var cursor = 0.0
+    private static func failure(_ range: Range<Double>, _ error: Error) -> CaptionFailedRange {
+        let detail = error as NSError
+        return CaptionFailedRange(range: range, detail: detail.localizedDescription + " (" + detail.domain + " " + String(detail.code) + ")")
+    }
+
+    // 한 코어에서 복구 가능한 엔진/디코드 실패는 한 번만 다시 시도합니다.
+    private static func retryWindow<T: Sendable>(stage: ((CaptionRecognitionStage) -> Void)?,
+                                      operation: @MainActor () async throws -> T) async throws -> T {
+        do { return try await operation() }
+        catch is CancellationError { throw CancellationError() }
+        catch {
+            try Task.checkCancellation()
+            stage?(.retrying)
+            try await Task.sleep(for: .milliseconds(250))
+            return try await operation()
+        }
+    }
+
+    static func transcribe(clips: [EditClip], projectID: UUID, library: ProjectLibrary, locale: String,
+                           shortSegments: Bool = false, range: Range<Double>? = nil,
+                           retryRanges: [Range<Double>]? = nil, stage: ((CaptionRecognitionStage) -> Void)? = nil,
+                           progress: ((Double, Double) -> Void)? = nil) async throws -> CaptionRecognitionResult {
         let fullDuration = clips.reduce(0.0) { $0 + $1.duration }
         guard let selection = CaptionRecognitionPolicy.scope(range, duration: fullDuration) else { throw CaptionRecognitionError.noAudio }
-        let total = selection.upperBound - selection.lowerBound
-        func report(_ position: Double) {
-            progress?(min(total, max(0, position - selection.lowerBound)), total)
+        let work = CaptionRecognitionPolicy.workRanges(retryRanges, in: selection)
+        let total = work.reduce(0.0) { $0 + $1.upperBound - $1.lowerBound }
+        let context = try await prepare(locale: locale, stage: stage)
+        var result = CaptionRecognitionResult()
+        var hasAudio = false
+        var completed = 0.0
+        stage?(.preparingAudio)
+        progress?(0, total)
+
+        for selectedRange in work {
+            var cursor = 0.0
+            let base = completed
+            func report(_ position: Double) {
+                progress?(min(total, base + max(0, min(selectedRange.upperBound, position) - selectedRange.lowerBound)), total)
+            }
+            for clip in clips {
+                try Task.checkCancellation()
+                let clipEnd = cursor + clip.duration
+                defer { cursor = clipEnd; report(cursor) }
+                guard let slice = CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: cursor, scope: selectedRange),
+                      let paddedScope = CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: cursor, scope: selection),
+                      !clip.isStillImage else { continue }
+                let rate = min(10, max(0.25, clip.speed))
+                func timeline(_ source: Double) -> Double { cursor + (source - clip.start) / rate }
+                let affectedStart = max(selectedRange.lowerBound, timeline(slice.lowerBound))
+                let affectedEnd = min(selectedRange.upperBound, timeline(slice.upperBound))
+                guard affectedEnd > affectedStart else { continue }
+                let affected = affectedStart..<affectedEnd
+                do {
+                    stage?(.preparingAudio)
+                    let url = library.mediaURL(for: clip, projectID: projectID)
+                    guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(clip.fileName) }
+                    let asset = AVURLAsset(url: url)
+                    guard let source = try await asset.loadTracks(withMediaType: .audio).first else { continue }
+                    let available = try await source.load(.timeRange)
+                    let lower = max(slice.lowerBound, available.start.seconds)
+                    let upper = min(slice.upperBound, available.end.seconds)
+                    let contextLower = max(paddedScope.lowerBound, available.start.seconds)
+                    let contextUpper = min(paddedScope.upperBound, available.end.seconds)
+                    guard upper > lower, contextUpper > contextLower else { continue }
+                    let windows = CaptionRecognitionPolicy.recognitionWindows(core: lower..<upper, context: contextLower..<contextUpper)
+                    for window in windows {
+                        try Task.checkCancellation()
+                        let a = CMTimeMaximum(available.start, CMTime(seconds: window.input.lowerBound, preferredTimescale: 60000))
+                        let b = CMTimeMinimum(available.end, CMTime(seconds: window.input.upperBound, preferredTimescale: 60000))
+                        guard a < b else { continue }
+                        hasAudio = true
+                        let failedRange = timeline(window.core.lowerBound)..<timeline(window.core.upperBound)
+                        do {
+                            let segments = try await retryWindow(stage: stage) {
+                                stage?(.preparingAudio)
+                                return try await transcribeChunk(source: source, range: CMTimeRange(start: a, end: b),
+                                    recognizer: context.recognizer, modernLocale: context.modernLocale, shortSegments: shortSegments, stage: stage)
+                            }
+                            try Task.checkCancellation()
+                            let owned = CaptionRecognitionPolicy.ownedSegments(segments, inputStart: a.seconds, core: window.core)
+                            result.cues.append(contentsOf: CaptionRecognitionPolicy.cues(segments: owned,
+                                sourceStart: a.seconds, sourceEnd: b.seconds, clipStart: clip.start,
+                                clipDuration: clip.duration, speed: clip.speed, cursor: cursor, locale: locale, shortSegments: shortSegments))
+                        } catch is CancellationError { throw CancellationError() }
+                        catch {
+                            try Task.checkCancellation()
+                            result.failures.append(failure(failedRange, error))
+                        }
+                        report(timeline(window.core.upperBound))
+                    }
+                } catch is CancellationError { throw CancellationError() }
+                catch {
+                    try Task.checkCancellation()
+                    result.failures.append(failure(affected, error))
+                }
+            }
+            completed += selectedRange.upperBound - selectedRange.lowerBound
+            progress?(completed, total)
         }
+        if retryRanges == nil && !hasAudio && result.failures.isEmpty { throw CaptionRecognitionError.noAudio }
+        return try finalized(result, selection: selection, isRetry: retryRanges != nil)
+    }
+
+    // 오디오 전용 합성을 한 번만 만들고 각 인식 코어를 직접 읽습니다.
+    // 원본/분리 음원/PIP/내레이션/BGM/음량 및 페이드 계산은 출력과 동일한 AudioCompositionBuilder를 사용합니다.
+    static func transcribeMix(project: EditProject, library: ProjectLibrary, locale: String,
+                              shortSegments: Bool, range: Range<Double>? = nil,
+                              retryRanges: [Range<Double>]? = nil, stage: ((CaptionRecognitionStage) -> Void)? = nil,
+                              progress: ((Double, Double) -> Void)? = nil) async throws -> CaptionRecognitionResult {
+        guard let scope = CaptionRecognitionPolicy.scope(range, duration: project.duration) else { throw CaptionRecognitionError.noAudio }
+        let context = try await prepare(locale: locale, stage: stage)
+        stage?(.preparingAudio)
+        let mix = try await CompositionBuilder.makeAudioOnly(project: project, library: library)
+        try Task.checkCancellation()
+        guard let selection = CaptionRecognitionPolicy.scope(scope, duration: mix.duration.seconds) else { throw CaptionRecognitionError.noAudio }
+        let work = CaptionRecognitionPolicy.workRanges(retryRanges, in: selection)
+        let total = work.reduce(0.0) { $0 + $1.upperBound - $1.lowerBound }
+        var completed = 0.0
+        var result = CaptionRecognitionResult()
         var hasAudio = false
         progress?(0, total)
-        for clip in clips {
-            try Task.checkCancellation()
-            guard let slice = CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: cursor, scope: selection) else {
-                cursor += clip.duration
-                continue
-            }
-            let asset = AVURLAsset(url: sourceURL ?? library.mediaURL(for: clip, projectID: projectID))
-            guard let source = try await asset.loadTracks(withMediaType: .audio).first else {
-                cursor += clip.duration
-                report(cursor)
-                continue
-            }
-            let available = try await source.load(.timeRange)
-            let from = max(slice.lowerBound, available.start.seconds)
-            let to = min(slice.upperBound, available.end.seconds)
-            for chunk in CaptionRecognitionPolicy.chunks(from: from, to: to) {
+        for selectedRange in work {
+            for window in CaptionRecognitionPolicy.recognitionWindows(core: selectedRange, context: selection) {
                 try Task.checkCancellation()
-                // 600 타임스케일로 변환 후 유효한 오디오 범위 안에서만 내보냅니다.
-                let a = CMTimeMaximum(available.start, CMTime(seconds: chunk.lowerBound, preferredTimescale: 600))
-                let b = CMTimeMinimum(available.end, CMTime(seconds: chunk.upperBound, preferredTimescale: 600))
-                guard a < b else { continue }
-                hasAudio = true
-                let segments = try await transcribeChunk(source: source, range: CMTimeRange(start: a, end: b), recognizer: recognizer, modernLocale: modernLocale, shortSegments: shortSegments)
-                try Task.checkCancellation()
-                output.append(contentsOf: CaptionRecognitionPolicy.cues(segments: segments,
-                    sourceStart: a.seconds, sourceEnd: b.seconds, clipStart: clip.start,
-                    clipDuration: clip.duration, speed: clip.speed, cursor: cursor, locale: locale, shortSegments: shortSegments))
-                let rate = min(10, max(0.25, clip.speed))
-                report(min(cursor + clip.duration, cursor + (b.seconds - clip.start) / rate))
+                let length = window.core.upperBound - window.core.lowerBound
+                if mix.hasAudio(in: window.core) {
+                    hasAudio = true
+                    do {
+                        let segments = try await retryWindow(stage: stage) {
+                            stage?(.preparingAudio)
+                            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("caption_mix_\(UUID().uuidString).m4a")
+                            defer { try? FileManager.default.removeItem(at: temporary) }
+                            try await exportMixedAudio(result: mix, to: temporary, start: window.input.lowerBound,
+                                duration: window.input.upperBound - window.input.lowerBound)
+                            try Task.checkCancellation()
+                            return try await recognizeAudio(url: temporary, recognizer: context.recognizer,
+                                modernLocale: context.modernLocale, shortSegments: shortSegments, stage: stage)
+                        }
+                        let owned = CaptionRecognitionPolicy.ownedSegments(segments, inputStart: window.input.lowerBound, core: window.core)
+                        result.cues.append(contentsOf: CaptionRecognitionPolicy.cues(segments: owned,
+                            sourceStart: window.input.lowerBound, sourceEnd: window.input.upperBound,
+                            clipStart: 0, clipDuration: mix.duration.seconds, speed: 1, cursor: 0, locale: locale, shortSegments: shortSegments))
+                    } catch is CancellationError { throw CancellationError() }
+                    catch {
+                        try Task.checkCancellation()
+                        result.failures.append(failure(window.core, error))
+                    }
+                }
+                completed += length
+                progress?(min(total, completed), total)
             }
-            cursor += clip.duration
-            report(cursor)
         }
-        guard hasAudio else { throw CaptionRecognitionError.noAudio }
-        guard !output.isEmpty else { throw CaptionRecognitionError.noSpeech }
-        return CaptionRecognitionPolicy.nonOverlapping(output.compactMap { cue in
+        if retryRanges == nil && !hasAudio && result.failures.isEmpty { throw CaptionRecognitionError.noAudio }
+        return try finalized(result, selection: selection, isRetry: retryRanges != nil)
+    }
+
+    private static func finalized(_ input: CaptionRecognitionResult, selection: Range<Double>, isRetry: Bool) throws -> CaptionRecognitionResult {
+        try Task.checkCancellation()
+        var result = input
+        result.failures = input.failures.compactMap { failed in
+            let start = max(selection.lowerBound, failed.range.lowerBound)
+            let end = min(selection.upperBound, failed.range.upperBound)
+            return end > start ? CaptionFailedRange(range: start..<end, detail: failed.detail) : nil
+        }
+        result.cues = CaptionRecognitionPolicy.nonOverlapping(input.cues.compactMap { cue in
             let start = max(selection.lowerBound, cue.start)
             let end = min(selection.upperBound, cue.end)
             return end > start ? SubtitleCue(start: start, end: end, text: cue.text) : nil
         })
-    }
-
-    // 최종 타임라인의 오디오 믹스를 추출하므로 내레이션/PIP/배속/음량이 반영됩니다.
-    static func transcribeMix(project: EditProject, library: ProjectLibrary, locale: String,
-                              shortSegments: Bool, range: Range<Double>? = nil,
-                              progress: ((Double, Double) -> Void)? = nil) async throws -> [SubtitleCue] {
-        guard let selection = CaptionRecognitionPolicy.scope(range, duration: project.duration) else { throw CaptionRecognitionError.noAudio }
-        let duration = selection.upperBound - selection.lowerBound
-        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
-        try Task.checkCancellation()
-        var output: [SubtitleCue] = []
-        var hadAudio = false
-        progress?(0, duration)
-        // Keep temporary mixed audio bounded; preserve absolute project offsets.
-        for window in CaptionRecognitionPolicy.mixedWindows(selection) {
-            try Task.checkCancellation()
-            let length = window.upperBound - window.lowerBound
-            let offset = window.lowerBound - selection.lowerBound
-            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("caption_mix_\(UUID().uuidString).m4a")
-            defer { try? FileManager.default.removeItem(at: temporary) }
-            do {
-                try await exportMixedAudio(result: result, to: temporary, start: window.lowerBound, duration: length)
-                let asset = AVURLAsset(url: temporary)
-                let actual = min(length, try await asset.load(.duration).seconds)
-                guard actual.isFinite, actual > 0.02 else { throw CaptionRecognitionError.noAudio }
-                let clip = EditClip(fileName: temporary.lastPathComponent, sourceDuration: actual, end: actual)
-                let cues = try await transcribe(clips: [clip], projectID: project.id, library: library,
-                    locale: locale, sourceURL: temporary, shortSegments: shortSegments,
-                    progress: { done, _ in progress?(min(duration, offset + done), duration) })
-                hadAudio = true
-                output.append(contentsOf: cues.compactMap { cue in
-                    let start = cue.start + window.lowerBound
-                    let end = min(window.upperBound, cue.end + window.lowerBound)
-                    return end > start ? SubtitleCue(start: start, end: end, text: cue.text) : nil
-                })
-            } catch CaptionRecognitionError.noSpeech {
-                hadAudio = true
-            } catch CaptionRecognitionError.noAudio {
-                // A later window may contain speech.
-            }
-            try Task.checkCancellation()
-            progress?(min(duration, offset + length), duration)
-        }
-        guard hadAudio else { throw CaptionRecognitionError.noAudio }
-        guard !output.isEmpty else { throw CaptionRecognitionError.noSpeech }
-        return CaptionRecognitionPolicy.nonOverlapping(output)
+        if !isRetry && result.cues.isEmpty && result.failures.isEmpty { throw CaptionRecognitionError.noSpeech }
+        return result
     }
 
     static func exportMixedAudio(project: EditProject, library: ProjectLibrary, to url: URL,
                                  start: Double, duration: Double) async throws {
-        let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480)
+        let result = try await CompositionBuilder.makeAudioOnly(project: project, library: library)
         try await exportMixedAudio(result: result, to: url, start: start, duration: duration)
     }
 
-    private static func exportMixedAudio(result: CompositionResult, to url: URL,
+    private static func exportMixedAudio(result: AudioOnlyCompositionResult, to url: URL,
                                          start: Double, duration: Double) async throws {
         try Task.checkCancellation()
+        guard start.isFinite, duration.isFinite, duration > 0,
+              !result.audibleRanges.isEmpty else { throw CaptionRecognitionError.noAudio }
         guard let exporter = AVAssetExportSession(asset: result.composition, presetName: AVAssetExportPresetAppleM4A),
               exporter.supportedFileTypes.contains(.m4a) else { throw CaptionRecognitionError.audioExport }
         exporter.outputURL = url; exporter.outputFileType = .m4a
         exporter.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
-        exporter.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
-                                         duration: CMTime(seconds: duration, preferredTimescale: 600))
+        let from = CMTime(seconds: max(0, start), preferredTimescale: 60000)
+        let end = CMTimeMinimum(result.duration, CMTime(seconds: start + duration, preferredTimescale: 60000))
+        guard end > from else { throw CaptionRecognitionError.noAudio }
+        exporter.timeRange = CMTimeRange(start: from, end: end)
         try await MainActorAssetExportOperation(exporter).run()
         try Task.checkCancellation()
         guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
     }
 
     private static func transcribeChunk(source: AVAssetTrack, range: CMTimeRange,
-                                        recognizer: SFSpeechRecognizer?, modernLocale: Locale?, shortSegments: Bool = false) async throws -> [(String, Double, Double)] {
+                                        recognizer: SFSpeechRecognizer?, modernLocale: Locale?, shortSegments: Bool = false,
+                                        stage: ((CaptionRecognitionStage) -> Void)? = nil) async throws -> [(String, Double, Double)] {
         let composition = AVMutableComposition()
         guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw CaptionRecognitionError.audioExport
@@ -1024,6 +1157,12 @@ enum OnDeviceCaptions {
         try Task.checkCancellation()
         guard exporter.status == .completed else { throw exporter.error ?? CaptionRecognitionError.audioExport }
 
+        return try await recognizeAudio(url: temporary, recognizer: recognizer, modernLocale: modernLocale,
+            shortSegments: shortSegments, stage: stage)
+    }
+
+    private static func recognizeAudio(url temporary: URL, recognizer: SFSpeechRecognizer?, modernLocale: Locale?,
+                                       shortSegments: Bool, stage: ((CaptionRecognitionStage) -> Void)?) async throws -> [(String, Double, Double)] {
         let cleaned = FileManager.default.temporaryDirectory.appendingPathComponent("caption_clean_\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: cleaned) }
         // Keep CPU-heavy PCM operations off the editor's main actor.
@@ -1043,65 +1182,68 @@ enum OnDeviceCaptions {
         // A missing/failed modern engine falls back to the legacy on-device recognizer.
         let candidates = usable ? [cleaned, temporary] : [temporary]
         var lastError: Error?
-        var completedAttempt = false
-        // 짧은 자막은 실제 음성 구간을 우선합니다. 단어 시간 추정으로 가짜 타임스탬프를 만들지 않습니다.
-        if shortSegments, let recognizer {
-            for url in candidates {
-                do {
-                    let result = try await recognizeLegacy(url: url, recognizer: recognizer)
-                    try Task.checkCancellation()
-                    if !result.isEmpty { return result }
-                    completedAttempt = true
-                    lastError = nil
-                } catch is CancellationError { throw CancellationError() }
-                catch { lastError = error }
-            }
-        }
+        var originalSucceeded = false
+        stage?(.recognizing)
+        // 최신 엔진을 우선하고 실제 단어별 시간 속성을 사용합니다. 구형 기기는 Apple 온디바이스 엔진만 사용합니다.
         #if compiler(>=6.2)
         if #available(iOS 26.0, *), let modernLocale {
             for url in candidates {
                 do {
-                    let result = try await recognizeModern(url: url, locale: modernLocale)
+                    let result = try await recognizeModernWithTimeout(url: url, locale: modernLocale)
                     try Task.checkCancellation()
-                    completedAttempt = true
-                    lastError = nil
                     if !result.isEmpty { return result }
+                    if url == temporary { originalSucceeded = true }
                 } catch is CancellationError { throw CancellationError() }
                 catch { lastError = error }
             }
         }
         #endif
-        if !shortSegments, let recognizer {
+        if let recognizer {
             for url in candidates {
                 do {
                     let result = try await recognizeLegacy(url: url, recognizer: recognizer)
                     try Task.checkCancellation()
-                    completedAttempt = true
-                    lastError = nil
                     if !result.isEmpty { return result }
+                    if url == temporary { originalSucceeded = true }
                 } catch is CancellationError { throw CancellationError() }
                 catch { lastError = error }
             }
         }
-        // A successful fallback supersedes an earlier engine error. A genuine
-        // final processing failure is still reported, not disguised as silence.
+        // 원본 음원 인식이 정상 종료된 무음은 이후 보조 엔진 오류로 뒤집지 않습니다.
+        // 전처리 음원만 무음이고 원본이 실패했다면 실제 실패로 남깁니다.
+        if originalSucceeded { return [] }
         if let lastError { throw lastError }
-        if completedAttempt { return [] }
         throw CaptionRecognitionError.unavailable
     }
 
     #if compiler(>=6.2)
     @available(iOS 26.0, *)
-    private static func prepareModernLocale(_ requested: Locale) async throws -> Locale? {
+    private static func prepareModernLocale(_ requested: Locale, stage: ((CaptionRecognitionStage) -> Void)?) async throws -> Locale? {
         guard SpeechTranscriber.isAvailable,
               let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) else { return nil }
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
                                             reportingOptions: [], attributeOptions: [.audioTimeRange])
         // Apple-managed language assets are downloaded only when needed; no developer-hosted models.
         if let installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            stage?(.downloadingLanguage)
             try await installation.downloadAndInstall()
+            try Task.checkCancellation()
         }
         return locale
+    }
+
+    @available(iOS 26.0, *)
+    private static func recognizeModernWithTimeout(url: URL, locale: Locale) async throws -> [(String, Double, Double)] {
+        try await withThrowingTaskGroup(of: [(String, Double, Double)].self) { group in
+            group.addTask { try await recognizeModern(url: url, locale: locale) }
+            group.addTask {
+                try await Task.sleep(for: .seconds(120))
+                throw CaptionRecognitionError.timedOut
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else { throw CaptionRecognitionError.unavailable }
+            return result
+        }
     }
 
     @available(iOS 26.0, *)
@@ -1115,9 +1257,21 @@ enum OnDeviceCaptions {
                 try Task.checkCancellation()
                 guard result.isFinal else { continue }
                 let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty {
-                    segments.append((text, result.range.start.seconds, result.range.duration.seconds))
+                guard !text.isEmpty else { continue }
+                var timed: [(String, Double, Double)] = []
+                var completeTiming = true
+                for run in result.text.runs {
+                    let word = String(result.text[run.range].characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if word.isEmpty { continue }
+                    guard let range = run[AttributeScopes.SpeechAttributes.TimeRangeAttribute.self],
+                          range.start.seconds.isFinite, range.duration.seconds.isFinite, range.duration.seconds > 0 else {
+                        completeTiming = false; break
+                    }
+                    timed.append((word, range.start.seconds, range.duration.seconds))
                 }
+                // 누락된 시간 속성에 가짜 단어 시간을 생성하지 않습니다.
+                if completeTiming && !timed.isEmpty { segments.append(contentsOf: timed) }
+                else { segments.append((text, result.range.start.seconds, result.range.duration.seconds)) }
             }
             return segments.sorted { $0.1 < $1.1 }
         }

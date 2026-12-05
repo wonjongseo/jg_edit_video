@@ -2892,3 +2892,10 @@
 "ui.zoom_trails_radiating_from_the_center" = "中央から広がる拡大残像";
 "ui.zooms_and_stretches_elastically" = "弾むように拡大して伸びます。";
 "ui.zooms_in_sharply_for_an_instant" = "一瞬強くズームインします。";
+"ui.drag_select_media" = "横にドラッグして複数の項目を選択・解除できます。";
+"ui.replace_photo_selection_with_files" = "選択済みの写真やビデオの代わりにファイルから読み込みますか？ファイル選択を取り消すと元の選択が保持されます。";
+"ui.retrying_caption_range" = "字幕区間を再試行中";
+"ui.caption_failed_ranges" = "処理できなかった区間";
+"ui.caption_partial_failure" = "一部の区間を処理できませんでした。完了した字幕と編集内容は保持されます。失敗した区間だけ再試行できます。";
+"ui.caption_retry_failed_ranges" = "失敗した区間だけ再試行";
+"ui.caption_apply_partial" = "処理できなかった区間が残っています。完了した字幕だけ適用しますか？";

@@ -2892,3 +2892,10 @@
 "ui.zoom_trails_radiating_from_the_center" = "중앙에서 퍼져나가는 확대 잔상";
 "ui.zooms_and_stretches_elastically" = "탄성 있게 확대되고 늘어나요";
 "ui.zooms_in_sharply_for_an_instant" = "순간적으로 강하게 확대돼요";
+"ui.drag_select_media" = "가로로 드래그하여 여러 항목을 선택하거나 해제하세요.";
+"ui.replace_photo_selection_with_files" = "선택한 사진첩 항목 대신 파일에서 가져올까요? 파일 선택을 취소하면 기존 선택은 유지됩니다.";
+"ui.retrying_caption_range" = "실패한 자막 구간 다시 시도 중";
+"ui.caption_failed_ranges" = "인식하지 못한 구간";
+"ui.caption_partial_failure" = "일부 구간의 처리에 실패했습니다. 완료된 자막과 편집 내용은 유지됩니다. 실패 구간만 다시 시도할 수 있습니다.";
+"ui.caption_retry_failed_ranges" = "실패 구간만 다시 시도";
+"ui.caption_apply_partial" = "인식하지 못한 구간이 남아 있습니다. 완료된 자막만 적용할까요?";

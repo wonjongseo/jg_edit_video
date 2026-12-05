@@ -62,6 +62,17 @@ struct SubtitleCue: Equatable {
 }
 
 
+// 부분 실패를 무음으로 취급하거나 성공 구간을 잃지 않습니다.
+struct CaptionFailedRange: Equatable {
+    let range: Range<Double>
+    let detail: String
+}
+
+struct CaptionRecognitionResult {
+    var cues: [SubtitleCue] = []
+    var failures: [CaptionFailedRange] = []
+}
+
 // 자동 인식 결과는 명시적인 적용 전까지 저장되지 않습니다.
 struct CaptionGenerationReview: Identifiable {
     let id = UUID()
@@ -70,6 +81,8 @@ struct CaptionGenerationReview: Identifiable {
     let shortSegments: Bool
     let translateAfter: Bool
     let scope: Range<Double>
+    var failures: [CaptionFailedRange] = []
+    var useMixedAudio = false
 }
 
 struct CaptionReviewRow: Identifiable, Equatable {
@@ -82,6 +95,22 @@ struct CaptionReviewRow: Identifiable, Equatable {
         cues.enumerated().map { Self(id: $0.offset, original: $0.element, text: $0.element.text) }
     }
 
+    // 사용자가 이미 수정/제외한 행의 ID, 텍스트, 포함 상태를 보존합니다.
+    static func appendingRecognized(_ cues: [SubtitleCue], to rows: [Self]) -> [Self] {
+        var result = rows
+        var nextID = (rows.map(\.id).max() ?? -1) + 1
+        for cue in cues {
+            let duplicate = result.contains { row in
+                let old = row.original
+                return old.text == cue.text && old.start < cue.end && cue.start < old.end
+            }
+            guard !duplicate else { continue }
+            result.append(Self(id: nextID, original: cue, text: cue.text))
+            nextID += 1
+        }
+        return result.sorted { $0.original.start == $1.original.start ? $0.id < $1.id : $0.original.start < $1.original.start }
+    }
+
     static func approved(_ rows: [Self], scope: Range<Double>) -> [SubtitleCue] {
         let cues = rows.compactMap { row -> SubtitleCue? in
             let value = row.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,7 +118,7 @@ struct CaptionReviewRow: Identifiable, Equatable {
             guard row.included, !value.isEmpty, start.isFinite, end.isFinite, end > start else { return nil }
             return SubtitleCue(start: start, end: end, text: value)
         }
-        return cues.sorted { $0.start < $1.start }
+        return CaptionRecognitionPolicy.nonOverlapping(cues)
     }
 }
 

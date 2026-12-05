@@ -11,6 +11,74 @@ struct CompositionResult {
     let videoComposition: AVMutableVideoComposition
 }
 
+// 비디오/오디오 전용 합성은 동일한 원본 범위와 출력 길이를 계산합니다.
+struct CompositionClipTiming {
+    let sourceRange: CMTimeRange
+    let outputDuration: CMTime
+
+    static func main(_ clip: EditClip, available: CMTimeRange) throws -> Self {
+        let requestedStart = CMTime(seconds: clip.start, preferredTimescale: 600)
+        let requestedEnd = CMTime(seconds: clip.end, preferredTimescale: 600)
+        let start = clip.isStillImage ? available.start : CMTimeMaximum(available.start, requestedStart)
+        let end = clip.isStillImage ? available.end : CMTimeMinimum(available.end, requestedEnd)
+        let range = CMTimeRange(start: start, end: end)
+        guard range.isValid, range.duration.seconds.isFinite, range.duration.seconds > 0,
+              (clip.isStillImage || (requestedStart.seconds >= available.start.seconds - 0.02 &&
+               requestedEnd.seconds <= available.end.seconds + 0.02)) else {
+            throw CompositionError.invalidClipRange(clip.fileName)
+        }
+        let speed = min(10, max(0.25, clip.speed))
+        let duration = clip.isStillImage ? CMTime(seconds: clip.duration, preferredTimescale: 60000)
+            : speed == 1 ? range.duration : CMTime(seconds: range.duration.seconds / speed, preferredTimescale: 60000)
+        guard duration.isNumeric, duration > .zero else { throw CompositionError.invalidClipRange(clip.fileName) }
+        return Self(sourceRange: range, outputDuration: duration)
+    }
+
+    static func pip(_ clip: EditClip, available: CMTimeRange, remaining: CMTime) throws -> Self {
+        let requestedStart = CMTime(seconds: clip.start, preferredTimescale: 600)
+        let requestedEnd = CMTime(seconds: clip.end, preferredTimescale: 600)
+        guard clip.isStillImage || (requestedStart.seconds >= available.start.seconds - 0.02 &&
+                                    requestedEnd.seconds <= available.end.seconds + 0.02) else {
+            throw CompositionError.invalidClipRange(clip.fileName)
+        }
+        let start = clip.isStillImage ? available.start : CMTimeMaximum(available.start, requestedStart)
+        let end = clip.isStillImage ? available.end : CMTimeMinimum(available.end, requestedEnd)
+        let speed = min(10, max(0.25, clip.speed))
+        let sourceDuration = clip.isStillImage ? available.duration
+            : CMTimeMinimum(end - start, CMTimeMultiplyByFloat64(remaining, multiplier: speed))
+        guard sourceDuration.isNumeric, sourceDuration > .zero else { throw CompositionError.invalidClipRange(clip.fileName) }
+        let duration = clip.isStillImage ? CMTimeMinimum(remaining, CMTime(seconds: clip.duration, preferredTimescale: 60000))
+            : CMTimeMinimum(remaining, CMTimeMultiplyByFloat64(sourceDuration, multiplier: 1 / speed))
+        guard duration.isNumeric, duration > .zero else { throw CompositionError.invalidClipRange(clip.fileName) }
+        return Self(sourceRange: CMTimeRange(start: start, duration: sourceDuration), outputDuration: duration)
+    }
+
+    func mainAudio(_ clip: EditClip, cursor: CMTime, projectID: UUID, hasAudio: Bool) -> AudioCompositionInput? {
+        guard hasAudio, let cue = clip.linkedOriginalCue(at: cursor.seconds, laneID: projectID,
+            sourceStart: sourceRange.start.seconds, sourceEnd: sourceRange.end.seconds) else { return nil }
+        return AudioCompositionInput(cue: cue, destination: cursor, limit: cursor + outputDuration, requestedSource: sourceRange)
+    }
+
+    func pipAudio(_ clip: EditClip, start: CMTime, hasAudio: Bool) -> AudioCompositionInput? {
+        guard hasAudio, !clip.isStillImage, let volume = clip.volume, volume.isFinite, volume > 0 else { return nil }
+        let cue = AudioCue(file: clip.fileName, label: AppString.videoLayerOriginalAudio.rawValue,
+            start: start.seconds, sourceStart: sourceRange.start.seconds, length: sourceRange.duration.seconds,
+            speed: min(10, max(0.25, clip.speed)), volume: volume, kind: "pip")
+        return AudioCompositionInput(cue: cue, destination: start, limit: start + outputDuration, requestedSource: sourceRange)
+    }
+}
+
+struct AudioOnlyCompositionResult {
+    let composition: AVMutableComposition
+    let audioMix: AVAudioMix
+    let duration: CMTime
+    let audibleRanges: [Range<Double>]
+
+    func hasAudio(in window: Range<Double>) -> Bool {
+        audibleRanges.contains { $0.lowerBound < window.upperBound && window.lowerBound < $0.upperBound }
+    }
+}
+
 // 같은 원본을 반복 분할하면 메타데이터가 캐시에서 동기적으로 반환됩니다.
 // 그 경우에도 길고 많은 합성 명령을 한 번에 메인 액터에서 처리하지 않습니다.
 struct CompositionPreparationCadence {
@@ -277,24 +345,9 @@ enum CompositionBuilder {
             let tracks = original.tracks // 오디오는 항상 원본을 사용합니다.
             let sourceVideo = source.video
 
-            let videoTimeRange = source.range
-            // 600 타임스케일 변환으로 생기는 한 틱의 오차는 실제 원본 범위에 맞춥니다.
-            let requestedStart = CMTime(seconds: clip.start, preferredTimescale: 600)
-            let requestedEnd = CMTime(seconds: clip.end, preferredTimescale: 600)
-            let sourceStart = clip.isStillImage ? videoTimeRange.start : CMTimeMaximum(videoTimeRange.start, requestedStart)
-            let sourceEnd = clip.isStillImage ? videoTimeRange.end : CMTimeMinimum(videoTimeRange.end, requestedEnd)
-            let sourceRange = CMTimeRange(start: sourceStart, end: sourceEnd)
-            guard sourceRange.isValid, sourceRange.duration.seconds.isFinite,
-                  sourceRange.duration.seconds > 0,
-                  (clip.isStillImage || (requestedStart.seconds >= videoTimeRange.start.seconds - 0.02 &&
-                  requestedEnd.seconds <= videoTimeRange.end.seconds + 0.02)) else {
-                throw CompositionError.invalidClipRange(clip.fileName)
-            }
-
-            let speed = min(10, max(0.25, clip.speed))
-            let outputDuration = clip.isStillImage ? CMTime(seconds: clip.duration, preferredTimescale: 60000) : speed == 1 ? sourceRange.duration :
-                CMTime(seconds: sourceRange.duration.seconds / speed, preferredTimescale: 60000)
-            guard outputDuration.isNumeric, outputDuration > .zero else { throw CompositionError.invalidClipRange(clip.fileName) }
+            let timing = try CompositionClipTiming.main(clip, available: source.range)
+            let sourceRange = timing.sourceRange
+            let outputDuration = timing.outputDuration
             try videoTrack.insertTimeRange(sourceRange, of: sourceVideo, at: cursor)
             if outputDuration != sourceRange.duration {
                 videoTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: sourceRange.duration), toDuration: outputDuration)
@@ -353,11 +406,9 @@ enum CompositionBuilder {
             instruction.layerInstructions = [layerInstruction]
             instructions.append(instruction)
 
-            if !clip.isStillImage, tracks.contains(where: { $0.mediaType == .audio }),
-               let cue = clip.linkedOriginalCue(at: cursor.seconds, laneID: project.id,
-                                                sourceStart: sourceStart.seconds, sourceEnd: sourceEnd.seconds) {
-                videoAudio.append(AudioCompositionInput(cue: cue, destination: cursor,
-                    limit: cursor + outputDuration, requestedSource: sourceRange))
+            if let input = timing.mainAudio(clip, cursor: cursor, projectID: project.id,
+                hasAudio: tracks.contains(where: { $0.mediaType == .audio })) {
+                videoAudio.append(input)
             }
 
             cursor = CMTimeAdd(cursor, outputDuration)
@@ -399,19 +450,10 @@ enum CompositionBuilder {
                 video = proxy; renderURL = proxyURL
             }
             let source = video.video
-            let available = video.range
-            let requestedStart = CMTime(seconds: layer.clip.start, preferredTimescale: 600)
-            let requestedEnd = CMTime(seconds: layer.clip.end, preferredTimescale: 600)
-            guard layer.clip.isStillImage || (requestedStart.seconds >= available.start.seconds - 0.02 &&
-                  requestedEnd.seconds <= available.end.seconds + 0.02) else {
-                throw CompositionError.invalidClipRange(layer.clip.fileName)
-            }
-            let sourceStart = layer.clip.isStillImage ? available.start : CMTimeMaximum(available.start, requestedStart)
-            let sourceEnd = layer.clip.isStillImage ? available.end : CMTimeMinimum(CMTimeRangeGetEnd(available), requestedEnd)
-            let speed = min(10, max(0.25, layer.clip.speed))
-            let sourceDuration = layer.clip.isStillImage ? available.duration : CMTimeMinimum(sourceEnd - sourceStart, CMTimeMultiplyByFloat64(cursor - start, multiplier: speed))
-            guard sourceDuration > .zero else { throw CompositionError.invalidClipRange(layer.clip.fileName) }
-            let duration = layer.clip.isStillImage ? CMTimeMinimum(cursor - start, CMTime(seconds: layer.clip.duration, preferredTimescale: 60000)) : CMTimeMinimum(cursor - start, CMTimeMultiplyByFloat64(sourceDuration, multiplier: 1 / speed))
+            let timing = try CompositionClipTiming.pip(layer.clip, available: video.range, remaining: cursor - start)
+            let sourceStart = timing.sourceRange.start
+            let sourceDuration = timing.sourceRange.duration
+            let duration = timing.outputDuration
             let slot = pipVideoSlots.reserve(start: start, end: start + duration)
             if slot == pipVideoTracks.count {
                 guard let newTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
@@ -425,13 +467,9 @@ enum CompositionBuilder {
                 track.scaleTimeRange(CMTimeRange(start: start, duration: sourceDuration), toDuration: duration)
             }
             // PIP와 메인 원본, 추가 음원을 동일한 오디오 시간/믹스 경로로 처리합니다.
-            if !layer.clip.isStillImage, original.tracks.contains(where: { $0.mediaType == .audio }),
-               let volume = layer.clip.volume, volume.isFinite, volume > 0 {
-                let cue = AudioCue(file: layer.clip.fileName, label: AppString.videoLayerOriginalAudio.rawValue,
-                    start: start.seconds, sourceStart: sourceStart.seconds, length: sourceDuration.seconds,
-                    speed: speed, volume: volume, kind: "pip")
-                videoAudio.append(AudioCompositionInput(cue: cue, destination: start,
-                    limit: start + duration, requestedSource: CMTimeRange(start: sourceStart, duration: sourceDuration)))
+            if let input = timing.pipAudio(layer.clip, start: start,
+                hasAudio: original.tracks.contains(where: { $0.mediaType == .audio })) {
+                videoAudio.append(input)
             }
             let native = video.transform
             let naturalSize = video.size
@@ -557,6 +595,78 @@ enum CompositionBuilder {
         let mix = try await AudioCompositionBuilder.make(project: project, library: library,
             composition: composition, cursor: cursor, videoAudio: videoAudio, soloCueID: soloAudioCueID, preparationProgress: preparationProgress)
         return CompositionResult(composition: composition, audioMix: mix, videoComposition: videoComposition)
+    }
+
+    // 자막/비트 분석 전용 오디오 합성. 비디오 트랙, 필터/LUT, 그래픽 및 전환 렌더링을 만들지 않습니다.
+    @MainActor
+    static func makeAudioOnly(project: EditProject, library: ProjectLibrary,
+                              preparationProgress: ((String) -> Void)? = nil) async throws -> AudioOnlyCompositionResult {
+        let clips = try validatedClips(project.clips)
+        var metadata: [URL: (range: CMTimeRange, hasAudio: Bool)] = [:]
+        func source(_ clip: EditClip) async throws -> (range: CMTimeRange, hasAudio: Bool) {
+            let url = library.mediaURL(for: clip, projectID: project.id)
+            if let cached = metadata[url] { return cached }
+            guard FileManager.default.fileExists(atPath: url.path) else { throw CompositionError.missingMedia(clip.fileName) }
+            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            let tracks = try await asset.load(.tracks)
+            guard let video = tracks.first(where: { $0.mediaType == .video }) else {
+                throw CompositionError.invalidClipRange(clip.fileName)
+            }
+            let range = try await video.load(.timeRange)
+            let info = (range: range, hasAudio: tracks.contains(where: { $0.mediaType == .audio }))
+            metadata[url] = info
+            return info
+        }
+
+        var cursor = CMTime.zero
+        var inputs: [AudioCompositionInput] = []
+        var cadence = CompositionPreparationCadence()
+        for clip in clips {
+            try await cadence.checkpoint()
+            if clip.isStillImage {
+                cursor = cursor + CMTime(seconds: clip.duration, preferredTimescale: 60000)
+                continue
+            }
+            let info = try await source(clip)
+            let timing = try CompositionClipTiming.main(clip, available: info.range)
+            if let input = timing.mainAudio(clip, cursor: cursor, projectID: project.id, hasAudio: info.hasAudio) { inputs.append(input) }
+            cursor = cursor + timing.outputDuration
+        }
+        let orderedPIP = (project.videoLayers ?? []).enumerated().sorted {
+            let a = $0.element.start.isFinite ? $0.element.start : 0
+            let b = $1.element.start.isFinite ? $1.element.start : 0
+            return a == b ? $0.offset < $1.offset : a < b
+        }
+        for (_, layer) in orderedPIP {
+            try await cadence.checkpoint()
+            if layer.hidden == true || layer.clip.isStillImage { continue }
+            guard layer.start.isFinite, layer.clip.start.isFinite, layer.clip.end.isFinite,
+                  layer.clip.speed.isFinite, layer.clip.end > layer.clip.start else {
+                throw CompositionError.invalidClipRange(layer.clip.fileName)
+            }
+            let start = CMTime(seconds: max(0, layer.start), preferredTimescale: 600)
+            guard start < cursor, let volume = layer.clip.volume, volume.isFinite, volume > 0 else { continue }
+            let info = try await source(layer.clip)
+            let timing = try CompositionClipTiming.pip(layer.clip, available: info.range, remaining: cursor - start)
+            if let input = timing.pipAudio(layer.clip, start: start, hasAudio: info.hasAudio) { inputs.append(input) }
+        }
+        let composition = AVMutableComposition()
+        let mix = try await AudioCompositionBuilder.make(project: project, library: library,
+            composition: composition, cursor: cursor, videoAudio: inputs, preparationProgress: preparationProgress)
+        // 연속된 마지막 무음 구간도 프로젝트 절대 시간의 일부입니다.
+        if composition.duration < cursor {
+            let start = composition.duration
+            composition.insertEmptyTimeRange(CMTimeRange(start: start, end: cursor))
+        }
+        let audibleRanges = composition.tracks(withMediaType: .audio).flatMap { track in
+            track.segments.compactMap { segment -> Range<Double>? in
+                guard !segment.isEmpty else { return nil }
+                let target = segment.timeMapping.target
+                let start = target.start.seconds, end = target.end.seconds
+                return start.isFinite && end.isFinite && end > start ? start..<end : nil
+            }
+        }
+        return AudioOnlyCompositionResult(composition: composition, audioMix: mix, duration: cursor, audibleRanges: audibleRanges)
     }
 
     // 큰 옵셔널 비교식을 작은 판정으로 나눠 Swift 컴파일러의 타입 추론 부담을 줄입니다.

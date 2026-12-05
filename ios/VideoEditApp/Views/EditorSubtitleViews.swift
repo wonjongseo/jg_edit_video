@@ -1142,18 +1142,80 @@ struct TextDictationLanguagePicker: View {
 }
 
 // 결과 수정 및 선택을 마친 뒤에만 자막 행을 한 번의 Undo로 추가합니다.
+@MainActor
+final class CaptionRetryFeedback: ObservableObject {
+    @Published var stage: CaptionRecognitionStage = .preparingLanguage
+    @Published var progress: Double?
+}
+
 struct CaptionReviewPanel: View {
     @Environment(\.locale) private var frameDisplayLocale
+    @Environment(\.scenePhase) private var scenePhase
     let review: CaptionGenerationReview
+    let onRetry: @MainActor ([Range<Double>], CaptionRetryFeedback) async throws -> CaptionRecognitionResult
     let onApply: ([CaptionReviewRow]) -> Void
     let onCancel: () -> Void
     @State private var rows: [CaptionReviewRow]
+    @State private var failures: [CaptionFailedRange]
+    @State private var retryTask: Task<Void, Never>?
+    @StateObject private var feedback = CaptionRetryFeedback()
+    @State private var retryError: String?
+    @State private var confirmPartialApply = false
+    private var retrying: Bool { retryTask != nil }
 
-    init(review: CaptionGenerationReview, onApply: @escaping ([CaptionReviewRow]) -> Void, onCancel: @escaping () -> Void) {
+    init(review: CaptionGenerationReview,
+         onRetry: @escaping @MainActor ([Range<Double>], CaptionRetryFeedback) async throws -> CaptionRecognitionResult,
+         onApply: @escaping ([CaptionReviewRow]) -> Void, onCancel: @escaping () -> Void) {
         self.review = review
+        self.onRetry = onRetry
         self.onApply = onApply
         self.onCancel = onCancel
         _rows = State(initialValue: CaptionReviewRow.rows(from: review.cues))
+        _failures = State(initialValue: review.failures)
+    }
+
+    private func retryFailed() {
+        guard !retrying, !failures.isEmpty else { return }
+        let ranges = failures.map(\.range)
+        feedback.stage = .preparingLanguage; feedback.progress = nil; retryError = nil
+        retryTask = Task { @MainActor in
+            defer { retryTask = nil }
+            do {
+                let result = try await onRetry(ranges, feedback)
+                try Task.checkCancellation()
+                rows = CaptionReviewRow.appendingRecognized(result.cues, to: rows)
+                failures = result.failures
+            } catch is CancellationError {
+                // 기존 검토 내용과 실패 범위는 그대로 남깁니다.
+            } catch {
+                if !Task.isCancelled { retryError = error.localizedDescription }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var failureSection: some View {
+        if !failures.isEmpty {
+            Section(AppString.captionFailedRanges.localized) {
+                Text(AppString.captionPartialFailure.localized)
+                    .font(.footnote).foregroundStyle(.orange)
+                ForEach(Array(failures.enumerated()), id: \.offset) { _, failed in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: failed.range.lowerBound.timeLabel + " – " + failed.range.upperBound.timeLabel)
+                            .font(.caption.monospacedDigit())
+                        Text(verbatim: failed.detail).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                if retrying {
+                    Text(feedback.stage.titleKey.localized).font(.caption)
+                    if let progress = feedback.progress { ProgressView(value: progress) }
+                    else { ProgressView() }
+                    Button(AppString.cancel.localized) { retryTask?.cancel() }
+                } else {
+                    Button(AppString.captionRetryFailedRanges.localized) { retryFailed() }
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -1161,15 +1223,20 @@ struct CaptionReviewPanel: View {
         let count = rows.filter { $0.included && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
         return NavigationStack {
             List {
+                failureSection
+                if rows.isEmpty && failures.isEmpty {
+                    Text(AppString.noSpeechRecognizedInTheVideoCheckThatOriginalSpeechIsAudible_59810c.localized)
+                        .foregroundStyle(.secondary)
+                }
                 Section {
-                    Text(AppString.valueCaptionsSelected.format( count))
+                    Text(AppString.valueCaptionsSelected.format(count))
                     Text(AppString.editOrExcludeRecognizedTextApplyingCreatesANewCaptionTrackAn_af200c.localized)
                         .font(.footnote).foregroundStyle(.secondary)
                     HStack {
                         Button(AppString.selectAll.localized) { for index in rows.indices { rows[index].included = true } }
                         Spacer()
                         Button(AppString.deselectAll.localized) { for index in rows.indices { rows[index].included = false } }
-                    }.buttonStyle(.borderless)
+                    }.buttonStyle(.borderless).disabled(retrying)
                 }
                 ForEach($rows) { $row in
                     VStack(alignment: .leading, spacing: 8) {
@@ -1180,17 +1247,31 @@ struct CaptionReviewPanel: View {
                         TextField(AppString.captionText.localized, text: $row.text, axis: .vertical)
                             .lineLimit(1...5)
                             .disabled(!row.included)
-                    }.padding(.vertical, 4)
+                    }.padding(.vertical, 4).disabled(retrying)
                 }
             }
             .navigationTitle(AppString.reviewAutomaticCaptions.localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized, action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(AppString.cancel.localized) { retryTask?.cancel(); onCancel() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(AppString.apply.localized) { onApply(rows) }.disabled(count == 0)
+                    Button(AppString.apply.localized) {
+                        if failures.isEmpty { onApply(rows) }
+                        else { confirmPartialApply = true }
+                    }.disabled(count == 0 || retrying)
                 }
             }
+            .confirmationDialog(AppString.captionApplyPartial.localized, isPresented: $confirmPartialApply, titleVisibility: .visible) {
+                Button(AppString.apply.localized) { onApply(rows) }
+                Button(AppString.cancel.localized, role: .cancel) {}
+            }
+            .alert(AppString.autoCaptionProcessingFailed.localized, isPresented: Binding(get: { retryError != nil }, set: { if !$0 { retryError = nil } })) {
+                Button(AppString.ok.localized) { retryError = nil }
+            } message: { Text(verbatim: retryError ?? "") }
         }
+        .onDisappear { retryTask?.cancel() }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { retryTask?.cancel() } }
     }
 }

@@ -117,6 +117,7 @@ struct EditorView: View {
     @State var speechGenerationItem: CanvasOverlay?
     @State var generatingCaptions = false
     @State var captionProgress: Double? = nil
+    @State var captionStage: CaptionRecognitionStage = .preparingLanguage
     @State var captionError: String?
     @State var captionRecognitionTask: Task<Void, Never>?
     @AppStorage(EditorRecentUsage.key) var recentUsageData = Data()
@@ -942,7 +943,7 @@ struct EditorView: View {
     private func editorMediaPickerContent(_ content: AnyView) -> AnyView {
         AnyView(content
         .sheet(isPresented: $showAddPicker, onDismiss: {
-            if !importing { addingVideoLayer = false; pendingVideoLayout = .free; videoLayoutInsertionTime = nil }
+            if !importing { resetMacMediaInsertion() }
         }) {
             MediaSelectionView(selectionCount: addingVideoLayer ? pendingVideoLayout.requiredMediaCount : nil,
                 layoutPreset: addingVideoLayer && pendingVideoLayout != .free ? pendingVideoLayout : nil,
@@ -952,6 +953,11 @@ struct EditorView: View {
                     pendingVideoLayout = preset; pendingVideoLayoutRatio = ratio
                     importing = true
                     Task { await appendAssets(assets) }
+                }, onFilesSelect: { urls, preset, ratio in
+                    guard !urls.isEmpty, !importing else { return }
+                    if let preset { pendingVideoLayout = preset; pendingVideoLayoutRatio = ratio }
+                    importing = true
+                    Task { await appendFileMedia(urls) }
                 }) { assets in
                     guard !assets.isEmpty, !importing else { return }
                     importing = true
@@ -1136,7 +1142,9 @@ struct EditorView: View {
                 showSubtitleTranslation = true
             }
         }) { review in
-            CaptionReviewPanel(review: review) { selected in
+            CaptionReviewPanel(review: review, onRetry: { ranges, feedback in
+                try await retryCaptionReview(review, ranges: ranges, feedback: feedback)
+            }) { selected in
                 applyCaptionReview(review, rows: selected)
             } onCancel: {
                 captionReview = nil; captionReviewBase = nil
@@ -1346,7 +1354,7 @@ struct EditorView: View {
                 if generatingCaptions {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: captionProgress == nil ? AppString.autoCaptionsPreparingAudio.localized : AppString.autoCaptionsRecognizingSpeech.localized)
+                            Text(captionStage.titleKey.localized)
                                 .font(.system(size: 12, weight: .semibold))
                             if let progress = captionProgress {
                                 ProgressView(value: progress).tint(AppTheme.accent)

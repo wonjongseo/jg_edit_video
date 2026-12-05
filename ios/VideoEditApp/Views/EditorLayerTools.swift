@@ -271,7 +271,7 @@ extension EditorView {
         guard !generatingCaptions, captionReview == nil, !textDictation.isBusy, !overlayDraftMode,
               recorder == nil, !preparingRecording, advancedTask == nil, !showExport,
               let scope = CaptionRecognitionPolicy.scope(range, duration: project.duration) else { return }
-        pausePlayback(); generatingCaptions = true; captionError = nil; captionProgress = nil
+        pausePlayback(); generatingCaptions = true; captionError = nil; captionProgress = nil; captionStage = .preparingLanguage
         let revision = editorProject
         let snapshot = revision.project
         let mixed = captionUseMixedAudio, short = captionShortSegments
@@ -282,19 +282,22 @@ extension EditorView {
                     guard total.isFinite, total > 0, processed.isFinite else { return }
                     captionProgress = min(1, max(0, processed / total))
                 }
-                let cues: [SubtitleCue]
+                let stage: (CaptionRecognitionStage) -> Void = { captionStage = $0 }
+                let result: CaptionRecognitionResult
                 if mixed {
-                    cues = try await OnDeviceCaptions.transcribeMix(project: snapshot, library: library, locale: locale, shortSegments: short, range: scope, progress: progress)
+                    result = try await OnDeviceCaptions.transcribeMix(project: snapshot, library: library, locale: locale,
+                        shortSegments: short, range: scope, stage: stage, progress: progress)
                 } else {
-                    cues = try await OnDeviceCaptions.transcribe(clips: snapshot.clips, projectID: snapshot.id, library: library, locale: locale, shortSegments: short, range: scope, progress: progress)
+                    result = try await OnDeviceCaptions.transcribe(clips: snapshot.clips, projectID: snapshot.id, library: library,
+                        locale: locale, shortSegments: short, range: scope, stage: stage, progress: progress)
                 }
                 try Task.checkCancellation()
                 // EditProject의 == 는 UUID만 비교하므로 변경된 영상의 자막을 잘못 적용할 수 있습니다.
                 guard editorProject == revision, !overlayDraftMode, !showExport else { throw CaptionRecognitionError.projectChanged }
-                guard !cues.isEmpty else { throw CaptionRecognitionError.noSpeech }
+                guard !result.cues.isEmpty || !result.failures.isEmpty else { throw CaptionRecognitionError.noSpeech }
                 captionReviewBase = revision
-                captionReview = CaptionGenerationReview(cues: cues, locale: locale, shortSegments: short,
-                                                         translateAfter: translateAfter, scope: scope)
+                captionReview = CaptionGenerationReview(cues: result.cues, locale: locale, shortSegments: short,
+                    translateAfter: translateAfter, scope: scope, failures: result.failures, useMixedAudio: mixed)
             } catch is CancellationError {
                 // 취소는 오류 경고를 표시하지 않습니다.
             } catch {
@@ -307,6 +310,33 @@ extension EditorView {
                 }
             }
         }
+    }
+
+    @MainActor
+    func retryCaptionReview(_ review: CaptionGenerationReview, ranges: [Range<Double>],
+                            feedback: CaptionRetryFeedback) async throws -> CaptionRecognitionResult {
+        guard captionReview?.id == review.id, let revision = captionReviewBase,
+              revision == editorProject, !showExport, !overlayDraftMode,
+              scenePhase != .background else { throw CaptionRecognitionError.projectChanged }
+        let snapshot = revision.project
+        let stage: (CaptionRecognitionStage) -> Void = { feedback.stage = $0 }
+        let progress: (Double, Double) -> Void = { done, total in
+            if total.isFinite, total > 0, done.isFinite { feedback.progress = min(1, max(0, done / total)) }
+        }
+        let result: CaptionRecognitionResult
+        if review.useMixedAudio {
+            result = try await OnDeviceCaptions.transcribeMix(project: snapshot, library: library,
+                locale: review.locale, shortSegments: review.shortSegments, range: review.scope,
+                retryRanges: ranges, stage: stage, progress: progress)
+        } else {
+            result = try await OnDeviceCaptions.transcribe(clips: snapshot.clips, projectID: snapshot.id, library: library,
+                locale: review.locale, shortSegments: review.shortSegments, range: review.scope,
+                retryRanges: ranges, stage: stage, progress: progress)
+        }
+        try Task.checkCancellation()
+        guard captionReview?.id == review.id, captionReviewBase == editorProject,
+              !showExport, !overlayDraftMode, scenePhase != .background else { throw CaptionRecognitionError.projectChanged }
+        return result
     }
 
     func applyCaptionReview(_ review: CaptionGenerationReview, rows: [CaptionReviewRow]) {

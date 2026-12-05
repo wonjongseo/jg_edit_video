@@ -2892,3 +2892,10 @@
 "ui.zoom_trails_radiating_from_the_center" = "从中心放射的放大残影";
 "ui.zooms_and_stretches_elastically" = "弹性放大并拉伸。";
 "ui.zooms_in_sharply_for_an_instant" = "瞬间大幅放大。";
+"ui.drag_select_media" = "横向拖动可选择或取消选择多个项目。";
+"ui.replace_photo_selection_with_files" = "要改为从文件导入，而不是已选照片和视频吗？取消文件选择将保留原有选择。";
+"ui.retrying_caption_range" = "正在重试字幕片段";
+"ui.caption_failed_ranges" = "未能处理的片段";
+"ui.caption_partial_failure" = "部分片段处理失败。已完成的字幕和编辑内容会保留。您可以只重试失败片段。";
+"ui.caption_retry_failed_ranges" = "仅重试失败片段";
+"ui.caption_apply_partial" = "仍有未处理的片段。仅应用已完成的字幕吗？";

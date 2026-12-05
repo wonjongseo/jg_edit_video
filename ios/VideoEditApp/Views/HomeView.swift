@@ -219,24 +219,15 @@ struct HomeView: View {
                 .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
                     switch result {
                     case .success(let urls):
-                        guard !urls.isEmpty, !importing else { return }
-                        importing = true
-                        Task {
-                            defer { importing = false }
-                            do {
-                                let project = try await library.createProject(from: urls, template: pendingTemplate, addTitle: pendingIntro)
-                                connectCreated(project)
-                                activeProject = project
-                                rememberCreatedTemplate(project)
-                            }
-                            catch { errorMessage = error.localizedDescription }
-                        }
+                        importFileMedia(urls)
                     case .failure(let error):
                         if (error as NSError).code != NSUserCancelledError { errorMessage = error.localizedDescription }
                     }
                 }
                 .sheet(isPresented: $showPicker) {
-                    MediaSelectionView { assets in Task { await importAssets(assets) } }
+                    MediaSelectionView(onFilesSelect: { urls, _, _ in importFileMedia(urls) }) { assets in
+                        Task { await importAssets(assets) }
+                    }
                 }
                 .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
                 .navigationDestination(item: $activeProject) { project in
@@ -640,6 +631,20 @@ struct HomeView: View {
         } else {
             // 매번 선택 또는 삭제된 사용자 템플릿은 선택 화면으로 복구합니다.
             showNewTemplate = true
+        }
+    }
+
+    private func importFileMedia(_ urls: [URL]) {
+        guard !urls.isEmpty, !importing else { return }
+        importing = true
+        Task {
+            defer { importing = false }
+            do {
+                let project = try await library.createProject(from: urls, template: pendingTemplate, addTitle: pendingIntro)
+                connectCreated(project)
+                activeProject = project
+                rememberCreatedTemplate(project)
+            } catch { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1129,6 +1134,199 @@ private struct ProjectCard: View {
 }
 
 // 사진 보관함에서 선택 순서를 유지하며 미디어 종류를 전환합니다.
+// 드래그 동안 선택 순서의 기준을 고정합니다. 역방향, 되돌리기, 선택 해제,
+// 다른 앨범/필터의 기존 선택 및 레이아웃 개수 제한을 일관되게 처리합니다.
+struct MediaDragSelection {
+    let visibleIDs: [String]
+    let baseline: [String]
+    let anchor: Int
+    let selecting: Bool
+    let limit: Int?
+    private let indices: [String: Int]
+    private let baselineSet: Set<String>
+
+    init?(visibleIDs: [String], baseline: [String], anchorID: String, limit: Int?) {
+        let indices = Dictionary(uniqueKeysWithValues: visibleIDs.enumerated().map { ($0.element, $0.offset) })
+        guard let anchor = indices[anchorID] else { return nil }
+        self.visibleIDs = visibleIDs; self.baseline = baseline; self.anchor = anchor
+        let base = Set(baseline)
+        self.indices = indices; self.baselineSet = base
+        self.selecting = !base.contains(anchorID); self.limit = limit
+    }
+
+    func selection(through id: String) -> [String]? {
+        guard let end = indices[id] else { return nil }
+        let crossed = anchor <= end
+            ? Array(visibleIDs[anchor...end]) : Array(visibleIDs[end...anchor].reversed())
+        if !selecting {
+            let removed = Set(crossed)
+            return baseline.filter { !removed.contains($0) }
+        }
+        let additions = crossed.filter { !baselineSet.contains($0) }
+        let remaining = limit.map { max(0, $0 - baseline.count) } ?? additions.count
+        return baseline + Array(additions.prefix(remaining))
+    }
+}
+
+private enum MediaLibraryFilter: String {
+    case videos, photos, all
+}
+
+private struct MediaSelectionDragFramesKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+// 가로로 시작하는 드래그만 선택으로 인식합니다. 세로 스와이프는 네이티브 스크롤,
+// 탭은 미리보기/선택 버튼에 그대로 전달합니다.
+private struct MediaSelectionDragBridge: UIViewRepresentable {
+    let canBegin: (CGPoint) -> Bool
+    let onBegin: (CGPoint) -> Bool
+    let onChange: (CGPoint) -> Void
+    let onFinish: (Bool) -> Void
+
+    final class Probe: UIView {
+        var onAttach: ((Probe) -> Void)?
+        override func didMoveToSuperview() { super.didMoveToSuperview(); onAttach?(self) }
+        override func didMoveToWindow() { super.didMoveToWindow(); onAttach?(self) }
+        override func layoutSubviews() { super.layoutSubviews(); onAttach?(self) }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var configuration: MediaSelectionDragBridge
+        weak var probe: Probe?
+        weak var scroll: UIScrollView?
+        private var start = CGPoint.zero
+        private var active = false
+        private var panWasEnabled = true
+        private var displayLink: CADisplayLink?
+        private var viewportPoint = CGPoint.zero
+        private lazy var pan: UIPanGestureRecognizer = {
+            let gesture = UIPanGestureRecognizer(target: self, action: #selector(moved(_:)))
+            gesture.minimumNumberOfTouches = 1; gesture.maximumNumberOfTouches = 1
+            gesture.cancelsTouchesInView = true
+            gesture.delegate = self
+            return gesture
+        }()
+
+        init(_ configuration: MediaSelectionDragBridge) { self.configuration = configuration }
+
+        func attach(_ probe: Probe) {
+            guard probe.window != nil else { detach(); return }
+            var view = probe.superview
+            while let ancestor = view {
+                if let scrollView = ancestor as? UIScrollView {
+                    if scroll === scrollView { self.probe = probe; return }
+                    detach()
+                    self.probe = probe; scroll = scrollView
+                    scrollView.addGestureRecognizer(pan)
+                    return
+                }
+                view = ancestor.superview
+            }
+        }
+
+        func detach() {
+            finish(cancelled: true)
+            scroll?.removeGestureRecognizer(pan)
+            scroll = nil; probe = nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let probe, let scroll, scroll.bounds.contains(touch.location(in: scroll)) else { return false }
+            start = touch.location(in: probe)
+            return configuration.canBegin(start)
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let scroll, probe != nil, configuration.canBegin(start) else { return false }
+            let velocity = pan.velocity(in: scroll)
+            let direction = velocity == .zero ? pan.translation(in: scroll) : velocity
+            return abs(direction.x) > abs(direction.y)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // 세로 스크롤을 기다리게 하지 않고 실제 가로 선택이 시작된 뒤에만 세로 팬을 잠급니다.
+            otherGestureRecognizer === scroll?.panGestureRecognizer
+        }
+
+        private func updateViewport(_ recognizer: UIPanGestureRecognizer, scroll: UIScrollView) {
+            let point = recognizer.location(in: scroll)
+            viewportPoint = CGPoint(x: point.x - scroll.bounds.minX, y: point.y - scroll.bounds.minY)
+        }
+
+        @objc private func moved(_ recognizer: UIPanGestureRecognizer) {
+            guard let scroll, let probe else { return }
+            updateViewport(recognizer, scroll: scroll)
+            switch recognizer.state {
+            case .began:
+                guard configuration.onBegin(start) else { return }
+                active = true
+                panWasEnabled = scroll.panGestureRecognizer.isEnabled
+                scroll.panGestureRecognizer.isEnabled = false
+                let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+                link.preferredFramesPerSecond = 30
+                link.add(to: .main, forMode: .common); displayLink = link
+                configuration.onChange(recognizer.location(in: probe))
+            case .changed:
+                guard active else { return }
+                configuration.onChange(recognizer.location(in: probe))
+            case .ended:
+                if active { configuration.onChange(recognizer.location(in: probe)) }
+                finish(cancelled: false)
+            case .cancelled, .failed:
+                finish(cancelled: true)
+            default: break
+            }
+        }
+
+        @objc private func tick(_ link: CADisplayLink) {
+            guard active, let scroll, let probe else { return }
+            let y = viewportPoint.y
+            let step = TimelineTrackHeaderHoldBridge.edgeStep(y: y, height: scroll.bounds.height) * CGFloat(link.duration * 60)
+            let low = -scroll.adjustedContentInset.top
+            let high = max(low, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+            let next = min(high, max(low, scroll.contentOffset.y + step))
+            if abs(next - scroll.contentOffset.y) > 0.01 {
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: next), animated: false)
+            }
+            // LazyVGrid의 다음 프레임이 준비된 뒤에도 마지막 손가락 위치를 계속 검사합니다.
+            let contentPoint = CGPoint(x: scroll.bounds.minX + viewportPoint.x,
+                                       y: scroll.bounds.minY + min(max(0, y), max(0, scroll.bounds.height - 1)))
+            configuration.onChange(scroll.convert(contentPoint, to: probe))
+        }
+
+        private func finish(cancelled: Bool) {
+            guard active else { return }
+            active = false
+            displayLink?.invalidate(); displayLink = nil
+            scroll?.panGestureRecognizer.isEnabled = panWasEnabled
+            configuration.onFinish(cancelled)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe(); view.isUserInteractionEnabled = false
+        let coordinator = context.coordinator
+        view.onAttach = { [weak coordinator] probe in coordinator?.attach(probe) }
+        return view
+    }
+    func updateUIView(_ uiView: Probe, context: Context) {
+        context.coordinator.configuration = self
+        let coordinator = context.coordinator
+        DispatchQueue.main.async { [weak coordinator, weak uiView] in
+            if let uiView, uiView.onAttach != nil { coordinator?.attach(uiView) }
+        }
+    }
+    static func dismantleUIView(_ uiView: Probe, coordinator: Coordinator) {
+        uiView.onAttach = nil; coordinator.detach()
+    }
+}
+
 struct MediaSelectionView: View {
     @Environment(\.locale) private var frameDisplayLocale
     @Environment(\.dismiss) private var dismiss
@@ -1137,6 +1335,7 @@ struct MediaSelectionView: View {
     var layoutPreset: VideoLayoutPreset? = nil
     var layoutAspect: Double = 1
     var onLayoutSelect: (([PHAsset], VideoLayoutPreset, Double) -> Void)? = nil
+    var onFilesSelect: (([URL], VideoLayoutPreset?, Double) -> Void)? = nil
     let onSelect: ([PHAsset]) -> Void
     @State private var chosenLayout: VideoLayoutPreset?
     @State private var splitRatio = 0.5
@@ -1145,23 +1344,82 @@ struct MediaSelectionView: View {
     @State private var authorization: PHAuthorizationStatus = .notDetermined
     @State private var assets: [PHAsset] = []
     @State private var selected: [PHAsset] = []
-    @State private var filter = AppString.videos.rawValue
+    @State private var filter: MediaLibraryFilter = .videos
+    @State private var filePicker = false
+    @State private var confirmFileSource = false
+    @State private var fileError: String?
+    @State private var gridFrames: [String: CGRect] = [:]
+    @State private var dragSelection: MediaDragSelection?
+    @State private var dragAssets: [String: PHAsset] = [:]
+    @State private var lastDragID: String?
     @State private var albums: [PHAssetCollection] = []
     @State private var albumID: String? = nil
     @State private var previewAsset: MediaPreviewSelection?
     @Environment(\.scenePhase) private var scenePhase
 
     private var visibleAssets: [PHAsset] {
-        assets.filter { filter == AppString.all.rawValue || (filter == AppString.videos.rawValue ? $0.mediaType == .video : $0.mediaType == .image) }
+        assets.filter { filter == .all || (filter == .videos ? $0.mediaType == .video : $0.mediaType == .image) }
+    }
+
+    private func hitMedia(_ point: CGPoint) -> String? {
+        gridFrames.first(where: { $0.value.contains(point) })?.key
+    }
+
+    private func beginDragSelection(_ point: CGPoint) -> Bool {
+        guard let anchor = hitMedia(point) else { return false }
+        let visible = visibleAssets
+        guard let session = MediaDragSelection(visibleIDs: visible.map(\.localIdentifier),
+            baseline: selected.map(\.localIdentifier), anchorID: anchor, limit: requiredCount) else { return false }
+        dragAssets = Dictionary((selected + visible).map { ($0.localIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+        dragSelection = session; lastDragID = nil
+        updateDragSelection(point)
+        return true
+    }
+
+    private func updateDragSelection(_ point: CGPoint) {
+        guard let session = dragSelection, let id = hitMedia(point), id != lastDragID,
+              let order = session.selection(through: id) else { return }
+        lastDragID = id
+        selected = order.compactMap { dragAssets[$0] }
+    }
+
+    private func finishDragSelection(cancelled: Bool) {
+        if cancelled, let session = dragSelection {
+            selected = session.baseline.compactMap { dragAssets[$0] }
+        }
+        dragSelection = nil; dragAssets = [:]; lastDragID = nil
+    }
+
+    private func chooseFiles() {
+        guard onFilesSelect != nil else { return }
+        if selected.isEmpty { filePicker = true }
+        else { confirmFileSource = true }
+    }
+
+    private func acceptFiles(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard !urls.isEmpty, let onFilesSelect else { return }
+            if let requiredCount, urls.count != requiredCount {
+                fileError = AppString.checkTheMediaCountRequiredForTheLayout.localized
+                return
+            }
+            onFilesSelect(urls, activeLayout, splitRatio)
+            dismiss()
+        case .failure(let error):
+            if (error as NSError).code != NSUserCancelledError { fileError = error.localizedDescription }
+        }
     }
 
     private func toggleSelection(_ asset: PHAsset) {
+        guard dragSelection == nil else { return }
         if let index = selected.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }) {
             selected.remove(at: index)
         } else if requiredCount.map({ selected.count < $0 }) ?? true { selected.append(asset) }
     }
 
     private func loadAssets() {
+        finishDragSelection(cancelled: true)
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue) // l10n-ignore: 사진 라이브러리 조회 조건식
@@ -1175,6 +1433,7 @@ struct MediaSelectionView: View {
     }
 
     private func reloadLibrary() {
+        finishDragSelection(cancelled: true)
         authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard authorization == .authorized || authorization == .limited else {
             assets = []; albums = []; selected = []; return
@@ -1216,7 +1475,7 @@ struct MediaSelectionView: View {
 
     private var selectedStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            LazyHStack(spacing: 10) {
                 ForEach(Array(selected.enumerated()), id: \.element.localIdentifier) { index, asset in
                     VStack(spacing: 2) {
                         Button { previewAsset = MediaPreviewSelection(asset: asset) } label: {
@@ -1244,6 +1503,7 @@ struct MediaSelectionView: View {
                 HStack(spacing:8) {
                     ForEach(VideoLayoutPreset.allCases.filter { $0 != .free }) { preset in
                         Button {
+                            finishDragSelection(cancelled: true)
                             chosenLayout = preset; splitRatio = 0.5
                             if let count = preset.requiredMediaCount, selected.count > count {
                                 selected = Array(selected.prefix(count))
@@ -1310,72 +1570,141 @@ struct MediaSelectionView: View {
         return Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
     }
 
+    private func mediaTile(_ asset: PHAsset, position: Int?) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button { if dragSelection == nil { previewAsset = MediaPreviewSelection(asset: asset) } } label: {
+                MediaAssetThumbnail(asset: asset, position: nil)
+            }.buttonStyle(.plain).accessibilityHint(AppString.openPreview.localized)
+            Button { toggleSelection(asset) } label: {
+                ZStack {
+                    Circle().fill(position == nil ? Color.black.opacity(0.5) : AppTheme.accent)
+                    if let position { Text("\(position+1)").font(.caption.bold()).foregroundStyle(.white) }
+                    else { Circle().strokeBorder(.white, lineWidth: 1.5) }
+                }
+                .frame(width: 25, height: 25).frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(position == nil ? AppString.select.localized : AppString.deselect.localized)
+        }
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: MediaSelectionDragFramesKey.self,
+                    value: [asset.localIdentifier: geometry.frame(in: .named("media.selection.grid"))])
+            }
+        }
+    }
+
+    private var mediaGrid: some View {
+        let positions = Dictionary(uniqueKeysWithValues: selected.enumerated().map { ($0.element.localIdentifier, $0.offset) })
+        return ScrollView {
+            LazyVGrid(columns: columns, spacing: 2) {
+                ForEach(visibleAssets, id: \.localIdentifier) { asset in
+                    mediaTile(asset, position: positions[asset.localIdentifier])
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if !EditorPlatformUI.isDesktop {
+                    MediaSelectionDragBridge(canBegin: { hitMedia($0) != nil },
+                        onBegin: beginDragSelection, onChange: updateDragSelection,
+                        onFinish: { cancelled in finishDragSelection(cancelled: cancelled) })
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .coordinateSpace(name: "media.selection.grid")
+            .onPreferenceChange(MediaSelectionDragFramesKey.self) { gridFrames = $0 }
+        }
+    }
+
+    private var selectionFooter: some View {
+        HStack {
+            Text(verbatim: requiredCount.map { AppString.selectedValueValue.format(String(describing: selected.count), String(describing: $0)) }
+                 ?? AppString.valueSelected_09a3da.format(String(describing: selected.count)))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button(AppString.addValue.format(String(describing: selected.count))) {
+                let result = selected
+                if let preset = activeLayout, let onLayoutSelect {
+                    onLayoutSelect(result, preset, splitRatio)
+                } else { onSelect(result) }
+                dismiss()
+            }.buttonStyle(.borderedProminent)
+                .disabled(selected.isEmpty || (requiredCount.map { selected.count != $0 } ?? false))
+        }.padding(14)
+    }
+
+    @ViewBuilder
+    private var photoLibraryContent: some View {
+        if authorization == .authorized || authorization == .limited {
+            if activeLayout != nil { layoutChooser }
+            if authorization == .limited {
+                Text(AppString.onlySelectedPhotosAreAccessibleChangeAccessInSettings.localized)
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+            }
+            albumMenu
+            if !EditorPlatformUI.isDesktop && !visibleAssets.isEmpty {
+                Text(AppString.dragSelectMedia.localized)
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 7)
+            }
+            if visibleAssets.isEmpty {
+                Spacer()
+                Text(AppString.noMediaToDisplay.localized).foregroundStyle(.secondary)
+                Spacer()
+            } else { mediaGrid }
+            if !selected.isEmpty { Divider(); selectedStrip }
+            selectionFooter
+        } else if authorization == .notDetermined {
+            Spacer(); ProgressView(); Spacer()
+        } else {
+            Spacer()
+            Text(AppString.allowPhotoLibraryAccessToViewPhotosAndVideos.localized).multilineTextAlignment(.center).padding()
+            Button(AppString.openSettings.localized) {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            Spacer()
+        }
+    }
+
+    private var pickerContent: some View {
+        VStack(spacing: 0) {
+            Picker(AppString.mediaType.localized, selection: $filter) {
+                Text(AppString.videos.localized).tag(MediaLibraryFilter.videos)
+                Text(AppString.photos.localized).tag(MediaLibraryFilter.photos)
+                Text(AppString.all.localized).tag(MediaLibraryFilter.all)
+            }.pickerStyle(.segmented).padding(12)
+            photoLibraryContent
+        }
+    }
+
     var body: some View {
         let _ = frameDisplayLocale
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker(AppString.mediaType.localized, selection: $filter) {
-                    Text(AppString.videos.localized).tag(AppString.videos.rawValue)
-                    Text(AppString.photos.localized).tag(AppString.photos.rawValue)
-                    Text(AppString.all.localized).tag(AppString.all.rawValue)
-                }.pickerStyle(.segmented).padding(12)
-                if authorization == .authorized || authorization == .limited {
-                    if activeLayout != nil { layoutChooser }
-                    if authorization == .limited {
-                        Text(AppString.onlySelectedPhotosAreAccessibleChangeAccessInSettings.localized)
-                            .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
-                    }
-                    albumMenu
-                    if visibleAssets.isEmpty {
-                        Spacer()
-                        Text(AppString.noMediaToDisplay.localized).foregroundStyle(.secondary)
-                        Spacer()
-                    } else {
-                        ScrollView {
-                            LazyVGrid(columns: columns, spacing: 2) {
-                                ForEach(visibleAssets, id: \.localIdentifier) { asset in
-                                    let position = selected.firstIndex { $0.localIdentifier == asset.localIdentifier }
-                                    ZStack(alignment: .topTrailing) {
-                                        Button { previewAsset = MediaPreviewSelection(asset: asset) } label: {
-                                            MediaAssetThumbnail(asset: asset, position: nil)
-                                        }.buttonStyle(.plain).accessibilityHint(AppString.openPreview.localized)
-                                        Button { toggleSelection(asset) } label: {
-                                            ZStack {
-                                                Circle().fill(position == nil ? Color.black.opacity(0.5) : AppTheme.accent)
-                                                if let position { Text("\(position+1)").font(.caption.bold()).foregroundStyle(.white) }
-                                                else { Circle().strokeBorder(.white, lineWidth: 1.5) }
-                                            }.frame(width: 25, height: 25).frame(width: 44, height: 44)
-                                                .contentShape(Rectangle())
-                                        }.buttonStyle(.plain).accessibilityLabel(position == nil ? AppString.select.localized : AppString.deselect.localized)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if !selected.isEmpty { Divider(); selectedStrip }
-                    HStack {
-                        Text(verbatim: requiredCount.map { AppString.selectedValueValue.format( String(describing: selected.count), String(describing: $0)) } ?? AppString.valueSelected_09a3da.format( String(describing: selected.count))).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(AppString.addValue.format( String(describing: selected.count))) {
-                            let result = selected
-                            if let preset = activeLayout, let onLayoutSelect {
-                                onLayoutSelect(result,preset,splitRatio)
-                            } else { onSelect(result) }
-                            dismiss()
-                        }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || (requiredCount.map { selected.count != $0 } ?? false))
-                    }.padding(14)
-                } else if authorization == .notDetermined {
-                    Spacer(); ProgressView(); Spacer()
-                } else {
-                    Spacer()
-                    Text(AppString.allowPhotoLibraryAccessToViewPhotosAndVideos.localized).multilineTextAlignment(.center).padding()
-                    Button(AppString.openSettings.localized) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                    Spacer()
-                }
-            }
+            pickerContent
             .navigationTitle(activeLayout == nil ? AppString.selectMedia.localized : AppString.videoLayout.localized)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { dismiss() } }
+                if !EditorPlatformUI.isDesktop && onFilesSelect != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { chooseFiles() } label: {
+                            Image(systemName: "ellipsis").font(.system(size: 19, weight: .semibold))
+                                .frame(minWidth: 44, minHeight: 44)
+                        }.accessibilityLabel(AppString.chooseFromFiles.localized)
+                    }
+                }
+            }
+            .fileImporter(isPresented: $filePicker, allowedContentTypes: [.movie, .image],
+                          allowsMultipleSelection: true, onCompletion: acceptFiles)
+            .confirmationDialog(AppString.replacePhotoSelectionWithFiles.localized, isPresented: $confirmFileSource, titleVisibility: .visible) {
+                Button(AppString.chooseFromFiles.localized) { filePicker = true }
+                Button(AppString.cancel.localized, role: .cancel) {}
+            }
+            .alert(AppString.somethingWentWrong.localized, isPresented: Binding(get: { fileError != nil }, set: { if !$0 { fileError = nil } })) {
+                Button(AppString.ok.localized) { fileError = nil }
+            } message: { Text(verbatim: fileError ?? "") }
+            .onChange(of: filter) { _, _ in
+                finishDragSelection(cancelled: true)
+            }
             .task {
                 _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
                 reloadLibrary()

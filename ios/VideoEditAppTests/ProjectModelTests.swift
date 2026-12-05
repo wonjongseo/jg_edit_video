@@ -3875,6 +3875,16 @@ final class ProjectModelTests: XCTestCase {
 
         let direct = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
         XCTAssertEqual(audibleTrackCount(direct), 1)
+        let directAudio = try await CompositionBuilder.makeAudioOnly(project: project, library: library)
+        XCTAssertTrue(directAudio.composition.tracks(withMediaType: .video).isEmpty)
+        XCTAssertEqual(directAudio.duration.seconds, direct.composition.duration.seconds, accuracy: 0.002)
+        XCTAssertEqual(directAudio.composition.duration.seconds, directAudio.duration.seconds, accuracy: 0.002)
+        let directRanges = direct.composition.tracks(withMediaType: .audio).flatMap { $0.segments.filter { !$0.isEmpty }.map { $0.timeMapping.target } }
+        XCTAssertEqual(directAudio.audibleRanges.count, directRanges.count)
+        for (range, directRange) in zip(directAudio.audibleRanges, directRanges) {
+            XCTAssertEqual(range.lowerBound, directRange.start.seconds, accuracy: 0.002)
+            XCTAssertEqual(range.upperBound, directRange.end.seconds, accuracy: 0.002)
+        }
         var cue = try XCTUnwrap(project.audioCue(id: clip.id))
         cue.fadeInDuration = 0.05
         project.storeAudioCueSettings(cue)
@@ -3884,6 +3894,9 @@ final class ProjectModelTests: XCTestCase {
         project.storeAudioCueSettings(cue)
         let muted = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
         XCTAssertEqual(audibleTrackCount(muted), 0)
+        let mutedAudio = try await CompositionBuilder.makeAudioOnly(project: project, library: library)
+        XCTAssertTrue(mutedAudio.audibleRanges.isEmpty)
+
 
         cue.muted = nil
         cue.kind = "originalDetached"; cue.trackID = cue.id
@@ -3891,6 +3904,10 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(project.disconnectOriginalAudio(id: clip.id, replacement: cue))
         let detached = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
         XCTAssertEqual(audibleTrackCount(detached), 1)
+        let detachedAudio = try await CompositionBuilder.makeAudioOnly(project: project, library: library)
+        XCTAssertEqual(detachedAudio.audibleRanges.count, 1)
+        XCTAssertTrue(detachedAudio.composition.tracks(withMediaType: .video).isEmpty)
+
         XCTAssertTrue(project.reconnectOriginalAudio(id: clip.id, preferredCueID: cue.id))
         let reconnected = try await CompositionBuilder.make(project: project, library: library, quality: .p720)
         XCTAssertEqual(audibleTrackCount(reconnected), 1)
@@ -7451,7 +7468,9 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertNil(CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: 10, scope: 15..<17))
         XCTAssertEqual(CaptionRecognitionPolicy.scope(-1..<20, duration: 10), 0..<10)
         XCTAssertNil(CaptionRecognitionPolicy.scope(11..<20, duration: 10))
-        XCTAssertEqual(CaptionRecognitionPolicy.mixedWindows(30..<300), [30..<150, 150..<270, 270..<300])
+        let windows = CaptionRecognitionPolicy.recognitionWindows(core: 30..<130, context: 30..<130)
+        XCTAssertEqual(windows.map(\.core), [30..<73, 73..<116, 116..<130])
+        XCTAssertEqual(windows.map(\.input), [30..<74, 72..<117, 115..<130])
     }
 
     func testCaptionReviewEditsExcludesAndClampsBeforeApply() {
@@ -7464,6 +7483,65 @@ final class ProjectModelTests: XCTestCase {
         let approved = CaptionReviewRow.approved(rows, scope: 2..<6.5)
         XCTAssertEqual(approved, [SubtitleCue(start: 2, end: 3, text: "corrected"), SubtitleCue(start: 6, end: 6.5, text: "four")])
         XCTAssertEqual(cues[0].text, "one")
+    }
+
+    func testMediaDragSelectionOrderReversalAndLayoutCount() throws {
+        let forward = try XCTUnwrap(MediaDragSelection(visibleIDs: ["a", "b", "c", "d", "e"],
+            baseline: ["other", "b"], anchorID: "c", limit: nil))
+        XCTAssertEqual(forward.selection(through: "e"), ["other", "b", "c", "d", "e"])
+        XCTAssertEqual(forward.selection(through: "c"), ["other", "b", "c"])
+        XCTAssertEqual(forward.selection(through: "a"), ["other", "b", "c", "a"])
+        XCTAssertNil(forward.selection(through: "missing"))
+        let reverse = try XCTUnwrap(MediaDragSelection(visibleIDs: ["a", "b", "c", "d"],
+            baseline: [], anchorID: "d", limit: 2))
+        XCTAssertEqual(reverse.selection(through: "a"), ["d", "c"])
+        let remove = try XCTUnwrap(MediaDragSelection(visibleIDs: ["a", "b", "c", "d"],
+            baseline: ["other", "d", "b", "c"], anchorID: "d", limit: nil))
+        XCTAssertEqual(remove.selection(through: "b"), ["other"])
+        XCTAssertEqual(remove.selection(through: "d"), ["other", "b", "c"])
+        XCTAssertNil(MediaDragSelection(visibleIDs: ["a"], baseline: [], anchorID: "b", limit: nil))
+    }
+
+    func testCaptionOverlappingRecognitionWindowOwnershipAndRetryContext() {
+        let windows = CaptionRecognitionPolicy.recognitionWindows(core: 0..<100, context: 0..<100)
+        XCTAssertEqual(windows.map(\.core), [0..<43, 43..<86, 86..<100])
+        XCTAssertTrue(windows.allSatisfy { $0.input.upperBound - $0.input.lowerBound <= 45 })
+        let before = CaptionRecognitionPolicy.ownedSegments([("left", 42, 1), ("cross", 42.8, 0.6)],
+            inputStart: 0, core: windows[0].core)
+        let after = CaptionRecognitionPolicy.ownedSegments([("left", 0, 1), ("cross", 0.8, 0.6)],
+            inputStart: 42, core: windows[1].core)
+        XCTAssertEqual(before.map { $0.0 }, ["left"])
+        XCTAssertEqual(after.map { $0.0 }, ["cross"])
+        let retry = CaptionRecognitionPolicy.recognitionWindows(core: 43..<86, context: 0..<100)
+        XCTAssertEqual(retry.first?.input, 42..<87)
+        XCTAssertEqual(CaptionRecognitionPolicy.workRanges([86..<110, 43..<65, 64..<86], in: 0..<100), [43..<100])
+    }
+
+    func testCaptionRetryPreservesEditedAndExcludedRows() {
+        var rows = CaptionReviewRow.rows(from: [SubtitleCue(start: 0, end: 1, text: "old"),
+                                               SubtitleCue(start: 4, end: 5, text: "excluded")])
+        rows[0].text = "corrected"; rows[1].included = false
+        let merged = CaptionReviewRow.appendingRecognized([
+            SubtitleCue(start: 0.1, end: 0.9, text: "old"),
+            SubtitleCue(start: 2, end: 3, text: "new"),
+            SubtitleCue(start: 4.1, end: 4.9, text: "excluded"),
+        ], to: rows)
+        XCTAssertEqual(merged.map(\.id), [0, 2, 1])
+        XCTAssertEqual(merged.map(\.text), ["corrected", "new", "excluded"])
+        XCTAssertEqual(merged.map(\.included), [true, true, false])
+        XCTAssertEqual(CaptionReviewRow.approved(merged, scope: 0..<5).map(\.text), ["corrected", "new"])
+    }
+
+    func testSharedCaptionCompositionClipTiming() throws {
+        let clip = EditClip(fileName: "example.mov", sourceDuration: 10, start: 2, end: 8, speed: 2)
+        let available = CMTimeRange(start: .zero, duration: CMTime(seconds: 10, preferredTimescale: 600))
+        let main = try CompositionClipTiming.main(clip, available: available)
+        XCTAssertEqual(main.sourceRange.start.seconds, 2, accuracy: 0.00001)
+        XCTAssertEqual(main.sourceRange.end.seconds, 8, accuracy: 0.00001)
+        XCTAssertEqual(main.outputDuration.seconds, 3, accuracy: 0.00001)
+        let pip = try CompositionClipTiming.pip(clip, available: available, remaining: CMTime(seconds: 1, preferredTimescale: 600))
+        XCTAssertEqual(pip.sourceRange.duration.seconds, 2, accuracy: 0.00001)
+        XCTAssertEqual(pip.outputDuration.seconds, 1, accuracy: 0.00001)
     }
 
     func testAdaptiveAppleWorkspaceAndFrameAccurateKeyboard() {
