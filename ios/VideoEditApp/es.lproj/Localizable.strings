@@ -2927,3 +2927,10 @@
 
 "애니메이션이 너무 길거나 복잡합니다. 표시 구간을 나눈 후 키프레임을 편집해 주세요." = "La animación es demasiado larga o compleja. Divide su intervalo de visualización antes de editar los fotogramas clave.";
 "기존 키프레임과 선택한 효과가 함께 적용됩니다." = "Los fotogramas clave existentes y el efecto seleccionado se aplican juntos.";
+
+"추적 해제" = "Quitar seguimiento";
+"피사체 추적 적용됨" = "Seguimiento del sujeto aplicado";
+"미리 듣기 중지" = "Detener vista previa";
+"경계 %@" = "Corte %@";
+"시작 위치 %@" = "Posición inicial %@";
+"적용할 클립 직접 선택: %@" = "Elegir clips para aplicar: %@";

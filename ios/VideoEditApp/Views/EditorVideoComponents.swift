@@ -290,17 +290,8 @@ struct MainClipCropEditor: View {
                     }
                 }
             }
-            HStack {
-                Text("각도 보정").font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Button { draft.region.straighten = 0 } label: {
-                    Text(String(format: "%+.1f°", draft.region.straighten))
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
-                        .foregroundStyle(AppTheme.accent)
-                }.buttonStyle(.plain).accessibilityLabel("각도 보정값, 눌러서 초기화")
-            }
-            Slider(value: $draft.region.straighten, in: -45...45, step: 0.5)
-                .tint(AppTheme.accent).accessibilityLabel("크롭 각도 보정")
+            EditorLayerValueSlider(title: "각도 보정", value: draft.region.straighten, range: -45...45,
+                step: 0.5, format: "%+.1f°", resetValue: 0) { draft.region.straighten = $0 }
             HStack(spacing: 5) {
                 action("왼쪽 90°", icon: "rotate.left") { draft.turn(clockwise: false) }
                 action("오른쪽 90°", icon: "rotate.right") { draft.turn(clockwise: true) }

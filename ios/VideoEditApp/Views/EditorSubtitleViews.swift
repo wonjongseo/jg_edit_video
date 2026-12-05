@@ -11,6 +11,43 @@ import Translation
 import AudioToolbox
 import Vision
 
+@MainActor
+final class SpeechVoiceAudition: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    @Published private(set) var playing = false
+    private let synthesizer = AVSpeechSynthesizer()
+    private var current: AVSpeechUtterance?
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    func play(text: String, voice: AVSpeechSynthesisVoice) {
+        stop()
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        current = utterance
+        playing = true
+        synthesizer.speak(utterance)
+    }
+
+    func stop() {
+        current = nil; playing = false
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            guard let self, self.current === utterance else { return }
+            self.current = nil; self.playing = false
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        speechSynthesizer(synthesizer, didFinish: utterance)
+    }
+}
+
 // 선택 번역과 동일한 NavigationStack / Form / 언어 선택 규약을 사용합니다.
 struct SpeechGenerationView: View {
     let item: CanvasOverlay
@@ -23,6 +60,7 @@ struct SpeechGenerationView: View {
     @State private var language = ""
     @State private var voiceID = ""
     @State private var loaded = false
+    @StateObject private var audition = SpeechVoiceAudition()
 
     private var languages: [String] {
         Set(voices.map(\.language)).sorted { languageName($0).localizedStandardCompare(languageName($1)) == .orderedAscending }
@@ -64,7 +102,17 @@ struct SpeechGenerationView: View {
                 Section("원문") {
                     Text(item.text ?? "").textSelection(.enabled)
                 }
+                Button {
+                    if audition.playing { audition.stop() }
+                    else if let voice = matchingVoices.first(where: { $0.identifier == voiceID }) {
+                        audition.play(text: item.text ?? "", voice: voice)
+                    }
+                } label: {
+                    Label(audition.playing ? FrameLocalization.text("미리 듣기 중지") : FrameLocalization.text("미리 듣기"),
+                          systemImage: audition.playing ? "stop.circle" : "play.circle")
+                }.disabled(voiceID.isEmpty || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("음성 생성") {
+                    audition.stop()
                     guard matchingVoices.contains(where: { $0.identifier == voiceID }) else { return }
                     recentLanguage = language; recentVoice = voiceID
                     onGenerate(voiceID); dismiss()
@@ -81,6 +129,8 @@ struct SpeechGenerationView: View {
                 }
             }
         }
+        .onChange(of: voiceID) { _, _ in audition.stop() }
+        .onDisappear { audition.stop() }
         .task {
             voices = AVSpeechSynthesisVoice.speechVoices()
             let preferred = AVSpeechSynthesisVoice.currentLanguageCode()
@@ -308,7 +358,7 @@ struct SubtitleTranslationView: View {
                 HStack {
                     Text("글자 크기")
                     Spacer()
-                    Text(scaleMultiplier == 1 ? "원본 · 100%" : "\(Int((scaleMultiplier * 100).rounded()))%")
+                    Text(scaleMultiplier == 1 ? FrameLocalization.text("원본 · 100%") : "\(Int((scaleMultiplier * 100).rounded()))%")
                         .monospacedDigit().foregroundStyle(.secondary)
                     Button("원본") { scaleMultiplier = 1 }.buttonStyle(.borderless)
                 }
@@ -1055,7 +1105,7 @@ struct TextDictationLanguagePicker: View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(displayName(entry))
-                Text(entry.offline ? entry.id : entry.id + " · 현재 오프라인 미지원")
+                Text(entry.offline ? entry.id : entry.id + FrameLocalization.text(" · 현재 오프라인 미지원"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

@@ -781,7 +781,7 @@ extension EditorView {
     func audioProjectWaveform(file: String, title: String, range: AudioEditorRange) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label(title, systemImage: "waveform").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Label(FrameLocalization.text(title), systemImage: "waveform").font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer()
                 Text(range.duration.timeLabel).font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
             }
@@ -1036,7 +1036,7 @@ extension EditorView {
 
     func audioActionTile(_ title: String, icon: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon).font(.system(size: 11, weight: .medium)).lineLimit(2)
+            Label(FrameLocalization.text(title), systemImage: icon).font(.system(size: 11, weight: .medium)).lineLimit(2)
                 .foregroundStyle(destructive ? Color.red : AppTheme.primaryText)
                 .frame(maxWidth: .infinity, minHeight: 43)
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
@@ -1236,7 +1236,7 @@ extension EditorView {
                 Image(systemName: "mic.fill").font(.system(size: 27)).foregroundStyle(recorder == nil ? AppTheme.accent : .red)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(recorder == nil ? FrameLocalization.text("내레이션 녹음") : FrameLocalization.text("녹음 중")).font(.system(size: 15, weight: .semibold))
-                    Text("시작 위치 " + (recorder == nil ? playhead : recordingStart).timeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    Text(FrameLocalization.format("시작 위치 %@", (recorder == nil ? playhead : recordingStart).timeLabel)).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
                 Text(recordingElapsed.timeLabel).font(.system(size: 18, weight: .bold, design: .monospaced))
@@ -1298,8 +1298,8 @@ extension EditorView {
         else if cue.kind == "originalDetached" {
             state = project.detachedOriginalOwner(for: cue) == nil ? "분리된 원본 오디오" : "영상 연결 해제됨"
         } else { state = "오디오 클립" }
-        if cue.locked == true { return state + " · 잠김" }
-        if cue.muted == true { return state + " · 음소거" }
+        if cue.locked == true { return state + FrameLocalization.text(" · 잠김") }
+        if cue.muted == true { return state + FrameLocalization.text(" · 음소거") }
         return state
     }
 
@@ -1450,7 +1450,7 @@ extension EditorView {
                 var detached = normalizedAudioCue(cue, range: visibleRange)
                 let offset = exportedRange.start.seconds - available.start.seconds
                 detached.file = name
-                detached.label = cue.label + " · 분리됨"
+                detached.label = cue.label + FrameLocalization.text(" · 분리됨")
                 detached.kind = "originalDetached"
                 detached.trackID = cue.id
                 detached.originalAudioSourceOffset = offset

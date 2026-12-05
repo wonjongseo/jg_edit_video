@@ -6675,6 +6675,61 @@ final class ProjectModelTests: XCTestCase {
         [state.opacity, state.scale, state.x, state.y, state.rotation]
     }
 
+    func testSavedOverlayAnimationKeyframesRoundTrip() throws {
+        var item = CanvasOverlay(text: "FRAME", x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 4)
+        item.animationIn = "fade"
+        item.animationOut = "zoom"
+        item.refreshAnimationKeyframes(duration: 5)
+        let cache = try XCTUnwrap(item.animationKeyframeCache)
+        XCTAssertEqual(cache.tracks, item.convertedAnimationTracks(duration: 5))
+        XCTAssertTrue(TimelineVisualKeyTimes.overlay(item, projectDuration: 5).contains(1))
+        let restored = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(restored.animationKeyframeCache, cache)
+        XCTAssertTrue(restored.hasAppliedOverlayAnimation)
+        item.animationInDuration = 0.2
+        item.refreshAnimationKeyframes(duration: 5)
+        XCTAssertNotEqual(item.animationKeyframeCache?.source, cache.source)
+        item.animationIn = nil; item.animationOut = nil
+        item.refreshAnimationKeyframes(duration: 5)
+        XCTAssertNil(item.animationKeyframeCache)
+        XCTAssertFalse(item.hasAppliedOverlayAnimation)
+    }
+
+    func testTrackingRemovalPreservesManualKeys() {
+        var item = CanvasOverlay(text: "FRAME", x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: 7)
+        let prior = MotionPoint(time: 2, x: 0.1, y: 0.2)
+        let outside = MotionPoint(time: 6, x: 0.3, y: 0.4)
+        item.motion = [prior, outside]
+        let tracked = [MotionPoint(time: 1, x: 0.5, y: 0.5), MotionPoint(time: 2, x: 0.6, y: 0.6)]
+        item.applySubjectTracking(tracked, range: 1...4, duration: 7)
+        XCTAssertTrue(item.subjectTrackingApplied)
+        XCTAssertTrue(item.motion?.contains(tracked[0]) == true)
+        let manual = MotionPoint(time: 3, x: 0.25, y: 0.8)
+        item.motion?.append(manual)
+        item.clearSubjectTracking(duration: 7)
+        XCTAssertNil(item.subjectTracking)
+        XCTAssertFalse(item.subjectTrackingApplied)
+        XCTAssertEqual(item.motion, [prior, manual, outside])
+    }
+
+    func testAnimatedCoverUsesVisibleTime() {
+        var clip = EditClip(fileName: "clip.mov", sourceDuration: 10, start: 2, end: 8)
+        XCTAssertEqual(ProjectThumbnailRenderPolicy.coverLocalTime(for: clip), 0)
+        clip.fadeIn = true
+        XCTAssertGreaterThan(ProjectThumbnailRenderPolicy.coverLocalTime(for: clip), 0)
+        clip.fadeIn = false
+        var tracks = VisualMotionTracks()
+        tracks.opacity = [MotionPoint(time: 2, x: 0, y: 0), MotionPoint(time: 3, x: 1, y: 0)]
+        clip.mainMotion = tracks
+        let time = ProjectThumbnailRenderPolicy.coverLocalTime(for: clip)
+        XCTAssertGreaterThan(time, 0)
+        XCTAssertLessThan(time, clip.duration)
+        XCTAssertGreaterThanOrEqual(clip.visualMotion(at: time).opacity, 0.85)
+        tracks.opacity = [MotionPoint(time: 2, x: 0.5, y: 0), MotionPoint(time: 8, x: 0.5, y: 0)]
+        clip.mainMotion = tracks
+        XCTAssertEqual(ProjectThumbnailRenderPolicy.coverLocalTime(for: clip), 0)
+    }
+
     func testOverlayAnimationConversionMatchesRenderedPoseAndPreservesUnrelatedKeys() throws {
         var item = CanvasOverlay(text: "FRAME", x: 0.5, y: 0.6, visibleFrom: 2, visibleUntil: 8)
         item.scale = 0.4

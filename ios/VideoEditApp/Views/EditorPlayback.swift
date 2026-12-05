@@ -542,7 +542,7 @@ extension EditorView {
             candidates.append((library.mediaURL(for: layer.clip, projectID: project.id), max(0, max(layer.start - playhead, playhead - end))))
         }
         let urls = ProxyPreparationOrder.prioritized(candidates)
-        advancedProcessing = "프록시 미리보기"
+        advancedProcessing = FrameLocalization.text("프록시 미리보기")
         advancedProgress = 0
         advancedTask = Task { @MainActor in
             var prepared = Set<URL>()

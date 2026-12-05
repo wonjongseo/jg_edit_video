@@ -278,7 +278,7 @@ extension EditorView {
                 Menu {
                     ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
                         Button { setTimelineDensity(value) } label: {
-                            Label(value.title, systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
+                            Label(FrameLocalization.text(value.title), systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
                         }
                     }
                     Button { toggleTimelineFocus() } label: {
@@ -295,7 +295,7 @@ extension EditorView {
                     Section("그룹 표시") {
                         ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
                             Button { toggleTimelineGroup(group) } label: {
-                                Label(group.rawValue, systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
+                                Label(FrameLocalization.text(group.rawValue), systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
                             }
                         }
                     }
@@ -615,7 +615,7 @@ extension EditorView {
                 }
                 ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
                     Button { setTimelineDensity(value) } label: {
-                        Label(value.title, systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
+                        Label(FrameLocalization.text(value.title), systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
                     }
                 }
             }
@@ -636,7 +636,7 @@ extension EditorView {
             Section("그룹 표시") {
                 ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
                     Button { toggleTimelineGroup(group) } label: {
-                        Label(group.rawValue, systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
+                        Label(FrameLocalization.text(group.rawValue), systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
                     }
                 }
             }
@@ -859,7 +859,7 @@ extension EditorView {
                                 mediaBoundaryActions(boundary)
                             } else {
                                 ForEach(group.boundaries) { boundary in
-                                    Section(boundary.title) { mediaBoundaryActions(boundary) }
+                                    Section(LocalizedStringKey(boundary.title)) { mediaBoundaryActions(boundary) }
                                 }
                             }
                         } label: {

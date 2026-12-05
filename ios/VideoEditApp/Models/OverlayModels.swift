@@ -185,6 +185,9 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var opacityMotion: [MotionPoint]? = nil
     // 프리셋에서 변환한 크기는 35% 미만/200% 초과도 그대로 렌더링합니다.
     var extendedMotionScale: Bool? = nil
+    var animationKeyframeCache: OverlayAnimationKeyframeCache? = nil
+    var customAnimationKeyframes: Bool? = nil
+    var subjectTracking: OverlaySubjectTracking? = nil
     var motionExtras: VisualMotionTracks? = nil
     // Optional for backward-compatible decoding. This is a timeline row, not a compositing layer.
     var textTrackID: UUID? = nil
@@ -400,6 +403,8 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         var tracks = visualTracks
         tracks.shiftTimes(by: delta)
         visualTracks = tracks
+        subjectTracking?.original.shiftTimes(by: delta)
+        subjectTracking?.generated.shiftTimes(by: delta)
     }
 
     // 드래그 미리보기와 최종 저장에 같은 시간 편집 규칙을 적용합니다.
@@ -423,5 +428,64 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         let w = text == nil ? edge * 0.27 : min(canvas.width * 0.86, edge * 0.84)
         let h = text == nil ? edge * 0.27 : edge * 0.16
         return CGSize(width: min(canvas.width, w * safeScale), height: min(canvas.height, h * safeScale))
+    }
+}
+
+// 생성 위치 키와 덮였던 수동 키를 별도로 기억하여 추적만 해제할 수 있습니다.
+struct OverlaySubjectTracking: Codable, Equatable {
+    var original: VisualMotionTracks
+    var generated: VisualMotionTracks
+
+    func isApplied(to tracks: VisualMotionTracks) -> Bool {
+        [VisualMotionChannel.position, .positionX, .positionY].contains { channel in
+            let actual = Dictionary(grouping: tracks[channel] ?? [], by: \.time)
+            return (generated[channel] ?? []).contains { actual[$0.time]?.contains($0) == true }
+        }
+    }
+
+    func removing(from input: VisualMotionTracks) -> VisualMotionTracks {
+        var tracks = input
+        for channel in [VisualMotionChannel.position, .positionX, .positionY] {
+            guard let keys = generated[channel], !keys.isEmpty else { continue }
+            let generatedByTime = Dictionary(grouping: keys, by: \.time)
+            var remaining = (tracks[channel] ?? []).filter { point in
+                !(generatedByTime[point.time]?.contains(point) ?? false)
+            }
+            let occupied = Set(remaining.map(\.time))
+            remaining += (original[channel] ?? []).filter { !occupied.contains($0.time) }
+            tracks[channel] = remaining.isEmpty ? nil : remaining.sorted { $0.time < $1.time }
+        }
+        return tracks
+    }
+}
+
+extension CanvasOverlay {
+    var subjectTrackingApplied: Bool { subjectTracking?.isApplied(to: visualTracks) == true }
+
+    mutating func clearSubjectTracking(duration: Double) {
+        guard let subjectTracking else { return }
+        visualTracks = subjectTracking.removing(from: visualTracks)
+        self.subjectTracking = nil
+        refreshAnimationKeyframes(duration: duration)
+    }
+
+    mutating func applySubjectTracking(_ positions: [MotionPoint], range: ClosedRange<Double>, duration: Double) {
+        guard !positions.isEmpty else { return }
+        var tracks = subjectTracking?.removing(from: visualTracks) ?? visualTracks
+        subjectTracking = nil
+        var previous = VisualMotionTracks()
+        var generated = VisualMotionTracks()
+        let channels: [VisualMotionChannel] = tracks.hasIndependentPosition ? [.positionX, .positionY] : [.position]
+        for channel in channels {
+            previous[channel] = (tracks[channel] ?? []).filter { range.contains($0.time) }
+            let new = channel == .position ? positions : positions.map {
+                MotionPoint(time: $0.time, x: channel == .positionX ? $0.x : $0.y, y: 0, easing: $0.easing)
+            }
+            generated[channel] = new
+            tracks[channel] = ((tracks[channel] ?? []).filter { !range.contains($0.time) } + new).sorted { $0.time < $1.time }
+        }
+        visualTracks = tracks
+        subjectTracking = OverlaySubjectTracking(original: previous, generated: generated)
+        refreshAnimationKeyframes(duration: duration)
     }
 }

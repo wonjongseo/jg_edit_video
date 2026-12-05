@@ -530,7 +530,7 @@ struct EditorDetailEntry: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: "slider.horizontal.3")
+            Label(FrameLocalization.text(title), systemImage: "slider.horizontal.3")
                 .font(.system(size: 12, weight: .semibold))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(AppTheme.accent)
@@ -562,7 +562,7 @@ struct EditorNumericValueButton: View {
             input = String(format: "%.3f", value * multiplier)
             editing = true
         } label: {
-            Text(displayText ?? String(format: format, value * multiplier))
+            Text(displayText ?? FrameLocalization.format(format, value * multiplier))
                 .font(.system(size: EditorPlatformUI.label(13), weight: .semibold, design: .monospaced))
                 .foregroundStyle(AppTheme.accent)
                 .padding(.horizontal, 8).frame(minHeight: EditorPlatformUI.control(34, 40))
@@ -582,7 +582,7 @@ struct EditorNumericValueButton: View {
                 EditorResetRow {
                     input = String(format: "%.3f", min(range.upperBound,max(range.lowerBound,resetValue))*multiplier)
                 }
-                TextField(label, text: $input).keyboardType(.numbersAndPunctuation)
+                TextField(FrameLocalization.text(label), text: $input).keyboardType(.numbersAndPunctuation)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
                         guard EditorPlatformUI.isDesktop, let parsed else { return }

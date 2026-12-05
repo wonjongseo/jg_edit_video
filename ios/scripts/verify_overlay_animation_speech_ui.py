@@ -29,9 +29,11 @@ assert 'overlayAnimationPanel(item, sticker: false)' in text
 assert 'overlayAnimationPanel(item, sticker: true)' in sticker
 assert 'EditorResetRow {' in sticker and 'EditorControlTab(title: tab' in sticker
 begin = motion.split("func beginMotionEditor(",1)[1].split("func finishMotionEditor(",1)[0]
-assert begin.index("convertedAnimationTracks") < begin.index("motionDraft = draft")
-assert 'draft.convertsOverlayAnimation = true' in begin
-assert 'if save, draft.hasChanges' in motion
+make = motion.split("func makeMotionDraft(", 1)[1].split("func beginMotionEditor(", 1)[0]
+assert "convertedAnimationTracks" in make and "draft.generatedOverlayBaseline = tracks" in make
+assert "draft.convertsOverlayAnimation = true" in make
+assert "!draft.convertsOverlayAnimation" in begin
+assert "if save, edited" in motion and "draft.generatedOverlayBaseline.map" in motion
 assert 'if convertsOverlayAnimation {' in models
 assert 'items[i].animationIn = nil; items[i].animationOut = nil; items[i].animationLoop = nil' in models
 assert 'includeStickerMotion: false' in animation and 'maxKeys = 16000' in animation

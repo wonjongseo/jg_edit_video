@@ -555,7 +555,7 @@ extension EditorView {
                 Image(systemName: "list.bullet.rectangle")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(colorDraft?.additionalClipIDs.isEmpty == false ? AppTheme.accent : AppTheme.secondaryText).frame(width: 44, height: 44)
-            }.buttonStyle(.plain).accessibilityLabel("적용할 클립 직접 선택: " + colorScopeLabel)
+            }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.format("적용할 클립 직접 선택: %@", colorScopeLabel))
                 .disabled(project.clips.count <= 1)
             AllClipsScopeButton(isOn: colorDraft?.allClips == true) {
                 changeColorScope(all: colorDraft?.allClips != true)
@@ -604,18 +604,10 @@ extension EditorView {
     func colorValueSlider(_ title: String, value: Double, range: ClosedRange<Double>, resetValue: Double,
                                   read: @escaping () -> Double, write: @escaping (Double) -> Void,
                                   percent: Bool = false) -> some View {
-        VStack(spacing: 2) {
-            HStack {
-                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
-                Spacer()
-                EditorNumericValueButton(label: title,value: value,range: range,
-                    format: percent ? "%.0f%%" : "%.2f",multiplier: percent ? 100 : 1, resetValue: resetValue,
-                    onChange: { next in write(next); scheduleColorPreview(immediate: true) })
-            }
-            Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, read())) }, set: write),
-                   in: range, onEditingChanged: { editing in if !editing { scheduleColorPreview(immediate: true) } })
-                .tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(title)))
-        }
+        EditorLayerValueSlider(title: title, value: read(), range: range, step: nil,
+            format: percent ? "%.0f%%" : "%.2f", multiplier: percent ? 100 : 1, resetValue: resetValue,
+            onEditingChanged: { if !$0 { scheduleColorPreview(immediate: true) } },
+            onCommit: { next in write(next); scheduleColorPreview(immediate: true) }, change: write)
     }
 
     var colorAdjustmentContent: some View {

@@ -395,20 +395,15 @@ extension EditorView {
     }
 
     func transitionSideSlider(_ title: String, value: Double, limit: Double, isBefore: Bool) -> some View {
-        VStack(spacing:2) {
-            HStack {
-                Text(LocalizedStringKey(title)).font(.system(size:12,weight:.medium)); Spacer()
-                EditorNumericValueButton(label: title,value: value,range: 0...max(0.001,limit),
-                    format: "%.2f초",multiplier: 1,resetValue: min(limit, 0.25),onChange: { next in
-                        if isBefore { setTransitionTime(before: next) } else { setTransitionTime(after: next) }
-                        scheduleTransitionPreview(immediate: true)
-                    }).disabled(limit <= 0.001)
-            }
-            Slider(value:Binding(get:{ min(limit,max(0,isBefore ? (transitionDraft?.before ?? 0) : (transitionDraft?.after ?? 0))) },
-                set:{ if isBefore { setTransitionTime(before:$0) } else { setTransitionTime(after:$0) } }),
-                in:0...max(0.001,limit),onEditingChanged:{ if !$0 { scheduleTransitionPreview(immediate:true) } })
-                .tint(AppTheme.accent).disabled(limit<=0.001).accessibilityLabel(FrameLocalization.format("%@ 전환 길이", FrameLocalization.text(title)))
-        }
+        EditorLayerValueSlider(title: title, value: value, range: 0...max(0.001, limit), step: nil,
+            format: "%.2f초", resetValue: min(limit, 0.25),
+            onEditingChanged: { if !$0 { scheduleTransitionPreview(immediate: true) } },
+            onCommit: { next in
+                if isBefore { setTransitionTime(before: next) } else { setTransitionTime(after: next) }
+                scheduleTransitionPreview(immediate: true)
+            }) { next in
+                if isBefore { setTransitionTime(before: next) } else { setTransitionTime(after: next) }
+            }.disabled(limit <= 0.001).accessibilityLabel(FrameLocalization.format("%@ 전환 길이", FrameLocalization.text(title)))
     }
 
     func transitionRangeDiagram(before: Double, after: Double) -> some View {
@@ -417,7 +412,7 @@ extension EditorView {
             HStack {
                 Text((transitionCut-before).timeLabel)
                 Spacer()
-                Text("경계 "+transitionCut.timeLabel)
+                Text(FrameLocalization.format("경계 %@", transitionCut.timeLabel))
                 Spacer()
                 Text((transitionCut+after).timeLabel)
             }.font(.system(size:10,design:.monospaced)).foregroundStyle(AppTheme.secondaryText)

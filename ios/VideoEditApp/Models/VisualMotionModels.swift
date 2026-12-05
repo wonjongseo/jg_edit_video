@@ -564,6 +564,7 @@ struct VisualMotionDraft: Equatable {
     // 초안의 완료에서만 프리셋을 제거합니다(취소 시 기존 프로젝트 유지).
     var convertsOverlayAnimation = false
     var extendsOverlayScale = false
+    var generatedOverlayBaseline: VisualMotionTracks? = nil
 
     init(target: VisualMotionTarget,label: String,timelineStart: Double,duration: Double,
          origin: Double,rate: Double,fallback: VisualMotionValue,tracks: VisualMotionTracks,panRange: VisualPanRange? = nil,storageEnd: Double? = nil) {
@@ -680,6 +681,8 @@ struct VisualMotionDraft: Equatable {
                 items[i].visualTracks = tracks
                 if convertsOverlayAnimation {
                     items[i].animationIn = nil; items[i].animationOut = nil; items[i].animationLoop = nil
+                    items[i].animationKeyframeCache = nil
+                    items[i].customAnimationKeyframes = true
                     if extendsOverlayScale { items[i].extendedMotionScale = true }
                 }
                 result.overlays = items
@@ -702,7 +705,7 @@ struct MotionGraphSeries: Equatable {
         func series(_ title: String, _ unit: String, _ values: [Double]) -> Self {
             let interval = (b.time-a.time)/rate/Double(steps)
             let result = speed ? zip(values.dropFirst(),values).map { ($0.0-$0.1)/interval } : values
-            return Self(title:title,unit:speed ? unit + "/초" : unit,values:result)
+            return Self(title:title,unit:speed ? unit + FrameLocalization.text("/초") : unit,values:result)
         }
         if channel == .position {
             return [series("위치 X","%",points.map { EditorPositionCoordinates.offset(Double($0.x))*100 }),

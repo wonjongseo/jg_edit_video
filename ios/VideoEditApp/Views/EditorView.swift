@@ -342,6 +342,8 @@ struct EditorView: View {
     @State var canvasRefreshTask: Task<Void, Never>?
     @State var showBackgroundPicker = false
     @State var backgroundItem: PhotosPickerItem?
+    @State var overlayAnimationScrubbing = false
+    @State var overlayMotionFromSticker: Bool? = nil
     @State var stickerMode = false
     @State var stickerModeOriginal: [CanvasOverlay] = []
     @State var stickerModeHistory: [EditorSnapshot] = []
@@ -782,7 +784,9 @@ struct EditorView: View {
         captionRecognitionTask?.cancel()
         captionReview = nil; captionReviewBase = nil; captionPendingTranslationIDs = []
         textDictation.cancel()
+        if overlayMotionFromSticker != nil { finishMotionEditor(save: false, rebuild: false) }
         if textMode { finishTextMode(save: false) }
+        if stickerMode { finishStickerMode(save: false) }
         smartEditRequest = nil; pendingSmartEditOptions = nil
         smartEditPlan = nil; smartEditBase = nil
         effectRefreshTask?.cancel()
@@ -895,7 +899,7 @@ struct EditorView: View {
             Color.clear.frame(width: 1, height: 1)
                 .alert("원본 오디오 연결", isPresented: $showAudioReconnectConfirmation, presenting: audioReconnectRequest) { request in
                     Button("취소", role: .cancel) { audioReconnectRequest = nil }
-                    Button(request.actionTitle) { completeOriginalAudioReconnect(request) }
+                    Button(LocalizedStringKey(request.actionTitle)) { completeOriginalAudioReconnect(request) }
                 } message: { request in
                     Text(FrameLocalization.text(request.message))
                 }
@@ -1310,11 +1314,12 @@ struct EditorView: View {
                 contextualOption = nil
                 if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }
             }
-            .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(wantsPlayback)-\(textAnimationPreviewRevision)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
+            .task(id: "\(textMode)-\(textTab)-\(stickerMode)-\(stickerTab)-\(animationTab)-\(wantsPlayback)-\(textAnimationPreviewRevision)-\(overlayAnimationScrubbing)-\(stickerDraft?.gifFile ?? "")-\(stickerDraft?.stickerPackID ?? "")") {
                 if wantsPlayback {
                     if animationDraftPreview { textAnimationPreviewTime = overlayAnimationPreviewDuration }
                     return
                 }
+                if animationDraftPreview && overlayAnimationScrubbing { return }
                 let sampleEnd = animationDraftPreview ? overlayAnimationPreviewDuration : nil
                 let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }

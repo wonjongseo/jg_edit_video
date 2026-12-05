@@ -20,7 +20,7 @@ for name, marker in [
     ("EditorText.swift", "if final != textModeOriginal"),
     ("EditorStickers.swift", "if keep && final != stickerModeOriginal"),
     ("EditorVideoEditing.swift", "rememberRecent(preset.rawValue, scope: .clipAnimation)"),
-    ("EditorMotion.swift", "if save, draft.hasChanges"),
+    ("EditorMotion.swift", "if save, edited"),
     ("HomeView.swift", "rememberCreatedTemplate(project)"),
 ]:
     assert marker in read("Views/" + name), (name, marker)

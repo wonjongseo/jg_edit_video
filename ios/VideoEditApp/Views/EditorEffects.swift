@@ -224,7 +224,7 @@ extension EditorView {
     var effectPreviewTransport: some View {
         VStack(spacing: 1) {
             if let range = detailPlaybackRange {
-                standardSelectionTimeStrip(range: range)
+                standardSelectionTimeStrip(range: range, keys: overlayAnimationPreviewKeys)
             } else {
                 Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },
                                       set: { seek(to: $0) }), in: 0...max(0.001, project.duration))
@@ -585,38 +585,18 @@ extension EditorView {
     func fxSlider(_ label: String, id: UUID, parameter: VideoEffectDraft.Parameter,
                           value: Double, range: ClosedRange<Double>) -> some View {
         let isIntensity = parameter == .intensity
-        return VStack(spacing: 1) {
-            HStack {
-                Text(LocalizedStringKey(label)).font(.system(size: 12, weight: .medium))
-                Spacer()
-                EditorNumericValueButton(label: label,value: value,range: range,
-                    format: isIntensity ? "%.0f%%" : "%.2f초",multiplier: isIntensity ? 100 : 1,
-                    resetValue: isIntensity ? 1 : parameter == .start ? range.lowerBound : range.upperBound,
-                    onChange: { newValue in
-                        guard var draft = effectDraft else { return }
-                        draft.set(parameter, value: newValue, id: id)
-                        effectDraft = draft
-                        moveEffectPreviewIntoRange()
-                        scheduleEffectPreview(immediate: true)
-                    })
-            }
-            Slider(value: Binding(get: {
-                guard let entry = effectDraft?.effect(id) else { return value }
-                switch parameter {
-                case .start: return entry.start
-                case .end: return entry.end
-                case .intensity: return entry.intensity
-                }
-            }, set: { newValue in
-                guard var draft = effectDraft else { return }
-                draft.set(parameter, value: newValue, id: id)
-                effectDraft = draft
-                moveEffectPreviewIntoRange()
-                scheduleEffectPreview()
-            }), in: range, onEditingChanged: { editing in
-                if !editing { scheduleEffectPreview(immediate: true) }
-            }).tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(label)))
+        let apply: (Double, Bool) -> Void = { next, immediate in
+            guard var draft = effectDraft else { return }
+            draft.set(parameter, value: next, id: id)
+            effectDraft = draft
+            moveEffectPreviewIntoRange()
+            scheduleEffectPreview(immediate: immediate)
         }
+        return EditorLayerValueSlider(title: label, value: value, range: range, step: nil,
+            format: isIntensity ? "%.0f%%" : "%.2f초", multiplier: isIntensity ? 100 : 1,
+            resetValue: isIntensity ? 1 : parameter == .start ? range.lowerBound : range.upperBound,
+            onEditingChanged: { if !$0 { scheduleEffectPreview(immediate: true) } },
+            onCommit: { apply($0, true) }) { apply($0, false) }
     }
 
     var fxFadeInToggle: some View {

@@ -18,36 +18,9 @@ struct EditorSpeedPanel: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Text("재생 속도").font(.system(size: 12, weight: .semibold))
-                EditorNumericValueButton(label: "재생 속도",value: draft.rate,range: 0.25...10,
-                    format: "%.2f×",multiplier: 1,resetValue: 1,onChange: onRateChange)
-                Spacer(minLength: 2)
-                Text(FrameLocalization.format("%.2f초 → %.2f초", draft.originalDuration, draft.proposedDuration))
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.75)
-            }
-            MainClipRateSlider(rate: draft.rate) { value in
-                onRateChange(value)
-            }
-            ScrollView(.horizontal) {
-                HStack(spacing: 10) {
-                    ForEach([0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0], id: \.self) { rate in
-                        let selected = abs(draft.rate - rate) < 0.001
-                        Button { onRateChange(rate) } label: {
-                            Text(String(format: "%.3g×", rate))
-                                .font(.system(size: 12, weight: .semibold))
-                                .frame(minWidth: 44, minHeight: 44)
-                                .padding(.horizontal, 3)
-                                .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
-                                .background(selected ? AppTheme.accent.opacity(0.16) : AppTheme.elevated,
-                                            in: RoundedRectangle(cornerRadius: 8))
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }.padding(.bottom, 8)
-            }.scrollIndicators(.visible)
+            EditorRateControls(rate: draft.rate, range: 0.25...10, presets: [0.25, 0.5, 1, 2, 3, 5, 10], nonlinear: true, change: onRateChange)
+            Text(FrameLocalization.format("%.2f초 → %.2f초", draft.originalDuration, draft.proposedDuration))
+                .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
             HStack(alignment: .center, spacing: 10) {
                 Text("체크를 누르면 속도가 적용됩니다.")
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
@@ -63,5 +36,46 @@ struct EditorSpeedPanel: View {
                 }.foregroundStyle(AppTheme.accent).buttonStyle(.plain)
             }
         }.padding(.bottom, 8)
+    }
+}
+
+
+// 배속 값 입력·초기화·프리셋 배치를 공유합니다. 메인 영상의 비선형 매핑은 유지합니다.
+struct EditorRateControls: View {
+    let rate: Double
+    let range: ClosedRange<Double>
+    let presets: [Double]
+    var nonlinear = false
+    let change: (Double) -> Void
+
+    var body: some View {
+        VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
+            if nonlinear {
+                HStack {
+                    Text("재생 속도").font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    EditorNumericValueButton(label: "재생 속도", value: rate, range: range,
+                        format: "%.2f×", multiplier: 1, resetValue: 1, onChange: change)
+                }
+                MainClipRateSlider(rate: rate, onChange: change)
+            } else {
+                EditorLayerValueSlider(title: "재생 속도", value: rate, range: range, step: 0.05,
+                    format: "%.2f×", resetValue: 1, change: change)
+            }
+            ScrollView(.horizontal) {
+                HStack(spacing: 10) {
+                    ForEach(presets, id: \.self) { preset in
+                        let selected = abs(preset - rate) < 0.001
+                        Button { change(preset) } label: {
+                            Text(String(format: "%.3g×", preset)).font(.system(size: 12, weight: .semibold))
+                                .frame(minWidth: 44, minHeight: 44).padding(.horizontal, 3)
+                                .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                                .background(selected ? AppTheme.accent.opacity(0.16) : AppTheme.elevated,
+                                            in: RoundedRectangle(cornerRadius: 8))
+                        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }.scrollIndicators(.visible)
+        }
     }
 }

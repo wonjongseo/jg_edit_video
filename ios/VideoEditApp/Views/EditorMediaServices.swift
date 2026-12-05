@@ -80,7 +80,7 @@ enum TextDictationPolicy {
         if (ns.domain == "kLSRErrorDomain" && ns.code == 201) ||
             (ns.localizedDescription.localizedCaseInsensitiveContains("Siri") &&
              ns.localizedDescription.localizedCaseInsensitiveContains("disabled")) {
-            return "기기에서 Siri 또는 받아쓰기가 비활성화되어 있습니다. 시스템 설정의 키보드 > 받아쓰기 및 Siri 설정을 확인해 주세요. 관리 기기(MDM) 제한은 관리자에게 문의해야 합니다."
+            return FrameLocalization.text("기기에서 Siri 또는 받아쓰기가 비활성화되어 있습니다. 시스템 설정의 키보드 > 받아쓰기 및 Siri 설정을 확인해 주세요. 관리 기기(MDM) 제한은 관리자에게 문의해야 합니다.")
         }
         return FrameLocalization.format("기기 내 음성 입력을 완료하지 못했습니다: %@", ns.localizedDescription)
     }

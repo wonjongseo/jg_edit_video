@@ -111,7 +111,7 @@ struct ExportActivity: Equatable {
 
     var percent: String {
         if progress >= 1 { return "100%" }
-        if progress > 0 && progress < 0.001 { return "0.1% 미만" }
+        if progress > 0 && progress < 0.001 { return FrameLocalization.text("0.1% 미만") }
         return String(format: "%.1f%%", floor(min(progress, 0.999) * 1000) / 10)
     }
 }

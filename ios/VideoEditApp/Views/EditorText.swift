@@ -97,6 +97,7 @@ extension EditorView {
         guard let index = overlays.firstIndex(where: { $0.id == id }) else { return }
         let previous = overlays[index]
         change(&overlays[index])
+        overlays[index].refreshAnimationKeyframes(duration: project.duration)
         guard overlays[index] != previous else { return }
         project.overlays = overlays
     }
@@ -655,7 +656,7 @@ extension EditorView {
                 Divider().frame(height: 38)
                 Text("전체").font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
             }
-            textOption(label, selected: (current ?? "none") == value, action: {
+            EditorAnimationChoiceTile(title: label, icon: icon, selected: (current ?? "none") == value) {
                 let selected = value == "none" ? nil : value
                 updateOverlayDraft { overlay in
                     overlay.animationReference = nil
@@ -664,7 +665,7 @@ extension EditorView {
                     else { overlay.animationLoop = selected }
                 }
                 restartOverlayAnimationPreview()
-            }) { Image(systemName: icon).font(.system(size: 19)) }.id(value)
+            }.id(value)
         }
     }
 
@@ -706,17 +707,8 @@ extension EditorView {
                           step: Double = 0.01, multiplier: Double = 1, format: String = "%.0f%%",
                           resetValue: Double,
                           change: @escaping (Double) -> Void) -> some View {
-        let safe = TextDesign.bound(value, range)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(LocalizedStringKey(label)).font(.system(size: 12, weight: .medium))
-                Spacer()
-                EditorNumericValueButton(label: label, value: safe, range: range, format: format,
-                                         multiplier: multiplier, resetValue: resetValue, onChange: change)
-            }
-            Slider(value: Binding(get: { safe }, set: change), in: range, step: step)
-                .tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(label)))
-        }
+        EditorLayerValueSlider(title: label, value: TextDesign.bound(value, range), range: range, step: step,
+            format: format, multiplier: multiplier, resetValue: resetValue, change: change)
     }
 
     func designValue(_ label: String, _ design: TextDesign, _ key: WritableKeyPath<TextDesign, Double>,
@@ -1206,7 +1198,7 @@ private struct TextDesignColorField: View {
             SharedTextColorSwatches(selectedHex: hex, label: title, allowsTransparent: false, transparent: false,
                                    onColor: change, onTransparent: {})
                 .frame(height: 83)
-        }.alert(title + " HEX 색상", isPresented: $showHex) {
+        }.alert(FrameLocalization.format("%@ HEX 색상", FrameLocalization.text(title)), isPresented: $showHex) {
             TextField("RRGGBB", text: $hexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
             Button("취소", role: .cancel) {}
             Button("적용") { if let value = OverlayArtwork.normalizedHex(hexDraft) { change(value) } }

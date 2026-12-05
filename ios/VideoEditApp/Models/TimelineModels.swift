@@ -293,7 +293,7 @@ enum TimelineVisualKeyTimes {
     }
 
     static func overlay(_ item: CanvasOverlay, projectDuration: Double) -> [Double] {
-        item.visualTracks.times(in: item.interval(duration: projectDuration))
+        (item.convertedAnimationTracks(duration: projectDuration) ?? item.visualTracks).times(in: item.interval(duration: projectDuration))
     }
 
     // tracks.times(in:)에서 정렬된 키를 받습니다. 화면 안의 키만 탐색하고

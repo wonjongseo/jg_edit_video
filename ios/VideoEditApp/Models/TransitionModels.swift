@@ -95,7 +95,7 @@ struct TimelineMediaBoundary: Identifiable {
     var title: String {
         if leftID == nil { return "맨 앞" }
         if rightID == nil { return "맨 끝" }
-        return "영상 \(id) · \(id + 1) 사이"
+        return FrameLocalization.format("영상 %lld · %lld 사이", Int64(id), Int64(id + 1))
     }
 
     struct Group: Identifiable {

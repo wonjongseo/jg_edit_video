@@ -52,10 +52,14 @@ extension EditorView {
 
     @discardableResult
     func persist() -> Bool {
-        if stickerMode {
+        if stickerMode || overlayMotionFromSticker == true {
             var original = project
             original.overlays = stickerModeOriginal
             return library.save(original, history: EditorHistory(undo: stickerModeHistory, redo: stickerModeRedo))
+        } else if textMode || overlayMotionFromSticker == false {
+            var original = project
+            original.overlays = textModeOriginal
+            return library.save(original, history: EditorHistory(undo: textModeHistory, redo: textModeRedo))
         } else {
             return library.save(project, history: EditorHistory(undo: history, redo: redoHistory))
         }

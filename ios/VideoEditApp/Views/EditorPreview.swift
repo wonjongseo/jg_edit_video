@@ -82,7 +82,7 @@ extension EditorView {
                 VStack {
                     Spacer()
                     Button { refreshPreview() } label: {
-                        Label(stillError + " · 다시 불러오기", systemImage: "arrow.clockwise")
+                        Label(stillError + FrameLocalization.text(" · 다시 불러오기"), systemImage: "arrow.clockwise")
                             .font(.system(size: 10, weight: .medium)).multilineTextAlignment(.center)
                             .padding(8).foregroundStyle(.white)
                             .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
@@ -245,6 +245,7 @@ extension EditorView {
                     }
                     return OverlayAnimationState()
                 }
+                if overlayAnimationScrubbing { return OverlayAnimationState.value(for:item,time:time,duration:editorDuration) }
                 let part: OverlayAnimationState.PreviewPart = animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
                 return OverlayAnimationState.preview(for:item,elapsed:textAnimationPreviewTime,duration:editorDuration,part:part)
             }

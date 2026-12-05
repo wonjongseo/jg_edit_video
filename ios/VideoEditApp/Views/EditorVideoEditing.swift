@@ -427,7 +427,7 @@ extension EditorView {
                 mainClipAction(clip.isStillImage ? "사진 길이" : "이전 사진 길이", icon: "clock") { beginPhotoDuration(clip) }
                     .disabled(!canUseSharedVideoTool(.speed, clip: clip, layer: layer))
             }
-            ForEach(SharedVideoTool.allCases) { tool in
+            ForEach(SharedVideoTool.allCases.filter { layer != nil || $0 != .delete }) { tool in
                 mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete,
                                applied: tool.isApplied(to: clip, layer: layer)) {
                     performSharedVideoTool(tool, clip: clip, layer: layer)
@@ -797,7 +797,7 @@ extension EditorView {
             returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu); return
         }
         pausePlayback()
-        advancedProcessing = request.action.rawValue
+        advancedProcessing = FrameLocalization.text(request.action.rawValue)
         advancedProgress = nil
         let file = "edited_\(UUID().uuidString).mp4"
         let url = library.mediaURL(for:original,projectID:project.id)
@@ -890,7 +890,7 @@ extension EditorView {
                 ProgressView(value:advancedProgress).tint(AppTheme.accent).frame(maxWidth:240)
                 Text("\(Int(advancedProgress*100))%").monospacedDigit().font(.title3)
             } else { ProgressView().tint(AppTheme.accent) }
-            Text((advancedProcessing ?? FrameLocalization.text("편집"))+" 처리 중").font(.headline)
+            Text(FrameLocalization.format("%@ 처리 중", advancedProcessing ?? FrameLocalization.text("편집"))).font(.headline)
             Text("원본을 보존하며 편집 데이터를 준비하고 있습니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
             Button("취소") { advancedTask?.cancel() }.buttonStyle(.bordered)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).background(AppTheme.background)
@@ -1286,8 +1286,15 @@ extension EditorView {
                             } label: {
                                 EditorActionTile(title: title == "자르기" ? "편집" : title, icon: icon, toolbar: true, applied: applied)
                             }.buttonStyle(.plain).id(title)
-                                .accessibilityLabel(title == "자르기" ? FrameLocalization.text("영상 편집") : title)
+                                .accessibilityLabel(title == "자르기" ? FrameLocalization.text("영상 편집") : FrameLocalization.text(title))
                                 .accessibilityValue(applied ? FrameLocalization.text("적용됨") : "")
+                            if title == "캔버스", selectedTrack == nil, let clip = selectedClip {
+                                Button { removeClip(clip) } label: {
+                                    EditorActionTile(title: "삭제", icon: "trash", destructive: true, toolbar: true)
+                                }.buttonStyle(.plain)
+                                    .disabled(!canUseSharedVideoTool(.delete, clip: clip, layer: nil))
+                                    .id("selectedVideoDelete")
+                            }
                         }
                     }.padding(.horizontal, 12).padding(.vertical, 3)
                     .background {

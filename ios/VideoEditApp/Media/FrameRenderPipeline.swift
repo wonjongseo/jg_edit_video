@@ -141,9 +141,9 @@ enum FrameRenderPipeline {
         return image
     }
 
-    static func coverImage(_ source: CIImage, plane: FramePlane, bounds: CGRect,
+    static func coverImage(_ source: CIImage, plane: FramePlane, bounds: CGRect, time: Double? = nil,
                            cutout: ((CIImage, String, AutomaticCutoutRenderer.Quality) -> CIImage)? = nil) -> CIImage {
-        mainImage(source, plane: plane, time: plane.start, bounds: bounds, colorOverrides: [:], canvasOverrides: [:],
+        mainImage(source, plane: plane, time: time ?? plane.start, bounds: bounds, colorOverrides: [:], canvasOverrides: [:],
                   cutoutQuality: .cover, cutout: cutout)
     }
 

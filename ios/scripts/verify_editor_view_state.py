@@ -39,7 +39,7 @@ assert "generator.appliesPreferredTrackTransform = false" in home
 assert "CompositionBuilder.mainFrameGeometry" in home and "try mainFrameGeometry(" in geometry
 assert "FrameRenderPipeline.coverImage" in home and "renderContext.createCGImage" in home
 assert "maskImage: clip.advancedMask" in home
-assert "mainImage(source, plane: plane, time: plane.start" in render
+assert "mainImage(source, plane: plane, time: time ?? plane.start" in render
 assert "guard !Task.isCancelled" in home
 assert "struct EditorResetRow" in source("Views/Theme.swift")
 assert "struct EditorResetLabel" in source("Views/Theme.swift")

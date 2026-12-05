@@ -99,9 +99,16 @@ extension EditorView {
             guard range.upperBound-range.lowerBound > 0.02 else { return nil }
             let fallback = VisualMotionValue(position:CGPoint(x:item.x,y:item.y),scale:item.safeScale,
                 rotation:item.safeRotation,opacity:item.safeOpacity,colorValues:item.motionPropertyFallback)
-            return VisualMotionDraft(target:target,label:FrameLocalization.text(item.text == nil ? "스티커" : "텍스트"),
+            var draft = VisualMotionDraft(target:target,label:FrameLocalization.text(item.text == nil ? "스티커" : "텍스트"),
                 timelineStart:range.lowerBound,duration:range.upperBound-range.lowerBound,origin:range.lowerBound,
                 rate:1,fallback:fallback,tracks:item.visualTracks,storageEnd:range.upperBound)
+            if let tracks = item.convertedAnimationTracks(duration: editorDuration) {
+                draft.tracks = tracks
+                draft.convertsOverlayAnimation = true
+                draft.extendsOverlayScale = tracks.scale != item.visualTracks.scale
+                draft.generatedOverlayBaseline = tracks
+            }
+            return draft
         }
     }
 
@@ -171,22 +178,17 @@ extension EditorView {
     func beginMotionEditor(target explicit: VisualMotionTarget? = nil, selectKeyAt markerTime: Double? = nil) {
         guard motionDraft == nil, transitionDraft == nil, !canvasMode, !overlayDraftMode,
               !audioMode, !audioBusy, colorDraft == nil, effectDraft == nil, !importing, !trackingOverlay,
-              let target = explicit ?? selectedMotionTarget, var draft = makeMotionDraft(target) else { return }
+              let target = explicit ?? selectedMotionTarget, let draft = makeMotionDraft(target) else { return }
         if explicit == nil {
             guard draft.contains(playhead), !previewLoading, previewError == nil else { return }
         }
         let markerKey = markerTime.flatMap { draft.existingMarkerKey(at: $0) }
         if markerTime != nil && markerKey == nil { return }
-        // 일반 키 추가/삭제에는 영향을 주지 않고 상세 편집 진입에서만 변환합니다.
         if case .overlay(let id) = target,
-           let item = project.canvasOverlays.first(where: { $0.id == id }), item.hasEditableOverlayAnimation {
-            guard let tracks = item.convertedAnimationTracks(duration: project.duration) else {
-                showEditorSnackbar("애니메이션이 너무 길거나 복잡합니다. 표시 구간을 나눈 후 키프레임을 편집해 주세요.", icon: "info.circle")
-                return
-            }
-            draft.tracks = tracks
-            draft.convertsOverlayAnimation = true
-            draft.extendsOverlayScale = tracks.scale != item.visualTracks.scale
+           let item = project.canvasOverlays.first(where: { $0.id == id }),
+           item.hasEditableOverlayAnimation && !draft.convertsOverlayAnimation {
+            showEditorSnackbar("애니메이션이 너무 길거나 복잡합니다. 표시 구간을 나눈 후 키프레임을 편집해 주세요.", icon: "info.circle")
+            return
         }
         if wantsPlayback && markerTime == nil {
             let stoppedAt = player.currentTime().seconds
@@ -199,7 +201,7 @@ extension EditorView {
         case .pip(let id):
             selectedTrack = .pip(id); pipSelection = id; overlaySelection = nil; activeTool = "영상 레이어"
         case .overlay(let id):
-            selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = draft.label
+            selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = project.canvasOverlays.first(where: { $0.id == id })?.text == nil ? "스티커" : "텍스트"
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
         motionSelectedTime = nil; motionCopiedValue = nil; motionAnchorVisible = false; motionEditingBezier = false; motionTab = "속성 조절"
@@ -236,15 +238,17 @@ extension EditorView {
         let returnPosition = panZoomReturnPosition
         if scrubStart != nil { stopTimelineScrub() }
         pausePlayback(); motionPlayAfterBuild = false
-        if save, draft.hasChanges {
+        let handoff = overlayMotionFromSticker
+        let edited = draft.generatedOverlayBaseline.map { $0 != draft.tracks } ?? draft.hasChanges
+        if save, edited {
             let updated = draft.applying(to:project)
-            pushUndo()
+            if handoff == nil { pushUndo() }
             switch draft.target {
             case .main(_): project.clips = updated.clips
             case .pip(_): project.videoLayers = updated.videoLayers
             case .overlay(_): project.overlays = updated.overlays
             }
-            persist()
+            if handoff == nil { persist() }
             for application in motionRecentApplications {
                 let kept = application.scope == .panZoom
                     || application.draft.tracks == draft.tracks
@@ -268,6 +272,13 @@ extension EditorView {
             checkpointEditorCursor(force: true)
         } else {
             playhead = min(editorDuration,max(0,playhead))
+        }
+        if let sticker = handoff {
+            overlayMotionFromSticker = nil
+            if sticker { stickerMode = true } else { textMode = true }
+            if save {
+                if sticker { finishStickerMode(save: true) } else { finishTextMode(save: true) }
+            }
         }
         if rebuild && !wasOverlay { refreshPreview() }
     }

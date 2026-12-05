@@ -77,7 +77,7 @@ extension EditorView {
         let start = max(interval.lowerBound, playhead)
         guard interval.upperBound > start + 0.05 else { return }
         let snapshot = project
-        let initial = MotionPoint.position(item.motion, at: start, fallback: CGPoint(x: item.x, y: item.y))
+        let initial = item.motionValue(at: start).position
         pausePlayback(); trackingOverlay = true
         Task {
             defer { trackingOverlay = false }
@@ -91,18 +91,11 @@ extension EditorView {
                 }.value
                 guard project.id == snapshot.id, project.clips == snapshot.clips, project.canvas == snapshot.canvas,
                       let index = project.overlays?.firstIndex(where: { $0.id == item.id }), project.overlays?[index] == item else { throw ObjectTrackingError.changed }
+                guard !positions.isEmpty else { return }
                 pushUndo()
-                let old = (item.motion ?? []).filter { $0.time < start || $0.time > interval.upperBound }
-                if item.visualTracks.hasIndependentPosition {
-                    var tracks = item.visualTracks
-                    for channel in [VisualMotionChannel.positionX, .positionY] {
-                        tracks[channel] = (tracks[channel] ?? []).filter { $0.time < start || $0.time > interval.upperBound } + positions.map {
-                            MotionPoint(time: $0.time, x: channel == .positionX ? $0.x : $0.y, y: 0, easing: $0.easing)
-                        }
-                    }
-                    project.overlays?[index].visualTracks = tracks
-                } else { project.overlays?[index].motion = (old + positions).sorted { $0.time < $1.time } }
+                project.overlays?[index].applySubjectTracking(positions, range: start...interval.upperBound, duration: snapshot.duration)
                 persist(); refreshPreview()
+                showEditorSnackbar("피사체 추적 적용됨", icon: "checkmark.circle.fill")
             } catch { importError = error.localizedDescription }
         }
     }
@@ -387,10 +380,10 @@ extension EditorView {
                 } else {
                     #if targetEnvironment(macCatalyst)
                     mainClipAction("자막 번역", icon: "character.bubble") { openSubtitleTranslation() }
-                        .accessibilityHint(SubtitleTranslationSupport.unavailableReason)
+                        .accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
                     #else
                     mainClipAction("자막 번역", icon: "character.bubble") {}
-                        .disabled(true).accessibilityHint(SubtitleTranslationSupport.unavailableReason)
+                        .disabled(true).accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
                     #endif
                 }
                 mainClipAction("번역 그룹 관리", icon: "rectangle.stack") { openSubtitleGroups() }
@@ -458,11 +451,11 @@ extension EditorView {
         let more = contextualMoreTrack == .overlay(item.id)
         let editable = item.locked != true && item.hidden != true
         let length = item.interval(duration: project.duration)
-        let detail = (isText ? (item.text ?? "") : "스티커") + " · " + (length.upperBound - length.lowerBound).timeLabel
+        let detail = (isText ? (item.text ?? "") : FrameLocalization.text("스티커")) + " · " + (length.upperBound - length.lowerBound).timeLabel
         return Group {
             if more {
                 VStack(spacing: 2) {
-                    contextualPanelHeader((isText ? "텍스트" : "스티커") + " 편집 · 더보기", detail: detail, more: true) {
+                    contextualPanelHeader(FrameLocalization.format("%@ 편집 · 더보기", FrameLocalization.text(isText ? "텍스트" : "스티커")), detail: detail, more: true) {
                         contextualMoreTrack = nil
                     }
                     overlayMoreGrid(item)
@@ -477,7 +470,7 @@ extension EditorView {
                                   overlayDraftMode || trackingOverlay || generatingCaptions || timelineScrubActive ||
                                   scrubStart != nil || trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil)
                     ForEach(SharedTextTool.allCases) { tool in
-                        mainClipAction(tool.displayTitle(editingExisting: true), icon: tool.displayIcon(editingExisting: true)) { beginTextMode(item, tab: tool.rawValue) }
+                        mainClipAction(tool.displayTitle(editingExisting: true), icon: tool.displayIcon(editingExisting: true), applied: tool == .animation && item.hasAppliedOverlayAnimation) { beginTextMode(item, tab: tool.rawValue) }
                             .disabled(!editable)
                     }
                     mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
@@ -485,9 +478,8 @@ extension EditorView {
                     mainClipAction("더보기", icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
                     } else {
                     mainClipAction("변경", icon: "face.smiling", emphasized: true) { beginStickerMode(item, tab: "컬렉션") }.disabled(!editable)
-                    mainClipAction("크기", icon: "arrow.up.left.and.arrow.down.right") { beginStickerMode(item, tab: "조절") }.disabled(!editable)
-                    overlayRotationMenu(item)
-                    mainClipAction("애니메이션", icon: "sparkles") { beginStickerMode(item, tab: "애니메이션") }.disabled(!editable)
+                    mainClipAction("변형", icon: "arrow.up.left.and.arrow.down.right") { beginStickerMode(item, tab: "조절") }.disabled(!editable)
+                    mainClipAction("애니메이션", icon: "sparkles", applied: item.hasAppliedOverlayAnimation) { beginStickerMode(item, tab: "애니메이션") }.disabled(!editable)
                     mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
                     overlayOrderButton(item)
                     mainClipAction("삭제", icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
@@ -504,11 +496,6 @@ extension EditorView {
             .disabled(item.locked == true || item.hidden == true)
     }
 
-    func overlayRotationMenu(_ item: CanvasOverlay) -> some View {
-        contextualOptionButton(.rotation, icon: "rotate.right")
-            .disabled(item.locked == true || item.hidden == true)
-    }
-
     func overlayOrderButton(_ item: CanvasOverlay) -> some View {
         mainClipAction("맨 앞으로", icon: "square.3.layers.3d.top.filled") {
             guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
@@ -516,8 +503,8 @@ extension EditorView {
         }.disabled(item.locked == true)
     }
 
-    func contextualOptionButton(_ option: ContextualLayerOption, icon: String, title: String? = nil) -> some View {
-        mainClipAction(title ?? option.rawValue, icon: icon) {
+    func contextualOptionButton(_ option: ContextualLayerOption, icon: String, title: String? = nil, applied: Bool = false) -> some View {
+        mainClipAction(title ?? option.rawValue, icon: icon, applied: applied) {
             pausePlayback(); contextualOption = option
         }
     }
@@ -541,6 +528,12 @@ extension EditorView {
                             mainClipAction("행간 넓게", icon: "arrow.up.and.down") { editOverlay(item) { $0.lineSpacing = min(12, ($0.lineSpacing ?? 0) + 1) } }
                             mainClipAction("행간 좁게", icon: "text.alignleft") { editOverlay(item) { $0.lineSpacing = max(0, ($0.lineSpacing ?? 0) - 1) } }
                         case .tracking:
+                            if item.subjectTracking != nil {
+                                mainClipAction("추적 해제", icon: "xmark.circle", destructive: true) {
+                                    editOverlay(item) { $0.clearSubjectTracking(duration: project.duration) }
+                                    contextualOption = nil
+                                }
+                            }
                             trackingChoices { size in contextualOption = nil; trackOverlay(item, boxSize: size) }
                                 .disabled(trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
                         case .timing:
@@ -595,16 +588,15 @@ extension EditorView {
                 }.id("text")
             }
             EditorActionSection(title: "움직임 및 조절") {
-            contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적")
-                .disabled(item.locked == true || trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
+            contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? "추적 중…" : "피사체 추적", applied: item.subjectTrackingApplied)
+                .disabled(item.locked == true || item.hidden == true || trackingOverlay ||
+                    (item.subjectTracking == nil && (playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))))
             if item.text != nil {
                 overlayTransformMenu(item)
             }
             }.id("motion")
-            EditorActionSection(title: "배치") {
-                contextualOptionButton(.timing, icon: "clock").disabled(item.locked == true)
-                if item.text != nil { overlayOrderButton(item) }
-            }.id("placement")
+            if item.text != nil { EditorActionGrid { overlayOrderButton(item) }.id("placement") }
+            else { EditorActionGrid { contextualOptionButton(.timing, icon: "clock").disabled(item.locked == true) }.id("placement") }
         }.scrollTargetLayout().padding(.bottom, 2)
     }
 
@@ -696,6 +688,7 @@ extension EditorView {
     func standardSelectionTimeStrip(range: ClosedRange<Double>, keys: [Double]? = nil) -> some View {
         EditorSelectionTimeStrip(range: range,time: playhead,keys: keys ?? selectedTimelineKeyframeTimes.filter { range.contains($0) }, snapEnabled: keyframeSnapEnabled, snapStrength: keyframeSnapStrength,
             onScrub: { target in
+                if animationDraftPreview { overlayAnimationScrubbing = true }
                 if scrubStart == nil { beginTimelineScrub() }
                 updateSeekPosition(target)
                 requestScrubPreview()
@@ -703,6 +696,9 @@ extension EditorView {
             onScrubCancelled: {
                 if scrubStart != nil { finishTimelineScrub(at: playhead) }
             },
-            onSeek: { finishTimelineScrub(at: $0) })
+            onSeek: { target in
+                if animationDraftPreview { overlayAnimationScrubbing = true }
+                finishTimelineScrub(at: target)
+            })
     }
 }

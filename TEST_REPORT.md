@@ -439,3 +439,8 @@
 - 정적: `run_static_regression.sh` 및 `verify_overlay_animation_speech_ui.py`, 7개 현지화 검사.
 - XCTest 등록(Apple 실행 미확인): 변환 전후 표본 자세/기존 키/비영향 채널/JSON/미확정 원본, 분할 반복 위상·연속 회전·긴 구간 제한, 밀집 마커 표시, 위치 포함/미포함 초기화.
 - 기기 필요: iPhone/iPad/Mac Catalyst에서 실제 설치 음성의 지역/음성 선택·출력·취소, 텍스트 변형/스티커 조절 초기화·Undo, 각 시작/종료/반복 저장→키 편집 즉시 표시·재편집·취소·개별 키 수정·출력 프레임 비교, 긴 반복 표시 및 직접 조작 성능. Android는 별도.
+
+## QA-42 — 동적 현지화 및 애니메이션/추적/공통 UI (2026-12-05)
+- `bash ios/scripts/run_static_regression.sh`: 현지화 7개 언어 2,890개 UI 키/권한 4개, 미등록 후보 0, 기존 정적 계약 및 신규 QA-42 검사, BGM 패키징 4개/현지화 계약 6개 통과.
+- 신규 `testSavedOverlayAnimationKeyframesRoundTrip`, `testTrackingRemovalPreservesManualKeys`, `testAnimatedCoverUsesVisibleTime` 등록. 현 환경은 Apple SDK/Xcode가 없어 XCTest는 실행하지 못함.
+- 기기 QA: 7개 언어의 진행 팝업·접근성·수치 입력/길이, 첫 클립 페이드/슬라이드/트림·배경 제거 홈 커버, 음성 변경 시 중지/무파일/닫기, 추적 재적용/해제/Undo 및 수동 키, 텍스트·스티커 애니메이션 선택 즉시 마커/저장·재진입·상세 취소/키 수정·Undo·출력, 캔버스 우측 삭제 및 마지막 영상, 배속/회전/크롭/효과/전환 값과 취소. 실제 4K/장시간 성능 계측 대기.

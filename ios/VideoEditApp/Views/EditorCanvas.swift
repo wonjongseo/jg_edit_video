@@ -18,9 +18,9 @@ extension EditorView {
     }
 
     var canvasScopeLabel: String {
-        guard let draft = canvasDraft else { return "현재 클립" }
-        if draft.allClips { return "모든 클립 (\(project.clips.count))" }
-        return draft.additionalClipIDs.isEmpty ? "현재 클립" : "선택 클립 (\(draft.additionalClipIDs.count + 1))"
+        guard let draft = canvasDraft else { return FrameLocalization.text("현재 클립") }
+        if draft.allClips { return FrameLocalization.format("모든 클립 (%lld)", Int64(project.clips.count)) }
+        return draft.additionalClipIDs.isEmpty ? FrameLocalization.text("현재 클립") : FrameLocalization.format("선택 클립 (%lld)", Int64(draft.additionalClipIDs.count + 1))
     }
 
     func beginCanvasMode() {

@@ -844,6 +844,28 @@ enum ProjectThumbnailRenderPolicy {
         clip.automaticCutout == nil ? displayEdge : AutomaticCutoutRenderer.Quality.cover.analysisLimit
     }
 
+    // 시작 효과로 가려진 경우만, 실제 편집 상태에서 보이는 첫 대표 시각을 선택합니다.
+    static func coverLocalTime(for clip: EditClip) -> Double {
+        let duration = clip.duration
+        guard duration.isFinite, duration > 0 else { return 0 }
+        let speed = min(10, max(0.25, clip.speed))
+        let end = max(0, duration - min(duration / 2, 1.0 / 600))
+        func visibility(_ time: Double) -> Double {
+            let pose = clip.visualMotion(at: time)
+            let fade = clip.fadeIn == true ? min(1, time / max(0.001, min(0.5, duration))) : 1
+            let centerVisible = (0.05...0.95).contains(pose.position.x) && (0.05...0.95).contains(pose.position.y)
+            return centerVisible && pose.scale >= 0.2 ? fade * pose.opacity : 0
+        }
+        let initial = visibility(0)
+        guard initial < 0.85, clip.fadeIn == true || clip.mainMotion?.isEmpty == false else { return 0 }
+        let keys = (clip.mainMotion?.times(in: clip.start...clip.end) ?? []).map { ($0 - clip.start) / speed }
+        let sample = (1...40).map { min(end, Double($0) * min(3, duration) / 40) }
+        let candidates = Set(keys + sample + [min(end, 0.5), end]).filter { $0 > 0 && $0 <= end }.sorted()
+        if let visible = candidates.first(where: { visibility($0) >= 0.85 }) { return visible }
+        if let best = candidates.max(by: { visibility($0) < visibility($1) }), visibility(best) > initial + 0.1 { return best }
+        return 0
+    }
+
     static func size(_ source: CGSize, edge: CGFloat) -> CGSize {
         let ratio = min(1, edge / max(source.width, source.height))
         return CGSize(width: max(2, (source.width * ratio).rounded()),
@@ -861,12 +883,12 @@ actor ProjectThumbnailRasterizer {
     static let shared = ProjectThumbnailRasterizer()
     private let renderContext = CIContext(options: [.cacheIntermediates: false])
 
-    func render(_ source: CGImage, plane: FramePlane, workingSize: CGSize, outputSize: CGSize,
+    func render(_ source: CGImage, plane: FramePlane, workingSize: CGSize, outputSize: CGSize, localTime: Double = 0,
                 cutout: ((CIImage, String, AutomaticCutoutRenderer.Quality) -> AutomaticCutoutRenderer.Outcome)? = nil) throws -> Raster? {
         try Task.checkCancellation()
         let bounds = CGRect(origin: .zero, size: workingSize)
         var cacheable = true
-        let rendered = FrameRenderPipeline.coverImage(CIImage(cgImage: source), plane: plane, bounds: bounds, cutout: { image, mode, quality in
+        let rendered = FrameRenderPipeline.coverImage(CIImage(cgImage: source), plane: plane, bounds: bounds, time: plane.start + localTime, cutout: { image, mode, quality in
             let outcome = cutout?(image, mode, quality) ?? AutomaticCutoutRenderer.outcome(image, mode: mode, quality: quality)
             if outcome.status == .failed { cacheable = false }
             return outcome.image
@@ -929,7 +951,10 @@ enum ProjectThumbnailLoader {
         let workingEdge = ProjectThumbnailRenderPolicy.workingEdge(for: request.clip)
         let decoder = generator(asset, edge: workingEdge)
         var decoded: CGImage?
-        for target in window.candidates {
+        let localTime = ProjectThumbnailRenderPolicy.coverLocalTime(for: request.clip)
+        let sourceTime = request.clip.physicalSampleTime(request.clip.start + localTime * min(10, max(0.25, request.clip.speed)))
+        let preferred = max(window.start, min(window.end - min(window.frameDuration / 2, (window.end - window.start) / 2), sourceTime))
+        for target in (localTime > 0 ? [preferred] : []) + window.candidates {
             try Task.checkCancellation()
             // 삭제한 구간의 임의 키프레임은 사용하지 않고, 경계를 덮는 한 프레임만 허용합니다.
             decoder.requestedTimeToleranceBefore = CMTime(seconds: window.frameDuration, preferredTimescale: 60_000)
@@ -947,8 +972,8 @@ enum ProjectThumbnailLoader {
             try Task.checkCancellation()
             let composition = AVMutableComposition()
             if let retained = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
-                let sampleStart = CMTime(seconds: window.start, preferredTimescale: 60_000)
-                let sampleEnd = CMTime(seconds: min(window.end, window.start + max(0.5, window.frameDuration)), preferredTimescale: 60_000)
+                let sampleStart = CMTime(seconds: preferred, preferredTimescale: 60_000)
+                let sampleEnd = CMTime(seconds: min(window.end, preferred + max(0.5, window.frameDuration)), preferredTimescale: 60_000)
                 if CMTimeCompare(sampleEnd, sampleStart) > 0 {
                     try retained.insertTimeRange(CMTimeRange(start: sampleStart, end: sampleEnd), of: track, at: .zero)
                     retained.preferredTransform = preferredTransform
@@ -989,7 +1014,7 @@ enum ProjectThumbnailLoader {
             cropPlacement: cropPlacement, backgroundImage: background, lut: lut,
             rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube())
         guard let result = try await ProjectThumbnailRasterizer.shared.render(decoded, plane: plane,
-            workingSize: renderSize, outputSize: outputSize) else { return nil }
+            workingSize: renderSize, outputSize: outputSize, localTime: localTime) else { return nil }
         try Task.checkCancellation()
         let image = UIImage(cgImage: result.image)
         if result.cacheable {

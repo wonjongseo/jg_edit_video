@@ -7,10 +7,12 @@ struct EditorLayerValueSlider: View {
     let title: String
     let value: Double
     let range: ClosedRange<Double>
-    let step: Double
+    let step: Double?
     let format: String
     var multiplier: Double = 1
     var resetValue: Double? = nil
+    var onEditingChanged: (Bool) -> Void = { _ in }
+    var onCommit: ((Double) -> Void)? = nil
     let change: (Double) -> Void
 
     var body: some View {
@@ -20,16 +22,18 @@ struct EditorLayerValueSlider: View {
                 Spacer()
                 if let resetValue {
                     EditorNumericValueButton(label: title, value: value, range: range, format: format,
-                        multiplier: multiplier, resetValue: resetValue, onChange: change)
+                        multiplier: multiplier, resetValue: resetValue, onChange: onCommit ?? change)
                 } else {
-                    Text(String(format: format, value * multiplier))
+                    Text(FrameLocalization.format(format, value * multiplier))
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(AppTheme.accent)
                 }
             }
-            Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, value)) }, set: change),
-                   in: range, step: step)
-                .tint(AppTheme.accent).frame(minHeight: EditorInlinePanelMetrics.touchHeight).accessibilityLabel(Text(LocalizedStringKey(title)))
+            let binding = Binding(get: { min(range.upperBound, max(range.lowerBound, value)) }, set: change)
+            Group {
+                if let step { Slider(value: binding, in: range, step: step, onEditingChanged: onEditingChanged) }
+                else { Slider(value: binding, in: range, onEditingChanged: onEditingChanged) }
+            }.tint(AppTheme.accent).frame(minHeight: EditorInlinePanelMetrics.touchHeight).accessibilityLabel(Text(LocalizedStringKey(title)))
         }
     }
 }
@@ -142,8 +146,7 @@ struct AdvancedVisualControls: View {
                 }
 
             case .speed:
-                layerSlider("속도", value: draft.clip.speed, range: 0.25...2, step: 0.05, format: "%.2f×") { draft.setLayerSpeed($0) }
-                layerPresets([0.5, 1, 1.5, 2], value: draft.clip.speed, format: "%.1f×") { draft.setLayerSpeed($0) }
+                EditorRateControls(rate: draft.clip.speed, range: 0.25...2, presets: [0.25, 0.5, 1, 1.5, 2]) { draft.setLayerSpeed($0) }
 
             default:
                 EmptyView()
@@ -163,7 +166,7 @@ struct AdvancedVisualControls: View {
             ForEach(values, id: \.self) { preset in
                 let active = abs(value - preset) < 0.005
                 Button { change(preset) } label: {
-                    Text(String(format: format, preset * multiplier))
+                    Text(FrameLocalization.format(format, preset * multiplier))
                         .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(active ? AppTheme.accentForeground : AppTheme.primaryText)
@@ -273,38 +276,31 @@ struct AdvancedVisualControls: View {
                 .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
             Text("프리셋을 적용하면 해당 클립의 기존 키프레임을 교체합니다.")
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-            choice("없음", icon: "slash.circle", selected: draft.animationPreset == ClipAnimationPreset.none) {
+            EditorAnimationChoiceTile(title: "없음", icon: "slash.circle", selected: draft.animationPreset == ClipAnimationPreset.none) {
                 selectAnimation(.none)
-            }.frame(maxWidth: 128)
+            }
             ForEach((recent.isEmpty ? [] : [("최근 사용", recent)]) + remaining, id: \.0) { section in
                 VStack(alignment: .leading, spacing: 6) {
-                    if section.0 == "최근 사용" {
-                        Text("최근 사용").font(.system(size: 12, weight: .semibold))
-                    } else {
-                        Text("\(section.0) · \(section.1.count)종").font(.system(size: 12, weight: .semibold))
-                    }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                        ForEach(section.1) { item in
-                            choice(item.menuTitle, icon: "sparkles", selected: draft.animationPreset == item) {
-                                selectAnimation(item)
+                    Text(FrameLocalization.format("%@ · %lld종", FrameLocalization.text(section.0), Int64(section.1.count)))
+                        .font(.system(size: 12, weight: .semibold))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(section.1) { item in
+                                EditorAnimationChoiceTile(title: item.menuTitle, icon: "sparkles", selected: draft.animationPreset == item) { selectAnimation(item) }
                             }
                         }
                     }
                 }
             }
             if let animation = draft.animationPreset, animation.usesLength {
-                let effective = min(draft.clip.duration, draft.animationSeconds)
                 let maximum = min(3, draft.clip.duration)
-                HStack {
-                    Text("애니메이션 길이")
-                    Spacer()
-                    Text(FrameLocalization.format("%.2f초", effective)).foregroundStyle(AppTheme.accent).monospacedDigit()
-                }.font(.system(size: 12, weight: .medium))
                 if maximum > 0.2 {
-                    Slider(value: Binding(get: { min(maximum, max(0.2, draft.animationSeconds)) },
-                                          set: { draft.animate(animation, seconds: $0) }),
-                           in: 0.2...maximum, step: 0.05)
-                        .tint(AppTheme.accent).accessibilityLabel("애니메이션 길이")
+                    EditorLayerValueSlider(title: "애니메이션 길이", value: min(maximum, draft.animationSeconds),
+                        range: 0.2...maximum, step: 0.05, format: "%.2f초", resetValue: min(0.8, maximum)) {
+                        draft.animate(animation, seconds: $0)
+                    }
+                } else {
+                    Text(FrameLocalization.format("%.2f초", maximum)).foregroundStyle(AppTheme.accent).monospacedDigit()
                 }
             }
             Text("선택하면 자동 재생됩니다. 정지 버튼을 누르거나 프로젝트가 끝날 때까지 이어서 재생하고, 재생 버튼으로 다시 확인할 수 있어요.")
@@ -382,7 +378,7 @@ struct AdvancedTimePanel: View {
                         Text("프레임 속도").font(.subheadline)
                         Picker("프레임 속도", selection: $reverseSettings.frameRate) {
                             ForEach(ReverseVideoSettings.frameRates, id: \.self) { fps in
-                                Text(fps == 0 ? "원본" : "\(fps) fps").tag(fps)
+                                Text(fps == 0 ? FrameLocalization.text("원본") : "\(fps) fps").tag(fps)
                             }
                         }.pickerStyle(.menu)
                         if request.clip.duration>30 { Text("30초 이하로 분할한 뒤 다시 시도해 주세요.").foregroundStyle(.orange).font(.footnote) }
@@ -406,7 +402,7 @@ struct AdvancedTimePanel: View {
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction) { EditorHeaderActionButton(.cancel, label: "시간 편집 취소") { dismiss() } }
                     ToolbarItem(placement:.confirmationAction) {
-                        EditorHeaderActionButton(.confirm, label: request.action.rawValue + " 편집 완료") {
+                        EditorHeaderActionButton(.confirm, label: FrameLocalization.format("%@ 편집 완료", FrameLocalization.text(request.action.rawValue))) {
                             switch request.action {
                             case .curve: apply(.curve(curve))
                             case .reverse: apply(.reverse(reverseSettings))
@@ -431,7 +427,7 @@ struct AdvancedTimePanel: View {
                 HStack {
                     ForEach(SpeedCurve.presets.indices,id:\.self) { index in
                         let preset=SpeedCurve.presets[index]
-                        Button(preset.0){ curve.rates=preset.1 }
+                        Button(LocalizedStringKey(preset.0)){ curve.rates=preset.1 }
                             .font(.system(size:12,weight:.semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
                     }
                 }
@@ -609,7 +605,7 @@ struct EditingTemplatesPanel: View {
                                        key: EditorBrowseKey(page: "template.list", category: heading))
                 if mode != .manage { selectionFooter }
             }.background(AppTheme.background)
-                .navigationTitle(heading).navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(LocalizedStringKey(heading)).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         EditorHeaderActionButton(.cancel, label: "템플릿 닫기") { dismiss() }
@@ -628,7 +624,7 @@ struct EditingTemplatesPanel: View {
                         TemplateVideoPreview(project: selected.applying(to: project, addTitle: false), library: library)
                     }
                 }
-                .alert(renameTarget == nil ? "내 템플릿 저장" : "템플릿 이름 변경", isPresented: $showSave) {
+                .alert(LocalizedStringKey(renameTarget == nil ? "내 템플릿 저장" : "템플릿 이름 변경"), isPresented: $showSave) {
                     TextField("템플릿 이름", text: $nameDraft)
                     Button("취소", role: .cancel) { renameTarget = nil }
                     Button("저장") { saveOrRename() }
@@ -932,5 +928,27 @@ struct SmartClipReviewPanel: View {
                 }
             }
         }
+    }
+}
+
+
+// 영상·텍스트·스티커 애니메이션의 선택 타일을 공유합니다.
+struct EditorAnimationChoiceTile: View {
+    let title: String
+    let icon: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 19))
+                Text(LocalizedStringKey(title)).font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .regular)).lineLimit(1)
+            }.padding(.horizontal, 10)
+                .frame(minWidth: EditorPlatformUI.sample(58), minHeight: EditorPlatformUI.sample(58))
+                .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                .background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

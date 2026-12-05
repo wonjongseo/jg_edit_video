@@ -317,7 +317,37 @@ extension CanvasOverlay {
         [animationIn, animationOut, animationLoop].contains { $0 != nil && $0 != "none" }
     }
 
+    var hasAppliedOverlayAnimation: Bool {
+        hasEditableOverlayAnimation || (customAnimationKeyframes == true &&
+            (VisualMotionChannel.transformChannels.contains { visualTracks[$0]?.isEmpty == false } || visualTracks.hasIndependentPosition))
+    }
+
+    func animationKeyframeSource(duration: Double) -> OverlayAnimationKeyframeSource {
+        OverlayAnimationKeyframeSource(tracks: visualTracks, range: interval(duration: duration),
+            reference: animationInterval(duration: duration),
+            kinds: [animationIn, animationOut, animationLoop],
+            values: [x, y, scale, rotation, opacity, animationInDuration, animationOutDuration, animationLoopSpeed],
+            extendedScale: extendedMotionScale == true)
+    }
+
     func convertedAnimationTracks(duration: Double) -> VisualMotionTracks? {
+        guard hasEditableOverlayAnimation else { return nil }
+        if let cache = animationKeyframeCache, cache.source == animationKeyframeSource(duration: duration) {
+            return cache.tracks
+        }
+        return computeConvertedAnimationTracks(duration: duration)
+    }
+
+    mutating func refreshAnimationKeyframes(duration: Double) {
+        guard hasEditableOverlayAnimation else { animationKeyframeCache = nil; return }
+        let source = animationKeyframeSource(duration: duration)
+        guard animationKeyframeCache?.source != source else { return }
+        animationKeyframeCache = computeConvertedAnimationTracks(duration: duration).map {
+            OverlayAnimationKeyframeCache(source: source, tracks: $0)
+        }
+    }
+
+    func computeConvertedAnimationTracks(duration: Double) -> VisualMotionTracks? {
         guard hasEditableOverlayAnimation, duration.isFinite, duration > 0 else { return nil }
         let visible = interval(duration: duration)
         let reference = animationInterval(duration: duration)
@@ -442,4 +472,18 @@ extension CanvasOverlay {
         }
         return result
     }
+}
+
+// 저장한 효과와 원본 수동 키를 그대로 유지하면서 편집용 합성 키를 함께 저장합니다.
+struct OverlayAnimationKeyframeSource: Codable, Equatable {
+    let tracks: VisualMotionTracks
+    let range: ClosedRange<Double>
+    let reference: ClosedRange<Double>
+    let kinds: [String?]
+    let values: [Double?]
+    let extendedScale: Bool
+}
+struct OverlayAnimationKeyframeCache: Codable, Equatable {
+    let source: OverlayAnimationKeyframeSource
+    let tracks: VisualMotionTracks
 }

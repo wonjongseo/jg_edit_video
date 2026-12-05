@@ -19,6 +19,12 @@ extension EditorView {
     }
 
     var overlayDraftMode: Bool { textMode || stickerMode }
+    var overlayAnimationPreviewKeys: [Double]? {
+        guard animationDraftPreview,
+              let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) else { return nil }
+        return TimelineVisualKeyTimes.overlay(item, projectDuration: editorDuration)
+    }
+
     var animationDraftPreview: Bool {
         (textMode && textTab == "애니메이션") || (stickerMode && stickerTab == "애니메이션")
     }
@@ -30,6 +36,7 @@ extension EditorView {
         return OverlayAnimationState.previewDuration(for: item, duration: project.duration, part: overlayAnimationPreviewPart)
     }
     func restartOverlayAnimationPreview() {
+        overlayAnimationScrubbing = false
         textAnimationPreviewTime = 0
         textAnimationPreviewRevision = UUID()
     }
@@ -87,6 +94,7 @@ extension EditorView {
     func finishStickerMode(save: Bool) {
         guard stickerMode else { return }
         if wantsPlayback { pausePlayback() }
+        if save { updateOverlayDraft { $0.refreshAnimationKeyframes(duration: project.duration) } }
         let final = project.canvasOverlays
         let keep = save && stickerDraft != nil
         let selected = stickerDraft
@@ -515,11 +523,15 @@ extension EditorView {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
             }
             replayOverlayAnimationButton.id("animation.replay")
-            Button("저장 후 키프레임 편집", systemImage: "diamond") {
-                let id = item.id
-                if sticker { finishStickerMode(save: true) }
-                else { finishTextMode(save: true) }
-                beginMotionEditor(target: .overlay(id))
+            Button("키프레임 편집", systemImage: "diamond") {
+                // 부모 초안을 중간 커밋하지 않습니다. 확인 한 번으로 전체 적용, 취소 시 부모로 복귀.
+                overlayMotionFromSticker = sticker
+                if sticker { stickerMode = false } else { textMode = false }
+                beginMotionEditor(target: .overlay(item.id))
+                if motionDraft == nil {
+                    overlayMotionFromSticker = nil
+                    if sticker { stickerMode = true } else { textMode = true }
+                }
             }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
                 .disabled(item.locked == true || item.hidden == true ||
                     (!sticker && titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
