@@ -22,6 +22,9 @@ struct ExportSheet: View {
     @State private var analysisID = UUID()
     @State private var settings = ExportVideoSettings()
     @State private var exportTask: Task<Void, Never>?
+    @State private var adGate = FrameExportAdGate()
+    @State private var adAnchor: UIViewController?
+    @State private var finishingResult = false
     private enum ScrollAnchor: Hashable { case exportActions }
 
     init(project: EditProject, library: ProjectLibrary) {
@@ -50,8 +53,8 @@ struct ExportSheet: View {
                         EditorWorkspaceHeader(title: "영상 내보내기") {
                             EditorHeaderActionButton(.cancel, label: "내보내기 닫기") {
                                 if exporter.isExporting || exportTask != nil { cancelExport() }
-                                else if !saving { dismiss() }
-                            }.disabled(saving || exporter.stage == .cancelling && exporter.isExporting)
+                                else if !saving { finishResult { dismiss() } }
+                            }.disabled(saving || finishingResult || exporter.stage == .cancelling && exporter.isExporting)
                         } trailing: {
                             EmptyView()
                         }
@@ -86,15 +89,30 @@ struct ExportSheet: View {
                 }
             }
         }
+        .background(FrameAdAnchor { controller in
+            Task { @MainActor in
+                adAnchor = controller
+                #if !targetEnvironment(macCatalyst)
+                FrameAds.shared.prepareInterstitial()
+                #endif
+            }
+        }.frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true))
         .task(id: analysisID) { await analyzeSource() }
-        .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving)
+        .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving || finishingResult || (FrameAdConfiguration.mode != nil && adGate.delivered))
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
         #if targetEnvironment(macCatalyst)
         .sheet(isPresented: $showFileSave) {
             if let outputURL { ExportFilePicker(url: outputURL) { showFileSave = false } }
         }
         #else
-        .sheet(isPresented: $showShare) { if let outputURL { ShareView(items: [outputURL]) } }
+        .sheet(isPresented: $showShare) {
+            if let outputURL {
+                let resultID = adGate.resultID
+                ShareView(items: [outputURL]) { completed in
+                    if completed { adGate.recordDelivery(result: resultID) }
+                }
+            }
+        }
         #endif
         .alert("내보내기 실패", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("확인", role: .cancel) {} } message: { Text(LocalizedStringKey(error ?? "")) }
     }
@@ -158,11 +176,16 @@ struct ExportSheet: View {
                 }
                 ShareLink(item: outputURL) { Label("공유하기", systemImage: "square.and.arrow.up") }
             #else
-                Button { showShare = true } label: { Label("공유하기", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15)) }
+                Button { showShare = true } label: { Label("공유하기", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15)) }.disabled(finishingResult || saving)
             #endif
-                Button("설정 변경 후 다시 내보내기") { self.outputURL = nil; savedToPhotos = false }
-                    .buttonStyle(.bordered).disabled(saving)
-                Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? FrameLocalization.text("사진 앱에 저장 완료") : (saving ? FrameLocalization.text("사진 앱에 저장 중…") : FrameLocalization.text("사진 앱에 저장")), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos)
+                Button("설정 변경 후 다시 내보내기") {
+                    finishResult { self.outputURL = nil; savedToPhotos = false; adGate.reset() }
+                }.buttonStyle(.bordered).disabled(saving || finishingResult)
+                if FrameAdConfiguration.mode != nil && adGate.delivered {
+                    Button("완료") { finishResult { dismiss() } }
+                        .buttonStyle(.borderedProminent).disabled(finishingResult || saving)
+                }
+                Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? FrameLocalization.text("사진 앱에 저장 완료") : (saving ? FrameLocalization.text("사진 앱에 저장 중…") : FrameLocalization.text("사진 앱에 저장")), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos || finishingResult)
             } else {
                 Button { exportTask = Task { await render(); exportTask = nil } } label: { Text("내보내기 시작").font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
             }
@@ -283,9 +306,45 @@ struct ExportSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
     }
 
-    private func render() async { do { outputURL = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate, settings: settings, sourceAnalysis: analysis) } catch is CancellationError { return } catch { if !Task.isCancelled { self.error = compositionErrorDetails(error) } } }
+    private func render() async {
+        adGate.reset()
+        do {
+            let url = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate, settings: settings, sourceAnalysis: analysis)
+            guard !Task.isCancelled else { return }
+            adGate.rendered()
+            outputURL = url
+            #if !targetEnvironment(macCatalyst)
+            FrameAds.shared.prepareInterstitial()
+            #endif
+        } catch is CancellationError { return }
+        catch { if !Task.isCancelled { self.error = compositionErrorDetails(error) } }
+    }
+
+    // 렌더링/저장/공유 중에는 광고를 표시하지 않으며 성공한 결과를 닫는 자연스러운 전환에서만 요청합니다.
+    private func finishResult(_ completion: @escaping () -> Void) {
+        guard !finishingResult else { return }
+        #if !targetEnvironment(macCatalyst)
+        if adGate.consume() {
+            finishingResult = true
+            FrameAds.shared.presentInterstitial(from: adAnchor) {
+                finishingResult = false
+                completion()
+            }
+            return
+        }
+        #endif
+        completion()
+    }
     private func cancelExport() { if exporter.isExporting { exporter.cancel() } else { exportTask?.cancel() } }
-    private func save(_ url: URL) async { saving = true; defer { saving = false }; do { try await exporter.saveToPhotos(url); savedToPhotos = true } catch { self.error = error.localizedDescription } }
+    private func save(_ url: URL) async {
+        let resultID = adGate.resultID
+        saving = true; defer { saving = false }
+        do {
+            try await exporter.saveToPhotos(url)
+            savedToPhotos = true
+            adGate.recordDelivery(result: resultID)
+        } catch { self.error = error.localizedDescription }
+    }
 }
 
 private enum ExportSizeComparison {
@@ -435,7 +494,14 @@ private struct ExportEncodingControls: View {
 
 private struct ShareView: UIViewControllerRepresentable {
     let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    let completed: (Bool) -> Void
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, succeeded, _, error in
+            Task { @MainActor in completed(succeeded && error == nil) }
+        }
+        return controller
+    }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 

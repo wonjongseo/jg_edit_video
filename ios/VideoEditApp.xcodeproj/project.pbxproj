@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AD4200000000000000000001 /* FrameAds.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4200000000000000000002 /* FrameAds.swift */; };
+		AD4200000000000000000003 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; platformFilter = ios; productRef = AD4200000000000000000005 /* GoogleMobileAds */; };
 		F1D000000000000000000003 /* ProjectBackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000003 /* ProjectBackupView.swift */; };
 		F1D000000000000000000006 /* ProjectSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000006 /* ProjectSyncView.swift */; };
 		F1D000000000000000000002 /* ProjectBackupCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000002 /* ProjectBackupCloud.swift */; };
@@ -116,6 +118,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		AD4200000000000000000002 /* FrameAds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameAds.swift; sourceTree = "<group>"; };
 		F1E000000000000000000003 /* ProjectBackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectBackupView.swift; sourceTree = "<group>"; };
 		F1E000000000000000000006 /* ProjectSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSyncView.swift; sourceTree = "<group>"; };
 		F1E000000000000000000002 /* ProjectBackupCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectBackupCloud.swift; sourceTree = "<group>"; };
@@ -368,6 +371,7 @@
 				B00000000000000000000006 /* Theme.swift */,
 				B00000000000000000000021 /* StickerPackArtwork.swift */,
 				B00000000000000000000007 /* HomeView.swift */,
+				AD4200000000000000000002 /* FrameAds.swift */,
 				F1E000000000000000000003 /* ProjectBackupView.swift */,
 				F1E000000000000000000006 /* ProjectSyncView.swift */,
 				B00000000000000000000008 /* EditorView.swift */,
@@ -394,6 +398,7 @@
 			buildConfigurationList = E00000000000000000000002 /* Build configuration list for PBXNativeTarget "VideoEditApp" */;
 			buildPhases = (
 				F00000000000000000000001 /* Sources */,
+				AD4200000000000000000006 /* Frameworks */,
 				F00000000000000000000002 /* Resources */,
 				F00000000000000000000006 /* Package Selected Full BGM */,
 			);
@@ -402,6 +407,9 @@
 			dependencies = (
 			);
 			name = VideoEditApp;
+			packageProductDependencies = (
+				AD4200000000000000000005 /* GoogleMobileAds */,
+			);
 			productName = VideoEditApp;
 			productReference = B00000000000000000000011 /* VideoEditApp.app */;
 			productType = "com.apple.product-type.application";
@@ -460,6 +468,9 @@
 				Base,
 			);
 			mainGroup = C00000000000000000000001;
+			packageReferences = (
+				AD4200000000000000000004 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
+			);
 			productRefGroup = C00000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -469,6 +480,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXFrameworksBuildPhase section */
+        AD4200000000000000000006 /* Frameworks */ = {
+            isa = PBXFrameworksBuildPhase;
+            buildActionMask = 2147483647;
+            files = (
+                AD4200000000000000000003 /* GoogleMobileAds in Frameworks */,
+            );
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
 		F00000000000000000000002 /* Resources */ = {
@@ -612,6 +634,7 @@
 				A00000000000000000000006 /* Theme.swift in Sources */,
 				A00000000000000000000021 /* StickerPackArtwork.swift in Sources */,
 				A00000000000000000000007 /* HomeView.swift in Sources */,
+				AD4200000000000000000001 /* FrameAds.swift in Sources */,
 				A00000000000000000000008 /* EditorView.swift in Sources */,
 				A00000000000000000000032 /* AdvancedEditorPanels.swift in Sources */,
 				A00000000000000000000009 /* ExportSheet.swift in Sources */,
@@ -706,6 +729,10 @@
 				SWIFT_VERSION = 5.0;
 				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				FRAME_AD_MODE = test;
+				FRAME_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				"FRAME_AD_MODE[sdk=macosx*]" = disabled;
+				"FRAME_ADMOB_APP_ID[sdk=macosx*]" = "ca-app-pub-3940256099942544~1458002511";
 			};
 			name = Debug;
 		};
@@ -722,7 +749,7 @@
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wonjongseo.frame;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor;
 				CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = VideoEditApp/MacCatalyst.entitlements;
@@ -732,6 +759,10 @@
 				SWIFT_VERSION = 5.0;
 				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				FRAME_AD_MODE = live;
+				FRAME_ADMOB_APP_ID = "ca-app-pub-9712392194582442~4405398726";
+				"FRAME_AD_MODE[sdk=macosx*]" = disabled;
+				"FRAME_ADMOB_APP_ID[sdk=macosx*]" = "ca-app-pub-3940256099942544~1458002511";
 			};
 			name = Release;
 		};
@@ -825,6 +856,10 @@
 				SWIFT_VERSION = 5.0;
 				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				FRAME_AD_MODE = test;
+				FRAME_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				"FRAME_AD_MODE[sdk=macosx*]" = disabled;
+				"FRAME_ADMOB_APP_ID[sdk=macosx*]" = "ca-app-pub-3940256099942544~1458002511";
 			};
 			name = "Debug Lite";
 		};
@@ -851,6 +886,10 @@
 				SWIFT_VERSION = 5.0;
 				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				FRAME_AD_MODE = test;
+				FRAME_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				"FRAME_AD_MODE[sdk=macosx*]" = disabled;
+				"FRAME_ADMOB_APP_ID[sdk=macosx*]" = "ca-app-pub-3940256099942544~1458002511";
 			};
 			name = "Release Lite";
 		};
@@ -929,6 +968,10 @@
 				SWIFT_VERSION = 5.0;
 				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				FRAME_AD_MODE = test;
+				FRAME_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				"FRAME_AD_MODE[sdk=macosx*]" = disabled;
+				"FRAME_ADMOB_APP_ID[sdk=macosx*]" = "ca-app-pub-3940256099942544~1458002511";
 			};
 			name = "Development Lite";
 		};
@@ -990,6 +1033,22 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+/* Begin XCRemoteSwiftPackageReference section */
+        AD4200000000000000000004 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
+            isa = XCRemoteSwiftPackageReference;
+            repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
+            requirement = { kind = exactVersion; version = 13.13.0; };
+        };
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+        AD4200000000000000000005 /* GoogleMobileAds */ = {
+            isa = XCSwiftPackageProductDependency;
+            package = AD4200000000000000000004 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
+            productName = GoogleMobileAds;
+        };
+/* End XCSwiftPackageProductDependency section */
+
 	};
 	rootObject = D00000000000000000000002 /* Project object */;
 }

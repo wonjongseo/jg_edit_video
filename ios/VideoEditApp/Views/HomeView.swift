@@ -164,15 +164,7 @@ struct HomeView: View {
                                     Button("검색어 지우기") { searchText = "" }.buttonStyle(.bordered)
                                 }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(145)), spacing: 14)], spacing: 14) {
-                                ForEach(visibleLibraryEntries) { entry in
-                                    switch entry {
-                                    case .local(let project): localProjectTile(projectCardData(project))
-                                    case .remote(let revision): remoteProjectTile(revision)
-                                    case .conflict(let revision): conflictProjectTile(revision)
-                                    }
-                                }
-                            }
+                            homeProjectsWithAdvertisement
                         }
                         syncConflictNotice
                         if backup.automatic && (autoBackup || sync.enabled) {
@@ -195,6 +187,11 @@ struct HomeView: View {
                         if importing { ProgressView("미디어 가져오는 중…").tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
                     }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
                         .frame(maxWidth: 1100).frame(maxWidth: .infinity)
+                }
+                .background {
+                    if activeProject == nil && !showSettings && !showPicker && !showNewTemplate && !importing && syncOpenTask == nil {
+                        FrameAdHomeBootstrap()
+                    }
                 }
             }.toolbar(.hidden, for: .navigationBar)
                 .sheet(isPresented: $showNewTemplate, onDismiss: {
@@ -371,6 +368,32 @@ struct HomeView: View {
         }
         return HomeProjectCardData(project: project, thumbnailRequest: request,
                                    syncStatus: sync.stateKey(project), hasRemoteUpdate: sync.hasRemoteUpdate(project))
+    }
+
+    // 네이티브 광고는 검색 결과나 빈 목록, 가져오기/동기화 진행 중 표시하지 않습니다.
+    @ViewBuilder private var homeProjectsWithAdvertisement: some View {
+        let entries = visibleLibraryEntries
+        if FrameAdConfiguration.mode != nil, searchText.isEmpty, let index = FrameAdLayoutPolicy.homeInsertionIndex(count: entries.count) {
+            VStack(spacing: 0) {
+                homeProjectGrid(Array(entries.prefix(index)))
+                FrameHomeNativeSlot(suspended: !idleHome || syncManualBusy || sync.running || sync.cycleRunning || backup.busy)
+                if index < entries.count { homeProjectGrid(Array(entries.dropFirst(index))).padding(.top, 14) }
+            }
+        } else {
+            homeProjectGrid(entries)
+        }
+    }
+
+    private func homeProjectGrid(_ entries: [HomeLibraryEntry]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(145)), spacing: 14)], spacing: 14) {
+            ForEach(entries) { entry in
+                switch entry {
+                case .local(let project): localProjectTile(projectCardData(project))
+                case .remote(let revision): remoteProjectTile(revision)
+                case .conflict(let revision): conflictProjectTile(revision)
+                }
+            }
+        }
     }
 
     private var libraryEntries: [HomeLibraryEntry] {
@@ -748,6 +771,7 @@ struct FrameSettingsView: View {
                 }
             }
             Section("앱 정보") {
+                FrameAdPrivacySettings()
                 HStack {
                     Label("FRAME", systemImage: "viewfinder")
                     Spacer(); Text(version).foregroundStyle(AppTheme.secondaryText)

@@ -1,4 +1,8 @@
 # 변경 기록
+
+## v1.1.105 — 2026-12-05
+
+- Apple PROD-003/QA-42: AdMob 홈 네이티브·일반 편집 배너·내보내기 전달 성공 후 전면 광고 연동. DevelopmentLite 등 테스트 ID 격리, Full Release만 FRAME 실광고/새 번들 ID, 나머지 ID 및 iCloud 보존. SDK/실기기 검증 대기, Android ID 기록만, Catalyst 광고 비활성. [사양/QA](ios/ADMOB.md).
 ## v1.1.98 — 2026-12-04
 
 - Apple PERF-001/TL-001/AUDIO-002/QA-35: 장시간 보조 레이어 표시 제한, 활성 오버레이/PIP 시간·ID·키 색인, 파형 분석 재시작 방지·파일 캐시, 단일 정지/스크럽 디코더 재사용 및 합성 준비 제어 양보. 실제 원본/출력 품질, 홈·텍스트 분할·썸네일 보존. 정적 검사 및 XCTest 6개 등록, 실제 기기 측정 대기.

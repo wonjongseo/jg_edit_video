@@ -439,3 +439,8 @@
 - 정적: `run_static_regression.sh` 및 `verify_overlay_animation_speech_ui.py`, 7개 현지화 검사.
 - XCTest 등록(Apple 실행 미확인): 변환 전후 표본 자세/기존 키/비영향 채널/JSON/미확정 원본, 분할 반복 위상·연속 회전·긴 구간 제한, 밀집 마커 표시, 위치 포함/미포함 초기화.
 - 기기 필요: iPhone/iPad/Mac Catalyst에서 실제 설치 음성의 지역/음성 선택·출력·취소, 텍스트 변형/스티커 조절 초기화·Undo, 각 시작/종료/반복 저장→키 편집 즉시 표시·재편집·취소·개별 키 수정·출력 프레임 비교, 긴 반복 표시 및 직접 조작 성능. Android는 별도.
+
+## 2026-12-05 — v1.1.105 QA-42
+- 최신 main `05264c8` 기반. Google Mobile Ads SDK 13.13.0 패키지 공식 태그 존재 확인. 정적 전체 회귀 및 AdMob 빌드 구성/ID 격리/결과 전달 계약 통과. 구성/전달·중복 차단/화면 크기 XCTest 3개 등록.
+- Linux 환경에서 Xcode/Swift Apple SDK 실행 불가: 패키지 해석/컴파일·실행/XCTest 및 광고 응답, 실제 기기 화면, Catalyst 빌드, UMP/서명은 미검증. [QA-42 절차](ios/ADMOB.md).
+- Android ID만 기록, 구현 미진행.

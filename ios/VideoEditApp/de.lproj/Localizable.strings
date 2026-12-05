@@ -2927,3 +2927,7 @@
 
 "애니메이션이 너무 길거나 복잡합니다. 표시 구간을 나눈 후 키프레임을 편집해 주세요." = "Die Animation ist zu lang oder zu komplex. Teile den Anzeigebereich, bevor du Keyframes bearbeitest.";
 "기존 키프레임과 선택한 효과가 함께 적용됩니다." = "Vorhandene Keyframes und der gewählte Effekt werden gemeinsam angewendet.";
+
+"광고" = "Anzeige";
+"광고 개인정보 설정" = "Datenschutzeinstellungen für Werbung";
+"부적절한 광고 신고" = "Unangemessene Anzeige melden";
