@@ -329,7 +329,7 @@ final class ProjectLibrary: ObservableObject {
 
     func createProject(from urls: [URL], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
-        var project = EditProject(name: FrameLocalization.text("새 프로젝트"), clips: [])
+        var project = EditProject(name: AppString.newProject.localized, clips: [])
         let folder = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
         do {
             project.clips = try await importClips(from: urls, projectID: project.id)
@@ -381,7 +381,7 @@ final class ProjectLibrary: ObservableObject {
 
     func createProject(from items: [PhotosPickerItem], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
-        var project = EditProject(name: FrameLocalization.text("새 프로젝트"), clips: [])
+        var project = EditProject(name: AppString.newProject.localized, clips: [])
         project.clips = try await importClips(from: items, projectID: project.id)
         if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
         guard save(project) else {
@@ -393,7 +393,7 @@ final class ProjectLibrary: ObservableObject {
 
     func createProject(fromAssets assets: [PHAsset], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
-        var project = EditProject(name: FrameLocalization.text("새 프로젝트"), clips: [])
+        var project = EditProject(name: AppString.newProject.localized, clips: [])
         project.clips = try await importClips(fromAssets: assets, projectID: project.id)
         if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
         guard save(project) else {
@@ -551,7 +551,7 @@ final class ProjectLibrary: ObservableObject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         var copy = project
         copy.id = UUID()
-        copy.name = FrameLocalization.format("%@ 복사본", String(describing: project.name))
+        copy.name = AppString.valueCopy.format( String(describing: project.name))
         copy.createdAt = .now
         copy.modifiedAt = .now
         let sourceFolder = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
@@ -640,7 +640,7 @@ final class ProjectLibrary: ObservableObject {
             manager.fileExists(atPath: historyURL(for: project.id).path)
         if conflicts {
             project.id = UUID()
-            project.name += " (" + FrameLocalization.text("복사본") + ")"
+            project.name += " (" + AppString.copy_1cbca9.localized + ")"
             project.createdAt = .now
         }
         let previous = projects
@@ -810,10 +810,10 @@ enum ProjectError: LocalizedError {
     case indexSaveFailed
     var errorDescription: String? {
         switch self {
-        case .noPlayableMedia: FrameLocalization.text("재생할 수 있는 영상 또는 사진을 가져오지 못했습니다.")
-        case .cannotReadSelectedMedia: FrameLocalization.text("선택한 항목을 읽을 수 없습니다. 다른 영상이나 사진을 선택해 주세요.")
-        case .indexSaveFailed: FrameLocalization.text("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
-        case .projectIndexUnavailable: FrameLocalization.text("프로젝트 목록을 읽지 못했습니다. 기존 프로젝트를 보호하기 위해 새 프로젝트 저장을 중지했습니다.")
+        case .noPlayableMedia: AppString.couldNotImportAPlayableVideoOrPhoto.localized
+        case .cannotReadSelectedMedia: AppString.cannotReadTheSelectedItemChooseAnotherVideoOrPhoto.localized
+        case .indexSaveFailed: AppString.couldNotSaveProjectChangesCheckStorageAndRetry.localized
+        case .projectIndexUnavailable: AppString.couldNotReadProjectsNewProjectSavingIsDisabledToProtectExist_2f2d9d.localized
         }
     }
 }

@@ -15,7 +15,7 @@ extension EditorView {
     var fxCategories: [String] { VideoEffectCatalog.categories }
 
     var visibleEffectKinds: [String] {
-        VideoEffectCatalog.entries(in: browseMemory.effect.searchVisible ? "전체" : browseMemory.effect.category,
+        VideoEffectCatalog.entries(in: browseMemory.effect.searchVisible ? AppString.all.rawValue : browseMemory.effect.category,
                                    search: browseMemory.effect.searchVisible ? browseMemory.effect.query : "", recent: recentIDs(.effect)).map(\.id)
     }
 
@@ -54,7 +54,7 @@ extension EditorView {
         pausePlayback()
         effectReturnPosition = (playhead, timelineViewportOffset)
         selectMainTimelineClip(clip)
-        activeTool = "효과"
+        activeTool = .effects
         let draft = VideoEffectDraft(clip: clip)
         effectDraft = draft
         effectSelectedID = browseMemory.appliedEffectSelection[clip.id].flatMap { id in draft.effect(id) == nil ? nil : id } ?? draft.effects.first?.id
@@ -77,7 +77,7 @@ extension EditorView {
         if keep, draft.hasChanges {
             guard let index = project.clips.firstIndex(where: { $0.id == draft.original.id }),
                   project.clips[index] == draft.original else {
-                effectEditError = "편집 중 원본 클립이 변경되었습니다. 취소 후 다시 열어주세요."
+                effectEditError = AppString.sourceClipsChangedDuringEditingCancelAndReopen.rawValue
                 return
             }
             let updated = draft.applying(to: project.clips)
@@ -228,7 +228,7 @@ extension EditorView {
             } else {
                 Slider(value: Binding(get: { min(project.duration, max(0, playhead)) },
                                       set: { seek(to: $0) }), in: 0...max(0.001, project.duration))
-                    .tint(AppTheme.accent).frame(height: 18).accessibilityLabel(FrameLocalization.text("미리보기 재생 위치"))
+                    .tint(AppTheme.accent).frame(height: 18).accessibilityLabel(AppString.previewPlayhead.localized)
                     .padding(.horizontal, 10)
             }
             playbackControls(showKeyframe: false, extraDisabled: canvasMode && canvasSettleTask != nil, compact: true)
@@ -239,7 +239,7 @@ extension EditorView {
     func effectEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: colorDraft != nil ? "필터 편집 패널 크기" : "효과 편집 패널 크기",
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: colorDraft != nil ? AppString.filterPanelSize.rawValue : AppString.effectEditorPanelSize.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel))
     }
@@ -250,10 +250,10 @@ extension EditorView {
     }
 
     var effectModeHeader: some View {
-        EditorWorkspaceHeader(title: "영상 효과", subtitle: effectDraft.map { FrameLocalization.format("선택 영상 · %@", String(describing: $0.duration.timeLabel)) }) {
-            EditorHeaderActionButton(.cancel, label: "효과 편집 취소") { finishEffectMode(keep: false) }
+        EditorWorkspaceHeader(title: AppString.videoEffects.rawValue, subtitle: effectDraft.map { AppString.selectedVideoValue.format( String(describing: $0.duration.timeLabel)) }) {
+            EditorHeaderActionButton(.cancel, label: AppString.cancelEffectEditing.rawValue) { finishEffectMode(keep: false) }
         } trailing: {
-            EditorHeaderActionButton(.confirm, label: "영상 효과 적용 완료") { finishEffectMode(keep: true) }
+            EditorHeaderActionButton(.confirm, label: AppString.videoEffectsApplied.rawValue) { finishEffectMode(keep: true) }
         }
     }
 
@@ -262,10 +262,10 @@ extension EditorView {
             effectModeHeader
             Divider()
             HStack(spacing: 6) {
-                fxTabButton("효과 찾기", icon: "sparkles", active: !effectAppliedTab) {
+                fxTabButton(AppString.findEffects.rawValue, icon: "sparkles", active: !effectAppliedTab) {
                     if effectAppliedTab { returnToEffectBrowser() }
                 }
-                fxTabButton(FrameLocalization.format("적용된 효과 %@", String(describing: effectDraft?.effects.count ?? 0)), icon: "square.stack", active: effectAppliedTab) {
+                fxTabButton(AppString.appliedEffectsValue.format( String(describing: effectDraft?.effects.count ?? 0)), icon: "square.stack", active: effectAppliedTab) {
                     showAppliedEffects()
                 }
             }.padding(.horizontal, 12).padding(.vertical, 8)
@@ -298,8 +298,8 @@ extension EditorView {
                             if visibleEffectKinds.isEmpty {
                                 VStack(spacing: 8) {
                                     Image(systemName: "magnifyingglass").font(.system(size: 25))
-                                    Text(FrameLocalization.text("검색 결과가 없어요")).font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
-                                    Text(FrameLocalization.text("다른 효과 이름을 검색해 보세요.")).font(.system(size: EditorPlatformUI.label(11)))
+                                    Text(AppString.noResults.localized).font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
+                                    Text(AppString.trySearchingForAnotherEffect.localized).font(.system(size: EditorPlatformUI.label(11)))
                                 }.foregroundStyle(AppTheme.secondaryText)
                                     .frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
@@ -313,7 +313,7 @@ extension EditorView {
             }
             Divider()
             HStack(spacing: 8) {
-                Text(verbatim: effectDraft?.allClips == true ? FrameLocalization.text("모든 클립") : FrameLocalization.text("현재 클립"))
+                Text(verbatim: effectDraft?.allClips == true ? AppString.allClips.localized : AppString.currentClip.localized)
                     .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
@@ -325,8 +325,8 @@ extension EditorView {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.background)
-        .alert(FrameLocalization.text("영상 효과"), isPresented: Binding(get: { effectEditError != nil }, set: { if !$0 { effectEditError = nil } })) {
-            Button(FrameLocalization.text("확인"), role: .cancel) {}
+        .alert(AppString.videoEffects.localized, isPresented: Binding(get: { effectEditError != nil }, set: { if !$0 { effectEditError = nil } })) {
+            Button(AppString.ok.localized, role: .cancel) {}
         } message: { Text(FrameLocalization.text(effectEditError ?? "")) }
     }
 
@@ -339,27 +339,27 @@ extension EditorView {
             if browseMemory.effect.searchVisible {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 13))
-                    TextField(FrameLocalization.format("%@개 효과 검색", String(describing: VideoEffectCatalog.entries.count)), text: $browseMemory.effect.query)
+                    TextField(AppString.searchValueEffects.format( String(describing: VideoEffectCatalog.entries.count)), text: $browseMemory.effect.query)
                         .font(.system(size: 13))
                         .focused($effectSearchFocused)
                         .submitLabel(.search)
                         .onSubmit { effectSearchFocused = false }
                     if !browseMemory.effect.query.isEmpty {
-                        Text(FrameLocalization.format("%lld개", Int64(visibleEffectKinds.count))).font(.system(size: 10, design: .monospaced))
+                        Text(AppString.valueItems_9d715b.format( Int64(visibleEffectKinds.count))).font(.system(size: 10, design: .monospaced))
                         Button { browseMemory.effect.query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("검색어 지우기"))
+                            .buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
                     }
                 }.padding(.horizontal, 10).frame(height: 34)
                     .foregroundStyle(AppTheme.secondaryText)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
-                Button(FrameLocalization.text("닫기")) { resetEffectSearch() }
+                Button(AppString.close.localized) { resetEffectSearch() }
                     .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(fxCategories, id: \.self) { category in
                             Button { browseMemory.effect.category = category } label: {
-                                Text(verbatim: category == "전체" ? FrameLocalization.format("전체 %lld", VideoEffectCatalog.entries.count) : FrameLocalization.text(category))
+                                Text(verbatim: category == AppString.all.rawValue ? AppString.allValue.format( VideoEffectCatalog.entries.count) : FrameLocalization.text(category))
                                     .font(.system(size: 12, weight: browseMemory.effect.category == category ? .semibold : .medium))
                                     .padding(.horizontal, 13).frame(minHeight: 34)
                                     .foregroundStyle(browseMemory.effect.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
@@ -376,28 +376,28 @@ extension EditorView {
                         .frame(width: 36, height: 34)
                         .foregroundStyle(AppTheme.primaryText)
                         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
-                }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("영상 효과 검색"))
+                }.buttonStyle(.plain).accessibilityLabel(AppString.searchEffects.localized)
             }
         }.padding(.horizontal, 12).padding(.bottom, 3)
     }
 
     var effectSampleHeader: some View {
         HStack(spacing: 8) {
-            Label(FrameLocalization.text("공통 샘플 · 강도 100%"), systemImage: "film")
+            Label(AppString.sharedSample100Intensity.localized, systemImage: "film")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(AppTheme.secondaryText)
             Spacer(minLength: 2)
             Button {
                 fxSampleAutoplay.toggle()
             } label: {
-                Label(fxSampleAutoplay ? FrameLocalization.text("자동 재생") : FrameLocalization.text("정지 미리보기"),
+                Label(fxSampleAutoplay ? AppString.autoplay.localized : AppString.stillPreview.localized,
                       systemImage: fxSampleAutoplay ? "pause.circle" : "play.circle")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(fxSampleAutoplay ? AppTheme.accent : AppTheme.secondaryText)
                     .padding(.vertical, 5)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(fxSampleAutoplay ? FrameLocalization.text("샘플 자동 재생 끄기") : FrameLocalization.text("샘플 자동 재생 켜기"))
+            .accessibilityLabel(fxSampleAutoplay ? AppString.turnOffSampleAutoplay.localized : AppString.turnOnSampleAutoplay.localized)
         }
         .padding(.horizontal, 14)
     }
@@ -422,7 +422,7 @@ extension EditorView {
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Label(entry.animated ? FrameLocalization.text("움직이는 효과") : FrameLocalization.text("정적 효과"),
+                    Label(entry.animated ? AppString.animatedEffects.localized : AppString.staticEffects.localized,
                           systemImage: entry.animated ? "play.circle" : "photo")
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(tint)
@@ -445,7 +445,7 @@ extension EditorView {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(FrameLocalization.text(entry.title)))
-        .accessibilityHint(FrameLocalization.text(entry.detail) + " " + FrameLocalization.text("탭하면 편집 영상에 적용됩니다."))
+        .accessibilityHint(FrameLocalization.text(entry.detail) + " " + AppString.tapToApplyToTheEditedVideo.localized)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -456,21 +456,21 @@ extension EditorView {
                     Image(systemName: fxIcon(entry.kind)).foregroundStyle(fxTint(entry.kind))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: effectTitle(entry.kind)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        Text(FrameLocalization.format("강도 %@%% · %@~%@", String(describing: Int((entry.intensity * 100).rounded())), String(describing: entry.start.timeLabel), String(describing: entry.end.timeLabel)))
+                        Text(AppString.intensityValueValueValue.format( String(describing: Int((entry.intensity * 100).rounded())), String(describing: entry.start.timeLabel), String(describing: entry.end.timeLabel)))
                             .font(.system(size: 10, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                     }
                     Spacer(minLength: 0)
-                    Button(FrameLocalization.text("조절"), systemImage: "slider.horizontal.3") { showAppliedEffects() }
+                    Button(AppString.adjust_bdb0be.localized, systemImage: "slider.horizontal.3") { showAppliedEffects() }
                         .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
                     Button { beginAdditionalEffect() } label: {
                         Image(systemName: "plus").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 34)
                             .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
-                    }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("다른 효과 추가"))
+                    }.buttonStyle(.plain).accessibilityLabel(AppString.addAnotherEffect.localized)
                 }
-                Text(FrameLocalization.text("다른 효과를 탭하면 선택 중인 효과만 바뀝니다."))
+                Text(AppString.tappingAnotherEffectChangesOnlyTheSelectedEffect.localized)
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
             } else {
-                Text(FrameLocalization.text("샘플을 탭하면 편집 중인 영상에 바로 적용됩니다."))
+                Text(AppString.tapASampleToApplyItDirectlyToTheVideoBeingEdited.localized)
                     .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(AppTheme.surface)
@@ -481,19 +481,19 @@ extension EditorView {
         if let draft = effectDraft {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(FrameLocalization.text("적용된 효과")).font(.system(size: 13, weight: .bold))
-                    Text(FrameLocalization.text("위에서부터 순서대로 합성됩니다.")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                    Text(AppString.appliedEffects.localized).font(.system(size: 13, weight: .bold))
+                    Text(AppString.compositedInOrderFromTopToBottom.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
                 Button { beginAdditionalEffect() } label: {
-                    Label(FrameLocalization.text("효과 추가"), systemImage: "plus").font(.system(size: 12, weight: .semibold))
+                    Label(AppString.addEffect.localized, systemImage: "plus").font(.system(size: 12, weight: .semibold))
                 }.buttonStyle(.bordered).tint(AppTheme.accent)
             }
             if draft.effects.isEmpty {
                 VStack(spacing: 9) {
                     Image(systemName: "sparkles").font(.system(size: 28)).foregroundStyle(AppTheme.accent)
-                    Text(FrameLocalization.text("아직 적용된 효과가 없어요")).font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
-                    Text(FrameLocalization.text("효과를 찾아 영상을 꾸며보세요.")).font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
+                    Text(AppString.noEffectsAppliedYet.localized).font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
+                    Text(AppString.findEffectsToEnhanceYourVideo.localized).font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
                 }.frame(maxWidth: .infinity).padding(.vertical, 24)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
             }
@@ -508,7 +508,7 @@ extension EditorView {
             fxFadeInToggle
             if !draft.effects.isEmpty {
                 Button(role: .destructive) { clearEffects() } label: {
-                    Label(FrameLocalization.text("모든 영상 효과 제거"), systemImage: "trash").font(.system(size: 12, weight: .medium))
+                    Label(AppString.removeAllEffects.localized, systemImage: "trash").font(.system(size: 12, weight: .medium))
                         .frame(maxWidth: .infinity, minHeight: 40)
                 }.buttonStyle(.bordered)
             }
@@ -535,7 +535,7 @@ extension EditorView {
             Button(role: .destructive) { removeEffect(effect.id) } label: {
                 Image(systemName: "trash").font(.system(size: 13, weight: .medium))
                     .frame(width: 40, height: 40)
-            }.buttonStyle(.plain).foregroundStyle(.red).accessibilityLabel(FrameLocalization.format("%@ 효과 제거", String(describing: effectTitle(effect.kind))))
+            }.buttonStyle(.plain).foregroundStyle(.red).accessibilityLabel(AppString.removeValueEffect.format( String(describing: effectTitle(effect.kind))))
         }.padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5) }
     }
@@ -543,21 +543,21 @@ extension EditorView {
     func effectSettings(_ effect: ClipEffect, duration: Double) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(FrameLocalization.text("효과 설정")).font(.system(size: 12, weight: .bold))
+                Text(AppString.effectSettings.localized).font(.system(size: 12, weight: .bold))
                 Spacer()
-                Button(FrameLocalization.text("종류 변경"), systemImage: "arrow.triangle.2.circlepath") {
+                Button(AppString.changeType.localized, systemImage: "arrow.triangle.2.circlepath") {
                     effectBrowseID = effect.id
                     effectSelectedID = effect.id
                     effectSearchFocused = false
                     effectAppliedTab = false
                 }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             }
-            fxSlider("강도", id: effect.id, parameter: .intensity, value: effect.intensity, range: 0...1)
+            fxSlider(AppString.intensity.rawValue, id: effect.id, parameter: .intensity, value: effect.intensity, range: 0...1)
             Divider()
             HStack {
-                Text(FrameLocalization.text("적용 구간")).font(.system(size: 12, weight: .semibold))
+                Text(AppString.applyRange.localized).font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Button(FrameLocalization.text("전체 영상")) {
+                Button(AppString.entireVideo.localized) {
                     guard var draft = effectDraft else { return }
                     draft.fullRange(effect.id)
                     effectDraft = draft
@@ -575,9 +575,9 @@ extension EditorView {
                         .offset(x: width * start)
                 }
             }.frame(height: 8).accessibilityHidden(true)
-            fxSlider("시작", id: effect.id, parameter: .start, value: effect.start, range: 0...max(0.001, duration))
-            fxSlider("종료", id: effect.id, parameter: .end, value: effect.end, range: 0...max(0.001, duration))
-            Text(FrameLocalization.text("시간은 선택한 영상 클립의 시작점 기준입니다."))
+            fxSlider(AppString.start.rawValue, id: effect.id, parameter: .start, value: effect.start, range: 0...max(0.001, duration))
+            fxSlider(AppString.end.rawValue, id: effect.id, parameter: .end, value: effect.end, range: 0...max(0.001, duration))
+            Text(AppString.timeIsRelativeToTheSelectedVideoClipsStart.localized)
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
         }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 11))
     }
@@ -593,7 +593,7 @@ extension EditorView {
             scheduleEffectPreview(immediate: immediate)
         }
         return EditorLayerValueSlider(title: label, value: value, range: range, step: nil,
-            format: isIntensity ? "%.0f%%" : "%.2f초", multiplier: isIntensity ? 100 : 1,
+            format: isIntensity ? "%.0f%%" : AppString.valueS_ea3f2f.rawValue, multiplier: isIntensity ? 100 : 1,
             resetValue: isIntensity ? 1 : parameter == .start ? range.lowerBound : range.upperBound,
             onEditingChanged: { if !$0 { scheduleEffectPreview(immediate: true) } },
             onCommit: { apply($0, true) }) { apply($0, false) }
@@ -607,8 +607,8 @@ extension EditorView {
             scheduleEffectPreview(immediate: true)
         })) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(FrameLocalization.text("클립 페이드 인")).font(.system(size: 12, weight: .semibold))
-                Text(FrameLocalization.text("영상과 연결된 원본 소리가 서서히 시작됩니다.")).font(.system(size: 10))
+                Text(AppString.clipFadeIn.localized).font(.system(size: 12, weight: .semibold))
+                Text(AppString.theOriginalAudioLinkedToTheVideoFadesIn.localized).font(.system(size: 10))
                     .foregroundStyle(AppTheme.secondaryText)
             }
         }.tint(AppTheme.accent).padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))

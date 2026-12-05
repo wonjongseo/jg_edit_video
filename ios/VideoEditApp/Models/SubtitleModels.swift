@@ -16,9 +16,9 @@ enum SubtitleTranslationSupport {
 
     static var unavailableReason: String {
         #if targetEnvironment(macCatalyst)
-        return "자막 번역은 macOS 26 이상에서 지원합니다. 일반 편집은 계속 이용할 수 있습니다."
+        return AppString.subtitleTranslationRequiresMacos26OrLaterRegularEditingRemai_956620.rawValue
         #else
-        return "자막 번역은 iOS 18 이상에서 사용할 수 있습니다."
+        return AppString.subtitleTranslationRequiresIos18OrLater.rawValue
         #endif
     }
 }
@@ -98,8 +98,8 @@ enum SubtitleError: LocalizedError {
     case outsideProject
     var errorDescription: String? {
         switch self {
-        case .invalidFile: FrameLocalization.text("SRT 자막 형식을 읽을 수 없습니다. UTF-8 파일과 시간 형식을 확인해 주세요.")
-        case .outsideProject: FrameLocalization.text("자막이 영상 길이를 벗어납니다. 영상 범위에 맞춘 뒤 다시 가져와 주세요.")
+        case .invalidFile: AppString.couldNotReadSrtSubtitlesCheckTheUtf8EncodingAndTimeFormat.localized
+        case .outsideProject: AppString.subtitlesExtendPastTheVideoAdjustThemToTheVideoRangeBeforeIm_2d6295.localized
         }
     }
 }
@@ -158,7 +158,15 @@ private extension String {
 }
 
 enum SubtitleTranslationScope: String, CaseIterable, Identifiable {
-    case all = "전체", selected = "선택", range = "시간 구간"
+    case all, selected, range
+    var titleKey: AppString {
+        switch self {
+        case .all: return .all
+        case .selected: return .select
+        case .range: return .timeRange
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
     var id: String { rawValue }
 }
 

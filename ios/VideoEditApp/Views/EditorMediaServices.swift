@@ -80,9 +80,9 @@ enum TextDictationPolicy {
         if (ns.domain == "kLSRErrorDomain" && ns.code == 201) ||
             (ns.localizedDescription.localizedCaseInsensitiveContains("Siri") &&
              ns.localizedDescription.localizedCaseInsensitiveContains("disabled")) {
-            return FrameLocalization.text("기기에서 Siri 또는 받아쓰기가 비활성화되어 있습니다. 시스템 설정의 키보드 > 받아쓰기 및 Siri 설정을 확인해 주세요. 관리 기기(MDM) 제한은 관리자에게 문의해야 합니다.")
+            return AppString.siriOrDictationIsDisabledOnThisDeviceCheckKeyboardDictationA_4b4f6a.localized
         }
-        return FrameLocalization.format("기기 내 음성 입력을 완료하지 못했습니다: %@", ns.localizedDescription)
+        return AppString.onDeviceDictationCouldNotFinishValue.format( ns.localizedDescription)
     }
 }
 
@@ -226,7 +226,7 @@ private final class TextDictationAudioBridge: @unchecked Sendable {
         let capacity = ceil(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 32
         guard capacity.isFinite, capacity > 0, capacity <= Double(UInt32.max),
               let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(capacity)) else {
-            fail("마이크 오디오 버퍼를 준비하지 못했습니다."); return
+            fail(AppString.couldNotPrepareMicrophoneAudioBuffer.rawValue); return
         }
         if let converter {
             let provider = TextDictationConversionInput(buffer)
@@ -235,16 +235,16 @@ private final class TextDictationAudioBridge: @unchecked Sendable {
                 provider.next(outStatus)
             }
             guard status != .error else {
-                fail("마이크 오디오 형식을 변환하지 못했습니다."); return
+                fail(AppString.couldNotConvertMicrophoneAudioFormat.rawValue); return
             }
         } else {
             guard TextDictationPCMBufferCopy.copy(buffer, to: converted) else {
-                fail("마이크 오디오 버퍼를 복사하지 못했습니다."); return
+                fail(AppString.couldNotCopyMicrophoneAudioBuffer.rawValue); return
             }
         }
         if converted.frameLength > 0 {
             switch input.yield(AnalyzerInput(buffer: converted)) {
-            case .dropped: fail("음성 인식 처리 속도가 늦어 중단했습니다. 다시 시도해 주세요.")
+            case .dropped: fail(AppString.speechRecognitionWasTooSlowAndStoppedTryAgain.rawValue)
             case .terminated: failed = true
             case .enqueued: break
             @unknown default: break
@@ -265,7 +265,7 @@ private final class TextDictationAudioBridge: @unchecked Sendable {
 final class TextDictationController: ObservableObject {
     enum Phase: Equatable { case idle, preparing, listening, finishing }
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var preparationStatus = "권한 및 마이크 준비 중…"
+    @Published private(set) var preparationStatus = AppString.preparingPermissionsAndMicrophone.rawValue
     @Published private(set) var lastError: String?
     var isBusy: Bool { phase != .idle }
     private var token: UUID?
@@ -317,19 +317,19 @@ final class TextDictationController: ObservableObject {
         let id = UUID()
         token = id; self.original = original; update = onUpdate; report = onError
         self.restoreAudio = restoreAudio; receivedSpeech = false; lastError = nil
-        phase = .preparing; preparationStatus = "마이크 권한 확인 중…"
+        phase = .preparing; preparationStatus = AppString.checkingMicrophonePermission.rawValue
         preparation = Task { [weak self] in
             guard let self else { return }
             let microphonePermission = await AVAudioApplication.requestRecordPermission()
             guard self.token == id, !Task.isCancelled else { return }
             guard microphonePermission else {
-                self.fail("설정에서 마이크 접근을 허용해 주세요.", id: id); return
+                self.fail(AppString.allowMicrophoneAccessInSettings.rawValue, id: id); return
             }
             let locale = TextDictationPolicy.requestedLocale(localeIdentifier)
             do {
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, macCatalyst 26.0, *) {
-                    self.preparationStatus = "기기 내 음성 인식 준비 중…"
+                    self.preparationStatus = AppString.preparingOnDeviceSpeechRecognition.rawValue
                     // 최신 공개 API는 구형 Siri 음성 인식 권한 요청을 필요로 하지 않습니다.
                     if let module = await TextDictationModernModule.select(locale: locale) {
                         try self.checkSession(id)
@@ -362,7 +362,7 @@ final class TextDictationController: ObservableObject {
         self.engine = engine
         let format = engine.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw NSError(domain: "FRAME.Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: FrameLocalization.text("사용할 수 있는 마이크 입력이 없습니다.")])
+            throw NSError(domain: "FRAME.Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: AppString.noMicrophoneInputIsAvailable.localized])
         }
         return (engine, format)
     }
@@ -381,15 +381,15 @@ final class TextDictationController: ObservableObject {
     }
 
     private func startLegacy(locale: Locale, useSystemLanguage: Bool, id: UUID) async throws {
-        preparationStatus = "음성 인식 권한 확인 중…"
+        preparationStatus = AppString.checkingSpeechRecognitionPermission.rawValue
         let permission = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
         try checkSession(id)
         guard permission == .authorized else {
             fail(permission == .restricted ?
-                "이 기기에서는 음성 인식이 제한되어 있습니다. 시스템 설정 또는 기기 관리자에게 확인해 주세요." :
-                "설정에서 음성 인식 권한을 허용해 주세요.", id: id)
+                AppString.speechRecognitionIsRestrictedOnThisDeviceCheckSystemSettings_12eaf9.rawValue :
+                AppString.allowSpeechRecognitionInSettings.rawValue, id: id)
             return
         }
         let supported = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
@@ -402,11 +402,11 @@ final class TextDictationController: ObservableObject {
         guard let selected = exact ?? equivalent,
               let recognizer = SFSpeechRecognizer(locale: selected), recognizer.supportsOnDeviceRecognition else {
             let name = FrameLocalization.currentLocale.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
-            fail(FrameLocalization.format("%@의 기기 내 음성 인식을 사용할 수 없습니다. 설정에서 키보드/받아쓰기 언어와 Siri를 확인하거나 다른 지원 언어를 선택해 주세요.", String(describing: name)), id: id)
+            fail(AppString.onDeviceSpeechRecognitionForValueIsUnavailableCheckKeyboardD_297db0.format( String(describing: name)), id: id)
             return
         }
         guard recognizer.isAvailable else {
-            fail("음성 인식 서비스가 현재 비활성 또는 제한되어 있습니다. Siri/받아쓰기 설정과 기기 관리 제한을 확인해 주세요.", id: id)
+            fail(AppString.speechRecognitionIsDisabledOrRestrictedCheckSiriDictationAnd_a516b9.rawValue, id: id)
             return
         }
         let (engine, format) = try prepareMicrophone()
@@ -443,13 +443,13 @@ final class TextDictationController: ObservableObject {
         let modules: [any SpeechModule] = [selected.module]
         if let installation = try await AssetInventory.assetInstallationRequest(supporting: modules) {
             try checkSession(id)
-            preparationStatus = "언어 모델 다운로드 중… (최초 준비)"
+            preparationStatus = AppString.downloadingLanguageModelFirstSetup.rawValue
             try await installation.downloadAndInstall()
         }
         try checkSession(id)
-        preparationStatus = "음성 인식 모델 준비 중…"
+        preparationStatus = AppString.preparingSpeechRecognitionModel.rawValue
         guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else {
-            throw NSError(domain: "FRAME.Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: FrameLocalization.text("지원되는 인식 오디오 형식이 없습니다.")])
+            throw NSError(domain: "FRAME.Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: AppString.noSupportedRecognitionAudioFormat.localized])
         }
         try checkSession(id)
         let analyzer = SpeechAnalyzer(modules: modules)
@@ -462,7 +462,7 @@ final class TextDictationController: ObservableObject {
         guard let bridge = TextDictationAudioBridge(source: sourceFormat, format: analyzerFormat, input: input,
             onFailure: { [weak self] message in Task { @MainActor in self?.fail(message, id: id) } }) else {
             input.finish()
-            throw NSError(domain: "FRAME.Dictation", code: 3, userInfo: [NSLocalizedDescriptionKey: FrameLocalization.text("마이크 형식 변환을 준비하지 못했습니다.")])
+            throw NSError(domain: "FRAME.Dictation", code: 3, userInfo: [NSLocalizedDescriptionKey: AppString.couldNotPrepareMicrophoneFormatConversion.localized])
         }
         modernEndInput = { input.finish() }
         let collector = Task { [weak self] in
@@ -508,7 +508,7 @@ final class TextDictationController: ObservableObject {
     private func finish(_ id: UUID) {
         guard token == id else { return }
         if receivedSpeech { cancel() }
-        else { fail("말을 인식하지 못했습니다. 다시 시도해 주세요.", id: id) }
+        else { fail(AppString.noSpeechRecognizedTryAgain.rawValue, id: id) }
     }
 
     func stop() {
@@ -577,8 +577,8 @@ enum PreviewPreparationError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .itemFailed: FrameLocalization.text("미리보기 영상을 준비하지 못했습니다.")
-        case .timedOut: FrameLocalization.text("미리보기 영상 준비 시간이 초과되었습니다.")
+        case .itemFailed: AppString.couldNotPreparePreviewVideo.localized
+        case .timedOut: AppString.previewPreparationTimedOut.localized
         }
     }
 }
@@ -587,14 +587,14 @@ enum CaptionRecognitionError: LocalizedError {
     case permission, unavailable, voiceUnavailable, audioExport, projectChanged, noAudio, noSpeech, timedOut
     var errorDescription: String? {
         switch self {
-        case .permission: return FrameLocalization.text("자동 자막을 사용하려면 음성 인식 권한이 필요합니다.")
-        case .unavailable: return FrameLocalization.text("이 기기에서 선택한 언어의 온디바이스 음성 인식을 사용할 수 없습니다.")
-        case .voiceUnavailable: return FrameLocalization.text("이 기기에서 선택한 언어의 음성을 사용할 수 없습니다.")
-        case .audioExport: return FrameLocalization.text("영상의 음성을 자동 자막용으로 읽을 수 없습니다.")
-        case .projectChanged: return FrameLocalization.text("자막을 만드는 동안 영상이 변경되어 결과를 적용하지 않았습니다.")
-        case .noAudio: return FrameLocalization.text("메인 영상에 읽을 수 있는 오디오 트랙이 없습니다. 음성이 포함된 영상을 확인해 주세요.")
-        case .timedOut: return FrameLocalization.text("음성 인식 응답 시간이 초과되었습니다. 다시 시도해 주세요.")
-        case .noSpeech: return FrameLocalization.text("영상에서 말을 인식하지 못했습니다. 원본 음성이 들리는지, 선택한 인식 언어가 실제 음성과 같은지 확인해 주세요. 음악이나 무음만 있는 구간에서는 자막을 만들 수 없습니다.")
+        case .permission: return AppString.automaticCaptionsRequireSpeechRecognitionPermission.localized
+        case .unavailable: return AppString.onDeviceSpeechRecognitionForTheSelectedLanguageIsUnavailable_ff339d.localized
+        case .voiceUnavailable: return AppString.voiceForTheSelectedLanguageIsUnavailableOnThisDevice.localized
+        case .audioExport: return AppString.couldNotReadVideoSpeechForAutomaticCaptions.localized
+        case .projectChanged: return AppString.videoChangedDuringCaptionGenerationResultsWereNotApplied.localized
+        case .noAudio: return AppString.theMainVideoHasNoReadableAudioTrackCheckThatItContainsSpeech.localized
+        case .timedOut: return AppString.speechRecognitionTimedOutTryAgain.localized
+        case .noSpeech: return AppString.noSpeechRecognizedInTheVideoCheckThatOriginalSpeechIsAudible_59810c.localized
         }
     }
 }
@@ -1186,9 +1186,9 @@ enum ObjectTrackingError: LocalizedError {
     case unavailable, lost, changed
     var errorDescription: String? {
         switch self {
-        case .unavailable: return FrameLocalization.text("추적할 영상 구간을 읽을 수 없습니다.")
-        case .lost: return FrameLocalization.text("선택한 위치에서 피사체를 계속 추적하지 못했습니다. 피사체의 중앙에 레이어를 놓고 다시 시도하세요.")
-        case .changed: return FrameLocalization.text("추적 중 프로젝트가 변경되어 결과를 적용하지 않았습니다.")
+        case .unavailable: return AppString.couldNotReadTheVideoSegmentToTrack.localized
+        case .lost: return AppString.couldNotKeepTrackingTheSubjectPlaceTheLayerAtItsCenterAndTryAgain.localized
+        case .changed: return AppString.projectChangedDuringTrackingResultsWereNotApplied.localized
         }
     }
 }
@@ -1230,9 +1230,9 @@ enum AudioPitchError: LocalizedError {
     case unsupported, rendering, changed
     var errorDescription: String? {
         switch self {
-        case .unsupported: return FrameLocalization.text("이 오디오 파일은 음성 변조를 지원하지 않습니다.")
-        case .rendering: return FrameLocalization.text("오디오 변조 파일을 만들지 못했습니다.")
-        case .changed: return FrameLocalization.text("오디오가 변경되어 변조 결과를 적용하지 않았습니다.")
+        case .unsupported: return AppString.thisAudioFileDoesNotSupportVoiceEffects.localized
+        case .rendering: return AppString.couldNotCreateTheModifiedAudioFile.localized
+        case .changed: return AppString.audioChangedModifiedResultWasNotApplied.localized
         }
     }
 }

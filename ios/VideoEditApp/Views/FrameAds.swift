@@ -274,11 +274,11 @@ struct FrameAdPrivacySettings: View {
         #if !targetEnvironment(macCatalyst)
         if FrameAdConfiguration.mode != nil {
             if ads.privacyOptionsRequired {
-                Button(FrameLocalization.text("광고 개인정보 설정")) { ads.showPrivacyOptions(from: anchor) }
+                Button(AppString.adPrivacySettings.localized) { ads.showPrivacyOptions(from: anchor) }
                     .background(FrameAdAnchor { anchor = $0 }.frame(width: 1, height: 1))
             }
             if let url = URL(string: "https://support.google.com/ads/troubleshooter/4578507") {
-                Link(FrameLocalization.text("부적절한 광고 신고"), destination: url)
+                Link(AppString.reportAnInappropriateAd.localized, destination: url)
             }
         }
         #else
@@ -454,7 +454,7 @@ private struct FrameNativeAdSurface: UIViewControllerRepresentable {
             ad.backgroundColor = .secondarySystemBackground
             ad.layer.cornerRadius = 12; ad.clipsToBounds = true
             let attribution = UILabel()
-            attribution.text = FrameLocalization.text("광고")
+            attribution.text = AppString.ad.localized
             attribution.font = .preferredFont(forTextStyle: .caption2)
             attribution.textColor = .secondaryLabel
             attribution.heightAnchor.constraint(greaterThanOrEqualToConstant: 16).isActive = true

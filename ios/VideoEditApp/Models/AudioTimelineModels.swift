@@ -71,9 +71,9 @@ enum AudioLaneDuplicateError: Error, Equatable {
 
     var message: String {
         switch self {
-        case .invalidLayout: return "같은 트랙의 클립 범위를 확인할 수 없거나 서로 겹쳐 있어요."
-        case .blockedClip: return "원본 바로 뒤에 복제하려면 잠겨 있거나 연결된 오디오를 이동해야 해요. 먼저 잠금을 풀거나 연결을 해제해 주세요."
-        case .noSpace: return "원본 바로 뒤에 오디오를 복제할 공간이 부족해요. 다른 클립을 이동하거나 영상 길이를 늘려 주세요."
+        case .invalidLayout: return AppString.clipsOnTheSameTrackHaveInvalidOrOverlappingRanges.rawValue
+        case .blockedClip: return AppString.duplicatingImmediatelyAfterTheSourceRequiresMovingLockedOrLi_908216.rawValue
+        case .noSpace: return AppString.notEnoughSpaceToDuplicateAudioAfterTheSourceMoveOtherClipsOr_2cd058.rawValue
         }
     }
 }

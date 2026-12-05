@@ -52,7 +52,7 @@ struct TextFontChoice: Identifiable, Equatable {
     let file: String?
 
     var id: String { file.map { "file:" + $0 } ?? name.map { "font:" + $0 } ?? "system" }
-    static let system = TextFontChoice(title: "시스템", name: nil, file: nil)
+    static let system = TextFontChoice(title: AppString.system.rawValue, name: nil, file: nil)
 
     func matches(_ item: CanvasOverlay) -> Bool {
         name == item.fontName && file == item.fontFile
@@ -69,15 +69,15 @@ enum FontImportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedFormat:
-            return FrameLocalization.text("TTF 또는 OTF 글꼴 파일을 선택해 주세요. ZIP 파일은 먼저 압축을 풀어야 합니다.")
+            return AppString.chooseATtfOrOtfFontFileExtractZipFilesFirst.localized
         case .invalidFont:
-            return FrameLocalization.text("읽을 수 없는 글꼴 파일입니다. 파일이 손상되었거나 실제 TTF/OTF 형식이 아닐 수 있습니다.")
+            return AppString.fontFileIsUnreadableItMayBeDamagedOrNotARealTtfOtfFile.localized
         case .nameConflict(let name):
-            return FrameLocalization.format("이미 다른 글꼴이 같은 내부 이름(%@)으로 등록되어 있습니다. 다른 버전 또는 다른 이름의 글꼴 파일을 선택해 주세요.", String(describing: name))
+            return AppString.anotherFontAlreadyHasTheSameInternalNameValueChooseAnotherVe_d0ba16.format( String(describing: name))
         case .cannotActivate(let name):
-            return FrameLocalization.format("글꼴(%@)을 등록하지 못했습니다. 다른 TTF/OTF 파일을 선택해 주세요.", String(describing: name))
+            return AppString.couldNotRegisterFontValueChooseAnotherTtfOtfFile.format( String(describing: name))
         case .targetChanged:
-            return FrameLocalization.text("글꼴을 적용할 텍스트가 변경되었습니다. 텍스트를 다시 선택해 주세요.")
+            return AppString.theTextToReceiveTheFontChangedSelectTheTextAgain.localized
         }
     }
 }
@@ -102,13 +102,13 @@ enum ProjectFont {
 
     @MainActor static let recommendedChoices: [TextFontChoice] = {
         let preferred: [(String, String)] = [
-            ("한글 고딕", "AppleSDGothicNeo-Regular"), ("한글 굵게", "AppleSDGothicNeo-Bold"),
-            ("고딕", "HelveticaNeue"), ("명조", "Georgia"), ("고정폭", "Menlo"),
-            ("굵은체", "AvenirNext-Bold"), ("모던", "AvenirNext-DemiBold"),
-            ("둥근체", "ArialRoundedMTBold"), ("클래식", "TimesNewRomanPSMT"),
-            ("세리프", "Baskerville"), ("손글씨", "SnellRoundhand"),
-            ("포스터", "Impact"), ("디지털", "CourierNewPSMT"),
-            ("일본어 고딕", "HiraginoSans-W3"), ("일본어 명조", "HiraginoMinchoProN-W3")
+            (AppString.koreanSansSerif.rawValue, "AppleSDGothicNeo-Regular"), (AppString.koreanBold.rawValue, "AppleSDGothicNeo-Bold"),
+            (AppString.sansSerif.rawValue, "HelveticaNeue"), (AppString.serif_d9bdbf.rawValue, "Georgia"), (AppString.monospace.rawValue, "Menlo"),
+            (AppString.boldFont.rawValue, "AvenirNext-Bold"), (AppString.modern.rawValue, "AvenirNext-DemiBold"),
+            (AppString.roundedFont.rawValue, "ArialRoundedMTBold"), (AppString.classic.rawValue, "TimesNewRomanPSMT"),
+            (AppString.serif_4c066c.rawValue, "Baskerville"), (AppString.handwriting.rawValue, "SnellRoundhand"),
+            (AppString.poster.rawValue, "Impact"), (AppString.digital.rawValue, "CourierNewPSMT"),
+            (AppString.japaneseSansSerif.rawValue, "HiraginoSans-W3"), (AppString.japaneseMincho.rawValue, "HiraginoMinchoProN-W3")
         ]
         // 설치된 Apple 시스템 글꼴만 표시합니다. 추가 폰트 바이너리/다운로드는 필요하지 않습니다.
         let additional = [
@@ -342,11 +342,11 @@ struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
 struct AllClipsScopeButton: View {
     @Environment(\.locale) private var frameDisplayLocale
     let isOn: Bool
-    var title = "전체 적용"
+    var title = AppString.applyToAll.rawValue
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(isOn: Bool, title: String = "전체 적용", action: @escaping () -> Void) {
+    init(isOn: Bool, title: String = AppString.applyToAll.rawValue, action: @escaping () -> Void) {
         self.isOn = isOn; self.title = title; self.action = action
     }
 
@@ -368,7 +368,7 @@ struct AllClipsScopeButton: View {
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityLabel(Text(FrameLocalization.text(title)))
-        .accessibilityValue(isOn ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
+        .accessibilityValue(isOn ? AppString.on.localized : AppString.off.localized)
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("editor.scope.all")
     }
@@ -670,9 +670,9 @@ enum StickerMediaError: LocalizedError {
     case invalidImage, tooLarge, tooManyFrames
     var errorDescription: String? {
         switch self {
-        case .invalidImage: return FrameLocalization.text("읽을 수 있는 이미지 또는 GIF 파일을 선택해 주세요.")
-        case .tooLarge: return FrameLocalization.text("50MB 이하의 이미지 또는 GIF를 선택해 주세요.")
-        case .tooManyFrames: return FrameLocalization.text("GIF는 최대 300프레임까지 가져올 수 있습니다.")
+        case .invalidImage: return AppString.chooseAReadableImageOrGifFile.localized
+        case .tooLarge: return AppString.chooseAnImageOrGifNoLargerThan50Mb.localized
+        case .tooManyFrames: return AppString.gifImportsSupportUpTo300Frames.localized
         }
     }
 }
@@ -750,7 +750,7 @@ enum GIFFrames {
 // 공통 초기화 위치는 패널/섹션 상단 우측이며, 적용 범위는 라벨로 구분합니다.
 struct EditorResetLabel: View {
     @Environment(\.locale) private var frameDisplayLocale
-    var title: String = "초기화"
+    var title: String = AppString.reset.rawValue
 
     var body: some View {
         let _ = frameDisplayLocale
@@ -763,7 +763,7 @@ struct EditorResetLabel: View {
 }
 
 struct EditorResetRow: View {
-    var title: String = "초기화"
+    var title: String = AppString.reset.rawValue
     let action: () -> Void
 
     var body: some View {

@@ -160,7 +160,7 @@ extension EditorView {
     }
 
     func workspaceSideHandle(width: CGFloat) -> some View {
-        EditorWorkspaceResizeHandle(label: "미리보기 및 편집 영역 너비 조절", vertical: true)
+        EditorWorkspaceResizeHandle(label: AppString.resizePreviewAndEditingAreaWidth.rawValue, vertical: true)
             .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
                 .updating($workspaceSideTranslation) { value, state, transaction in
                     transaction.disablesAnimations = true
@@ -182,7 +182,7 @@ extension EditorView {
     }
 
     func workspaceUpperHandle(height: CGFloat) -> some View {
-        EditorWorkspaceResizeHandle(label: "미리보기 및 타임라인 높이 조절")
+        EditorWorkspaceResizeHandle(label: AppString.resizePreviewAndTimelineHeight.rawValue)
             .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
                 .updating($workspaceUpperTranslation) { value, state, transaction in
                     transaction.animation = nil
@@ -204,7 +204,7 @@ extension EditorView {
     }
 
     func workspaceLowerHandle(height: CGFloat, landscape: Bool) -> some View {
-        EditorWorkspaceResizeHandle(label: "타임라인 및 작업 패널 높이 조절", compact: landscape)
+        EditorWorkspaceResizeHandle(label: AppString.resizeTimelineAndToolPanelHeight.rawValue, compact: landscape)
             .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
                 .updating($workspaceLowerTranslation) { value, state, transaction in
                     transaction.animation = nil
@@ -260,7 +260,16 @@ extension EditorView {
 
 
 enum TimelineLaneGroup: String, CaseIterable, Hashable {
-    case video = "영상", text = "텍스트 및 자막", sticker = "스티커", audio = "오디오"
+    case video, text, sticker, audio
+    var titleKey: AppString {
+        switch self {
+        case .video: return .video
+        case .text: return .textAndCaptions
+        case .sticker: return .sticker
+        case .audio: return .audio
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
 }
 
 extension EditorView {
@@ -379,34 +388,34 @@ extension EditorView {
     var timelineManager: some View {
         NavigationStack {
             List {
-                Section(FrameLocalization.text("그룹 표시")) {
+                Section(AppString.showGroups.localized) {
                     ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
                         let count = studioLanes.filter { timelineGroup($0) == group }.count
-                        Toggle(FrameLocalization.format("%@ ( %@ )", FrameLocalization.text(group.rawValue), String(count)), isOn: Binding(
+                        Toggle(AppString.valueValue_a2eaf3.format( group.titleKey.localized, String(count)), isOn: Binding(
                             get: { !timelineCollapsedGroups.contains(group) },
                             set: { visible in
                                 if visible { timelineCollapsedGroups.remove(group) }
                                 else { timelineCollapsedGroups.insert(group) }
                             }))
                     }
-                    Text(FrameLocalization.text("접힌 그룹은 타임라인에서만 숨겨집니다. 합성 및 내보내기는 바뀌지 않습니다. 메인 영상은 항상 표시합니다."))
+                    Text(AppString.collapsedGroupsAreHiddenOnlyOnTheTimelineCompositionAndExpor_787b70.localized)
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section(FrameLocalization.text("트랙")) {
+                Section(AppString.track.localized) {
                     HStack {
-                        Label(timelineTrackName("main", fallback: FrameLocalization.text("메인 영상")), systemImage: "film.fill")
+                        Label(timelineTrackName("main", fallback: AppString.mainVideo.localized), systemImage: "film.fill")
                         Spacer()
-                        Button { renameTimelineTrack("main", fallback: FrameLocalization.text("메인 영상")) } label: { Image(systemName: "pencil") }
-                            .buttonStyle(.borderless).accessibilityLabel(FrameLocalization.text("메인 영상 이름 변경"))
+                        Button { renameTimelineTrack("main", fallback: AppString.mainVideo.localized) } label: { Image(systemName: "pencil") }
+                            .buttonStyle(.borderless).accessibilityLabel(AppString.renameMainVideo.localized)
                     }
                     ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
                         HStack {
-                            Text(FrameLocalization.format("영상 %lld · %@", Int64(index + 1), clip.duration.timeLabel)).font(.caption)
+                            Text(AppString.videoValueValue.format( Int64(index + 1), clip.duration.timeLabel)).font(.caption)
                             Spacer()
                             Button { duplicateClip(clip) } label: { Image(systemName: "plus.square.on.square") }
-                                .accessibilityLabel(FrameLocalization.text("메인 클립 복제"))
+                                .accessibilityLabel(AppString.duplicateMainClip.localized)
                             Button(role: .destructive) { removeClip(clip) } label: { Image(systemName: "trash") }
-                                .disabled(project.clips.count <= 1).accessibilityLabel(FrameLocalization.text("메인 클립 삭제"))
+                                .disabled(project.clips.count <= 1).accessibilityLabel(AppString.deleteMainClip.localized)
                         }.buttonStyle(.borderless)
                     }
                     let lanes = studioLanes
@@ -417,11 +426,11 @@ extension EditorView {
                                     .lineLimit(1)
                                 Spacer(minLength: 4)
                                 Button { moveTrackRow(lane.id, to: index - 1) } label: { Image(systemName: "arrow.up") }
-                                    .disabled(index == 0).accessibilityLabel(FrameLocalization.text("위로 이동"))
+                                    .disabled(index == 0).accessibilityLabel(AppString.moveUp.localized)
                                 Button { moveTrackRow(lane.id, to: index + 1) } label: { Image(systemName: "arrow.down") }
-                                    .disabled(index == lanes.count - 1).accessibilityLabel(FrameLocalization.text("아래로 이동"))
+                                    .disabled(index == lanes.count - 1).accessibilityLabel(AppString.moveDown.localized)
                                 Button { renameTimelineTrack(lane.id.storageID, fallback: lane.title) } label: { Image(systemName: "pencil") }
-                                    .accessibilityLabel(FrameLocalization.text("트랙 이름 변경"))
+                                    .accessibilityLabel(AppString.renameTrack.localized)
                             }.buttonStyle(.borderless)
                             ForEach(lane.clips) { clip in
                                 timelineManagerClip(clip, showTitle: lane.clips.count > 1)
@@ -430,23 +439,23 @@ extension EditorView {
                     }
                 }
             }
-            .navigationTitle(FrameLocalization.text("트랙 관리"))
+            .navigationTitle(AppString.manageTracks.localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) {
-                EditorHeaderActionButton(.confirm, label: "트랙 관리 완료") { showTimelineManager = false }
+                EditorHeaderActionButton(.confirm, label: AppString.finishTrackManagement.rawValue) { showTimelineManager = false }
             } }
-            .alert(FrameLocalization.text("트랙 이름 변경"), isPresented: Binding(get: { timelineRenameID != nil }, set: { if !$0 { timelineRenameID = nil } })) {
-                TextField(FrameLocalization.text("트랙 이름"), text: $timelineRenameDraft)
-                Button(FrameLocalization.text("취소"), role: .cancel) { timelineRenameID = nil }
-                Button(FrameLocalization.text("저장")) { saveTimelineTrackName(); timelineRenameID = nil }
+            .alert(AppString.renameTrack.localized, isPresented: Binding(get: { timelineRenameID != nil }, set: { if !$0 { timelineRenameID = nil } })) {
+                TextField(AppString.trackName.localized, text: $timelineRenameDraft)
+                Button(AppString.cancel.localized, role: .cancel) { timelineRenameID = nil }
+                Button(AppString.save.localized) { saveTimelineTrackName(); timelineRenameID = nil }
             } message: {
-                Text(FrameLocalization.text("빈 이름을 저장하면 기본 이름으로 돌아갑니다."))
+                Text(AppString.aBlankNameRestoresTheDefault.localized)
             }
-            .alert(FrameLocalization.text("오디오 편집"), isPresented: Binding(
+            .alert(AppString.editAudio.localized, isPresented: Binding(
                 get: { showTimelineManager && audioEditMessage != nil },
                 set: { if !$0 { audioEditMessage = nil } }
             )) {
-                Button(FrameLocalization.text("확인"), role: .cancel) { audioEditMessage = nil }
+                Button(AppString.ok.localized, role: .cancel) { audioEditMessage = nil }
             } message: {
                 Text(FrameLocalization.text(audioEditMessage ?? ""))
             }
@@ -461,17 +470,17 @@ extension EditorView {
             if row.id != .music {
                 Button { toggleManagedTrackLock(row.id) } label: {
                     Image(systemName: isTrackLocked(row.id) ? "lock.fill" : "lock.open")
-                }.accessibilityLabel(isTrackLocked(row.id) ? FrameLocalization.text("잠금 해제") : FrameLocalization.text("잠금"))
+                }.accessibilityLabel(isTrackLocked(row.id) ? AppString.unlock.localized : AppString.lock.localized)
                 Button { toggleManagedTrackVisibility(row.id) } label: {
                     Image(systemName: isAudioLane(row.id)
                           ? (isTrackHidden(row.id) ? "speaker.slash" : "speaker.wave.2")
                           : (isTrackHidden(row.id) ? "eye.slash" : "eye"))
-                }.disabled(isTrackLocked(row.id)).accessibilityLabel(isAudioLane(row.id) ? FrameLocalization.text("음소거 전환") : FrameLocalization.text("표시 전환"))
+                }.disabled(isTrackLocked(row.id)).accessibilityLabel(isAudioLane(row.id) ? AppString.toggleMute.localized : AppString.toggleVisibility.localized)
                 if !isLinkedOriginalTrack(row.id) {
                     Button { duplicateManagedTrack(row.id) } label: { Image(systemName: "plus.square.on.square") }
-                        .disabled(isTrackLocked(row.id)).accessibilityLabel(FrameLocalization.text("클립 복제"))
+                        .disabled(isTrackLocked(row.id)).accessibilityLabel(AppString.duplicateClip.localized)
                     Button(role: .destructive) { deleteManagedTrack(row.id) } label: { Image(systemName: "trash") }
-                        .disabled(isTrackLocked(row.id)).accessibilityLabel(FrameLocalization.text("클립 삭제"))
+                        .disabled(isTrackLocked(row.id)).accessibilityLabel(AppString.deleteClip.localized)
                 }
             } else {
                 Button(role: .destructive) {
@@ -481,7 +490,7 @@ extension EditorView {
                     if selectedTrack == .music { selectedTrack = nil }
                     persist(); refreshPreview()
                 } label: { Image(systemName: "trash") }
-                    .accessibilityLabel(FrameLocalization.text("기존 배경 음악 삭제"))
+                    .accessibilityLabel(AppString.removeBackgroundMusic.localized)
             }
         }.buttonStyle(.borderless)
     }
@@ -866,7 +875,7 @@ struct EditorWorkspaceResizeHandle: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(FrameLocalization.text(label))
-        .accessibilityHint(FrameLocalization.format("%@로 드래그하여 크기 조절, 두 번 탭하여 기본 크기 복원", FrameLocalization.text(vertical ? "좌우" : "위아래")))
+        .accessibilityHint(AppString.dragValueToResizeDoubleTapToRestoreDefaultSize.format( FrameLocalization.text(vertical ? AppString.leftAndRight.rawValue : AppString.upAndDown.rawValue)))
     }
 }
 

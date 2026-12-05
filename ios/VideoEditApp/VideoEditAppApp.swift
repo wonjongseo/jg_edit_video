@@ -65,7 +65,7 @@ enum FrameLocalization {
     }
 
     static func displayName(for identifier: String) -> String {
-        if identifier == system { return text("시스템 언어") }
+        if identifier == system { return AppString.systemLanguage.localized }
         return Locale(identifier: identifier).localizedString(forIdentifier: identifier) ?? identifier
     }
 
@@ -89,8 +89,32 @@ enum FrameLocalization {
         Locale(identifier: resourceLanguage(requested, bundle: .main))
     }
 
-    // 화면과 서비스의 공통 표시 문구. 선택 언어 → 영어 → 원문 순으로 안전하게 복귀.
-    static func text(_ key: String, language: String? = nil, bundle: Bundle = .main) -> String {
+    // 레거시 저장/카탈로그 데이터 전용 별칭. 새 정적 문구는 AppString에서 직접 조회합니다.
+    private struct KeyRecord: Decodable { let key: String }
+    private static let legacyToKey: [String: String] = {
+        guard let url = Bundle.main.url(forResource: "LocalizationKeys", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let records = try? JSONDecoder().decode([String: KeyRecord].self, from: data) else { return [:] }
+        return records.mapValues(\.key)
+    }()
+    private static let keyToLegacy = Dictionary(uniqueKeysWithValues: legacyToKey.map { ($0.value, $0.key) })
+
+    static func canonicalKey(for value: String) -> String {
+        if value.hasPrefix("ui.") || value.hasPrefix("editor.") { return value }
+        return legacyToKey[value] ?? value
+    }
+    static func legacyKey(for value: String) -> String? { keyToLegacy[value] }
+
+    static func text(_ value: String, language: String? = nil, bundle: Bundle = .main) -> String {
+        lookup(canonicalKey(for: value), fallback: value, language: language, bundle: bundle)
+    }
+
+    static func text(_ key: AppString, language: String? = nil, bundle: Bundle = .main) -> String {
+        // 정적 타입 경로는 레거시 별칭 사전 검색을 거치지 않습니다.
+        lookup(key.rawValue, fallback: key.rawValue, language: language, bundle: bundle)
+    }
+
+    private static func lookup(_ key: String, fallback: String, language: String?, bundle: Bundle) -> String {
         let requested = language ?? currentLanguage
         let identifier = resourceLanguage(requested, bundle: bundle)
         let valueKey = [bundle.bundlePath, identifier, key].joined(separator: "\u{1F}") as NSString
@@ -113,11 +137,18 @@ enum FrameLocalization {
                 return value
             }
         }
-        return key
+        return legacyKey(for: key) ?? fallback
     }
 
     static func format(_ key: String, _ arguments: CVarArg...,
                        language: String? = nil, bundle: Bundle = .main) -> String {
+        let requested = language ?? currentLanguage
+        let resolved = resourceLanguage(requested, bundle: bundle)
+        return String(format: text(key, language: requested, bundle: bundle),
+                      locale: Locale(identifier: resolved), arguments: arguments)
+    }
+
+    static func format(_ key: AppString, arguments: [CVarArg], language: String? = nil, bundle: Bundle = .main) -> String {
         let requested = language ?? currentLanguage
         let resolved = resourceLanguage(requested, bundle: bundle)
         return String(format: text(key, language: requested, bundle: bundle),
@@ -141,7 +172,7 @@ enum FrameLocalization {
         let tokens = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         guard !tokens.isEmpty else { return true }
         if tokens.allSatisfy({ term in fields.contains { $0.localizedStandardContains(term) } }) { return true }
-        let searchable = fields + fields.map { catalogText($0, language: language) }
+        let searchable = fields + fields.map { catalogText($0, language: language) } + fields.flatMap { field in field.components(separatedBy: " · ").compactMap { legacyKey(for: $0) } }
         return tokens.allSatisfy { term in searchable.contains { $0.localizedStandardContains(term) } }
     }
 }

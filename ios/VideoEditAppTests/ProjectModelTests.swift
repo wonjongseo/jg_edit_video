@@ -115,17 +115,17 @@ final class ProjectModelTests: XCTestCase {
                                    supportsCharging: supportsCharging, automatic: automatic)
         }
         XCTAssertNil(reason())
-        XCTAssertEqual(reason(editing: true), "편집 종료 후 동기화")
-        XCTAssertEqual(reason(connected: false), "네트워크 연결 대기")
-        XCTAssertEqual(reason(unmetered: false), "Wi-Fi 연결 대기")
-        XCTAssertEqual(reason(automatic: false, unmetered: false), "Wi-Fi 연결 대기")
-        XCTAssertEqual(reason(lowPower: true), "저전력 모드 해제 대기")
-        XCTAssertEqual(reason(hot: true), "기기 온도 안정화 대기")
+        XCTAssertEqual(reason(editing: true), AppString.waitingForEditingToFinish.rawValue)
+        XCTAssertEqual(reason(connected: false), AppString.waitingForANetworkConnection.rawValue)
+        XCTAssertEqual(reason(unmetered: false), AppString.waitingForWiFi.rawValue)
+        XCTAssertEqual(reason(automatic: false, unmetered: false), AppString.waitingForWiFi.rawValue)
+        XCTAssertEqual(reason(lowPower: true), AppString.waitingForLowPowerModeToEnd.rawValue)
+        XCTAssertEqual(reason(hot: true), AppString.waitingForDeviceToCoolDown.rawValue)
         XCTAssertNil(reason(automatic: false, lowPower: true, hot: true))
         preferences.wifiOnly = false
         XCTAssertNil(reason(unmetered: false))
         preferences.chargingOnly = true
-        XCTAssertEqual(reason(), "충전 연결 대기")
+        XCTAssertEqual(reason(), AppString.waitingForCharging.rawValue)
         XCTAssertNil(reason(charging: true))
         XCTAssertNil(reason(supportsCharging: false))
     }
@@ -895,6 +895,43 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testTypedLocalizationRoundTripsLegacyAndNewIDs() throws {
+        let legacyLabels = ["속도 곡선", "역재생", "정지 프레임"]
+        for (action, legacy) in zip(AdvancedTimeAction.allCases, legacyLabels) {
+            var clip = EditClip(fileName: "원본.mov", sourceDuration: 4, end: 4)
+            clip.derivedEditLabel = legacy
+            let decoded = try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(clip))
+            XCTAssertEqual(decoded.derivedEditType, action)
+            XCTAssertEqual(decoded.derivedEditLabel, legacy)
+            clip.derivedEditType = action
+            XCTAssertEqual(clip.derivedEditLabel, action.rawValue)
+            let saved = try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(clip))
+            XCTAssertEqual(saved.derivedEditType, action)
+            for language in FrameLocalization.supportedLanguages {
+                XCTAssertEqual(saved.displayDerivedEditLabel(language: language), action.titleKey.localized(language: language))
+                XCTAssertEqual(action.titleKey.localized(language: language), FrameLocalization.text(legacy, language: language))
+            }
+        }
+        XCTAssertEqual(AppString.speedCurve.rawValue, "editor.time.speed_curve")
+        XCTAssertEqual(AppString.speedCurve.localized(language: "ko"), "속도 곡선")
+        XCTAssertEqual(AppString.speedCurve.localized(language: "en"), "Speed Curve")
+    }
+
+    func testTypedAudioAndAnimationPreferencesPreserveLegacyIDs() throws {
+        XCTAssertEqual(AudioCatalog.canonicalID("sfx-팝"), "sfx-0")
+        XCTAssertEqual(AudioCatalog.removingRetiredMusicIDs(from: "sfx-팝|sfx-0|music-0"), "sfx-0")
+        let data = try JSONEncoder().encode(["clipAnimation": ["페이드 인", "fade", "줌 인"]])
+        XCTAssertEqual(EditorRecentUsage.ids(.clipAnimation, in: data), ["fade", "zoomIn"])
+        let label = AudioCue.detachedLabel(AudioCue.originalLabel(index: 2))
+        let cue = AudioCue(file: "original.m4a", label: label, start: 0, kind: "originalDetached")
+        XCTAssertEqual(label, "original_audio:2:detached")
+        for language in FrameLocalization.supportedLanguages {
+            XCTAssertEqual(cue.displayLabel(language: language),
+                AppString.originalVideoAudio.format("2", language: language)
+                + AppString.detachedSuffix.localized(language: language))
+        }
+    }
+
     func testLocalizedDerivedLabelsAndLanguageSwitchingPreserveStorage() {
         var clip = EditClip(fileName: "원본.mov", sourceDuration: 4, end: 4)
         for key in ["속도 곡선", "역재생", "정지 프레임"] {
@@ -939,7 +976,7 @@ final class ProjectModelTests: XCTestCase {
             let bundle = try XCTUnwrap(Bundle(path: path))
             for key in ["오디오 확인 중… %@/%@", "영상 %@ · 원본 소리", "%@ 복사본"] {
                 let missing = "__MISSING_TEST_KEY__"
-                let value = bundle.localizedString(forKey: key, value: missing, table: "Localizable")
+                let value = bundle.localizedString(forKey: FrameLocalization.canonicalKey(for: key), value: missing, table: "Localizable")
                 XCTAssertNotEqual(value, missing, "\(language): \(key)")
                 if language != "ko" { XCTAssertNotEqual(value, key) }
             }
@@ -1037,17 +1074,17 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testEveryBuiltInCatalogDisplayKeyExistsInEveryLanguage() throws {
-        var keys = AudioCatalog.all.flatMap { [$0.title, $0.category] }
-        keys += ColorFilterCatalog.entries.flatMap { [$0.title, $0.category.rawValue] }
+        var keys = AudioCatalog.effects.flatMap { [$0.title, $0.category] }
+        keys += ColorFilterCatalog.entries.flatMap { [$0.title, $0.category.displayKey] }
         keys += TransitionCatalog.entries.flatMap { [$0.title, $0.detail, $0.category] }
-        keys += VideoEffectCatalog.entries.flatMap { [$0.title, $0.detail, $0.category.rawValue] }
+        keys += VideoEffectCatalog.entries.flatMap { [$0.title, $0.detail, $0.category.displayKey] }
         let stickerKeys = StickerCatalog.entries.flatMap { [$0.title, $0.category] }
         for language in FrameLocalization.supportedLanguages {
             let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
             let bundle = try XCTUnwrap(Bundle(path: path))
             let missing = "__MISSING_TEST_KEY__"
             func hasKey(_ key: String) -> Bool {
-                bundle.localizedString(forKey: key, value: missing, table: "Localizable") != missing
+                bundle.localizedString(forKey: FrameLocalization.canonicalKey(for: key), value: missing, table: "Localizable") != missing
             }
             for key in Set(keys) {
                 XCTAssertTrue(hasKey(key), "\(language): \(key)")
@@ -1072,7 +1109,7 @@ final class ProjectModelTests: XCTestCase {
             XCTAssertTrue(tool.isApplied(to: clip), tool.rawValue)
         }
         XCTAssertFalse(SharedVideoTool.animation.isApplied(to: clip))
-        XCTAssertTrue(EditorVideoMenuCatalog.isApplied("자르기", clip: clip, canvas: nil))
+        XCTAssertTrue(EditorVideoMenuCatalog.isApplied(.trim, clip: clip, canvas: nil))
         clip = original
         clip.crop = .full
         clip.volume = 1
@@ -1117,10 +1154,10 @@ final class ProjectModelTests: XCTestCase {
         layer.axisScaleX = 1
         XCTAssertFalse(SharedVideoTool.allCases.contains { $0.isApplied(to: layer.clip, layer: layer) })
         clip.tintFilter = "warm"
-        XCTAssertTrue(EditorVideoMenuCatalog.isApplied("필터", clip: clip, canvas: nil))
+        XCTAssertTrue(EditorVideoMenuCatalog.isApplied(.filters, clip: clip, canvas: nil))
         clip.filterIntensity = 0
-        XCTAssertFalse(EditorVideoMenuCatalog.isApplied("필터", clip: clip, canvas: nil))
-        XCTAssertTrue(EditorVideoMenuCatalog.isApplied("캔버스", clip: clip, canvas: "16:9"))
+        XCTAssertFalse(EditorVideoMenuCatalog.isApplied(.filters, clip: clip, canvas: nil))
+        XCTAssertTrue(EditorVideoMenuCatalog.isApplied(.canvas, clip: clip, canvas: "16:9"))
     }
 
     func testDraftHistoryGroupsContinuousChangesAndClearsRedoOnNewEdit() {
@@ -1524,27 +1561,27 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testPreviewSelectionPolicyHidesDesignGuidesAndKeepsResize() {
-        func mode(_ tab: String?, selected: Bool = true, playing: Bool = false,
+        func mode(_ tab: EditorPanelTab?, selected: Bool = true, playing: Bool = false,
                   fullScreen: Bool = false, animating: Bool = false, moving: Bool = false,
                   canResize: Bool = true) -> PreviewSelectionPolicy.Mode {
             PreviewSelectionPolicy.mode(selected: selected, playing: playing, fullScreen: fullScreen,
                 animating: animating, tab: tab, moving: moving, canResize: canResize)
         }
-        for tab in ["스타일", "글꼴", "색상", "배경", "간격", "외곽선", "그림자", "고급", "애니메이션"] {
+        for tab in [EditorPanelTab.style, .font, .color, .background, .spacing, .outline, .shadow, .advanced, .animation] {
             XCTAssertEqual(mode(tab), .hidden)
         }
-        XCTAssertEqual(mode("입력"), .corners)
-        XCTAssertEqual(mode("텍스트 상자"), .resize)
+        XCTAssertEqual(mode(.input), .corners)
+        XCTAssertEqual(mode(.textBox), .resize)
         XCTAssertEqual(mode(nil), .resize)
         XCTAssertEqual(mode(nil, canResize: false), .corners)
-        XCTAssertEqual(mode("조절", canResize: false), .corners)
-        XCTAssertEqual(mode("조절"), .resize)
-        XCTAssertEqual(mode("배경", moving: true), .corners)
+        XCTAssertEqual(mode(.stickerAdjust, canResize: false), .corners)
+        XCTAssertEqual(mode(.stickerAdjust), .resize)
+        XCTAssertEqual(mode(.background, moving: true), .corners)
         XCTAssertEqual(mode(nil, moving: true), .resize)
-        XCTAssertEqual(mode("텍스트 상자", playing: true), .hidden)
-        XCTAssertEqual(mode("텍스트 상자", fullScreen: true), .hidden)
-        XCTAssertEqual(mode("입력", animating: true), .hidden)
-        XCTAssertEqual(mode("텍스트 상자", selected: false), .hidden)
+        XCTAssertEqual(mode(.textBox, playing: true), .hidden)
+        XCTAssertEqual(mode(.textBox, fullScreen: true), .hidden)
+        XCTAssertEqual(mode(.input, animating: true), .hidden)
+        XCTAssertEqual(mode(.textBox, selected: false), .hidden)
     }
 
     func testCanvasPrecisionPositionPreservesOtherAxis() {
@@ -1572,8 +1609,8 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testSharedTextToolOrder() {
-        XCTAssertEqual(SharedTextTool.allCases.map(\.rawValue),
-                       ["입력", "스타일", "글꼴", "색상", "배경", "간격", "외곽선", "그림자", "텍스트 상자", "고급", "애니메이션"])
+        XCTAssertEqual(SharedTextTool.allCases,
+                       [.input, .style, .font, .color, .background, .spacing, .outline, .shadow, .placement, .advanced, .animation])
     }
 
     func testAdvancedTextDesignRoundTripAndLegacyCompatibility() throws {
@@ -2454,7 +2491,7 @@ final class ProjectModelTests: XCTestCase {
 
     func testSiriDisabledErrorHasActionableDeviceSettingsMessage() {
         let error = NSError(domain: "kLSRErrorDomain", code: 201, userInfo: nil)
-        let message = TextDictationPolicy.errorMessage(error)
+        let message = FrameLocalization.text(TextDictationPolicy.errorMessage(error), language: "ko")
         XCTAssertTrue(message.contains("Siri"))
         XCTAssertTrue(message.contains("받아쓰기"))
         XCTAssertTrue(message.contains("MDM"))
@@ -4066,8 +4103,8 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(AudioCatalog.effects.count, 58)
         XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, count + 58)
         XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, count + 58)
-        XCTAssertEqual(AudioCatalog.effects.first?.title, "팝")
-        XCTAssertEqual(AudioCatalog.effects[8].title, "버튼 톡")
+        XCTAssertEqual(AudioCatalog.effects.first?.title, AppString.pop.rawValue)
+        XCTAssertEqual(AudioCatalog.effects[8].title, AppString.buttonTap.rawValue)
         XCTAssertEqual(AudioCatalog.effects[8].fileName, "frame_sfx_8.caf")
         XCTAssertEqual(AudioCatalog.effects.last?.fileName, "frame_sfx_57.caf")
         #if JG_LITE_RESOURCES
@@ -4080,11 +4117,11 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "vlog", search: "아침 Morning 朝").map(\.id),
                        morning)
         XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "travel", search: "햇살").isEmpty)
-        XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), ["버튼 톡"])
+        XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), [AppString.buttonTap.rawValue])
         XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["frame_original_bgm_v1_01", "sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
-                       morning + ["sfx-팝"])
+                       morning + ["sfx-0"])
         XCTAssertEqual(AudioCatalog.removingRetiredMusicIDs(from: "music-0|sfx-팝|music-49|new-music-1"),
-                       "sfx-팝|new-music-1")
+                       "sfx-0|new-music-1")
         XCTAssertEqual(AudioCatalog.effects[0].duration, 0.16, accuracy: 0.0001)
     }
 
@@ -4413,9 +4450,9 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(StickerCatalog.entries.count, 1217)
         XCTAssertEqual(Set(StickerCatalog.entries.map(\.id)).count, 1217)
         let counts = Dictionary(grouping: StickerPackLibrary.designs, by: { $0.motif.category })
-        XCTAssertEqual(counts["감정"]?.count, 56)
-        XCTAssertEqual(counts["감성"]?.count, 66)
-        XCTAssertEqual(counts["가족·육아"]?.count, 27)
+        XCTAssertEqual(counts[AppString.emotions.rawValue]?.count, 56)
+        XCTAssertEqual(counts[AppString.mood.rawValue]?.count, 66)
+        XCTAssertEqual(counts[AppString.familyParenting.rawValue]?.count, 27)
         #endif
         func search(_ text: String) -> [String] {
             StickerCatalog.filtered(category: "전체", search: text, recent: [], favorites: []).map(\.id)
@@ -4467,7 +4504,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(StickerCatalog.filtered(category: "신규", search: "", recent: [], favorites: []).count, 360)
         #endif
         XCTAssertTrue(gifs.allSatisfy { $0.isGIF && $0.animated })
-        XCTAssertTrue(StickerCatalog.filtered(category: "GIF", search: "우주", recent: [], favorites: []).contains { $0.title == "로켓" })
+        XCTAssertTrue(StickerCatalog.filtered(category: "GIF", search: "우주", recent: [], favorites: []).contains { $0.title == AppString.rocket.rawValue })
         // 기존 벡터/이모지 ID 및 가져온 파일 사용법은 변경하지 않습니다.
         let asset = try XCTUnwrap(StickerGIFLibrary.assets.first)
         var item = CanvasOverlay(text: nil, x: 0.25, y: 0.7, visibleFrom: 1, visibleUntil: 4)
@@ -5321,7 +5358,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(VideoEffectCatalog.entries(in: "전체").count, 120)
         XCTAssertEqual(VideoEffectCatalog.entries(in: "인기").map(\.id), VideoEffectCatalog.popularIDs)
         for category in VideoEffectCatalog.Category.allCases {
-            XCTAssertFalse(VideoEffectCatalog.entries(in: category.rawValue).isEmpty)
+            XCTAssertFalse(VideoEffectCatalog.entries(in: category.displayKey).isEmpty)
         }
         XCTAssertEqual(VideoEffectCatalog.entries(in: "필름", search: "컨페티").map(\.id), ["confetti"])
         XCTAssertEqual(VideoEffectCatalog.entries(in: "인기", search: "TEAL_ORANGE").map(\.id), ["teal_orange"])
@@ -5633,10 +5670,10 @@ final class ProjectModelTests: XCTestCase {
         let clip = EditClip(fileName: "source.mov", sourceDuration: 6, end: 6)
         var project = EditProject(name: "Old", clips: [clip])
         let request = try XCTUnwrap(ProjectThumbnailRequest(clip: clip, url: URL(fileURLWithPath: "/test/source.mov")))
-        let before = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: "local", hasRemoteUpdate: false)
+        let before = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: .notLinked, hasRemoteUpdate: false)
         let original = project
         project.name = "New"
-        let after = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: "local", hasRemoteUpdate: false)
+        let after = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: .notLinked, hasRemoteUpdate: false)
         XCTAssertEqual(original, project) // 모델의 UUID 기반 동일성/화면 이동은 유지
         XCTAssertEqual(before.id, after.id)
         XCTAssertNotEqual(before, after) // 카드 비교에는 이름을 포함
@@ -5647,7 +5684,7 @@ final class ProjectModelTests: XCTestCase {
         // 같은 ID/이름에서도 표시용 수정일, 길이, 클립 수, 동기화 상태가 갱신됩니다.
         project.modifiedAt = project.modifiedAt.addingTimeInterval(1)
         project.clips.append(EditClip(fileName: "second.mov", sourceDuration: 3, end: 3))
-        let changed = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: "pending", hasRemoteUpdate: true)
+        let changed = HomeProjectCardData(project: project, thumbnailRequest: request, syncStatus: .waiting, hasRemoteUpdate: true)
         XCTAssertNotEqual(after, changed)
         XCTAssertEqual(changed.duration, 9)
         XCTAssertEqual(changed.clipCount, 2)
@@ -6230,10 +6267,10 @@ final class ProjectModelTests: XCTestCase {
             if let name = choice.name { XCTAssertNotNil(UIFont(name: name, size: 20)) }
             else { XCTFail("시스템 글꼴 ID 누락") }
         }
-        XCTAssertEqual(SharedTextTool.input.rawValue, "입력")
-        XCTAssertEqual(SharedTextTool.input.displayTitle(editingExisting: true), "수정")
-        XCTAssertEqual(SharedTextTool.input.displayTitle(editingExisting: false), "입력")
-        XCTAssertEqual(SharedTextTool.style.displayTitle(editingExisting: true), "스타일")
+        XCTAssertEqual(SharedTextTool.input.rawValue, "input")
+        XCTAssertEqual(SharedTextTool.input.displayTitle(editingExisting: true), AppString.edit_3537f0.rawValue)
+        XCTAssertEqual(SharedTextTool.input.displayTitle(editingExisting: false), AppString.input.rawValue)
+        XCTAssertEqual(SharedTextTool.style.displayTitle(editingExisting: true), AppString.style.rawValue)
     }
 
     func testApplyingTextStylePreservesContentTimingAndPosition() {
@@ -7008,7 +7045,7 @@ final class ProjectModelTests: XCTestCase {
         let other = EditClip(fileName:"other.mp4",sourceDuration:3,end:3)
         var project = EditProject(name:"advanced",clips:[clip,other],
             cues:[AudioCue(file:"sound.m4a",label:"sound",start:4.5)])
-        let updated = DerivedClipEdit.retimed(clip,file:"new.mp4",duration:2,label:"속도 곡선",
+        let updated = DerivedClipEdit.retimed(clip,file:"new.mp4",duration:2,type:.curve,
                                              timeMap:{ ($0-2)/2 })
         XCTAssertTrue(project.replaceRetime(original:clip,updated:updated))
         XCTAssertEqual(project.clips.map(\.id),[clip.id,other.id])
@@ -7453,7 +7490,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(SmartClipEditPlan(original: clip, mode: .transients, ranges: [0..<10]).hasEffectiveChange)
         XCTAssertTrue(SmartClipEditPlan(original: clip, mode: .transients, ranges: [0..<5, 5..<10]).hasEffectiveChange)
         XCTAssertTrue(SmartClipEditPlan(original: clip, mode: .silence, ranges: [0..<5]).hasEffectiveChange)
-        XCTAssertEqual(SmartClipEditMode.sectionTitle, "분석 기반 편집")
+        XCTAssertEqual(SmartClipEditMode.sectionTitle, AppString.analysisBasedEditing.rawValue)
     }
 
     func testSmartSilencePlanUsesSourceRangeAndPreservesOriginal() throws {
@@ -7845,7 +7882,7 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testVideoMenusHaveFixedDisjointToolOwnership() {
-        let global = EditorVideoMenuCatalog.globalTools.map { $0.1 }
+        let global = EditorVideoMenuCatalog.globalTools.map { $0.1.rawValue }
         let basic = SharedVideoTool.allCases.map(\.rawValue)
         let more = EditorVideoMenuCatalog.moreVisualTabs.map(\.rawValue)
         XCTAssertEqual(Set(global).count, global.count)
@@ -7854,12 +7891,12 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(Set(global).isDisjoint(with: basic))
         XCTAssertTrue(Set(global).isDisjoint(with: more))
         XCTAssertTrue(Set(basic).isDisjoint(with: more))
-        XCTAssertEqual(global.filter { $0 == "효과" }.count, 1)
-        XCTAssertTrue(basic.contains("애니메이션"))
-        XCTAssertTrue(basic.contains("마스크"))
-        XCTAssertTrue(basic.contains("불투명도"))
-        XCTAssertEqual(basic.last, "더보기")
-        XCTAssertEqual(more, ["크로마키", "배경 제거"])
+        XCTAssertEqual(global.filter { $0 == "effects" }.count, 1)
+        XCTAssertTrue(basic.contains("animation"))
+        XCTAssertTrue(basic.contains("mask"))
+        XCTAssertTrue(basic.contains("opacity"))
+        XCTAssertEqual(basic.last, "more")
+        XCTAssertEqual(more, ["chroma", "cutout"])
     }
 
     func testStaticVisualAndAnimationDetailsDoNotUseSelectionTimeStrip() {

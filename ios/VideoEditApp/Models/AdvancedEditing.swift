@@ -5,9 +5,9 @@ import CoreGraphics
 struct SpeedCurve: Equatable {
     var rates: [Double] = Array(repeating: 1, count: 5)
     static let presets: [(String, [Double])] = [
-        ("균일", [1,1,1,1,1]), ("몽타주", [1,2.5,0.45,2.5,1]),
-        ("히어로", [2,1,0.35,1,2]), ("가속", [0.5,0.8,1.2,2,3]),
-        ("감속", [3,2,1.2,0.8,0.5]), ("펄스", [1,3,1,3,1])
+        (AppString.uniform.rawValue, [1,1,1,1,1]), (AppString.montage.rawValue, [1,2.5,0.45,2.5,1]),
+        (AppString.hero.rawValue, [2,1,0.35,1,2]), (AppString.easeIn.rawValue, [0.5,0.8,1.2,2,3]),
+        (AppString.easeOut.rawValue, [3,2,1.2,0.8,0.5]), (AppString.pulse.rawValue, [1,3,1,3,1])
     ]
     struct Segment: Equatable {
         let sourceStart: Double
@@ -58,10 +58,10 @@ struct AdvancedMask: Codable, Equatable {
     var feather: Double = 0
     var inverted = false
     static let shapes: [(String,String,String)] = [
-        ("none","없음","nosign"), ("ellipse","타원","oval"), ("rectangle","사각형","rectangle"),
-        ("rounded","둥근 사각","rectangle"), ("diamond","마름모","diamond"),
-        ("heart","하트","heart"), ("star","별","star"), ("horizontal","가로 분할","rectangle.split.1x2"),
-        ("vertical","세로 분할","rectangle.split.2x1")
+        ("none",AppString.none.rawValue,"nosign"), ("ellipse",AppString.ellipse.rawValue,"oval"), ("rectangle",AppString.rectangle.rawValue,"rectangle"),
+        ("rounded",AppString.roundedRectangle.rawValue,"rectangle"), ("diamond",AppString.diamondShape.rawValue,"diamond"),
+        ("heart",AppString.heart.rawValue,"heart"), ("star",AppString.star.rawValue,"star"), ("horizontal",AppString.horizontalSplit.rawValue,"rectangle.split.1x2"),
+        ("vertical",AppString.verticalSplit.rawValue,"rectangle.split.2x1")
     ]
 }
 
@@ -112,65 +112,104 @@ struct AdvancedChroma: Codable, Equatable {
 
 enum AdvancedBlendMode {
     static let options: [(String,String,String?)] = [
-        ("normal","일반",nil), ("multiply","곱하기","CIMultiplyBlendMode"),
-        ("screen","스크린","CIScreenBlendMode"), ("overlay","오버레이","CIOverlayBlendMode"),
-        ("softLight","소프트 라이트","CISoftLightBlendMode"), ("hardLight","하드 라이트","CIHardLightBlendMode"),
-        ("darken","어둡게","CIDarkenBlendMode"), ("lighten","밝게","CILightenBlendMode"),
-        ("difference","차이","CIDifferenceBlendMode"), ("exclusion","제외","CIExclusionBlendMode"),
-        ("colorDodge","컬러 닷지","CIColorDodgeBlendMode"), ("colorBurn","컬러 번","CIColorBurnBlendMode"),
-        ("hue","색조","CIHueBlendMode"), ("saturation","채도","CISaturationBlendMode"),
-        ("color","색상","CIColorBlendMode"), ("luminosity","명도","CILuminosityBlendMode")
+        ("normal",AppString.general.rawValue,nil), ("multiply",AppString.multiply.rawValue,"CIMultiplyBlendMode"),
+        ("screen",AppString.screen.rawValue,"CIScreenBlendMode"), ("overlay",AppString.overlay.rawValue,"CIOverlayBlendMode"),
+        ("softLight",AppString.softLight.rawValue,"CISoftLightBlendMode"), ("hardLight",AppString.hardLight.rawValue,"CIHardLightBlendMode"),
+        ("darken",AppString.darken.rawValue,"CIDarkenBlendMode"), ("lighten",AppString.lighten.rawValue,"CILightenBlendMode"),
+        ("difference",AppString.difference.rawValue,"CIDifferenceBlendMode"), ("exclusion",AppString.exclusion.rawValue,"CIExclusionBlendMode"),
+        ("colorDodge",AppString.colorDodge.rawValue,"CIColorDodgeBlendMode"), ("colorBurn",AppString.colorBurn.rawValue,"CIColorBurnBlendMode"),
+        ("hue",AppString.hue.rawValue,"CIHueBlendMode"), ("saturation",AppString.saturation.rawValue,"CISaturationBlendMode"),
+        ("color",AppString.color.rawValue,"CIColorBlendMode"), ("luminosity",AppString.luminosity.rawValue,"CILuminosityBlendMode")
     ]
     static func filter(_ id: String?) -> String? { options.first(where:{ $0.0 == id })?.2 }
 }
 
 // 프리셋도 기존 키프레임과 같은 데이터에 저장합니다.
 enum ClipAnimationPreset: String, CaseIterable, Identifiable {
-    case none = "없음", fade = "페이드 인", fadeOut = "페이드 아웃", zoomIn = "줌 인", zoomOut = "줌 아웃"
-    case slideLeft = "왼쪽에서", slideRight = "오른쪽에서", slideUp = "아래에서", pop = "팝"
-    case spin = "회전 등장", pulse = "두근", pan = "팬 앤 줌", breathe = "호흡"
-    case slideDown = "위에서", diagonalInLeft = "왼쪽 위에서", diagonalInRight = "오른쪽 아래에서"
-    case bounceIn = "바운스 등장", unfoldX = "가로 펼치기", unfoldY = "세로 펼치기"
-    case shrinkOut = "축소 퇴장", growOut = "확대 퇴장", exitLeft = "왼쪽 퇴장", exitRight = "오른쪽 퇴장"
-    case exitUp = "위로 퇴장", exitDown = "아래로 퇴장", spinOut = "회전 퇴장"
-    case foldX = "가로 접기", foldY = "세로 접기"
-    case swayX = "좌우 이동", swayY = "상하 이동", shake = "진동", rock = "좌우 회전", float = "부유", jump = "점프"
+    case none, fade, fadeOut, zoomIn, zoomOut
+    case slideLeft, slideRight, slideUp, pop
+    case spin, pulse, pan, breathe
+    case slideDown, diagonalInLeft, diagonalInRight
+    case bounceIn, unfoldX, unfoldY
+    case shrinkOut, growOut, exitLeft, exitRight
+    case exitUp, exitDown, spinOut
+    case foldX, foldY
+    case swayX, swayY, shake, rock, float, jump
+    var titleKey: AppString {
+        switch self {
+        case .none: return .none
+        case .fade: return .fadeIn_225400
+        case .fadeOut: return .fadeOut_70ff15
+        case .zoomIn: return .zoomIn_195e42
+        case .zoomOut: return .zoomOut_8160cd
+        case .slideLeft: return .fromLeft
+        case .slideRight: return .fromRight
+        case .slideUp: return .fromBottom
+        case .pop: return .pop
+        case .spin: return .spinIn
+        case .pulse: return .heartbeat_9af0e2
+        case .pan: return .panZoom_f34671
+        case .breathe: return .breathing
+        case .slideDown: return .fromTop
+        case .diagonalInLeft: return .fromTopLeft
+        case .diagonalInRight: return .fromBottomRight
+        case .bounceIn: return .bounceIn
+        case .unfoldX: return .unfoldHorizontally
+        case .unfoldY: return .unfoldVertically
+        case .shrinkOut: return .shrinkOut
+        case .growOut: return .growOut
+        case .exitLeft: return .exitLeft
+        case .exitRight: return .exitRight
+        case .exitUp: return .exitUp
+        case .exitDown: return .exitDown
+        case .spinOut: return .spinOut
+        case .foldX: return .foldHorizontally
+        case .foldY: return .foldVertically
+        case .swayX: return .horizontalMovement
+        case .swayY: return .moveUpAndDown
+        case .shake: return .shake_8b4519
+        case .rock: return .rock
+        case .float: return .float_816159
+        case .jump: return .jump
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
     var id: String { rawValue }
 
     // 기존 저장/템플릿 이름은 유지하고 사용자에게는 움직임과 적용 시점을 명시합니다.
     var menuTitle: String {
         switch self {
-        case .none: return "없음"
-        case .fade: return "서서히 등장"
-        case .fadeOut: return "서서히 사라짐"
-        case .zoomIn: return "줌 인 등장"
-        case .zoomOut: return "줌 아웃 등장"
-        case .slideLeft: return "왼쪽에서 등장"
-        case .slideRight: return "오른쪽에서 등장"
-        case .slideUp: return "아래에서 등장"
-        case .pop: return "팝 등장"
-        case .spin: return "회전 등장"
-        case .pulse: return "두근"
-        case .breathe: return "호흡"
-        case .pan: return "천천히 확대·이동"
-        case .slideDown: return "위에서 등장"
-        case .diagonalInLeft: return "왼쪽 위에서 등장"
-        case .diagonalInRight: return "오른쪽 아래에서 등장"
+        case .none: return AppString.none.rawValue
+        case .fade: return AppString.fadeIn_0578c1.rawValue
+        case .fadeOut: return AppString.fadeOut_a5a233.rawValue
+        case .zoomIn: return AppString.zoomInEntrance.rawValue
+        case .zoomOut: return AppString.zoomOutEntrance.rawValue
+        case .slideLeft: return AppString.slideInFromLeft.rawValue
+        case .slideRight: return AppString.slideInFromRight.rawValue
+        case .slideUp: return AppString.slideInFromBottom.rawValue
+        case .pop: return AppString.popIn.rawValue
+        case .spin: return AppString.spinIn.rawValue
+        case .pulse: return AppString.heartbeat_9af0e2.rawValue
+        case .breathe: return AppString.breathing.rawValue
+        case .pan: return AppString.slowZoomAndPan.rawValue
+        case .slideDown: return AppString.slideInFromTop.rawValue
+        case .diagonalInLeft: return AppString.slideInFromTopLeft.rawValue
+        case .diagonalInRight: return AppString.slideInFromBottomRight.rawValue
         case .bounceIn, .unfoldX, .unfoldY, .shrinkOut, .growOut, .exitLeft, .exitRight,
              .exitUp, .exitDown, .spinOut, .foldX, .foldY, .swayX, .swayY, .shake, .rock, .float, .jump:
-            return rawValue
+            return displayKey
         }
     }
 
     static func menuSections(isLayer: Bool) -> [(String, [ClipAnimationPreset])] {
         var sections: [(String, [ClipAnimationPreset])] = [
-            ("시작", [.fade, .zoomIn, .zoomOut, .slideLeft, .slideRight, .slideUp, .slideDown,
+            (AppString.start.rawValue, [.fade, .zoomIn, .zoomOut, .slideLeft, .slideRight, .slideUp, .slideDown,
                       .diagonalInLeft, .diagonalInRight, .pop, .spin, .bounceIn, .unfoldX, .unfoldY]),
-            ("종료", [.fadeOut, .shrinkOut, .growOut, .exitLeft, .exitRight, .exitUp, .exitDown, .spinOut, .foldX, .foldY]),
-            ("반복", [.pulse, .breathe, .swayX, .swayY, .shake, .rock, .float, .jump])
+            (AppString.end.rawValue, [.fadeOut, .shrinkOut, .growOut, .exitLeft, .exitRight, .exitUp, .exitDown, .spinOut, .foldX, .foldY]),
+            (AppString.loop.rawValue, [.pulse, .breathe, .swayX, .swayY, .shake, .rock, .float, .jump])
         ]
         // 메인 영상에는 별도의 Pan & Zoom A/B 편집이 있으므로 중복 프리셋을 숨깁니다.
-        if isLayer { sections.append(("전체 구간", [.pan])) }
+        if isLayer { sections.append((AppString.entireSegment.rawValue, [.pan])) }
         return sections
     }
 
@@ -290,8 +329,24 @@ enum ClipAnimationPreset: String, CaseIterable, Identifiable {
 }
 
 enum AdvancedVisualTab: String, CaseIterable, Identifiable {
-    case mask = "마스크", chroma = "크로마키", cutout = "배경 제거", blend = "합성", animation = "애니메이션"
-    case scale = "크기", rotation = "회전", position = "위치", opacity = "불투명도", volume = "음량", speed = "속도"
+    case mask, chroma, cutout, blend, animation
+    case scale, rotation, position, opacity, volume, speed
+    var titleKey: AppString {
+        switch self {
+        case .mask: return .mask
+        case .chroma: return .chromaKey
+        case .cutout: return .removeBackground
+        case .blend: return .blend_bb07fb
+        case .animation: return .animation
+        case .scale: return .scale
+        case .rotation: return .rotate
+        case .position: return .position
+        case .opacity: return .opacity
+        case .volume: return .volume
+        case .speed: return .speed
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
     var id: String { rawValue }
     // 시간 의존 수치 조절만 선택 구간 탐색을 유지합니다.
     var usesSelectionTimeStrip: Bool {
@@ -517,18 +572,18 @@ struct EditTemplate: Identifiable, Equatable {
     let title: String
 
     static let catalog: [EditTemplate] = [
-        .init(id:"vlog",name:"일상 브이로그",detail:"따뜻한 색 · 부드러운 연결",ratio:"16:9",filter:"grade_sunlit",transition:"dissolve",transitionSeconds:0.4,animation:.fade,title:"MY DAILY VLOG"),
-        .init(id:"reels",name:"숏폼 하이라이트",detail:"세로 · 빠른 줌",ratio:"9:16",filter:"grade_crisp",transition:"flash",transitionSeconds:0.2,animation:.pop,title:"HIGHLIGHTS"),
-        .init(id:"travel",name:"여행 기록",detail:"생생한 풍경 · 팬 앤 줌",ratio:"16:9",filter:"grade_fresh",transition:"slide_left",transitionSeconds:0.35,animation:.pan,title:"TRAVEL DIARY"),
-        .init(id:"film",name:"빈티지 필름",detail:"바랜 필름 · 페이드",ratio:"4:3",filter:"fade",transition:"fade_black",transitionSeconds:0.5,animation:.fade,title:"MEMORIES"),
-        .init(id:"food",name:"푸드 릴스",detail:"선명한 음식 · 줌 인",ratio:"9:16",filter:"warm",transition:"dissolve",transitionSeconds:0.25,animation:.zoomIn,title:"TODAY'S MENU"),
-        .init(id:"cinema",name:"시네마틱",detail:"와이드 · 차분한 흑백",ratio:"21:9",filter:"noir",transition:"fade_black",transitionSeconds:0.55,animation:.fade,title:"A SHORT FILM"),
-        .init(id:"photo",name:"사진 다이어리",detail:"정사각형 · 아날로그",ratio:"1:1",filter:"instant",transition:"dissolve",transitionSeconds:0.55,animation:.pan,title:"PHOTO DIARY"),
-        .init(id:"night",name:"야경",detail:"쿨톤 · 슬라이드",ratio:"16:9",filter:"cool",transition:"slide_up",transitionSeconds:0.35,animation:.slideUp,title:"NIGHT WALK"),
-        .init(id:"beauty",name:"뷰티",detail:"밝고 부드러운 보정",ratio:"9:16",filter:"grade_airy",transition:"soft_flash",transitionSeconds:0.3,animation:.fade,title:"GET READY"),
-        .init(id:"review",name:"상품 리뷰",detail:"정돈된 색감 · 팝",ratio:"9:16",filter:"grade_clean",transition:"slide_right",transitionSeconds:0.25,animation:.pop,title:"REVIEW"),
-        .init(id:"memory",name:"기념일",detail:"감성 톤 · 디졸브",ratio:"16:9",filter:"grade_soft_day",transition:"dissolve",transitionSeconds:0.6,animation:.pan,title:"SPECIAL DAY"),
-        .init(id:"minimal",name:"미니멀",detail:"자연스러운 색 · 잔잔한 등장",ratio:"1:1",filter:"grade_natural",transition:"dissolve",transitionSeconds:0.3,animation:.fade,title:"MOMENTS")
+        .init(id:"vlog",name:AppString.dailyVlog.rawValue,detail:AppString.warmColorsSmoothTransitions.rawValue,ratio:"16:9",filter:"grade_sunlit",transition:"dissolve",transitionSeconds:0.4,animation:.fade,title:"MY DAILY VLOG"),
+        .init(id:"reels",name:AppString.shortFormHighlights.rawValue,detail:AppString.portraitFastZoom.rawValue,ratio:"9:16",filter:"grade_crisp",transition:"flash",transitionSeconds:0.2,animation:.pop,title:"HIGHLIGHTS"),
+        .init(id:"travel",name:AppString.travelDiary_33b976.rawValue,detail:AppString.vividSceneryPanZoom.rawValue,ratio:"16:9",filter:"grade_fresh",transition:"slide_left",transitionSeconds:0.35,animation:.pan,title:"TRAVEL DIARY"),
+        .init(id:"film",name:AppString.vintageFilm.rawValue,detail:AppString.fadedFilmFade.rawValue,ratio:"4:3",filter:"fade",transition:"fade_black",transitionSeconds:0.5,animation:.fade,title:"MEMORIES"),
+        .init(id:"food",name:AppString.foodReels.rawValue,detail:AppString.crispFoodZoomIn.rawValue,ratio:"9:16",filter:"warm",transition:"dissolve",transitionSeconds:0.25,animation:.zoomIn,title:"TODAY'S MENU"),
+        .init(id:"cinema",name:AppString.cinematic.rawValue,detail:AppString.wideCalmBlackAndWhite.rawValue,ratio:"21:9",filter:"noir",transition:"fade_black",transitionSeconds:0.55,animation:.fade,title:"A SHORT FILM"),
+        .init(id:"photo",name:AppString.photoDiary_c0618e.rawValue,detail:AppString.squareAnalog.rawValue,ratio:"1:1",filter:"instant",transition:"dissolve",transitionSeconds:0.55,animation:.pan,title:"PHOTO DIARY"),
+        .init(id:"night",name:AppString.night.rawValue,detail:AppString.coolTonesSlide.rawValue,ratio:"16:9",filter:"cool",transition:"slide_up",transitionSeconds:0.35,animation:.slideUp,title:"NIGHT WALK"),
+        .init(id:"beauty",name:AppString.beauty.rawValue,detail:AppString.brightSoftCorrection.rawValue,ratio:"9:16",filter:"grade_airy",transition:"soft_flash",transitionSeconds:0.3,animation:.fade,title:"GET READY"),
+        .init(id:"review",name:AppString.productReview.rawValue,detail:AppString.cleanColorsPop.rawValue,ratio:"9:16",filter:"grade_clean",transition:"slide_right",transitionSeconds:0.25,animation:.pop,title:"REVIEW"),
+        .init(id:"memory",name:AppString.celebrations.rawValue,detail:AppString.emotiveTonesDissolve.rawValue,ratio:"16:9",filter:"grade_soft_day",transition:"dissolve",transitionSeconds:0.6,animation:.pan,title:"SPECIAL DAY"),
+        .init(id:"minimal",name:AppString.minimal.rawValue,detail:AppString.naturalColorsGentleEntrance.rawValue,ratio:"1:1",filter:"grade_natural",transition:"dissolve",transitionSeconds:0.3,animation:.fade,title:"MOMENTS")
     ]
 
     func applying(to project: EditProject, addTitle: Bool) -> EditProject {
@@ -686,7 +741,7 @@ enum ProjectTemplateChoice: Identifiable, Equatable {
         }
     }
     var name: String {
-        switch self { case .basic: return "기본 편집"; case .builtIn(let item): return item.name; case .user(let item): return item.name }
+        switch self { case .basic: return AppString.basicEditing.rawValue; case .builtIn(let item): return item.name; case .user(let item): return item.name }
     }
     // 사용자 템플릿 이름은 번역 키로 해석하지 않습니다.
     func displayName(language: String? = nil) -> String {
@@ -695,13 +750,13 @@ enum ProjectTemplateChoice: Identifiable, Equatable {
     }
     var detail: String {
         switch self {
-        case .basic: return "별도 스타일 없이 자유롭게 편집"
+        case .basic: return AppString.editFreelyWithoutAPresetStyle.rawValue
         case .builtIn(let item): return item.detail
-        case .user: return "저장한 화면·색상·전환·움직임"
+        case .user: return AppString.savedCanvasColorsTransitionsAndMotion.rawValue
         }
     }
     var ratioLabel: String {
-        switch self { case .basic: return "원본"; case .builtIn(let item): return item.ratio; case .user(let item): return item.ratio ?? "원본" }
+        switch self { case .basic: return AppString.original.rawValue; case .builtIn(let item): return item.ratio; case .user(let item): return item.ratio ?? AppString.original.rawValue }
     }
     var grade: ClipColorGrade {
         switch self {
@@ -748,11 +803,11 @@ enum ProjectTemplateChoice: Identifiable, Equatable {
 }
 
 enum DerivedClipEdit {
-    static func retimed(_ original: EditClip, file: String, duration: Double, label: String,
+    static func retimed(_ original: EditClip, file: String, duration: Double, type: AdvancedTimeAction,
                         timeMap: (Double) -> Double, silent: Bool = false) -> EditClip {
         var result = original
         result.fileName = file; result.sourceDuration = duration; result.sourceStart = nil; result.stillImage = nil
-        result.start = 0; result.end = duration; result.speed = 1; result.derivedEditLabel = label
+        result.start = 0; result.end = duration; result.speed = 1; result.derivedEditType = type
         let oldRate = min(10, max(0.25, original.speed))
         func mapped(_ value: Double) -> Double { min(duration,max(0,timeMap(value))) }
         if var tracks = original.mainMotion {
@@ -810,7 +865,7 @@ enum DerivedClipEdit {
 
     static func freeze(_ clip: EditClip, file: String, seconds: Double, duration: Double) -> EditClip {
         let source = clip.start+seconds*min(10, max(0.25, clip.speed))
-        var result = retimed(clip,file:file,duration:duration,label:"정지 프레임",timeMap:{ _ in 0 },silent:true)
+        var result = retimed(clip,file:file,duration:duration,type:.freeze,timeMap:{ _ in 0 },silent:true)
         result.id = UUID(); result.stillImage = true
         result.visualEffect = nil; result.additionalEffects = nil; result.fadeIn = nil
         result.transitionOut = nil; result.transitionTarget = nil; result.transitionDuration = nil

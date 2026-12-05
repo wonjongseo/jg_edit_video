@@ -129,17 +129,17 @@ enum AudioCatalog {
     }
 
     private static let fullSoundCategories: [(String, [String])] =
-        [("기본", ["팝","차임","클릭","스윕","띵","통통","알림","카운트"]),
-         ("클릭", ["버튼 톡", "메뉴 선택", "토글 켜기", "토글 끄기", "확인 클릭"]),
-         ("종소리", ["맑은 종", "작은 종", "유리 종", "반짝 차임", "두 번 울림"]),
-         ("전환", ["빠른 이동", "부드러운 이동", "상승 바람", "하강 바람", "짧은 스침"]),
-         ("팝", ["통통 공", "가벼운 팝", "거품 팝", "높은 팝", "낮은 팝"]),
-         ("알림", ["새 알림", "메시지", "주의 알림", "도착 알림", "완료 알림"]),
-         ("게임", ["게임 시작", "점수 획득", "성공", "실패", "레벨 상승"]),
-         ("긴장", ["심장 박동", "긴장 신호", "낮은 울림", "미스터리", "서스펜스"]),
-         ("축하", ["밝은 축하", "축포", "기쁨", "반짝임", "환호 신호"]),
-         ("카운트", ["카운트 하나", "카운트 둘", "카운트 셋", "준비", "출발"]),
-         ("전자음", ["로봇 신호", "디지털 펄스", "전자음", "레이저", "우주 신호"])]
+        [(AppString.basic.rawValue, [AppString.pop.rawValue,AppString.chime.rawValue,AppString.click.rawValue,AppString.sweep.rawValue,AppString.ding.rawValue,AppString.bounce_3da04b.rawValue,AppString.notification.rawValue,AppString.count.rawValue]),
+         (AppString.click.rawValue, [AppString.buttonTap.rawValue, AppString.menuSelection.rawValue, AppString.toggleOn.rawValue, AppString.toggleOff.rawValue, AppString.confirmClick.rawValue]),
+         (AppString.bells.rawValue, [AppString.clearBell.rawValue, AppString.smallBell.rawValue, AppString.glassBell.rawValue, AppString.sparkleChime.rawValue, AppString.doubleRing.rawValue]),
+         (AppString.transition_e63f12.rawValue, [AppString.fastWhoosh.rawValue, AppString.softWhoosh.rawValue, AppString.risingWind.rawValue, AppString.fallingWind.rawValue, AppString.shortSwish.rawValue]),
+         (AppString.pop.rawValue, [AppString.bouncingBall.rawValue, AppString.lightPop.rawValue, AppString.bubblePop.rawValue, AppString.highPop.rawValue, AppString.lowPop.rawValue]),
+         (AppString.notification.rawValue, [AppString.newNotification.rawValue, AppString.message.rawValue, AppString.warningAlert.rawValue, AppString.arrivalAlert.rawValue, AppString.completionAlert.rawValue]),
+         (AppString.game.rawValue, [AppString.gameStart.rawValue, AppString.scoreGained.rawValue, AppString.success.rawValue, AppString.failure.rawValue, AppString.levelUp.rawValue]),
+         (AppString.tension.rawValue, [AppString.heartbeat_07ce2b.rawValue, AppString.tensionCue.rawValue, AppString.lowRumble.rawValue, AppString.mystery.rawValue, AppString.suspense.rawValue]),
+         (AppString.celebration.rawValue, [AppString.brightCelebration.rawValue, AppString.fanfare.rawValue, AppString.joy.rawValue, AppString.sparkle_b02bcd.rawValue, AppString.cheerCue.rawValue]),
+         (AppString.count.rawValue, [AppString.countOne.rawValue, AppString.countTwo.rawValue, AppString.countThree.rawValue, AppString.ready.rawValue, AppString.go.rawValue]),
+         (AppString.electronicTones.rawValue, [AppString.robotSignal.rawValue, AppString.digitalPulse.rawValue, AppString.electronicTones.rawValue, AppString.laser.rawValue, AppString.spaceSignal.rawValue])]
 
 
     static let effects: [AudioCatalogEntry] = fullSoundCategories.flatMap { category, titles in
@@ -147,7 +147,7 @@ enum AudioCatalog {
     }.enumerated().map { index, value in
         let duration = index < 8 ? [0.16,0.8,0.05,0.55,0.45,0.32,0.65,0.42][index] : 0.12 + Double(index % 6) * 0.08
         return AudioCatalogEntry(kind: .effect, index: index, title: value.0, category: value.1,
-                                 id: "sfx-\(value.0)", fileName: "frame_sfx_\(index).caf", bpm: nil, duration: duration)
+                                 id: "sfx-\(index)", fileName: "frame_sfx_\(index).caf", bpm: nil, duration: duration)
     }
     static let all = music + effects
     static let byFileName = Dictionary(all.map { ($0.fileName, $0) }, uniquingKeysWith: { first, _ in first })
@@ -182,16 +182,24 @@ enum AudioCatalog {
 
     // 삭제된 음악의 즐겨찾기/최근 사용 ID만 제거합니다. 프로젝트 미디어와 효과음은 건드리지 않습니다.
     private static let retiredMusicIDs = Set((0..<50).map { "music-\($0)" })
+    private static let legacySoundIDs: [String: String] = Dictionary(
+        effects.map { ("sfx-" + (FrameLocalization.legacyKey(for: $0.title) ?? $0.title), $0.id) },
+        uniquingKeysWith: { first, _ in first }
+    )
+    static func canonicalID(_ id: String) -> String { legacySoundIDs[id] ?? id }
+
     static func removingRetiredMusicIDs(from stored: String) -> String {
-        stored.split(separator: "|").map(String.init)
-            .filter { !retiredMusicIDs.contains($0) }.joined(separator: "|")
+        var seen = Set<String>()
+        return stored.split(separator: "|").map(String.init).map(canonicalID)
+            .filter { !retiredMusicIDs.contains($0) && seen.insert($0).inserted }.joined(separator: "|")
     }
 
     static func filtered(kind: AudioCatalogEntry.Kind?, category: String, search: String, ids: [String]? = nil) -> [AudioCatalogEntry] {
         let source = ids.map { ordered -> [AudioCatalogEntry] in
             var seen = Set<String>()
-            return ordered.filter { seen.insert($0).inserted }.compactMap { id in libraryEntries.first { $0.id == id } }
+            return ordered.map(canonicalID).filter { seen.insert($0).inserted }.compactMap { id in libraryEntries.first { $0.id == id } }
         } ?? libraryEntries
-        return source.filter { (kind == nil || $0.kind == kind) && (category == "전체" || $0.category == category) && $0.matches(search) }
+        let category = FrameLocalization.canonicalKey(for: category)
+        return source.filter { (kind == nil || $0.kind == kind) && (category == AppString.all.rawValue || $0.category == category) && $0.matches(search) }
     }
 }

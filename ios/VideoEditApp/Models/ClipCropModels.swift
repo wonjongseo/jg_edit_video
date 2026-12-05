@@ -97,8 +97,15 @@ struct ClipCrop: Codable, Equatable {
 }
 
 enum ClipCropPreset: String, CaseIterable, Identifiable {
-    case free = "자유", original = "원본", square = "1:1", portrait = "9:16", landscape = "16:9"
+    case free, original, square = "1:1", portrait = "9:16", landscape = "16:9"
     case photo = "4:3", portraitPhoto = "3:4", classic = "3:2", portraitClassic = "2:3"
+    var displayKey: String {
+        switch self {
+        case .free: return AppString.free.rawValue
+        case .original: return AppString.original.rawValue
+        default: return rawValue
+        }
+    }
     var id: String { rawValue }
     func aspect(in size: CGSize) -> Double? {
         switch self {

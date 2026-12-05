@@ -12,15 +12,15 @@ enum ProjectBackupError: LocalizedError {
     var errorDescription: String? {
         let key: String
         switch self {
-        case .unavailable: key = "iCloud 백업을 사용할 수 없습니다."
-        case .invalid: key = "백업 파일이 손상되었거나 지원하지 않는 버전입니다."
-        case .missing: key = "백업에 필요한 미디어 파일을 찾지 못했습니다."
-        case .changed: key = "백업 중 프로젝트가 변경되었습니다. 다시 시도해 주세요."
-        case .storage: key = "백업 또는 복원에 필요한 저장 공간이 부족합니다."
-        case .busy: key = "다른 백업 또는 복원 작업이 진행 중입니다."
-        case .editingActive: key = "편집을 종료하고 홈으로 돌아가면 동기화 및 백업 작업을 실행할 수 있습니다."
-        case .uploadPending: key = "iCloud 업로드가 완료되지 않았습니다."
-        case .unsupportedAssets: key = "이 빌드에 필요한 내장 스티커가 없습니다. Full 빌드에서 복원해 주세요."
+        case .unavailable: key = AppString.icloudBackupIsUnavailable.rawValue
+        case .invalid: key = AppString.theBackupFileIsCorruptedOrItsVersionIsUnsupported.rawValue
+        case .missing: key = AppString.aMediaFileRequiredForTheBackupIsMissing.rawValue
+        case .changed: key = AppString.theProjectChangedDuringBackupTryAgain.rawValue
+        case .storage: key = AppString.notEnoughStorageForBackupOrRestore.rawValue
+        case .busy: key = AppString.anotherBackupOrRestoreIsInProgress.rawValue
+        case .editingActive: key = AppString.finishEditingAndReturnHomeToRunSyncAndBackupTasks.rawValue
+        case .uploadPending: key = AppString.theIcloudUploadIsNotComplete.rawValue
+        case .unsupportedAssets: key = AppString.thisBuildLacksARequiredBuiltInStickerRestoreInTheFullBuild.rawValue
         }
         return FrameLocalization.text(key)
     }

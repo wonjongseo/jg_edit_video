@@ -21,17 +21,17 @@ struct EditorSpeedPanel: View {
         let _ = frameDisplayLocale
         VStack(spacing: 10) {
             EditorRateControls(rate: draft.rate, range: 0.25...10, presets: [0.25, 0.5, 1, 2, 3, 5, 10], nonlinear: true, change: onRateChange)
-            Text(FrameLocalization.format("%.2f초 → %.2f초", draft.originalDuration, draft.proposedDuration))
+            Text(AppString.valueSValueS.format( draft.originalDuration, draft.proposedDuration))
                 .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
             HStack(alignment: .center, spacing: 10) {
-                Text(FrameLocalization.text("체크를 누르면 속도가 적용됩니다."))
+                Text(AppString.confirmToApplySpeed.localized)
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
                     onCurve()
                 } label: {
-                    Label(FrameLocalization.text("속도 곡선"), systemImage: "waveform.path")
+                    Label(AppString.speedCurve.localized, systemImage: "waveform.path")
                         .font(.system(size: 11, weight: .semibold))
                         .frame(minHeight: 44).padding(.horizontal, 8)
                         .contentShape(Rectangle())
@@ -56,14 +56,14 @@ struct EditorRateControls: View {
         VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
             if nonlinear {
                 HStack {
-                    Text(FrameLocalization.text("재생 속도")).font(.system(size: 13, weight: .medium))
+                    Text(AppString.playbackSpeed.localized).font(.system(size: 13, weight: .medium))
                     Spacer()
-                    EditorNumericValueButton(label: "재생 속도", value: rate, range: range,
+                    EditorNumericValueButton(label: AppString.playbackSpeed.rawValue, value: rate, range: range,
                         format: "%.2f×", multiplier: 1, resetValue: 1, onChange: change)
                 }
                 MainClipRateSlider(rate: rate, onChange: change)
             } else {
-                EditorLayerValueSlider(title: "재생 속도", value: rate, range: range, step: 0.05,
+                EditorLayerValueSlider(title: AppString.playbackSpeed.rawValue, value: rate, range: range, step: 0.05,
                     format: "%.2f×", resetValue: 1, change: change)
             }
             ScrollView(.horizontal) {

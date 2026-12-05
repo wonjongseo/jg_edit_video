@@ -50,8 +50,8 @@ struct MainClipRateSlider: View {
         }
         .frame(height: 44)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(FrameLocalization.text("영상 속도"))
-        .accessibilityValue(FrameLocalization.format("%.2f배", rate))
+        .accessibilityLabel(AppString.videoSpeed.localized)
+        .accessibilityValue(AppString.value_efcc15.format( rate))
         .accessibilityAdjustableAction { direction in
             let next: Double
             switch direction {
@@ -106,7 +106,7 @@ struct MainClipCropEditor: View {
                     let landscape = EditorAdaptiveLayout.isLandscape(content.size)
                     EditorResizableSplit(size: content.size,
                         storedFraction: landscape ? landscapePanelFraction : portraitPanelFraction,
-                        defaultFraction: landscape ? 0.55 : 0.65, label: "크롭 편집 영역 크기",
+                        defaultFraction: landscape ? 0.55 : 0.65, label: AppString.cropEditingAreaSize.rawValue,
                         save: { value in
                             if landscape { landscapePanelFraction = Double(value) }
                             else { portraitPanelFraction = Double(value) }
@@ -126,10 +126,10 @@ struct MainClipCropEditor: View {
     }
 
     private var header: some View {
-        EditorWorkspaceHeader(title: "영상 크롭", subtitle: "원본 영상 영역 자르기") {
-            EditorHeaderActionButton(.cancel, label: "크롭 편집 취소") { finish(nil, false) }.accessibilityIdentifier("editor.crop.cancel")
+        EditorWorkspaceHeader(title: AppString.videoCrop.rawValue, subtitle: AppString.cropSourceVideo.rawValue) {
+            EditorHeaderActionButton(.cancel, label: AppString.cancelCropEditing.rawValue) { finish(nil, false) }.accessibilityIdentifier("editor.crop.cancel")
         } trailing: {
-            EditorHeaderActionButton(.confirm, label: "크롭 편집 완료") { finish(draft.renderedClip(), allClips) }
+            EditorHeaderActionButton(.confirm, label: AppString.finishCropEditing.rawValue) { finish(draft.renderedClip(), allClips) }
                 .disabled(frame == nil)
                 .accessibilityIdentifier("editor.crop.done")
         }
@@ -137,7 +137,7 @@ struct MainClipCropEditor: View {
 
     private var scopeFooter: some View {
         HStack(spacing: 8) {
-            Text(verbatim: allClips ? FrameLocalization.text("모든 클립 · 상대 위치") : FrameLocalization.text("현재 클립"))
+            Text(verbatim: allClips ? AppString.allClipsRelativePosition.localized : AppString.currentClip.localized)
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             Spacer(minLength: 0)
             AllClipsScopeButton(isOn: allClips) { allClips.toggle() }
@@ -160,11 +160,11 @@ struct MainClipCropEditor: View {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle").font(.title2)
                 Text(FrameLocalization.text(loadError)).font(.footnote).multilineTextAlignment(.center)
-                Button(FrameLocalization.text("다시 시도")) { self.loadError = nil; loadRevision += 1 }
+                Button(AppString.retry.localized) { self.loadError = nil; loadRevision += 1 }
                     .buttonStyle(.bordered).tint(AppTheme.accent)
             }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ProgressView(FrameLocalization.text("영상 프레임 불러오는 중…"))
+            ProgressView(AppString.loadingVideoFrame.localized)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -207,7 +207,7 @@ struct MainClipCropEditor: View {
                 .position(x: rect.midX, y: rect.midY)
                 .contentShape(Rectangle())
                 .gesture(cropDrag(horizontal: 0, vertical: 0, size: size, pixels: pixels))
-                .accessibilityLabel(FrameLocalization.text("크롭 영역 이동"))
+                .accessibilityLabel(AppString.moveCropArea.localized)
             ForEach(0..<4) { index in
                 let horizontal = index % 2 == 0 ? -1 : 1
                 let vertical = index < 2 ? -1 : 1
@@ -244,7 +244,7 @@ struct MainClipCropEditor: View {
             .shadow(color: .black.opacity(0.5), radius: 1)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .accessibilityLabel(FrameLocalization.text(vertical < 0 ? (horizontal < 0 ? "왼쪽 위 모서리" : "오른쪽 위 모서리") : (horizontal < 0 ? "왼쪽 아래 모서리" : "오른쪽 아래 모서리")))
+            .accessibilityLabel(FrameLocalization.text(vertical < 0 ? (horizontal < 0 ? AppString.topLeftCorner.rawValue : AppString.topRightCorner.rawValue) : (horizontal < 0 ? AppString.bottomLeftCorner.rawValue : AppString.bottomRightCorner.rawValue)))
     }
 
     private func cropDrag(horizontal: Int, vertical: Int, size: CGSize, pixels: CGSize) -> some Gesture {
@@ -278,7 +278,7 @@ struct MainClipCropEditor: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(FrameLocalization.text("비율")).font(.system(size: 12, weight: .semibold))
+                Text(AppString.aspectRatio_4f2b88.localized).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 let pixels = draft.region.rect(in: draft.stageSize(source: sourceSize))
                 if pixels.width > 0, pixels.height > 0 {
@@ -294,14 +294,14 @@ struct MainClipCropEditor: View {
                     }
                 }
             }
-            EditorLayerValueSlider(title: "각도 보정", value: draft.region.straighten, range: -45...45,
+            EditorLayerValueSlider(title: AppString.straighten.rawValue, value: draft.region.straighten, range: -45...45,
                 step: 0.5, format: "%+.1f°", resetValue: 0) { draft.region.straighten = $0 }
             HStack(spacing: 5) {
-                action("왼쪽 90°", icon: "rotate.left") { draft.turn(clockwise: false) }
-                action("오른쪽 90°", icon: "rotate.right") { draft.turn(clockwise: true) }
-                action("좌우 반전", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right") { draft.flip() }
+                action(AppString.left90.rawValue, icon: "rotate.left") { draft.turn(clockwise: false) }
+                action(AppString.right90.rawValue, icon: "rotate.right") { draft.turn(clockwise: true) }
+                action(AppString.flipHorizontally.rawValue, icon: "arrow.left.and.right.righttriangle.left.righttriangle.right") { draft.flip() }
             }
-            Text(FrameLocalization.text("모서리로 영역 조절 · 안쪽을 드래그해 이동 · 두 손가락으로 확대/축소"))
+            Text(AppString.adjustWithCornersDragInsideToMovePinchToZoom.localized)
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -325,7 +325,7 @@ struct MainClipCropEditor: View {
                                   style: StrokeStyle(lineWidth: 1.5, dash: preset == .free ? [3, 2] : []))
                     .frame(width: width, height: height)
                     .frame(width: 30, height: 29)
-                Text(FrameLocalization.text(preset.rawValue)).font(.system(size: 11, weight: .semibold))
+                Text(FrameLocalization.text(preset.displayKey)).font(.system(size: 11, weight: .semibold))
             }.foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .frame(width: 58, height: 60)
                 .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
@@ -343,13 +343,13 @@ struct MainClipCropEditor: View {
         do {
             let asset = AVURLAsset(url: url)
             guard let track = try await asset.loadTracks(withMediaType: .video).first else {
-                loadError = "영상 프레임을 찾을 수 없습니다."; return
+                loadError = AppString.videoFrameNotFound.rawValue; return
             }
             let size = try await track.load(.naturalSize)
             let transform = try await track.load(.preferredTransform)
             let oriented = CGRect(origin: .zero, size: size).applying(transform).standardized.size
             guard oriented.width.isFinite, oriented.height.isFinite, oriented.width > 0, oriented.height > 0 else {
-                loadError = "영상 크기를 확인할 수 없습니다."; return
+                loadError = AppString.couldNotDetermineVideoDimensions.rawValue; return
             }
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
@@ -361,7 +361,7 @@ struct MainClipCropEditor: View {
             sourceSize = oriented
             frame = UIImage(cgImage: image)
         } catch {
-            if !Task.isCancelled { loadError = "영상을 불러올 수 없습니다. 다시 시도해 주세요." }
+            if !Task.isCancelled { loadError = AppString.cannotLoadVideoTryAgain.rawValue }
         }
     }
 }

@@ -8,10 +8,10 @@ enum AudioFadeCurve: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .linear: return "선형"
-        case .easeIn: return "완만하게"
-        case .easeOut: return "빠르게"
-        case .smooth: return "S자"
+        case .linear: return AppString.linear.rawValue
+        case .easeIn: return AppString.gentle.rawValue
+        case .easeOut: return AppString.faster.rawValue
+        case .smooth: return AppString.sCurve.rawValue
         }
     }
     func gain(_ progress: Double) -> Double {
@@ -89,37 +89,63 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var fadeOutCurve: AudioFadeCurve? = nil
     var laneID: UUID { trackID ?? id }
 
-    private static let detachedLabelSuffixes = Set([" · 분리됨"] + FrameLocalization.supportedLanguages.map {
-        FrameLocalization.text(" · 분리됨", language: $0)
-    }).sorted { $0.count > $1.count }
+    private static let originalLabelPrefix = "original_audio:"
+    private static let detachedStorageSuffix = ":detached"
+    private static let detachedLabelSuffixes = Set([AppString.detachedSuffix.legacyKey, detachedStorageSuffix]
+        + FrameLocalization.supportedLanguages.map { AppString.detachedSuffix.localized(language: $0) })
+        .sorted { $0.count > $1.count }
 
-    // 내장 음원은 파일 식별자로 조회합니다. 사용자 파일명/입력 라벨은 그대로 둡니다.
+    static func originalLabel(index: Int) -> String { originalLabelPrefix + String(index) }
+
+    static func detachedLabel(_ label: String) -> String { label + detachedStorageSuffix }
+
+    var isLegacyNarration: Bool {
+        FrameLocalization.canonicalKey(for: label) == AppString.narration.rawValue
+    }
+
+    // 기존 분리 음원의 한국어 조합/이전 번역 접미사와 신규 안정적인 ID를 모두 처리합니다.
+    private var originalBaseLabel: String {
+        var raw = label
+        if kind == "originalDetached",
+           let suffix = Self.detachedLabelSuffixes.first(where: { raw.hasSuffix($0) }) {
+            raw = String(raw.dropLast(suffix.count))
+        }
+        return raw
+    }
+
+    private var originalIndex: Int? {
+        let raw = originalBaseLabel
+        if raw.hasPrefix(Self.originalLabelPrefix) {
+            return Int(raw.dropFirst(Self.originalLabelPrefix.count))
+        }
+        // 예전 프로젝트의 정해진 한국어 저장 포맷. 번역 리소스에서 포맷을 읽습니다.
+        let parts = AppString.originalVideoAudio.legacyKey.components(separatedBy: "%@")
+        guard parts.count == 2, raw.hasPrefix(parts[0]), raw.hasSuffix(parts[1]),
+              raw.count >= parts[0].count + parts[1].count else { return nil }
+        return Int(raw.dropFirst(parts[0].count).dropLast(parts[1].count))
+    }
+
     func displayLabel(language: String? = nil) -> String {
         let requested = language ?? FrameLocalization.currentLanguage
         if (kind == "music" || kind == "effect"), let entry = AudioCatalog.byFileName[file] {
             return entry.displayTitle(language: requested)
         }
         if kind == "original" || kind == "originalDetached" {
-            let prefix = "영상 ", suffix = " · 원본 소리" // l10n-ignore: 기존 분리 원본 소리 라벨 구문 분석용 내부 값
-            let detached = " · 분리됨"
-            var raw = label
-            if kind == "originalDetached", raw.hasPrefix(prefix) {
-                // 이전 버전이 저장한 번역된 분리 접미사도 읽되, 프로젝트 데이터 자체는 수정하지 않습니다.
-                if let storedSuffix = Self.detachedLabelSuffixes.first(where: { raw.hasSuffix($0) }) {
-                    raw = String(raw.dropLast(storedSuffix.count))
-                }
+            if let index = originalIndex, index > 0 {
+                let title = AppString.originalVideoAudio.format(String(index), language: requested)
+                return kind == "originalDetached" ? title + AppString.detachedSuffix.localized(language: requested) : title
             }
-            if raw.hasPrefix(prefix), raw.hasSuffix(suffix),
-               let index = Int(raw.dropFirst(prefix.count).dropLast(suffix.count)), index > 0 {
-                let title = FrameLocalization.format("영상 %@ · 원본 소리", String(index), language: requested)
-                return kind == "originalDetached" ? title + FrameLocalization.text(detached, language: requested) : title
-            }
-            return FrameLocalization.text(label, language: requested)
+            // 사용자 정의/알 수 없는 구버전 라벨은 잃지 않습니다.
+            let title = FrameLocalization.text(originalBaseLabel, language: requested)
+            return kind == "originalDetached" ? title + AppString.detachedSuffix.localized(language: requested) : title
         }
-        if kind == "voice", label == "음성 내레이션" || label == "내레이션" {
-            return FrameLocalization.text(label, language: requested)
+        let key = FrameLocalization.canonicalKey(for: label)
+        if kind == "voice", key == AppString.voiceNarration.rawValue || key == AppString.narration.rawValue {
+            return FrameLocalization.text(key, language: requested)
         }
-        if kind == "music", label == "배경 음악" { return FrameLocalization.text(label, language: requested) }
+        if kind == "music", key == AppString.backgroundMusic.rawValue {
+            return AppString.backgroundMusic.localized(language: requested)
+        }
         return label
     }
 

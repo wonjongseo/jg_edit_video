@@ -38,7 +38,7 @@ extension EditorView {
                                 Text(verbatim: displayRange(row).lowerBound.timeLabel)
                                     .font(.system(size: 9, weight: .medium, design: .monospaced))
                                     .lineLimit(1).minimumScaleFactor(0.65)
-                                    .accessibilityLabel(FrameLocalization.text("클립 시작 위치"))
+                                    .accessibilityLabel(AppString.clipStart.localized)
                             }
                             Spacer(minLength: 0)
                             timelineSettingsMenu
@@ -52,7 +52,7 @@ extension EditorView {
                         Text("/ " + (detailPlaybackRange?.upperBound ?? editorDuration).timeLabel).font(.system(size: EditorPlatformUI.label(10), design: .monospaced))
                             .foregroundStyle(AppTheme.secondaryText)
                     }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel(FrameLocalization.format("현재 %@, 전체 %@", String(describing: playhead.timeLabel), String(describing: editorDuration.timeLabel)))
+                        .accessibilityLabel(AppString.currentValueTotalValue_4b426b.format( String(describing: playhead.timeLabel), String(describing: editorDuration.timeLabel)))
                     playbackTransportButtons(precision: precision, extraDisabled: extraDisabled)
                     Group {
                         if showKeyframe { contextualKeyframeControl }
@@ -69,18 +69,18 @@ extension EditorView {
             if precision {
                 Button { seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - 1.0 / 30.0)) } label: {
                     Image(systemName: "backward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel(FrameLocalization.text("이전 프레임")).editorPointerHelp("이전 프레임")
+                }.accessibilityLabel(AppString.previousFrame.localized).editorPointerHelp(AppString.previousFrame.rawValue)
             }
             Button { togglePlayback() } label: {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
                     .font(.system(size: EditorPlatformUI.label(17), weight: .semibold))
                     .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel(wantsPlayback ? FrameLocalization.text("일시정지") : FrameLocalization.text("재생")).accessibilityIdentifier("editor.playPause")
-                .editorPointerHelp(wantsPlayback ? "일시정지" : "재생")
+            }.accessibilityLabel(wantsPlayback ? AppString.pause_4f51c0.localized : AppString.play.localized).accessibilityIdentifier("editor.playPause")
+                .editorPointerHelp(wantsPlayback ? AppString.pause_4f51c0.rawValue : AppString.play.rawValue)
             if precision {
                 Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0 / 30.0)) } label: {
                     Image(systemName: "forward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel(FrameLocalization.text("다음 프레임")).editorPointerHelp("다음 프레임")
+                }.accessibilityLabel(AppString.nextFrame.localized).editorPointerHelp(AppString.nextFrame.rawValue)
             }
         }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil || previewObjectDraft != nil)
     }
@@ -94,13 +94,13 @@ extension EditorView {
                 Image(systemName: "arrow.uturn.backward").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(blocked || (history.isEmpty && motionDraft?.hasChanges != true))
                 .opacity(blocked || history.isEmpty ? 0.35 : 1)
-                .accessibilityLabel(FrameLocalization.text("실행 취소")).accessibilityIdentifier("editor.undo")
+                .accessibilityLabel(AppString.undo_ce7064.localized).accessibilityIdentifier("editor.undo")
                 .keyboardShortcut("z",modifiers:.command)
             Button { redo() } label: {
                 Image(systemName: "arrow.uturn.forward").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(blocked || redoHistory.isEmpty || motionDraft?.hasChanges == true)
                 .opacity(blocked || redoHistory.isEmpty ? 0.35 : 1)
-                .accessibilityLabel(FrameLocalization.text("다시 실행")).accessibilityIdentifier("editor.redo")
+                .accessibilityLabel(AppString.redo_078c44.localized).accessibilityIdentifier("editor.redo")
                 .keyboardShortcut("z",modifiers:[.command,.shift])
         }
     }
@@ -140,7 +140,7 @@ extension EditorView {
                     pausePlayback()
                     updateAudioCue(cue.id) { $0.toggleTimelineKey(at: playhead, range: range, frameDuration: motionFrameDuration) }
                 }, open: {
-                    activeTool = "오디오"; inspectorOpen = true
+                    activeTool = .audio; inspectorOpen = true
                     toggleAudioTimelineTool(.keyframe)
                 })
         } else {
@@ -162,18 +162,18 @@ extension EditorView {
                 }.foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
                     .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(!canToggle).opacity(canToggle ? 1 : 0.35)
-                .accessibilityLabel(hasKey ? FrameLocalization.text("현재 키프레임 삭제") : FrameLocalization.text("현재 위치에 키프레임 추가"))
+                .accessibilityLabel(hasKey ? AppString.deleteCurrentKeyframe.localized : AppString.addKeyframeAtCurrentPosition.localized)
                 .accessibilityIdentifier("editor.workspaceKeyframe")
-                .accessibilityAction(named: Text(FrameLocalization.text("키프레임 상세 편집"))) { if canOpen { open() } }
+                .accessibilityAction(named: Text(AppString.detailedKeyframeEditing.localized)) { if canOpen { open() } }
             Button(action: open) {
                 VStack(spacing: 1) {
                     Image(systemName: "slider.horizontal.below.rectangle")
                         .font(.system(size: 16, weight: .semibold))
-                    Text(FrameLocalization.text("키 편집")).font(.system(size: 8, weight: .medium)).lineLimit(1)
+                    Text(AppString.editKeys.localized).font(.system(size: 8, weight: .medium)).lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }.frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(!canOpen).opacity(canOpen ? 1 : 0.35)
-                .accessibilityLabel(FrameLocalization.text("키프레임 상세 편집"))
+                .accessibilityLabel(AppString.detailedKeyframeEditing.localized)
                 .accessibilityIdentifier("editor.workspaceKeyframeEdit")
         }.buttonStyle(.plain)
     }
@@ -192,17 +192,17 @@ extension EditorView {
             } else if !audioMode, motionDraft == nil, audioTimelineTool == nil,
                       let cue = selectedAudioCue, cue.locked != true {
                 Button {
-                    activeTool = "오디오"; inspectorOpen = true
+                    activeTool = .audio; inspectorOpen = true
                     toggleAudioTimelineTool(.keyframe)
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: "diamond").font(.system(size: 17, weight: .semibold))
-                        Text(FrameLocalization.text("키프레임")).font(.system(size: 9, weight: .semibold))
+                        Text(AppString.keyframes.localized).font(.system(size: 9, weight: .semibold))
                     }.frame(width: 54, height: 44)
                         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
                 }.buttonStyle(.plain)
                     .disabled(audioBusy || previewLoading || previewError != nil || audioRange(cue) == nil)
-                    .accessibilityLabel(FrameLocalization.text("음량 키프레임 편집 열기"))
+                    .accessibilityLabel(AppString.openVolumeKeyframes.localized)
             }
         }
     }

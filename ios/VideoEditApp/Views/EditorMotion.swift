@@ -46,11 +46,11 @@ extension EditorView {
             Button { changeMotionHistory(undo: true) } label: {
                 Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44).contentShape(Rectangle())
             }.disabled(motionDraftHistory.undoStack.isEmpty || previewLoading || motionPlayAfterBuild)
-                .accessibilityLabel(FrameLocalization.text("키프레임 실행 취소")).keyboardShortcut("z", modifiers: .command)
+                .accessibilityLabel(AppString.undoKeyframeEdit.localized).keyboardShortcut("z", modifiers: .command)
             Button { changeMotionHistory(undo: false) } label: {
                 Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44).contentShape(Rectangle())
             }.disabled(motionDraftHistory.redoStack.isEmpty || previewLoading || motionPlayAfterBuild)
-                .accessibilityLabel(FrameLocalization.text("키프레임 다시 실행")).keyboardShortcut("z", modifiers: [.command, .shift])
+                .accessibilityLabel(AppString.redoKeyframeEdit.localized).keyboardShortcut("z", modifiers: [.command, .shift])
         }.buttonStyle(.plain)
     }
 
@@ -80,7 +80,7 @@ extension EditorView {
         case .main(let id):
             guard let clip = editorProject.mainClipIndex.clip(id: id), clip.duration > 0.02,
                   let index = editorProject.mainClipIndex.index(of: id) else { return nil }
-            return VisualMotionDraft(target:target,label:FrameLocalization.format("영상 %@", String(describing: index+1)),timelineStart:clipStart(clip),duration:clip.duration,
+            return VisualMotionDraft(target:target,label:AppString.videoValue_423d48.format( String(describing: index+1)),timelineStart:clipStart(clip),duration:clip.duration,
                 origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange,storageEnd:clip.end)
         case .pip(let id):
             guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
@@ -91,7 +91,7 @@ extension EditorView {
             let size = layer.fittedSize(in:previewCanvas,source:source)
             let fallback = VisualMotionValue(position:layer.defaultPosition(index:index,in:previewCanvas,size:size),
                 scale:layer.safeScale,rotation:layer.rotation ?? 0,opacity:layer.safeOpacity,colorValues:layer.motionPropertyFallback)
-            return VisualMotionDraft(target:target,label:FrameLocalization.text("PIP 영상"),timelineStart:layer.start,duration:duration,
+            return VisualMotionDraft(target:target,label:AppString.pipVideo.localized,timelineStart:layer.start,duration:duration,
                 origin:0,rate:1,fallback:fallback,tracks:layer.visualTracks,storageEnd:duration)
         case .overlay(let id):
             guard let item = project.canvasOverlays.first(where:{$0.id == id}),item.locked != true,item.hidden != true else { return nil }
@@ -99,7 +99,7 @@ extension EditorView {
             guard range.upperBound-range.lowerBound > 0.02 else { return nil }
             let fallback = VisualMotionValue(position:CGPoint(x:item.x,y:item.y),scale:item.safeScale,
                 rotation:item.safeRotation,opacity:item.safeOpacity,colorValues:item.motionPropertyFallback)
-            var draft = VisualMotionDraft(target:target,label:FrameLocalization.text(item.text == nil ? "스티커" : "텍스트"),
+            var draft = VisualMotionDraft(target:target,label:FrameLocalization.text(item.text == nil ? AppString.sticker.rawValue : AppString.text.rawValue),
                 timelineStart:range.lowerBound,duration:range.upperBound-range.lowerBound,origin:range.lowerBound,
                 rate:1,fallback:fallback,tracks:item.visualTracks,storageEnd:range.upperBound)
             if let tracks = item.convertedAnimationTracks(duration: editorDuration) {
@@ -137,7 +137,7 @@ extension EditorView {
         let enabled = draft.contains(playhead) && !motionPlayAfterBuild &&
             !previewLoading && previewError == nil && trimDragClipID == nil && trackDrag == nil &&
             clipDragID == nil && previewObjectDraft == nil
-        let title = FrameLocalization.text(active ? (hasKey ? "키 삭제" : "키 추가") : "키프레임")
+        let title = FrameLocalization.text(active ? (hasKey ? AppString.removeKey.rawValue : AppString.addKey_8a3893.rawValue) : AppString.keyframes.rawValue)
         return Button {
             guard enabled else { return }
             if active { toggleContextualMotionKey() }
@@ -146,7 +146,7 @@ extension EditorView {
             VStack(spacing:2) {
                 Image(systemName:hasKey ? "diamond.fill" : "diamond")
                     .font(.system(size:20,weight:.semibold))
-                Text(verbatim: !draft.contains(playhead) ? FrameLocalization.text("범위 밖") : title)
+                Text(verbatim: !draft.contains(playhead) ? AppString.outOfRange.localized : title)
                     .font(.system(size:9,weight:.semibold)).lineLimit(1)
             }
             .foregroundStyle(active || hasKey ? AppTheme.accent : AppTheme.primaryText)
@@ -157,9 +157,9 @@ extension EditorView {
         }.buttonStyle(.plain)
         .opacity(enabled ? 1 : 0.4)
         .disabled(!enabled)
-        .accessibilityLabel(active ? title : FrameLocalization.text("키프레임 편집 열기"))
-        .accessibilityValue(active && motionAutoKeyEnabled ? FrameLocalization.text("자동 추가 켜짐") : FrameLocalization.text("자동 추가 꺼짐"))
-        .accessibilityHint(enabled ? (active ? FrameLocalization.text("현재 시각의 키를 추가하거나 삭제합니다.") : FrameLocalization.text("기존 키를 변경하지 않고 키프레임 편집 화면을 엽니다.")) : FrameLocalization.text("선택한 클립 안으로 재생 헤드를 이동하세요."))
+        .accessibilityLabel(active ? title : AppString.openKeyframeEditor.localized)
+        .accessibilityValue(active && motionAutoKeyEnabled ? AppString.autoAddOn_e2d386.localized : AppString.autoAddOff_ea3539.localized)
+        .accessibilityHint(enabled ? (active ? AppString.addOrDeleteAKeyframeAtTheCurrentTime.localized : AppString.openKeyframeEditingWithoutChangingExistingKeys.localized) : AppString.moveThePlayheadInsideTheSelectedClip.localized)
         .accessibilityIdentifier("editor.contextualKeyframe")
     }
 
@@ -187,7 +187,7 @@ extension EditorView {
         if case .overlay(let id) = target,
            let item = project.canvasOverlays.first(where: { $0.id == id }),
            item.hasEditableOverlayAnimation && !draft.convertsOverlayAnimation {
-            showEditorSnackbar("애니메이션이 너무 길거나 복잡합니다. 표시 구간을 나눈 후 키프레임을 편집해 주세요.", icon: "info.circle")
+            showEditorSnackbar(AppString.theAnimationIsTooLongOrComplexSplitItsVisibleRangeBeforeEdit_7a5b3d.rawValue, icon: "info.circle")
             return
         }
         if wantsPlayback && markerTime == nil {
@@ -199,12 +199,12 @@ extension EditorView {
         case .main(let id):
             selectedClipID = id; selectedTrack = nil; overlaySelection = nil; pipSelection = nil
         case .pip(let id):
-            selectedTrack = .pip(id); pipSelection = id; overlaySelection = nil; activeTool = "영상 레이어"
+            selectedTrack = .pip(id); pipSelection = id; overlaySelection = nil; activeTool = .videoLayer
         case .overlay(let id):
-            selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = project.canvasOverlays.first(where: { $0.id == id })?.text == nil ? "스티커" : "텍스트"
+            selectedTrack = .overlay(id); overlaySelection = id; pipSelection = nil; activeTool = project.canvasOverlays.first(where: { $0.id == id })?.text == nil ? .sticker : .text
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
-        motionSelectedTime = nil; motionCopiedValue = nil; motionAnchorVisible = false; motionEditingBezier = false; motionTab = "속성 조절"
+        motionSelectedTime = nil; motionCopiedValue = nil; motionAnchorVisible = false; motionEditingBezier = false; motionTab = .properties
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionGraphExpanded = false; motionGraphSpeed = false
         motionLoopSelection = false; motionTimeScale = 1
@@ -521,7 +521,7 @@ extension EditorView {
     func separateMainMotionAxes() {
         guard motionCanEdit, var draft = motionDraft else { return }
         guard draft.tracks.separatePositionAxes(at: draft.storageRange.lowerBound, fallback: draft.fallback.position) else {
-            motionManageMessage = "공간 곡률이 있는 기존 경로는 X/Y 독립 변환 시 결과가 달라질 수 있어 유지합니다."
+            motionManageMessage = AppString.existingCurvedSpatialPathsAreKeptBecauseIndependentXYConvers_ce8663.rawValue
             return
         }
         draft.panRange = nil; replaceMotionDraft(draft)
@@ -546,7 +546,7 @@ extension EditorView {
             let y = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionY)
             let sameKey = x.flatMap { first in y.map { abs(first - $0) < 0.000001 } } ?? false
             guard motionAutoKeyEnabled || sameKey else {
-                motionManageMessage = "자동 키가 꺼져 있습니다. 같은 시점에 X/Y 키를 추가하세요."
+                motionManageMessage = AppString.autoKeyIsOffAddXYKeysAtTheSameTimeFirst.rawValue
                 return
             }
             let time = (sameKey ? x : nil) ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
@@ -560,7 +560,7 @@ extension EditorView {
         guard motionAllowedChannels.contains(channel) else { return }
         let existing = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel)
         guard motionAutoKeyEnabled || existing != nil else {
-            motionManageMessage = "자동 키가 꺼져 있습니다. 먼저 해당 속성의 키를 추가하세요."
+            motionManageMessage = AppString.autoKeyIsOffAddAKeyForThisPropertyFirst.rawValue
             return
         }
         let time = existing ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
@@ -607,7 +607,7 @@ extension EditorView {
     func copyCurrentMotionValues() {
         guard motionCursorInRange, !wantsPlayback, !motionPlayAfterBuild else { return }
         motionCopiedValue = motionValue
-        showEditorSnackbar("현재 값을 복사했습니다.", icon: "doc.on.doc")
+        showEditorSnackbar(AppString.currentValuesCopied.rawValue, icon: "doc.on.doc")
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -618,7 +618,7 @@ extension EditorView {
                                  fallback: draft.fallback, allowed: motionAllowedChannels)
         draft.panRange = nil
         replaceMotionDraft(draft); motionSelectedTime = time; playhead = draft.globalTime(time)
-        showEditorSnackbar("현재 시점에 값을 붙여넣었습니다.", icon: "doc.on.clipboard")
+        showEditorSnackbar(AppString.valuesPastedAtTheCurrentTime.rawValue, icon: "doc.on.clipboard")
         updateMotionStill(); UISelectionFeedbackGenerator().selectionChanged()
     }
     func resetMotion() {
@@ -693,7 +693,7 @@ extension EditorView {
                     if !wantsPlayback, let draft = motionDraft {
                         if case .main = draft.target { PreviewSelectionCorners() }
                         motionTargetOutline(draft,size:size).allowsHitTesting(false)
-                        if motionAnchorVisible, motionTab == "속성 조절", panZoomSettings == nil, motionCursorInRange {
+                        if motionAnchorVisible, motionTab == .properties, panZoomSettings == nil, motionCursorInRange {
                             motionAnchorOverlay(draft, size: size).allowsHitTesting(false)
                         }
                     }
@@ -760,7 +760,7 @@ extension EditorView {
                             updated.tracks.setSpatialHandles(at:key,handles:h); updated.panRange=nil
                             motionDraft=updated; updateMotionStill()
                         })
-                        .accessibilityLabel(i == 0 ? FrameLocalization.text("이동 경로 첫 핸들") : FrameLocalization.text("이동 경로 두 번째 핸들"))
+                        .accessibilityLabel(i == 0 ? AppString.firstMotionPathHandle.localized : AppString.secondMotionPathHandle.localized)
                 }
             }.coordinateSpace(name:"motionSpatialPath").frame(width:size.width,height:size.height)
         }
@@ -819,7 +819,7 @@ extension EditorView {
                 Image(systemName: outside ? "arrow.up.left.and.arrow.down.right" : "plus")
                     .font(.system(size: 14, weight: .bold)).foregroundStyle(AppTheme.accent)
             }.position(visible)
-            .accessibilityLabel(outside ? FrameLocalization.text("앵커가 화면 밖에 있습니다") : FrameLocalization.text("현재 앵커 기준점"))
+            .accessibilityLabel(outside ? AppString.anchorIsOutsideTheCanvas.localized : AppString.currentAnchorPoint.localized)
         }
     }
 
@@ -872,17 +872,17 @@ extension EditorView {
 
     var panZoomPanel: some View {
         VStack(spacing:0) {
-            EditorWorkspaceHeader(title:"Pan & Zoom",subtitle:"시작 구도와 종료 구도") {
-                EditorHeaderActionButton(.cancel,label:"변경 취소") { finishMotionEditor(save:false) }
+            EditorWorkspaceHeader(title:AppString.panZoom_b19a3b.rawValue,subtitle:AppString.startAndEndFraming.rawValue) {
+                EditorHeaderActionButton(.cancel,label:AppString.cancelChanges.rawValue) { finishMotionEditor(save:false) }
             } trailing: {
-                EditorHeaderActionButton(.confirm,label:"변경 확정") { finishMotionEditor(save:true) }
+                EditorHeaderActionButton(.confirm,label:AppString.confirmChanges.rawValue) { finishMotionEditor(save:true) }
             }
             if let settings = panZoomSettings,let draft = motionDraft {
                 ScrollView {
                     VStack(alignment:.leading,spacing:12) {
-                        Text(FrameLocalization.text("A 시작과 B 종료의 위치·크기를 정하면 중간 움직임을 자동으로 만듭니다. 슬라이더는 A/B 지점을 이동합니다. 일반 키는 키프레임 편집에서 확인할 수 있습니다.")).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                        Text(AppString.setThePositionAndScaleAtStartAAndEndBToGenerateTheMotionBetw_cdcc57.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
                         if draft.originalPan == nil && draft.original.times(in:draft.storageRange).isEmpty == false {
-                            Text(FrameLocalization.text("조절하면 적용 시작~종료 사이의 위치·크기 키만 교체합니다. 구간 밖 수동 키와 다른 속성은 유지됩니다."))
+                            Text(AppString.adjustingReplacesOnlyPositionAndScaleKeysBetweenStartAndEndM_7fa4af.localized)
                                 .font(.caption).foregroundStyle(.orange)
                         }
                         ScrollView(.horizontal,showsIndicators:false) {
@@ -891,12 +891,12 @@ extension EditorView {
                                 let recent = EditorRecentUsage.ordered(presets, ids: recentIDs(.panZoom), id: \.rawValue)
                                 let ordered = EditorRecentUsage.prioritized(presets, ids: recentIDs(.panZoom), id: \.rawValue)
                                 if !recent.isEmpty {
-                                    Text(FrameLocalization.text("최근 사용")).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                                    Text(AppString.recentlyUsed.localized).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
                                 }
                                 ForEach(ordered,id:\.self) { preset in
                                     if !recent.isEmpty, preset == ordered.dropFirst(recent.count).first {
                                         Divider().frame(height: 44)
-                                        Text(FrameLocalization.text("전체")).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                                        Text(AppString.all.localized).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
                                     }
                                     Button {
                                         var next = settings; next.choose(preset); updatePanZoom(next)
@@ -918,46 +918,46 @@ extension EditorView {
                             }
                         }.disabled(!motionCanEdit)
                         HStack(spacing:6) {
-                            fxTabButton("A 시작",icon:"1.circle",active:!panZoomEndSelected) { selectPanZoomEndpoint(end:false) }
-                            fxTabButton("B 종료",icon:"2.circle",active:panZoomEndSelected) { selectPanZoomEndpoint(end:true) }
+                            fxTabButton(AppString.aStart.rawValue,icon:"1.circle",active:!panZoomEndSelected) { selectPanZoomEndpoint(end:false) }
+                            fxTabButton(AppString.bEnd.rawValue,icon:"2.circle",active:panZoomEndSelected) { selectPanZoomEndpoint(end:true) }
                         }
-                        Text(FrameLocalization.text("미리보기에서 드래그하여 위치 이동 · 두 손가락으로 확대"))
+                        Text(AppString.dragInThePreviewToMovePinchToZoom.localized)
                             .font(.caption).foregroundStyle(AppTheme.secondaryText)
                         if !panZoomCursorAtEndpoint {
-                            Button(FrameLocalization.text("선택한 A/B 구도로 돌아가기")) { selectPanZoomEndpoint(end:panZoomEndSelected) }
+                            Button(AppString.returnToSelectedABFraming.localized) { selectPanZoomEndpoint(end:panZoomEndSelected) }
                                 .buttonStyle(.bordered)
                         }
-                        DisclosureGroup(FrameLocalization.text("정밀 위치·확대 설정"),isExpanded:$panZoomPrecisionExpanded) {
+                        DisclosureGroup(AppString.precisePositionAndZoom.localized,isExpanded:$panZoomPrecisionExpanded) {
                         let pose = panZoomEndSelected ? settings.last : settings.first
-                        motionPositionSlider("가로 위치", value: pose.position.x, channel: nil) { value in
+                        motionPositionSlider(AppString.horizontalPosition.rawValue, value: pose.position.x, channel: nil) { value in
                             var next = settings
                             if panZoomEndSelected { next.last.position.x = value } else { next.first.position.x = value }
                             updatePanZoom(next)
                         }
-                        motionPositionSlider("세로 위치", value: pose.position.y, channel: nil) { value in
+                        motionPositionSlider(AppString.verticalPosition.rawValue, value: pose.position.y, channel: nil) { value in
                             var next = settings
                             if panZoomEndSelected { next.last.position.y = value } else { next.first.position.y = value }
                             updatePanZoom(next)
                         }
-                        motionSlider("확대",value:pose.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:nil,resetValue:1) { value in
+                        motionSlider(AppString.zoomIn_11c2e8.rawValue,value:pose.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:nil,resetValue:1) { value in
                             var next = settings
                             if panZoomEndSelected { next.last.scale = value } else { next.first.scale = value }
                             updatePanZoom(next)
                         }
                         }
                         Divider()
-                        Text(FrameLocalization.text("움직임 적용 구간")).font(.subheadline.weight(.semibold))
-                        motionSlider("시작",value:settings.startFraction*draft.duration,range:0...draft.duration,format:"%.2f초",multiplier:1,channel:nil) { value in
+                        Text(AppString.motionRange.localized).font(.subheadline.weight(.semibold))
+                        motionSlider(AppString.start.rawValue,value:settings.startFraction*draft.duration,range:0...draft.duration,format:AppString.valueS_ea3f2f.rawValue,multiplier:1,channel:nil) { value in
                             var next = settings
                             next.setFraction(value/draft.duration,end:false,duration:draft.duration)
                             panZoomEndSelected = false; updatePanZoom(next)
                         }
-                        motionSlider("종료",value:settings.endFraction*draft.duration,range:0...draft.duration,format:"%.2f초",multiplier:1,channel:nil,resetValue:draft.duration) { value in
+                        motionSlider(AppString.end.rawValue,value:settings.endFraction*draft.duration,range:0...draft.duration,format:AppString.valueS_ea3f2f.rawValue,multiplier:1,channel:nil,resetValue:draft.duration) { value in
                             var next = settings
                             next.setFraction(value/draft.duration,end:true,duration:draft.duration)
                             panZoomEndSelected = true; updatePanZoom(next)
                         }
-                        Text(FrameLocalization.text("기존 키가 없는 구간 앞뒤에서는 A/B 구도를 유지합니다.")).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Text(AppString.aBFramingIsRetainedBeforeAndAfterSectionsWithNoExistingKeys.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
                     }.padding(12)
                 }
             }
@@ -965,11 +965,11 @@ extension EditorView {
     }
 
     var motionEditorHeader: some View {
-        EditorWorkspaceHeader(title: "키프레임 편집",
-            subtitle: (motionDraft?.label ?? "") + FrameLocalization.text(motionAutoKeyEnabled ? " · 자동 추가 켜짐" : " · 자동 추가 꺼짐")) {
-            EditorHeaderActionButton(.cancel, label: "키프레임 변경 취소") { finishMotionEditor(save: false) }
+        EditorWorkspaceHeader(title: AppString.keyframeEditor.rawValue,
+            subtitle: (motionDraft?.label ?? "") + FrameLocalization.text(motionAutoKeyEnabled ? AppString.autoAddOn_95b21d.rawValue : AppString.autoAddOff_eb4f33.rawValue)) {
+            EditorHeaderActionButton(.cancel, label: AppString.cancelKeyframeChanges.rawValue) { finishMotionEditor(save: false) }
         } trailing: {
-            EditorHeaderActionButton(.confirm, label: "키프레임 변경 확정") { finishMotionEditor(save: true) }
+            EditorHeaderActionButton(.confirm, label: AppString.confirmKeyframeChanges.rawValue) { finishMotionEditor(save: true) }
         }
     }
 
@@ -977,10 +977,10 @@ extension EditorView {
         HStack(spacing: 4) {
             Button { navigateMotionKey(previous: true) } label: {
                 Image(systemName: "backward.end.fill").frame(width: 34,height: 44)
-            }.disabled(!hasMotionKey(previous: true) || motionPlayAfterBuild).accessibilityLabel(FrameLocalization.text("이전 키프레임"))
+            }.disabled(!hasMotionKey(previous: true) || motionPlayAfterBuild).accessibilityLabel(AppString.previousKeyframe.localized)
             Button { navigateMotionKey(previous: false) } label: {
                 Image(systemName: "forward.end.fill").frame(width: 34,height: 44)
-            }.disabled(!hasMotionKey(previous: false) || motionPlayAfterBuild).accessibilityLabel(FrameLocalization.text("다음 키프레임"))
+            }.disabled(!hasMotionKey(previous: false) || motionPlayAfterBuild).accessibilityLabel(AppString.nextKeyframe.localized)
             Spacer(minLength: 0)
             motionDraftHistoryButtons
 
@@ -991,7 +991,7 @@ extension EditorView {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         return EditorResizableSplit(size: size,
             storedFraction: sharedDetailFraction(landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: "키프레임 상세 편집 영역",
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.keyframeDetailEditingArea.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(motionDetailPreview), panel: panZoomSettings == nil ? AnyView(motionDetailPanel) : AnyView(panZoomPanel))
             .modifier(MotionTemplateConfirmation(show: $motionPresetConfirm,
                 cancel: { motionPendingPreset = nil },
@@ -1046,22 +1046,22 @@ extension EditorView {
             motionEditorHeader
             motionQuickControls
             HStack(spacing: 4) {
-                fxTabButton("속성 조절",icon:"slider.horizontal.3",active:motionTab == "속성 조절") { motionTab = "속성 조절" }
-                fxTabButton("키프레임",icon:"diamond",active:motionTab == "키프레임") { motionTab = "키프레임" }
-                fxTabButton("곡선",icon:"chart.line.uptrend.xyaxis",active:motionTab == "곡선") { motionTab = "곡선" }
+                fxTabButton(AppString.adjustProperties.rawValue,icon:"slider.horizontal.3",active:motionTab == .properties) { motionTab = .properties }
+                fxTabButton(AppString.keyframes.rawValue,icon:"diamond",active:motionTab == .keyframes) { motionTab = .keyframes }
+                fxTabButton(AppString.curve.rawValue,icon:"chart.line.uptrend.xyaxis",active:motionTab == .curve) { motionTab = .curve }
             }.padding(.horizontal, 8).padding(.bottom, 5)
-            if motionTab == "키프레임" {
-                EditorResetRow(title: "클립의 키프레임 전체 초기화") { motionResetConfirm = true }.disabled(!motionCanEdit)
-                .confirmationDialog(FrameLocalization.text("이 클립의 키프레임을 초기화할까요?"),isPresented:$motionResetConfirm,titleVisibility:.visible) {
-                    Button(FrameLocalization.text("초기화"),role:.destructive) { resetMotion() }
-                    Button(FrameLocalization.text("취소"),role:.cancel) {}
+            if motionTab == .keyframes {
+                EditorResetRow(title: AppString.resetAllClipKeyframes.rawValue) { motionResetConfirm = true }.disabled(!motionCanEdit)
+                .confirmationDialog(AppString.resetThisClipSKeyframes.localized,isPresented:$motionResetConfirm,titleVisibility:.visible) {
+                    Button(AppString.reset.localized,role:.destructive) { resetMotion() }
+                    Button(AppString.cancel.localized,role:.cancel) {}
                 }
             }
             Divider()
             ScrollView(.vertical) {
                 VStack(alignment: .leading,spacing: 12) {
-                    if motionTab == "속성 조절" { motionTransformControls }
-                    else if motionTab == "곡선" { motionCurveControls }
+                    if motionTab == .properties { motionTransformControls }
+                    else if motionTab == .curve { motionCurveControls }
                     else { motionPropertyWorkspace }
                 }.padding(12).frame(maxWidth: .infinity,alignment: .leading)
             }.scrollIndicators(.visible).frame(maxHeight: .infinity)
@@ -1088,66 +1088,66 @@ extension EditorView {
     var motionTransformControls: some View {
         let value = motionValue
         return VStack(spacing:10) {
-            Toggle(FrameLocalization.text("키프레임 자동 추가"),isOn: $motionAutoKeyEnabled)
+            Toggle(AppString.autoAddKeyframes.localized,isOn: $motionAutoKeyEnabled)
                 .font(.system(size: 14, weight: .medium)).tint(AppTheme.accent)
             Text(verbatim: motionAutoKeyEnabled
-                 ? FrameLocalization.text("위치나 크기 등 속성을 변경하면 현재 시간에 키프레임이 자동으로 추가됩니다.")
-                 : FrameLocalization.text("새 키는 자동으로 추가되지 않습니다. 마름모를 눌러 키를 만든 후 값을 조절하세요."))
+                 ? AppString.changingPropertiesSuchAsPositionOrScaleAutomaticallyAddsAKey_a0f208.localized
+                 : AppString.newKeysAreNotAddedAutomaticallyTapTheDiamondToAddAKeyThenAdj_f18659.localized)
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let message = motionManageMessage { Text(FrameLocalization.text(message)).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
             HStack {
-                Button(motionCopiedValue == nil ? FrameLocalization.text("현재 값 복사") : FrameLocalization.text("복사됨 · 다시 복사"), systemImage: motionCopiedValue == nil ? "doc.on.doc" : "checkmark.circle") { copyCurrentMotionValues() }
+                Button(motionCopiedValue == nil ? AppString.copyCurrentValues.localized : AppString.copiedCopyAgain.localized, systemImage: motionCopiedValue == nil ? "doc.on.doc" : "checkmark.circle") { copyCurrentMotionValues() }
                     .disabled(!motionCursorInRange || wantsPlayback || motionPlayAfterBuild)
-                Button(FrameLocalization.text("이 시점에 붙여넣기"), systemImage: "doc.on.clipboard") { pasteCurrentMotionValues() }
+                Button(AppString.pasteAtThisTime.localized, systemImage: "doc.on.clipboard") { pasteCurrentMotionValues() }
                     .disabled(motionCopiedValue == nil || !motionCanEdit)
             }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered)
             if let draft = motionDraft, case .main = draft.target, !draft.tracks.hasIndependentPosition {
-                DisclosureGroup(FrameLocalization.text("고급 위치 설정")) {
-                    Button(FrameLocalization.text("가로·세로 위치 개별 제어"), systemImage: "arrow.left.and.right") {
+                DisclosureGroup(AppString.advancedPositionSettings.localized) {
+                    Button(AppString.independentXYControl.localized, systemImage: "arrow.left.and.right") {
                         separateMainMotionAxes()
                     }.buttonStyle(.bordered).disabled(!motionCanEdit)
-                    Text(FrameLocalization.text("X와 Y의 키 시간과 보간을 각각 지정할 때만 사용합니다. 일반 위치 이동에는 필요 없습니다.")).font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                    Text(AppString.useOnlyWhenSettingSeparateXYKeyTimesAndInterpolationNotNeede_ce8b23.localized).font(.caption2).foregroundStyle(AppTheme.secondaryText)
                 }
             }
             if motionDraft?.tracks.hasIndependentPosition == true {
-                Text(FrameLocalization.text("가로·세로 독립 제어 중")).font(.caption2).foregroundStyle(AppTheme.accent)
-                motionPositionSlider("가로 위치", value: value.position.x, channel: .positionX) {
+                Text(AppString.independentAxesEnabled.localized).font(.caption2).foregroundStyle(AppTheme.accent)
+                motionPositionSlider(AppString.horizontalPosition.rawValue, value: value.position.x, channel: .positionX) {
                     changeMotion(.positionX,point:CGPoint(x:$0,y:0))
                 }
-                motionPositionSlider("세로 위치", value: value.position.y, channel: .positionY) {
+                motionPositionSlider(AppString.verticalPosition.rawValue, value: value.position.y, channel: .positionY) {
                     changeMotion(.positionY,point:CGPoint(x:$0,y:0))
                 }
             } else {
-                motionPositionSlider("가로 위치", value: value.position.x, channel: .position) {
+                motionPositionSlider(AppString.horizontalPosition.rawValue, value: value.position.x, channel: .position) {
                     changeMotion(.position,point:CGPoint(x:$0,y:motionValue.position.y))
                 }
-                motionPositionSlider("세로 위치", value: value.position.y, channel: .position) {
+                motionPositionSlider(AppString.verticalPosition.rawValue, value: value.position.y, channel: .position) {
                     changeMotion(.position,point:CGPoint(x:motionValue.position.x,y:$0))
                 }
             }
             HStack {
                 Spacer()
-                Button(FrameLocalization.text("화면 중앙으로 이동")) { changeMotion(.position,point:CGPoint(x:0.5,y:0.5)) }
+                Button(AppString.moveToCenter.localized) { changeMotion(.position,point:CGPoint(x:0.5,y:0.5)) }
                     .font(.system(size: 12, weight: .semibold)).disabled(!motionCanEdit)
                     .foregroundStyle(AppTheme.accent)
             }.padding(.bottom, 10)
-            motionSlider("크기",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
+            motionSlider(AppString.scale.rawValue,value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
                 changeMotion(.scale,point:CGPoint(x:$0,y:0))
             }
-            motionSlider("회전",value:value.rotation,range:motionRotationRange,format:"%.0f°",channel:.rotation) {
+            motionSlider(AppString.rotate.rawValue,value:value.rotation,range:motionRotationRange,format:"%.0f°",channel:.rotation) {
                 changeMotion(.rotation,point:CGPoint(x:$0,y:0))
             }
-            motionSlider("불투명도",value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100,channel:.opacity) {
+            motionSlider(AppString.opacity.rawValue,value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100,channel:.opacity) {
                 changeMotion(.opacity,point:CGPoint(x:$0,y:0))
             }
             Divider()
             HStack {
-                Text(FrameLocalization.text("가로·세로 배율 및 앵커")).font(.system(size:13,weight:.bold))
+                Text(AppString.xYScaleAndAnchor.localized).font(.system(size:13,weight:.bold))
                 Spacer()
-                Toggle(FrameLocalization.text("앵커 표시"), isOn: $motionAnchorVisible)
+                Toggle(AppString.showAnchor.localized, isOn: $motionAnchorVisible)
                     .labelsHidden().tint(AppTheme.accent)
-                    .accessibilityLabel(FrameLocalization.text("앵커 표시"))
+                    .accessibilityLabel(AppString.showAnchor.localized)
             }
             ForEach(VisualMotionChannel.extraTransformChannels, id: \.self) { channel in
                 motionSlider(channel.title,value:value.scalar(channel),range:channel.scalarRange,format:"%.0f%%",multiplier:100,channel:channel) {
@@ -1156,7 +1156,7 @@ extension EditorView {
             }
             if motionAllowedChannels.contains(where: { VisualMotionChannel.clipPropertyChannels.contains($0) || VisualMotionChannel.textPropertyChannels.contains($0) }) {
                 Divider()
-                Text(FrameLocalization.text("세부 속성")).font(.system(size:13,weight:.bold))
+                Text(AppString.detailedProperties.localized).font(.system(size:13,weight:.bold))
                 ForEach(motionAllowedChannels.filter { VisualMotionChannel.clipPropertyChannels.contains($0) || VisualMotionChannel.textPropertyChannels.contains($0) }, id: \.self) { channel in
                     motionSlider(channel.title,value:value.scalar(channel),range:channel.scalarRange,format:"%.2f",channel:channel) {
                         changeMotion(channel,point:CGPoint(x:$0,y:0))
@@ -1165,7 +1165,7 @@ extension EditorView {
             }
             if motionAllowedChannels.contains(where: { $0.isColor }) {
                 Divider()
-                Text(FrameLocalization.text("색상 보정")).font(.system(size:13,weight:.bold))
+                Text(AppString.colorCorrection.localized).font(.system(size:13,weight:.bold))
                 ForEach(motionAllowedChannels.filter { $0.isColor }, id: \.self) { channel in
                     motionSlider(channel.title, value: motionValue.colorValues[channel.rawValue] ?? channel.defaultScalar,
                         range: channel.scalarRange, format: "%.2f", channel: channel) {
@@ -1217,10 +1217,10 @@ extension EditorView {
     }
 
     var motionCurveControls: some View {
-        let choices = [("linear","선형"),("easeIn","가속"),("easeOut","감속"),("easeInOut","부드럽게"),("hold","유지"),("bounce","바운스"),("elastic","탄성"),("overshoot","오버슈트")]
+        let choices = [("linear",AppString.linear.rawValue),("easeIn",AppString.easeIn.rawValue),("easeOut",AppString.easeOut.rawValue),("easeInOut",AppString.smooth.rawValue),("hold",AppString.hold.rawValue),("bounce",AppString.bounce_6f412b.rawValue),("elastic",AppString.elasticity.rawValue),("overshoot",AppString.overshoot.rawValue)]
         return VStack(alignment:.leading,spacing:9) {
-            Text(verbatim: motionCurrentKey == nil ? FrameLocalization.text("키프레임을 선택해 주세요") : FrameLocalization.text("선택한 키 → 다음 키")).font(.system(size:13,weight:.bold))
-            Text(FrameLocalization.text("이 키에서 다음 키로 이동하는 방식을 정합니다.")).font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
+            Text(verbatim: motionCurrentKey == nil ? AppString.selectAKeyframe_7b9152.localized : AppString.selectedKeyNextKey.localized).font(.system(size:13,weight:.bold))
+            Text(AppString.setHowThisKeyTransitionsToTheNextKey.localized).font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
             LazyVGrid(columns:[GridItem(.adaptive(minimum: EditorPlatformUI.sample(90)))],spacing:6) {
                 ForEach(choices,id:\.0) { id,title in
                     let active = motionSelectedSegmentEasing == id
@@ -1274,19 +1274,19 @@ extension EditorView {
                 .foregroundStyle(key == nil ? AppTheme.secondaryText : AppTheme.accent)
                 .frame(width: 30, height: 30)
         }.buttonStyle(.plain).disabled(!motionCanEdit)
-            .accessibilityLabel(FrameLocalization.format(key == nil ? "%@ 키 추가" : "%@ 키 삭제", FrameLocalization.text(channel.title)))
+            .accessibilityLabel(FrameLocalization.format(key == nil ? AppString.addValueKey.rawValue : AppString.deleteValueKey.rawValue, FrameLocalization.text(channel.title)))
     }
 
     var motionPropertyWorkspace: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(FrameLocalization.text("속성별 키프레임")).font(.system(size: 13, weight: .bold))
+                Text(AppString.keyframesByProperty.localized).font(.system(size: 13, weight: .bold))
                 Spacer()
-                Button(motionMultiSelect ? FrameLocalization.text("다중 선택 중") : FrameLocalization.text("다중 선택")) {
+                Button(motionMultiSelect ? AppString.multipleSelectionActive.localized : AppString.multipleSelection.localized) {
                     motionMultiSelect.toggle()
                     if !motionMultiSelect { motionKeySelection.removeAll() }
                 }.font(.caption).foregroundStyle(AppTheme.accent)
-                Button(FrameLocalization.text("전체 선택")) {
+                Button(AppString.selectAll.localized) {
                     guard let draft = motionDraft else { return }
                     motionKeySelection = Set(motionAllowedChannels.flatMap { channel in
                         draft.tracks.times(for: channel, in: draft.storageRange).map { MotionKeyReference(channel: channel, time: $0) }
@@ -1299,7 +1299,7 @@ extension EditorView {
                     motionPropertyLane(channel, draft: draft)
                 }
             }
-            Text(FrameLocalization.text("마름모를 탭해 선택하고 좌우로 드래그해 시간을 조절합니다. 다중 선택 중에는 선택된 키 전체가 이동합니다."))
+            Text(AppString.tapDiamondsToSelectAndDragHorizontallyToAdjustTimeWithMultip_5ac291.localized)
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             motionBatchControls
 
@@ -1347,7 +1347,7 @@ extension EditorView {
                                 if !motionKeySelection.contains(key) { motionKeySelection = [key] }
                                 moveSelectedMotionKeys(by: Double(event.translation.width/width)*span/draft.rate)
                             })
-                            .accessibilityLabel(FrameLocalization.text(channel.title) + FrameLocalization.format(" %.2f초",draft.globalTime(time)))
+                            .accessibilityLabel(FrameLocalization.text(channel.title) + AppString.valueS_c077a6.format(draft.globalTime(time)))
                     }
                 }.clipped()
             }.frame(height: 44)
@@ -1371,7 +1371,7 @@ extension EditorView {
         let delta = (seconds/motionFrameDuration).rounded()*motionFrameDuration*draft.rate
         guard abs(delta) > 0.000001 else { return }
         guard draft.tracks.moveSelection(keys, delta: delta, in: draft.storageRange) else {
-            motionManageMessage = "클립 범위 밖이거나 같은 속성의 키와 겹칩니다."; return
+            motionManageMessage = AppString.outsideTheClipRangeOrOverlapsAKeyOfTheSameProperty.rawValue; return
         }
         draft.panRange = nil
         motionKeySelection = Set(keys.map { MotionKeyReference(channel: $0.channel,time: $0.time+delta) })
@@ -1385,7 +1385,7 @@ extension EditorView {
               let copy = MotionKeyClipboard(tracks: draft.tracks, selection: motionActiveSelection, rate: draft.rate) else { return }
         motionClipboard = copy
         motionManageMessage = nil
-        showEditorSnackbar("선택한 키프레임을 복사했습니다.", icon: "doc.on.doc")
+        showEditorSnackbar(AppString.selectedKeyframesCopied.rawValue, icon: "doc.on.doc")
     }
 
     func pasteMotionKeys(_ clipboard: MotionKeyClipboard, replace: Bool = false, scale: Double = 1, reverse: Bool = false, recentPresetID: String? = nil) {
@@ -1396,7 +1396,7 @@ extension EditorView {
         let copy = reverse ? clipboard.reversed() : clipboard
         guard let inserted = draft.tracks.paste(copy, at: start, rate: draft.rate, in: draft.storageRange,
                                                allowed: motionAllowedChannels, scale: scale, replacing: selection) else {
-            motionManageMessage = "범위, 속성 호환성 또는 기존 키 충돌을 확인하세요."; return
+            motionManageMessage = AppString.checkRangePropertyCompatibilityOrExistingKeyConflicts.rawValue; return
         }
         draft.panRange = nil; replaceMotionDraft(draft); motionKeySelection = inserted
         if let recentPresetID {
@@ -1420,11 +1420,11 @@ extension EditorView {
               let last = motionActiveSelection.map(\.time).max() else { return }
         // 같은 프레임 중복을 피하기 위해 다음 합성 프레임부터 반복 구간을 추가합니다.
         let start = last+motionFrameDuration*draft.rate
-        guard start <= draft.storageRange.upperBound else { motionManageMessage = "반복할 공간이 없습니다."; return }
+        guard start <= draft.storageRange.upperBound else { motionManageMessage = AppString.noSpaceToRepeat.rawValue; return }
         var updated = draft
         guard let inserted = updated.tracks.paste(pingPong ? copy.reversed() : copy, at: start, rate: draft.rate,
             in: draft.storageRange, allowed: motionAllowedChannels) else {
-            motionManageMessage = "반복할 공간이 부족하거나 기존 키와 겹칩니다."; return
+            motionManageMessage = AppString.notEnoughSpaceToRepeatOrExistingKeysOverlap.rawValue; return
         }
         updated.panRange = nil; replaceMotionDraft(updated); motionKeySelection = inserted
         motionMultiSelect = true; motionManageMessage = nil; updateMotionStill()
@@ -1446,48 +1446,48 @@ extension EditorView {
 
     var motionBatchControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(FrameLocalization.format("선택된 키 %lld개", Int64(motionActiveSelection.count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Text(AppString.valueSelectedKeys.format( Int64(motionActiveSelection.count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
             HStack {
-                Button(FrameLocalization.text("−1 프레임")) { moveSelectedMotionKeys(by: -motionFrameDuration) }
-                Button(FrameLocalization.text("+1 프레임")) { moveSelectedMotionKeys(by: motionFrameDuration) }
-                Button(FrameLocalization.text("삭제"),role: .destructive) {
+                Button(AppString.value1Frame_8ec1bb.localized) { moveSelectedMotionKeys(by: -motionFrameDuration) }
+                Button(AppString.value1Frame_6fa02d.localized) { moveSelectedMotionKeys(by: motionFrameDuration) }
+                Button(AppString.delete.localized,role: .destructive) {
                     guard motionCanEdit, var draft = motionDraft else { return }
                     draft.tracks.deleteSelection(motionActiveSelection)
                     draft.panRange = nil; replaceMotionDraft(draft); motionKeySelection.removeAll(); updateMotionStill()
                 }
             }.buttonStyle(.bordered).disabled(motionActiveSelection.isEmpty || !motionCanEdit)
             HStack {
-                Button(FrameLocalization.text("키 복사")) { copySelectedMotionKeys() }.disabled(motionActiveSelection.isEmpty)
-                Button(FrameLocalization.text("키 붙여넣기")) { if let copy = motionClipboard { pasteMotionKeys(copy) } }
+                Button(AppString.copyKeys.localized) { copySelectedMotionKeys() }.disabled(motionActiveSelection.isEmpty)
+                Button(AppString.pasteKeys.localized) { if let copy = motionClipboard { pasteMotionKeys(copy) } }
                     .disabled(motionClipboard == nil)
             }.buttonStyle(.bordered)
             HStack {
-                Button(FrameLocalization.text("시간 반전")) { transformSelectedMotionKeys(reverse: true) }
-                Button(FrameLocalization.text("0.5배 길이")) { transformSelectedMotionKeys(scale: 0.5) }
-                Button(FrameLocalization.text("2배 길이")) { transformSelectedMotionKeys(scale: 2) }
+                Button(AppString.reverseKeyTiming.localized) { transformSelectedMotionKeys(reverse: true) }
+                Button(AppString.value05Duration.localized) { transformSelectedMotionKeys(scale: 0.5) }
+                Button(AppString.value2Duration.localized) { transformSelectedMotionKeys(scale: 2) }
             }.buttonStyle(.bordered).disabled(motionActiveSelection.count < 2)
             HStack {
-                Text(FrameLocalization.format("길이 %.2f배", motionTimeScale)).monospacedDigit()
+                Text(AppString.durationValue.format( motionTimeScale)).monospacedDigit()
                 Slider(value: $motionTimeScale, in: 0.1...4, step: 0.05)
-                Button(FrameLocalization.text("적용")) { transformSelectedMotionKeys(scale: motionTimeScale) }
+                Button(AppString.apply.localized) { transformSelectedMotionKeys(scale: motionTimeScale) }
                     .buttonStyle(.bordered)
             }.disabled(motionActiveSelection.count < 2)
-            Toggle(FrameLocalization.text("선택 키 구간 반복 재생"), isOn: $motionLoopSelection)
+            Toggle(AppString.loopSelectedKeys.localized, isOn: $motionLoopSelection)
                 .disabled(motionActiveSelection.map(\.time).min() == motionActiveSelection.map(\.time).max())
             HStack {
-                Button(FrameLocalization.text("반복 추가")) { repeatSelectedMotionKeys(pingPong: false) }
-                Button(FrameLocalization.text("왕복 추가")) { repeatSelectedMotionKeys(pingPong: true) }
+                Button(AppString.addRepeat.localized) { repeatSelectedMotionKeys(pingPong: false) }
+                Button(AppString.addPingPong.localized) { repeatSelectedMotionKeys(pingPong: true) }
             }.buttonStyle(.bordered).disabled(motionActiveSelection.count < 2)
             HStack {
-                TextField(FrameLocalization.text("프리셋 이름"),text: $motionPresetName).textFieldStyle(.roundedBorder)
-                Button(FrameLocalization.text("저장")) { saveMotionUserPreset() }
+                TextField(AppString.presetName.localized,text: $motionPresetName).textFieldStyle(.roundedBorder)
+                Button(AppString.save.localized) { saveMotionUserPreset() }
                     .disabled(motionPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || motionActiveSelection.isEmpty)
             }
-            Menu(FrameLocalization.text("내 애니메이션 프리셋")) {
+            Menu(AppString.myAnimationPresets.localized) {
                 let recent = EditorRecentUsage.ordered(motionUserPresets, ids: recentIDs(.motionPreset), id: { $0.id.uuidString })
                 let ids = Set(recent.map { $0.id })
                 if !recent.isEmpty {
-                    Section(FrameLocalization.text("최근 사용")) {
+                    Section(AppString.recentlyUsed.localized) {
                         ForEach(recent) { preset in
                             Button(preset.name) { pasteMotionKeys(preset.clipboard, recentPresetID: preset.id.uuidString) }
                         }
@@ -1497,7 +1497,7 @@ extension EditorView {
                     Button(preset.name) { pasteMotionKeys(preset.clipboard, recentPresetID: preset.id.uuidString) }
                 }
                 if !motionUserPresets.isEmpty {
-                    Menu(FrameLocalization.text("프리셋 삭제")) {
+                    Menu(AppString.deletePreset.localized) {
                         ForEach(motionUserPresets) { preset in
                             Button(preset.name,role: .destructive) {
                                 if let data = try? JSONEncoder().encode(motionUserPresets.filter { $0.id != preset.id }) { motionPresetData = data }
@@ -1512,11 +1512,11 @@ extension EditorView {
 
     var motionCustomCurveControls: some View {
         VStack(alignment: .leading,spacing: 8) {
-            Picker(FrameLocalization.text("속성"),selection: $motionChannel) {
-                Text(FrameLocalization.text("전체")).tag(Optional<VisualMotionChannel>.none)
+            Picker(AppString.properties.localized,selection: $motionChannel) {
+                Text(AppString.all.localized).tag(Optional<VisualMotionChannel>.none)
                 ForEach(motionAllowedChannels,id: \.self) { channel in Text(FrameLocalization.text(channel.title)).tag(Optional(channel)) }
             }
-            Text(FrameLocalization.text("현재 보간 곡선 · 사용자 지정 베지어")).font(.system(size: 13,weight: .bold))
+            Text(AppString.currentEasingCustomBezier.localized).font(.system(size: 13,weight: .bold))
             if let easing = motionSelectedSegmentEasing {
                 if let handles = MotionInterpolation.editableBezier(easing), !motionEditingBezier {
                     motionBezierHandleGraph(handles, editable: false)
@@ -1524,11 +1524,11 @@ extension EditorView {
                     motionActualCurveGraph(easing)
                 }
             } else {
-                Text(verbatim: motionCurveSegments.isEmpty ? FrameLocalization.text("다음 키가 있는 시작 키를 선택하세요.") : FrameLocalization.text("속성마다 다른 곡선이 적용되어 있습니다. 개별 속성을 선택하세요."))
+                Text(verbatim: motionCurveSegments.isEmpty ? AppString.selectAKeyWithAFollowingKeyframe.localized : AppString.differentCurvesAreAppliedToPropertiesSelectAnIndividualProperty.localized)
                     .foregroundStyle(AppTheme.secondaryText)
             }
             if motionEditingBezier {
-                Text(FrameLocalization.text("사용자 지정 베지어")).font(.system(size: 13,weight: .bold))
+                Text(AppString.customBezier.localized).font(.system(size: 13,weight: .bold))
                 motionBezierHandleGraph(motionBezier, editable: true)
                 ForEach(0..<4,id: \.self) { index in
                     HStack {
@@ -1539,32 +1539,32 @@ extension EditorView {
                     }
                 }
                 HStack {
-                    Button(FrameLocalization.text("취소")) { motionEditingBezier = false }.buttonStyle(.bordered)
-                    Button(FrameLocalization.text("베지어 적용")) {
+                    Button(AppString.cancel.localized) { motionEditingBezier = false }.buttonStyle(.bordered)
+                    Button(AppString.applyBezier.localized) {
                         setMotionEasing(MotionInterpolation.bezier(motionBezier[0],motionBezier[1],motionBezier[2],motionBezier[3]))
                     }.buttonStyle(.borderedProminent).disabled(motionCurveSegments.isEmpty || !motionCanEdit)
                 }
             } else {
-                Button(FrameLocalization.text("사용자 지정 베지어 편집")) {
+                Button(AppString.editCustomBezier.localized) {
                     motionBezier = MotionInterpolation.editableBezier(motionSelectedSegmentEasing) ?? [1.0/3,1.0/3,2.0/3,2.0/3]
                     motionEditingBezier = true
                 }.buttonStyle(.bordered).disabled(motionCurveSegments.isEmpty || !motionCanEdit)
                 if let easing = motionSelectedSegmentEasing, MotionInterpolation.editableBezier(easing) == nil {
-                    Text(FrameLocalization.text("이 프리셋은 단일 베지어로 표현할 수 없습니다. 사용자 지정 편집은 선형에서 시작합니다."))
+                    Text(AppString.thisPresetCannotBeRepresentedByASingleBezierCurveCustomEditi_9d5c0b.localized)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
             }
-            Toggle(FrameLocalization.text("미리보기에 이동 경로 표시"),isOn: $motionPathVisible)
-            DisclosureGroup(FrameLocalization.text("고급 · 속성값 및 변화율 그래프"), isExpanded: $motionGraphExpanded) {
-                Picker(FrameLocalization.text("그래프"), selection: $motionGraphSpeed) {
-                    Text(FrameLocalization.text("속성값")).tag(false); Text(FrameLocalization.text("초당 변화율")).tag(true)
+            Toggle(AppString.showMotionPathInPreview.localized,isOn: $motionPathVisible)
+            DisclosureGroup(AppString.advancedValueAndRateGraphs.localized, isExpanded: $motionGraphExpanded) {
+                Picker(AppString.graph.localized, selection: $motionGraphSpeed) {
+                    Text(AppString.propertyValue.localized).tag(false); Text(AppString.rateOfChangePerSecond.localized).tag(true)
                 }.pickerStyle(.segmented)
                 motionSegmentGraph
             }
             if let draft = motionDraft, let key = draft.key(at: playhead,frameDuration: motionFrameDuration,channel:.position),
                let point = draft.tracks.position?.first(where: { abs($0.time-key)<0.000001 }) {
                 HStack {
-                    Text(FrameLocalization.text("공간 곡률")).font(.caption)
+                    Text(AppString.spatialCurvature.localized).font(.caption)
                     Slider(value: Binding(get: { MotionInterpolation.parts(point.easing).spatial },set: { value in
                         guard motionCanEdit,var updated = motionDraft else { return }
                         updated.tracks.setSegment(.position,at:key,spatial:value)
@@ -1592,7 +1592,7 @@ extension EditorView {
             Path { path in path.move(to: point(0,0)); path.addLine(to: point(1,1)) }
                 .stroke(AppTheme.secondaryText.opacity(0.85), style: StrokeStyle(lineWidth: 1, dash: [4,3]))
         }.frame(height: 132).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 6))
-            .accessibilityLabel(FrameLocalization.text("선택한 구간의 실제 시간 보간 곡선"))
+            .accessibilityLabel(AppString.actualEasingForSelectedRange.localized)
     }
 
     func motionBezierHandleGraph(_ handles: [Double], editable: Bool) -> some View {
@@ -1623,12 +1623,12 @@ extension EditorView {
                             motionBezier[i * 2] = min(1, max(0, Double((event.location.x - 16) / w)))
                             motionBezier[i * 2 + 1] = min(2, max(-1, Double(2 - (event.location.y - 12) / h * 3)))
                         })
-                        .accessibilityLabel(i == 0 ? FrameLocalization.text("첫 번째 베지어 핸들") : FrameLocalization.text("두 번째 베지어 핸들"))
+                        .accessibilityLabel(i == 0 ? AppString.firstBezierHandle.localized : AppString.secondBezierHandle.localized)
                 }
             }.coordinateSpace(name: "motionBezierHandles")
         }.frame(height: 132).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 6))
             .allowsHitTesting(editable)
-            .accessibilityHint(editable ? FrameLocalization.text("핸들을 드래그하고 베지어 적용을 누르세요. 아래 슬라이더에서도 조절할 수 있습니다.") : FrameLocalization.text("선택한 곡선의 실제 베지어 핸들"))
+            .accessibilityHint(editable ? AppString.dragHandlesAndTapApplyBezierYouCanAlsoAdjustWithTheSlidersBelow.localized : AppString.actualBezierHandlesOfTheSelectedCurve.localized)
     }
 
     var motionLoopRange: ClosedRange<Double>? {
@@ -1672,7 +1672,7 @@ extension EditorView {
                         Text(verbatim: String(format:"%.2f ~ %.2f",item.values.min() ?? 0,item.values.max() ?? 0) + item.unit)
                     }.font(.caption2)
                 }
-            } else { Text(FrameLocalization.text("다음 키가 있는 속성의 시작 키를 선택하세요.")).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
+            } else { Text(AppString.selectAStartingKeyWithAFollowingKeyOnTheSameProperty.localized).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
         }
     }
 }
@@ -1711,11 +1711,11 @@ private struct MotionTemplateConfirmation: ViewModifier {
     let cancel: () -> Void
     let apply: () -> Void
     func body(content: Content) -> some View {
-        content.alert(FrameLocalization.text("기존 위치·크기 키프레임을 바꿀까요?"),isPresented: $show) {
-            Button(FrameLocalization.text("취소"),role: .cancel,action: cancel)
-            Button(FrameLocalization.text("템플릿 적용"),role: .destructive,action: apply)
+        content.alert(AppString.replaceExistingPositionAndScaleKeyframes.localized,isPresented: $show) {
+            Button(AppString.cancel.localized,role: .cancel,action: cancel)
+            Button(AppString.applyTemplate.localized,role: .destructive,action: apply)
         } message: {
-            Text(FrameLocalization.text("선택한 영상 전체의 위치와 크기만 바꿉니다. 회전·불투명도와 다른 클립은 유지됩니다."))
+            Text(AppString.changesOnlyThePositionAndSizeOfTheEntireSelectedVideoRotatio_5116c0.localized)
         }
     }
 }

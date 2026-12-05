@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E44000000000000000000001 /* AppString.swift in Sources */ = {isa = PBXBuildFile; fileRef = E44000000000000000000002 /* AppString.swift */; };
+		E44000000000000000000003 /* LocalizationKeys.json in Resources */ = {isa = PBXBuildFile; fileRef = E44000000000000000000004 /* LocalizationKeys.json */; };
 		AD4200000000000000000001 /* FrameAds.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4200000000000000000002 /* FrameAds.swift */; };
 		AD4200000000000000000003 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; platformFilter = ios; productRef = AD4200000000000000000005 /* GoogleMobileAds */; };
 		F1D000000000000000000003 /* ProjectBackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E000000000000000000003 /* ProjectBackupView.swift */; };
@@ -118,6 +120,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		E44000000000000000000002 /* AppString.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppString.swift; sourceTree = "<group>"; };
+		E44000000000000000000004 /* LocalizationKeys.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = LocalizationKeys.json; sourceTree = "<group>"; };
 		AD4200000000000000000002 /* FrameAds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameAds.swift; sourceTree = "<group>"; };
 		F1E000000000000000000003 /* ProjectBackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectBackupView.swift; sourceTree = "<group>"; };
 		F1E000000000000000000006 /* ProjectSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSyncView.swift; sourceTree = "<group>"; };
@@ -249,6 +253,8 @@
 			isa = PBXGroup;
 			children = (
 				B00000000000000000000001 /* VideoEditAppApp.swift */,
+				E44000000000000000000002 /* AppString.swift */,
+				E44000000000000000000004 /* LocalizationKeys.json */,
 				C00000000000000000000004 /* Media */,
 				C00000000000000000000005 /* Models */,
 				C00000000000000000000006 /* Views */,
@@ -500,6 +506,7 @@
 				ABCDEF000000000000000001,
 				F1A000000000000000000004 /* InfoPlist.strings in Resources */,
 				F1A000000000000000000002 /* Localizable.strings in Resources */,
+				E44000000000000000000003 /* LocalizationKeys.json in Resources */,
 				A00000000000000000000022 /* StickerPack.json in Resources */,
 				A00000000000000000000033 /* BuiltInGIFs in Resources */,
 				A00000000000000000000034 /* ResourcesLite in Resources */,
@@ -614,6 +621,7 @@
 				80000000000000000000003B /* FrameCompositor.swift in Sources */,
 				A0000000000000000000000D /* AudioWaveform.swift in Sources */,
 				A00000000000000000000001 /* VideoEditAppApp.swift in Sources */,
+				E44000000000000000000001 /* AppString.swift in Sources */,
 				A00000000000000000000002 /* Project.swift in Sources */,
 				A00000000000000000000030 /* AdvancedEditing.swift in Sources */,
 				A00000000000000000000020 /* StickerPack.swift in Sources */,

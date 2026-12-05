@@ -61,9 +61,9 @@ for test in ("testHomeProjectCardUpdatesNameWithoutChangingIdentityOrThumbnail",
 print("QA-02a static home-card content, rename target, persistence and regression-test registration passed.")
 
 # QA-38: 사용자가 철회한 프로젝트 중심 홈 대신 기존 화면을 유지한다.
-assert 'Text("STUDIO")' in home and 'Label("CREATE SOMETHING"' in home
+assert 'Text("STUDIO")' in home and 'Label(AppString.createSomething.localized' in home
 assert 'Button { startNewProject() }' in home and '.accessibilityIdentifier("home.importVideos")' in home
-assert 'if let recent = recentCard' in home and 'Text(FrameLocalization.text("이어서 편집"))' in home
+assert 'if let recent = recentCard' in home and 'Text(AppString.continueEditing.localized)' in home
 assert 'aspectRatio(1.35, contentMode: .fit)' in home
 assert 'HomeProjectGridLayout' not in home and 'home.projectGrid' not in home
 assert 'importing || syncOpenTask != nil || library.indexLoadFailed' in home

@@ -26,10 +26,10 @@ extension EditorView {
     }
 
     var animationDraftPreview: Bool {
-        (textMode && textTab == "애니메이션") || (stickerMode && stickerTab == "애니메이션")
+        (textMode && textTab == .animation) || (stickerMode && stickerTab == .animation)
     }
     var overlayAnimationPreviewPart: OverlayAnimationState.PreviewPart {
-        animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
+        animationTab == .exit ? .exit : animationTab == .loop ? .loop : .entrance
     }
     var overlayAnimationPreviewDuration: Double {
         guard animationDraftPreview, let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) else { return 0 }
@@ -43,12 +43,12 @@ extension EditorView {
 
     var replayOverlayAnimationButton: some View {
         Button { restartOverlayAnimationPreview() } label: {
-            Label(FrameLocalization.text("효과 다시 보기"), systemImage: "arrow.clockwise")
+            Label(AppString.replayEffect.localized, systemImage: "arrow.clockwise")
                 .font(.system(size: 12, weight: .semibold))
         }.buttonStyle(.bordered).disabled(wantsPlayback || overlayAnimationPreviewDuration <= 0)
     }
 
-    func beginStickerMode(_ existing: CanvasOverlay?, tab: String? = nil) {
+    func beginStickerMode(_ existing: CanvasOverlay?, tab: EditorPanelTab? = nil) {
         guard project.duration > 0, !overlayDraftMode, !trackingOverlay, !importing, !generatingCaptions, !generatingSpeech,
               existing?.text == nil, existing?.locked != true, existing?.hidden != true else { return }
         pausePlayback()
@@ -58,10 +58,10 @@ extension EditorView {
         stickerModeRedo = redoHistory
         stickerDraftFiles = []
         stickerMode = true
-        activeTool = "스티커"
-        stickerTab = tab ?? (existing == nil ? "컬렉션" : "조절")
+        activeTool = .sticker
+        stickerTab = tab ?? (existing == nil ? .collection : .stickerAdjust)
         stickerSearchFocused = false
-        stickerColorTarget = "채우기"
+        stickerColorTarget = .fill
         animationTab = browseMemory.stickerAnimationTab
         restartOverlayAnimationPreview()
         editingOverlay = existing?.id
@@ -116,7 +116,7 @@ extension EditorView {
         if keep, let selected {
             overlaySelection = selected.id
             selectedTrack = .overlay(selected.id)
-            activeTool = "스티커"
+            activeTool = .sticker
             if let id = selected.stickerCatalogID {
                 stickerRecent = StickerCatalog.remembering(id, in: stickerIDs(stickerRecent)).joined(separator: "|")
             }
@@ -148,7 +148,7 @@ extension EditorView {
             selectStickerAsset { item in
                 item.sticker = nil; item.shape = nil; item.stickerPackID = nil; item.gifFile = file
             }
-            stickerTab = "조절"
+            stickerTab = .stickerAdjust
         } catch {
             pendingStickerImportError = error.localizedDescription
         }
@@ -169,7 +169,7 @@ extension EditorView {
     func stickerEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         return EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: "스티커 편집 패널 크기",
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.stickerEditorPanelSize.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: AnyView(effectVideoPreview), panel: AnyView(stickerModePanel()))
     }
@@ -190,31 +190,31 @@ extension EditorView {
 
     func stickerModePanel() -> some View {
         VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: stickerTab == "컬렉션" ? "스티커 편집" : stickerTab, subtitle: "스티커") {
-                EditorHeaderActionButton(.cancel, label: "스티커 편집 취소") { finishStickerMode(save: false) }
+            EditorWorkspaceHeader(title: stickerTab == .collection ? AppString.editSticker.rawValue : stickerTab.displayKey, subtitle: AppString.sticker.rawValue) {
+                EditorHeaderActionButton(.cancel, label: AppString.cancelStickerEditing.rawValue) { finishStickerMode(save: false) }
             } trailing: {
-                EditorHeaderActionButton(.confirm, label: "스티커 편집 완료") { finishStickerMode(save: true) }
+                EditorHeaderActionButton(.confirm, label: AppString.finishStickerEditing.rawValue) { finishStickerMode(save: true) }
                     .disabled(stickerDraft == nil)
             }
             Divider()
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
-                    ForEach([("컬렉션", "square.grid.2x2"),
-                             ("조절", "slider.horizontal.3"), ("색상", "paintpalette"),
-                             ("애니메이션", "sparkles"), ("가져오기", "square.and.arrow.down")], id: \.0) { tab, icon in
-                        EditorControlTab(title: tab, icon: icon, selected: stickerTab == tab) {
+                    ForEach([(EditorPanelTab.collection, "square.grid.2x2"),
+                             (.stickerAdjust, "slider.horizontal.3"), (.color, "paintpalette"),
+                             (.animation, "sparkles"), (.importText, "square.and.arrow.down")], id: \.0) { tab, icon in
+                        EditorControlTab(title: tab.displayKey, icon: icon, selected: stickerTab == tab) {
                             stickerSearchFocused = false
                             stickerTab = tab
                             restartOverlayAnimationPreview()
-                        }.frame(minWidth: EditorPlatformUI.control(74, 94)).id(tab)
+                        }.frame(minWidth: EditorPlatformUI.control(74, 94)).id(tab.rawValue)
                     }
                 }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.tabs"), anchor: .leading)
             Divider()
-            if stickerTab == "컬렉션" {
+            if stickerTab == .collection {
                 stickerCollection
             } else {
-                if stickerTab == "조절", stickerDraft != nil {
+                if stickerTab == .stickerAdjust, stickerDraft != nil {
                     EditorResetRow {
                         updateOverlayDraft {
                             $0.resetOverlayTransform(includePosition: false)
@@ -224,35 +224,35 @@ extension EditorView {
                 }
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(spacing: 8) {
-                    if stickerTab == "가져오기" {
+                    if stickerTab == .importText {
                         stickerImportPanel
                     } else if let item = stickerDraft {
                         switch stickerTab {
-                        case "색상": stickerColorPanel(item)
-                        case "조절": stickerAdjustmentPanel(item)
-                        case "애니메이션":
+                        case .color: stickerColorPanel(item)
+                        case .stickerAdjust: stickerAdjustmentPanel(item)
+                        case .animation:
                             overlayAnimationPanel(item, sticker: true)
                         default: EmptyView()
                         }
                     } else {
                         VStack(spacing: 12) {
                             Image(systemName: "star.square").font(.system(size: 26)).foregroundStyle(AppTheme.secondaryText)
-                            Text(FrameLocalization.text("먼저 스티커를 선택해 주세요.")).font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
-                            Button(FrameLocalization.text("컬렉션 열기")) { stickerTab = "컬렉션" }.foregroundStyle(AppTheme.accent)
+                            Text(AppString.selectAStickerFirst.localized).font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
+                            Button(AppString.openCollection.localized) { stickerTab = .collection }.foregroundStyle(AppTheme.accent)
                         }.padding(20)
                     }
                     }.scrollTargetLayout().padding(.vertical, 8).frame(maxWidth: .infinity)
-                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.panel", category: stickerTab))
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.panel", category: stickerTab.rawValue))
                     .scrollDismissesKeyboard(.interactively)
             }
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).background(AppTheme.surface)
-        .alert(FrameLocalization.text("스티커 색상"), isPresented: $showStickerHexEditor) {
+        .alert(AppString.stickerColor.localized, isPresented: $showStickerHexEditor) {
             TextField("RRGGBB", text: $stickerHexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
-            Button(FrameLocalization.text("취소"), role: .cancel) {}
-            Button(FrameLocalization.text("적용")) {
+            Button(AppString.cancel.localized, role: .cancel) {}
+            Button(AppString.apply.localized) {
                 if let hex = OverlayArtwork.normalizedHex(stickerHexDraft) { applyStickerColor(hex) }
             }.disabled(OverlayArtwork.normalizedHex(stickerHexDraft) == nil)
-        } message: { Text(FrameLocalization.text("6자리 HEX 색상 코드 (예: #FF6347)")) }
+        } message: { Text(AppString.value6DigitHexColorCodeEGFf6347.localized) }
     }
 
     var stickerCollection: some View {
@@ -275,15 +275,15 @@ extension EditorView {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
-                TextField(FrameLocalization.text("스티커 · GIF 검색"), text: $browseMemory.sticker.query).font(.system(size: 13))
+                TextField(AppString.searchStickersAndGifs.localized, text: $browseMemory.sticker.query).font(.system(size: 13))
                     .autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
                     .onSubmit { stickerSearchFocused = false }
                 if !browseMemory.sticker.query.isEmpty {
                     Button { browseMemory.sticker.query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .accessibilityLabel(FrameLocalization.text("검색 지우기"))
+                        .accessibilityLabel(AppString.clearSearch_3201d0.localized)
                 }
                 Menu {
-                    Picker(FrameLocalization.text("카테고리"), selection: $browseMemory.sticker.category) {
+                    Picker(AppString.category.localized, selection: $browseMemory.sticker.category) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
                             Text(FrameLocalization.text(category)).tag(category)
                         }
@@ -292,7 +292,7 @@ extension EditorView {
                     Image(systemName: "line.3.horizontal.decrease.circle")
                         .font(.system(size: 19)).foregroundStyle(AppTheme.accent)
                         .frame(minWidth: 28, minHeight: 28)
-                }.accessibilityLabel(FrameLocalization.text("스티커 카테고리 선택"))
+                }.accessibilityLabel(AppString.chooseStickerCategory.localized)
             }.padding(9).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -313,13 +313,13 @@ extension EditorView {
                 }
             }
             if count == 0 {
-                Text(verbatim: browseMemory.sticker.category == "즐겨찾기" && browseMemory.sticker.query.isEmpty ? FrameLocalization.text("별 아이콘을 눌러 즐겨찾기를 추가하세요.") : FrameLocalization.text("표시할 스티커가 없습니다."))
+                Text(verbatim: browseMemory.sticker.category == AppString.favorites.rawValue && browseMemory.sticker.query.isEmpty ? AppString.tapTheStarToAddFavorites.localized : AppString.noStickersToDisplay.localized)
                     .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).padding(18)
             } else {
                 HStack {
-                    Text(FrameLocalization.format("%lld개", Int64(count))).font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
+                    Text(AppString.valueItems_9d715b.format( Int64(count))).font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
                     Spacer()
-                    Text(verbatim: browseMemory.sticker.category == "GIF" ? FrameLocalization.text("선택하면 움직임을 미리 볼 수 있어요") : FrameLocalization.text("스타일로도 검색할 수 있어요")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                    Text(verbatim: browseMemory.sticker.category == AppString.gif.rawValue ? AppString.selectToPreviewMovement.localized : AppString.youCanAlsoSearchByStyle.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }
             }
         }
@@ -352,12 +352,12 @@ extension EditorView {
                     .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                     .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
-            }.accessibilityLabel(entry.isGIF ? FrameLocalization.format("%@, GIF 스티커", FrameLocalization.catalogText(entry.title)) : entry.animated ? FrameLocalization.format("%@, 움직이는 스티커", FrameLocalization.catalogText(entry.title)) : FrameLocalization.catalogText(entry.title)).accessibilityAddTraits(selected ? .isSelected : [])
+            }.accessibilityLabel(entry.isGIF ? AppString.valueGifSticker.format( FrameLocalization.catalogText(entry.title)) : entry.animated ? AppString.valueAnimatedSticker.format( FrameLocalization.catalogText(entry.title)) : FrameLocalization.catalogText(entry.title)).accessibilityAddTraits(selected ? .isSelected : [])
             Button { toggleStickerFavorite(entry.id) } label: {
                 Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText)
                     .frame(width: 28, height: 28).contentShape(Rectangle())
-            }.accessibilityLabel(FrameLocalization.format(favorite ? "%@ 즐겨찾기 해제" : "%@ 즐겨찾기 추가", FrameLocalization.catalogText(entry.title)))
+            }.accessibilityLabel(FrameLocalization.format(favorite ? AppString.removeValueFromFavorites.rawValue : AppString.addValueToFavorites.rawValue, FrameLocalization.catalogText(entry.title)))
         }
     }
 
@@ -369,26 +369,26 @@ extension EditorView {
     var stickerImportPanel: some View {
         VStack(spacing: 10) {
             Image(systemName: "photo.on.rectangle.angled").font(.system(size: 27)).foregroundStyle(AppTheme.accent)
-            Text(FrameLocalization.text("나만의 스티커")).font(.system(size: 15, weight: .semibold))
-            Text(FrameLocalization.text("PNG · JPG · GIF 등\n투명 배경과 GIF 애니메이션을 지원합니다."))
+            Text(AppString.myStickers.localized).font(.system(size: 15, weight: .semibold))
+            Text(AppString.pngJpgGifAndMoreSupportsTransparentBackgroundsAndGifAnimation.localized)
                 .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
             Button {
                 pendingStickerImportError = nil
                 stickerImportError = nil
                 showStickerImporter = true
             } label: {
-                Label(FrameLocalization.text("파일에서 가져오기"), systemImage: "folder")
+                Label(AppString.importFromFiles.localized, systemImage: "folder")
                     .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 12))
             }
-            Text(FrameLocalization.text("최대 50MB · GIF 300프레임")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+            Text(AppString.upTo50Mb300GifFrames.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
         }.padding(.horizontal, 14)
     }
 
     func applyStickerColor(_ value: String?) {
         updateOverlayDraft { item in
             guard item.supportsStickerColor else { return }
-            if stickerColorTarget == "테두리" {
+            if stickerColorTarget == .border {
                 item.stickerStrokeColor = value
                 if value == "transparent" { item.stickerStrokeWidth = 0 }
                 else if OverlayArtwork.stickerStrokeWidth(for: item) == 0 { item.stickerStrokeWidth = 0.035 }
@@ -399,19 +399,19 @@ extension EditorView {
     func stickerColorPanel(_ item: CanvasOverlay) -> some View {
         VStack(spacing: 8) {
             if item.supportsStickerColor {
-                let border = stickerColorTarget == "테두리"
+                let border = stickerColorTarget == .border
                 let color = border ? OverlayArtwork.stickerBorderColor(for: item) : OverlayArtwork.stickerFillColor(for: item)
                 let selected = OverlayArtwork.hexString(for: color) ?? "FFFFFF"
                 let transparent = color.cgColor.alpha == 0 || (border && OverlayArtwork.stickerStrokeWidth(for: item) == 0)
                 HStack(spacing: 6) {
-                    textSegment("채우기", selected: !border) { stickerColorTarget = "채우기" }
-                    textSegment("테두리", selected: border) { stickerColorTarget = "테두리" }
+                    textSegment(AppString.fill.rawValue, selected: !border) { stickerColorTarget = .fill }
+                    textSegment(AppString.border.rawValue, selected: border) { stickerColorTarget = .border }
                 }.padding(.horizontal, 12)
                 stickerColorControls(border: border, color: color, selected: selected, transparent: transparent)
                 stickerColorSwatches(selected: selected, transparent: transparent)
                 if border {
                     let width = OverlayArtwork.stickerStrokeWidth(for: item)
-                    EditorLayerValueSlider(title: "두께", value: width * 100, range: 0...12, step: 0.5,
+                    EditorLayerValueSlider(title: AppString.thickness.rawValue, value: width * 100, range: 0...12, step: 0.5,
                         format: "%.1f%%", resetValue: (StickerPackLibrary.design(item.stickerPackID)?.style.defaultStroke ?? 0) * 100) { value in
                         updateOverlayDraft {
                             $0.stickerStrokeWidth = value / 100
@@ -420,7 +420,7 @@ extension EditorView {
                     }
                 }
             } else {
-                Label(FrameLocalization.text("이모지와 가져온 이미지는 원본 색상을 유지합니다. 도형이나 오리지널 스티커의 색상을 변경할 수 있어요."), systemImage: "info.circle")
+                Label(AppString.emojiAndImportedImagesRetainTheirColorsShapeAndOriginalStick_33392c.localized, systemImage: "info.circle")
                     .font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).padding(16)
             }
         }
@@ -428,7 +428,7 @@ extension EditorView {
 
     func stickerColorControls(border: Bool, color: UIColor, selected: String, transparent: Bool) -> some View {
         SharedTextColorControls(current: color,transparent: transparent,selectedHex: selected,
-            resetLabel: "기본값",isReset: false,
+            resetLabel: AppString.defaultText.rawValue,isReset: false,
             onColor: { applyStickerColor($0) },
             onHex: { stickerHexDraft = selected; showStickerHexEditor = true },
             onReset: {
@@ -440,10 +440,10 @@ extension EditorView {
     }
 
     func stickerColorSwatches(selected: String, transparent: Bool) -> some View {
-        SharedTextColorSwatches(selectedHex: transparent ? nil : selected,label: stickerColorTarget,
+        SharedTextColorSwatches(selectedHex: transparent ? nil : selected,label: stickerColorTarget.displayKey,
             allowsTransparent: true,transparent: transparent,onColor: { applyStickerColor($0) },
             onTransparent: { applyStickerColor("transparent") })
-            .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.colors", category: stickerColorTarget), anchor: .leading)
+            .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.colors", category: stickerColorTarget.rawValue), anchor: .leading)
             .frame(height: 83)
     }
 
@@ -453,25 +453,25 @@ extension EditorView {
         let wrapped = pose.rotation.truncatingRemainder(dividingBy: 360)
         let angle = wrapped > 180 ? wrapped - 360 : wrapped < -180 ? wrapped + 360 : wrapped
         return VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
-            EditorLayerValueSlider(title: "크기", value: pose.scale, range: item.overlayScaleRange, step: 0.01,
+            EditorLayerValueSlider(title: AppString.scale.rawValue, value: pose.scale, range: item.overlayScaleRange, step: 0.01,
                 format: "%.0f%%", multiplier: 100, resetValue: 1) { value in
                 updateOverlayDraft { $0.setScale(value, at: playhead) }
             }
-            EditorLayerValueSlider(title: "회전", value: angle, range: -180...180, step: 1,
+            EditorLayerValueSlider(title: AppString.rotate.rawValue, value: angle, range: -180...180, step: 1,
                 format: "%.0f°", resetValue: 0) { value in
                 updateOverlayDraft { $0.setRotation(pose.rotation + value - angle, at: playhead) }
             }
             if includePosition {
-                EditorLayerValueSlider(title: "가로 위치", value: EditorPositionCoordinates.offset(pose.position.x),
+                EditorLayerValueSlider(title: AppString.horizontalPosition.rawValue, value: EditorPositionCoordinates.offset(pose.position.x),
                     range: EditorPositionCoordinates.offsetRange, step: 0.005, format: "%+.0f%%", multiplier: 100, resetValue: 0) { value in
                     updateOverlayDraft { $0.setStaticPosition(CGPoint(x: EditorPositionCoordinates.stored(value), y: $0.motionValue(at: playhead).position.y), at: playhead) }
                 }
-                EditorLayerValueSlider(title: "세로 위치", value: EditorPositionCoordinates.offset(pose.position.y),
+                EditorLayerValueSlider(title: AppString.verticalPosition.rawValue, value: EditorPositionCoordinates.offset(pose.position.y),
                     range: EditorPositionCoordinates.offsetRange, step: 0.005, format: "%+.0f%%", multiplier: 100, resetValue: 0) { value in
                     updateOverlayDraft { $0.setStaticPosition(CGPoint(x: $0.motionValue(at: playhead).position.x, y: EditorPositionCoordinates.stored(value)), at: playhead) }
                 }
             }
-            EditorLayerValueSlider(title: "불투명도", value: pose.opacity, range: 0...1, step: 0.01,
+            EditorLayerValueSlider(title: AppString.opacity.rawValue, value: pose.opacity, range: 0...1, step: 0.01,
                 format: "%.0f%%", multiplier: 100, resetValue: 1) { value in
                 updateOverlayDraft { $0.setOpacity(value, at: playhead) }
             }
@@ -482,18 +482,18 @@ extension EditorView {
         VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
             overlayTransformControls(item, includePosition: false).padding(.horizontal, 12)
             HStack(spacing: 6) {
-                textFormatToggle("좌우 반전", icon: "arrow.left.and.right", selected: item.stickerFlipX == true) {
+                textFormatToggle(AppString.flipHorizontally.rawValue, icon: "arrow.left.and.right", selected: item.stickerFlipX == true) {
                     updateOverlayDraft { $0.stickerFlipX = $0.stickerFlipX != true }
                 }
-                textFormatToggle("상하 반전", icon: "arrow.up.and.down", selected: item.stickerFlipY == true) {
+                textFormatToggle(AppString.flipVertically.rawValue, icon: "arrow.up.and.down", selected: item.stickerFlipY == true) {
                     updateOverlayDraft { $0.stickerFlipY = $0.stickerFlipY != true }
                 }
-                textFormatToggle("그림자", icon: "square.on.square", selected: item.stickerShadow == true) {
+                textFormatToggle(AppString.shadow.rawValue, icon: "square.on.square", selected: item.stickerShadow == true) {
                     updateOverlayDraft { $0.stickerShadow = $0.stickerShadow != true }
                 }
             }.padding(.horizontal, 12)
 
-            Text(FrameLocalization.text("캔버스에서 드래그, 두 손가락 확대·회전으로도 조절할 수 있어요."))
+            Text(AppString.dragPinchAndRotateWithTwoFingersOnTheCanvas.localized)
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }
     }
@@ -502,7 +502,7 @@ extension EditorView {
     func overlayAnimationPanel(_ item: CanvasOverlay, sticker: Bool) -> some View {
         VStack(spacing: 7) {
             HStack(spacing: 6) {
-                ForEach([("인", "시작"), ("아웃", "종료"), ("루프", "반복")], id: \.0) { value, label in
+                ForEach([(EditorPanelTab.entrance, AppString.start.rawValue), (.exit, AppString.end.rawValue), (.loop, AppString.loop.rawValue)], id: \.0) { value, label in
                     textSegment(label, selected: animationTab == value) {
                         animationTab = value
                         if sticker { browseMemory.stickerAnimationTab = value }
@@ -514,16 +514,16 @@ extension EditorView {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) { textAnimationOptions(item) }
                     .scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 5)
-            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: sticker ? "sticker.animation" : "text.options", category: animationTab), anchor: .leading).id("options")
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: sticker ? "sticker.animation" : "text.options", category: animationTab.rawValue), anchor: .leading).id("options")
             textAnimationTiming(item).id("timing")
             if VisualMotionChannel.transformChannels.contains(where: { item.visualTracks[$0]?.isEmpty == false }) ||
                 item.visualTracks.hasIndependentPosition {
-                Text(FrameLocalization.text("기존 키프레임과 선택한 효과가 함께 적용됩니다."))
+                Text(AppString.existingKeyframesAndTheSelectedEffectAreAppliedTogether.localized)
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
             }
             replayOverlayAnimationButton.id("animation.replay")
-            Button(FrameLocalization.text("키프레임 편집"), systemImage: "diamond") {
+            Button(AppString.keyframeEditor.localized, systemImage: "diamond") {
                 // 부모 초안을 중간 커밋하지 않습니다. 확인 한 번으로 전체 적용, 취소 시 부모로 복귀.
                 overlayMotionFromSticker = sticker
                 if sticker { stickerMode = false } else { textMode = false }

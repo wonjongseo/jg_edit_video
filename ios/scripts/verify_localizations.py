@@ -49,12 +49,25 @@ def formats(value):
 languages = sorted(p.name.removesuffix('.lproj') for p in app.glob('*.lproj'))
 assert {'ko', 'en', 'ja', 'zh-Hans', 'es', 'fr', 'de'}.issubset(languages)
 base = load(app / 'ko.lproj/Localizable.strings')
+manifest = json.loads((app / 'LocalizationKeys.json').read_text(encoding='utf-8'))
+canonical = {old: record['key'] for old, record in manifest.items()}
+legacy_for_key = {record['key']: old for old, record in manifest.items()}
+assert len(canonical) == len(legacy_for_key) == len(base)
+assert set(canonical.values()) == set(base), 'Typed manifest and resource keys differ'
+assert all(re.fullmatch(r'[a-z][a-z0-9_.]*', key) for key in base), 'Language-dependent resource key'
+members = {record['member']: record['key'] for record in manifest.values()}
+generated = dict(re.findall(r'static let (\w+) = AppString\("([^"]+)"\)', (app / 'AppString.swift').read_text()))
+assert generated == members, 'AppString declaration/manifest mismatch'
+assert 'AppString.swift in Sources' in project and 'LocalizationKeys.json in Resources' in project
+def registered_key(value):
+    return canonical.get(value, value) in base
+
 for language in languages:
     folder = app / f'{language}.lproj'
     entries = load(folder / 'Localizable.strings')
     assert entries.keys() == base.keys(), f'{language}: different set of keys'
     for key, value in entries.items():
-        assert formats(key) == formats(value), f'{language}: placeholder mismatch: {key} -> {value}'
+        assert formats(base[key] if legacy_for_key[key] == key else legacy_for_key[key]) == formats(value), f'{language}: placeholder mismatch: {key} -> {value}'
         if language != 'ko':
             assert not re.search('[가-힣]', value), f'{language}: untranslated resource: {key}'
     assert load(folder / 'InfoPlist.strings').keys() == permissions, f'{language}: permission keys'
@@ -86,7 +99,7 @@ direct_static = re.compile(r'(?:Text|Button|Label|Toggle|Picker|Section|TextFiel
 missing = set()
 for source in (app / 'Views').glob('*.swift'):
     missing.update(key for key in direct_static.findall(source.read_text())
-                   if korean.search(key) and key not in base)
+                   if korean.search(key) and not registered_key(key))
 assert not missing, 'Unregistered direct Korean UI literals: ' + repr(sorted(missing))
 
 def neutral_interpolation(key):
@@ -122,7 +135,7 @@ def neutral_interpolation(key):
 def registered(key):
     if neutral_interpolation(key):
         return True
-    if key in base:
+    if registered_key(key):
         return True
     # SwiftUI interpolation commonly lowers to these format placeholders.
     if r'\(' in key:
@@ -134,7 +147,7 @@ def registered(key):
             # Avoid exponential expansion on unusually long copy.
             if len(candidates) > 256:
                 return False
-        return any(candidate in base for candidate in candidates)
+        return any(registered_key(candidate) for candidate in candidates)
     return False
 
 def collect_candidates():
@@ -178,10 +191,10 @@ def collect_candidates():
         for item in json.loads((app / relative).read_text(encoding='utf-8')):
             for field in ('title', 'category'):
                 key = item[field]
-                if key in base:
+                if registered_key(key):
                     continue
                 for part in key.split(' · '):
-                    if part not in base:
+                    if not registered_key(part):
                         found[(relative, part)] += 1
     return found
 
@@ -190,6 +203,12 @@ def collect_candidates():
 def catalog_display_keys():
     models = app / 'Models'
     keys = set()
+    for catalog in ('ColorFilters.swift', 'VideoEffectModels.swift', 'StickerCatalogModels.swift',
+                    'TransitionModels.swift', 'AudioCatalog.swift', 'StickerPack.swift'):
+        source = (models / catalog).read_text()
+        for member in re.findall(r'AppString\.(\w+)\.rawValue', source):
+            assert member in members, f'Missing typed catalog key {member}'
+            keys.add(members[member])
     for name in ('ColorFilters.swift', 'VideoEffectModels.swift', 'StickerCatalogModels.swift'):
         source = (models / name).read_text(encoding='utf-8')
         keys.update(re.findall(r'\b(?:title|detail|category):\s*"([^"\\]+)"', source))
@@ -217,7 +236,7 @@ def catalog_display_keys():
 
 catalog_keys = catalog_display_keys()
 missing_catalog = sorted(key for key in catalog_keys
-                         if key not in base and not all(part in base for part in key.split(' · ')))
+                         if not registered_key(key) and not all(registered_key(part) for part in key.split(' · ')))
 assert not missing_catalog, 'Unregistered catalog display keys: ' + repr(missing_catalog)
 print(f'Catalog display coverage passed: {len(catalog_keys)} distinct display keys.')
 

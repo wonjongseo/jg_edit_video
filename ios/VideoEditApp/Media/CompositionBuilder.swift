@@ -82,7 +82,7 @@ enum CompositionBuilder {
             try await cadence.checkpoint()
             guard let timing, timing.duration > 0.001, index + 1 < media.count else { continue }
             if cadence.shouldPublish(index: index, count: timings.count) {
-                preparationProgress?(FrameLocalization.format("화면 전환 준비 중… %@/%@", String(describing: index + 1), String(describing: timings.count)))
+                preparationProgress?(AppString.preparingTransitionsValueValue.format( String(describing: index + 1), String(describing: timings.count)))
             }
             let left = media[index], right = media[index + 1], cut = right.range.start
             let from = CMTimeMaximum(previousEnd, CMTimeMaximum(left.range.start, cut - CMTime(seconds: timing.before, preferredTimescale: 600)))
@@ -258,7 +258,7 @@ enum CompositionBuilder {
         for (index, clip) in usableClips.enumerated() {
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: index, count: usableClips.count) {
-                preparationProgress?(FrameLocalization.format("영상 합성 준비 중… %@/%@", String(describing: index + 1), String(describing: usableClips.count)))
+                preparationProgress?(AppString.preparingVideoCompositionValueValue.format( String(describing: index + 1), String(describing: usableClips.count)))
             }
             let videoTrack = index.isMultiple(of: 2) ? primaryVideoTrack : (secondaryVideoTrack ?? primaryVideoTrack)
             let url = library.mediaURL(for: clip, projectID: project.id)
@@ -379,7 +379,7 @@ enum CompositionBuilder {
             let (index, layer) = entry
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: ordinal, count: orderedPIP.count) {
-                preparationProgress?(FrameLocalization.format("영상 레이어 준비 중… %@/%@", String(describing: ordinal + 1), String(describing: orderedPIP.count)))
+                preparationProgress?(AppString.preparingVideoLayersValueValue.format( String(describing: ordinal + 1), String(describing: orderedPIP.count)))
             }
             if layer.hidden == true { continue }
             guard layer.start.isFinite, layer.clip.start.isFinite, layer.clip.end.isFinite,
@@ -427,7 +427,7 @@ enum CompositionBuilder {
             // PIP와 메인 원본, 추가 음원을 동일한 오디오 시간/믹스 경로로 처리합니다.
             if !layer.clip.isStillImage, original.tracks.contains(where: { $0.mediaType == .audio }),
                let volume = layer.clip.volume, volume.isFinite, volume > 0 {
-                let cue = AudioCue(file: layer.clip.fileName, label: "영상 레이어 원본 소리",
+                let cue = AudioCue(file: layer.clip.fileName, label: AppString.videoLayerOriginalAudio.rawValue,
                     start: start.seconds, sourceStart: sourceStart.seconds, length: sourceDuration.seconds,
                     speed: speed, volume: volume, kind: "pip")
                 videoAudio.append(AudioCompositionInput(cue: cue, destination: start,
@@ -553,7 +553,7 @@ enum CompositionBuilder {
         } else {
             videoComposition.instructions = instructions
         }
-        preparationProgress?("오디오 합성 준비 중…")
+        preparationProgress?(AppString.preparingAudioMix.rawValue)
         let mix = try await AudioCompositionBuilder.make(project: project, library: library,
             composition: composition, cursor: cursor, videoAudio: videoAudio, soloCueID: soloAudioCueID, preparationProgress: preparationProgress)
         return CompositionResult(composition: composition, audioMix: mix, videoComposition: videoComposition)
@@ -592,7 +592,7 @@ enum CompositionBuilder {
         for (index, item) in visible.enumerated() {
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: index, count: visible.count) {
-                preparationProgress?(FrameLocalization.format("텍스트·스티커 준비 중… %@/%@", String(describing: index + 1), String(describing: visible.count)))
+                preparationProgress?(AppString.preparingTextAndStickersValueValue.format( String(describing: index + 1), String(describing: visible.count)))
             }
             let interval = item.interval(duration: duration)
             guard interval.upperBound > interval.lowerBound else { continue }

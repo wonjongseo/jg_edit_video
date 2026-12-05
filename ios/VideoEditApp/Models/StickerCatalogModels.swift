@@ -54,8 +54,8 @@ struct StickerCatalogEntry: Identifiable, Equatable {
 
 enum StickerCatalog {
     static let categories: [String] = {
-        let tabs = ["인기", "신규", "전체", "최근", "즐겨찾기", "GIF", "움직이는", "도형"]
-        let groups = StickerPackLibrary.categories + ["일상"]
+        let tabs = [AppString.popular.rawValue, AppString.new_113ce1.rawValue, AppString.all.rawValue, AppString.recent.rawValue, AppString.favorites.rawValue, AppString.gif.rawValue, AppString.animated.rawValue, AppString.shapes.rawValue]
+        let groups = StickerPackLibrary.categories + [AppString.everyday.rawValue]
         #if JG_LITE_RESOURCES
         let available = Set(entries.map(\.category))
         return tabs + groups.filter { available.contains($0) }
@@ -70,45 +70,45 @@ enum StickerCatalog {
     }
     static let entries: [StickerCatalogEntry] = {
         var result: [StickerCatalogEntry] = [
-            .init(title: "원", category: "도형", keywords: "circle 동그라미", kind: .shape("circle")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            .init(title: "사각형", category: "도형", keywords: "square 네모", kind: .shape("square")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            .init(title: "화살표", category: "도형", keywords: "arrow 방향", kind: .shape("arrow")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            .init(title: "말풍선", category: "도형", keywords: "bubble 대화", kind: .shape("bubble")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            .init(title: "삼각형", category: "도형", keywords: "triangle 세모", kind: .shape("triangle")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            .init(title: "별", category: "도형", keywords: "star", kind: .shape("star")),
-            .init(title: "하트", category: "도형", keywords: "heart 사랑", kind: .shape("heart")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            .init(title: "마름모", category: "도형", keywords: "diamond", kind: .shape("diamond")),
-            .init(title: "FRAME 반짝이", category: "포인트", keywords: "sparkle 빛 별", kind: .sparkle) // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: AppString.circle_c19fd6.rawValue, category: AppString.shapes.rawValue, keywords: "circle 동그라미", kind: .shape("circle")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: AppString.rectangle.rawValue, category: AppString.shapes.rawValue, keywords: "square 네모", kind: .shape("square")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: AppString.arrow.rawValue, category: AppString.shapes.rawValue, keywords: "arrow 방향", kind: .shape("arrow")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: AppString.speechBubble.rawValue, category: AppString.shapes.rawValue, keywords: "bubble 대화", kind: .shape("bubble")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: AppString.triangle.rawValue, category: AppString.shapes.rawValue, keywords: "triangle 세모", kind: .shape("triangle")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: AppString.star.rawValue, category: AppString.shapes.rawValue, keywords: "star", kind: .shape("star")),
+            .init(title: AppString.heart.rawValue, category: AppString.shapes.rawValue, keywords: "heart 사랑", kind: .shape("heart")), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            .init(title: AppString.diamondShape.rawValue, category: AppString.shapes.rawValue, keywords: "diamond", kind: .shape("diamond")),
+            .init(title: AppString.frameSparkle.rawValue, category: AppString.accents.rawValue, keywords: "sparkle 빛 별", kind: .sparkle) // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
         ]
-        result += emojis("감정", [
-            ("❤️","하트","love heart"), ("😊","미소","smile happy"), ("😂","웃음","laugh"), ("🥹","감동","tear"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            ("😍","사랑","love"), ("😎","멋짐","cool"), ("🤩","감탄","wow"), ("🙌","만세","celebrate"), ("🥰","행복","love"), ("💜","보라 하트","heart"),
-            ("👍","좋아요","like"), ("😭","울음","cry"), ("😴","졸림","sleep"), ("😮","놀람","surprise")
+        result += emojis(AppString.emotions.rawValue, [
+            ("❤️",AppString.heart.rawValue,"love heart"), ("😊",AppString.smile.rawValue,"smile happy"), ("😂",AppString.laughter.rawValue,"laugh"), ("🥹",AppString.moved.rawValue,"tear"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            ("😍",AppString.love.rawValue,"love"), ("😎",AppString.cool_7f6bdd.rawValue,"cool"), ("🤩",AppString.amazed.rawValue,"wow"), ("🙌",AppString.hooray.rawValue,"celebrate"), ("🥰",AppString.happiness.rawValue,"love"), ("💜",AppString.purpleHeart.rawValue,"heart"),
+            ("👍",AppString.like.rawValue,"like"), ("😭",AppString.crying.rawValue,"cry"), ("😴",AppString.sleepy.rawValue,"sleep"), ("😮",AppString.surprised.rawValue,"surprise")
         ])
-        result += emojis("여행", [
-            ("✈️","비행기","airplane flight"), ("🌴","야자수","palm beach"), ("🌊","파도","ocean sea"), ("🗼","도쿄타워","tokyo japan"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            ("🌅","일출","sunrise sunset"), ("📸","카메라","camera photo"), ("⛩️","신사","japan shrine"), ("🍜","라멘","ramen"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            ("🏕️","캠핑","camp"), ("🚗","자동차","car"), ("🗺️","지도","map"), ("🚆","기차","train"), ("⛰️","산","mountain"), ("🧳","캐리어","luggage")
+        result += emojis(AppString.travel.rawValue, [
+            ("✈️",AppString.airplane.rawValue,"airplane flight"), ("🌴",AppString.palmTree.rawValue,"palm beach"), ("🌊",AppString.oceanWave_280865.rawValue,"ocean sea"), ("🗼",AppString.tokyoTower.rawValue,"tokyo japan"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            ("🌅",AppString.sunrise.rawValue,"sunrise sunset"), ("📸",AppString.camera.rawValue,"camera photo"), ("⛩️",AppString.shrine.rawValue,"japan shrine"), ("🍜",AppString.ramen.rawValue,"ramen"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            ("🏕️",AppString.camping.rawValue,"camp"), ("🚗",AppString.car.rawValue,"car"), ("🗺️",AppString.map.rawValue,"map"), ("🚆",AppString.train.rawValue,"train"), ("⛰️",AppString.mountain.rawValue,"mountain"), ("🧳",AppString.suitcase.rawValue,"luggage")
         ])
-        result += emojis("포인트", [
-            ("✨","반짝이","sparkle"), ("⭐️","별","star"), ("🔥","불꽃","fire hot"), ("🎉","축하","party"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            ("🎬","영화","movie"), ("💫","별빛","star"), ("⚡️","번개","lightning"), ("💯","백점","100"),
-            ("🎵","음표","music"), ("🌸","벚꽃","flower"), ("🌈","무지개","rainbow"), ("💬","대화","speech"), ("✅","체크","check"), ("❗️","강조","attention")
+        result += emojis(AppString.accents.rawValue, [
+            ("✨",AppString.sparkle_579525.rawValue,"sparkle"), ("⭐️",AppString.star.rawValue,"star"), ("🔥",AppString.flame.rawValue,"fire hot"), ("🎉",AppString.celebration.rawValue,"party"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            ("🎬",AppString.cinema_1f0a9d.rawValue,"movie"), ("💫",AppString.starlight.rawValue,"star"), ("⚡️",AppString.lightning.rawValue,"lightning"), ("💯",AppString.perfectScore.rawValue,"100"),
+            ("🎵",AppString.musicNote.rawValue,"music"), ("🌸",AppString.cherryBlossom.rawValue,"flower"), ("🌈",AppString.rainbow.rawValue,"rainbow"), ("💬",AppString.conversation.rawValue,"speech"), ("✅",AppString.check.rawValue,"check"), ("❗️",AppString.emphasis.rawValue,"attention")
         ])
-        result += emojis("음식", [
-            ("🍕","피자","pizza"), ("🍔","햄버거","burger"), ("🍰","케이크","cake"), ("🍦","아이스크림","ice cream"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
-            ("🍣","초밥","sushi"), ("🍓","딸기","strawberry"), ("☕️","커피","coffee"), ("🍺","맥주","beer"),
-            ("🍩","도넛","donut"), ("🍿","팝콘","popcorn"), ("🍱","도시락","bento"), ("🥐","크루아상","croissant")
+        result += emojis(AppString.food.rawValue, [
+            ("🍕",AppString.pizza.rawValue,"pizza"), ("🍔",AppString.hamburger.rawValue,"burger"), ("🍰",AppString.cake.rawValue,"cake"), ("🍦",AppString.iceCream.rawValue,"ice cream"), // l10n-ignore: 검색 전용 기존 키워드 (표시명 별도 번역)
+            ("🍣",AppString.sushi.rawValue,"sushi"), ("🍓",AppString.strawberry.rawValue,"strawberry"), ("☕️",AppString.coffee.rawValue,"coffee"), ("🍺",AppString.beer.rawValue,"beer"),
+            ("🍩",AppString.doughnut.rawValue,"donut"), ("🍿",AppString.popcorn.rawValue,"popcorn"), ("🍱",AppString.lunchBox.rawValue,"bento"), ("🥐",AppString.croissant.rawValue,"croissant")
         ])
-        result += emojis("동물", [
-            ("🐶","강아지","dog"), ("🐱","고양이","cat"), ("🐻","곰","bear"), ("🐰","토끼","rabbit"),
-            ("🦊","여우","fox"), ("🐼","판다","panda"), ("🐸","개구리","frog"), ("🐯","호랑이","tiger"),
-            ("🐧","펭귄","penguin"), ("🦋","나비","butterfly"), ("🐥","병아리","chick"), ("🐬","돌고래","dolphin")
+        result += emojis(AppString.animals.rawValue, [
+            ("🐶",AppString.puppy.rawValue,"dog"), ("🐱",AppString.cat.rawValue,"cat"), ("🐻",AppString.bear.rawValue,"bear"), ("🐰",AppString.rabbit.rawValue,"rabbit"),
+            ("🦊",AppString.fox.rawValue,"fox"), ("🐼",AppString.panda.rawValue,"panda"), ("🐸",AppString.frog.rawValue,"frog"), ("🐯",AppString.tiger.rawValue,"tiger"),
+            ("🐧",AppString.penguin.rawValue,"penguin"), ("🦋",AppString.butterfly.rawValue,"butterfly"), ("🐥",AppString.chick.rawValue,"chick"), ("🐬",AppString.dolphin.rawValue,"dolphin")
         ])
-        result += emojis("일상", [
-            ("🎁","선물","gift"), ("🎂","생일","birthday"), ("🎈","풍선","balloon"), ("💐","꽃다발","flowers"),
-            ("🏠","집","home"), ("📚","책","book"), ("💪","운동","fitness"), ("⏰","시계","clock"),
-            ("☀️","태양","sun"), ("🌙","달","moon"), ("☁️","구름","cloud"), ("🎧","헤드폰","headphones")
+        result += emojis(AppString.everyday.rawValue, [
+            ("🎁",AppString.gift.rawValue,"gift"), ("🎂",AppString.birthday.rawValue,"birthday"), ("🎈",AppString.balloon.rawValue,"balloon"), ("💐",AppString.bouquet.rawValue,"flowers"),
+            ("🏠",AppString.house.rawValue,"home"), ("📚",AppString.book.rawValue,"book"), ("💪",AppString.sports.rawValue,"fitness"), ("⏰",AppString.clock.rawValue,"clock"),
+            ("☀️",AppString.sun_3cc1f3.rawValue,"sun"), ("🌙",AppString.moon.rawValue,"moon"), ("☁️",AppString.cloud.rawValue,"cloud"), ("🎧",AppString.headphones.rawValue,"headphones")
         ])
         // 기존 등록 ID와 즐겨찾기는 그대로 유지하며 신규 도안을 앞에 표시합니다.
         return StickerGIFLibrary.entries + StickerPackLibrary.entries + result
@@ -116,19 +116,20 @@ enum StickerCatalog {
     private static let entriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
 
     static func filtered(category: String, search: String, recent: [String], favorites: [String]) -> [StickerCatalogEntry] {
+        let category = FrameLocalization.canonicalKey(for: category)
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let source: [StickerCatalogEntry]
         func ordered(_ ids: [String]) -> [StickerCatalogEntry] {
             ids.compactMap { entriesByID[$0] }
         }
         switch category {
-        case "인기": source = query.isEmpty ? ordered(popular) : entries
-        case "전체": source = entries
-        case "신규": source = entries.filter { $0.isGIF || $0.id.hasPrefix("pack:extra2-") }
-        case "최근": source = ordered(recent)
-        case "즐겨찾기": source = ordered(favorites)
-        case "움직이는": source = entries.filter(\.animated)
-        case "GIF": source = entries.filter(\.isGIF)
+        case AppString.popular.rawValue: source = query.isEmpty ? ordered(popular) : entries
+        case AppString.all.rawValue: source = entries
+        case AppString.new_113ce1.rawValue: source = entries.filter { $0.isGIF || $0.id.hasPrefix("pack:extra2-") }
+        case AppString.recent.rawValue: source = ordered(recent)
+        case AppString.favorites.rawValue: source = ordered(favorites)
+        case AppString.animated.rawValue: source = entries.filter(\.animated)
+        case AppString.gif.rawValue: source = entries.filter(\.isGIF)
         default: source = entries.filter { $0.category == category }
         }
         return source.filter { $0.matches(search: query) }

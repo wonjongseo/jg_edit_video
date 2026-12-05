@@ -134,13 +134,13 @@ extension EditorView {
         }
         do {
             if addingVideoLayer, let count = pendingVideoLayout.requiredMediaCount, urls.count != count {
-                importError = "레이아웃에 필요한 미디어 개수를 확인해 주세요."
+                importError = AppString.checkTheMediaCountRequiredForTheLayout.rawValue
                 return
             }
             imported = try await library.importClips(from: urls, projectID: projectID)
             try Task.checkCancellation()
             guard editorProject == revision else {
-                importError = FrameLocalization.text("삽입 위치가 변경되었습니다. 다시 선택해 주세요.")
+                importError = AppString.theInsertionPositionChangedPleaseSelectItAgain.localized
                 return
             }
             if addingVideoLayer {
@@ -148,14 +148,14 @@ extension EditorView {
             } else {
                 var updated = project
                 guard let time = updated.insertMainMedia(imported, before: mainInsertionBeforeID) else {
-                    importError = "삽입 위치가 변경되었습니다. 다시 선택해 주세요."
+                    importError = AppString.theInsertionPositionChangedPleaseSelectItAgain.rawValue
                     return
                 }
                 pushUndo(); project = updated
                 timelineViewportOffset = 0; selectedClipID = imported.first?.id
                 selectedTrack = nil; pipSelection = nil; overlaySelection = nil
                 mainClipTool = .actions; mainClipSpeedDraft = nil
-                activeTool = "자르기"; playhead = time
+                activeTool = .trim; playhead = time
             }
             accepted = true; persist(); refreshPreview()
         } catch is CancellationError { }
@@ -166,12 +166,12 @@ extension EditorView {
         let start = videoLayoutInsertionTime ?? min(playhead,max(0,project.duration-0.1))
         guard let layers = pendingVideoLayout.layers(from:clips,start:start,projectDuration:project.duration,splitRatio:pendingVideoLayoutRatio),
               let first = layers.first else {
-            importError = "레이아웃에 필요한 미디어 개수와 삽입 시간을 확인해 주세요."
+            importError = AppString.checkTheMediaCountAndInsertionTimeRequiredForTheLayout.rawValue
             return false
         }
         pushUndo()
         project.videoLayers = (project.videoLayers ?? []) + layers
-        activeTool = "영상 레이어"; inspectorOpen = true
+        activeTool = .videoLayer; inspectorOpen = true
         pipSelection = first.id; selectedTrack = .pip(first.id); overlaySelection = nil
         contextualMoreTrack = nil
         return true
@@ -187,14 +187,14 @@ extension EditorView {
             } else {
                 var updated = project
                 guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID) else {
-                    importError = "삽입 위치가 변경되었습니다. 다시 선택해 주세요."; return
+                    importError = AppString.theInsertionPositionChangedPleaseSelectItAgain.rawValue; return
                 }
                 pushUndo(); project = updated
                 timelineViewportOffset = 0
                 selectedClipID = clips.first?.id
                 selectedTrack = nil; pipSelection = nil; overlaySelection = nil
                 mainClipTool = .actions; mainClipSpeedDraft = nil
-                activeTool = "자르기"; playhead = insertionTime
+                activeTool = .trim; playhead = insertionTime
             }
             persist(); refreshPreview()
         } catch { importError = error.localizedDescription }
@@ -213,14 +213,14 @@ extension EditorView {
             }
             var updated = project
             guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID) else {
-                importError = "삽입 위치가 변경되었습니다. 다시 선택해 주세요."; return
+                importError = AppString.theInsertionPositionChangedPleaseSelectItAgain.rawValue; return
             }
             pushUndo(); project = updated
             timelineViewportOffset = 0
             selectedClipID = clips.first?.id
             selectedTrack = nil; pipSelection = nil; overlaySelection = nil
             mainClipTool = .actions; mainClipSpeedDraft = nil
-            activeTool = "자르기"
+            activeTool = .trim
             playhead = insertionTime
             persist()
             refreshPreview()

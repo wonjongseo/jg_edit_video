@@ -35,21 +35,21 @@ struct ExportBenchmark: Equatable {
     }
 
     var memoryLabel: String {
-        peakSampledMemory > 0 ? FrameLocalization.byteCount(peakSampledMemory, style: .memory) : FrameLocalization.text("측정 불가")
+        peakSampledMemory > 0 ? FrameLocalization.byteCount(peakSampledMemory, style: .memory) : AppString.unavailable.localized
     }
     var summary: String {
-        let thermal = FrameLocalization.text(["정상","주의","높음","위험"][min(3, max(0, highestThermalState))])
+        let thermal = FrameLocalization.text([AppString.normal_35688a.rawValue,AppString.caution.rawValue,AppString.high.rawValue,AppString.critical.rawValue][min(3, max(0, highestThermalState))])
         let speed = encodingSeconds > 0 ? duration / encodingSeconds : 0
         let output = FrameLocalization.byteCount(bytes, style: .file)
-        let route = sourceTransfer == .copyMP4 ? FrameLocalization.text("원본 복사 (재인코딩 없음)") :
-            (sourceTransfer == .remuxMP4 ? FrameLocalization.text("원본 스트림 유지 (재인코딩 없음)") : FrameLocalization.text("비트레이트 지정 인코딩"))
-        let render = renderRequests > 0 ? FrameLocalization.format("합성 요청 %d회 · 평균 %.2fms · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : FrameLocalization.text("시스템 합성 경로 (커스텀 요청 없음)")
+        let route = sourceTransfer == .copyMP4 ? AppString.copyOriginalNoReEncoding.localized :
+            (sourceTransfer == .remuxMP4 ? AppString.keepSourceStreamsNoReEncoding.localized : AppString.encodingAtTargetBitrate.localized)
+        let render = renderRequests > 0 ? AppString.valueCompositionRequestsMeanValueMsP50ValueMsP95ValueMsMaxValueMs.format( renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : AppString.systemCompositionNoCustomRequests.localized
         return [
-            FrameLocalization.format("결과: %@×%@ · %.2f fps · %.2f초 · %@", String(width), String(height), actualFPS, duration, output),
+            AppString.resultValueValueValueFpsValueSValue.format( String(width), String(height), actualFPS, duration, output),
             videoFormat + " · " + String(format: "%.2f", videoBitrateMbps) + " Mbps · " + route,
-            FrameLocalization.text("목표 영상 비트레이트") + " " + String(format: "%.2f", targetVideoBitrateMbps) + " Mbps",
-            FrameLocalization.format("준비 %.1f초 · 인코딩/대기 %.1f초 · 검증 %.1f초", preparationSeconds, encodingSeconds, validationSeconds),
-            FrameLocalization.format("인코딩 기준 실시간 대비 %.2f배 · 관측 최대 메모리 %@ · 최고 발열 상태 %@", speed, memoryLabel, thermal),
+            AppString.targetVideoBitrate.localized + " " + String(format: "%.2f", targetVideoBitrateMbps) + " Mbps",
+            AppString.preparationValueSEncodingWaitValueSValidationValueS.format( preparationSeconds, encodingSeconds, validationSeconds),
+            AppString.encodingSpeedValueRealTimePeakObservedMemoryValueHighestTher_25ce0d.format( speed, memoryLabel, thermal),
             render
         ].joined(separator: "\n")
     }
@@ -80,11 +80,11 @@ enum ExportStage: Equatable {
     var title: String {
         switch self {
         case .preparing(let detail): return FrameLocalization.text(detail)
-        case .waiting: return FrameLocalization.text("인코더 준비 중…")
-        case .encoding: return FrameLocalization.text("영상 내보내는 중…")
-        case .validating: return FrameLocalization.text("결과 영상 확인 중…")
-        case .cancelling: return FrameLocalization.text("내보내기 취소 및 정리 중…")
-        case .finished: return FrameLocalization.text("내보내기 완료")
+        case .waiting: return AppString.preparingEncoder.localized
+        case .encoding: return AppString.exportingVideo.localized
+        case .validating: return AppString.validatingOutput.localized
+        case .cancelling: return AppString.cancellingAndCleaningUp.localized
+        case .finished: return AppString.exportComplete.localized
         }
     }
 }
@@ -111,7 +111,7 @@ struct ExportActivity: Equatable {
 
     var percent: String {
         if progress >= 1 { return "100%" }
-        if progress > 0 && progress < 0.001 { return FrameLocalization.text("0.1% 미만") }
+        if progress > 0 && progress < 0.001 { return AppString.lessThan01.localized }
         return String(format: "%.1f%%", floor(min(progress, 0.999) * 1000) / 10)
     }
 }
@@ -163,7 +163,7 @@ final class MainActorAssetExportOperation {
 final class VideoExporter: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var isExporting = false
-    @Published private(set) var stage: ExportStage = .preparing("미디어 확인 중…")
+    @Published private(set) var stage: ExportStage = .preparing(AppString.checkingMedia.rawValue)
     @Published private(set) var elapsed: TimeInterval = 0
     @Published private(set) var writtenBytes: Int64 = 0
     @Published private(set) var composedRequests = 0
@@ -222,7 +222,7 @@ final class VideoExporter: ObservableObject {
         guard settings.isValid else { throw ExportError.unsupportedVideoSettings }
         guard [0, 24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
         cancellationRequested = false; backgroundExpired = false; diskExhausted = false
-        isExporting = true; stage = .preparing("미디어 확인 중…"); progress = 0
+        isExporting = true; stage = .preparing(AppString.checkingMedia.rawValue); progress = 0
         elapsed = 0; writtenBytes = 0; composedRequests = 0; composedTime = 0; waitingForProgress = false
         benchmark = ExportBenchmark()
         exportID = UUID()
@@ -287,7 +287,7 @@ final class VideoExporter: ObservableObject {
                 waitingForProgress = !cancellationRequested && stage != .validating &&
                     activity.isWaiting(now: now)
                 switch ProcessInfo.processInfo.thermalState {
-                case .serious, .critical: thermalWarning = "기기가 뜨겁습니다. 처리 속도가 느려질 수 있습니다."
+                case .serious, .critical: thermalWarning = AppString.theDeviceIsHotProcessingMaySlowDown.rawValue
                 default: thermalWarning = nil
                 }
                 if now >= nextDiskCheck, !cancellationRequested {
@@ -330,7 +330,7 @@ final class VideoExporter: ObservableObject {
         var plan = try ExportPlan.make(analysis: analysis, canvas: project.canvas, quality: quality, frameRate: frameRate, settings: settings)
         estimatedBytes = plan.estimatedBytes
         if plan.estimatedBytes > max(0, (Self.availableSpace(directory) ?? Int64.max) - reserve) {
-            storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
+            storageWarning = AppString.storageMayBeInsufficientActualFileSizeDependsOnTheVideoContent.rawValue
         }
         let safeName = project.name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         let destination = directory.appendingPathComponent("\(String(safeName.prefix(80)).isEmpty ? "FRAME" : String(safeName.prefix(80)))-\(UUID().uuidString).mp4")
@@ -398,7 +398,7 @@ final class VideoExporter: ObservableObject {
             estimatedBytes = plan.estimatedBytes
             if let available = Self.availableSpace(directory), plan.estimatedBytes > max(0, available - reserve) {
                 // 평균 bitrate는 보장된 용량이 아니므로 시작을 오판으로 차단하지 않고 경고/실시간 용량 검사.
-                storageWarning = "예상 저장 공간이 부족할 수 있습니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."
+                storageWarning = AppString.storageMayBeInsufficientActualFileSizeDependsOnTheVideoContent.rawValue
             } else { storageWarning = nil }
             stage = .waiting
             let job = ConfiguredVideoEncoding(result: result, destination: destination, settings: settings, plan: plan)
@@ -511,7 +511,7 @@ final class VideoExporter: ObservableObject {
 
 enum PhotosSaveError: LocalizedError {
     case permissionDenied
-    var errorDescription: String? { FrameLocalization.text("사진 보관함 저장 권한이 필요합니다.") }
+    var errorDescription: String? { AppString.permissionToSaveToPhotosIsRequired.localized }
 }
 
 // 합성 결과는 이 작업에서만 읽고 인코더는 단일 백그라운드 작업이 소유합니다.

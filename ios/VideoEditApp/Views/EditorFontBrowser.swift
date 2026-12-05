@@ -47,11 +47,11 @@ struct TextFontBrowser: View {
                     ForEach(ordered) { choice in
                         VStack(spacing: 0) {
                             if choice.id == recent.first?.id {
-                                Text(FrameLocalization.text("최근 사용")).font(.caption.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                                Text(AppString.recentlyUsed.localized).font(.caption.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                             }
                             if !recent.isEmpty, choice.id == ordered.dropFirst(recent.count).first?.id {
-                                Text(FrameLocalization.text("전체")).font(.caption.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                                Text(AppString.all.localized).font(.caption.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                             }
                             Button {
@@ -62,13 +62,13 @@ struct TextFontBrowser: View {
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(verbatim: choice.file == nil ? FrameLocalization.text(choice.title) : choice.title).font(.system(size: EditorPlatformUI.label(13), weight: .medium))
                                             .foregroundStyle(AppTheme.primaryText)
-                                        Text(verbatim: current.text?.isEmpty == false ? String((current.text ?? "").prefix(22)) : FrameLocalization.text("Aa 한글 日本語"))
+                                        Text(verbatim: current.text?.isEmpty == false ? String((current.text ?? "").prefix(22)) : AppString.aaHello.localized)
                                             .font(choice.name.map { Font.custom($0, size: 23) } ?? Font.system(size: 23, weight: .semibold))
                                             .foregroundStyle(AppTheme.primaryText).lineLimit(1)
                                     }
                                     Spacer()
                                     if choice.file != nil {
-                                        Image(systemName: "doc").foregroundStyle(AppTheme.secondaryText).accessibilityLabel(FrameLocalization.text("가져온 글꼴"))
+                                        Image(systemName: "doc").foregroundStyle(AppTheme.secondaryText).accessibilityLabel(AppString.importedFonts.localized)
                                     }
                                     if choice.matches(current) { Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
                                 }.contentShape(Rectangle()).padding(.vertical, 4)
@@ -81,10 +81,10 @@ struct TextFontBrowser: View {
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "font.all", search: search),
                                    validIDs: visibleChoices.map(\.id), preserveViewIdentity: true)
                 .scrollDismissesKeyboard(.interactively)
-            .searchable(text: $search, prompt: Text(FrameLocalization.text("글꼴 검색")))
-            .navigationTitle(FrameLocalization.text("모든 글꼴"))
+            .searchable(text: $search, prompt: Text(AppString.searchFonts.localized))
+            .navigationTitle(AppString.allFonts.localized)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { EditorHeaderActionButton(.cancel, label: "글꼴 목록 닫기") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { EditorHeaderActionButton(.cancel, label: AppString.closeFontList.rawValue) { dismiss() } } }
         }
     }
 }

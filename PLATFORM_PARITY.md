@@ -462,3 +462,8 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 ## 2026-12-05 — v1.1.107 QA-44 (현지화)
 - Apple 공통 브랜치 `fix/apple-korean-hardcoding-audit`: iPhone/iPad/Mac의 앱 표시 경로·동적 문구·locale 일치, 프로젝트/사용자 텍스트 불변. 정적 통과, SDK/실화면 및 기기별 언어 전환 확인 대기.
 - Android: 동일 의미의 현지화 요구 유지, 이번 개발은 보류.
+
+
+## 2026-12-05 — v1.1.108
+
+- QA-45: Apple 공통 Swift에서 타입 기반 AppString/의미 enum으로 표시와 ID를 분리한다. Android는 보류하고 재개 시 동일 의미와 안정적 ID 원칙을 적용한다.

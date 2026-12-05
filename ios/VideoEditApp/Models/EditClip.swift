@@ -2,6 +2,19 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+enum AdvancedTimeAction: String, Codable, Identifiable, CaseIterable {
+    case curve, reverse, freeze
+    var titleKey: AppString {
+        switch self {
+        case .curve: return .speedCurve
+        case .reverse: return .reverse
+        case .freeze: return .freezeFrame
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
+    var id:String {rawValue}
+}
+
 struct EditClip: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var fileName: String
@@ -50,9 +63,19 @@ struct EditClip: Identifiable, Codable, Equatable {
     var advancedChroma: AdvancedChroma? = nil
     var automaticCutout: String? = nil
     var derivedEditLabel: String? = nil
-    // 저장된 편집 종류를 바꾸지 않고 현재 선택 언어로 화면에 표시합니다.
+    // 이전 프로젝트의 한국어/구 표시 키와 신규 ASCII ID를 모두 읽습니다.
+    var derivedEditType: AdvancedTimeAction? {
+        get {
+            guard let value = derivedEditLabel else { return nil }
+            if let action = AdvancedTimeAction(rawValue: value) { return action }
+            let key = FrameLocalization.canonicalKey(for: value)
+            return AdvancedTimeAction.allCases.first { $0.displayKey == key }
+        }
+        set { derivedEditLabel = newValue?.rawValue }
+    }
     func displayDerivedEditLabel(language: String? = nil) -> String? {
-        derivedEditLabel.map { FrameLocalization.text($0, language: language) }
+        if let action = derivedEditType { return action.titleKey.localized(language: language) }
+        return derivedEditLabel.map { FrameLocalization.text($0, language: language) }
     }
     var transitionOut: String? = nil
     var transitionTarget: UUID? = nil
@@ -105,7 +128,7 @@ struct EditClip: Identifiable, Codable, Equatable {
     var originalAudioSettings: LinkedOriginalAudioSettings? = nil
     var originalAudioDetached: Bool? = nil
 
-    func linkedOriginalCue(at timelineStart: Double, laneID: UUID, label: String = "원본 소리",
+    func linkedOriginalCue(at timelineStart: Double, laneID: UUID, label: String = AppString.originalAudio_dcb39d.rawValue,
                            sourceStart: Double? = nil, sourceEnd: Double? = nil) -> AudioCue? {
         let from = sourceStart ?? start
         let to = sourceEnd ?? end

@@ -126,12 +126,12 @@ struct ProjectSyncPreferences: Codable, Equatable {
     // OS/네트워크 상태는 호출자가 공급하므로 정책 자체를 기기 없이 검증할 수 있습니다.
     func waitReason(editing: Bool, connected: Bool, unmetered: Bool, lowPower: Bool,
                     hot: Bool, charging: Bool, supportsCharging: Bool, automatic: Bool) -> String? {
-        if editing { return "편집 종료 후 동기화" }
-        if !connected { return "네트워크 연결 대기" }
-        if wifiOnly && !unmetered { return "Wi-Fi 연결 대기" }
-        if automatic && lowPower { return "저전력 모드 해제 대기" }
-        if automatic && hot { return "기기 온도 안정화 대기" }
-        if chargingOnly && supportsCharging && !charging { return "충전 연결 대기" }
+        if editing { return AppString.waitingForEditingToFinish.rawValue }
+        if !connected { return AppString.waitingForANetworkConnection.rawValue }
+        if wifiOnly && !unmetered { return AppString.waitingForWiFi.rawValue }
+        if automatic && lowPower { return AppString.waitingForLowPowerModeToEnd.rawValue }
+        if automatic && hot { return AppString.waitingForDeviceToCoolDown.rawValue }
+        if chargingOnly && supportsCharging && !charging { return AppString.waitingForCharging.rawValue }
         return nil
     }
 }
@@ -214,14 +214,27 @@ enum ProjectSyncUploadState: Equatable, Sendable {
 }
 
 enum ProjectSyncStatus: String {
-    case notLinked = "동기화 제외"
-    case paused = "동기화 일시 중지"
-    case syncing = "동기화 중"
-    case failed = "동기화 실패"
-    case waiting = "동기화 대기"
-    case conflict = "편집 버전 확인 필요"
-    case remoteUpdate = "동기화 필요"
-    case complete = "동기화 완료"
+    case notLinked
+    case paused
+    case syncing
+    case failed
+    case waiting
+    case conflict
+    case remoteUpdate
+    case complete
+    var titleKey: AppString {
+        switch self {
+        case .notLinked: return .excludedFromSync
+        case .paused: return .syncPaused
+        case .syncing: return .syncing
+        case .failed: return .syncFailed
+        case .waiting: return .waitingToSync
+        case .conflict: return .reviewEditVersions
+        case .remoteUpdate: return .syncNeeded
+        case .complete: return .synced
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
 
     static func preliminary(link: ProjectSyncLink?, enabled: Bool, working: Bool,
                             upload: ProjectSyncUploadState?, failed: Bool) -> Self? {

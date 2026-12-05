@@ -16,11 +16,11 @@ for name, source in views.items():
         assert not re.search(r'(?:Text|Label|Button|accessibilityLabel|navigationTitle|alert)\(\s*"[^"]*[가-힣][^"]*"\s*\+', line), (name, number, line)
         if 'FrameLocalization.' not in line and 'LocalizedStringKey' not in line:
             assert not re.search(r'(?:Text|Label|Button|alert)\([^"\n]*\?\s*"[^"]*[가-힣]', line), (name, number, line)
-assert 'FrameLocalization.format("%@ 처리 중"' in views["EditorVideoEditing"]
-assert 'FrameLocalization.text(request.action.rawValue)' in views["EditorVideoEditing"]
-assert 'FrameLocalization.format("모든 클립 (%lld)"' in views["EditorCanvas"]
+assert 'AppString.processingValue.format(' in views["EditorVideoEditing"]
+assert 'request.action.titleKey.localized' in views["EditorVideoEditing"]
+assert 'AppString.allClipsValue.format(' in views["EditorCanvas"]
 assert 'FrameLocalization.format(format, value * multiplier)' in views["EditorAudioComponents"]
-assert 'FrameLocalization.text(group.rawValue)' in views["EditorTimeline"]
+assert 'group.titleKey.localized' in views["EditorTimeline"]
 
 overlay = read("Models/OverlayModels.swift")
 animation = read("Models/StickerCatalogModels.swift")
@@ -30,8 +30,8 @@ assert "cache.source == animationKeyframeSource(duration: duration)" in animatio
 assert "computeConvertedAnimationTracks(duration: duration)" in animation
 assert "refreshAnimationKeyframes(duration: project.duration)" in views["EditorText"]
 assert "convertedAnimationTracks(duration: projectDuration) ?? item.visualTracks" in timeline
-assert 'Button(FrameLocalization.text("키프레임 편집"), systemImage: "diamond")' in views["EditorStickers"]
-assert 'Button(FrameLocalization.text("저장 후 키프레임 편집")' not in views["EditorStickers"]
+assert 'Button(AppString.keyframeEditor.localized, systemImage: "diamond")' in views["EditorStickers"]
+assert 'Button(AppString.editKeyframesAfterSaving.localized' not in views["EditorStickers"]
 assert 'Button("저장 후 키프레임 편집"' not in views["EditorStickers"]
 assert "overlayMotionFromSticker = sticker" in views["EditorStickers"]
 assert "overlayMotionFromSticker == true" in views["EditorPersistence"]
@@ -50,14 +50,14 @@ assert "audition.stop()" in views["EditorSubtitleViews"]
 assert "subjectTracking?.removing(from: visualTracks)" in overlay
 assert "generatedByTime[point.time]?.contains(point)" in overlay
 assert "applied: item.subjectTrackingApplied" in views["EditorLayerTools"]
-assert 'mainClipAction("추적 해제"' in views["EditorLayerTools"]
+assert 'mainClipAction(.removeTracking' in views["EditorLayerTools"]
 
 home = views["HomeView"]
 assert "coverLocalTime(for: request.clip)" in home
 assert "time: plane.start + localTime" in home
 assert "workingSize: renderSize, outputSize: outputSize, localTime: localTime" in home
 assert "time: time ?? plane.start" in read("Media/FrameRenderPipeline.swift")
-assert 'if title == "캔버스", selectedTrack == nil, let clip = selectedClip' in views["EditorVideoEditing"]
+assert 'if title == .canvas, selectedTrack == nil, let clip = selectedClip' in views["EditorVideoEditing"]
 assert "layer != nil || $0 != .delete" in views["EditorVideoEditing"]
 for name in ("EditorSpeedPanel", "EditorAudioSpeedView", "AdvancedEditorPanels"):
     assert "EditorRateControls(" in views[name]

@@ -161,7 +161,7 @@
 ## 모든 신규 텍스트의 다국어 지원 (v1.1.86, 필수)
 
 - Apple 신규 화면/기능/카탈로그는 버튼, 문구, 오류, 진행/상태, 설명, 접근성, 검색 표시를 한국어·영어·일본어·중국어 간체·스페인어·프랑스어·독일어 7개 리소스에 같은 커밋으로 등록한다. 번역을 후순위로 미루거나 동일 한국어 문구로 복사하지 않는다.
-- 화면에 표시할 문장은 전체 포맷 키를 사용하고 값 순서/타입을 보존한다. SwiftUI의 LocalizedStringKey 혹은 FrameLocalization.text/format을 사용한다. 저장 ID·파일명·사용자 입력·원본 데이터는 번역하지 않는다. 검색은 원래 키와 번역된 표시 이름 모두 유지한다.
+- 화면에 표시할 문장은 전체 포맷 키를 사용하고 값 순서/타입을 보존한다. AppString의 타입화된 키와 localized/format을 사용한다(QA-45). 저장 ID·파일명·사용자 입력·원본 데이터는 번역하지 않는다. 검색은 원래 키와 번역된 표시 이름 모두 유지한다.
 - 커밋 전 `python3 ios/scripts/verify_localizations.py` 를 실행하고 신규 누락 0개를 확인한다. 실제 UI에 표시되지 않는 새 내부 상수만 해당 줄에 `// l10n-ignore: 구체적 이유`를 표기할 수 있다. 기존 후보 JSON을 늘려 신규 실패를 숨기지 않는다. 새로운 카탈로그 파일 형식 추가 시 검사를 함께 확장한다.
 - `--report-missing`의 기존 후보를 지속적으로 줄이고 `--strict-complete` 통과, Apple SDK 빌드 및 7개 언어 화면 검증 전에는 완전 현지화/출시 완료를 주장하지 않는다. Android는 사용자 보류 유지.
 
@@ -261,5 +261,11 @@
 
 
 ## 2026-12-05 — v1.1.107 QA-44
-- 앱 소유 UI 문구는 `FrameLocalization.text/format/catalogText`로 명시적으로 현지화한다. 동적 사용자 데이터는 `Text(verbatim:)` 등으로 그대로 표시한다. 번역 키 등록 검사 외에 `verify_korean_display_routes.py`로 실제 표시 호출과 간접 표시 경로를 검증한다. 포맷 인자와 저장 라벨/ID는 호환성을 유지한다.
+- 앱 소유 UI 문구는 `AppString`으로 명시적으로 현지화한다(QA-45 우선). 동적 사용자 데이터는 `Text(verbatim:)` 등으로 그대로 표시한다. 번역 키 등록 검사 외에 `verify_korean_display_routes.py`로 실제 표시 호출과 간접 표시 경로를 검증한다. 포맷 인자와 저장 라벨/ID는 호환성을 유지한다.
 - locale 변경은 공통 화면 환경에서 관찰하며 뷰 ID 교체로 편집 초안·스크롤 상태를 초기화하지 않는다. 정적 통과와 Apple SDK/실화면 검증을 구별한다.
+
+
+## 2026-12-05 — v1.1.108 QA-45
+- Apple 앱 소유 고정 문구는 `AppString.speedCurve.localized`, `AppString.originalVideoAudio.format(...)`처럼 타입화한다. `LocalizationKeys.json`의 영구 영어 키/Swift 멤버를 고정하고 번역 변경 시 변경하지 않는다. 신규 문구는 매니페스트와 7개 리소스에 등록 후 `python3 ios/scripts/generate_app_strings.py`로 생성한다. 과거 별칭이 없는 새 키는 매니페스트 항목 이름에도 동일 영어 키를 사용한다. 생성된 Swift 선언을 손으로 편집하지 않는다.
+- 도구·탭·편집 종류·카테고리·동기화 상태는 의미 있는 enum/영어 ID로 판정한다. `titleKey`는 표시 전용, 사용자 언어/표시 문구를 기능 분기나 신규 저장 ID로 쓰지 않는다. 기존 프로젝트/즐겨찾기/최근 사용의 과거 ID는 호환 변환으로 읽고 원본 파일명 및 사용자 정의 텍스트는 보존한다.
+- 동적 카탈로그/기존 데이터는 `FrameLocalization`의 호환 경계에서 처리하고 UI 호출부에서 한국어 별칭을 직접 쓰지 않는다. 새 코드 검사 `verify_typed_localization.py`, 기존 QA-44/7개 언어 검사와 전체 정적 회귀를 모두 실행한다. SDK/실기기 및 성능 측정과 정적 검증을 구분한다. Android 보류 유지.

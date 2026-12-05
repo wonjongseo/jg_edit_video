@@ -32,7 +32,7 @@ struct EditProject: Identifiable, Codable, Hashable {
         var cursor = 0.0
         var result: [AudioCue] = []
         for (index, clip) in clips.enumerated() {
-            if let cue = clip.linkedOriginalCue(at: cursor, laneID: id, label: FrameLocalization.format("영상 %@ · 원본 소리", String(index + 1), language: "ko")) {
+            if let cue = clip.linkedOriginalCue(at: cursor, laneID: id, label: AudioCue.originalLabel(index: index + 1)) {
                 result.append(cue)
             }
             cursor += clip.duration
@@ -91,7 +91,7 @@ struct EditProject: Identifiable, Codable, Hashable {
         var clip = clips[index]
         clip.originalAudioDetached = nil
         let start = clips.prefix(index).reduce(0.0) { $0 + $1.duration }
-        return clip.linkedOriginalCue(at: start, laneID: id, label: FrameLocalization.format("영상 %@ · 원본 소리", String(index + 1), language: "ko"))
+        return clip.linkedOriginalCue(at: start, laneID: id, label: AudioCue.originalLabel(index: index + 1))
     }
 
     // 사용자 확인 후 독립 오디오를 한 번에 원본 영상에 연결합니다.
@@ -155,7 +155,7 @@ struct EditProject: Identifiable, Codable, Hashable {
             let start = musicStart ?? 0
             let duration = sourceEnd - sourceStart
             if duration.isFinite, duration > 0, start < range.upperBound, start + duration > range.lowerBound {
-                let cue = AudioCue(file: file, label: "배경 음악", start: start, sourceStart: sourceStart, length: duration, volume: 0.25, kind: "music")
+                let cue = AudioCue(file: file, label: AppString.backgroundMusic.rawValue, start: start, sourceStart: sourceStart, length: duration, volume: 0.25, kind: "music")
                 cues = (cues ?? []) + [cue]
                 musicFile = nil
                 musicStart = nil
@@ -555,25 +555,34 @@ struct EditProject: Identifiable, Codable, Hashable {
 
 // 자동 편집은 분석과 확정을 분리합니다. 지원하지 않는 복합 타임라인은 변경하지 않습니다.
 enum SmartClipEditMode: String {
-    case silence = "무음·저음량 구간 제거"
-    case transients = "음량 급상승 분할"
-    case beats = "음악 박자 추정 분할"
-    case highlights = "화면·음량 변화 구간 추출"
+    case silence
+    case transients
+    case beats
+    case highlights
+    var titleKey: AppString {
+        switch self {
+        case .silence: return .removeSilentAndQuietSections
+        case .transients: return .splitAtVolumeSpikes
+        case .beats: return .splitAtEstimatedMusicBeats
+        case .highlights: return .extractVisualAndAudioActivity
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
 
-    static let sectionTitle = "분석 기반 편집"
+    static let sectionTitle = AppString.analysisBasedEditing.rawValue
 
     var removesTime: Bool { self == .silence || self == .highlights }
 
     var noCandidateMessage: String {
         switch self {
         case .silence:
-            return "설정한 무음·저음량 기준에 맞는 안전한 제거 구간이 없습니다. 전체가 조용하거나 한 번에 처리할 구간이 너무 많으면 삭제하지 않습니다."
+            return AppString.noSafeRemovalMatchesTheSelectedSilenceCriteriaNothingIsRemov_2e5121.rawValue
         case .transients:
-            return "분할할 만큼 뚜렷한 음량 급상승 지점을 찾지 못했습니다."
+            return AppString.noAudioPeaksStrongEnoughToSplitWereFound.rawValue
         case .beats:
-            return "반복되는 박자를 추정할 수 없습니다. 선택 구간에 3초 이상 일정한 리듬이 있는 소리를 넣고 다시 분석해 주세요."
+            return AppString.noRepeatingBeatCouldBeEstimatedAddAtLeast3SecondsOfSteadyRhy_1882ec.rawValue
         case .highlights:
-            return "추출할 만큼 뚜렷한 화면 변화 또는 음량이 높은 구간을 찾지 못했습니다. 4초 이상의 영상에서 분석할 수 있습니다."
+            return AppString.noSufficientlyStrongSceneChangesOrLoudSegmentsWereFoundAnaly_4dc1e3.rawValue
         }
     }
 }
@@ -651,10 +660,10 @@ struct SmartClipEditPlan: Identifiable {
     var summary: String {
         switch mode {
         case .silence, .highlights:
-            let basis = FrameLocalization.text(mode == .highlights ? " (화면 변화·음량 기준)" : " (원본 음량 기준)")
-            return FrameLocalization.format("%@%@ · %.2f초 제거 · %d개 구간 유지. 잠긴 레이어는 고정하고 나머지 레이어를 함께 편집합니다. 원본은 보존합니다.", FrameLocalization.text(mode.rawValue), basis, removedDuration, ranges.count)
-        case .beats: return FrameLocalization.format("%@개 비트 후보. 반복되는 음악 리듬을 추정합니다.", String(describing: ranges.count - 1))
-        case .transients: return FrameLocalization.format("%@개 소리 급상승 후보.", String(describing: ranges.count - 1))
+            let basis = FrameLocalization.text(mode == .highlights ? AppString.sceneChangeAndVolume.rawValue : AppString.originalVolume.rawValue)
+            return AppString.valueValueRemoveValueSKeepValueSegmentsLockedLayersStayFixed_c62174.format( mode.titleKey.localized, basis, removedDuration, ranges.count)
+        case .beats: return AppString.valueBeatCandidatesEstimatesRepeatingMusicalRhythm.format( String(describing: ranges.count - 1))
+        case .transients: return AppString.valueAudioPeakCandidates.format( String(describing: ranges.count - 1))
         }
     }
 }
@@ -665,12 +674,12 @@ extension EditProject {
     }
 
     func smartClipEditIssue(_ clip: EditClip, mode: SmartClipEditMode) -> String? {
-        guard clips.contains(clip) else { return "분석할 메인 영상을 다시 선택해 주세요." }
-        guard clip.duration.isFinite, clip.duration >= 0.4 else { return "분석할 영상이 너무 짧습니다. 0.4초 이상의 영상을 선택해 주세요." }
-        guard clip.originalAudioSettings?.locked != true else { return "원본 오디오가 잠겨 있습니다. 잠금을 해제한 후 다시 분석해 주세요." }
+        guard clips.contains(clip) else { return AppString.selectTheMainVideoToAnalyzeAgain.rawValue }
+        guard clip.duration.isFinite, clip.duration >= 0.4 else { return AppString.videoIsTooShortToAnalyzeSelectAtLeast04Seconds.rawValue }
+        guard clip.originalAudioSettings?.locked != true else { return AppString.originalAudioIsLockedUnlockItAndAnalyzeAgain.rawValue }
         if mode == .silence || mode == .transients {
-            guard clip.originalAudioDetached != true else { return "원본 오디오가 분리되어 있습니다. 원본 오디오를 연결한 후 다시 분석해 주세요." }
-            guard (clip.volume ?? 1) > 0 else { return "원본 오디오가 음소거되어 있습니다. 음량을 높인 후 다시 분석해 주세요." }
+            guard clip.originalAudioDetached != true else { return AppString.originalAudioIsDetachedReconnectItAndAnalyzeAgain.rawValue }
+            guard (clip.volume ?? 1) > 0 else { return AppString.originalAudioIsMutedIncreaseVolumeAndAnalyzeAgain.rawValue }
         }
         return nil
     }
@@ -694,7 +703,7 @@ extension EditProject {
         if let file = musicFile {
             let from = audioSourceStarts[file] ?? 0
             guard let end = audioSourceEnds[file], end > from else { return false }
-            audio.append(AudioCue(file: file, label: "배경 음악", start: musicStart ?? 0,
+            audio.append(AudioCue(file: file, label: AppString.backgroundMusic.rawValue, start: musicStart ?? 0,
                                   sourceStart: from, length: end - from, volume: 0.25, kind: "music"))
             musicFile = nil; musicStart = nil
         }

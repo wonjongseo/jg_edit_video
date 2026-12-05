@@ -46,13 +46,13 @@ assert "struct EditorResetLabel" in source("Views/Theme.swift")
 for filename, marker in [
     ("EditorVideoEditing", "mainClipResetRow(tool)"),
     ("EditorVideoEditing", "advancedVisualControls(draft, resetOnly: true)"),
-    ("EditorCanvas", 'if canvasTab == "크기 및 위치" { EditorResetRow'),
+    ("EditorCanvas", 'if canvasTab == .scaleAndPosition { EditorResetRow'),
     ("EditorVideoComponents", "EditorResetRow { draft.reset() }"),
     ("EditorAudio", "audioDetailResetRow(cue, tool: tool)"),
     ("EditorText", "textDesignResetRow"),
     ("EditorColor", "colorPersonalResetMenu"),
     ("EditorStickers", "EditorResetRow {"),
-    ("EditorLayerTools", 'beginTextMode(item, tab: "변형")'),
+    ("EditorLayerTools", 'beginTextMode(item, tab: .transform)'),
     ("EditorMotion", "motionResetConfirm = true"),
 ]:
     assert marker in source("Views/" + filename + ".swift"), filename

@@ -20,7 +20,7 @@ extension EditorView {
         pausePlayback()
         colorReturnPosition = (playhead, timelineViewportOffset)
         selectMainTimelineClip(clip)
-        activeTool = "필터"
+        activeTool = .filters
         colorDraft = ColorEditDraft(clip: clip)
         colorCompare = false; colorSearchFocused = false
         colorDraftLUTFiles = []
@@ -42,7 +42,7 @@ extension EditorView {
         pausePlayback()
         if keep {
             guard project.clips.contains(where: { $0 == draft.original }) else {
-                colorError = "편집 중 원본 클립이 변경되었습니다. 취소 후 다시 열어주세요."
+                colorError = AppString.sourceClipsChangedDuringEditingCancelAndReopen.rawValue
                 return
             }
             let updated = draft.applying(to: project.clips)
@@ -172,7 +172,7 @@ extension EditorView {
                       abs(playhead - time) < 0.025, !wantsPlayback else { return }
                 colorReferenceImage = UIImage(cgImage: frame); colorReferenceTime = time; colorReferenceKey = key
             } catch {
-                if !Task.isCancelled, colorReferenceToken == token { colorError = FrameLocalization.format("비교 프레임을 읽지 못했습니다: %@", error.localizedDescription); colorCompare = false }
+                if !Task.isCancelled, colorReferenceToken == token { colorError = AppString.couldNotReadComparisonFrameValue.format( error.localizedDescription); colorCompare = false }
             }
         }
     }
@@ -205,7 +205,7 @@ extension EditorView {
                     } else {
                         Image(systemName: "rectangle.split.2x1")
                     }
-                    Text(verbatim: colorCompare ? FrameLocalization.text("비교 중") : FrameLocalization.text("비교")).lineLimit(1)
+                    Text(verbatim: colorCompare ? AppString.comparing.localized : AppString.compare.localized).lineLimit(1)
                 }
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(colorCompare ? AppTheme.accentForeground : .white)
@@ -213,33 +213,33 @@ extension EditorView {
                 .background(colorCompare ? AppTheme.accent : Color.black.opacity(0.65), in: Capsule())
                 .frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel(FrameLocalization.text("보정 전후 비교"))
+                .accessibilityLabel(AppString.beforeAfter.localized)
                 .accessibilityAddTraits(colorCompare ? .isSelected : [])
             if colorCompare {
                 Menu {
                     Button {
                         colorComparePrevious = false; loadColorReference()
                     } label: {
-                        Label(FrameLocalization.text("원본"), systemImage: colorComparePrevious ? "circle" : "checkmark.circle.fill")
+                        Label(AppString.original.localized, systemImage: colorComparePrevious ? "circle" : "checkmark.circle.fill")
                     }
                     Button {
                         colorComparePrevious = true; loadColorReference()
                     } label: {
-                        Label(FrameLocalization.text("편집 전"), systemImage: colorComparePrevious ? "checkmark.circle.fill" : "circle")
+                        Label(AppString.beforeEditing.localized, systemImage: colorComparePrevious ? "checkmark.circle.fill" : "circle")
                     }
                     Divider()
                     Button {
                         colorCompareFull.toggle()
                     } label: {
-                        Label(colorCompareFull ? FrameLocalization.text("분할 비교") : FrameLocalization.text("전체 비교"), systemImage: "rectangle.split.2x1")
+                        Label(colorCompareFull ? AppString.splitComparison.localized : AppString.fullComparison.localized, systemImage: "rectangle.split.2x1")
                     }
-                    Button(FrameLocalization.text("비교 종료"), role: .cancel) { closeColorComparison() }
+                    Button(AppString.endComparison.localized, role: .cancel) { closeColorComparison() }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white).frame(width: 34, height: 34)
                         .background(.black.opacity(0.65), in: Circle())
                         .frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel(FrameLocalization.text("비교 방식 선택"))
+                }.accessibilityLabel(AppString.comparisonMode.localized)
             }
         }
     }
@@ -273,10 +273,10 @@ extension EditorView {
                     VStack {
                         Spacer()
                         HStack(spacing: 6) {
-                            Text(verbatim: colorComparePrevious ? FrameLocalization.text("편집 전") : FrameLocalization.text("원본"))
+                            Text(verbatim: colorComparePrevious ? AppString.beforeEditing.localized : AppString.original.localized)
                             if !colorCompareFull {
                                 Image(systemName: "arrow.left.and.right")
-                                Text(FrameLocalization.text("현재 보정"))
+                                Text(AppString.currentAdjustments.localized)
                             }
                         }.font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
                             .padding(5).background(.black.opacity(0.65), in: Capsule())
@@ -323,7 +323,7 @@ extension EditorView {
         guard let grade = colorDraft?.grade else { return }
         do {
             let saved = try library.saveColorPreset(name: colorPresetName, grade: grade, projectID: project.id)
-            colorSavedPresets.insert(saved, at: 0); colorTab = "내 필터"
+            colorSavedPresets.insert(saved, at: 0); colorTab = .myFilters
         } catch { colorError = error.localizedDescription }
     }
 
@@ -339,16 +339,16 @@ extension EditorView {
         VStack(spacing: 0) {
             colorModeHeader
             HStack(spacing: 5) {
-                ForEach([("필터", "camera.filters"), ("조정", "slider.horizontal.3"), ("내 필터", "heart.text.square")], id: \.0) { title, icon in
-                    fxTabButton(title, icon: icon, active: colorTab == title) {
+                ForEach([(EditorPanelTab.filters, "camera.filters"), (.colorAdjust, "slider.horizontal.3"), (.myFilters, "heart.text.square")], id: \.0) { title, icon in
+                    fxTabButton(title.displayKey, icon: icon, active: colorTab == title) {
                         if colorTab != title { colorSearchFocused = false; colorTab = title }
                     }
                 }
             }.padding(.horizontal, 8).padding(.vertical, 3)
-            if colorTab == "필터" {
+            if colorTab == .filters {
                 colorFilterBrowser
-            } else if colorTab == "조정" {
-                EditorResetRow(title: "보정 초기화") { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
+            } else if colorTab == .colorAdjust {
+                EditorResetRow(title: AppString.resetAdjustments.rawValue) { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
                 ScrollView { colorAdjustmentContent.padding(8) }
                     .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.adjust", category: colorAdvancedTab ? "advanced" : "basic"))
                     .frame(maxHeight: .infinity)
@@ -378,15 +378,15 @@ extension EditorView {
         .sheet(isPresented: $colorScopeSheet) { colorScopePicker }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.background)
-        .alert(FrameLocalization.text("내 필터 저장"), isPresented: $colorSavePrompt) {
-            TextField(FrameLocalization.text("필터 이름"), text: $colorPresetName)
-            Button(FrameLocalization.text("취소"), role: .cancel) {}
-            Button(FrameLocalization.text("저장")) { saveCurrentColorPreset() }
-        } message: { Text(FrameLocalization.text("현재 필터, 보정값, LUT를 내 필터에 저장합니다.")) }
-        .alert(FrameLocalization.text("내 필터 이름 변경"), isPresented: $colorRenamePrompt) {
-            TextField(FrameLocalization.text("필터 이름"), text: $colorPresetName)
-            Button(FrameLocalization.text("취소"), role: .cancel) { colorRenamingPreset = nil }
-            Button(FrameLocalization.text("저장")) {
+        .alert(AppString.saveMyFilter.localized, isPresented: $colorSavePrompt) {
+            TextField(AppString.filterName.localized, text: $colorPresetName)
+            Button(AppString.cancel.localized, role: .cancel) {}
+            Button(AppString.save.localized) { saveCurrentColorPreset() }
+        } message: { Text(AppString.saveCurrentFilterAdjustmentsAndLutToMyFilters.localized) }
+        .alert(AppString.renameMyFilter.localized, isPresented: $colorRenamePrompt) {
+            TextField(AppString.filterName.localized, text: $colorPresetName)
+            Button(AppString.cancel.localized, role: .cancel) { colorRenamingPreset = nil }
+            Button(AppString.save.localized) {
                 guard let preset = colorRenamingPreset else { return }
                 do {
                     let renamed = try library.renameColorPreset(preset, name: colorPresetName)
@@ -395,16 +395,16 @@ extension EditorView {
                 colorRenamingPreset = nil
             }
         }
-        .alert(FrameLocalization.text("색상 보정"), isPresented: Binding(get: { colorError != nil }, set: { if !$0 { colorError = nil } })) {
-            Button(FrameLocalization.text("확인"), role: .cancel) {}
+        .alert(AppString.colorCorrection.localized, isPresented: Binding(get: { colorError != nil }, set: { if !$0 { colorError = nil } })) {
+            Button(AppString.ok.localized, role: .cancel) {}
         } message: { Text(FrameLocalization.text(colorError ?? "")) }
     }
 
     var colorModeHeader: some View {
-        EditorWorkspaceHeader(title: "필터 및 보정") {
-            EditorHeaderActionButton(.cancel, label: "필터 편집 취소") { finishColorMode(keep: false) }
+        EditorWorkspaceHeader(title: AppString.filtersAndAdjustments.rawValue) {
+            EditorHeaderActionButton(.cancel, label: AppString.cancelFilterEditing.rawValue) { finishColorMode(keep: false) }
         } trailing: {
-            EditorHeaderActionButton(.confirm, label: "필터 편집 완료") { finishColorMode(keep: true) }
+            EditorHeaderActionButton(.confirm, label: AppString.finishFilterEditing.rawValue) { finishColorMode(keep: true) }
         }
     }
 
@@ -417,18 +417,18 @@ extension EditorView {
             if browseMemory.color.searchVisible {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12))
-                    TextField(FrameLocalization.format("%@개 필터 검색", String(describing: ColorFilterCatalog.entries.count)), text: $browseMemory.color.query)
+                    TextField(AppString.searchValueFilters.format( String(describing: ColorFilterCatalog.entries.count)), text: $browseMemory.color.query)
                         .font(.system(size: 12)).focused($colorSearchFocused).submitLabel(.search)
                         .onSubmit { colorSearchFocused = false }
                     if !browseMemory.color.query.isEmpty {
                         Button { browseMemory.color.query = "" } label: {
                             Image(systemName: "xmark.circle.fill").frame(width: 30, height: 34)
-                        }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("검색어 지우기"))
+                        }.buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
                     }
                 }.padding(.horizontal, 8).frame(height: 34)
                     .foregroundStyle(AppTheme.secondaryText)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-                Button(FrameLocalization.text("닫기")) { resetColorSearch() }
+                Button(AppString.close.localized) { resetColorSearch() }
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
                     .buttonStyle(.plain).frame(minWidth: 38, minHeight: 36)
             } else {
@@ -446,13 +446,13 @@ extension EditorView {
                     }.scrollTargetLayout()
                 }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.categories"), anchor: .leading)
                 if colorSourceLoading && colorSource == nil {
-                    ProgressView().controlSize(.small).accessibilityLabel(FrameLocalization.text("영상 프레임 준비 중"))
+                    ProgressView().controlSize(.small).accessibilityLabel(AppString.preparingVideoFrame.localized)
                 } else if colorSourceError {
                     Button { loadColorThumbnailFrame() } label: {
                         Image(systemName: "arrow.clockwise.circle").font(.system(size: 17))
                             .frame(width: 32, height: 36)
                     }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
-                        .accessibilityLabel(FrameLocalization.text("영상 프레임 다시 불러오기"))
+                        .accessibilityLabel(AppString.reloadVideoFrame.localized)
                 }
                 Button {
                     browseMemory.color.searchVisible = true; colorSearchFocused = true
@@ -460,7 +460,7 @@ extension EditorView {
                     Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
                         .frame(width: 36, height: 34)
                         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-                }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).accessibilityLabel(FrameLocalization.text("필터 검색"))
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).accessibilityLabel(AppString.searchFilters.localized)
             }
         }.padding(.horizontal, 8)
     }
@@ -493,7 +493,7 @@ extension EditorView {
                     ColorFilterThumbnail(key: "builtin:" + (id ?? "original"), grade: thumbnailGrade, lutURL: nil, source: colorSource)
                         .frame(height: EditorPlatformUI.sample(62))
                         .clipShape(RoundedRectangle(cornerRadius: 7))
-                    Text(FrameLocalization.text(entry?.title ?? "필터 없음")).font(.system(size: EditorPlatformUI.label(11), weight: selected ? .bold : .medium))
+                    Text(FrameLocalization.text(entry?.title ?? AppString.noFilter.rawValue)).font(.system(size: EditorPlatformUI.label(11), weight: selected ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 }.padding(5).frame(maxWidth: .infinity)
@@ -506,15 +506,15 @@ extension EditorView {
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(colorFavorites.contains(id) ? .pink : .white)
                         .frame(width: 30, height: 30)
                         .background(.black.opacity(0.62), in: Circle())
-                }.buttonStyle(.plain).padding(8).accessibilityLabel(FrameLocalization.text("즐겨찾기 변경"))
+                }.buttonStyle(.plain).padding(8).accessibilityLabel(AppString.changeFavorite.localized)
             }
         }
     }
 
     var colorScopeLabel: String {
-        guard let draft = colorDraft else { return FrameLocalization.text("현재 클립") }
-        if draft.allClips { return FrameLocalization.format("모든 클립 (%lld)", project.clips.count) }
-        return draft.additionalClipIDs.isEmpty ? FrameLocalization.text("현재 클립") : FrameLocalization.format("선택 클립 (%lld)", draft.additionalClipIDs.count + 1)
+        guard let draft = colorDraft else { return AppString.currentClip.localized }
+        if draft.allClips { return AppString.allClipsValue.format( project.clips.count) }
+        return draft.additionalClipIDs.isEmpty ? AppString.currentClip.localized : AppString.selectedClipsValue.format( draft.additionalClipIDs.count + 1)
     }
 
     func changeColorScope(all: Bool, ids: Set<UUID> = []) {
@@ -528,7 +528,7 @@ extension EditorView {
         let value = colorDraft?.grade.filterIntensity ?? 1
         return HStack(spacing: 5) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(FrameLocalization.text("강도")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                Text(AppString.intensity.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 Text("\(Int((min(1, max(0, value)) * 100).rounded()))%")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(AppTheme.accent)
@@ -537,13 +537,13 @@ extension EditorView {
                                   set: { value in updateColorDraft { $0.filterIntensity = value } }),
                    in: 0...1, onEditingChanged: { editing in
                 if !editing { scheduleColorPreview(immediate: true) }
-            }).tint(AppTheme.accent).accessibilityLabel(FrameLocalization.text("필터 강도"))
+            }).tint(AppTheme.accent).accessibilityLabel(AppString.filterIntensity.localized)
         }.frame(maxWidth: .infinity)
     }
 
     var colorScopeFooter: some View {
         HStack(spacing: 5) {
-            if colorTab == "필터", colorDraft?.grade.tintFilter != nil {
+            if colorTab == .filters, colorDraft?.grade.tintFilter != nil {
                 colorStrengthControl
                 Divider().frame(height: 24)
             } else {
@@ -555,7 +555,7 @@ extension EditorView {
                 Image(systemName: "list.bullet.rectangle")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(colorDraft?.additionalClipIDs.isEmpty == false ? AppTheme.accent : AppTheme.secondaryText).frame(width: 44, height: 44)
-            }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.format("적용할 클립 직접 선택: %@", colorScopeLabel))
+            }.buttonStyle(.plain).accessibilityLabel(AppString.chooseClipsToApplyToValue.format( colorScopeLabel))
                 .disabled(project.clips.count <= 1)
             AllClipsScopeButton(isOn: colorDraft?.allClips == true) {
                 changeColorScope(all: colorDraft?.allClips != true)
@@ -567,7 +567,7 @@ extension EditorView {
     var colorScopePicker: some View {
         NavigationStack {
             List {
-                Section(FrameLocalization.text("현재 클립은 항상 포함됩니다")) {
+                Section(AppString.theCurrentClipIsAlwaysIncluded.localized) {
                     ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
                         let selected = colorDraft?.affects(clip) == true
                         Button {
@@ -579,17 +579,17 @@ extension EditorView {
                             HStack {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
-                                Text(FrameLocalization.format("클립 %lld", Int64(index + 1))).foregroundStyle(AppTheme.primaryText)
+                                Text(AppString.clipValue.format( Int64(index + 1))).foregroundStyle(AppTheme.primaryText)
                                 Spacer()
                                 Text("\(clip.duration.timeLabel)").font(.caption).foregroundStyle(AppTheme.secondaryText)
                             }
                         }.disabled(clip.id == colorDraft?.original.id)
                     }
                 }
-                Section { Text(FrameLocalization.text("체크 버튼을 누르면 선택한 클립의 색상 보정값을 현재 설정으로 변경합니다. 원본 영상과 영상 효과는 그대로 유지됩니다."))
+                Section { Text(AppString.confirmToReplaceSelectedClipsColorAdjustmentsWithTheCurrentS_05ba46.localized)
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText) }
-            }.navigationTitle(FrameLocalization.text("적용할 클립 선택")).navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { EditorHeaderActionButton(.confirm, label: "필터 적용 범위 선택 완료") { colorScopeSheet = false } } }
+            }.navigationTitle(AppString.selectClipsToApplyTo_d55ef1.localized).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { EditorHeaderActionButton(.confirm, label: AppString.filterScopeSelected.rawValue) { colorScopeSheet = false } } }
         }
     }
 
@@ -613,8 +613,8 @@ extension EditorView {
     var colorAdjustmentContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                textSegment("기본", selected: !colorAdvancedTab) { colorAdvancedTab = false }
-                textSegment("고급", selected: colorAdvancedTab) { colorAdvancedTab = true }
+                textSegment(AppString.basic.rawValue, selected: !colorAdvancedTab) { colorAdvancedTab = false }
+                textSegment(AppString.advanced.rawValue, selected: colorAdvancedTab) { colorAdvancedTab = true }
                 Spacer(minLength: 0)
             }
             if colorAdvancedTab {
@@ -633,44 +633,44 @@ extension EditorView {
                         $0.exposure = histogram.automaticExposure; $0.contrast = histogram.automaticContrast
                     }
                 } label: {
-                    Label(FrameLocalization.text("자동 밝기·대비 보정"), systemImage: "wand.and.stars")
+                    Label(AppString.autoBrightnessAndContrast.localized, systemImage: "wand.and.stars")
                         .font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                 }.buttonStyle(.bordered).tint(AppTheme.accent)
             }
-            colorSlider("밝기", key: \.brightness, normal: 0, range: -0.5...0.5).id("밝기")
-            colorSlider("노출", key: \.exposure, normal: 0, range: -2...2).id("노출")
-            colorSlider("대비", key: \.contrast, normal: 1, range: 0...2).id("대비")
-            colorSlider("하이라이트", key: \.highlights, normal: 1, range: 0...1).id("하이라이트")
-            colorSlider("그림자", key: \.shadows, normal: 0, range: 0...1).id("그림자")
+            colorSlider(AppString.brightness.rawValue, key: \.brightness, normal: 0, range: -0.5...0.5).id(AppString.brightness.rawValue)
+            colorSlider(AppString.exposure.rawValue, key: \.exposure, normal: 0, range: -2...2).id(AppString.exposure.rawValue)
+            colorSlider(AppString.contrast.rawValue, key: \.contrast, normal: 1, range: 0...2).id(AppString.contrast.rawValue)
+            colorSlider(AppString.highlights_1b7d4d.rawValue, key: \.highlights, normal: 1, range: 0...1).id(AppString.highlights_1b7d4d.rawValue)
+            colorSlider(AppString.shadow.rawValue, key: \.shadows, normal: 0, range: 0...1).id(AppString.shadow.rawValue)
             Divider()
-            colorSlider("채도", key: \.saturation, normal: 1, range: 0...2).id("채도")
-            colorAdvancedSlider("생동감", key: \.vibrance, range: -1...1).id("생동감")
-            colorSlider("색온도", key: \.warmth, normal: 0, range: -1...1).id("색온도")
-            colorSlider("색조", key: \.hue, normal: 0, range: -1...1).id("색조")
-            colorSlider("선명도", key: \.sharpness, normal: 0, range: 0...2).id("선명도")
-            colorSlider("비네팅", key: \.vignetteAmount, normal: 0, range: 0...2).id("비네팅")
+            colorSlider(AppString.saturation.rawValue, key: \.saturation, normal: 1, range: 0...2).id(AppString.saturation.rawValue)
+            colorAdvancedSlider(AppString.vibrance.rawValue, key: \.vibrance, range: -1...1).id(AppString.vibrance.rawValue)
+            colorSlider(AppString.temperature.rawValue, key: \.warmth, normal: 0, range: -1...1).id(AppString.temperature.rawValue)
+            colorSlider(AppString.hue.rawValue, key: \.hue, normal: 0, range: -1...1).id(AppString.hue.rawValue)
+            colorSlider(AppString.sharpness.rawValue, key: \.sharpness, normal: 0, range: 0...2).id(AppString.sharpness.rawValue)
+            colorSlider(AppString.vignette_dc96e5.rawValue, key: \.vignetteAmount, normal: 0, range: 0...2).id(AppString.vignette_dc96e5.rawValue)
         }.scrollTargetLayout()
     }
 
     var colorAdvancedContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let histogram = colorSource?.histogram {
-                Text(FrameLocalization.text("원본 프레임 RGB 히스토그램")).font(.system(size: 12, weight: .semibold))
+                Text(AppString.sourceRgbHistogram.localized).font(.system(size: 12, weight: .semibold))
                 colorHistogramGraph(histogram).id("histogram")
             }
             colorCurveContent.id("curve")
             Divider()
             colorHSLContent.id("hsl")
             Divider()
-            Text(FrameLocalization.text("색상 휠")).font(.system(size: 13, weight: .bold))
+            Text(AppString.colorWheel.localized).font(.system(size: 13, weight: .bold))
             HStack(alignment: .top, spacing: 10) {
-                colorWheel("그림자", key: \.shadows)
-                colorWheel("중간톤", key: \.midtones)
-                colorWheel("하이라이트", key: \.highlights)
+                colorWheel(AppString.shadow.rawValue, key: \.shadows)
+                colorWheel(AppString.midtones.rawValue, key: \.midtones)
+                colorWheel(AppString.highlights_1b7d4d.rawValue, key: \.highlights)
             }
             Divider()
-            colorAdvancedSlider("안개 감소 · 대비", key: \.dehaze, range: 0...1).id("dehaze")
-            colorAdvancedSlider("필름 그레인", key: \.grain, range: 0...1).id("grain")
+            colorAdvancedSlider(AppString.dehazeContrast.rawValue, key: \.dehaze, range: 0...1).id("dehaze")
+            colorAdvancedSlider(AppString.filmGrain.rawValue, key: \.grain, range: 0...1).id("grain")
         }.scrollTargetLayout()
     }
 
@@ -720,7 +720,7 @@ extension EditorView {
     var colorHSLContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(FrameLocalization.text("HSL · 색상별 보정")).font(.system(size: 13, weight: .bold))
+                Text(AppString.hslPerColorAdjustment.localized).font(.system(size: 13, weight: .bold))
                 Spacer()
                 Button { updateColorDraft(immediate: true) { $0.hslAdjustments = nil } } label: { EditorResetLabel() }.buttonStyle(.plain)
             }
@@ -730,12 +730,12 @@ extension EditorView {
                     Button { hslBand = index } label: {
                         Circle().fill(colors[index]).frame(width: 28, height: 28)
                             .overlay { Circle().strokeBorder(hslBand == index ? .white : .clear, lineWidth: 3) }
-                    }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text(["빨강","노랑","초록","청록","파랑","자홍"][index]))
+                    }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text([AppString.red_91515f.rawValue,AppString.yellow_abfa58.rawValue,AppString.green_04631d.rawValue,AppString.teal.rawValue,AppString.blue_5751d6.rawValue,AppString.magenta.rawValue][index]))
                 }
             }.frame(maxWidth: .infinity)
-            colorHSLSlider("색상", key: \.hue)
-            colorHSLSlider("채도", key: \.saturation)
-            colorHSLSlider("명도", key: \.lightness)
+            colorHSLSlider(AppString.color.rawValue, key: \.hue)
+            colorHSLSlider(AppString.saturation.rawValue, key: \.saturation)
+            colorHSLSlider(AppString.luminosity.rawValue, key: \.lightness)
         }
     }
 
@@ -757,12 +757,12 @@ extension EditorView {
     var colorCurveContent: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(FrameLocalization.text("RGB 곡선")).font(.system(size: 13, weight: .bold))
+                Text(AppString.rgbCurves.localized).font(.system(size: 13, weight: .bold))
                 Spacer()
-                Button { updateColorDraft(immediate: true) { $0.rgbCurves = nil } } label: { EditorResetLabel(title: "곡선 초기화") }.buttonStyle(.plain)
+                Button { updateColorDraft(immediate: true) { $0.rgbCurves = nil } } label: { EditorResetLabel(title: AppString.resetCurves.rawValue) }.buttonStyle(.plain)
             }
             HStack {
-                ForEach([("master", "전체"), ("red", "빨강"), ("green", "초록"), ("blue", "파랑")], id: \.0) { value, title in
+                ForEach([("master", AppString.all.rawValue), ("red", AppString.red_91515f.rawValue), ("green", AppString.green_04631d.rawValue), ("blue", AppString.blue_5751d6.rawValue)], id: \.0) { value, title in
                     textSegment(title, selected: curveChannel == value) { curveChannel = value }
                 }
             }
@@ -784,7 +784,7 @@ extension EditorView {
                     $0.rgbCurves = curves
                 }
             }, finish: { scheduleColorPreview(immediate: true) })
-            Text(FrameLocalization.text("곡선의 점을 위아래로 움직여 해당 밝기 구간을 보정하세요."))
+            Text(AppString.dragCurvePointsUpOrDownToAdjustTheCorrespondingBrightnessRange.localized)
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
         }
     }
@@ -804,7 +804,7 @@ extension EditorView {
 
     func copyCurrentColor() {
         guard let grade = colorDraft?.grade else { return }
-        do { try library.copyColorGrade(grade, projectID: project.id); colorCopyNotice = "보정값을 복사했어요." }
+        do { try library.copyColorGrade(grade, projectID: project.id); colorCopyNotice = AppString.adjustmentsCopied.rawValue }
         catch { colorError = error.localizedDescription }
     }
 
@@ -813,7 +813,7 @@ extension EditorView {
             guard let grade = try library.pasteColorGrade(projectID: project.id) else { return }
             if let name = grade.lutFile { colorDraftLUTFiles.insert(name) }
             updateColorDraft(immediate: true) { $0 = grade }
-            colorCopyNotice = "복사한 보정값을 적용했어요."
+            colorCopyNotice = AppString.copiedAdjustmentsApplied.rawValue
         } catch { colorError = error.localizedDescription }
     }
 
@@ -821,9 +821,9 @@ extension EditorView {
         HStack {
             Spacer(minLength: 0)
             Menu {
-                Button(FrameLocalization.text("기본 필터만 초기화")) { updateColorDraft(immediate: true) { $0.resetFilter() } }
-                Button(FrameLocalization.text("보정만 초기화")) { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
-                Button(FrameLocalization.text("모두 초기화"), role: .destructive) { updateColorDraft(immediate: true) { $0 = ClipColorGrade() } }
+                Button(AppString.resetBaseFilterOnly.localized) { updateColorDraft(immediate: true) { $0.resetFilter() } }
+                Button(AppString.resetAdjustmentsOnly.localized) { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
+                Button(AppString.resetAll.localized, role: .destructive) { updateColorDraft(immediate: true) { $0 = ClipColorGrade() } }
             } label: { EditorResetLabel() }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
@@ -831,8 +831,8 @@ extension EditorView {
     var colorPersonalContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Button(FrameLocalization.text("복사"), systemImage: "doc.on.doc") { copyCurrentColor() }.buttonStyle(.bordered)
-                Button(FrameLocalization.text("붙여넣기"), systemImage: "doc.on.clipboard") { pasteCurrentColor() }
+                Button(AppString.copy_37b3d3.localized, systemImage: "doc.on.doc") { copyCurrentColor() }.buttonStyle(.bordered)
+                Button(AppString.paste.localized, systemImage: "doc.on.clipboard") { pasteCurrentColor() }
                     .buttonStyle(.bordered).disabled(library.copiedColorGrade == nil)
                 Spacer(minLength: 0)
 
@@ -842,26 +842,26 @@ extension EditorView {
             HStack {
                 Text("LUT · .cube").font(.system(size: 13, weight: .bold))
                 Spacer()
-                Button(FrameLocalization.text("가져오기"), systemImage: "square.and.arrow.down") { showLUTImporter = true }
+                Button(AppString.importText.localized, systemImage: "square.and.arrow.down") { showLUTImporter = true }
                     .font(.system(size: 12, weight: .medium)).buttonStyle(.bordered)
             }
             if colorDraft?.grade.lutFile != nil {
-                Label(FrameLocalization.text("LUT 적용 중"), systemImage: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(AppTheme.accent)
-                colorSlider("LUT 강도", key: \.lutIntensity, normal: 1, range: 0...1, percent: true)
-                Button(FrameLocalization.text("LUT 제거"), role: .destructive) { updateColorDraft(immediate: true) { $0.lutFile = nil; $0.lutIntensity = nil } }
+                Label(AppString.applyingLut.localized, systemImage: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(AppTheme.accent)
+                colorSlider(AppString.lutIntensity.rawValue, key: \.lutIntensity, normal: 1, range: 0...1, percent: true)
+                Button(AppString.removeLut.localized, role: .destructive) { updateColorDraft(immediate: true) { $0.lutFile = nil; $0.lutIntensity = nil } }
                     .font(.system(size: 12))
             } else {
-                Text(FrameLocalization.text("외부 3D LUT 파일을 가져와 필터와 함께 적용할 수 있어요.")).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Text(AppString.importAnExternal3dLutAndApplyItWithFilters.localized).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             }
             Divider()
             HStack {
-                Text(FrameLocalization.text("내 필터")).font(.system(size: 13, weight: .bold))
+                Text(AppString.myFilters.localized).font(.system(size: 13, weight: .bold))
                 Spacer()
-                Button(FrameLocalization.text("현재 필터 저장"), systemImage: "plus") { colorPresetName = ""; colorSavePrompt = true }
+                Button(AppString.saveCurrentFilter.localized, systemImage: "plus") { colorPresetName = ""; colorSavePrompt = true }
                     .font(.system(size: 12, weight: .semibold)).buttonStyle(.borderedProminent).tint(AppTheme.accent)
             }
             if colorSavedPresets.isEmpty {
-                Text(FrameLocalization.text("마음에 드는 색감과 보정값을 저장해 다른 프로젝트에서 사용하세요."))
+                Text(AppString.saveYourFavoriteColorsAndAdjustmentsToUseInOtherProjects.localized)
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).padding(.vertical, 8)
             }
             ForEach(colorSavedPresets) { preset in
@@ -871,20 +871,20 @@ extension EditorView {
                         .frame(width: 98, height: 55).clipShape(RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: preset.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                        Text(verbatim: preset.hasLUT ? FrameLocalization.text("보정 + LUT") : FrameLocalization.text("사용자 보정")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                        Text(verbatim: preset.hasLUT ? AppString.adjustmentsLut.localized : AppString.customAdjustments.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                     }
                     Spacer(minLength: 0)
-                    Button(FrameLocalization.text("적용")) { applyColorPreset(preset) }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered)
+                    Button(AppString.apply.localized) { applyColorPreset(preset) }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered)
                     Menu {
-                        Button(FrameLocalization.text("이름 변경"), systemImage: "pencil") {
+                        Button(AppString.rename.localized, systemImage: "pencil") {
                             colorRenamingPreset = preset; colorPresetName = preset.name; colorRenamePrompt = true
                         }
                         Button(role: .destructive) {
                             do { try library.deleteColorPreset(preset); colorSavedPresets.removeAll { $0.id == preset.id } }
                             catch { colorError = error.localizedDescription }
-                        } label: { Label(FrameLocalization.text("삭제"), systemImage: "trash") }
+                        } label: { Label(AppString.delete.localized, systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis").font(.system(size: 14)).frame(width: 32, height: 34) }
-                        .accessibilityLabel(FrameLocalization.text("내 필터 관리"))
+                        .accessibilityLabel(AppString.manageMyFilters.localized)
                 }.padding(7).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10)).id(preset.id.uuidString)
             }
         }.scrollTargetLayout()

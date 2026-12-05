@@ -16,67 +16,68 @@ enum TransitionCatalog {
     }
 
     static let entries: [Entry] = [
-        .init("dissolve","디졸브","두 화면이 부드럽게 겹쳐요","기본","circle.lefthalf.filled"),
-        .init("fade_black","페이드 블랙","검정 화면을 거쳐 전환","기본","circle.fill"),
-        .init("fade_white","페이드 화이트","흰 화면을 거쳐 전환","기본","circle"),
-        .init("fade_gray","페이드 그레이","회색 화면을 거쳐 전환","기본","circle.lefthalf.filled"),
-        .init("flash","화이트 플래시","짧고 강한 빛으로 연결","기본","bolt.fill"),
-        .init("soft_flash","소프트 플래시","부드러운 빛과 디졸브","기본","sun.max"),
-        .init("slide_left","왼쪽 슬라이드","두 장면이 왼쪽으로 이동","이동","arrow.left"),
-        .init("slide_right","오른쪽 슬라이드","두 장면이 오른쪽으로 이동","이동","arrow.right"),
-        .init("slide_up","위 슬라이드","두 장면이 위쪽으로 이동","이동","arrow.up"),
-        .init("slide_down","아래 슬라이드","두 장면이 아래쪽으로 이동","이동","arrow.down"),
-        .init("slide_diagonal","대각선 슬라이드","대각선으로 밀어서 연결","이동","arrow.up.left"),
-        .init("cover_left","왼쪽 덮기","새 화면이 오른쪽에서 덮어요","이동","arrow.left.to.line"),
-        .init("cover_right","오른쪽 덮기","새 화면이 왼쪽에서 덮어요","이동","arrow.right.to.line"),
-        .init("cover_up","위 덮기","새 화면이 아래에서 덮어요","이동","arrow.up.to.line"),
-        .init("cover_down","아래 덮기","새 화면이 위에서 덮어요","이동","arrow.down.to.line"),
-        .init("reveal_left","왼쪽 걷어내기","앞 화면이 왼쪽으로 사라져요","이동","arrow.left"),
-        .init("reveal_right","오른쪽 걷어내기","앞 화면이 오른쪽으로 사라져요","이동","arrow.right"),
-        .init("reveal_up","위 걷어내기","앞 화면이 위로 사라져요","이동","arrow.up"),
-        .init("reveal_down","아래 걷어내기","앞 화면이 아래로 사라져요","이동","arrow.down"),
-        .init("wipe","왼쪽 와이프","왼쪽에서 오른쪽으로 교체","와이프","rectangle.lefthalf.inset.filled"),
-        .init("wipe_right","오른쪽 와이프","오른쪽에서 왼쪽으로 교체","와이프","rectangle.righthalf.inset.filled"),
-        .init("wipe_up","위 와이프","아래에서 위로 교체","와이프","rectangle.topthird.inset.filled"),
-        .init("wipe_down","아래 와이프","위에서 아래로 교체","와이프","rectangle.bottomthird.inset.filled"),
-        .init("wipe_soft","소프트 와이프","부드러운 경계로 교체","와이프","drop.halffull"),
-        .init("wipe_diagonal","대각선 와이프","대각선 경계가 이동","와이프","line.diagonal"),
-        .init("split_horizontal","가로 열기","중앙에서 좌우로 열려요","와이프","rectangle.split.2x1"),
-        .init("split_vertical","세로 열기","중앙에서 상하로 열려요","와이프","rectangle.split.1x2"),
-        .init("blinds_vertical","세로 블라인드","여러 세로 조각으로 교체","와이프","rectangle.split.3x1"),
-        .init("blinds_horizontal","가로 블라인드","여러 가로 조각으로 교체","와이프","rectangle.split.1x2"),
-        .init("checker","체크보드","격자 모양으로 화면 교체","와이프","square.grid.3x3"),
-        .init("iris_open","아이리스 오픈","원이 커지면서 장면 교체","모양","circle.dotted"),
-        .init("iris_close","아이리스 클로즈","원이 닫히며 장면 교체","모양","circle.inset.filled"),
-        .init("diamond","다이아몬드","마름모가 커지며 장면 교체","모양","diamond"),
-        .init("box_open","사각형 열기","중앙 사각형이 확대돼요","모양","square.dashed"),
-        .init("zoom","줌 인","새 화면을 확대하며 연결","줌·회전","arrow.up.left.and.arrow.down.right"),
-        .init("zoom_out","줌 아웃","새 화면을 축소하며 연결","줌·회전","arrow.down.right.and.arrow.up.left"),
-        .init("zoom_cross","줌 크로스","두 화면의 크기가 교차","줌·회전","plus.magnifyingglass"),
-        .init("spin","시계 회전","시계 방향으로 돌며 전환","줌·회전","arrow.clockwise"),
-        .init("spin_reverse","반시계 회전","반대 방향으로 돌며 전환","줌·회전","arrow.counterclockwise"),
-        .init("spin_zoom","회전 줌","확대와 회전이 함께 적용","줌·회전","arrow.triangle.2.circlepath"),
-        .init("blur","블러 디졸브","흐려졌다 선명해져요","효과","drop"),
-        .init("motion_blur_x","가로 모션 블러","가로 방향 속도감","효과","wind"),
-        .init("motion_blur_y","세로 모션 블러","세로 방향 속도감","효과","wind"),
-        .init("pixel","픽셀 전환","픽셀 블록이 커졌다 작아져요","효과","square.grid.3x3"),
-        .init("glitch","글리치","색 채널과 화면이 흔들려요","효과","waveform.path"),
-        .init("shake","셰이크","짧은 흔들림으로 연결","효과","camera.metering.unknown"),
-        .init("ripple","물결","중앙부터 물결 왜곡","효과","water.waves"),
-        .init("film_burn","필름 번","따뜻한 필름 빛과 전환","효과","flame")
+        .init("dissolve",AppString.dissolve.rawValue,AppString.scenesGentlyBlendTogether.rawValue,AppString.basic.rawValue,"circle.lefthalf.filled"),
+        .init("fade_black",AppString.fadeToBlack.rawValue,AppString.transitionThroughBlack.rawValue,AppString.basic.rawValue,"circle.fill"),
+        .init("fade_white",AppString.fadeToWhite.rawValue,AppString.transitionThroughWhite.rawValue,AppString.basic.rawValue,"circle"),
+        .init("fade_gray",AppString.fadeToGray.rawValue,AppString.transitionThroughGray.rawValue,AppString.basic.rawValue,"circle.lefthalf.filled"),
+        .init("flash",AppString.whiteFlash.rawValue,AppString.connectWithABriefBrightFlash.rawValue,AppString.basic.rawValue,"bolt.fill"),
+        .init("soft_flash",AppString.softFlash.rawValue,AppString.softLightAndDissolve.rawValue,AppString.basic.rawValue,"sun.max"),
+        .init("slide_left",AppString.slideLeft.rawValue,AppString.bothScenesMoveLeft.rawValue,AppString.move.rawValue,"arrow.left"),
+        .init("slide_right",AppString.slideRight.rawValue,AppString.bothScenesMoveRight.rawValue,AppString.move.rawValue,"arrow.right"),
+        .init("slide_up",AppString.slideUp.rawValue,AppString.bothScenesMoveUp.rawValue,AppString.move.rawValue,"arrow.up"),
+        .init("slide_down",AppString.slideDown.rawValue,AppString.bothScenesMoveDown.rawValue,AppString.move.rawValue,"arrow.down"),
+        .init("slide_diagonal",AppString.diagonalSlide.rawValue,AppString.connectBySlidingDiagonally.rawValue,AppString.move.rawValue,"arrow.up.left"),
+        .init("cover_left",AppString.coverLeft.rawValue,AppString.newSceneCoversFromTheRight.rawValue,AppString.move.rawValue,"arrow.left.to.line"),
+        .init("cover_right",AppString.coverRight.rawValue,AppString.newSceneCoversFromTheLeft.rawValue,AppString.move.rawValue,"arrow.right.to.line"),
+        .init("cover_up",AppString.coverUp.rawValue,AppString.newSceneCoversFromBelow.rawValue,AppString.move.rawValue,"arrow.up.to.line"),
+        .init("cover_down",AppString.coverDown.rawValue,AppString.newSceneCoversFromAbove.rawValue,AppString.move.rawValue,"arrow.down.to.line"),
+        .init("reveal_left",AppString.revealLeft.rawValue,AppString.previousSceneDisappearsToTheLeft.rawValue,AppString.move.rawValue,"arrow.left"),
+        .init("reveal_right",AppString.revealRight.rawValue,AppString.previousSceneDisappearsToTheRight.rawValue,AppString.move.rawValue,"arrow.right"),
+        .init("reveal_up",AppString.revealUp.rawValue,AppString.previousSceneDisappearsUpwards.rawValue,AppString.move.rawValue,"arrow.up"),
+        .init("reveal_down",AppString.revealDown.rawValue,AppString.previousSceneDisappearsDownwards.rawValue,AppString.move.rawValue,"arrow.down"),
+        .init("wipe",AppString.wipeFromLeft.rawValue,AppString.replaceFromLeftToRight.rawValue,AppString.wipe.rawValue,"rectangle.lefthalf.inset.filled"),
+        .init("wipe_right",AppString.wipeFromRight.rawValue,AppString.replaceFromRightToLeft.rawValue,AppString.wipe.rawValue,"rectangle.righthalf.inset.filled"),
+        .init("wipe_up",AppString.wipeUp.rawValue,AppString.replaceFromBottomToTop.rawValue,AppString.wipe.rawValue,"rectangle.topthird.inset.filled"),
+        .init("wipe_down",AppString.wipeDown.rawValue,AppString.replaceFromTopToBottom.rawValue,AppString.wipe.rawValue,"rectangle.bottomthird.inset.filled"),
+        .init("wipe_soft",AppString.softWipe.rawValue,AppString.replaceWithASoftEdge.rawValue,AppString.wipe.rawValue,"drop.halffull"),
+        .init("wipe_diagonal",AppString.diagonalWipe.rawValue,AppString.diagonalBoundaryMoves.rawValue,AppString.wipe.rawValue,"line.diagonal"),
+        .init("split_horizontal",AppString.openHorizontally.rawValue,AppString.opensFromTheCenterHorizontally.rawValue,AppString.wipe.rawValue,"rectangle.split.2x1"),
+        .init("split_vertical",AppString.openVertically.rawValue,AppString.opensFromTheCenterVertically.rawValue,AppString.wipe.rawValue,"rectangle.split.1x2"),
+        .init("blinds_vertical",AppString.verticalBlinds.rawValue,AppString.replaceInVerticalStrips.rawValue,AppString.wipe.rawValue,"rectangle.split.3x1"),
+        .init("blinds_horizontal",AppString.horizontalBlinds.rawValue,AppString.replaceInHorizontalStrips.rawValue,AppString.wipe.rawValue,"rectangle.split.1x2"),
+        .init("checker",AppString.checkerboard.rawValue,AppString.replaceUsingAGridPattern.rawValue,AppString.wipe.rawValue,"square.grid.3x3"),
+        .init("iris_open",AppString.irisOpen.rawValue,AppString.replaceAsACircleExpands.rawValue,AppString.shape.rawValue,"circle.dotted"),
+        .init("iris_close",AppString.irisClose.rawValue,AppString.replaceAsACircleCloses.rawValue,AppString.shape.rawValue,"circle.inset.filled"),
+        .init("diamond",AppString.diamond_f45ada.rawValue,AppString.replaceAsADiamondExpands.rawValue,AppString.shape.rawValue,"diamond"),
+        .init("box_open",AppString.openRectangle.rawValue,AppString.centerRectangleExpands.rawValue,AppString.shape.rawValue,"square.dashed"),
+        .init("zoom",AppString.zoomIn_195e42.rawValue,AppString.connectWhileZoomingInOnTheNewScene.rawValue,AppString.zoomRotate.rawValue,"arrow.up.left.and.arrow.down.right"),
+        .init("zoom_out",AppString.zoomOut_8160cd.rawValue,AppString.connectWhileZoomingOutOnTheNewScene.rawValue,AppString.zoomRotate.rawValue,"arrow.down.right.and.arrow.up.left"),
+        .init("zoom_cross",AppString.crossZoom.rawValue,AppString.theTwoScenesCrossInScale.rawValue,AppString.zoomRotate.rawValue,"plus.magnifyingglass"),
+        .init("spin",AppString.clockwiseSpin.rawValue,AppString.transitionWithClockwiseRotation.rawValue,AppString.zoomRotate.rawValue,"arrow.clockwise"),
+        .init("spin_reverse",AppString.counterclockwiseSpin.rawValue,AppString.transitionWithCounterclockwiseRotation.rawValue,AppString.zoomRotate.rawValue,"arrow.counterclockwise"),
+        .init("spin_zoom",AppString.spinZoom.rawValue,AppString.zoomAndRotationTogether.rawValue,AppString.zoomRotate.rawValue,"arrow.triangle.2.circlepath"),
+        .init("blur",AppString.blurDissolve.rawValue,AppString.fromBlurredToSharp.rawValue,AppString.effects.rawValue,"drop"),
+        .init("motion_blur_x",AppString.horizontalMotionBlur.rawValue,AppString.horizontalSenseOfSpeed.rawValue,AppString.effects.rawValue,"wind"),
+        .init("motion_blur_y",AppString.verticalMotionBlur.rawValue,AppString.verticalSenseOfSpeed.rawValue,AppString.effects.rawValue,"wind"),
+        .init("pixel",AppString.pixelTransition.rawValue,AppString.pixelBlocksGrowThenShrink.rawValue,AppString.effects.rawValue,"square.grid.3x3"),
+        .init("glitch",AppString.glitch.rawValue,AppString.colorChannelsAndScreenShake.rawValue,AppString.effects.rawValue,"waveform.path"),
+        .init("shake",AppString.shake_a1bd65.rawValue,AppString.connectWithAShortShake.rawValue,AppString.effects.rawValue,"camera.metering.unknown"),
+        .init("ripple",AppString.ripple.rawValue,AppString.rippleDistortionFromTheCenter.rawValue,AppString.effects.rawValue,"water.waves"),
+        .init("film_burn",AppString.filmBurn.rawValue,AppString.warmFilmLightTransition.rawValue,AppString.effects.rawValue,"flame")
     ]
-    static let categories = ["인기","최근 사용","전체","기본","이동","와이프","모양","줌·회전","효과","즐겨찾기"]
+    static let categories = [AppString.popular.rawValue,AppString.recentlyUsed.rawValue,AppString.all.rawValue,AppString.basic.rawValue,AppString.move.rawValue,AppString.wipe.rawValue,AppString.shape.rawValue,AppString.zoomRotate.rawValue,AppString.effects.rawValue,AppString.favorites.rawValue]
     static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
     static let popular = ["dissolve","fade_black","slide_left","wipe_soft","zoom","blur","flash","iris_open","glitch","spin"]
     static func filtered(category: String, search: String, favorites: Set<String>, recent: [String] = []) -> [Entry] {
+        let category = FrameLocalization.canonicalKey(for: category)
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             return entries.filter { FrameLocalization.catalogMatches(query, fields: [$0.title, $0.id, $0.detail, $0.category]) }
         }
-        if category == "최근 사용" { return EditorRecentUsage.ordered(entries, ids: recent, id: \.id) }
-        if category == "인기" { return popular.compactMap { byID[$0] } }
-        if category == "전체" { return entries }
-        if category == "즐겨찾기" { return entries.filter { favorites.contains($0.id) } }
+        if category == AppString.recentlyUsed.rawValue { return EditorRecentUsage.ordered(entries, ids: recent, id: \.id) }
+        if category == AppString.popular.rawValue { return popular.compactMap { byID[$0] } }
+        if category == AppString.all.rawValue { return entries }
+        if category == AppString.favorites.rawValue { return entries.filter { favorites.contains($0.id) } }
         return entries.filter { $0.category == category }
     }
 }
@@ -93,9 +94,9 @@ struct TimelineMediaBoundary: Identifiable {
 
     var isInterior: Bool { leftID != nil && rightID != nil }
     var title: String {
-        if leftID == nil { return "맨 앞" }
-        if rightID == nil { return "맨 끝" }
-        return FrameLocalization.format("영상 %lld · %lld 사이", Int64(id), Int64(id + 1))
+        if leftID == nil { return AppString.atStart.rawValue }
+        if rightID == nil { return AppString.atEnd.rawValue }
+        return AppString.betweenVideosValueAndValue.format( Int64(id), Int64(id + 1))
     }
 
     struct Group: Identifiable {

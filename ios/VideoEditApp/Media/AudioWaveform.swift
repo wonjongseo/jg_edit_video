@@ -108,14 +108,14 @@ struct AudioWaveform: Sendable {
         guard clipStart.isFinite, clipEnd.isFinite, speed.isFinite, speed >= 0.25, speed <= 10,
               duration.isFinite, duration > 0, start.isFinite, !peaks.isEmpty,
               clipStart >= start - 0.001, clipEnd <= start + duration + 0.001,
-              clipEnd > clipStart else { return "선택한 영상 전체 구간의 오디오를 분석할 수 없습니다. 오디오가 있는 구간을 선택해 주세요." }
+              clipEnd > clipStart else { return AppString.cannotAnalyzeAudioInTheEntireSelectedVideoSelectASegmentWithAudio.rawValue }
         let bin = duration / Double(peaks.count)
         let length = (clipEnd - clipStart) / speed
-        guard bin.isFinite, bin > 0, bin / speed <= 0.12 else { return "오디오 분석 해상도가 부족합니다. 더 짧은 원본 영상으로 다시 시도해 주세요." }
-        guard length.isFinite, length >= 0.4 else { return "오디오 분석 구간이 너무 짧습니다. 0.4초 이상의 구간을 선택해 주세요." }
+        guard bin.isFinite, bin > 0, bin / speed <= 0.12 else { return AppString.audioAnalysisResolutionIsInsufficientTryAShorterSourceVideo.rawValue }
+        guard length.isFinite, length >= 0.4 else { return AppString.theAudioSegmentIsTooShortSelectAtLeast04Seconds.rawValue }
         if mode == .beats {
-            guard length >= 3 else { return "음악 박자 추정에는 3초 이상의 오디오가 필요합니다." }
-            guard bin / speed <= 0.04 else { return "음악 박자 추정에 필요한 오디오 분석 해상도가 부족합니다. 더 짧은 영상을 선택해 주세요." }
+            guard length >= 3 else { return AppString.beatEstimationRequiresAtLeast3SecondsOfAudio.rawValue }
+            guard bin / speed <= 0.04 else { return AppString.audioAnalysisResolutionIsTooLowForBeatEstimationChooseAShort_177b6c.rawValue }
         }
         return nil
     }

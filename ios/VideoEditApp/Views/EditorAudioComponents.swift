@@ -29,8 +29,20 @@ enum StickerPanelLayout {
 
 // 오디오 추가 경로와 타임라인에서 선택한 트랙의 편집 도구를 분리합니다.
 enum AudioEditorTab: String, CaseIterable {
-    case home = "오디오 추가", music = "음악", effects = "효과음", record = "녹음"
-    case importFile = "가져오기", extract = "오디오 추출", favorites = "즐겨찾기"
+    case home, music, effects, record
+    case importFile, extract, favorites
+    var titleKey: AppString {
+        switch self {
+        case .home: return .addAudio
+        case .music: return .music
+        case .effects: return .soundEffects
+        case .record: return .record_4dc843
+        case .importFile: return .importText
+        case .extract: return .extractAudio
+        case .favorites: return .favorites
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
 
     static let sources: [Self] = [.music, .effects, .record, .importFile, .extract, .favorites]
 
@@ -49,19 +61,29 @@ enum AudioEditorTab: String, CaseIterable {
     var subtitle: String {
         switch self {
         case .home: ""
-        case .music: "배경 음악 추가"
-        case .effects: "상황에 맞는 소리"
-        case .record: "내 목소리 녹음"
-        case .importFile: "기기의 음원 사용"
-        case .extract: "영상에서 소리 추출"
-        case .favorites: "저장한 음원"
+        case .music: AppString.addBackgroundMusic.rawValue
+        case .effects: AppString.soundsForEveryMood.rawValue
+        case .record: AppString.recordMyVoice.rawValue
+        case .importFile: AppString.useAudioFromDevice.rawValue
+        case .extract: AppString.extractAudioFromVideo.rawValue
+        case .favorites: AppString.savedAudio.rawValue
         }
     }
 }
 
 enum AudioEditTool: String {
-    case volume = "음량", fade = "페이드", speed = "속도"
-    case voice = "음성 변조 · 소음 완화", keyframe = "구간별 음량"
+    case volume, fade, speed
+    case voice, keyframe
+    var titleKey: AppString {
+        switch self {
+        case .volume: return .volume
+        case .fade: return .fade
+        case .speed: return .speed
+        case .voice: return .voiceEffectsNoiseReduction
+        case .keyframe: return .volumeBySegment
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
 }
 
 // 파형 자체는 실제 진폭을 표시하고, 페이드와 키프레임을 별도의 선/표식으로 그립니다.
@@ -205,8 +227,8 @@ struct AudioWaveformScrubber: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(FrameLocalization.text("오디오 파형 재생 위치"))
-            .accessibilityValue(FrameLocalization.format("%@퍼센트", String(describing: Int(displayedProgress * 100))))
+            .accessibilityLabel(AppString.audioWaveformPlayhead.localized)
+            .accessibilityValue(AppString.valuePercent.format( String(describing: Int(displayedProgress * 100))))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: finish(at: min(1, displayedProgress + 0.05))
@@ -323,26 +345,26 @@ struct AudioFadeSettings: View {
     var body: some View {
         let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            Text(FrameLocalization.text("페이드 파형")).font(.system(size: 13, weight: .semibold))
+            Text(AppString.fadeWaveform.localized).font(.system(size: 13, weight: .semibold))
             waveform
             HStack {
                 Text(verbatim: range.start.timeLabel); Spacer(); Text(verbatim: range.end.timeLabel)
             }.font(.caption2.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
-            Text(FrameLocalization.text("회색: 원본 · 색상: 페이드 적용 · 손잡이를 좌우로 이동"))
+            Text(AppString.grayOriginalColorFadeAppliedDragHandlesHorizontally.localized)
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             HStack(spacing: 8) {
-                Button(FrameLocalization.text("시작 듣기"), systemImage: "play.circle") { audition(true) }
-                Button(FrameLocalization.text("종료 듣기"), systemImage: "play.circle") { audition(false) }
+                Button(AppString.listenToStart.localized, systemImage: "play.circle") { audition(true) }
+                Button(AppString.listenToEnd.localized, systemImage: "play.circle") { audition(false) }
                 Spacer(minLength: 0)
             }.font(.system(size: 12, weight: .medium)).buttonStyle(.bordered)
              .tint(AppTheme.accent).disabled(!playbackReady || draftIn != nil || draftOut != nil)
-            Toggle(FrameLocalization.text("선택 오디오만 듣기"), isOn: Binding(get: { solo }, set: { _ in toggleSolo() }))
+            Toggle(AppString.soloSelectedAudio.localized, isOn: Binding(get: { solo }, set: { _ in toggleSolo() }))
                 .tint(AppTheme.accent).disabled(!playbackReady)
             Divider()
             fadeSlider(leading: true)
             Divider()
             fadeSlider(leading: false)
-            Text(FrameLocalization.text("길이와 곡선은 손을 떼거나 확인할 때 소리에 적용됩니다. 두 구간의 합은 클립 길이를 넘지 않습니다."))
+            Text(AppString.lengthAndCurveAreAppliedToAudioWhenYouReleaseTheControlOrCon_57b0a1.localized)
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
          .onChange(of: handleDragging) { _, active in
@@ -396,8 +418,8 @@ struct AudioFadeSettings: View {
                     let part = Double(min(1, max(0, event.location.x/width)))
                     update(range.duration * (leading ? part : 1-part), leading: leading); finish(leading)
                 })
-            .accessibilityLabel(leading ? FrameLocalization.text("페이드 인 손잡이") : FrameLocalization.text("페이드 아웃 손잡이"))
-            .accessibilityValue(FrameLocalization.format("%.2f초", leading ? incoming : outgoing))
+            .accessibilityLabel(leading ? AppString.fadeInHandle.localized : AppString.fadeOutHandle.localized)
+            .accessibilityValue(AppString.valueS_ea3f2f.format( leading ? incoming : outgoing))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: apply((leading ? incoming : outgoing)+0.1, leading: leading)
@@ -408,7 +430,7 @@ struct AudioFadeSettings: View {
     }
 
     private func fadeSlider(leading: Bool) -> some View {
-        let title = leading ? "페이드 인" : "페이드 아웃"
+        let title = leading ? AppString.fadeIn_225400.rawValue : AppString.fadeOut_70ff15.rawValue
         let limit = max(0.001, maximum(leading))
         let value = leading ? incoming : outgoing
         return VStack(alignment: .leading, spacing: 6) {
@@ -416,7 +438,7 @@ struct AudioFadeSettings: View {
                 Text(FrameLocalization.text(title)).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 EditorNumericValueButton(label: title, value: value, range: 0...limit,
-                    format: "%.2f초", multiplier: 1, resetValue: 0, onChange: { apply($0, leading: leading) })
+                    format: AppString.valueS_ea3f2f.rawValue, multiplier: 1, resetValue: 0, onChange: { apply($0, leading: leading) })
                     .disabled(maximum(leading) <= 0)
             }
             Slider(value: Binding(get: { value }, set: { next in
@@ -426,7 +448,7 @@ struct AudioFadeSettings: View {
                 if leading { editingIn = active } else { editingOut = active }
                 if !active { finish(leading) }
             }).tint(AppTheme.accent).disabled(maximum(leading) <= 0).accessibilityLabel(Text(FrameLocalization.text(title)))
-            Picker(FrameLocalization.text("곡선"), selection: Binding(get: { leading ? inCurve : outCurve }, set: { curve in
+            Picker(AppString.curve.localized, selection: Binding(get: { leading ? inCurve : outCurve }, set: { curve in
                 commit(incoming, outgoing, leading ? curve : inCurve, leading ? outCurve : curve)
             })) {
                 ForEach(AudioFadeCurve.allCases) { curve in Text(FrameLocalization.text(curve.title)).tag(curve) }
@@ -518,7 +540,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
                     commit(fraction(along))
                 })
             .onTapGesture(count: 2) { commit(CGFloat(defaultFraction)) }
-            .accessibilityValue(FrameLocalization.format("%@퍼센트", String(describing: Int((fraction(translation ?? 0) * 100).rounded()))))
+            .accessibilityValue(AppString.valuePercent.format( String(describing: Int((fraction(translation ?? 0) * 100).rounded()))))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: commit(fraction(-available * 0.05))
@@ -526,7 +548,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
                 @unknown default: break
                 }
             }
-            .accessibilityAction(named: Text(FrameLocalization.text("기본 크기로 복원"))) { commit(CGFloat(defaultFraction)) }
+            .accessibilityAction(named: Text(AppString.resetSize.localized)) { commit(CGFloat(defaultFraction)) }
     }
 }
 
@@ -534,7 +556,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
 // 상세 편집 진입의 명칭과 아이콘을 모든 문맥에서 동일하게 유지합니다.
 struct EditorDetailEntry: View {
     @Environment(\.locale) private var frameDisplayLocale
-    var title = "상세 편집"
+    var title = AppString.detailedEditing.rawValue
     let action: () -> Void
 
     var body: some View {
@@ -580,13 +602,13 @@ struct EditorNumericValueButton: View {
                 .padding(.horizontal, 8).frame(minHeight: EditorPlatformUI.control(34, 40))
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain)
-        .accessibilityLabel(FrameLocalization.format("%@ 값 직접 입력", FrameLocalization.text(label)))
+        .accessibilityLabel(AppString.enterValueValue.format( FrameLocalization.text(label)))
         .sheet(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 16) {
-                EditorWorkspaceHeader(title: FrameLocalization.text(label) + " · " + FrameLocalization.text("직접 입력")) {
-                    EditorHeaderActionButton(.cancel, label: "값 변경 취소") { editing = false }
+                EditorWorkspaceHeader(title: FrameLocalization.text(label) + " · " + AppString.directInput.localized) {
+                    EditorHeaderActionButton(.cancel, label: AppString.cancelValueChange.rawValue) { editing = false }
                 } trailing: {
-                    EditorHeaderActionButton(.confirm, label: "값 적용") {
+                    EditorHeaderActionButton(.confirm, label: AppString.applyValue_8285d7.rawValue) {
                         if let parsed, abs(parsed-value)>0.000001 { onChange(parsed) }
                         editing = false
                     }.disabled(parsed == nil)
@@ -601,7 +623,7 @@ struct EditorNumericValueButton: View {
                         if abs(parsed - value) > 0.000001 { onChange(parsed) }
                         editing = false
                     }
-                Text(FrameLocalization.format("입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
+                Text(AppString.inputRangeValueValue.format( range.lowerBound * multiplier, range.upperBound * multiplier))
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
             }.padding(16)
@@ -728,7 +750,7 @@ struct EditorSelectionTimeStrip: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(FrameLocalization.text("선택 구간 시간"))
+            .accessibilityLabel(AppString.selectedRangeDuration.localized)
             .accessibilityValue(time.timeLabel)
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -801,7 +823,7 @@ struct EditorSingleRowActions<Content: View>: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            EditorBackButton(label: "전체 도구", action: back).frame(width: 44, height: 44)
+            EditorBackButton(label: AppString.allTools.rawValue, action: back).frame(width: 44, height: 44)
             ScrollView(.horizontal, showsIndicators: EditorPlatformUI.isDesktop) {
                 HStack(spacing: EditorToolbarMetrics.spacing) {
                     content()
@@ -894,14 +916,14 @@ struct EditorTrackPanelHeader<Trailing: View>: View {
     @Environment(\.locale) private var frameDisplayLocale
     let title: String
     let subtitle: String
-    var backTitle = "전체 도구"
+    var backTitle = AppString.allTools.rawValue
     let back: () -> Void
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
         let _ = frameDisplayLocale
         HStack(spacing: 8) {
-            if backTitle == "취소" {
+            if backTitle == AppString.cancel.rawValue {
                 EditorHeaderActionButton(.cancel, label: backTitle, action: back)
             } else {
                 EditorBackButton(label: backTitle, action: back)

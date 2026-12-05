@@ -69,7 +69,7 @@ enum ExportVideoCodec: String, CaseIterable, Identifiable, Sendable {
 enum ExportColorMode: String, CaseIterable, Identifiable, Sendable {
     case sdr, hdrHLG
     var id: String { rawValue }
-    var title: String { self == .sdr ? "SDR (Rec.709)" : "HDR HLG (10-bit)" }
+    var title: String { self == .sdr ? "SDR (Rec.709)" : AppString.hdrHlg10Bit.rawValue }
 }
 
 // 압축 방식은 출력 해상도/FPS/코덱/색상에 맞춰 비트레이트 정책을 선택한다.
@@ -78,12 +78,12 @@ enum ExportCompressionMode: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .original: "원본 기준"
-        case .economy: "용량 절약"
-        case .balanced: "균형 (추천)"
-        case .high: "고화질"
-        case .manual: "사용자 지정"
-        case .targetSize: "목표 파일 크기"
+        case .original: AppString.sourceBased.rawValue
+        case .economy: AppString.saveSpace.rawValue
+        case .balanced: AppString.balancedRecommended.rawValue
+        case .high: AppString.highQuality.rawValue
+        case .manual: AppString.custom.rawValue
+        case .targetSize: AppString.targetFileSize.rawValue
         }
     }
 }

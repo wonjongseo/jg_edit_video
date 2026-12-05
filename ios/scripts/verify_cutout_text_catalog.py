@@ -1,6 +1,7 @@
 """QA-40 source wiring, fonts/localization catalog and viewport math; Apple tests run separately."""
 from pathlib import Path
 import re
+import json
 
 base = Path(__file__).resolve().parents[1]
 root = base / "VideoEditApp"
@@ -38,13 +39,13 @@ viewport = components.split("struct EditorCanvasViewport: ViewModifier",1)[1].sp
 assert ".frame(width: size.width, height: size.height)" in viewport
 assert ".clipped()" in viewport and ".contentShape(Rectangle())" in viewport
 assert "EditorResetRow(action: action)" in text
-assert 'case input = "입력"' in text and 'editingExisting ? "수정" : rawValue' in text
-assert 'editingExisting ? "텍스트 수정" : "텍스트 입력"' in text
-assert "tool.displayTitle(editingExisting: true)" in layer and "beginTextMode(item, tab: tool.rawValue)" in layer
+assert 'case input, style, font' in text and 'editingExisting ? AppString.edit_3537f0.rawValue : displayKey' in text
+assert 'editingExisting ? AppString.editText_4268f6.rawValue : AppString.textInput.rawValue' in text
+assert "tool.displayTitle(editingExisting: true)" in layer and "beginTextMode(item, tab: tool.panelTab)" in layer
 assert "ForEach(BuiltInTextStyle.all)" in text and "preset.apply(to: &$0)" in text
 assert "OverlayArtwork.previewImage(for: preset.sample" in text
 catalog = models.split("static let all: [Self] = [", 1)[1].split("\n    ]", 1)[0]
-styles = re.findall(r'\.init\(id: "([^"]+)", title: "([^"]+)"\)|styled\("([^"]+)", "([^"]+)"', catalog)
+styles = re.findall(r'\.init\(id: "([^"]+)", title: AppString\.(\w+)\.rawValue|styled\("([^"]+)", AppString\.(\w+)\.rawValue', catalog)
 styles = [(a or c,b or d) for a,b,c,d in styles]
 assert len(styles) == 25 and len(set(key for key,_ in styles)) == 25
 assert [key for key,_ in styles[:5]] == ["default","clean","paper","violet","cinema"]
@@ -56,9 +57,11 @@ font_candidates = re.findall(r'"([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)?)"', reco
 # More than fifty additional candidate faces, filtered to installed UIFonts.
 assert len(set(font_candidates)) >= 65 and "UIFont(name: name, size: 20)" in recommended
 assert "LazyHStack" in text and "LazyVStack" in font_browser
+keys = json.loads((root / "LocalizationKeys.json").read_text())
+by_member = {record["member"]: record["key"] for record in keys.values()}
 for language in ["ko", "en", "ja", "de", "es", "fr", "zh-Hans"]:
     strings = (root / f"{language}.lproj/Localizable.strings").read_text()
-    for key in [name for _,name in styles]+["수정", "텍스트 수정", "초기화"]:
+    for key in [by_member[name] for _,name in styles]+[keys[key]["key"] for key in ["수정", "텍스트 수정", "초기화"]]:
         assert f'"{key}" =' in strings, (language,key)
 
 # Reference clip geometry: pixels outside exact video box never remain visible.

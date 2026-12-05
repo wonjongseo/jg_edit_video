@@ -73,29 +73,29 @@ struct BuiltInTextStyle: Identifiable, Equatable {
 
     static let all: [Self] = [
         // 이전 5개의 저장 ID 및 기본 렌더링을 그대로 유지합니다.
-        .init(id: "default", title: "기본"), .init(id: "clean", title: "클린"),
-        .init(id: "paper", title: "페이퍼"), .init(id: "violet", title: "바이올렛"),
-        .init(id: "cinema", title: "시네마"),
-        styled("caption", "자막", foreground: "FFFFFF", outline: true) { $0.outlineWidth = 5; $0.weight = "bold" },
-        styled("emphasis", "강조", foreground: "FFDF46", outline: true) { $0.outlineWidth = 4; $0.weight = "heavy" },
-        styled("highlight", "하이라이트", foreground: "202020", background: "FFE166", alpha: 1) { $0.corner = 0.08; $0.paddingLeft = 0.45; $0.paddingRight = 0.45 },
-        styled("softShadow", "그림자", foreground: "FFFFFF", shadow: true) { $0.shadowBlur = 0.28; $0.shadowDistance = 0.18 },
-        styled("gradient", "그라데이션", foreground: "FF7598", outline: true) { $0.textGradient = true; $0.textGradientEnd = "FEE077"; $0.textGradientAngle = 0; $0.outlineColor = "37233A"; $0.outlineWidth = 2 },
-        styled("pastel", "파스텔", foreground: "503B6A", background: "E7D9F9", alpha: 0.95) { $0.corner = 0.8; $0.weight = "medium" },
-        styled("retro", "레트로", foreground: "FFF2D5", background: "A63C35", alpha: 1, outline: true) { $0.outlineColor = "672D26"; $0.outlineWidth = 2; $0.corner = 0.1 },
-        styled("film", "필름", foreground: "E9E5D8", background: "151515", alpha: 0.82) { $0.weight = "regular"; $0.corner = 0; $0.paddingLeft = 0.55; $0.paddingRight = 0.55 },
-        styled("rose", "로즈", foreground: "FFF9F5", background: "B65F75", alpha: 0.96) { $0.corner = 0.65; $0.weight = "medium" },
-        styled("poster", "포스터", foreground: "FFFFFF", background: "2352B2", alpha: 1) { $0.weight = "heavy"; $0.corner = 0.04; $0.borderColor = "D6E7FF"; $0.borderWidth = 0.05 },
-        styled("modern", "모던", foreground: "DFF9FF", background: "103541", alpha: 0.94) { $0.corner = 0.18; $0.weight = "medium" },
-        styled("classic", "클래식", foreground: "322D24", background: "F5EAD3", alpha: 0.97) { $0.weight = "regular"; $0.borderColor = "B5A688"; $0.borderWidth = 0.05; $0.corner = 0.2 },
-        styled("minimal", "미니멀", foreground: "F3F3F3") { $0.weight = "regular"; $0.paddingLeft = 0.15; $0.paddingRight = 0.15 },
-        styled("mint", "민트", foreground: "124537", background: "ADEBD0", alpha: 0.96) { $0.corner = 0.8; $0.weight = "bold" },
-        styled("coral", "코랄", foreground: "FFFFFF", background: "E96756", alpha: 0.98) { $0.corner = 0.45; $0.weight = "heavy" },
-        styled("whiteCard", "흰색", foreground: "161616", background: "FFFFFF", alpha: 1) { $0.corner = 0.15 },
-        styled("blackCard", "검정", foreground: "FFFFFF", background: "000000", alpha: 0.92) { $0.corner = 0.15; $0.weight = "medium" },
-        styled("neon", "네온", foreground: "8FFFEA", outline: true, shadow: true) { $0.outlineColor = "087B77"; $0.outlineWidth = 4; $0.shadowColor = "32E5DC"; $0.shadowBlur = 0.42; $0.shadowDistance = 0 },
-        styled("news", "뉴스", foreground: "FFFFFF", background: "B71E30", alpha: 1) { $0.corner = 0; $0.weight = "heavy"; $0.paddingLeft = 0.65; $0.paddingRight = 0.65 },
-        styled("gold", "골드", foreground: "FCE7AA", background: "272018", alpha: 0.96) { $0.textGradient = true; $0.textGradientEnd = "C39536"; $0.textGradientAngle = 90; $0.borderColor = "DAB763"; $0.borderWidth = 0.06; $0.corner = 0.22 }
+        .init(id: "default", title: AppString.basic.rawValue), .init(id: "clean", title: AppString.clean.rawValue),
+        .init(id: "paper", title: AppString.paper.rawValue), .init(id: "violet", title: AppString.violet.rawValue),
+        .init(id: "cinema", title: AppString.cinema_12fe44.rawValue),
+        styled("caption", AppString.captions.rawValue, foreground: "FFFFFF", outline: true) { $0.outlineWidth = 5; $0.weight = "bold" },
+        styled("emphasis", AppString.emphasis.rawValue, foreground: "FFDF46", outline: true) { $0.outlineWidth = 4; $0.weight = "heavy" },
+        styled("highlight", AppString.highlights_1b7d4d.rawValue, foreground: "202020", background: "FFE166", alpha: 1) { $0.corner = 0.08; $0.paddingLeft = 0.45; $0.paddingRight = 0.45 },
+        styled("softShadow", AppString.shadow.rawValue, foreground: "FFFFFF", shadow: true) { $0.shadowBlur = 0.28; $0.shadowDistance = 0.18 },
+        styled("gradient", AppString.gradient.rawValue, foreground: "FF7598", outline: true) { $0.textGradient = true; $0.textGradientEnd = "FEE077"; $0.textGradientAngle = 0; $0.outlineColor = "37233A"; $0.outlineWidth = 2 },
+        styled("pastel", AppString.pastel.rawValue, foreground: "503B6A", background: "E7D9F9", alpha: 0.95) { $0.corner = 0.8; $0.weight = "medium" },
+        styled("retro", AppString.retro.rawValue, foreground: "FFF2D5", background: "A63C35", alpha: 1, outline: true) { $0.outlineColor = "672D26"; $0.outlineWidth = 2; $0.corner = 0.1 },
+        styled("film", AppString.film.rawValue, foreground: "E9E5D8", background: "151515", alpha: 0.82) { $0.weight = "regular"; $0.corner = 0; $0.paddingLeft = 0.55; $0.paddingRight = 0.55 },
+        styled("rose", AppString.rose_14b155.rawValue, foreground: "FFF9F5", background: "B65F75", alpha: 0.96) { $0.corner = 0.65; $0.weight = "medium" },
+        styled("poster", AppString.poster.rawValue, foreground: "FFFFFF", background: "2352B2", alpha: 1) { $0.weight = "heavy"; $0.corner = 0.04; $0.borderColor = "D6E7FF"; $0.borderWidth = 0.05 },
+        styled("modern", AppString.modern.rawValue, foreground: "DFF9FF", background: "103541", alpha: 0.94) { $0.corner = 0.18; $0.weight = "medium" },
+        styled("classic", AppString.classic.rawValue, foreground: "322D24", background: "F5EAD3", alpha: 0.97) { $0.weight = "regular"; $0.borderColor = "B5A688"; $0.borderWidth = 0.05; $0.corner = 0.2 },
+        styled("minimal", AppString.minimal.rawValue, foreground: "F3F3F3") { $0.weight = "regular"; $0.paddingLeft = 0.15; $0.paddingRight = 0.15 },
+        styled("mint", AppString.mint.rawValue, foreground: "124537", background: "ADEBD0", alpha: 0.96) { $0.corner = 0.8; $0.weight = "bold" },
+        styled("coral", AppString.coral.rawValue, foreground: "FFFFFF", background: "E96756", alpha: 0.98) { $0.corner = 0.45; $0.weight = "heavy" },
+        styled("whiteCard", AppString.white.rawValue, foreground: "161616", background: "FFFFFF", alpha: 1) { $0.corner = 0.15 },
+        styled("blackCard", AppString.black.rawValue, foreground: "FFFFFF", background: "000000", alpha: 0.92) { $0.corner = 0.15; $0.weight = "medium" },
+        styled("neon", AppString.neon.rawValue, foreground: "8FFFEA", outline: true, shadow: true) { $0.outlineColor = "087B77"; $0.outlineWidth = 4; $0.shadowColor = "32E5DC"; $0.shadowBlur = 0.42; $0.shadowDistance = 0 },
+        styled("news", AppString.news.rawValue, foreground: "FFFFFF", background: "B71E30", alpha: 1) { $0.corner = 0; $0.weight = "heavy"; $0.paddingLeft = 0.65; $0.paddingRight = 0.65 },
+        styled("gold", AppString.gold.rawValue, foreground: "FCE7AA", background: "272018", alpha: 0.96) { $0.textGradient = true; $0.textGradientEnd = "C39536"; $0.textGradientAngle = 90; $0.borderColor = "DAB763"; $0.borderWidth = 0.06; $0.corner = 0.22 }
     ]
 
     func apply(to item: inout CanvasOverlay) {
@@ -276,7 +276,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         if let design = StickerPackLibrary.design(stickerPackID) { return design.motif.title }
         if let gif = StickerGIFLibrary.asset(gifFile) { return gif.title }
         if let sticker { return sticker }
-        return gifFile != nil ? "이미지·GIF" : shape == nil ? "반짝이" : "도형"
+        return gifFile != nil ? AppString.imageGif.rawValue : shape == nil ? AppString.sparkle_579525.rawValue : AppString.shapes.rawValue
     }
     // 사용자 자막/스티커 문자열과 저장된 ID는 그대로 유지합니다.
     func displayLabel(language: String? = nil) -> String {

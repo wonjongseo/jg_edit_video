@@ -40,7 +40,7 @@ extension EditorView {
         // 독립 음원·PIP·텍스트의 시간은 변경하지 않습니다.
         let affected = min(source,target)...max(source,target)
         guard !affected.contains(where: { project.clips[$0].originalAudioDetached != true && project.clips[$0].originalAudioSettings?.locked == true }) else {
-            showEditorSnackbar("잠긴 연결 음성이 있어 이동할 수 없습니다.", icon: "lock")
+            showEditorSnackbar(AppString.cannotMoveBecauseLinkedAudioIsLocked.rawValue, icon: "lock")
             return
         }
         pushUndo()

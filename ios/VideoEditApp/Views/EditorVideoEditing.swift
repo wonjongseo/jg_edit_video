@@ -12,9 +12,27 @@ import Vision
 
 // One source of truth for main and overlay video tool order, names and icons.
 enum SharedVideoTool: String, CaseIterable, Identifiable {
-    case split = "분할", speed = "속도", rotation = "회전", crop = "크롭", scale = "크기"
-    case position = "위치", volume = "음량", opacity = "불투명도", animation = "애니메이션", mask = "마스크"
-    case duplicate = "복제", delete = "삭제", more = "더보기"
+    case split, speed, rotation, crop, scale
+    case position, volume, opacity, animation, mask
+    case duplicate, delete, more
+    var titleKey: AppString {
+        switch self {
+        case .split: return .split
+        case .speed: return .speed
+        case .rotation: return .rotate
+        case .crop: return .crop
+        case .scale: return .scale
+        case .position: return .position
+        case .volume: return .volume
+        case .opacity: return .opacity
+        case .animation: return .animation
+        case .mask: return .mask
+        case .duplicate: return .duplicate
+        case .delete: return .delete
+        case .more: return .more_6e50be
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
     var id: String { rawValue }
 
     // 초안/버튼 선택 상태가 아니라 현재 저장된 영상 속성으로 표시를 계산합니다.
@@ -32,7 +50,7 @@ enum SharedVideoTool: String, CaseIterable, Identifiable {
         }
         switch self {
         case .speed:
-            return changed(clip.speed, from: 1) || clip.derivedEditLabel == "속도 곡선"
+            return changed(clip.speed, from: 1) || clip.derivedEditType == .curve
         case .rotation:
             return changed((clip.rotationDegrees ?? 0).truncatingRemainder(dividingBy: 360)) ||
                 changed(layer?.rotation) || clip.mirrored == true || channelChanged(.rotation)
@@ -95,25 +113,25 @@ enum SharedVideoTool: String, CaseIterable, Identifiable {
 
 // 화면 폭과 상관없이 한 기능은 하나의 메뉴에만 배치합니다.
 enum EditorVideoMenuCatalog {
-    static let globalTools = [("scissors", "자르기"), ("speaker.wave.2", "오디오"),
-        ("textformat", "텍스트"), ("star", "스티커"), ("rectangle.on.rectangle", "영상 레이어"),
-        ("camera.filters", "필터"), ("sparkles", "효과"), ("rectangle", "캔버스")]
+    static let globalTools: [(String, EditorPrimaryTool)] = [("scissors", .trim), ("speaker.wave.2", .audio),
+        ("textformat", .text), ("star", .sticker), ("rectangle.on.rectangle", .videoLayer),
+        ("camera.filters", .filters), ("sparkles", .effects), ("rectangle", .canvas)]
     static let moreVisualTabs: [AdvancedVisualTab] = [.chroma, .cutout]
 
     // 전체 도구의 표시도 현재 선택한 메인 영상에 한정합니다.
-    static func isApplied(_ title: String, clip: EditClip?, canvas: String?) -> Bool {
-        if title == "캔버스", canvas != nil { return true }
+    static func isApplied(_ title: EditorPrimaryTool, clip: EditClip?, canvas: String?) -> Bool {
+        if title == .canvas, canvas != nil { return true }
         guard let clip else { return false }
         func changed(_ value: Double?, from base: Double = 0) -> Bool {
             guard let value, value.isFinite else { return false }
             return abs(value - base) > 0.000001
         }
         switch title {
-        case "자르기":
+        case .trim:
             return SharedVideoTool.allCases.contains { $0.isApplied(to: clip) }
-        case "효과":
+        case .effects:
             return clip.allEffects.contains { $0.intensity > 0 && $0.end > $0.start }
-        case "필터":
+        case .filters:
             let neutral = RGBCurves()
             let curves = clip.rgbCurves
             let hasCurves = curves.map {
@@ -129,7 +147,7 @@ enum EditorVideoMenuCatalog {
                 changed(clip.shadows) || changed(clip.sharpness) || changed(clip.vignetteAmount) ||
                 clip.advancedColor?.isNeutral == false ||
                 VisualMotionChannel.colorChannels.contains { clip.mainMotion?[$0]?.isEmpty == false }
-        case "캔버스":
+        case .canvas:
             return (clip.backdrop != nil && CanvasBackdrop.parse(clip.backdrop) != .solid("000000")) || clip.backgroundFile != nil || clip.canvasFill == true ||
                 changed(clip.canvasScale, from: 1) || changed(clip.canvasCenterX ?? clip.canvasX ?? clip.alignment, from: 0.5) ||
                 changed(clip.canvasCenterY ?? clip.canvasY, from: 0.5)
@@ -156,21 +174,21 @@ extension EditorView {
             return studioTracks.first(where: { $0.id == selectedTrack })?.title
         }
         guard let clip = selectedClip, let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return nil }
-        return FrameLocalization.format("클립 %@ · %@", String(describing: index + 1), String(describing: clip.duration.timeLabel))
+        return AppString.clipValueValue_352193.format( String(describing: index + 1), String(describing: clip.duration.timeLabel))
     }
 
     private var standardToolRoute: EditorStandardToolRoute {
-        if activeTool == "자르기", selectedTrack == nil, let clip = selectedClip, let tool = mainClipTool {
+        if activeTool == .trim, selectedTrack == nil, let clip = selectedClip, let tool = mainClipTool {
             return .main(clip, tool)
-        } else if activeTool == "오디오", let cue = selectedAudioCue {
+        } else if activeTool == .audio, let cue = selectedAudioCue {
             return .audio(cue)
-        } else if activeTool == "오디오", selectedTrack == .music, let file = project.musicFile {
+        } else if activeTool == .audio, selectedTrack == .music, let file = project.musicFile {
             return .legacyAudio(file)
         } else if let item = selectedInspectorOverlay {
             return .overlay(item)
-        } else if activeTool == "텍스트" {
+        } else if activeTool == .text {
             return .textCreation
-        } else if activeTool == "영상 레이어",
+        } else if activeTool == .videoLayer,
                   let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
                   selectedTrack == .pip(layer.id) {
             return .pip(layer)
@@ -208,7 +226,7 @@ extension EditorView {
         contextualMoreTrack = nil; contextualOption = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
         audioRevealTrackID = nil
-        activeTool = "자르기"; inspectorOpen = false
+        activeTool = .trim; inspectorOpen = false
     }
 
     var usesDedicatedTrackWorkspace: Bool {
@@ -240,7 +258,7 @@ extension EditorView {
             return 0...max(0,project.duration)
         }()
         return EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: "상세 편집 영역",
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.detailEditingArea.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
@@ -265,7 +283,7 @@ extension EditorView {
                 textModePanel(scrollOptions: true)
             } else if let draft = advancedVisualDraft {
                 VStack(spacing: 0) {
-                    inlineDraftHeader(title: advancedVisualTab.rawValue,
+                    inlineDraftHeader(title: advancedVisualTab.displayKey,
                         cancel: { finishAdvancedVisual(save: false) },
                         confirm: { finishAdvancedVisual(save: true) })
                     advancedVisualControls(draft, resetOnly: true)
@@ -279,7 +297,7 @@ extension EditorView {
                 }
             } else if case let .main(clip, tool) = standardToolRoute, tool == .speed || tool == .rotation {
                 VStack(spacing: 0) {
-                    inlineDraftHeader(title: tool.rawValue,
+                    inlineDraftHeader(title: tool.displayKey,
                         cancel: { leaveMainClipPanel(tool: tool, clipID: clip.id) },
                         confirm: {
                             if tool == .speed { commitMainClipSpeed() } else { commitMainClipRotation() }
@@ -314,9 +332,9 @@ extension EditorView {
 
     func inlineDraftHeader(title: String, cancel: @escaping () -> Void, confirm: @escaping () -> Void) -> some View {
         EditorWorkspaceHeader(title: title) {
-            EditorHeaderActionButton(.cancel, label: "편집 취소") { cancel() }
+            EditorHeaderActionButton(.cancel, label: AppString.cancelEditing.rawValue) { cancel() }
         } trailing: {
-            EditorHeaderActionButton(.confirm, label: "편집 완료") { confirm() }
+            EditorHeaderActionButton(.confirm, label: AppString.finishEditing.rawValue) { confirm() }
         }.accessibilityIdentifier("editor.inlineDraftHeader")
     }
 
@@ -361,7 +379,7 @@ extension EditorView {
                     if let draft = mainClipSpeedDraft {
                         mainClipSpeedControls(draft)
                     } else {
-                        Text(FrameLocalization.text("클립을 다시 선택해 주세요.")).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                        Text(AppString.selectTheClipAgain.localized).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     }
                 case .rotation:
                     if let draft = mainClipRotationDraft {
@@ -383,30 +401,37 @@ extension EditorView {
     }
 
     func sharedVideoMenuHeader(title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
-        EditorTrackPanelHeader(title: more ? FrameLocalization.format("%@ · 더보기", FrameLocalization.text(title)) : title, subtitle: detail,
-                               backTitle: more ? "뒤로" : "전체 도구", back: back) { EmptyView() }
+        EditorTrackPanelHeader(title: more ? AppString.valueMore.format( FrameLocalization.text(title)) : title, subtitle: detail,
+                               backTitle: more ? AppString.back_2df068.rawValue : AppString.allTools.rawValue, back: back) { EmptyView() }
     }
 
     @ViewBuilder
     func mainClipPanelHeader(_ clip: EditClip, tool: MainClipTool, detail: Bool = false) -> some View {
         if tool == .actions || tool == .more {
-            sharedVideoMenuHeader(title: "영상 편집", detail: selectedItemDescription ?? clip.duration.timeLabel,
+            sharedVideoMenuHeader(title: AppString.editVideo.rawValue, detail: selectedItemDescription ?? clip.duration.timeLabel,
                                   more: tool == .more) { leaveMainClipPanel(tool: tool, clipID: clip.id) }
         } else {
-            EditorTrackPanelHeader(title: tool.rawValue,
+            EditorTrackPanelHeader(title: tool.displayKey,
             subtitle: selectedItemDescription ?? clip.duration.timeLabel,
-            backTitle: tool == .actions ? "전체 도구" : (tool == .speed || tool == .rotation ? "취소" : "뒤로"),
+            backTitle: tool == .actions ? AppString.allTools.rawValue : (tool == .speed || tool == .rotation ? AppString.cancel.rawValue : AppString.back_2df068.rawValue),
             back: { leaveMainClipPanel(tool: tool, clipID: clip.id) }) {
                 if tool == .speed {
-                    EditorHeaderActionButton(.confirm, label: "영상 속도 변경 완료") { commitMainClipSpeed() }
+                    EditorHeaderActionButton(.confirm, label: AppString.videoSpeedChanged.rawValue) { commitMainClipSpeed() }
                         .disabled(audioBusy || mainClipSpeedDraft?.original != clip)
                         .accessibilityIdentifier("editor.mainClipSpeed.done")
                 } else if tool == .rotation {
-                    EditorHeaderActionButton(.confirm, label: "영상 회전 완료") { commitMainClipRotation() }
+                    EditorHeaderActionButton(.confirm, label: AppString.videoRotationApplied.rawValue) { commitMainClipRotation() }
                         .disabled(audioBusy || mainClipRotationDraft?.original != clip)
                 }
             }
         }
+    }
+
+    func mainClipAction(_ title: AppString, icon: String, destructive: Bool = false,
+                        emphasized: Bool = false, multilineTitle: Bool = false, applied: Bool = false,
+                        action: @escaping () -> Void) -> some View {
+        mainClipAction(title.rawValue, icon: icon, destructive: destructive,
+                       emphasized: emphasized, multilineTitle: multilineTitle, applied: applied, action: action)
     }
 
     func mainClipAction(_ title: String, icon: String, destructive: Bool = false,
@@ -414,7 +439,7 @@ extension EditorView {
         Button(action: action) {
             EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive, multilineTitle: multilineTitle, applied: applied)
         }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(title)))
-            .accessibilityValue(applied ? FrameLocalization.text("적용됨") : "")
+            .accessibilityValue(applied ? AppString.applied.localized : "")
     }
 
     func mainClipActionGrid(_ clip: EditClip) -> some View {
@@ -424,11 +449,11 @@ extension EditorView {
     func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
         HStack(spacing: EditorToolbarMetrics.spacing) {
             if clip.isStillImage || isLegacyPhotoCandidate(clip) {
-                mainClipAction(clip.isStillImage ? "사진 길이" : "이전 사진 길이", icon: "clock") { beginPhotoDuration(clip) }
+                mainClipAction(clip.isStillImage ? AppString.photoDuration.rawValue : AppString.legacyPhotoDuration.rawValue, icon: "clock") { beginPhotoDuration(clip) }
                     .disabled(!canUseSharedVideoTool(.speed, clip: clip, layer: layer))
             }
             ForEach(SharedVideoTool.allCases.filter { layer != nil || $0 != .delete }) { tool in
-                mainClipAction(tool.rawValue, icon: tool.icon, destructive: tool == .delete,
+                mainClipAction(tool.displayKey, icon: tool.icon, destructive: tool == .delete,
                                applied: tool.isApplied(to: clip, layer: layer)) {
                     performSharedVideoTool(tool, clip: clip, layer: layer)
                 }
@@ -497,7 +522,7 @@ extension EditorView {
 
     // 기본 행에 없는 고급 영상 조절만 더보기에 표시합니다.
     func sharedVideoMoreControls(layer: VideoLayer? = nil) -> some View {
-        EditorActionSection(title: "고급 영상 조절") {
+        EditorActionSection(title: AppString.advancedVideoAdjustments.rawValue) {
             ForEach(EditorVideoMenuCatalog.moreVisualTabs) { tab in
                 sharedVisualAction(tab, icon: tab == .chroma ? "eyedropper" : "person.crop.rectangle", layer: layer)
             }
@@ -508,7 +533,7 @@ extension EditorView {
         let clip = layer?.clip ?? selectedClip
         let applied = tab == .chroma ? (clip?.advancedChroma != nil || layer?.greenScreen == true) :
             (tab == .cutout && clip?.automaticCutout != nil)
-        return mainClipAction(tab.rawValue, icon: icon, applied: applied) { beginAdvancedVisual(tab, layer: layer) }
+        return mainClipAction(tab.displayKey, icon: icon, applied: applied) { beginAdvancedVisual(tab, layer: layer) }
             .disabled(audioBusy || layer?.locked == true || layer?.hidden == true)
     }
 
@@ -536,13 +561,13 @@ extension EditorView {
         let angle = ((clip.rotationDegrees ?? 0).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
         return VStack(spacing: 5) {
             HStack(spacing: 5) {
-                mainClipAction("왼쪽 90°", icon: "rotate.left") { updateMainClipRotation { $0.turnWithCrop(clockwise: false) } }
-                mainClipAction("오른쪽 90°", icon: "rotate.right") { updateMainClipRotation { $0.turnWithCrop(clockwise: true) } }
-                mainClipAction("좌우 반전", icon: "arrow.left.and.right",
+                mainClipAction(.left90, icon: "rotate.left") { updateMainClipRotation { $0.turnWithCrop(clockwise: false) } }
+                mainClipAction(.right90, icon: "rotate.right") { updateMainClipRotation { $0.turnWithCrop(clockwise: true) } }
+                mainClipAction(.flipHorizontally, icon: "arrow.left.and.right",
                                emphasized: clip.mirrored == true) { updateMainClipRotation { $0.flipWithCrop() } }
             }
             HStack(spacing: 8) {
-                Text(FrameLocalization.format("현재 각도 %.0f°", angle) + (clip.mirrored == true ? FrameLocalization.text(" · 반전") : ""))
+                Text(AppString.currentAngleValue.format( angle) + (clip.mirrored == true ? AppString.flipped.localized : ""))
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -558,30 +583,30 @@ extension EditorView {
     var mainClipMoreControls: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls().id("visual")
-            EditorActionSection(title: "시간 및 움직임") {
-                mainClipAction("Pan & Zoom", icon: "viewfinder", applied: selectedClip?.mainPanRange != nil) {
+            EditorActionSection(title: AppString.timeAndMotion.rawValue) {
+                mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedClip?.mainPanRange != nil) {
                     if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
-                mainClipAction("속도 곡선", icon: "waveform.path", applied: selectedClip?.derivedEditLabel == "속도 곡선") { beginAdvancedTime(.curve) }.disabled(selectedClip?.isStillImage == true)
-                mainClipAction("역재생", icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditLabel == "역재생") { beginAdvancedTime(.reverse) }.disabled(selectedClip?.isStillImage == true)
-                mainClipAction("정지 프레임", icon: "snowflake", applied: selectedClip?.derivedEditLabel == "정지 프레임") { beginAdvancedTime(.freeze) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedClip?.derivedEditType == .curve) { beginAdvancedTime(.curve) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditType == .reverse) { beginAdvancedTime(.reverse) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedClip?.derivedEditType == .freeze) { beginAdvancedTime(.freeze) }.disabled(selectedClip?.isStillImage == true)
             }.id("time")
             EditorActionSection(title: SmartClipEditMode.sectionTitle) {
-                mainClipAction(SmartClipEditMode.silence.rawValue, icon: "waveform.slash", multilineTitle: true) { beginSmartClipEdit(.silence) }
+                mainClipAction(SmartClipEditMode.silence.displayKey, icon: "waveform.slash", multilineTitle: true) { beginSmartClipEdit(.silence) }
                     .disabled(selectedClip == nil)
-                mainClipAction(SmartClipEditMode.transients.rawValue, icon: "waveform.path", multilineTitle: true) { beginSmartClipEdit(.transients) }
+                mainClipAction(SmartClipEditMode.transients.displayKey, icon: "waveform.path", multilineTitle: true) { beginSmartClipEdit(.transients) }
                     .disabled(selectedClip == nil)
-                mainClipAction(SmartClipEditMode.beats.rawValue, icon: "metronome", multilineTitle: true) { beginSmartClipEdit(.beats) }
+                mainClipAction(SmartClipEditMode.beats.displayKey, icon: "metronome", multilineTitle: true) { beginSmartClipEdit(.beats) }
                     .disabled(selectedClip == nil)
-                mainClipAction(SmartClipEditMode.highlights.rawValue, icon: "sparkles", multilineTitle: true) { beginSmartClipEdit(.highlights) }
+                mainClipAction(SmartClipEditMode.highlights.displayKey, icon: "sparkles", multilineTitle: true) { beginSmartClipEdit(.highlights) }
                     .disabled(selectedClip == nil)
             }.id("smart")
             // 연결/재연결은 오디오 행에서 실행합니다. 분리된 행까지 삭제된
             // 경우에만 메인 영상에서 원본 소리를 복원할 수 있습니다.
             if let clip = selectedClip, videoHasOriginalAudio(clip),
                clip.originalAudioDetached == true, project.detachedOriginalAudio(for: clip.id).isEmpty {
-                EditorActionSection(title: "원본 소리") {
-                    mainClipAction("소리 복원", icon: "link.badge.plus") {
+                EditorActionSection(title: AppString.originalAudio_dcb39d.rawValue) {
+                    mainClipAction(.restoreAudio, icon: "link.badge.plus") {
                         requestOriginalAudioReconnect(clipID: clip.id)
                     }.disabled(audioBusy).accessibilityIdentifier("editor.video.reconnectOriginal")
                 }.id("other")
@@ -597,11 +622,11 @@ extension EditorView {
             return
         }
         if mode == .highlights && clip.duration < 4 {
-            advancedError = "화면·음량 변화 구간 추출에는 4초 이상의 영상이 필요합니다."
+            advancedError = AppString.sceneAndVolumeChangeDetectionRequiresAtLeast4SecondsOfVideo.rawValue
             return
         }
         if mode == .beats && clip.duration < 3 {
-            advancedError = "음악 박자 추정에는 3초 이상의 영상이 필요합니다."
+            advancedError = AppString.beatEstimationRequiresAtLeast3SecondsOfVideo.rawValue
             return
         }
         pausePlayback()
@@ -614,7 +639,7 @@ extension EditorView {
         guard project.smartClipEditIssue(clip, mode: mode) == nil else { return }
         pausePlayback()
         smartEditPlan = nil; smartEditBase = nil
-        advancedProcessing = FrameLocalization.text(mode.rawValue)
+        advancedProcessing = mode.titleKey.localized
         advancedProgress = nil
         let url = library.mediaURL(for: clip, projectID: project.id)
         let revision = editorProject
@@ -654,7 +679,7 @@ extension EditorView {
                     let audioTracks = try await asset.loadTracks(withMediaType: .audio)
                     try Task.checkCancellation()
                     guard !audioTracks.isEmpty else {
-                        advancedError = "선택한 영상에 원본 오디오 트랙이 없습니다. 이 기능은 원본 오디오가 있는 영상에서 사용할 수 있습니다."
+                        advancedError = AppString.selectedVideoHasNoOriginalAudioTrackThisFeatureRequiresAVide_5d4ea8.rawValue
                         return
                     }
                     let speed = min(10, max(0.25, clip.speed))
@@ -663,7 +688,7 @@ extension EditorView {
                 }
                 try Task.checkCancellation()
                 guard editorProject == revision else {
-                    advancedError = "분석 중 프로젝트가 변경되었습니다. 다시 분석해 주세요."
+                    advancedError = AppString.projectChangedDuringAnalysisAnalyzeAgain.rawValue
                     return
                 }
                 guard let ranges, !ranges.isEmpty else {
@@ -682,11 +707,11 @@ extension EditorView {
             } catch {
                 if !Task.isCancelled {
                     if mode == .beats {
-                        advancedError = "선택 구간의 오디오 믹스를 분석할 수 없습니다. 재생되는 소리가 있는지 확인한 후 다시 시도해 주세요."
+                        advancedError = AppString.cannotAnalyzeAudioMixInTheSelectedRangeCheckThatSoundPlaysAn_6a87d2.rawValue
                     } else if mode == .highlights {
-                        advancedError = "선택한 영상의 화면 변화를 분석할 수 없습니다. 영상 재생 상태를 확인해 주세요."
+                        advancedError = AppString.cannotAnalyzeSceneChangesCheckThatTheSelectedVideoPlaysNormally.rawValue
                     } else {
-                        advancedError = "선택한 영상의 원본 오디오를 읽을 수 없습니다. 영상의 소리가 정상 재생되는지 확인해 주세요."
+                        advancedError = AppString.cannotReadSelectedVideoSOriginalAudioCheckThatAudioPlaysNormally.rawValue
                     }
                 }
             }
@@ -699,11 +724,11 @@ extension EditorView {
         let base = smartEditBase; smartEditBase = nil
         var updated = project
         guard base == editorProject else {
-            advancedError = "프로젝트가 변경되었습니다. 다시 분석해 주세요."
+            advancedError = AppString.projectChangedAnalyzeAgain.rawValue
             return
         }
         guard updated.applySmartClipEdit(reviewed, audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else {
-            advancedError = "분석 후보를 찾았지만 현재 클립·레이어에 안전하게 적용할 수 없습니다. 프로젝트는 변경되지 않았습니다."
+            advancedError = AppString.candidatesFoundButCannotSafelyApplyThemToTheCurrentClipsAndL_2151b3.rawValue
             return
         }
         pausePlayback()
@@ -738,7 +763,7 @@ extension EditorView {
         parser.locale = FrameLocalization.locale(for: UserDefaults.standard.string(forKey: FrameLocalization.preferenceKey) ?? FrameLocalization.system); parser.numberStyle = .decimal
         guard let seconds = Double(photoDurationDraft) ?? parser.number(from: photoDurationDraft)?.doubleValue,
               seconds.isFinite, seconds >= 0.1, seconds * max(0.25, old.speed) < Double(Int64.max) / 60_000 else {
-            advancedError = "유효한 사진 길이를 입력해 주세요."; return
+            advancedError = AppString.enterAValidPhotoDuration.rawValue; return
         }
         if !old.isStillImage {
             let url = library.mediaURL(for: old, projectID: project.id)
@@ -748,7 +773,7 @@ extension EditorView {
                 guard let audio = try? await asset.loadTracks(withMediaType: .audio), audio.isEmpty,
                       let duration = try? await asset.load(.duration).seconds,
                       duration.isFinite, abs(duration - 3) < 0.08 else {
-                    advancedError = FrameLocalization.text("유효한 사진 길이를 입력해 주세요."); return
+                    advancedError = AppString.enterAValidPhotoDuration.localized; return
                 }
                 guard photoDurationClip(old.id) == old else { return }
                 updatePhotoDuration(old, seconds: seconds)
@@ -766,7 +791,7 @@ extension EditorView {
             // 남은 메인 시간 전체를 사용할 수 있습니다.
             let remaining = updated.duration - layer.start
             guard remaining >= 0.1, seconds <= remaining + 0.000001 else {
-                advancedError = FrameLocalization.text("최대 표시 시간") + ": " + String(format: "%.2f", max(0, remaining))
+                advancedError = AppString.maximumDisplayDuration.localized + ": " + String(format: "%.2f", max(0, remaining))
                 return
             }
         }
@@ -782,7 +807,7 @@ extension EditorView {
         pausePlayback()
         let local = playhead - clipStart(clip)
         if action == .freeze && (local < -0.001 || local > clip.duration+0.001) {
-            advancedError = "정지 프레임을 넣을 영상 위치로 재생 커서를 이동해 주세요."
+            advancedError = AppString.moveThePlayheadToTheVideoPositionWhereYouWantToInsertAFreezeFrame.rawValue
             return
         }
         advancedTimeReturnMenu = mainClipTool == .more ? .more : .actions
@@ -797,7 +822,7 @@ extension EditorView {
             returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu); return
         }
         pausePlayback()
-        advancedProcessing = FrameLocalization.text(request.action.rawValue)
+        advancedProcessing = request.action.titleKey.localized
         advancedProgress = nil
         let file = "edited_\(UUID().uuidString).mp4"
         let url = library.mediaURL(for:original,projectID:project.id)
@@ -818,7 +843,7 @@ extension EditorView {
                     let length = try await processor.speedCurve(url:url,clip:original,curve:curve,output:output)
                     let segments = curve.segments(from:original.start,to:original.end)
                     let expected = segments.reduce(0.0) { $0+$1.length }
-                    let clip = DerivedClipEdit.retimed(original,file:file,duration:length,label:"속도 곡선",timeMap:{
+                    let clip = DerivedClipEdit.retimed(original,file:file,duration:length,type:.curve,timeMap:{
                         SpeedCurve.outputTime($0,segments:segments)*length/max(0.001,expected)
                     })
                     try Task.checkCancellation()
@@ -834,7 +859,7 @@ extension EditorView {
                     let length = try await processor.reverse(url:url,clip:original,settings:settings,output:output) { value in
                         advancedProgress = value
                     }
-                    var clip = DerivedClipEdit.retimed(original,file:file,duration:original.duration,label:"역재생",timeMap:{
+                    var clip = DerivedClipEdit.retimed(original,file:file,duration:original.duration,type:.reverse,timeMap:{
                         (original.end-$0)/min(10,max(0.25,original.speed))
                     },silent:true)
                     clip.sourceDuration = length
@@ -875,7 +900,7 @@ extension EditorView {
                     let suggestion = settings.retrySuggestion(source: size, sourceFPS: fps)
                     if !Task.isCancelled, project.clips.contains(original) {
                         advancedTimeRequest = AdvancedTimeRequest(clip: original, action: .reverse, localTime: request.localTime,
-                            reverseRetry: suggestion, reverseRetryMessage: FrameLocalization.format("처리 실패: %@\n설정을 확인한 뒤 다시 시도해 주세요.", String(describing: error.localizedDescription)))
+                            reverseRetry: suggestion, reverseRetryMessage: AppString.processingFailedValueCheckSettingsAndTryAgain.format( String(describing: error.localizedDescription)))
                     }
                 } else {
                     advancedError = error.localizedDescription
@@ -890,9 +915,9 @@ extension EditorView {
                 ProgressView(value:advancedProgress).tint(AppTheme.accent).frame(maxWidth:240)
                 Text("\(Int(advancedProgress*100))%").monospacedDigit().font(.title3)
             } else { ProgressView().tint(AppTheme.accent) }
-            Text(FrameLocalization.format("%@ 처리 중", advancedProcessing ?? FrameLocalization.text("편집"))).font(.headline)
-            Text(FrameLocalization.text("원본을 보존하며 편집 데이터를 준비하고 있습니다.")).font(.footnote).foregroundStyle(AppTheme.secondaryText)
-            Button(FrameLocalization.text("취소")) { advancedTask?.cancel() }.buttonStyle(.bordered)
+            Text(AppString.processingValue.format( advancedProcessing ?? AppString.edit.localized)).font(.headline)
+            Text(AppString.preparingEditDataWhilePreservingOriginals.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            Button(AppString.cancel.localized) { advancedTask?.cancel() }.buttonStyle(.bordered)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).background(AppTheme.background)
     }
 
@@ -912,7 +937,7 @@ extension EditorView {
         }
         advancedVisualDraft = AdvancedVisualDraft(clip:clip,layer:layer,layerBasePosition:base)
         if let layer {
-            selectedTrack = .pip(layer.id); pipSelection = layer.id; overlaySelection = nil; activeTool = "영상 레이어"
+            selectedTrack = .pip(layer.id); pipSelection = layer.id; overlaySelection = nil; activeTool = .videoLayer
             if playhead < layer.start || playhead >= layer.start+layer.clip.duration { playhead = min(project.duration,layer.start+0.03) }
         } else {
             if playhead < clipStart(clip) || playhead >= clipStart(clip)+clip.duration { playhead = clipStart(clip)+min(0.03,clip.duration/2) }
@@ -986,7 +1011,7 @@ extension EditorView {
             if shouldPlay, previous == updated, advancedVisualBuiltDraft == updated,
                !previewLoading, previewError == nil, scenePhase == .active {
                 do { try configurePlaybackAudio(); startPreparedPlayback() }
-                catch { importError = FrameLocalization.format("오디오 재생을 시작하지 못했습니다: %@", String(describing: error.localizedDescription)) }
+                catch { importError = AppString.couldNotStartAudioPlaybackValue.format( String(describing: error.localizedDescription)) }
                 return
             }
             previewTask?.cancel(); previewTask = nil
@@ -1011,7 +1036,7 @@ extension EditorView {
     func advancedVisualScopeFooter(_ draft: AdvancedVisualDraft) -> some View {
         if draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
             HStack(spacing: 8) {
-                Text(verbatim: draft.allClips ? FrameLocalization.text("모든 클립") : FrameLocalization.text("현재 클립"))
+                Text(verbatim: draft.allClips ? AppString.allClips.localized : AppString.currentClip.localized)
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 AllClipsScopeButton(isOn: draft.allClips) {
@@ -1049,7 +1074,7 @@ extension EditorView {
         advancedVisualReturn = nil
         checkpointEditorCursor(force: true)
         if let layer = draft.originalLayer {
-            selectedTrack = .pip(layer.id); pipSelection = layer.id; activeTool = "영상 레이어"; inspectorOpen = true
+            selectedTrack = .pip(layer.id); pipSelection = layer.id; activeTool = .videoLayer; inspectorOpen = true
         } else { returnToMainClipMenu(clipID: draft.original.id, menu: advancedVisualReturnMenu) }
         refreshPreview()
     }
@@ -1076,7 +1101,7 @@ extension EditorView {
     func returnToMainClipMenu(clipID: UUID, menu: MainClipTool = .actions) {
         globalToolReturn = nil
         mainClipSpeedDraft = nil
-        activeTool = "자르기"
+        activeTool = .trim
         guard project.clips.contains(where: { $0.id == clipID }) else {
             mainClipTool = nil; inspectorOpen = false
             return
@@ -1210,7 +1235,7 @@ extension EditorView {
                   let index = project.videoLayers?.firstIndex(of: layer) else { return }
             pushUndo()
             project.videoLayers?[index].clip = updated
-            pipSelection = layer.id; selectedTrack = .pip(layer.id); activeTool = "영상 레이어"
+            pipSelection = layer.id; selectedTrack = .pip(layer.id); activeTool = .videoLayer
             persist(); refreshPreview()
             return
         }
@@ -1218,7 +1243,7 @@ extension EditorView {
         guard let updated, updated != original else { return }
         guard let index = project.clips.firstIndex(where: { $0.id == original.id }),
               project.clips[index] == original else {
-            importError = "편집 중 영상이 변경되었습니다. 크롭을 다시 열어 주세요."
+            importError = AppString.videoChangedDuringEditingReopenCropEditing.rawValue
             return
         }
         let clips = ClipCropScope.applying(original: original, edited: updated, allClips: allClips, to: project.clips)
@@ -1229,16 +1254,16 @@ extension EditorView {
 
     // 하단 메뉴에서 직접 열 수 있는 편집 도구는 중복 표시하지 않습니다.
     var selectedInspectorOverlay: CanvasOverlay? {
-        guard activeTool == "텍스트" || activeTool == "스티커" else { return nil }
+        guard activeTool == .text || activeTool == .sticker else { return nil }
         return project.canvasOverlays.first {
             $0.id == overlaySelection && selectedTrack == .overlay($0.id)
-                && ($0.text != nil) == (activeTool == "텍스트")
+                && ($0.text != nil) == (activeTool == .text)
         }
     }
 
     var hasContextualInspectorActions: Bool {
         switch activeTool {
-        case "영상 레이어":
+        case .videoLayer:
             return true
         default:
             return false
@@ -1258,8 +1283,8 @@ extension EditorView {
 
     var inspectorActions: some View {
         HStack(spacing: EditorToolbarMetrics.spacing) {
-            if activeTool == "영상 레이어" {
-                mainClipAction("PIP 추가", icon: "plus.rectangle.on.rectangle") {
+            if activeTool == .videoLayer {
+                mainClipAction(.addPip, icon: "plus.rectangle.on.rectangle") {
                     openVideoLayerPicker()
                 }.disabled(importing || project.duration-playhead <= 0.02)
                 videoLayoutPresetMenu
@@ -1270,7 +1295,7 @@ extension EditorView {
 
     var videoLayoutPresetMenu: some View {
         Button { openVideoLayerPicker(.topRight) } label: {
-            EditorActionTile(title:"레이아웃",icon:"square.grid.2x2",toolbar:true)
+            EditorActionTile(title:AppString.layout.rawValue,icon:"square.grid.2x2",toolbar:true)
         }.buttonStyle(.plain).disabled(importing || audioBusy || project.duration-playhead <= 0.02)
             .accessibilityIdentifier("editor.videoLayoutPresets")
     }
@@ -1281,16 +1306,16 @@ extension EditorView {
                         ForEach(visibleTools, id: \.1) { icon, title in
                             let applied = EditorVideoMenuCatalog.isApplied(title, clip: selectedClip, canvas: project.canvas)
                             Button {
-                                if activeTool == "오디오" && title != activeTool { finishRecording() }
+                                if activeTool == .audio && title != activeTool { finishRecording() }
                                 chooseTool(title)
                             } label: {
-                                EditorActionTile(title: title == "자르기" ? "편집" : title, icon: icon, toolbar: true, applied: applied)
+                                EditorActionTile(title: title == .trim ? AppString.edit.rawValue : title.titleKey.rawValue, icon: icon, toolbar: true, applied: applied)
                             }.buttonStyle(.plain).id(title)
-                                .accessibilityLabel(title == "자르기" ? FrameLocalization.text("영상 편집") : FrameLocalization.text(title))
-                                .accessibilityValue(applied ? FrameLocalization.text("적용됨") : "")
-                            if title == "캔버스", selectedTrack == nil, let clip = selectedClip {
+                                .accessibilityLabel(title == .trim ? AppString.editVideo.localized : title.titleKey.localized)
+                                .accessibilityValue(applied ? AppString.applied.localized : "")
+                            if title == .canvas, selectedTrack == nil, let clip = selectedClip {
                                 Button { removeClip(clip) } label: {
-                                    EditorActionTile(title: "삭제", icon: "trash", destructive: true, toolbar: true)
+                                    EditorActionTile(title: AppString.delete.rawValue, icon: "trash", destructive: true, toolbar: true)
                                 }.buttonStyle(.plain)
                                     .disabled(!canUseSharedVideoTool(.delete, clip: clip, layer: nil))
                                     .id("selectedVideoDelete")

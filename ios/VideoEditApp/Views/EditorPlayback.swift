@@ -329,7 +329,7 @@ extension EditorView {
                     schedulePreviewStill(item: item, logicalTime: target)
                 }
                 if item.status == .failed {
-                    previewError = item.error.map { compositionErrorDetails($0) } ?? "영상 재생 준비에 실패했습니다."
+                    previewError = item.error.map { compositionErrorDetails($0) } ?? AppString.couldNotPrepareVideoPlayback.rawValue
                 }
                 playAfterPreviewSeek = false
             }
@@ -394,7 +394,7 @@ extension EditorView {
                   !audioMode || !audioBusy else { return }
             stopAudioAudition()
             do { try configurePlaybackAudio() }
-            catch { importError = FrameLocalization.format("오디오 재생을 시작하지 못했습니다: %@", String(describing: error.localizedDescription)); return }
+            catch { importError = AppString.couldNotStartAudioPlaybackValue.format( String(describing: error.localizedDescription)); return }
             timelineViewportOffset = 0
             if let range = detailPlaybackRange {
                 if (advancedVisualDraft != nil && advancedVisualTab == .animation) ||
@@ -505,7 +505,7 @@ extension EditorView {
             } catch {
                 guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item else { return }
                 // 기존 정상 프레임은 지우지 않습니다. 실패를 검정 화면으로 숨기지 않고 재시도를 제공합니다.
-                previewStillError = FrameLocalization.format("정지 미리보기 실패: %@", error.localizedDescription)
+                previewStillError = AppString.stillPreviewFailedValue.format( error.localizedDescription)
             }
         }
     }
@@ -542,7 +542,7 @@ extension EditorView {
             candidates.append((library.mediaURL(for: layer.clip, projectID: project.id), max(0, max(layer.start - playhead, playhead - end))))
         }
         let urls = ProxyPreparationOrder.prioritized(candidates)
-        advancedProcessing = FrameLocalization.text("프록시 미리보기")
+        advancedProcessing = AppString.proxyPreview.localized
         advancedProgress = 0
         advancedTask = Task { @MainActor in
             var prepared = Set<URL>()
@@ -554,7 +554,7 @@ extension EditorView {
             }
             // 취소해도 사용 가능한 원본/완성 프록시로 재생할 수 있습니다.
             if !Task.isCancelled {
-                showEditorSnackbar(FrameLocalization.format("프록시 %lld/%lld개 준비 · 나머지는 원본 사용", prepared.count, urls.count), icon: "film")
+                showEditorSnackbar(AppString.valueValueProxiesReadyOriginalsUsedForTheRest.format( prepared.count, urls.count), icon: "film")
             }
             refreshPreview()
         }
@@ -717,7 +717,7 @@ extension EditorView {
                             try configurePlaybackAudio()
                             startPreparedPlayback()
                         } catch {
-                            importError = FrameLocalization.format("오디오 재생을 시작하지 못했습니다: %@", String(describing: error.localizedDescription))
+                            importError = AppString.couldNotStartAudioPlaybackValue.format( String(describing: error.localizedDescription))
                             seekPreview()
                         }
                     } else { seekPreview() }

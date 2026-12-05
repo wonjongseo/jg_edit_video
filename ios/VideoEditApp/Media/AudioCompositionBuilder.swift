@@ -75,7 +75,7 @@ enum AudioCompositionBuilder {
         }
         if let name = project.musicFile, (project.musicStart ?? 0).isFinite {
             let start = max(0, project.musicStart ?? 0)
-            let cue = AudioCue(file: name, label: "배경 음악", start: start, volume: 0.25, kind: "music")
+            let cue = AudioCue(file: name, label: AppString.backgroundMusic.rawValue, start: start, volume: 0.25, kind: "music")
             inputs.append(AudioCompositionInput(cue: cue,
                 destination: CMTime(seconds: start, preferredTimescale: 60000), limit: cursor,
                 startsAtFirstSample: true))
@@ -99,7 +99,7 @@ enum AudioCompositionBuilder {
         for (index, input) in inputs.enumerated() {
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: index, count: inputs.count) {
-                preparationProgress?(FrameLocalization.format("오디오 확인 중… %@/%@", String(describing: index + 1), String(describing: inputs.count)))
+                preparationProgress?(AppString.checkingAudioValueValue.format( String(describing: index + 1), String(describing: inputs.count)))
             }
             let cue = input.cue
             if cue.muted == true { continue }
@@ -129,7 +129,7 @@ enum AudioCompositionBuilder {
 
         let voiceRanges: [Range<Double>] = prepared.compactMap { item in
             let cue = item.input.cue
-            guard cue.kind == "voice" || (cue.kind == nil && cue.label == "내레이션") else { return nil }
+            guard cue.kind == "voice" || (cue.kind == nil && cue.isLegacyNarration) else { return nil }
             let start = item.span.destination.seconds
             let end = (item.span.destination + item.span.outputDuration).seconds
             guard start.isFinite, end.isFinite, end > start else { return nil }
@@ -150,7 +150,7 @@ enum AudioCompositionBuilder {
             let (_, item) = entry
             try await cadence.checkpoint()
             if cadence.shouldPublish(index: index, count: ordered.count) {
-                preparationProgress?(FrameLocalization.format("오디오 합성 중… %@/%@", String(describing: index + 1), String(describing: ordered.count)))
+                preparationProgress?(AppString.mixingAudioValueValue.format( String(describing: index + 1), String(describing: ordered.count)))
             }
             let cue = item.input.cue
             if let soloCueID, cue.id != soloCueID { continue }
@@ -198,7 +198,7 @@ enum AudioCompositionBuilder {
                 try track.insertTimeRange(actualRange, of: actualTrack, at: insertAt)
             } catch {
                 throw NSError(domain: "FRAME.AudioComposition", code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: FrameLocalization.format("오디오 합성 실패: %@", cue.displayLabel()),
+                    userInfo: [NSLocalizedDescriptionKey: AppString.audioMixingFailedValue.format( cue.displayLabel()),
                                NSUnderlyingErrorKey: error])
             }
             // 같은 길이에 대한 불필요한 scaleTimeRange 호출과 잘못된 PCM 길이 사용을 제거합니다.

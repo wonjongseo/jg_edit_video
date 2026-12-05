@@ -29,12 +29,12 @@ enum StickerPackStyle: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .pastel: return "파스텔"
-        case .line: return "라인"
-        case .glossy: return "입체"
-        case .retro: return "레트로"
-        case .paper: return "다이컷"
-        case .motion: return "움직임"
+        case .pastel: return AppString.pastel.rawValue
+        case .line: return AppString.line.rawValue
+        case .glossy: return AppString.value3d.rawValue
+        case .retro: return AppString.retro.rawValue
+        case .paper: return AppString.dieCut.rawValue
+        case .motion: return AppString.motion.rawValue
         }
     }
     var keywords: String {
@@ -86,14 +86,14 @@ enum BuiltInResourceMode {
 
 // Swift 코드/프로젝트 JSON에는 안정적인 디자인 ID만 저장합니다. 그림은 앱에 포함합니다.
 enum StickerPackLibrary {
-    static let categories = ["감정", "브이로그", "말풍선", "포인트", "여행", "음식", "감성", "동물", "기념일", "크리에이터",
-                             "날씨", "자연", "운동", "음악", "공부", "비즈니스", "뷰티", "게임·테크", "가족·육아", "생활 소품",
-                             "편집 표시", "필름·카메라", "디저트", "바다·여름", "우주", "레트로", "행운", "교통", "반려동물", "겨울"]
+    static let categories = [AppString.emotions.rawValue, AppString.vlog.rawValue, AppString.speechBubble.rawValue, AppString.accents.rawValue, AppString.travel.rawValue, AppString.food.rawValue, AppString.mood.rawValue, AppString.animals.rawValue, AppString.celebrations.rawValue, AppString.creator.rawValue,
+                             AppString.weather.rawValue, AppString.nature.rawValue, AppString.sports.rawValue, AppString.music.rawValue, AppString.study.rawValue, AppString.business.rawValue, AppString.beauty.rawValue, AppString.gamingTech.rawValue, AppString.familyParenting.rawValue, AppString.everydayObjects.rawValue,
+                             AppString.editingMarks.rawValue, AppString.filmCamera.rawValue, AppString.desserts.rawValue, AppString.seaSummer.rawValue, AppString.space.rawValue, AppString.retro.rawValue, AppString.goodLuck.rawValue, AppString.transport.rawValue, AppString.pets.rawValue, AppString.winter.rawValue]
     static let motifs: [StickerPackMotif] = {
         guard let url = Bundle.main.url(forResource: "StickerPack", withExtension: "json", subdirectory: BuiltInResourceMode.stickerDirectory),
               let data = try? Data(contentsOf: url),
               let result = try? JSONDecoder().decode([StickerPackMotif].self, from: data) else {
-            assertionFailure("스티커 팩 리소스를 불러오지 못했습니다.")
+            assertionFailure(AppString.couldNotLoadStickerPackResources.rawValue)
             return []
         }
         return result
@@ -127,7 +127,7 @@ enum StickerPackLibrary {
         #endif
         return StickerPackStyle.allCases.flatMap { style in
             motifs.compactMap { motif -> StickerPackDesign? in
-                if style == .paper && !["감정", "말풍선"].contains(motif.category) { return nil }
+                if style == .paper && ![AppString.emotions.rawValue, AppString.speechBubble.rawValue].contains(motif.category) { return nil }
                 if style == .motion && motif.motion == nil { return nil }
                 let design = StickerPackDesign(motif: motif, style: style)
                 #if JG_LITE_RESOURCES

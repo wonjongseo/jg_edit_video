@@ -18,10 +18,10 @@ timeline = read("Views/EditorTimeline.swift")
 
 assert 'ForEach(["한국어", "English", "日本語"]' not in layer
 assert "AVSpeechSynthesisVoice.speechVoices()" in speech
-assert 'struct SpeechGenerationView: View' in speech and 'Picker(FrameLocalization.text("언어")' in speech and 'Picker(FrameLocalization.text("음성")' in speech
+assert 'struct SpeechGenerationView: View' in speech and 'Picker(AppString.language.localized' in speech and 'Picker(AppString.voice.localized' in speech
 assert '.sheet(item: $speechGenerationItem)' in view
 assert 'AVSpeechSynthesisVoice(identifier: voiceIdentifier)' in writer
-assert 'beginTextMode(item, tab: "변형")' in layer
+assert 'beginTextMode(item, tab: .transform)' in layer
 assert 'contextualOptionButton(.opacity' not in layer
 assert 'overlayTransformControls(item, includePosition: true)' in text
 assert 'overlayTransformControls(item, includePosition: false)' in sticker

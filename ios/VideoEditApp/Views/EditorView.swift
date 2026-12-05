@@ -127,7 +127,7 @@ struct EditorView: View {
     @State var fontImportError: String?
     @State var importedTextFonts: [TextFontChoice] = []
     @State var showTextFontBrowser = false
-    @State var textColorTarget = "글자색"
+    @State var textColorTarget: EditorPanelTab = .textColor
     @State var showTextHexEditor = false
     @State var textHexDraft = ""
     @State var showLUTImporter = false
@@ -178,7 +178,7 @@ struct EditorView: View {
     @State var motionPresetName = ""
     @AppStorage("frame.motion.userPresets.v1") var motionPresetData = Data()
 
-    @State var motionTab = "속성 조절"
+    @State var motionTab: EditorPanelTab = .properties
     @State var motionResetConfirm = false
     @State var motionResumeRefresh = false
     @AppStorage("motionPortraitPanelFraction") var motionPortraitPanelFraction = 0.68
@@ -205,7 +205,7 @@ struct EditorView: View {
     @State var motionFastRevision = UUID()
     @State var motionFastGeneration = UUID()
     @State var transitionDraft: TransitionEditDraft?
-    @State var transitionTab = "전환"
+    @State var transitionTab: EditorPanelTab = .transition
     @State var transitionBrowseBoundary: String?
     @FocusState var transitionSearchFocused: Bool
     @State var transitionReturnPosition: (time: Double, offset: Double)?
@@ -265,10 +265,10 @@ struct EditorView: View {
     @State var projectNameDraft = ""
     @State var showProjectNameEditor = false
     @State var canvasMode = false
-    @State var canvasTab = "비율"
+    @State var canvasTab: EditorPanelTab = .ratio
     @State var canvasDraft: CanvasEditDraft?
     @State var canvasScopeSheet = false
-    @State var canvasBackgroundTab = "단색"
+    @State var canvasBackgroundTab: EditorPanelTab = .solid
     @State var canvasSolidHex = "000000"
     @State var canvasGradientA = "FF7A5C"
     @State var canvasGradientB = "8542AD"
@@ -293,7 +293,7 @@ struct EditorView: View {
     @AppStorage("canvasPortraitPanelFraction") var canvasPortraitPanelFraction = 0.65
     @AppStorage("canvasLandscapePanelFraction") var canvasLandscapePanelFraction = 0.65
     @State var colorDraft: ColorEditDraft?
-    @State var colorTab = "필터"
+    @State var colorTab: EditorPanelTab = .filters
     @FocusState var colorSearchFocused: Bool
     @State var colorCompare = false
     @State var colorComparePrevious = false
@@ -348,11 +348,11 @@ struct EditorView: View {
     @State var stickerModeOriginal: [CanvasOverlay] = []
     @State var stickerModeHistory: [EditorSnapshot] = []
     @State var stickerModeRedo: [EditorSnapshot] = []
-    @State var stickerPreviousSelection: (tool: String, overlay: UUID?, track: TrackKind?, pip: UUID?)?
+    @State var stickerPreviousSelection: (tool: EditorPrimaryTool, overlay: UUID?, track: TrackKind?, pip: UUID?)?
     @State var stickerDraftFiles: Set<String> = []
-    @State var stickerTab = "컬렉션"
+    @State var stickerTab: EditorPanelTab = .collection
     @FocusState var stickerSearchFocused: Bool
-    @State var stickerColorTarget = "채우기"
+    @State var stickerColorTarget: EditorPanelTab = .fill
     @State var stickerHexDraft = ""
     @State var showStickerHexEditor = false
     @State var showStickerImporter = false
@@ -363,18 +363,18 @@ struct EditorView: View {
     @AppStorage("stickerPortraitPanelFraction") var stickerPortraitPanelFraction = 0.65
     @AppStorage("stickerLandscapePanelFraction") var stickerLandscapePanelFraction = 0.55
     @State var textMode = false
-    @State var textPreviousSelection: (tool: String, overlay: UUID?, track: TrackKind?, pip: UUID?)?
+    @State var textPreviousSelection: (tool: EditorPrimaryTool, overlay: UUID?, track: TrackKind?, pip: UUID?)?
     @State var textModeOriginal: [CanvasOverlay] = []
     @State var textModeHistory: [EditorSnapshot] = []
     @State var textModeRedo: [EditorSnapshot] = []
-    @State var textTab = "입력"
+    @State var textTab: EditorPanelTab = .input
     @State var textPaddingDetailed = false
     @AppStorage("frame.text.userPresets.v1") var textPresetData = Data()
     @State var textPresetName = ""
     @State var showTextPresetName = false
     @State var showTextBatchSheet = false
     @State var textBatchSelection: Set<UUID> = []
-    @State var animationTab = "인"
+    @State var animationTab: EditorPanelTab = .entrance
     @State var textAnimationPreviewTime: Double = 0
     @State var textAnimationPreviewRevision = UUID()
     @FocusState var textFocused: Bool
@@ -399,7 +399,7 @@ struct EditorView: View {
     @State var audioRevealTrackID: UUID?
     @State var audioFadeDraft: (id: UUID, incoming: Double, outgoing: Double)?
     var audioBrowsePage: String {
-        audioTab == .favorites ? audioTab.rawValue + ":" + browseMemory.audioFavoritesScope : audioTab.rawValue
+        audioTab == .favorites ? audioTab.displayKey + ":" + browseMemory.audioFavoritesScope : audioTab.displayKey
     }
     func audioSearchBinding(for page: String) -> Binding<String> {
         Binding(get: { browseMemory.audioFilter(for: page).query }, set: { query in
@@ -448,7 +448,7 @@ struct EditorView: View {
     @State var importError: String?
     @State var showFullPreview = false
     @State var exportError: String?
-    @State var activeTool = "자르기"
+    @State var activeTool: EditorPrimaryTool = .trim
     @State var mainClipTool: MainClipTool?
     @State var mainClipSpeedDraft: MainClipSpeedDraft?
     @State var mainClipRotationDraft: ClipRotationDraft?
@@ -531,9 +531,9 @@ struct EditorView: View {
 
     let tools = EditorVideoMenuCatalog.globalTools
 
-    var visibleTools: [(String, String)] {
+    var visibleTools: [(String, EditorPrimaryTool)] {
         guard editorToolMode == "easy" else { return tools }
-        let basic: Set<String> = ["자르기", "캔버스", "오디오", "텍스트", "스티커", "효과", "필터"]
+        let basic: Set<EditorPrimaryTool> = [.trim, .canvas, .audio, .text, .sticker, .effects, .filters]
         return tools.filter { basic.contains($0.1) || $0.1 == activeTool }
     }
 
@@ -586,7 +586,7 @@ struct EditorView: View {
     @inline(never)
     private func editorTextLifecycleContent(_ content: AnyView) -> AnyView {
         AnyView(content
-            .onChange(of: textTab) { _, tab in if tab != "입력" { textDictation.cancel() } }
+            .onChange(of: textTab) { _, tab in if tab != .input { textDictation.cancel() } }
             .onChange(of: textMode) { _, active in if !active { textDictation.cancel() } }
             .onChange(of: editingOverlay) { _, _ in if textDictation.isBusy { textDictation.cancel() } }
             .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
@@ -651,7 +651,7 @@ struct EditorView: View {
         guard let item = notification.object as? AVPlayerItem, item === player.currentItem else { return }
         pausePlayback()
         let failure = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) ?? item.error
-        previewError = failure.map { compositionErrorDetails($0) } ?? "영상 재생 중 합성 오류가 발생했습니다."
+        previewError = failure.map { compositionErrorDetails($0) } ?? AppString.compositionErrorOccurredDuringVideoPlayback.rawValue
     }
 
     private func handleEditorAudioInterruption(_ notification: Notification) {
@@ -824,11 +824,11 @@ struct EditorView: View {
                         showStickerImporter = false
                     }, onCancel: { showStickerImporter = false })
                 }
-                .alert(FrameLocalization.text("스티커 가져오기 실패"), isPresented: Binding(
+                .alert(AppString.stickerImportFailed.localized, isPresented: Binding(
                     get: { stickerImportError != nil },
                     set: { if !$0 { stickerImportError = nil } }
                 )) {
-                    Button(FrameLocalization.text("확인"), role: .cancel) { stickerImportError = nil }
+                    Button(AppString.ok.localized, role: .cancel) { stickerImportError = nil }
                 } message: { Text(FrameLocalization.text(stickerImportError ?? "")) }
         }
         .background {
@@ -846,11 +846,11 @@ struct EditorView: View {
                         fontImportRequest = nil
                     })
                 }
-                .alert(FrameLocalization.text("글꼴 가져오기 실패"), isPresented: Binding(
+                .alert(AppString.fontImportFailed.localized, isPresented: Binding(
                     get: { fontImportError != nil },
                     set: { if !$0 { fontImportError = nil } }
                 )) {
-                    Button(FrameLocalization.text("확인"), role: .cancel) { fontImportError = nil }
+                    Button(AppString.ok.localized, role: .cancel) { fontImportError = nil }
                 } message: {
                     Text(FrameLocalization.text(fontImportError ?? ""))
                 }
@@ -900,8 +900,8 @@ struct EditorView: View {
         AnyView(content
         .background {
             Color.clear.frame(width: 1, height: 1)
-                .alert(FrameLocalization.text("원본 오디오 연결"), isPresented: $showAudioReconnectConfirmation, presenting: audioReconnectRequest) { request in
-                    Button(FrameLocalization.text("취소"), role: .cancel) { audioReconnectRequest = nil }
+                .alert(AppString.linkOriginalAudio.localized, isPresented: $showAudioReconnectConfirmation, presenting: audioReconnectRequest) { request in
+                    Button(AppString.cancel.localized, role: .cancel) { audioReconnectRequest = nil }
                     Button(FrameLocalization.text(request.actionTitle)) { completeOriginalAudioReconnect(request) }
                 } message: { request in
                     Text(FrameLocalization.text(request.message))
@@ -909,10 +909,10 @@ struct EditorView: View {
         }
         .background {
             Color.clear.frame(width: 1, height: 1)
-                .alert(FrameLocalization.text("원본 오디오"), isPresented: Binding(
+                .alert(AppString.originalAudio_11f24a.localized, isPresented: Binding(
                     get: { audioLinkError != nil }, set: { if !$0 { audioLinkError = nil } }
                 )) {
-                    Button(FrameLocalization.text("확인"), role: .cancel) { audioLinkError = nil }
+                    Button(AppString.ok.localized, role: .cancel) { audioLinkError = nil }
                 } message: { Text(FrameLocalization.text(audioLinkError ?? "")) }
         })
     }
@@ -920,10 +920,10 @@ struct EditorView: View {
     @inline(never)
     private func editorMediaImportContent(_ content: AnyView) -> AnyView {
         AnyView(content
-        .confirmationDialog(FrameLocalization.text("미디어 가져오기"), isPresented: $showMacAddSource, titleVisibility: .visible) {
-            Button(EditorPlatformUI.isDesktop ? FrameLocalization.text("Finder에서 선택") : FrameLocalization.text("파일 앱에서 선택")) { showMacAddImporter = true }
-            Button(FrameLocalization.text("사진 보관함")) { showAddPicker = true }
-            Button(FrameLocalization.text("취소"), role: .cancel) { resetMacMediaInsertion() }
+        .confirmationDialog(AppString.importMedia.localized, isPresented: $showMacAddSource, titleVisibility: .visible) {
+            Button(EditorPlatformUI.isDesktop ? AppString.chooseFromFinder.localized : AppString.chooseFromFiles.localized) { showMacAddImporter = true }
+            Button(AppString.photoLibrary.localized) { showAddPicker = true }
+            Button(AppString.cancel.localized, role: .cancel) { resetMacMediaInsertion() }
         }
         .fileImporter(isPresented: $showMacAddImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
             switch result {
@@ -1000,46 +1000,46 @@ struct EditorView: View {
         AnyView(content
         .background {
             Color.clear.frame(width: 1, height: 1)
-                .alert(FrameLocalization.text("사진 길이"), isPresented: $showPhotoDuration) {
-                    TextField(FrameLocalization.text("길이 (초)"), text: $photoDurationDraft).keyboardType(.decimalPad)
-                    Button(FrameLocalization.text("취소"), role: .cancel) {}
-                    Button(FrameLocalization.text("적용")) { applyPhotoDuration() }
+                .alert(AppString.photoDuration.localized, isPresented: $showPhotoDuration) {
+                    TextField(AppString.durationSeconds.localized, text: $photoDurationDraft).keyboardType(.decimalPad)
+                    Button(AppString.cancel.localized, role: .cancel) {}
+                    Button(AppString.apply.localized) { applyPhotoDuration() }
                 } message: {
                     if let id = photoDurationClipID, photoDurationClip(id)?.isStillImage != true {
-                        Text(FrameLocalization.text("이전에 가져온 정지 사진에만 사용하세요. 일반 동영상에는 적용하지 마세요."))
+                        Text(AppString.useOnlyForPreviouslyImportedStillPhotosNotOrdinaryVideos.localized)
                     } else if let id = photoDurationClipID, let layer = project.videoLayers?.first(where: { $0.id == id }) {
-                        Text(FrameLocalization.text("사진이 표시될 시간을 초 단위로 입력하세요.")) +
-                        Text(verbatim: "\n") + Text(FrameLocalization.text("최대 표시 시간")) + Text(": " + String(format: "%.2f", max(0, project.duration - layer.start)))
+                        Text(AppString.enterHowLongThePhotoShouldAppearInSeconds.localized) +
+                        Text(verbatim: "\n") + Text(AppString.maximumDisplayDuration.localized) + Text(": " + String(format: "%.2f", max(0, project.duration - layer.start)))
                     } else {
-                        Text(FrameLocalization.text("사진이 표시될 시간을 초 단위로 입력하세요."))
+                        Text(AppString.enterHowLongThePhotoShouldAppearInSeconds.localized)
                     }
                 }
         }
         .background {
             Color.clear.frame(width:1,height:1)
-                .alert(FrameLocalization.text("고급 편집"), isPresented: Binding(get:{ advancedError != nil },set:{ if !$0 { advancedError = nil } })) {
-                    Button(FrameLocalization.text("확인"),role:.cancel) { advancedError = nil }
+                .alert(AppString.advancedEditing.localized, isPresented: Binding(get:{ advancedError != nil },set:{ if !$0 { advancedError = nil } })) {
+                    Button(AppString.ok.localized,role:.cancel) { advancedError = nil }
                 } message: { Text(FrameLocalization.text(advancedError ?? "")) }
         }
         .background {
             Color.clear.frame(width: 1, height: 1)
-                .alert(FrameLocalization.text("자동 자막"), isPresented: Binding(
+                .alert(AppString.autoCaptions.localized, isPresented: Binding(
                     get: { captionError != nil },
                     set: { if !$0 { captionError = nil } }
                 )) {
-                    Button(FrameLocalization.text("확인"), role: .cancel) { captionError = nil }
+                    Button(AppString.ok.localized, role: .cancel) { captionError = nil }
                 } message: { Text(FrameLocalization.text(captionError ?? "")) }
         }
-        .alert(FrameLocalization.text("미디어를 추가하지 못했습니다"), isPresented: Binding(
+        .alert(AppString.couldNotAddMedia.localized, isPresented: Binding(
             get: { importError != nil },
             set: { if !$0 { importError = nil } }
         )) {
-            Button(FrameLocalization.text("확인"), role: .cancel) { importError = nil }
+            Button(AppString.ok.localized, role: .cancel) { importError = nil }
         } message: { Text(FrameLocalization.text(importError ?? "")) }
-        .alert(FrameLocalization.text("영상 제목"), isPresented: $showTitleEditor) {
-            TextField(FrameLocalization.text("제목"), text: $titleDraft)
-            Button(FrameLocalization.text("취소"), role: .cancel) {}
-            Button(FrameLocalization.text("적용")) {
+        .alert(AppString.videoTitle.localized, isPresented: $showTitleEditor) {
+            TextField(AppString.title.localized, text: $titleDraft)
+            Button(AppString.cancel.localized, role: .cancel) {}
+            Button(AppString.apply.localized) {
                 let title = String(titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
                 guard !title.isEmpty, project.duration > 0 else { return }
                 pushUndo()
@@ -1195,7 +1195,7 @@ struct EditorView: View {
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
                 FrameSettingsView().toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(FrameLocalization.text("닫기")) { showEditorPreferences = false } }
+                    ToolbarItem(placement: .cancellationAction) { Button(AppString.close.localized) { showEditorPreferences = false } }
                 }
             }
         }
@@ -1264,11 +1264,11 @@ struct EditorView: View {
                     Button { showFullPreview = false } label: {
                         Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 44, height: 44).background(.black.opacity(0.58), in: Circle())
-                    }.accessibilityLabel(FrameLocalization.text("전체 화면 미리보기 닫기"))
+                    }.accessibilityLabel(AppString.closeFullscreenPreview.localized)
                 }.padding(.top, 14).padding(.trailing, 16)
             }.preferredColorScheme(.dark)
         }
-        .alert(FrameLocalization.text("내보내기 오류"), isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button(FrameLocalization.text("확인"), role: .cancel) {} } message: { Text(FrameLocalization.text(exportError ?? "")) })
+        .alert(AppString.exportError.localized, isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button(AppString.ok.localized, role: .cancel) {} } message: { Text(FrameLocalization.text(exportError ?? "")) })
     }
 
     @inline(never)
@@ -1303,7 +1303,7 @@ struct EditorView: View {
                     AnyView(effectEditorLayout(size: modeSize))
                 } else if audioMode {
                     AnyView(audioEditorLayout(size: modeSize))
-                } else if activeTool == "오디오", let cue = selectedAudioCue, let tool = audioTimelineTool {
+                } else if activeTool == .audio, let cue = selectedAudioCue, let tool = audioTimelineTool {
                     AnyView(audioDetailEditorLayout(size: modeSize, cue: cue, tool: tool))
                 } else if motionDraft != nil {
                     AnyView(motionDetailLayout(size: modeSize))
@@ -1329,7 +1329,7 @@ struct EditorView: View {
                 }
                 if animationDraftPreview && overlayAnimationScrubbing { return }
                 let sampleEnd = animationDraftPreview ? overlayAnimationPreviewDuration : nil
-                let builtInMotion = stickerMode && stickerTab == "컬렉션" && stickerDraft?.hasBuiltInStickerMotion == true
+                let builtInMotion = stickerMode && stickerTab == .collection && stickerDraft?.hasBuiltInStickerMotion == true
                 guard animationDraftPreview || builtInMotion || (stickerMode && stickerDraft?.gifFile?.lowercased().hasSuffix(".gif") == true) else { return }
                 // 프레임 간 실제 경과 시간을 사용해 미리보기 속도가 출력과 달라지지 않게 합니다.
                 var lastTick = ProcessInfo.processInfo.systemUptime
@@ -1346,18 +1346,18 @@ struct EditorView: View {
                 if generatingCaptions {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: captionProgress == nil ? FrameLocalization.text("자동 자막 · 오디오 준비 중…") : FrameLocalization.text("자동 자막 · 음성 인식 중…"))
+                            Text(verbatim: captionProgress == nil ? AppString.autoCaptionsPreparingAudio.localized : AppString.autoCaptionsRecognizingSpeech.localized)
                                 .font(.system(size: 12, weight: .semibold))
                             if let progress = captionProgress {
                                 ProgressView(value: progress).tint(AppTheme.accent)
                             } else { ProgressView().controlSize(.small) }
                         }
                         Spacer(minLength: 4)
-                        Button(FrameLocalization.text("취소")) { captionRecognitionTask?.cancel() }
+                        Button(AppString.cancel.localized) { captionRecognitionTask?.cancel() }
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(AppTheme.accent)
                             .frame(minHeight: 44)
-                            .accessibilityLabel(FrameLocalization.text("자동 자막 생성 취소"))
+                            .accessibilityLabel(AppString.cancelCaptionGeneration.localized)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 6)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
@@ -1383,7 +1383,7 @@ struct EditorView: View {
             .disabled(importing)
             .overlay {
                 if importing {
-                    EditorProgressStatus(title: "미디어 불러오는 중…",vertical: true)
+                    EditorProgressStatus(title: AppString.loadingMedia.rawValue,vertical: true)
                         .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 }
             })
@@ -1433,16 +1433,16 @@ struct EditorView: View {
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)
             .disabled(importing)
-            .accessibilityLabel(FrameLocalization.text("프로젝트 이름 변경"))
+            .accessibilityLabel(AppString.renameProject.localized)
             .accessibilityValue(project.name)
             .accessibilityIdentifier("editor.renameProject")
-            .alert(FrameLocalization.text("프로젝트 이름 변경"), isPresented: $showProjectNameEditor) {
-                TextField(FrameLocalization.text("프로젝트 이름"), text: $projectNameDraft)
-                Button(FrameLocalization.text("취소"), role: .cancel) {}
-                Button(FrameLocalization.text("저장")) { saveProjectName() }
+            .alert(AppString.renameProject.localized, isPresented: $showProjectNameEditor) {
+                TextField(AppString.projectName.localized, text: $projectNameDraft)
+                Button(AppString.cancel.localized, role: .cancel) {}
+                Button(AppString.save.localized) { saveProjectName() }
                     .disabled(projectNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } message: {
-                Text(FrameLocalization.text("프로젝트 목록에 표시되는 이름이에요."))
+                Text(AppString.thisNameAppearsInYourProjectList.localized)
             }
     }
 
@@ -1463,13 +1463,13 @@ struct EditorView: View {
                 finishMotionEditor(save:true,rebuild:false)
                 // 실패한 편집 초안을 화면에 남겨 저장 공간 확보 후 재시도할 수 있게 합니다.
                 if persist() { dismiss() }
-                else { showEditorSnackbar("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.", icon: "exclamationmark.triangle") }
+                else { showEditorSnackbar(AppString.couldNotSaveProjectChangesCheckStorageAndRetry.rawValue, icon: "exclamationmark.triangle") }
             } label: {
                 Image(systemName: "chevron.left").font(.system(size: EditorPlatformUI.label(17), weight: .semibold)).frame(width: 44, height: 44)
-            }.disabled(importing).accessibilityLabel(FrameLocalization.text("프로젝트 목록으로"))
+            }.disabled(importing).accessibilityLabel(AppString.backToProjects.localized)
             VStack(alignment: .leading, spacing: 3) {
                 projectNameButton
-                Button(motionDraft?.hasChanges == true ? FrameLocalization.text("키프레임 편집 중") : (library.indexSaveFailed || library.historySaveFailed ? FrameLocalization.text("저장 실패 · 재시도") : FrameLocalization.text("자동 저장됨"))) {
+                Button(motionDraft?.hasChanges == true ? AppString.editingKeyframes.localized : (library.indexSaveFailed || library.historySaveFailed ? AppString.saveFailedRetry.localized : AppString.autosaved.localized)) {
                     finishMotionEditor(save:true)
                     persist()
                 }.disabled(motionDraft?.hasChanges == true || (!library.indexSaveFailed && !library.historySaveFailed))
@@ -1479,8 +1479,8 @@ struct EditorView: View {
             workspaceHistoryButtons(buttonWidth: 44)
                 .fixedSize(horizontal: true, vertical: false)
             Menu {
-                Picker(FrameLocalization.text("편집 모드"), selection: $editorToolMode) {
-                    Label(FrameLocalization.text("간편"), systemImage: "sparkles").tag("easy")
+                Picker(AppString.editingMode.localized, selection: $editorToolMode) {
+                    Label(AppString.simple.localized, systemImage: "sparkles").tag("easy")
                     Label("PRO", systemImage: "slider.horizontal.3").tag("pro")
                 }
                 Button {
@@ -1488,51 +1488,51 @@ struct EditorView: View {
                     if previewProxiesEnabled { preparePreviewProxies() }
                     else { refreshPreview() }
                 } label: {
-                    Label(previewProxiesEnabled ? FrameLocalization.text("원본으로 미리보기") : FrameLocalization.text("프록시 미리보기 준비"), systemImage: "film")
+                    Label(previewProxiesEnabled ? AppString.previewOriginals.localized : AppString.preparingProxyPreview.localized, systemImage: "film")
                 }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
                 if previewProxiesEnabled {
                     Button { preparePreviewProxies() } label: {
-                        Label(FrameLocalization.text("프록시 새로 준비"), systemImage: "arrow.clockwise")
+                        Label(AppString.prepareProxiesAgain.localized, systemImage: "arrow.clockwise")
                     }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
                 }
                 Button {
                     pausePlayback(); showEditorPreferences = true
                 } label: {
-                    Label(FrameLocalization.text("편집 환경 설정"), systemImage: "gearshape")
+                    Label(AppString.editingSettings.localized, systemImage: "gearshape")
                 }.disabled(overlayDraftMode || motionDraft != nil || previewObjectDraft != nil || audioBusy || importing)
                 Button {
                     pausePlayback(); showEditingTemplates = true
                 } label: {
-                    Label(FrameLocalization.text("프로젝트 템플릿"), systemImage: "rectangle.stack")
+                    Label(AppString.projectTemplate.localized, systemImage: "rectangle.stack")
                 }.disabled(audioBusy || importing || project.clips.isEmpty || motionDraft != nil ||
                            mainClipTool == .speed || mainClipTool == .rotation)
                     .accessibilityIdentifier("editor.templates")
                 Button {
                     UIPasteboard.general.string = interactionMetrics.summary(project: project)
-                    showEditorSnackbar("성능 측정 기록을 복사했습니다.", icon: "doc.on.doc")
-                } label: { Label(FrameLocalization.text("편집 성능 기록 복사"), systemImage: "gauge.with.dots.needle.50percent") }
+                    showEditorSnackbar(AppString.performanceMetricsCopied.rawValue, icon: "doc.on.doc")
+                } label: { Label(AppString.copyEditingPerformanceLog.localized, systemImage: "gauge.with.dots.needle.50percent") }
                 Button {
                     interactionMetrics.reset()
-                    showEditorSnackbar("성능 측정 기록을 초기화했습니다.", icon: "arrow.counterclockwise")
-                } label: { Label(FrameLocalization.text("편집 성능 기록 초기화"), systemImage: "arrow.counterclockwise") }
+                    showEditorSnackbar(AppString.performanceMetricsReset.rawValue, icon: "arrow.counterclockwise")
+                } label: { Label(AppString.resetEditingPerformanceLog.localized, systemImage: "arrow.counterclockwise") }
             } label: {
                 Image(systemName: "ellipsis")
                     .rotationEffect(.degrees(90))
                     .font(.system(size: 19, weight: .semibold))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel(FrameLocalization.text("프로젝트 더보기"))
-                .accessibilityValue(editorToolMode == "easy" ? FrameLocalization.text("간편") : "PRO")
+            }.accessibilityLabel(AppString.moreProjectOptions.localized)
+                .accessibilityValue(editorToolMode == "easy" ? AppString.simple.localized : "PRO")
                 .accessibilityIdentifier("editor.projectMenu")
             Button { finishMotionEditor(save:true, rebuild:false); showExport = true; suspendPreviewForExport() } label: {
                 Group {
                     if horizontalSizeClass == .compact && !EditorPlatformUI.isDesktop {
                         Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .bold)).frame(width: 44)
                     } else {
-                        Label(FrameLocalization.text("내보내기"), systemImage: "arrow.up.right").font(.system(size: EditorPlatformUI.label(12), weight: .bold))
+                        Label(AppString.export.localized, systemImage: "arrow.up.right").font(.system(size: EditorPlatformUI.label(12), weight: .bold))
                             .padding(.horizontal, 12)
                     }
                 }.frame(minHeight: 44).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
-            }.disabled(previewObjectDraft != nil).accessibilityLabel(FrameLocalization.text("내보내기")).accessibilityIdentifier("editor.export")
+            }.disabled(previewObjectDraft != nil).accessibilityLabel(AppString.export.localized).accessibilityIdentifier("editor.export")
                 .keyboardShortcut("e", modifiers: .command)
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).padding(.horizontal, 8).padding(.vertical, 5)
             .background(AppTheme.surface)
@@ -1585,11 +1585,11 @@ extension EditorView {
     // 다른 진입 경로로 미지원 시트가 열려도 빈 화면이나 번역 작업을 만들지 않습니다.
     var unavailableSubtitleTranslationSheet: some View {
         NavigationStack {
-            ContentUnavailableView(FrameLocalization.text("자막 번역 미지원"), systemImage: "character.bubble",
+            ContentUnavailableView(AppString.subtitleTranslationUnavailable.localized, systemImage: "character.bubble",
                                    description: Text(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason)))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(FrameLocalization.text("닫기")) { showSubtitleTranslation = false }
+                        Button(AppString.close.localized) { showSubtitleTranslation = false }
                     }
                 }
         }

@@ -51,7 +51,7 @@ extension EditorView {
         transitionDraft = TransitionEditDraft(left: project.clips[index], right: project.clips[index+1], existing: existing)
         let boundary = leftID.uuidString + ":" + rightID.uuidString
         transitionBrowseBoundary = boundary
-        transitionTab = existing == nil ? "전환" : (browseMemory.transitionTabs[boundary] ?? "전환")
+        transitionTab = existing == nil ? .transition : (browseMemory.transitionTabs[boundary] ?? .transition)
         transitionSearchFocused = false
         showTransitionFrame()
         refreshPreview()
@@ -169,7 +169,7 @@ extension EditorView {
     func transitionEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: "화면 전환 편집 패널 크기",
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.transitionPanelSize.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: AnyView(transitionVideoPreview), panel: AnyView(transitionEditorPanel))
     }
@@ -188,7 +188,7 @@ extension EditorView {
                 Text(verbatim: playhead.timeLabel).font(.system(size: 11,weight: .bold,design: .monospaced))
                 Spacer(minLength: 2)
                 Button { playTransitionPreview() } label: {
-                    Label(wantsPlayback ? FrameLocalization.text("일시정지") : FrameLocalization.text("전환 재생"),systemImage: wantsPlayback ? "pause.fill" : "play.fill")
+                    Label(wantsPlayback ? AppString.pause_4f51c0.localized : AppString.playTransition.localized,systemImage: wantsPlayback ? "pause.fill" : "play.fill")
                         .font(.system(size: 12,weight: .bold)).padding(.horizontal,10).frame(height: 32)
                         .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent,in: RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain).disabled(previewLoading || previewError != nil || transitionRefreshTask != nil)
@@ -197,7 +197,7 @@ extension EditorView {
             }
             Slider(value: Binding(get: { min(range.upperBound,max(range.lowerBound,playhead)) },
                                   set: { seek(to: $0) }), in: range)
-                .tint(AppTheme.accent).frame(height: 20).accessibilityLabel(FrameLocalization.text("전환 미리보기 재생 위치"))
+                .tint(AppTheme.accent).frame(height: 20).accessibilityLabel(AppString.transitionPreviewPlayPosition.localized)
         }.padding(.horizontal,10).padding(.vertical,4).background(AppTheme.surface)
     }
 
@@ -205,14 +205,14 @@ extension EditorView {
         VStack(spacing: 0) {
             transitionHeader
             HStack(spacing: 5) {
-                fxTabButton("전환",icon: "arrow.left.arrow.right",active: transitionTab == "전환") {
-                    transitionTab = "전환"
+                fxTabButton(AppString.transition_e63f12.rawValue,icon: "arrow.left.arrow.right",active: transitionTab == .transition) {
+                    transitionTab = .transition
                 }
-                fxTabButton("길이",icon: "clock",active: transitionTab == "길이") {
-                    transitionSearchFocused = false; transitionTab = "길이"
+                fxTabButton(AppString.duration.rawValue,icon: "clock",active: transitionTab == .duration) {
+                    transitionSearchFocused = false; transitionTab = .duration
                 }
             }.padding(.horizontal,8).padding(.vertical,3)
-            if transitionTab == "전환" { transitionBrowser }
+            if transitionTab == .transition { transitionBrowser }
             else {
                 ScrollView { transitionDurationContent.padding(10) }
                     .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "transition.duration"))
@@ -224,10 +224,10 @@ extension EditorView {
     }
 
     var transitionHeader: some View {
-        EditorWorkspaceHeader(title: "화면 전환", subtitle: transitionIndex.map { FrameLocalization.format("클립 %@ → %@", String(describing: $0+1), String(describing: $0+2)) }) {
-            EditorHeaderActionButton(.cancel, label: "화면 전환 취소") { finishTransitionEditor(save: false) }
+        EditorWorkspaceHeader(title: AppString.transition_18062f.rawValue, subtitle: transitionIndex.map { AppString.clipValueValue_3eeeb2.format( String(describing: $0+1), String(describing: $0+2)) }) {
+            EditorHeaderActionButton(.cancel, label: AppString.cancelTransition.rawValue) { finishTransitionEditor(save: false) }
         } trailing: {
-            EditorHeaderActionButton(.confirm, label: "화면 전환 적용 완료") { finishTransitionEditor(save: true) }
+            EditorHeaderActionButton(.confirm, label: AppString.transitionApplied.rawValue) { finishTransitionEditor(save: true) }
         }
     }
 
@@ -246,16 +246,16 @@ extension EditorView {
             if browseMemory.transition.searchVisible {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
-                    TextField(FrameLocalization.format("%@개 전환 검색", String(describing: TransitionCatalog.entries.count)),text: $browseMemory.transition.query)
+                    TextField(AppString.searchValueTransitions.format( String(describing: TransitionCatalog.entries.count)),text: $browseMemory.transition.query)
                         .font(.system(size:12)).focused($transitionSearchFocused).submitLabel(.search)
                         .onSubmit { transitionSearchFocused = false }
                     if !browseMemory.transition.query.isEmpty {
                         Button { browseMemory.transition.query = "" } label: { Image(systemName:"xmark.circle.fill") }
-                            .buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("검색어 지우기"))
+                            .buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
                     }
                 }.padding(.horizontal,8).frame(height:34)
                     .foregroundStyle(AppTheme.secondaryText).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:8))
-                Button(FrameLocalization.text("닫기")) { resetTransitionSearch() }
+                Button(AppString.close.localized) { resetTransitionSearch() }
                     .font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent).buttonStyle(.plain)
             } else {
                 ScrollView(.horizontal,showsIndicators: false) {
@@ -277,13 +277,13 @@ extension EditorView {
                 } label: {
                     Image(systemName:"magnifyingglass").font(.system(size:15,weight:.semibold))
                         .frame(width:36,height:34).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:8))
-                }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("전환 검색"))
+                }.buttonStyle(.plain).accessibilityLabel(AppString.searchTransitions.localized)
             }
             Button { transitionSampleAutoplay.toggle() } label: {
                 Image(systemName: transitionSampleAutoplay ? "play.rectangle.fill" : "pause.rectangle")
                     .font(.system(size:15)).foregroundStyle(transitionSampleAutoplay ? AppTheme.accent : AppTheme.secondaryText)
                     .frame(width:32,height:34)
-            }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("선택한 전환 샘플 자동 재생"))
+            }.buttonStyle(.plain).accessibilityLabel(AppString.autoPlaySelectedTransitionSample.localized)
         }.padding(.horizontal,8)
     }
 
@@ -300,7 +300,7 @@ extension EditorView {
                             Button { chooseTransition(nil) } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "circle.slash").font(.system(size: 19)).frame(width:42,height:40)
-                                    Text(FrameLocalization.text("전환 없음")).font(.system(size:13,weight:.semibold))
+                                    Text(AppString.noTransition.localized).font(.system(size:13,weight:.semibold))
                                     Spacer()
                                     Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent)
                                         .opacity(transitionDraft?.kind == nil ? 1 : 0)
@@ -309,7 +309,7 @@ extension EditorView {
                         }
                         ForEach(entries) { entry in transitionRow(entry,viewportHeight: geo.size.height).id(entry.id) }
                         if entries.isEmpty {
-                            Text(FrameLocalization.text("전환이 없어요. 다른 카테고리나 검색어를 선택하세요."))
+                            Text(AppString.noTransitionsFoundTryAnotherCategoryOrSearchTerm.localized)
                                 .font(.system(size:12)).foregroundStyle(AppTheme.secondaryText).padding(20)
                         }
                     }.scrollTargetLayout().padding(.horizontal,8).padding(.vertical,5)
@@ -341,7 +341,7 @@ extension EditorView {
                 Image(systemName:transitionFavorites.contains(entry.id) ? "heart.fill" : "heart")
                     .foregroundStyle(transitionFavorites.contains(entry.id) ? .pink : AppTheme.secondaryText)
                     .font(.system(size:14,weight:.semibold)).frame(width:34,height:40)
-            }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("전환 즐겨찾기"))
+            }.buttonStyle(.plain).accessibilityLabel(AppString.favoriteTransitions.localized)
         }.padding(5).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:10))
             .overlay { RoundedRectangle(cornerRadius:10).strokeBorder(selected ? AppTheme.accent : AppTheme.line,lineWidth:selected ? 2 : 1) }
     }
@@ -353,16 +353,16 @@ extension EditorView {
                 let before = timing?.before ?? 0, after = timing?.after ?? 0
                 let limits = transitionLimits
                 HStack {
-                    Text(FrameLocalization.text("전환 길이")).font(.system(size:13,weight:.bold))
+                    Text(AppString.transitionDuration_ee016d.localized).font(.system(size:13,weight:.bold))
                     Spacer()
-                    Text(FrameLocalization.format("%.2f초",before+after)).font(.system(size:13,weight:.bold,design:.monospaced)).foregroundStyle(AppTheme.accent)
+                    Text(AppString.valueS_ea3f2f.format(before+after)).font(.system(size:13,weight:.bold,design:.monospaced)).foregroundStyle(AppTheme.accent)
                 }
                 transitionRangeDiagram(before:before,after:after).id("range")
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:5) {
                         ForEach([0.2,0.5,1.0,1.5,2.0,3.0],id:\.self) { seconds in
                             Button { setTransitionTotal(seconds,immediate:true) } label: {
-                                Text(FrameLocalization.format("%.1f초",seconds)).font(.system(size:12,weight:.medium))
+                                Text(AppString.valueS_8dc5c1.format(seconds)).font(.system(size:12,weight:.medium))
                                     .padding(.horizontal,9).frame(height:32)
                                     .foregroundStyle(abs(before+after-seconds)<0.04 ? AppTheme.accentForeground : AppTheme.secondaryText)
                                     .background(abs(before+after-seconds)<0.04 ? AppTheme.accent : AppTheme.elevated,in:Capsule())
@@ -373,22 +373,22 @@ extension EditorView {
                 Slider(value:Binding(get:{ min(limits.before+limits.after,max(0, (transitionDraft?.before ?? 0)+(transitionDraft?.after ?? 0))) },
                     set:{ setTransitionTotal($0) }),in:0...max(0.001,limits.before+limits.after),
                     onEditingChanged:{ if !$0 { scheduleTransitionPreview(immediate:true) } })
-                    .tint(AppTheme.accent).accessibilityLabel(FrameLocalization.text("전체 전환 길이")).id("duration")
+                    .tint(AppTheme.accent).accessibilityLabel(AppString.totalTransitionDuration.localized).id("duration")
                 Divider()
-                Text(FrameLocalization.text("경계 앞·뒤 미세 조정")).font(.system(size:13,weight:.semibold))
-                transitionSideSlider("앞 클립",value:before,limit:limits.before,isBefore:true).id("before")
-                transitionSideSlider("뒤 클립",value:after,limit:limits.after,isBefore:false).id("after")
+                Text(AppString.fineTuneBeforeAfterBoundary.localized).font(.system(size:13,weight:.semibold))
+                transitionSideSlider(AppString.previousClip.rawValue,value:before,limit:limits.before,isBefore:true).id("before")
+                transitionSideSlider(AppString.nextClip.rawValue,value:after,limit:limits.after,isBefore:false).id("after")
                 if abs(before-draft.before)>0.001 || abs(after-draft.after)>0.001 {
-                    Text(FrameLocalization.text("인접 전환과 겹치지 않도록 실제 적용 길이를 자동으로 조절했어요."))
+                    Text(AppString.theEffectiveDurationWasAdjustedAutomaticallyToAvoidOverlappi_d0701e.localized)
                         .font(.system(size:11)).foregroundStyle(AppTheme.accent)
                 }
-                Text(FrameLocalization.text("영상 길이와 오디오 위치는 그대로 유지됩니다. 상대 클립은 잘라낸 영상이 노출되지 않도록 경계 프레임을 사용합니다."))
+                Text(AppString.videoDurationAndAudioPositionArePreservedAdjacentClipsUseBou_395701.localized)
                     .font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
             } else {
                 VStack(spacing:8) {
                     Image(systemName:"clock").font(.system(size:26)).foregroundStyle(AppTheme.secondaryText)
-                    Text(FrameLocalization.text("먼저 전환을 선택하세요.")).font(.system(size:13,weight:.semibold))
-                    Button(FrameLocalization.text("전환 선택")) { transitionTab = "전환" }.font(.system(size:12)).buttonStyle(.bordered).tint(AppTheme.accent)
+                    Text(AppString.selectATransitionFirst.localized).font(.system(size:13,weight:.semibold))
+                    Button(AppString.selectTransition.localized) { transitionTab = .transition }.font(.system(size:12)).buttonStyle(.bordered).tint(AppTheme.accent)
                 }.frame(maxWidth:.infinity).padding(20)
             }
         }.scrollTargetLayout()
@@ -396,14 +396,14 @@ extension EditorView {
 
     func transitionSideSlider(_ title: String, value: Double, limit: Double, isBefore: Bool) -> some View {
         EditorLayerValueSlider(title: title, value: value, range: 0...max(0.001, limit), step: nil,
-            format: "%.2f초", resetValue: min(limit, 0.25),
+            format: AppString.valueS_ea3f2f.rawValue, resetValue: min(limit, 0.25),
             onEditingChanged: { if !$0 { scheduleTransitionPreview(immediate: true) } },
             onCommit: { next in
                 if isBefore { setTransitionTime(before: next) } else { setTransitionTime(after: next) }
                 scheduleTransitionPreview(immediate: true)
             }) { next in
                 if isBefore { setTransitionTime(before: next) } else { setTransitionTime(after: next) }
-            }.disabled(limit <= 0.001).accessibilityLabel(FrameLocalization.format("%@ 전환 길이", FrameLocalization.text(title)))
+            }.disabled(limit <= 0.001).accessibilityLabel(AppString.valueTransitionDuration.format( FrameLocalization.text(title)))
     }
 
     func transitionRangeDiagram(before: Double, after: Double) -> some View {
@@ -412,7 +412,7 @@ extension EditorView {
             HStack {
                 Text(verbatim: (transitionCut-before).timeLabel)
                 Spacer()
-                Text(FrameLocalization.format("경계 %@", transitionCut.timeLabel))
+                Text(AppString.cutValue.format( transitionCut.timeLabel))
                 Spacer()
                 Text(verbatim: (transitionCut+after).timeLabel)
             }.font(.system(size:10,design:.monospaced)).foregroundStyle(AppTheme.secondaryText)
@@ -426,7 +426,7 @@ extension EditorView {
                     Rectangle().fill(.white).frame(width:2).position(x:split,y:geo.size.height/2)
                 }.clipShape(RoundedRectangle(cornerRadius:7))
                     .overlay {
-                        HStack { Text(FrameLocalization.text("앞 클립")); Spacer(); Text(FrameLocalization.text("뒤 클립")) }
+                        HStack { Text(AppString.previousClip.localized); Spacer(); Text(AppString.nextClip.localized) }
                             .font(.system(size:10,weight:.semibold)).foregroundStyle(.white).padding(.horizontal,8)
                     }
             }.frame(height:32)
@@ -436,13 +436,13 @@ extension EditorView {
     var transitionFooter: some View {
         HStack(spacing:8) {
             Button {
-                transitionSearchFocused = false; transitionTab = "길이"
+                transitionSearchFocused = false; transitionTab = .duration
             } label: {
-                Label(transitionSelectedTiming.map { FrameLocalization.format("%.2f초",$0.duration) } ?? FrameLocalization.text("전환 없음"),
+                Label(transitionSelectedTiming.map { AppString.valueS_ea3f2f.format($0.duration) } ?? AppString.noTransition.localized,
                       systemImage:"clock").font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent)
             }.buttonStyle(.plain)
             Spacer(minLength:0)
-            AllClipsScopeButton(isOn: transitionDraft?.allBoundaries == true, title: "전체 전환") {
+            AllClipsScopeButton(isOn: transitionDraft?.allBoundaries == true, title: AppString.allTransitions.rawValue) {
                 toggleTransitionScope()
             }.disabled(project.clips.count <= 2)
         }.padding(.horizontal,10).frame(minHeight:44).background(AppTheme.surface)

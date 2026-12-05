@@ -59,31 +59,31 @@ enum VisualMotionChannel: String, CaseIterable {
     }
     var title: String {
         switch self {
-        case .position: return "위치 X/Y"
-        case .positionX: return "위치 X"
-        case .positionY: return "위치 Y"
-        case .scale: return "전체 크기"
-        case .scaleX: return "가로 배율"
-        case .scaleY: return "세로 배율"
-        case .anchorX: return "앵커 X"
-        case .anchorY: return "앵커 Y"
-        case .effectIntensity: return "효과 강도 배율"
-        case .maskScale: return "마스크 크기"
-        case .maskX: return "마스크 X"
-        case .maskY: return "마스크 Y"
-        case .maskFeather: return "마스크 페더"
-        case .chromaStrength: return "크로마키 강도"
-        case .textBackgroundOpacity: return "배경 불투명도"
-        case .textFillOpacity: return "글자 채우기 불투명도"
-        case .rotation: return "회전"
-        case .opacity: return "불투명도"
-        case .brightness: return "밝기"
-        case .contrast: return "대비"
-        case .saturation: return "채도"
-        case .exposure: return "노출"
-        case .warmth: return "색온도"
-        case .hue: return "색조"
-        case .filterIntensity: return "필터 강도"
+        case .position: return AppString.positionXY.rawValue
+        case .positionX: return AppString.positionX.rawValue
+        case .positionY: return AppString.positionY.rawValue
+        case .scale: return AppString.overallScale.rawValue
+        case .scaleX: return AppString.horizontalScale.rawValue
+        case .scaleY: return AppString.verticalScale.rawValue
+        case .anchorX: return AppString.anchorX.rawValue
+        case .anchorY: return AppString.anchorY.rawValue
+        case .effectIntensity: return AppString.effectIntensityMultiplier.rawValue
+        case .maskScale: return AppString.maskSize.rawValue
+        case .maskX: return AppString.maskX.rawValue
+        case .maskY: return AppString.maskY.rawValue
+        case .maskFeather: return AppString.maskFeather.rawValue
+        case .chromaStrength: return AppString.chromaKeyIntensity.rawValue
+        case .textBackgroundOpacity: return AppString.backgroundOpacity.rawValue
+        case .textFillOpacity: return AppString.textFillOpacity.rawValue
+        case .rotation: return AppString.rotate.rawValue
+        case .opacity: return AppString.opacity.rawValue
+        case .brightness: return AppString.brightness.rawValue
+        case .contrast: return AppString.contrast.rawValue
+        case .saturation: return AppString.saturation.rawValue
+        case .exposure: return AppString.exposure.rawValue
+        case .warmth: return AppString.temperature.rawValue
+        case .hue: return AppString.hue.rawValue
+        case .filterIntensity: return AppString.filterIntensity.rawValue
         }
     }
     func point(_ value: VisualMotionValue) -> CGPoint {
@@ -415,10 +415,10 @@ enum VisualMotionPreset: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .zoomIn: return "서서히 확대"
-        case .zoomOut: return "서서히 축소"
-        case .panLeft: return "왼쪽으로 이동"
-        case .panRight: return "오른쪽으로 이동"
+        case .zoomIn: return AppString.gradualZoomIn.rawValue
+        case .zoomOut: return AppString.gradualZoomOut.rawValue
+        case .panLeft: return AppString.moveLeft.rawValue
+        case .panRight: return AppString.moveRight.rawValue
         }
     }
 
@@ -705,11 +705,11 @@ struct MotionGraphSeries: Equatable {
         func series(_ title: String, _ unit: String, _ values: [Double]) -> Self {
             let interval = (b.time-a.time)/rate/Double(steps)
             let result = speed ? zip(values.dropFirst(),values).map { ($0.0-$0.1)/interval } : values
-            return Self(title:title,unit:speed ? unit + FrameLocalization.text("/초") : unit,values:result)
+            return Self(title:title,unit:speed ? unit + AppString.s.localized : unit,values:result)
         }
         if channel == .position {
-            return [series("위치 X","%",points.map { EditorPositionCoordinates.offset(Double($0.x))*100 }),
-                    series("위치 Y","%",points.map { EditorPositionCoordinates.offset(Double($0.y))*100 })]
+            return [series(AppString.positionX.rawValue,"%",points.map { EditorPositionCoordinates.offset(Double($0.x))*100 }),
+                    series(AppString.positionY.rawValue,"%",points.map { EditorPositionCoordinates.offset(Double($0.y))*100 })]
         }
         if channel == .positionX || channel == .positionY {
             return [series(channel.title,"%",points.map { EditorPositionCoordinates.offset(Double($0.x))*100 })]

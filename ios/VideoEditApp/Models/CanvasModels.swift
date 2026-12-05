@@ -22,23 +22,23 @@ enum CanvasBackdrop: Equatable {
     case image
 
     static let solids: [(String, String)] = [
-        ("검정","000000"), ("흰색","FFFFFF"), ("아이보리","FFF0C9"), ("샌드","E2D0B6"),
-        ("코랄","FF796B"), ("로즈","F0ADB9"), ("라벤더","D4BBED"), ("하늘","AECDEB"),
-        ("민트","AADBC0"), ("옐로","F4CF83"), ("레드","B93B43"), ("네이비","253A56"),
-        ("청록","2B817D"), ("올리브","68754B"), ("회색","777777"), ("차콜","25272B"),
-        ("모카","926C53"), ("버건디","701D39"), ("보라","7045B8"), ("블루","4773BD"),
-        ("피치","FFE1CD"), ("베이지","D6C3AB"), ("파스텔 그린","D9E9D0"), ("연보라","F0E8FF")
+        (AppString.black.rawValue,"000000"), (AppString.white.rawValue,"FFFFFF"), (AppString.ivory.rawValue,"FFF0C9"), (AppString.sand.rawValue,"E2D0B6"),
+        (AppString.coral.rawValue,"FF796B"), (AppString.rose_14b155.rawValue,"F0ADB9"), (AppString.lavender_c7b3fa.rawValue,"D4BBED"), (AppString.skyBlue.rawValue,"AECDEB"),
+        (AppString.mint.rawValue,"AADBC0"), (AppString.yellow_af8a9f.rawValue,"F4CF83"), (AppString.red_e7af17.rawValue,"B93B43"), (AppString.navy.rawValue,"253A56"),
+        (AppString.teal.rawValue,"2B817D"), (AppString.olive.rawValue,"68754B"), (AppString.gray.rawValue,"777777"), (AppString.charcoal.rawValue,"25272B"),
+        (AppString.mocha.rawValue,"926C53"), (AppString.burgundy.rawValue,"701D39"), (AppString.purple.rawValue,"7045B8"), (AppString.blue_a3e6a0.rawValue,"4773BD"),
+        (AppString.peach_477906.rawValue,"FFE1CD"), (AppString.beige.rawValue,"D6C3AB"), (AppString.pastelGreen.rawValue,"D9E9D0"), (AppString.lavender_9e7509.rawValue,"F0E8FF")
     ]
     static let gradients: [(String, String, String)] = [
-        ("노을","FF7A5C","8542AD"), ("바다","2961AD","40BFB8"), ("민트","A1DEC2","5996C2"),
-        ("라벤더","BFAEF2","F7C4D9"), ("복숭아","FFD3A5","FD6585"), ("골든","F6D365","FDA085"),
-        ("오로라","43C6AC","191654"), ("스카이","2193B0","6DD5ED"), ("미드나이트","232526","777777"),
-        ("장미","E04B75","F4C6BD"), ("숲","1D604C","B9D6AB"), ("크림","FAF0D7","D1B391")
+        (AppString.sunset.rawValue,"FF7A5C","8542AD"), (AppString.ocean.rawValue,"2961AD","40BFB8"), (AppString.mint.rawValue,"A1DEC2","5996C2"),
+        (AppString.lavender_c7b3fa.rawValue,"BFAEF2","F7C4D9"), (AppString.peach_c4cd78.rawValue,"FFD3A5","FD6585"), (AppString.golden.rawValue,"F6D365","FDA085"),
+        (AppString.aurora.rawValue,"43C6AC","191654"), (AppString.sky.rawValue,"2193B0","6DD5ED"), (AppString.midnight.rawValue,"232526","777777"),
+        (AppString.rose_5b91cb.rawValue,"E04B75","F4C6BD"), (AppString.forest.rawValue,"1D604C","B9D6AB"), (AppString.cream.rawValue,"FAF0D7","D1B391")
     ]
     static let patterns: [(String, String, String, String)] = [
-        ("grid","모던 그리드","F3EEE7","D8CFC2"), ("stripes","사선","D8E5F2","B9CDE0"),
-        ("checker","체크","E8D8CD","CBB4A3"), ("dots","도트","F4E8F5","C8AEDB"),
-        ("paper","종이 텍스처","F8EFD9","E9DCC0"), ("darkgrid","다크 그리드","252932","414652")
+        ("grid",AppString.modernGrid.rawValue,"F3EEE7","D8CFC2"), ("stripes",AppString.diagonal.rawValue,"D8E5F2","B9CDE0"),
+        ("checker",AppString.check.rawValue,"E8D8CD","CBB4A3"), ("dots",AppString.dots.rawValue,"F4E8F5","C8AEDB"),
+        ("paper",AppString.paperTexture.rawValue,"F8EFD9","E9DCC0"), ("darkgrid",AppString.darkGrid.rawValue,"252932","414652")
     ]
 
     static func hex(_ value: String) -> String? {

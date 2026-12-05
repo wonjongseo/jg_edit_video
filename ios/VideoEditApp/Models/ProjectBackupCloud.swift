@@ -251,7 +251,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     @Published private(set) var totalBytes: UInt64 = 0
     @Published private(set) var versions: [ProjectBackupStatus] = []
     @Published private(set) var referencedBytes: UInt64 = 0
-    @Published private(set) var status = "백업 대기"
+    @Published private(set) var status = AppString.waitingForBackup.rawValue
     @Published private(set) var lastError: String?
     @Published private(set) var lastUploaded: Date?
     @Published private(set) var cloudAvailable = false
@@ -458,10 +458,10 @@ final class ProjectBackupCoordinator: ObservableObject {
             guard epoch == identityEpoch, !task.isCancelled else { throw CancellationError() }
             try Task.checkCancellation()
             if !(syncPermission?() ?? (!automatic || automaticWorkPermitted)) { throw CancellationError() }
-            status = "작업 완료"; progress = 1
+            status = AppString.operationComplete.rawValue; progress = 1
             return result
         } catch {
-            status = error is CancellationError ? "백업 대기" : "백업 실패"
+            status = error is CancellationError ? AppString.waitingForBackup.rawValue : AppString.backupFailed.rawValue
             if !(error is CancellationError) { lastError = error.localizedDescription }
             throw error
         }
@@ -474,7 +474,7 @@ final class ProjectBackupCoordinator: ObservableObject {
         let input = try library.backupInput(for: project.id)
         let previous = ownSnapshots.filter { $0.project.id == project.id }.max { $0.createdAt < $1.createdAt }
         let id = deviceID
-        let manifest = try await transfer("백업 준비 중…", automatic: automatic) { progress in
+        let manifest = try await transfer(AppString.preparingBackup.rawValue, automatic: automatic) { progress in
             let root = try ProjectBackupCloud.root()
             return try ProjectBackupCloud.stage(input, deviceID: id, previous: previous, root: root, progress: progress)
         }
@@ -482,7 +482,7 @@ final class ProjectBackupCoordinator: ObservableObject {
         var suppressed = UserDefaults.standard.dictionary(forKey: suppressedKey) as? [String: String] ?? [:]
         suppressed.removeValue(forKey: manifest.project.id.uuidString)
         UserDefaults.standard.set(suppressed, forKey: suppressedKey)
-        status = "iCloud 업로드 대기"
+        status = AppString.waitingForIcloudUpload.rawValue
         cloudAvailable = true
         // 로컬 staging 완료를 실제 클라우드 백업 완료로 표시하지 않습니다.
         try await checkOwnUploads(automatic: automatic)
@@ -494,7 +494,7 @@ final class ProjectBackupCoordinator: ObservableObject {
         guard !busy, !ownSnapshots.isEmpty else { return }
         let snapshots = ownSnapshots
         let verified = verifiedIDs
-        let result = try await transfer("백업 상태 확인 중…", automatic: automatic) { _ -> [UUID] in
+        let result = try await transfer(AppString.checkingBackupStatus.rawValue, automatic: automatic) { _ -> [UUID] in
             let root = try ProjectBackupCloud.root()
             var done: [UUID] = []
             for manifest in snapshots {
@@ -506,7 +506,7 @@ final class ProjectBackupCoordinator: ObservableObject {
         let completed = Set(result)
         verifiedIDs = completed
         lastUploaded = ownSnapshots.filter { completed.contains($0.id) }.map(\.createdAt).max()
-        status = ownSnapshots.allSatisfy { completed.contains($0.id) } ? "백업 완료" : "iCloud 업로드 대기"
+        status = ownSnapshots.allSatisfy { completed.contains($0.id) } ? AppString.backupComplete.rawValue : AppString.waitingForIcloudUpload.rawValue
         let groups = Dictionary(grouping: ownSnapshots, by: { $0.project.id })
         let obsolete = groups.values.flatMap { group -> [ProjectBackupManifest] in
             let complete = group.filter { completed.contains($0.id) }.sorted { $0.createdAt > $1.createdAt }
@@ -515,7 +515,7 @@ final class ProjectBackupCoordinator: ObservableObject {
             return group.filter { !retained.contains($0.id) && $0.createdAt <= cutoff }
         }
         guard !obsolete.isEmpty else { return }
-        let deleted = try await transfer("백업 상태 확인 중…", automatic: automatic) { _ -> [UUID] in
+        let deleted = try await transfer(AppString.checkingBackupStatus.rawValue, automatic: automatic) { _ -> [UUID] in
             let root = try ProjectBackupCloud.root()
             var ids: [UUID] = []
             for item in obsolete {
@@ -526,7 +526,7 @@ final class ProjectBackupCoordinator: ObservableObject {
             return ids
         }
         ownSnapshots.removeAll { deleted.contains($0.id) }; verifiedIDs.subtract(deleted); persistCatalog()
-        status = ownSnapshots.allSatisfy { completed.contains($0.id) } ? "백업 완료" : "iCloud 업로드 대기"
+        status = ownSnapshots.allSatisfy { completed.contains($0.id) } ? AppString.backupComplete.rawValue : AppString.waitingForIcloudUpload.rawValue
     }
 
     // 편집기에 들어가면 Home의 task를 취소합니다. 30초 동안 변경이 없는 프로젝트만 처리.
@@ -581,13 +581,13 @@ final class ProjectBackupCoordinator: ObservableObject {
     func refresh() async throws {
         guard !busy else { throw ProjectBackupError.busy }
         let epoch = identityEpoch
-        let root = try await transfer("백업 상태 확인 중…") { _ in try ProjectBackupCloud.root() }
+        let root = try await transfer(AppString.checkingBackupStatus.rawValue) { _ in try ProjectBackupCloud.root() }
         cloudAvailable = true
         let urls = try await discover().filter { $0.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL }
         guard epoch == identityEpoch else { throw CancellationError() }
         let own = ownSnapshots
         // metadata 질의가 아직 자체 신규 버전을 모르더라도 로컬 staging 항목을 합쳐 표시.
-        let result = try await transfer("백업 상태 확인 중…") { _ -> BackupVersionResult in
+        let result = try await transfer(AppString.checkingBackupStatus.rawValue) { _ -> BackupVersionResult in
             var items = own.filter { ProjectBackupCloud.exists(ProjectBackupCloud.snapshotURL($0, root: root)) }
             var skipped = 0
             for url in urls where !items.contains(where: { ProjectBackupCloud.snapshotURL($0, root: root).lastPathComponent == url.lastPathComponent }) {
@@ -617,15 +617,15 @@ final class ProjectBackupCoordinator: ObservableObject {
         versions = result.versions
         referencedBytes = result.referencedBytes
         verifiedIDs = Set(versions.filter(\.uploaded).map(\.id))
-        status = versions.contains { !$0.uploaded } ? "iCloud 업로드 대기" : "백업 상태 확인 완료"
+        status = versions.contains { !$0.uploaded } ? AppString.waitingForIcloudUpload.rawValue : AppString.backupStatusChecked.rawValue
         if let error = result.uploadError { lastError = error }
-        else if result.skipped > 0 { lastError = FrameLocalization.text("일부 백업 정보를 읽지 못했습니다. 다시 시도해 주세요.") }
+        else if result.skipped > 0 { lastError = AppString.someBackupInformationCouldNotBeReadTryAgain.localized }
         lastUploaded = versions.filter(\.uploaded).map { $0.manifest.createdAt }.max()
     }
 
     func removeVersion(_ version: ProjectBackupStatus) async throws {
         let manifest = version.manifest
-        try await transfer("백업 삭제 중…") { _ in
+        try await transfer(AppString.deletingBackup.rawValue) { _ in
             let root = try ProjectBackupCloud.root()
             try ProjectBackupCloud.remove(ProjectBackupCloud.snapshotURL(manifest, root: root))
         }
@@ -642,7 +642,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     // 사용자 명시 확인 이후에만 전체 iCloud 백업 저장소를 삭제. 로컬 원본/프로젝트는 건드리지 않음.
     func removeAllCloudBackups() async throws {
         setAutoEnabled(false)
-        try await transfer("백업 삭제 중…") { _ in
+        try await transfer(AppString.deletingBackup.rawValue) { _ in
             let root = try ProjectBackupCloud.root()
             try ProjectBackupCloud.remove(root)
         }
@@ -653,7 +653,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     func export(_ project: EditProject, library: ProjectLibrary, directory: URL) async throws -> URL {
         let input = try library.backupInput(for: project.id)
         let id = deviceID
-        return try await transfer("프로젝트 파일 만드는 중…") { progress in
+        return try await transfer(AppString.creatingProjectFile.rawValue) { progress in
             let scoped = directory.startAccessingSecurityScopedResource()
             defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
             let coordinator = NSFileCoordinator(filePresenter: nil)
@@ -671,7 +671,7 @@ final class ProjectBackupCoordinator: ObservableObject {
     func restoreArchive(_ url: URL, library: ProjectLibrary) async throws -> EditProject {
         let staging = library.backupStagingURL()
         defer { try? FileManager.default.removeItem(at: staging) }
-        let result = try await transfer("프로젝트 복원 중…") { progress in
+        let result = try await transfer(AppString.restoringProject.rawValue) { progress in
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let coordinator = NSFileCoordinator(filePresenter: nil)
@@ -692,7 +692,7 @@ final class ProjectBackupCoordinator: ObservableObject {
         let staging = library.backupStagingURL()
         defer { try? FileManager.default.removeItem(at: staging) }
         let manifest = version.manifest
-        let result = try await transfer("프로젝트 복원 중…") { progress in
+        let result = try await transfer(AppString.restoringProject.rawValue) { progress in
             let root = try ProjectBackupCloud.root()
             // 표시용 상태에 의존하지 않고 복원 시 모든 필수 데이터와 해시를 실제 확인.
             return try ProjectBackupCloud.restore(manifest, root: root, staging: staging, progress: progress)

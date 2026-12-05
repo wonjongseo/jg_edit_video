@@ -18,9 +18,9 @@ extension EditorView {
     }
 
     var canvasScopeLabel: String {
-        guard let draft = canvasDraft else { return FrameLocalization.text("현재 클립") }
-        if draft.allClips { return FrameLocalization.format("모든 클립 (%lld)", Int64(project.clips.count)) }
-        return draft.additionalClipIDs.isEmpty ? FrameLocalization.text("현재 클립") : FrameLocalization.format("선택 클립 (%lld)", Int64(draft.additionalClipIDs.count + 1))
+        guard let draft = canvasDraft else { return AppString.currentClip.localized }
+        if draft.allClips { return AppString.allClipsValue.format( Int64(project.clips.count)) }
+        return draft.additionalClipIDs.isEmpty ? AppString.currentClip.localized : AppString.selectedClipsValue.format( Int64(draft.additionalClipIDs.count + 1))
     }
 
     func beginCanvasMode() {
@@ -31,7 +31,7 @@ extension EditorView {
               clip.duration > 0 else { return }
         pausePlayback()
         canvasReturnPosition = (playhead, timelineViewportOffset)
-        selectMainTimelineClip(clip); activeTool = "캔버스"
+        selectMainTimelineClip(clip); activeTool = .canvas
         canvasDraft = CanvasEditDraft(clip: clip, ratio: project.canvas)
         canvasSessionID = UUID(); canvasDraftFiles = []; canvasImporting = false
         canvasSourceSize = .zero; canvasPreviewRatio = nil
@@ -141,12 +141,12 @@ extension EditorView {
 
     func syncCanvasBackgroundControls(selectTab: Bool = true) {
         switch CanvasBackdrop.parse(canvasDraft?.clip.backdrop) {
-        case .solid(let hex): if selectTab { canvasBackgroundTab = "단색" }; canvasSolidHex = hex
+        case .solid(let hex): if selectTab { canvasBackgroundTab = .solid }; canvasSolidHex = hex
         case .gradient(let a, let b, let angle):
-            if selectTab { canvasBackgroundTab = "그라데이션" }; canvasGradientA = a; canvasGradientB = b; canvasGradientAngle = angle
-        case .blur: if selectTab { canvasBackgroundTab = "흐림" }
-        case .pattern: if selectTab { canvasBackgroundTab = "패턴" }
-        case .image: if selectTab { canvasBackgroundTab = "사진" }
+            if selectTab { canvasBackgroundTab = .gradient }; canvasGradientA = a; canvasGradientB = b; canvasGradientAngle = angle
+        case .blur: if selectTab { canvasBackgroundTab = .blur }
+        case .pattern: if selectTab { canvasBackgroundTab = .pattern }
+        case .image: if selectTab { canvasBackgroundTab = .photos }
         }
     }
 
@@ -180,7 +180,7 @@ extension EditorView {
                 try encoded.write(to: library.projectFile(name, projectID: projectID), options: .atomic)
                 canvasDraftFiles.insert(name)
                 updateCanvasClip { $0.backgroundFile = name; $0.backdrop = "image" }
-                canvasBackgroundTab = "사진"
+                canvasBackgroundTab = .photos
             } catch {
                 if canvasSessionID == session { importError = error.localizedDescription }
             }
@@ -204,7 +204,7 @@ extension EditorView {
     func canvasEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: "캔버스 편집 패널 크기",
+            defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.canvasEditingPanelSize.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) },
             preview: AnyView(canvasVideoPreview), panel: AnyView(canvasPanel))
     }
@@ -263,7 +263,7 @@ extension EditorView {
         DragGesture(minimumDistance: 5)
             .updating($canvasPanActive) { _, active, _ in active = true }
             .onChanged { value in
-                guard canvasTab == "크기 및 위치", canvasDraft != nil, canvasSourceSize.width > 0,
+                guard canvasTab == .scaleAndPosition, canvasDraft != nil, canvasSourceSize.width > 0,
                       bounds.contains(value.startLocation), visible.width > 0, visible.height > 0,
                       canvasPinchBase == nil, !previewLoading || canvasDragOrigin != nil else { return }
                 if canvasDragOrigin == nil {
@@ -291,7 +291,7 @@ extension EditorView {
     func canvasMagnifyGesture() -> some Gesture {
         MagnificationGesture().updating($canvasPinchActive) { _, active, _ in active = true }
             .onChanged { value in
-            guard canvasTab == "크기 및 위치", let draft = canvasDraft else { return }
+            guard canvasTab == .scaleAndPosition, let draft = canvasDraft else { return }
             if canvasPinchBase == nil {
                 canvasPinchBase = draft.clip.canvasScale ?? 1
                 canvasDragOrigin = nil; canvasSnap = .init()
@@ -308,20 +308,20 @@ extension EditorView {
         VStack(spacing: 0) {
             canvasModeHeader
             HStack(spacing: 5) {
-                fxTabButton("비율", icon: "rectangle", active: canvasTab == "비율") { canvasTab = "비율" }
-                fxTabButton("크기 및 위치", icon: "arrow.up.left.and.arrow.down.right", active: canvasTab == "크기 및 위치") { canvasTab = "크기 및 위치" }
-                fxTabButton("배경", icon: "square.on.square", active: canvasTab == "배경") { canvasTab = "배경" }
+                fxTabButton(AppString.aspectRatio_4f2b88.rawValue, icon: "rectangle", active: canvasTab == .ratio) { canvasTab = .ratio }
+                fxTabButton(AppString.scaleAndPosition.rawValue, icon: "arrow.up.left.and.arrow.down.right", active: canvasTab == .scaleAndPosition) { canvasTab = .scaleAndPosition }
+                fxTabButton(AppString.background_d643b2.rawValue, icon: "square.on.square", active: canvasTab == .background) { canvasTab = .background }
             }.padding(.horizontal, 8).padding(.vertical, 3)
-            if canvasTab == "크기 및 위치" { EditorResetRow { resetCanvasPlacement() } }
+            if canvasTab == .scaleAndPosition { EditorResetRow { resetCanvasPlacement() } }
             ScrollView {
                 Group {
-                    if canvasTab == "비율" { canvasRatioContent }
-                    else if canvasTab == "크기 및 위치" { canvasPlacementContent }
+                    if canvasTab == .ratio { canvasRatioContent }
+                    else if canvasTab == .scaleAndPosition { canvasPlacementContent }
                     else { canvasBackgroundContent }
                 }.padding(.horizontal, 10).padding(.vertical, 7)
-            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "canvas.panel", category: canvasTab == "배경" ? "배경:" + canvasBackgroundTab : canvasTab))
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "canvas.panel", category: canvasTab == .background ? "background:" + canvasBackgroundTab.rawValue : canvasTab.rawValue))
                 .scrollDismissesKeyboard(.interactively).frame(maxHeight: .infinity)
-            if canvasTab != "비율" {
+            if canvasTab != .ratio {
                 Divider()
                 canvasScopeFooter
             }
@@ -330,26 +330,26 @@ extension EditorView {
     }
 
     var canvasModeHeader: some View {
-        EditorWorkspaceHeader(title: "캔버스", subtitle: canvasImporting ? "이미지 불러오는 중…" : nil) {
-            EditorHeaderActionButton(.cancel, label: "캔버스 편집 취소") { finishCanvasMode(save: false) }
+        EditorWorkspaceHeader(title: AppString.canvas.rawValue, subtitle: canvasImporting ? AppString.loadingImage.rawValue : nil) {
+            EditorHeaderActionButton(.cancel, label: AppString.cancelCanvasEditing.rawValue) { finishCanvasMode(save: false) }
         } trailing: {
-            EditorHeaderActionButton(.confirm, label: "캔버스 적용 완료") { finishCanvasMode(save: true) }
+            EditorHeaderActionButton(.confirm, label: AppString.canvasApplied.rawValue) { finishCanvasMode(save: true) }
                 .disabled(canvasImporting)
         }
     }
 
     var canvasRatios: [(String, String)] {
-        [("원본", "원본 크기"), ("9:16", "쇼츠 · 릴스"), ("16:9", "가로 영상"), ("1:1", "정사각형"),
-         ("4:5", "피드"), ("4:3", "클래식"), ("3:4", "세로 영상"), ("2:3", "세로 사진"),
-         ("3:2", "가로 사진"), ("21:9", "시네마"), ("2:1", "와이드"), ("5:4", "사진")]
+        [(AppString.original.rawValue, AppString.originalSize.rawValue), ("9:16", AppString.shortsReels.rawValue), ("16:9", AppString.landscapeVideo.rawValue), ("1:1", AppString.square.rawValue),
+         ("4:5", AppString.feed.rawValue), ("4:3", AppString.classic.rawValue), ("3:4", AppString.portraitVideo.rawValue), ("2:3", AppString.portraitPhoto.rawValue),
+         ("3:2", AppString.landscapePhoto.rawValue), ("21:9", AppString.cinema_12fe44.rawValue), ("2:1", AppString.wide.rawValue), ("5:4", AppString.photos.rawValue)]
     }
 
     func canvasRatioCard(_ ratio: String, subtitle: String) -> some View {
-        let selected = (canvasDisplayRatio ?? "원본") == ratio
+        let selected = (canvasDisplayRatio ?? AppString.original.rawValue) == ratio
         let aspect = CanvasAspectRatio.value(ratio) ?? canvasOriginalAspect
         let width = CGFloat(aspect >= 1 ? 46 : max(10, 42 * aspect))
         let height = CGFloat(aspect >= 1 ? max(10, 46 / aspect) : 42)
-        return Button { customRatioVisible = false; setCanvasRatio(ratio == "원본" ? nil : ratio) } label: {
+        return Button { customRatioVisible = false; setCanvasRatio(ratio == AppString.original.rawValue ? nil : ratio) } label: {
             VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 3).strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText, lineWidth: 1.6)
                     .frame(width: EditorPlatformUI.sample(width), height: EditorPlatformUI.sample(height)).frame(height: EditorPlatformUI.sample(44))
@@ -365,10 +365,10 @@ extension EditorView {
     var canvasRatioContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(FrameLocalization.text("화면 비율")).font(.system(size: 13, weight: .bold))
+                Text(AppString.aspectRatio_519039.localized).font(.system(size: 13, weight: .bold))
                 Spacer()
                 Button { showCanvasSafeArea.toggle() } label: {
-                    Label(FrameLocalization.text("안전 영역"), systemImage: showCanvasSafeArea ? "checkmark.square" : "square.dashed")
+                    Label(AppString.safeArea.localized, systemImage: showCanvasSafeArea ? "checkmark.square" : "square.dashed")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(showCanvasSafeArea ? AppTheme.accent : AppTheme.secondaryText)
                 }.buttonStyle(.plain)
@@ -376,7 +376,7 @@ extension EditorView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(74)), spacing: 6)], spacing: 6) {
                 ForEach(canvasRatios, id: \.0) { ratio, title in canvasRatioCard(ratio, subtitle: title).id(ratio) }
                 if let custom = canvasDisplayRatio, !canvasRatios.contains(where: { $0.0 == custom }) {
-                    canvasRatioCard(custom, subtitle: "사용자 지정").id(custom)
+                    canvasRatioCard(custom, subtitle: AppString.custom.rawValue).id(custom)
                 }
                 Button {
                     if let ratio = canvasDisplayRatio?.split(separator: ":"), ratio.count == 2 {
@@ -386,8 +386,8 @@ extension EditorView {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: "plus").font(.system(size: 21)).frame(height: 44)
-                        Text(FrameLocalization.text("직접 설정")).font(.system(size: 12, weight: .bold))
-                        Text(FrameLocalization.text("사용자 지정")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                        Text(AppString.customSettings.localized).font(.system(size: 12, weight: .bold))
+                        Text(AppString.custom.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                     }.frame(maxWidth: .infinity).padding(.vertical, 7)
                         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
                 }.buttonStyle(.plain).foregroundStyle(AppTheme.accent).id("custom")
@@ -395,17 +395,17 @@ extension EditorView {
             if customRatioVisible {
                 let value = "\(customRatioWidth):\(customRatioHeight)"
                 HStack(spacing: 6) {
-                    TextField(FrameLocalization.text("너비"), text: $customRatioWidth).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                    TextField(AppString.width.localized, text: $customRatioWidth).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                     Text(":")
-                    TextField(FrameLocalization.text("높이"), text: $customRatioHeight).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-                    Button(FrameLocalization.text("적용")) { setCanvasRatio(value); customRatioVisible = false }
+                    TextField(AppString.height.localized, text: $customRatioHeight).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                    Button(AppString.apply.localized) { setCanvasRatio(value); customRatioVisible = false }
                         .buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(CanvasAspectRatio.value(value) == nil)
                 }
                 if CanvasAspectRatio.value(value) == nil {
-                    Text(FrameLocalization.text("각 값 1~1000, 비율 1:10~10:1")).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    Text(AppString.eachValue11000Ratio110101.localized).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
             }
-            Text(FrameLocalization.text("비율은 프로젝트 전체에 적용됩니다.")).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            Text(AppString.aspectRatioAppliesToTheEntireProject.localized).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
         }
     }
 
@@ -429,39 +429,39 @@ extension EditorView {
 
     var canvasPlacementContent: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            Text(FrameLocalization.text("미리보기에서 영상 이동 또는 두 손가락으로 확대 · 축소"))
+            Text(AppString.dragVideoInThePreviewOrPinchToZoom.localized)
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).id("instructions")
             HStack(spacing: 6) {
-                canvasPlacementAction("맞추기", icon: "arrow.down.right.and.arrow.up.left", active: canvasDraft?.clip.canvasFill != true) {
+                canvasPlacementAction(AppString.fit_56bee4.rawValue, icon: "arrow.down.right.and.arrow.up.left", active: canvasDraft?.clip.canvasFill != true) {
                     resetCanvasPlacement(fill: false)
                 }
-                canvasPlacementAction("채우기", icon: "arrow.up.left.and.arrow.down.right", active: canvasDraft?.clip.canvasFill == true) {
+                canvasPlacementAction(AppString.fill.rawValue, icon: "arrow.up.left.and.arrow.down.right", active: canvasDraft?.clip.canvasFill == true) {
                     resetCanvasPlacement(fill: true)
                 }
             }.id("fit")
-            canvasPrecisionSlider("크기", value: canvasDraft?.clip.canvasScale ?? 1, range: 0.3...3, multiplier: 100, resetValue: 1) { value in
+            canvasPrecisionSlider(AppString.scale.rawValue, value: canvasDraft?.clip.canvasScale ?? 1, range: 0.3...3, multiplier: 100, resetValue: 1) { value in
                 updateCanvasClip(immediate: false) { $0.canvasScale = value }
             }.id("zoom")
-            Text(FrameLocalization.text("중앙 0% · 화면 너비/높이 기준")).font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            canvasPrecisionSlider("가로 위치 (X)", value: EditorPositionCoordinates.offset(canvasPosition.x), range: EditorPositionCoordinates.offsetRange, multiplier: 100, resetValue: 0) { value in
+            Text(AppString.center0RelativeToCanvasWidthHeight.localized).font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            canvasPrecisionSlider(AppString.horizontalX.rawValue, value: EditorPositionCoordinates.offset(canvasPosition.x), range: EditorPositionCoordinates.offsetRange, multiplier: 100, resetValue: 0) { value in
                 setCanvasPosition(x: EditorPositionCoordinates.stored(value))
             }.id("position.x")
-            canvasPrecisionSlider("세로 위치 (Y)", value: EditorPositionCoordinates.offset(canvasPosition.y), range: EditorPositionCoordinates.offsetRange, multiplier: 100, resetValue: 0) { value in
+            canvasPrecisionSlider(AppString.verticalY.rawValue, value: EditorPositionCoordinates.offset(canvasPosition.y), range: EditorPositionCoordinates.offsetRange, multiplier: 100, resetValue: 0) { value in
                 setCanvasPosition(y: EditorPositionCoordinates.stored(value))
             }.id("position.y")
             HStack {
-                Text(FrameLocalization.text("위치 맞춤")).font(.system(size: 12, weight: .semibold))
+                Text(AppString.alignPosition.localized).font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Button(FrameLocalization.text("가운데로")) { updateCanvasClip { $0.canvasCenterX = 0.5; $0.canvasCenterY = 0.5 } }
+                Button(AppString.center_ad48b3.localized) { updateCanvasClip { $0.canvasCenterX = 0.5; $0.canvasCenterY = 0.5 } }
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.accent)
             }
             HStack(spacing: 6) {
-                canvasPlacementAction("왼쪽", icon: "align.horizontal.left") { alignCanvas(x: 0) }
-                canvasPlacementAction("오른쪽", icon: "align.horizontal.right") { alignCanvas(x: 1) }
-                canvasPlacementAction("위", icon: "align.vertical.top") { alignCanvas(y: 0) }
-                canvasPlacementAction("아래", icon: "align.vertical.bottom") { alignCanvas(y: 1) }
+                canvasPlacementAction(AppString.left.rawValue, icon: "align.horizontal.left") { alignCanvas(x: 0) }
+                canvasPlacementAction(AppString.right.rawValue, icon: "align.horizontal.right") { alignCanvas(x: 1) }
+                canvasPlacementAction(AppString.top_e0bebb.rawValue, icon: "align.vertical.top") { alignCanvas(y: 0) }
+                canvasPlacementAction(AppString.bottom_8f2ea9.rawValue, icon: "align.vertical.bottom") { alignCanvas(y: 1) }
             }.id("position")
-            Text(FrameLocalization.text("중앙에 접근하면 자석처럼 붙고 빨간 정렬선이 표시됩니다."))
+            Text(AppString.snapsToTheCenterAndShowsARedAlignmentGuide.localized)
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
         }.scrollTargetLayout()
     }
@@ -516,9 +516,9 @@ extension EditorView {
         VStack(alignment: .leading, spacing: 9) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
-                    ForEach(["단색", "그라데이션", "흐림", "패턴", "사진"], id: \.self) { title in
+                    ForEach([EditorPanelTab.solid, .gradient, .blur, .pattern, .photos], id: \.self) { title in
                         Button { canvasBackgroundTab = title } label: {
-                            Text(FrameLocalization.text(title)).font(.system(size: 12, weight: .medium))
+                            Text(title.titleKey.localized).font(.system(size: 12, weight: .medium))
                                 .padding(.horizontal, 10).frame(height: 32)
                                 .foregroundStyle(canvasBackgroundTab == title ? AppTheme.accentForeground : AppTheme.secondaryText)
                                 .background(canvasBackgroundTab == title ? AppTheme.accent : AppTheme.elevated, in: Capsule())
@@ -527,15 +527,15 @@ extension EditorView {
                 }.scrollTargetLayout()
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "canvas.background.categories"), anchor: .leading)
             switch canvasBackgroundTab {
-            case "그라데이션": canvasGradientContent
-            case "흐림": canvasBlurContent
-            case "패턴": canvasPatternContent
-            case "사진": canvasPhotoContent
+            case .gradient: canvasGradientContent
+            case .blur: canvasBlurContent
+            case .pattern: canvasPatternContent
+            case .photos: canvasPhotoContent
             default: canvasSolidContent
             }
-            Text(FrameLocalization.text("영상이 화면을 가득 채우면 배경이 가려질 수 있어요."))
+            Text(AppString.aVideoFillingTheScreenMayCoverTheBackground.localized)
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-            Button(FrameLocalization.text("크기 및 위치 조절"), systemImage: "arrow.up.left.and.arrow.down.right") { canvasTab = "크기 및 위치" }
+            Button(AppString.adjustScaleAndPosition.localized, systemImage: "arrow.up.left.and.arrow.down.right") { canvasTab = .scaleAndPosition }
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
         }
     }
@@ -550,7 +550,7 @@ extension EditorView {
                 }
             }.scrollTargetLayout()
             HStack(spacing: 8) {
-                ColorPicker(FrameLocalization.text("사용자 지정"), selection: Binding(
+                ColorPicker(AppString.custom.localized, selection: Binding(
                     get: { canvasColor(CanvasBackdrop.hex(canvasSolidHex) ?? "000000") },
                     set: { value in
                         if let hex = OverlayArtwork.hexString(for: UIColor(value)) {
@@ -560,7 +560,7 @@ extension EditorView {
                     .font(.system(size: 12)).frame(minWidth: 100)
                 TextField("HEX", text: $canvasSolidHex).textInputAutocapitalization(.characters)
                     .autocorrectionDisabled().textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
-                Button(FrameLocalization.text("적용")) {
+                Button(AppString.apply.localized) {
                     if let hex = CanvasBackdrop.hex(canvasSolidHex) { canvasSolidHex = hex; chooseCanvasBackground(.solid(hex)) }
                 }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).disabled(CanvasBackdrop.hex(canvasSolidHex) == nil)
             }
@@ -591,22 +591,22 @@ extension EditorView {
             }.scrollTargetLayout()
             RoundedRectangle(cornerRadius: 8).fill(canvasGradient(canvasGradientA, canvasGradientB, angle: canvasGradientAngle)).frame(height: 40)
             HStack {
-                ColorPicker(FrameLocalization.text("시작 색상"), selection: Binding(get: { canvasColor(canvasGradientA) }, set: { color in
+                ColorPicker(AppString.startColor.localized, selection: Binding(get: { canvasColor(canvasGradientA) }, set: { color in
                     if let hex = OverlayArtwork.hexString(for: UIColor(color)) { canvasGradientA = hex; applyCanvasGradient() }
                 }), supportsOpacity: false)
-                ColorPicker(FrameLocalization.text("끝 색상"), selection: Binding(get: { canvasColor(canvasGradientB) }, set: { color in
+                ColorPicker(AppString.endColor.localized, selection: Binding(get: { canvasColor(canvasGradientB) }, set: { color in
                     if let hex = OverlayArtwork.hexString(for: UIColor(color)) { canvasGradientB = hex; applyCanvasGradient() }
                 }), supportsOpacity: false)
             }.font(.system(size: 12))
             HStack {
-                Text(FrameLocalization.text("방향")).font(.system(size: 12, weight: .medium))
+                Text(AppString.direction.localized).font(.system(size: 12, weight: .medium))
                 Slider(value: Binding(get: { canvasGradientAngle }, set: { value in
                     canvasGradientAngle = value; applyCanvasGradient()
                 }), in: 0...360, step: 1, onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
-                    .tint(AppTheme.accent).accessibilityLabel(FrameLocalization.text("그라데이션 방향"))
+                    .tint(AppTheme.accent).accessibilityLabel(AppString.gradientDirection.localized)
                 Text("\(Int(canvasGradientAngle))°").font(.system(size: 12, design: .monospaced))
             }
-            Button(FrameLocalization.text("그라데이션 적용")) { chooseCanvasBackground(.gradient(canvasGradientA, canvasGradientB, canvasGradientAngle)) }
+            Button(AppString.applyGradient.localized) { chooseCanvasBackground(.gradient(canvasGradientA, canvasGradientB, canvasGradientAngle)) }
                 .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
         }
     }
@@ -616,12 +616,12 @@ extension EditorView {
         let strength: Double = { if case .blur(let value) = style { return value }; return 0.5 }()
         return VStack(alignment: .leading, spacing: 10) {
             Button { chooseCanvasBackground(.blur(strength)) } label: {
-                Label(FrameLocalization.text("영상으로 흐림 배경 만들기"), systemImage: "drop.halffull").font(.system(size: 13, weight: .semibold))
+                Label(AppString.blurVideoBackground.localized, systemImage: "drop.halffull").font(.system(size: 13, weight: .semibold))
                     .frame(maxWidth: .infinity).padding(10)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             }.buttonStyle(.plain).foregroundStyle(style == .blur(strength) ? AppTheme.accent : AppTheme.primaryText)
             HStack {
-                Text(FrameLocalization.text("흐림 강도")).font(.system(size: 12, weight: .medium))
+                Text(AppString.blurIntensity.localized).font(.system(size: 12, weight: .medium))
                 Spacer()
                 Text("\(Int((strength * 100).rounded()))%").font(.system(size: 12, design: .monospaced)).foregroundStyle(AppTheme.accent)
             }
@@ -629,7 +629,7 @@ extension EditorView {
                 if case .blur(let value) = CanvasBackdrop.parse(canvasDraft?.clip.backdrop) { return value }; return 0.5
             }, set: { chooseCanvasBackground(.blur($0), immediate: false) }), in: 0...1,
                    onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
-                .tint(AppTheme.accent).accessibilityLabel(FrameLocalization.text("배경 흐림 강도"))
+                .tint(AppTheme.accent).accessibilityLabel(AppString.backgroundBlur.localized)
         }.scrollTargetLayout()
     }
 
@@ -680,12 +680,12 @@ extension EditorView {
                     .clipped().clipShape(RoundedRectangle(cornerRadius: 9))
             }
             Button { showBackgroundPicker = true } label: {
-                Label(canvasImporting ? FrameLocalization.text("사진 불러오는 중") : FrameLocalization.text("사진 가져오기"), systemImage: "photo.badge.plus")
+                Label(canvasImporting ? AppString.loadingPhoto.localized : AppString.importPhoto.localized, systemImage: "photo.badge.plus")
                     .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(12)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             }.buttonStyle(.plain).foregroundStyle(AppTheme.accent).disabled(canvasImporting)
             if canvasDraft?.clip.backdrop == "image" {
-                Button(FrameLocalization.text("사진 배경 제거"), role: .destructive) { chooseCanvasBackground(.solid("000000")); syncCanvasBackgroundControls() }
+                Button(AppString.removePhotoBackground.localized, role: .destructive) { chooseCanvasBackground(.solid("000000")); syncCanvasBackgroundControls() }
                     .font(.system(size: 12))
             }
         }
@@ -694,7 +694,7 @@ extension EditorView {
     @ViewBuilder
     var canvasScopeFooter: some View {
         // 이전 비율 안내 줄을 별도 표시하지 않습니다.
-        if canvasTab != "비율" {
+        if canvasTab != .ratio {
             HStack(spacing: 8) {
                 Text(verbatim: canvasScopeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
@@ -702,7 +702,7 @@ extension EditorView {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(canvasDraft?.additionalClipIDs.isEmpty == false ? AppTheme.accent : AppTheme.secondaryText).frame(width: 44, height: 44)
-                }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("적용할 클립 직접 선택"))
+                }.buttonStyle(.plain).accessibilityLabel(AppString.selectClipsToApply.localized)
                     .disabled(project.clips.count <= 1)
                 AllClipsScopeButton(isOn: canvasDraft?.allClips == true) {
                     setCanvasScope(all: canvasDraft?.allClips != true)
@@ -714,7 +714,7 @@ extension EditorView {
     var canvasScopePicker: some View {
         NavigationStack {
             List {
-                Section(FrameLocalization.text("현재 클립은 항상 포함됩니다")) {
+                Section(AppString.theCurrentClipIsAlwaysIncluded.localized) {
                     ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
                         Button {
                             guard let draft = canvasDraft, clip.id != draft.original.id else { return }
@@ -725,17 +725,17 @@ extension EditorView {
                             HStack {
                                 Image(systemName: canvasDraft?.affects(clip) == true ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(AppTheme.accent)
-                                Text(FrameLocalization.format("클립 %lld", Int64(index + 1))).foregroundStyle(AppTheme.primaryText)
+                                Text(AppString.clipValue.format( Int64(index + 1))).foregroundStyle(AppTheme.primaryText)
                                 Spacer()
                                 Text(verbatim: clip.duration.timeLabel).font(.caption).foregroundStyle(AppTheme.secondaryText)
                             }
                         }.disabled(clip.id == canvasDraft?.original.id)
                     }
                 }
-                Section { Text(FrameLocalization.text("선택한 클립에 현재 탭의 설정과 다른 탭에서 변경한 값을 적용합니다. 비율은 프로젝트 전체에 적용됩니다."))
+                Section { Text(AppString.applyCurrentTabSettingsAndChangesFromOtherTabsToSelectedClip_71dc5b.localized)
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText) }
-            }.navigationTitle(FrameLocalization.text("적용할 클립 선택")).navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { EditorHeaderActionButton(.confirm, label: "캔버스 적용 범위 선택 완료") { canvasScopeSheet = false } } }
+            }.navigationTitle(AppString.selectClipsToApplyTo_d55ef1.localized).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { EditorHeaderActionButton(.confirm, label: AppString.canvasScopeSelected.rawValue) { canvasScopeSheet = false } } }
         }
     }
 }

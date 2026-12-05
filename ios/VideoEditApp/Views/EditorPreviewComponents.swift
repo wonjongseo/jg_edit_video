@@ -673,7 +673,7 @@ struct AudioWaveformView: View {
         }
         .overlay {
             if showsStatus && (waveform == nil || failed || reading) && !mediaSuspended {
-                Text(verbatim: failed ? FrameLocalization.text("파형을 불러오지 못했어요") : FrameLocalization.text("파형 불러오는 중…")).font(.system(size: 11))
+                Text(verbatim: failed ? AppString.couldNotLoadWaveform.localized : AppString.loadingWaveform.localized).font(.system(size: 11))
                     .foregroundStyle(AppTheme.secondaryText)
             }
         }
@@ -973,12 +973,12 @@ enum PreviewSelectionPolicy {
     enum Mode: Equatable { case hidden, corners, resize }
 
     static func mode(selected: Bool, playing: Bool, fullScreen: Bool, animating: Bool,
-                     tab: String?, moving: Bool, canResize: Bool) -> Mode {
+                     tab: EditorPanelTab?, moving: Bool, canResize: Bool) -> Mode {
         guard selected, !playing, !fullScreen, !animating else { return .hidden }
-        if moving { return canResize && (tab == "텍스트 상자" || tab == "조절" || tab == nil) ? .resize : .corners }
+        if moving { return canResize && (tab == .textBox || tab == .stickerAdjust || tab == nil) ? .resize : .corners }
         // 서식 조절 중에는 결과물 자체만 확인할 수 있도록 가이드를 숨깁니다.
-        if let tab, tab != "입력", tab != "텍스트 상자", tab != "조절" { return .hidden }
-        if canResize && (tab == "텍스트 상자" || tab == "조절" || tab == nil) { return .resize }
+        if let tab, tab != .input, tab != .textBox, tab != .stickerAdjust { return .hidden }
+        if canResize && (tab == .textBox || tab == .stickerAdjust || tab == nil) { return .resize }
         return .corners
     }
 }
@@ -1039,14 +1039,14 @@ enum PreviewResizeEdge: String, CaseIterable {
     var sign: CGFloat { self == .leading || self == .top ? -1 : 1 }
     var title: String {
         switch self {
-        case .leading: return "왼쪽"
-        case .trailing: return "오른쪽"
-        case .top: return "위쪽"
-        case .bottom: return "아래쪽"
-        case .topLeading: return "왼쪽 위 모서리"
-        case .topTrailing: return "오른쪽 위 모서리"
-        case .bottomLeading: return "왼쪽 아래 모서리"
-        case .bottomTrailing: return "오른쪽 아래 모서리"
+        case .leading: return AppString.left.rawValue
+        case .trailing: return AppString.right.rawValue
+        case .top: return AppString.top_1b27b0.rawValue
+        case .bottom: return AppString.bottom_f0ae03.rawValue
+        case .topLeading: return AppString.topLeftCorner.rawValue
+        case .topTrailing: return AppString.topRightCorner.rawValue
+        case .bottomLeading: return AppString.bottomLeftCorner.rawValue
+        case .bottomTrailing: return AppString.bottomRightCorner.rawValue
         }
     }
 }
@@ -1194,8 +1194,8 @@ private struct PreviewObjectResizeHandle: View {
                 if !value { DispatchQueue.main.async { if !active { onCancel() } } }
             }
             .onDisappear { onCancel() }
-            .accessibilityLabel(FrameLocalization.format("%@ 크기 조절", FrameLocalization.text(edge.title)))
-            .accessibilityHint(FrameLocalization.text("드래그하여 크기를 조절합니다."))
+            .accessibilityLabel(AppString.resizeValue.format( FrameLocalization.text(edge.title)))
+            .accessibilityHint(AppString.dragToResize.localized)
     }
 }
 

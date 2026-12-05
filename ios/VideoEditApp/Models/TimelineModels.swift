@@ -73,9 +73,9 @@ enum TimelineKeyframeSnapStrength: String, CaseIterable, Identifiable, Hashable 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .weak: return "약하게"
-        case .normal: return "보통"
-        case .strong: return "강하게"
+        case .weak: return AppString.weak_04e36f.rawValue
+        case .normal: return AppString.normal_666599.rawValue
+        case .strong: return AppString.strong_779b81.rawValue
         }
     }
     var factor: Double {

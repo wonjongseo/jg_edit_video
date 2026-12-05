@@ -26,14 +26,14 @@ enum VideoLayoutPreset: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .free: return "자유 PIP"
-        case .topLeft: return "왼쪽 위"
-        case .topRight: return "오른쪽 위"
-        case .bottomLeft: return "왼쪽 아래"
-        case .bottomRight: return "오른쪽 아래"
-        case .sideBySide: return "좌우 2분할"
-        case .stacked: return "상하 2분할"
-        case .grid: return "4분할 콜라주"
+        case .free: return AppString.freePip.rawValue
+        case .topLeft: return AppString.topLeft_5f86f2.rawValue
+        case .topRight: return AppString.topRight.rawValue
+        case .bottomLeft: return AppString.bottomLeft.rawValue
+        case .bottomRight: return AppString.bottomRight_caf148.rawValue
+        case .sideBySide: return AppString.sideBySideSplit.rawValue
+        case .stacked: return AppString.topBottomSplit.rawValue
+        case .grid: return AppString.fourWayCollage.rawValue
         }
     }
     var icon: String {

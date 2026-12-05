@@ -11,11 +11,88 @@ import AudioToolbox
 import Vision
 import Observation
 
+// 전체 도구의 명령 ID는 UI 문구에 의존하지 않습니다.
+enum EditorPrimaryTool: String, CaseIterable, Hashable {
+    case trim, audio, text, sticker, videoLayer, filters, effects, canvas, guides
+
+    var titleKey: AppString {
+        switch self {
+        case .trim: return .trim
+        case .audio: return .audio
+        case .text: return .text
+        case .sticker: return .sticker
+        case .videoLayer: return .videoLayer
+        case .filters: return .filters
+        case .effects: return .effects
+        case .canvas: return .canvas
+        case .guides: return .guides
+        }
+    }
+}
+
+// 편집 탭의 상태는 화면 이름이 아닌 안정적인 명령 타입으로 비교합니다.
+enum EditorPanelTab: String, Hashable {
+    case properties, keyframes, curve, transition, duration, ratio, scaleAndPosition, background, solid, gradient, blur, pattern, photos, filters, colorAdjust, myFilters, collection, stickerAdjust, color, animation, importText, input, style, font, spacing, outline, shadow, textBox, advanced, transform, alignment, entrance, exit, loop, textColor, backgroundColor, fill, border
+
+    var titleKey: AppString {
+        switch self {
+        case .properties: return .adjustProperties
+        case .keyframes: return .keyframes
+        case .curve: return .curve
+        case .transition: return .transition_e63f12
+        case .duration: return .duration
+        case .ratio: return .aspectRatio_4f2b88
+        case .scaleAndPosition: return .scaleAndPosition
+        case .background: return .background_d643b2
+        case .solid: return .solidColor
+        case .gradient: return .gradient
+        case .blur: return .blur_e1b407
+        case .pattern: return .pattern
+        case .photos: return .photos
+        case .filters: return .filters
+        case .colorAdjust: return .adjust_b9d9b2
+        case .myFilters: return .myFilters
+        case .collection: return .collection
+        case .stickerAdjust: return .adjust_bdb0be
+        case .color: return .color
+        case .animation: return .animation
+        case .importText: return .importText
+        case .input: return .input
+        case .style: return .style
+        case .font: return .font
+        case .spacing: return .spacing
+        case .outline: return .outline
+        case .shadow: return .shadow
+        case .textBox: return .textBox
+        case .advanced: return .advanced
+        case .transform: return .transform
+        case .alignment: return .sort
+        case .entrance: return .animationIn
+        case .exit: return .animationOut
+        case .loop: return .animationLoop
+        case .textColor: return .textColor_04b9d4
+        case .backgroundColor: return .backgroundColor
+        case .fill: return .fill
+        case .border: return .border
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
+}
+
 enum MainClipTool: String {
-    case actions = "영상 편집"
-    case speed = "속도"
-    case rotation = "회전 · 반전"
-    case more = "더보기"
+    case actions
+    case speed
+    case rotation
+    case more
+    var titleKey: AppString {
+        switch self {
+        case .actions: return .editVideo
+        case .speed: return .speed
+        case .rotation: return .rotateFlip
+        case .more: return .more_6e50be
+        }
+    }
+    var displayKey: String { titleKey.rawValue }
 
     var parent: MainClipTool? {
         switch self {
@@ -27,7 +104,7 @@ enum MainClipTool: String {
 
 // 전역 편집 화면에 들어가기 직전의 메뉴와 선택 상태를 기억합니다.
 struct EditorToolReturnRoute {
-    let activeTool: String
+    let activeTool: EditorPrimaryTool
     let mainTool: MainClipTool?
     let clipID: UUID?
     let track: TrackKind?
@@ -45,7 +122,7 @@ struct OriginalAudioReconnectRequest: Equatable {
     let requiresConfirmation: Bool
     let message: String
     var isRestoring: Bool { related.isEmpty }
-    var actionTitle: String { isRestoring ? "원본 소리 복원" : "재연결" }
+    var actionTitle: String { isRestoring ? AppString.restoreOriginalAudio.rawValue : AppString.relink.rawValue }
 }
 
 enum TrackKind: Hashable {
@@ -93,9 +170,9 @@ enum TimelineAudioLaneHeight: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .compact: return "작게"
-        case .standard: return "기본"
-        case .expanded: return "크게"
+        case .compact: return AppString.small.rawValue
+        case .standard: return AppString.basic.rawValue
+        case .expanded: return AppString.large.rawValue
         }
     }
 
@@ -431,19 +508,19 @@ final class EditorInteractionMetrics {
         observerGap = PerformanceLatencyHistogram(); pauseRequestedAt = nil; resetPlaybackClock(); mainQueue.reset()
     }
     func summary(project: EditProject) -> String {
-        let memory = ExportBenchmark.currentMemory().map { FrameLocalization.byteCount($0, style: .memory) } ?? FrameLocalization.text("측정 불가")
+        let memory = ExportBenchmark.currentMemory().map { FrameLocalization.byteCount($0, style: .memory) } ?? AppString.unavailable.localized
         return [
-            FrameLocalization.format("편집 성능 · %@ · 메인 %@개 · PIP %@개 · 오버레이 %@개 · 오디오 %@개",
+            AppString.editingPerformanceValueMainValuePipValueOverlaysValueAudioValue.format(
                 project.duration.timeLabel, String(project.clips.count), String((project.videoLayers ?? []).count),
                 String(project.canvasOverlays.count), String((project.cues ?? []).count)),
-            FrameLocalization.format("스크럽 프레임 렌더: %@", scrub.summary),
-            FrameLocalization.format("정밀 seek 완료: %@", seek.summary),
-            FrameLocalization.format("AVPlayer.pause() 반환: %@", pauseCall.summary),
-            FrameLocalization.format("정지 요청 → SwiftUI 상태 관측: %@", pauseState.summary),
-            FrameLocalization.format("재생 시간 콜백 간격: %@", observerGap.summary),
-            FrameLocalization.format("메인 큐 예약 대기: %@", mainQueue.summary),
-            FrameLocalization.format("현재 메모리: %@ · 발열 상태: %@", memory, String(ProcessInfo.processInfo.thermalState.rawValue)),
-            FrameLocalization.text("지연은 앱에서 관측한 시간입니다. 물리 입력→콜백 대기, 실제 표시 FPS 및 영상/음성 정지 시각은 기기 계측이 필요합니다.")
+            AppString.scrubFrameRenderValue.format( scrub.summary),
+            AppString.preciseSeekCompletedValue.format( seek.summary),
+            AppString.avplayerPauseReturnedValue.format( pauseCall.summary),
+            AppString.pauseRequestSwiftuiStateObservedValue.format( pauseState.summary),
+            AppString.playbackTimeCallbackIntervalValue.format( observerGap.summary),
+            AppString.mainQueueSchedulingDelayValue.format( mainQueue.summary),
+            AppString.currentMemoryValueThermalStateValue.format( memory, String(ProcessInfo.processInfo.thermalState.rawValue)),
+            AppString.latencyIsMeasuredWithinTheAppPhysicalInputToCallbackDelayAct_43e844.localized
         ].joined(separator: "\n")
     }
 }

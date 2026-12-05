@@ -8,11 +8,11 @@ enum AdvancedMediaError: LocalizedError {
     case unavailable, invalidDuration, reverseLimit, encoding, reverseSettingsUnsupported
     var errorDescription: String? {
         switch self {
-        case .unavailable: return FrameLocalization.text("원본 영상 트랙을 읽을 수 없습니다.")
-        case .invalidDuration: return FrameLocalization.text("생성한 영상의 길이가 올바르지 않습니다.")
-        case .reverseLimit: return FrameLocalization.text("역재생은 기기 메모리와 처리 시간을 위해 한 번에 30초까지 지원합니다. 먼저 영상 구간을 분할해 주세요.")
-        case .encoding: return FrameLocalization.text("새 편집 영상 파일을 생성하지 못했습니다.")
-        case .reverseSettingsUnsupported: return FrameLocalization.text("선택한 역재생 해상도 또는 프레임 속도를 지원하지 않습니다. 설정을 변경하여 다시 시도해 주세요.")
+        case .unavailable: return AppString.cannotReadOriginalVideoTrack.localized
+        case .invalidDuration: return AppString.generatedVideoDurationIsInvalid.localized
+        case .reverseLimit: return AppString.reverseIsLimitedTo30SecondsPerOperationToProtectMemoryAndPro_a51b61.localized
+        case .encoding: return AppString.couldNotCreateTheNewEditedVideo.localized
+        case .reverseSettingsUnsupported: return AppString.selectedReverseResolutionOrFrameRateIsUnsupportedChangeSetti_8108d5.localized
         }
     }
 }

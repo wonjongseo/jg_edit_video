@@ -2,6 +2,7 @@
 """DATA-003 static integration checks; not a substitute for actual Apple builds/device tests."""
 from pathlib import Path
 import re
+import json
 
 ios = Path(__file__).resolve().parents[1]
 app = ios / "VideoEditApp"
@@ -111,8 +112,9 @@ assert "guard enabled, linked(project.id)" in sync
 assert "ubiquitousItemIsUploadingKey" in backup
 assert "ProjectSyncStatus.preliminary" in sync and "projectFailures[id]" in sync
 assert "disabled(!sync.canChangeProjectSettings)" in view and "ForEach(projectRows)" in view
+manifest = json.loads((app / "LocalizationKeys.json").read_text())
 for key in ("동기화 제외", "동기화 중", "동기화 실패", "동기화 일시 중지"):
-    assert key in model and key in keys, key
+    assert manifest[key]["member"] in model and manifest[key]["key"] in keys, key
 for test in ("testSyncPausePreservesPendingRevisionAndOnlyExcludesTarget",
              "testSyncPauseInterruptsOnlyOwnedWorkAndRejectsLateCompletionAfterResume",
              "testSyncStatusReflectsOnlyVerifiedWorkAndUploadObservations",
@@ -143,7 +145,7 @@ assert "lastSyncedAt = .now" in flush and "lastCheckedAt = .now" in sync
 assert "epoch = UUID()" in sync.split("func updatePreferences(", 1)[1].split("private func automaticPermitted(", 1)[0]
 for key in ("자동 동기화 (권장)", "수동 동기화", "지금 동기화", "프로젝트 보관 방식",
             "Wi-Fi에서만 동기화", "충전 중에만 동기화", "마지막 동기화", "파일 준비·가져오기 진행률"):
-    assert key in view and key in keys, key
+    assert manifest[key]["member"] in view and manifest[key]["key"] in keys, key
 for test in ("testSyncModeDefaultsLegacyLedgerAndPersistence",
              "testSyncManagementScreenAllowsAutomaticSyncButBlocksBackupAndManualOverlap",
              "testSyncIndependentNetworkPowerPolicyAndManualMode"):

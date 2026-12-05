@@ -96,40 +96,52 @@ struct EditorSnapshot: Codable, Equatable {
 
 // 저장된 전후 스냅샷에서 작업 종류를 판정합니다. 기존 이력 JSON 형식은 변경하지 않습니다.
 enum EditorOperationFeedback {
-    struct EffectChange: Equatable {
-        let subject: String
-        let verb: String
-        var action: String { "\(subject) \(verb)" }
-        var appliedMessage: String { "\(subject)를 \(verb)했습니다." } // l10n-ignore: 레거시 회귀용 한국어 메시지; UI는 localizedAppliedMessage 사용
-
-        // 기존 의미 판정과 한국어 회귀 테스트용 값은 유지하고 표시 단계만 번역합니다.
-        private func localizedSubject(language: String?) -> String {
-            let translated = FrameLocalization.text(subject, language: language)
-            if translated != subject { return translated }
-            let delimiter = " 효과" // l10n-ignore: 기존 내부 작업 분류 문자열 접미사
-            guard subject.hasSuffix(delimiter) else { return translated }
-            let name = String(subject.dropLast(delimiter.count))
-            return FrameLocalization.format("%@ 효과", FrameLocalization.text(name, language: language), language: language)
-        }
-        func localizedAction(language: String? = nil) -> String {
-            let key: String
-            switch verb {
-            case "적용": key = "%@ 적용"
-            case "삭제": key = "%@ 삭제"
-            default: key = "%@ 조절"
+    enum EffectSubject: Equatable {
+        case fade, named(String), video
+        func localized(language: String?) -> String {
+            switch self {
+            case .fade: return AppString.fadeEffect.localized(language: language)
+            case .video: return AppString.videoEffects.localized(language: language)
+            case .named(let key): return AppString.valueEffect.format(FrameLocalization.text(key, language: language), language: language)
             }
-            return FrameLocalization.format(key, localizedSubject(language: language), language: language)
+        }
+    }
+    enum EffectVerb: Equatable { case apply, remove, adjust }
+    struct EffectChange: Equatable {
+        let subject: EffectSubject
+        let verb: EffectVerb
+        var action: String { localizedAction(language: "ko") }
+        var appliedMessage: String { localizedAppliedMessage(language: "ko") }
+
+        func localizedAction(language: String? = nil) -> String {
+            let key: AppString
+            switch verb {
+            case .apply: key = AppString.applyValue_4cbea5
+            case .remove: key = AppString.deleteValue
+            case .adjust: key = AppString.adjustValue
+            }
+            return key.format(subject.localized(language: language), language: language)
         }
         func localizedAppliedMessage(language: String? = nil) -> String {
-            let key: String
+            let key: AppString
             switch verb {
-            case "적용": key = "%@를 적용했습니다."
-            case "삭제": key = "%@를 삭제했습니다."
-            default: key = "%@를 조절했습니다."
+            case .apply: key = AppString.appliedValue
+            case .remove: key = AppString.deletedValue
+            case .adjust: key = AppString.adjustedValue
             }
-            return FrameLocalization.format(key, localizedSubject(language: language), language: language)
+            return key.format(subject.localized(language: language), language: language)
         }
+    }
 
+    enum Operation {
+        case message(AppString), effect(EffectChange), unknown(String)
+        func localized(language: String?) -> String {
+            switch self {
+            case .message(let key): return key.localized(language: language)
+            case .effect(let change): return change.localizedAction(language: language)
+            case .unknown(let value): return FrameLocalization.text(value, language: language)
+            }
+        }
     }
 
     private struct EffectValue: Equatable {
@@ -165,69 +177,69 @@ enum EditorOperationFeedback {
             }
         }
         guard !changedKinds.isEmpty || fadeChanged else { return nil }
-        let subject: String
-        if changedKinds.isEmpty { subject = "페이드 효과" }
+        let subject: EffectSubject
+        if changedKinds.isEmpty { subject = .fade }
         else if changedKinds.count == 1, !fadeChanged, let kind = changedKinds.first,
-                let entry = VideoEffectCatalog.byID[kind] { subject = entry.title + " 효과" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
-        else { subject = "영상 효과" }
-        let verb = increased && !decreased && !adjusted ? "적용"
-            : decreased && !increased && !adjusted ? "삭제"
-            : "조절"
+                let entry = VideoEffectCatalog.byID[kind] { subject = .named(entry.title) }
+        else { subject = .video }
+        let verb: EffectVerb = increased && !decreased && !adjusted ? .apply
+            : decreased && !increased && !adjusted ? .remove
+            : .adjust
         return EffectChange(subject: subject, verb: verb)
     }
 
-    static func action(before: EditorSnapshot, after: EditorSnapshot) -> String {
-        if before.recentTemplateID != after.recentTemplateID { return "템플릿 변경" }
-        if before.name != after.name { return "프로젝트 이름 변경" }
-        if before.timelineTrackNames != after.timelineTrackNames { return "트랙 이름 변경" }
+    static func operation(before: EditorSnapshot, after: EditorSnapshot) -> Operation {
+        if before.recentTemplateID != after.recentTemplateID { return .message(AppString.changeTemplate) }
+        if before.name != after.name { return .message(AppString.renameProject) }
+        if before.timelineTrackNames != after.timelineTrackNames { return .message(AppString.renameTrack) }
         let old = before.clips, new = after.clips
         let oldIDs = Set(old.map(\.id)), newIDs = Set(new.map(\.id))
         let pairs = paired(old, new)
         if oldIDs != newIDs {
             let additions = new.filter { !oldIDs.contains($0.id) }
-            if additions.contains(where: { added in added.derivedEditLabel == "정지 프레임" && !old.contains(where: { $0.fileName == added.fileName }) }) {
-                return "정지 프레임 생성"
+            if additions.contains(where: { added in added.derivedEditType == .freeze && !old.contains(where: { $0.fileName == added.fileName }) }) {
+                return .message(AppString.createFreezeFrame)
             }
             if new.count > old.count {
                 // 분할은 기존 클립의 끝과 새 클립의 시작이 이어집니다.
                 if additions.contains(where: { added in
                     pairs.contains { pair in pair.0.fileName == added.fileName && pair.1.end == added.start
                         && pair.0.end == added.end && pair.0.end != pair.1.end }
-                }) { return "영상 분할" }
+                }) { return .message(AppString.splitVideo) }
                 if additions.count == 1, let added = additions.first,
                    old.contains(where: { $0.fileName == added.fileName && $0.start == added.start && $0.end == added.end && $0.speed == added.speed }) {
-                    return "영상 복제"
+                    return .message(AppString.duplicateVideo)
                 }
-                return "미디어 추가"
+                return .message(AppString.addMedia_43d62a)
             }
-            if new.count < old.count { return "영상 삭제" }
-            return "영상 편집"
+            if new.count < old.count { return .message(AppString.deleteVideo) }
+            return .message(AppString.editVideo)
         }
-        if old.map(\.id) != new.map(\.id) { return "영상 순서 변경" }
+        if old.map(\.id) != new.map(\.id) { return .message(AppString.reorderVideos) }
         if let changed = pairs.first(where: { $0.0.fileName != $0.1.fileName }) {
-            if let title = changed.1.derivedEditLabel { return title }
-            return "영상 교체"
+            if let type = changed.1.derivedEditType { return .message(type.titleKey) }; if let title = changed.1.derivedEditLabel { return .unknown(title) }
+            return .message(AppString.replaceVideo)
         }
         for pair in pairs where pair.0.originalAudioDetached != pair.1.originalAudioDetached {
-            return pair.1.originalAudioDetached == true ? "원본 오디오 연결 해제" : "원본 오디오 재연결"
+            return .message(pair.1.originalAudioDetached == true ? AppString.unlinkOriginalAudio : AppString.relinkOriginalAudio)
         }
-        if pairs.contains(where: { $0.0.speed != $0.1.speed }) { return "영상 속도 변경" }
-        if pairs.contains(where: { $0.0.start != $0.1.start || $0.0.end != $0.1.end }) { return "영상 길이 조절" }
-        if let effect = effectChange(before: old, after: new) { return effect.action }
+        if pairs.contains(where: { $0.0.speed != $0.1.speed }) { return .message(AppString.changeVideoSpeed) }
+        if pairs.contains(where: { $0.0.start != $0.1.start || $0.0.end != $0.1.end }) { return .message(AppString.adjustVideoDuration) }
+        if let effect = effectChange(before: old, after: new) { return .effect(effect) }
         if pairs.contains(where: { $0.0.transitionOut != $0.1.transitionOut || $0.0.transitionTarget != $0.1.transitionTarget ||
-            $0.0.transitionDuration != $0.1.transitionDuration || $0.0.transitionBefore != $0.1.transitionBefore || $0.0.transitionAfter != $0.1.transitionAfter }) { return "화면 전환 편집" }
-        if pairs.contains(where: { ClipColorGrade($0.0) != ClipColorGrade($0.1) }) { return "필터·색상 보정" }
-        if pairs.contains(where: { $0.0.crop != $0.1.crop }) { return "영상 크롭" }
-        if pairs.contains(where: { $0.0.rotationDegrees != $0.1.rotationDegrees || $0.0.mirrored != $0.1.mirrored }) { return "영상 회전·반전" }
-        if pairs.contains(where: { $0.0.mainMotion != $0.1.mainMotion || $0.0.mainPanRange != $0.1.mainPanRange }) { return "키프레임 편집" }
-        if pairs.contains(where: { $0.0.advancedMask != $0.1.advancedMask }) { return "마스크 편집" }
-        if pairs.contains(where: { $0.0.advancedChroma != $0.1.advancedChroma }) { return "크로마키 편집" }
-        if pairs.contains(where: { $0.0.automaticCutout != $0.1.automaticCutout }) { return "배경 제거" }
-        if before.canvas != after.canvas { return "캔버스 비율 변경" }
-        if pairs.contains(where: { $0.0.originalAudioSettings != $0.1.originalAudioSettings || $0.0.volume != $0.1.volume }) { return "원본 오디오 편집" }
+            $0.0.transitionDuration != $0.1.transitionDuration || $0.0.transitionBefore != $0.1.transitionBefore || $0.0.transitionAfter != $0.1.transitionAfter }) { return .message(AppString.editTransition) }
+        if pairs.contains(where: { ClipColorGrade($0.0) != ClipColorGrade($0.1) }) { return .message(AppString.filterAndColorCorrection) }
+        if pairs.contains(where: { $0.0.crop != $0.1.crop }) { return .message(AppString.videoCrop) }
+        if pairs.contains(where: { $0.0.rotationDegrees != $0.1.rotationDegrees || $0.0.mirrored != $0.1.mirrored }) { return .message(AppString.rotateOrFlipVideo) }
+        if pairs.contains(where: { $0.0.mainMotion != $0.1.mainMotion || $0.0.mainPanRange != $0.1.mainPanRange }) { return .message(AppString.keyframeEditor) }
+        if pairs.contains(where: { $0.0.advancedMask != $0.1.advancedMask }) { return .message(AppString.editMask) }
+        if pairs.contains(where: { $0.0.advancedChroma != $0.1.advancedChroma }) { return .message(AppString.editChromaKey) }
+        if pairs.contains(where: { $0.0.automaticCutout != $0.1.automaticCutout }) { return .message(AppString.removeBackground) }
+        if before.canvas != after.canvas { return .message(AppString.changeCanvasRatio) }
+        if pairs.contains(where: { $0.0.originalAudioSettings != $0.1.originalAudioSettings || $0.0.volume != $0.1.volume }) { return .message(AppString.editOriginalAudio) }
         if pairs.contains(where: { $0.0.backdrop != $0.1.backdrop || $0.0.backgroundFile != $0.1.backgroundFile ||
             $0.0.canvasScale != $0.1.canvasScale || $0.0.canvasFill != $0.1.canvasFill || $0.0.alignment != $0.1.alignment ||
-            $0.0.canvasX != $0.1.canvasX || $0.0.canvasY != $0.1.canvasY || $0.0.canvasCenterX != $0.1.canvasCenterX || $0.0.canvasCenterY != $0.1.canvasCenterY }) { return "캔버스 편집" }
+            $0.0.canvasX != $0.1.canvasX || $0.0.canvasY != $0.1.canvasY || $0.0.canvasCenterX != $0.1.canvasCenterX || $0.0.canvasCenterY != $0.1.canvasCenterY }) { return .message(AppString.editCanvas) }
         let oldCues = before.cues ?? [], newCues = after.cues ?? []
         if oldCues != newCues {
             let audioPairs = paired(oldCues, newCues)
@@ -235,50 +247,49 @@ enum EditorOperationFeedback {
                 let added = newCues.filter { cue in !oldCues.contains(where: { $0.id == cue.id }) }
                 if added.count == 1, let item = added.first {
                     if audioPairs.contains(where: { $0.0.file == item.file && $0.0.length != $0.1.length }) {
-                        return "오디오 분할"
+                        return .message(AppString.splitAudio)
                     }
                     if oldCues.contains(where: { $0.laneID == item.laneID && $0.file == item.file &&
                         $0.sourceStart == item.sourceStart && $0.speed == item.speed }) {
-                        return "오디오 복제"
+                        return .message(AppString.duplicateAudio)
                     }
                 }
-                return "오디오 추가"
+                return .message(AppString.addAudio)
             }
-            if newCues.count < oldCues.count { return "오디오 삭제" }
-            if audioPairs.contains(where: { $0.0.speed != $0.1.speed }) { return "오디오 속도 변경" }
-            if audioPairs.contains(where: { $0.0.fadeInDuration != $0.1.fadeInDuration || $0.0.fadeOutDuration != $0.1.fadeOutDuration }) { return "오디오 페이드 조절" }
-            if audioPairs.contains(where: { $0.0.volume != $0.1.volume || $0.0.muted != $0.1.muted || $0.0.volumePoints != $0.1.volumePoints }) { return "오디오 음량 조절" }
-            if audioPairs.contains(where: { $0.0.sourceStart != $0.1.sourceStart || $0.0.length != $0.1.length }) { return "오디오 길이 조절" }
-            if audioPairs.contains(where: { $0.0.start != $0.1.start }) { return "오디오 위치 이동" }
-            return "오디오 편집"
+            if newCues.count < oldCues.count { return .message(AppString.deleteAudio) }
+            if audioPairs.contains(where: { $0.0.speed != $0.1.speed }) { return .message(AppString.changeAudioSpeed) }
+            if audioPairs.contains(where: { $0.0.fadeInDuration != $0.1.fadeInDuration || $0.0.fadeOutDuration != $0.1.fadeOutDuration }) { return .message(AppString.adjustAudioFades) }
+            if audioPairs.contains(where: { $0.0.volume != $0.1.volume || $0.0.muted != $0.1.muted || $0.0.volumePoints != $0.1.volumePoints }) { return .message(AppString.adjustAudioVolume) }
+            if audioPairs.contains(where: { $0.0.sourceStart != $0.1.sourceStart || $0.0.length != $0.1.length }) { return .message(AppString.adjustAudioDuration) }
+            if audioPairs.contains(where: { $0.0.start != $0.1.start }) { return .message(AppString.moveAudio) }
+            return .message(AppString.editAudio)
         }
-        if before.musicFile != after.musicFile || before.musicStart != after.musicStart { return "음악 편집" }
+        if before.musicFile != after.musicFile || before.musicStart != after.musicStart { return .message(AppString.editMusic) }
         let oldOverlays = before.overlays ?? [], newOverlays = after.overlays ?? []
         if oldOverlays != newOverlays {
             let oldText = oldOverlays.filter { $0.text != nil }, newText = newOverlays.filter { $0.text != nil }
             let oldSticker = oldOverlays.filter { $0.text == nil }, newSticker = newOverlays.filter { $0.text == nil }
-            if oldText != newText && oldSticker != newSticker { return "오버레이 편집" }
+            if oldText != newText && oldSticker != newSticker { return .message(AppString.editOverlay) }
             let isText = oldText != newText
             let a = isText ? oldText : oldSticker, b = isText ? newText : newSticker
-            let name = isText ? "텍스트" : "스티커"
-            if a.count < b.count { return name + " 추가" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
-            if a.count > b.count { return name + " 삭제" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
+            if a.count < b.count { return .message(isText ? AppString.addText : AppString.addSticker) }
+            if a.count > b.count { return .message(isText ? AppString.deleteText : AppString.deleteSticker) }
             let changes = paired(a, b)
-            if changes.contains(where: { $0.0.visibleFrom != $0.1.visibleFrom || $0.0.visibleUntil != $0.1.visibleUntil }) { return name + " 표시 구간 변경" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
-            if changes.contains(where: { $0.0.x != $0.1.x || $0.0.y != $0.1.y }) { return name + " 위치 이동" } // l10n-ignore: 내부 작업 분류 및 비교 문자열
-            return name + " 편집" // l10n-ignore: 내부 작업 분류 및 비교 문자열
+            if changes.contains(where: { $0.0.visibleFrom != $0.1.visibleFrom || $0.0.visibleUntil != $0.1.visibleUntil }) { return .message(isText ? AppString.changeTextDisplayRange : AppString.changeStickerDisplayRange) }
+            if changes.contains(where: { $0.0.x != $0.1.x || $0.0.y != $0.1.y }) { return .message(isText ? AppString.moveText : AppString.moveSticker) }
+            return .message(isText ? AppString.editText_023eaa : AppString.editSticker)
         }
         if before.videoLayers != after.videoLayers {
             let a = before.videoLayers ?? [], b = after.videoLayers ?? []
-            if a.count < b.count { return "영상 레이어 추가" }
-            if a.count > b.count { return "영상 레이어 삭제" }
-            return "영상 레이어 편집"
+            if a.count < b.count { return .message(AppString.addVideoLayer) }
+            if a.count > b.count { return .message(AppString.deleteVideoLayer) }
+            return .message(AppString.editVideoLayer)
         }
-        if before.timelineTrackOrder != after.timelineTrackOrder { return "트랙 순서 변경" }
-        if before.titleOverlay != after.titleOverlay { return "텍스트 편집" }
-        if before.sparkleOverlay != after.sparkleOverlay { return "스티커 편집" }
-        if old != new { return "영상 편집" }
-        return "편집 변경"
+        if before.timelineTrackOrder != after.timelineTrackOrder { return .message(AppString.reorderTracks) }
+        if before.titleOverlay != after.titleOverlay { return .message(AppString.editText_023eaa) }
+        if before.sparkleOverlay != after.sparkleOverlay { return .message(AppString.editSticker) }
+        if old != new { return .message(AppString.editVideo) }
+        return .message(AppString.editChange)
     }
 
     private static func paired<T: Identifiable>(_ before: [T], _ after: [T]) -> [(T, T)] {
@@ -286,28 +297,23 @@ enum EditorOperationFeedback {
         return after.compactMap { item in previous[item.id].map { ($0, item) } }
     }
 
+    static func action(before: EditorSnapshot, after: EditorSnapshot) -> String {
+        operation(before: before, after: after).localized(language: "ko")
+    }
+
     static func localizedHistoryMessage(before: EditorSnapshot, after: EditorSnapshot, undo: Bool,
                                         language: String? = nil) -> String {
         guard before != after else {
-            return FrameLocalization.text(undo ? "되돌릴 변경 사항이 없습니다." : "다시 실행할 변경 사항이 없습니다.",
-                                          language: language)
+            return (undo ? AppString.thereAreNoChangesToUndo : AppString.thereAreNoChangesToRedo).localized(language: language)
         }
-        let name = action(before: before, after: after)
-        let localized: String
-        if let effect = effectChange(before: before.clips, after: after.clips), effect.action == name {
-            localized = effect.localizedAction(language: language)
-        } else {
-            localized = FrameLocalization.text(name, language: language)
-        }
-        return FrameLocalization.format(undo ? "%@ 작업을 되돌렸습니다." : "%@ 작업을 다시 실행했습니다.",
-                                        localized, language: language)
+        let localized = operation(before: before, after: after).localized(language: language)
+        return (undo ? AppString.undidValue : AppString.redidValue).format(localized, language: language)
     }
 
     static func historyMessage(before: EditorSnapshot, after: EditorSnapshot, undo: Bool) -> String {
-        guard before != after else { return undo ? "되돌릴 변경 사항이 없습니다." : "다시 실행할 변경 사항이 없습니다." }
-        let name = action(before: before, after: after)
-        return "\(name) 작업을 \(undo ? "되돌렸습니다." : "다시 실행했습니다.")" // l10n-ignore: 레거시 회귀용 한국어 메시지; UI는 localizedHistoryMessage 사용
+        localizedHistoryMessage(before: before, after: after, undo: undo, language: "ko")
     }
+
 }
 
 struct EditorHistory: Codable, Equatable {
@@ -335,7 +341,10 @@ enum EditorRecentUsage {
     static func ids(_ scope: Scope, in data: Data) -> [String] {
         let stored = ((try? JSONDecoder().decode([String: [String]].self, from: data)) ?? [:])[scope.rawValue] ?? []
         var seen = Set<String>()
-        return Array(stored.filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(scope.limit))
+        let normalized = scope == .clipAnimation ? stored.map { value in
+            ClipAnimationPreset.allCases.first { $0.rawValue == value || $0.displayKey == FrameLocalization.canonicalKey(for: value) }?.rawValue ?? value
+        } : stored
+        return Array(normalized.filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(scope.limit))
     }
 
     static func recording(_ id: String, scope: Scope, in data: Data) -> Data {

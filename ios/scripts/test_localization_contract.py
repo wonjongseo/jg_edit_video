@@ -2,6 +2,7 @@
 """Exercise the strict localization gate against deliberately broken fixtures."""
 from pathlib import Path
 import shutil
+import json
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ class LocalizationContractTests(unittest.TestCase):
                          'scripts/verify_localizations.py',
                          'scripts/localization_existing_debt.json'):
             self.copy(IOS / relative)
+        self.keys = json.loads((self.root / 'VideoEditApp/LocalizationKeys.json').read_text())
         self.english = self.root / 'VideoEditApp/en.lproj/Localizable.strings'
 
     def copy(self, source):
@@ -35,6 +37,9 @@ class LocalizationContractTests(unittest.TestCase):
             capture_output=True, text=True)
 
     def replace_entry(self, key, replacement):
+        key = self.keys[key]['key']
+        if replacement:
+            replacement = replacement.replace(replacement.split(' = ')[0], f'"{key}"', 1)
         lines = self.english.read_text(encoding='utf-8').splitlines()
         matches = [i for i, line in enumerate(lines) if line.startswith(f'"{key}" = ')]
         self.assertEqual(len(matches), 1)

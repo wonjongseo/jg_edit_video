@@ -58,7 +58,7 @@ enum StillImageMovieWriter {
         )
         guard writer.canAdd(input) else { throw StillImageError.cannotCreateVideo }
         writer.add(input)
-        guard writer.startWriting() else { throw StillImageError.writer(writer.error?.localizedDescription ?? "알 수 없는 오류") }
+        guard writer.startWriting() else { throw StillImageError.writer(writer.error?.localizedDescription ?? AppString.unknownError.rawValue) }
         writer.startSession(atSourceTime: .zero)
 
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
@@ -83,7 +83,7 @@ enum StillImageMovieWriter {
                         completed = true
                         state.input.markAsFinished()
                         state.writer.cancelWriting()
-                        continuation.resume(throwing: StillImageError.writer(state.writer.error?.localizedDescription ?? "영상 프레임을 기록하지 못했습니다."))
+                        continuation.resume(throwing: StillImageError.writer(state.writer.error?.localizedDescription ?? AppString.couldNotWriteVideoFrame.rawValue))
                         return
                     }
                     frame += 1
@@ -96,7 +96,7 @@ enum StillImageMovieWriter {
                     if state.writer.status == .completed {
                         continuation.resume()
                     } else {
-                        continuation.resume(throwing: StillImageError.writer(state.writer.error?.localizedDescription ?? "영상 파일을 마무리하지 못했습니다."))
+                        continuation.resume(throwing: StillImageError.writer(state.writer.error?.localizedDescription ?? AppString.couldNotFinalizeTheVideoFile.rawValue))
                     }
                 }
             }
@@ -135,9 +135,9 @@ enum StillImageError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidImage: FrameLocalization.text("선택한 사진을 읽을 수 없습니다.")
-        case .cannotCreateVideo: FrameLocalization.text("사진 클립을 만들 수 없습니다.")
-        case .writer(let message): FrameLocalization.format("사진 클립 생성 실패: %@", message)
+        case .invalidImage: AppString.cannotReadTheSelectedPhoto.localized
+        case .cannotCreateVideo: AppString.cannotCreatePhotoClip.localized
+        case .writer(let message): AppString.couldNotCreatePhotoClipValue.format( message)
         }
     }
 }

@@ -84,23 +84,23 @@ struct SpeechGenerationView: View {
         let _ = displayLocale
         NavigationStack {
             Form {
-                Section(FrameLocalization.text("언어")) {
-                    Picker(FrameLocalization.text("언어"), selection: Binding(get: { language }, set: chooseLanguage)) {
-                        if languages.isEmpty { Text(FrameLocalization.text("선택")).tag("") }
+                Section(AppString.language.localized) {
+                    Picker(AppString.language.localized, selection: Binding(get: { language }, set: chooseLanguage)) {
+                        if languages.isEmpty { Text(AppString.select.localized).tag("") }
                         ForEach(languages, id: \.self) { value in
                             Text(verbatim: languageName(value)).tag(value)
                         }
                     }.disabled(languages.isEmpty)
-                    Picker(FrameLocalization.text("음성"), selection: $voiceID) {
-                        if matchingVoices.isEmpty { Text(FrameLocalization.text("선택")).tag("") }
+                    Picker(AppString.voice.localized, selection: $voiceID) {
+                        if matchingVoices.isEmpty { Text(AppString.select.localized).tag("") }
                         ForEach(matchingVoices, id: \.identifier) { voice in
                             Text(verbatim: voice.name).tag(voice.identifier)
                         }
                     }.disabled(matchingVoices.isEmpty)
-                    if !loaded { Text(FrameLocalization.text("지원 언어 확인 중…")).foregroundStyle(.secondary) }
-                    else if voices.isEmpty { Text(FrameLocalization.text("지원하는 음성이 없습니다.")).foregroundStyle(.secondary) }
+                    if !loaded { Text(AppString.checkingSupportedLanguages.localized).foregroundStyle(.secondary) }
+                    else if voices.isEmpty { Text(AppString.noSupportedVoicesAreAvailable.localized).foregroundStyle(.secondary) }
                 }
-                Section(FrameLocalization.text("원문")) {
+                Section(AppString.originalText.localized) {
                     Text(verbatim: item.text ?? "").textSelection(.enabled)
                 }
                 Button {
@@ -109,10 +109,10 @@ struct SpeechGenerationView: View {
                         audition.play(text: item.text ?? "", voice: voice)
                     }
                 } label: {
-                    Label(audition.playing ? FrameLocalization.text("미리 듣기 중지") : FrameLocalization.text("미리 듣기"),
+                    Label(audition.playing ? AppString.stopPreview.localized : AppString.previewAudio.localized,
                           systemImage: audition.playing ? "stop.circle" : "play.circle")
                 }.disabled(voiceID.isEmpty || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button(FrameLocalization.text("음성 생성")) {
+                Button(AppString.textToSpeech.localized) {
                     audition.stop()
                     guard matchingVoices.contains(where: { $0.identifier == voiceID }) else { return }
                     recentLanguage = language; recentVoice = voiceID
@@ -121,12 +121,12 @@ struct SpeechGenerationView: View {
                 .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 .disabled(voiceID.isEmpty || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .navigationTitle(FrameLocalization.text("음성 생성"))
+            .navigationTitle(AppString.textToSpeech.localized)
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.accent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorHeaderActionButton(.cancel, label: "취소") { dismiss() }
+                    EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { dismiss() }
                 }
             }
         }
@@ -227,32 +227,32 @@ struct SubtitleTranslationView: View {
                         .id(attempt.id)
                 }
             }
-            .navigationTitle(replacementGroup == nil ? FrameLocalization.text("자막 번역") : FrameLocalization.text("그룹 다시 번역"))
+            .navigationTitle(replacementGroup == nil ? AppString.translateCaptions.localized : AppString.retranslateGroup.localized)
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.accent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorHeaderActionButton(.cancel, label: "자막 번역 취소") {
+                    EditorHeaderActionButton(.cancel, label: AppString.cancelSubtitleTranslation.rawValue) {
                         cancelRequest(); dismiss()
                     }
                 }
             }
         }
-        .alert(FrameLocalization.text("사용자 지정 색상"), isPresented: $showColorHexEditor) {
+        .alert(AppString.customColor.localized, isPresented: $showColorHexEditor) {
             TextField("RRGGBB", text: $colorHexDraft)
                 .textInputAutocapitalization(.characters).autocorrectionDisabled()
-            Button(FrameLocalization.text("취소"), role: .cancel) {}
-            Button(FrameLocalization.text("적용")) {
+            Button(AppString.cancel.localized, role: .cancel) {}
+            Button(AppString.apply.localized) {
                 if let hex = OverlayArtwork.normalizedHex(colorHexDraft) { color = hex }
             }.disabled(OverlayArtwork.normalizedHex(colorHexDraft) == nil)
         } message: {
-            Text(FrameLocalization.text("6자리 HEX 색상 코드를 입력하세요. 예: #FF6347"))
+            Text(AppString.enterA6DigitHexColorCodeEGFf6347.localized)
         }
         .interactiveDismissDisabled(isTranslating)
         .task { await loadLanguages() }
         .onDisappear { cancelRequest() }
-        .alert(FrameLocalization.text("번역할 수 없습니다"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button(FrameLocalization.text("확인"), role: .cancel) { errorMessage = nil }
+        .alert(AppString.cannotTranslate.localized, isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(AppString.ok.localized, role: .cancel) { errorMessage = nil }
         } message: { Text(FrameLocalization.text(errorMessage ?? "")) }
     }
 
@@ -260,53 +260,53 @@ struct SubtitleTranslationView: View {
         Form {
             // 새 번역을 시작하면 상단에서 진행 상태를 먼저 보여 줍니다.
             if isTranslating {
-                Section(FrameLocalization.text("번역 진행 상황")) {
+                Section(AppString.translationProgress.localized) {
                     ProgressView(value: Double(results.count), total: Double(max(1, requested.count)))
-                    Text(FrameLocalization.format("%@/%@개 · %@%%", String(describing: results.count), String(describing: requested.count), String(describing: Int(Double(results.count) / Double(max(1, requested.count)) * 100))))
-                    Text(FrameLocalization.text("언어 모델이 필요하면 시스템 다운로드 안내가 표시됩니다.")).font(.footnote).foregroundStyle(.secondary)
-                    Button(FrameLocalization.text("번역 중단"), role: .destructive) { cancelRequest() }
+                    Text(AppString.valueValueValue.format( String(describing: results.count), String(describing: requested.count), String(describing: Int(Double(results.count) / Double(max(1, requested.count)) * 100))))
+                    Text(AppString.theSystemOffersADownloadIfALanguageModelIsRequired.localized).font(.footnote).foregroundStyle(.secondary)
+                    Button(AppString.stopTranslation.localized, role: .destructive) { cancelRequest() }
                 }
             }
             if !ready { setup }
             else { resultPreview }
             if !ready {
-                Button(FrameLocalization.text("번역 미리보기")) { begin() }
+                Button(AppString.translationPreview.localized) { begin() }
                     .buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(!canStart)
             } else {
-                Button(FrameLocalization.text("타임라인에 적용")) { apply() }
+                Button(AppString.applyToTimeline.localized) { apply() }
                     .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                     .disabled(requested.isEmpty || requested.contains { (results[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-                Button(FrameLocalization.text("번역 설정으로 돌아가기")) { cancelRequest() }
+                Button(AppString.returnToTranslationSettings.localized) { cancelRequest() }
             }
         }
     }
 
     private var setup: some View {
         Group {
-            Section(FrameLocalization.text("언어")) {
-                Picker(FrameLocalization.text("원본 언어"), selection: Binding(get: { sourceLanguage }, set: { language in
+            Section(AppString.language.localized) {
+                Picker(AppString.sourceLanguage.localized, selection: Binding(get: { sourceLanguage }, set: { language in
                     sourceLanguage = language
                     onLanguageChange(languageSettings)
                 })) {
-                    Text(FrameLocalization.text("자동 감지")).tag("")
+                    Text(AppString.autoDetect.localized).tag("")
                     translationLanguageOptions(.translationSource)
                 }
-                Picker(FrameLocalization.text("번역 언어"), selection: Binding(get: { targetLanguage }, set: { language in
+                Picker(AppString.targetLanguage.localized, selection: Binding(get: { targetLanguage }, set: { language in
                     targetLanguage = language
                     onLanguageChange(languageSettings)
                 })) {
-                    Text(FrameLocalization.text("선택")).tag("")
+                    Text(AppString.select.localized).tag("")
                     translationLanguageOptions(.translationTarget)
                 }
-                if languages.isEmpty { Text(FrameLocalization.text("지원 언어 확인 중…")).foregroundStyle(.secondary) }
+                if languages.isEmpty { Text(AppString.checkingSupportedLanguages.localized).foregroundStyle(.secondary) }
             }.disabled(languages.isEmpty)
-            Section(FrameLocalization.text("번역 범위")) {
+            Section(AppString.translationScope.localized) {
                 if replacementGroup != nil {
-                    Text(FrameLocalization.text("그룹의 원문 전체를 다시 번역하며 기존 번역 자막의 위치와 스타일을 유지합니다."))
+                    Text(AppString.retranslatesAllLinkedOriginalsInThisGroupWhilePreservingTheP_d0e829.localized)
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
-                    Picker(FrameLocalization.text("대상"), selection: $scope) {
-                        ForEach(SubtitleTranslationScope.allCases) { value in Text(FrameLocalization.text(value.rawValue)).tag(value) }
+                    Picker(AppString.target.localized, selection: $scope) {
+                        ForEach(SubtitleTranslationScope.allCases) { value in Text(value.titleKey.localized).tag(value) }
                     }.pickerStyle(.segmented)
                     if scope == .selected {
                         ForEach(SubtitleTranslationPolicy.eligible(items)) { item in
@@ -315,31 +315,31 @@ struct SubtitleTranslationView: View {
                             })) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(verbatim: item.text ?? "").lineLimit(2)
-                                    Text(FrameLocalization.format("%@ · %@", String(describing: item.interval(duration: duration).lowerBound.timeLabel), String(describing: FrameLocalization.text(item.subtitleRole == "caption" ? "자막" : "텍스트"))))
+                                    Text(AppString.valueValue_ce126c.format( String(describing: item.interval(duration: duration).lowerBound.timeLabel), String(describing: FrameLocalization.text(item.subtitleRole == "caption" ? AppString.captions.rawValue : AppString.text.rawValue))))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
                     } else {
-                        Toggle(FrameLocalization.text("제목 및 직접 추가한 텍스트도 번역"), isOn: $includeGeneralText)
-                        Text(FrameLocalization.text("끄면 자동 생성하거나 SRT에서 가져온 자막만 번역합니다. 켜면 제목, 직접 추가한 텍스트, 이전에 만든 자막이나 번역본도 포함합니다."))
+                        Toggle(AppString.alsoTranslateTitlesAndManuallyAddedText.localized, isOn: $includeGeneralText)
+                        Text(AppString.offTranslateOnlyAutoGeneratedOrImportedSrtCaptionsOnAlsoIncl_3f0995.localized)
                             .font(.footnote).foregroundStyle(.secondary)
                         if scope == .range {
-                            TextField(FrameLocalization.text("시작 (초)"), value: $rangeStart, format: .number).keyboardType(.decimalPad)
-                            TextField(FrameLocalization.text("종료 (초)"), value: $rangeEnd, format: .number).keyboardType(.decimalPad)
-                            Text(FrameLocalization.format("0 ~ %@ · 범위와 겹치는 자막 전체를 번역합니다.", duration.timeLabel)).font(.footnote).foregroundStyle(.secondary)
+                            TextField(AppString.startS.localized, value: $rangeStart, format: .number).keyboardType(.decimalPad)
+                            TextField(AppString.endS.localized, value: $rangeEnd, format: .number).keyboardType(.decimalPad)
+                            Text(AppString.value0ValueTranslateAllCaptionsOverlappingTheRange.format( duration.timeLabel)).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                 }
-                Text(FrameLocalization.format("번역 대상 %lld개", Int64(targets.count))).font(.footnote).foregroundStyle(.secondary)
+                Text(AppString.valueItemsToTranslate.format( Int64(targets.count))).font(.footnote).foregroundStyle(.secondary)
                 if targets.isEmpty {
-                    Text(verbatim: replacementGroup == nil ? FrameLocalization.text("자막을 선택하거나 다른 텍스트도 번역하도록 설정하세요.") :
-                        FrameLocalization.text("그룹을 변경할 수 없습니다")).font(.footnote)
+                    Text(verbatim: replacementGroup == nil ? AppString.selectCaptionsOrEnableTranslationOfOtherText.localized :
+                        AppString.cannotChangeGroup.localized).font(.footnote)
                 }
             }
-            Section(FrameLocalization.text("문맥 번역")) {
-                Toggle(FrameLocalization.text("이어지는 자막을 함께 번역"), isOn: $useContext)
-                Text(FrameLocalization.text("같은 트랙에서 이어지는 자막을 묶어 번역합니다. 자동 감지에서는 원본 언어 정보가 같은 자막만 묶습니다. 구분을 확인할 수 없으면 개별 번역합니다."))
+            Section(AppString.contextualTranslation.localized) {
+                Toggle(AppString.translateConsecutiveSubtitlesTogether.localized, isOn: $useContext)
+                Text(AppString.translatesConsecutiveSubtitlesOnTheSameTrackTogetherAutoDete_60e576.localized)
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if replacementGroup == nil { displayOptions }
@@ -347,46 +347,46 @@ struct SubtitleTranslationView: View {
     }
 
     private var displayOptions: some View {
-        Section(FrameLocalization.text("번역 자막 배치 · 스타일")) {
-            Toggle(FrameLocalization.text("원본과 번역 함께 표시"), isOn: $keepOriginal)
+        Section(AppString.translatedCaptionLayoutAndStyle.localized) {
+            Toggle(AppString.showBothOriginalAndTranslation.localized, isOn: $keepOriginal)
             if keepOriginal {
-                Picker(FrameLocalization.text("번역 위치"), selection: $verticalOffset) {
-                    Text(FrameLocalization.text("원본 위")).tag(-0.12)
-                    Text(FrameLocalization.text("원본 아래")).tag(0.12)
-                    Text(FrameLocalization.text("같은 위치")).tag(0.0)
+                Picker(AppString.translationPosition.localized, selection: $verticalOffset) {
+                    Text(AppString.aboveOriginal.localized).tag(-0.12)
+                    Text(AppString.belowOriginal.localized).tag(0.12)
+                    Text(AppString.samePosition.localized).tag(0.0)
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(FrameLocalization.text("글자 크기"))
+                    Text(AppString.fontSize.localized)
                     Spacer()
-                    Text(verbatim: scaleMultiplier == 1 ? FrameLocalization.text("원본 · 100%") : "\(Int((scaleMultiplier * 100).rounded()))%")
+                    Text(verbatim: scaleMultiplier == 1 ? AppString.original100.localized : "\(Int((scaleMultiplier * 100).rounded()))%")
                         .monospacedDigit().foregroundStyle(.secondary)
-                    Button(FrameLocalization.text("원본")) { scaleMultiplier = 1 }.buttonStyle(.borderless)
+                    Button(AppString.original.localized) { scaleMultiplier = 1 }.buttonStyle(.borderless)
                 }
                 Slider(value: $scaleMultiplier, in: 0.5...2.0, step: 0.05) {
-                    Text(FrameLocalization.text("글자 크기"))
+                    Text(AppString.fontSize.localized)
                 } minimumValueLabel: { Text("50%").font(.caption) }
                   maximumValueLabel: { Text("200%").font(.caption) }
-                Text(FrameLocalization.text("원본 대비 비율입니다. 편집기의 크기 한도 안에서 적용됩니다."))
+                Text(AppString.ratioRelativeToTheOriginalWithinTheEditorsSizeLimits.localized)
                     .font(.caption).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(FrameLocalization.text("글자 색상"))
+                Text(AppString.textColor_308fcc.localized)
                 SharedTextColorControls(current: currentSubtitleColor, transparent: false,
                     selectedHex: OverlayArtwork.hexString(for: currentSubtitleColor) ?? "FFFFFF",
-                    resetLabel: "원본 유지", isReset: color.isEmpty,
+                    resetLabel: AppString.keepOriginal.rawValue, isReset: color.isEmpty,
                     onColor: { color = $0 },
                     onHex: {
                         colorHexDraft = OverlayArtwork.hexString(for: currentSubtitleColor) ?? "FFFFFF"
                         showColorHexEditor = true
                     }, onReset: { color = "" })
                 SharedTextColorSwatches(selectedHex: color.isEmpty ? nil : color,
-                    label: "글자색", onColor: { color = $0 })
+                    label: AppString.textColor_04b9d4.rawValue, onColor: { color = $0 })
                     .editorBrowsePosition($colorBrowseMemory, key: EditorBrowseKey(page: "subtitle.colors"), anchor: .leading)
                     .frame(height: 83)
             }
-            Text(FrameLocalization.text("배치와 스타일은 적용 시 일괄 반영됩니다. 기존 표시 시간은 유지됩니다.")).font(.footnote).foregroundStyle(.secondary)
+            Text(AppString.layoutAndStyleAreAppliedTogetherExistingDisplayTimesAreRetained.localized).font(.footnote).foregroundStyle(.secondary)
         }
     }
 
@@ -400,16 +400,16 @@ struct SubtitleTranslationView: View {
 
     private var resultPreview: some View {
         Group {
-            Section(FrameLocalization.format("번역 결과 · %@개", String(describing: requested.count))) {
+            Section(AppString.translationResultsValue.format( String(describing: requested.count))) {
                 if useContext {
-                    Text(FrameLocalization.format("문맥 번역 %@개 · 개별 번역 %@개", String(contextMatched), String(requested.count - contextMatched)))
+                    Text(AppString.valueWithContextValueIndividually.format( String(contextMatched), String(requested.count - contextMatched)))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(requested) { item in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: item.interval(duration: duration).lowerBound.timeLabel).font(.caption).foregroundStyle(.secondary)
                         Text(verbatim: item.text ?? "").font(.subheadline).foregroundStyle(.secondary)
-                        TextField(FrameLocalization.text("번역 내용"), text: Binding(get: { results[item.id] ?? "" },
+                        TextField(AppString.translatedText.localized, text: Binding(get: { results[item.id] ?? "" },
                             set: { results[item.id] = $0 }), axis: .vertical)
                             .lineLimit(1...5)
                         if replacementGroup == nil {
@@ -419,7 +419,7 @@ struct SubtitleTranslationView: View {
                                 .frame(maxWidth: .infinity, alignment: .center)
                                 .padding(8)
                                 .background(Color.black, in: RoundedRectangle(cornerRadius: 6))
-                                .accessibilityLabel(FrameLocalization.text("글자 크기와 색상 예시"))
+                                .accessibilityLabel(AppString.fontSizeAndColorExample.localized)
                         }
                     }.padding(.vertical, 3)
                 }
@@ -446,7 +446,7 @@ struct SubtitleTranslationView: View {
             if sourceLanguage == targetLanguage { sourceLanguage = "" }
         } else { targetLanguage = restored.targetLanguage }
         languages = supported
-        if languages.isEmpty { errorMessage = "이 기기에서 사용 가능한 번역 언어를 확인하지 못했습니다." }
+        if languages.isEmpty { errorMessage = AppString.couldNotCheckAvailableTranslationLanguagesOnThisDevice.rawValue }
     }
 
     private func begin() {
@@ -474,7 +474,7 @@ struct SubtitleTranslationView: View {
                 let status = await LanguageAvailability().status(from: source, to: target)
                 guard activeAttempt == attempt, !Task.isCancelled else { return }
                 guard status != .unsupported else {
-                    cancelRequest(); errorMessage = "선택한 언어 조합은 지원되지 않습니다."
+                    cancelRequest(); errorMessage = AppString.selectedLanguagePairIsNotSupported.rawValue
                     return
                 }
             }
@@ -521,7 +521,7 @@ struct SubtitleTranslationView: View {
             if !pending.isEmpty { try await translateIndividually(pending, session: session, attempt: attempt) }
             guard activeAttempt == attempt, !Task.isCancelled else { return }
             guard batch.allSatisfy({ !(results[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
-                cancelRequest(); errorMessage = "일부 자막을 번역하지 못했습니다. 언어를 확인해 주세요."; return
+                cancelRequest(); errorMessage = AppString.someSubtitlesCouldNotBeTranslatedCheckTheLanguage.rawValue; return
             }
             ready = true; activeAttempt = nil
         } catch {
@@ -585,7 +585,7 @@ struct SubtitleTranslationView: View {
         let recent = EditorRecentUsage.ordered(languages, ids: EditorRecentUsage.ids(scope, in: recentUsageData), id: \.minimalIdentifier)
         let recentIDs = Set(recent.map(\.minimalIdentifier))
         if !recent.isEmpty {
-            Section(FrameLocalization.text("최근 사용")) {
+            Section(AppString.recentlyUsed.localized) {
                 ForEach(recent, id: \.minimalIdentifier) { language in
                     Text(verbatim: name(language)).tag(language.minimalIdentifier)
                 }
@@ -603,7 +603,7 @@ struct SubtitleTranslationView: View {
             EditorRecentUsage.remember(targetLanguage, scope: .translationTarget)
             dismiss()
         }
-        else { errorMessage = "번역 중 원본이 변경되었거나 결과가 비어 있거나 저장하지 못했습니다. 다시 확인해 주세요." }
+        else { errorMessage = AppString.theOriginalChangedDuringTranslationAResultIsEmptyOrSavingFai_6d4b1c.rawValue }
     }
 }
 
@@ -660,7 +660,7 @@ struct SubtitleGroupManager: View {
 
     private func languageName(_ group: SubtitleTranslationGroup) -> String {
         let names = group.languages.map { locale.localizedString(forIdentifier: $0) ?? $0 }
-        return names.isEmpty ? FrameLocalization.text("언어 정보 없음") : names.joined(separator: " · ")
+        return names.isEmpty ? AppString.noLanguageInformation.localized : names.joined(separator: " · ")
     }
 
     var body: some View {
@@ -668,51 +668,51 @@ struct SubtitleGroupManager: View {
         NavigationStack(path: $path) {
             List {
                 Section {
-                    Text(FrameLocalization.text("번역 그룹은 한 번의 번역으로 생성된 자막입니다. 원문은 별도로 보존되며 그룹 조작은 번역본에만 적용됩니다."))
+                    Text(AppString.aTranslationGroupContainsSubtitlesCreatedInOneTranslationOpe_5d67f9.localized)
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if groups.isEmpty {
-                    ContentUnavailableView(FrameLocalization.text("번역 그룹 없음"), systemImage: "character.bubble",
-                        description: Text(FrameLocalization.text("원본과 번역을 함께 표시하도록 번역하면 그룹이 생성됩니다.")))
+                    ContentUnavailableView(AppString.noTranslationGroups.localized, systemImage: "character.bubble",
+                        description: Text(AppString.aGroupIsCreatedWhenYouTranslateWhileKeepingBothTheOriginalAn_cae4b1.localized))
                 }
                 ForEach(groups) { group in
                     NavigationLink(value: group.id) { groupSummary(group) }
                 }
             }
-            .navigationTitle(FrameLocalization.text("번역 그룹 관리"))
+            .navigationTitle(AppString.manageTranslationGroups.localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorHeaderActionButton(.cancel, label: "닫기") { dismiss() }
+                    EditorHeaderActionButton(.cancel, label: AppString.close.rawValue) { dismiss() }
                 }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let group = groups.first(where: { $0.id == id }) {
                     groupDetail(group)
                 } else {
-                    ContentUnavailableView(FrameLocalization.text("번역 그룹 없음"), systemImage: "character.bubble")
+                    ContentUnavailableView(AppString.noTranslationGroups.localized, systemImage: "character.bubble")
                 }
             }
         }
         .tint(AppTheme.accent)
-        .alert(FrameLocalization.text("번역 그룹 삭제"), isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+        .alert(AppString.deleteTranslationGroup.localized, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                presenting: pendingDelete) { group in
-            Button(FrameLocalization.text("취소"), role: .cancel) { pendingDelete = nil }
-            Button(FrameLocalization.text("삭제"), role: .destructive) { commit(group, .delete); pendingDelete = nil }
+            Button(AppString.cancel.localized, role: .cancel) { pendingDelete = nil }
+            Button(AppString.delete.localized, role: .destructive) { commit(group, .delete); pendingDelete = nil }
         } message: { _ in
-            Text(FrameLocalization.text("이 그룹의 번역 자막만 삭제합니다. 원문과 다른 그룹은 유지됩니다."))
+            Text(AppString.deletesOnlyThisGroupsTranslatedSubtitlesOriginalsAndOtherGro_4f284d.localized)
         }
-        .alert(FrameLocalization.text("번역 그룹 해제"), isPresented: Binding(get: { pendingUngroup != nil }, set: { if !$0 { pendingUngroup = nil } }),
+        .alert(AppString.ungroupTranslations.localized, isPresented: Binding(get: { pendingUngroup != nil }, set: { if !$0 { pendingUngroup = nil } }),
                presenting: pendingUngroup) { group in
-            Button(FrameLocalization.text("취소"), role: .cancel) { pendingUngroup = nil }
-            Button(FrameLocalization.text("그룹 해제")) { commit(group, .ungroup); pendingUngroup = nil }
+            Button(AppString.cancel.localized, role: .cancel) { pendingUngroup = nil }
+            Button(AppString.ungroup.localized) { commit(group, .ungroup); pendingUngroup = nil }
         } message: { _ in
-            Text(FrameLocalization.text("그룹 연결만 해제합니다. 모든 자막과 원문 연결은 그대로 유지됩니다."))
+            Text(AppString.onlyTheGroupIsRemovedAllSubtitlesAndTheirSourceLinksArePreserved.localized)
         }
-        .alert(FrameLocalization.text("그룹을 변경할 수 없습니다"), isPresented: $failed) {
-            Button(FrameLocalization.text("확인"), role: .cancel) {}
+        .alert(AppString.cannotChangeGroup.localized, isPresented: $failed) {
+            Button(AppString.ok.localized, role: .cancel) {}
         } message: {
-            Text(FrameLocalization.text("그룹이나 원문이 변경되었거나 잠겨 있거나 저장하지 못했습니다. 다시 확인해 주세요."))
+            Text(AppString.theGroupOrOriginalHasChangedIsLockedOrCouldNotBeSavedPleaseC_b2dc79.localized)
         }
     }
 
@@ -721,10 +721,10 @@ struct SubtitleGroupManager: View {
             HStack {
                 Text(verbatim: languageName(group)).font(.headline)
                 Spacer()
-                if group.anyLocked { Image(systemName: "lock").accessibilityLabel(FrameLocalization.text("잠금")) }
-                if group.allHidden { Image(systemName: "eye.slash").accessibilityLabel(FrameLocalization.text("숨김")) }
+                if group.anyLocked { Image(systemName: "lock").accessibilityLabel(AppString.lock.localized) }
+                if group.allHidden { Image(systemName: "eye.slash").accessibilityLabel(AppString.hidden.localized) }
             }
-            Text(FrameLocalization.format("번역 자막 %@개", String(group.members.count)))
+            Text(AppString.valueTranslatedSubtitles.format( String(group.members.count)))
                 .font(.caption).foregroundStyle(.secondary)
             if let first = group.members.first {
                 Text(verbatim: first.text ?? "").lineLimit(2)
@@ -739,34 +739,34 @@ struct SubtitleGroupManager: View {
         return List {
             Section {
                 groupSummary(group)
-                Button(FrameLocalization.text("그룹 모두 표시")) { commit(group, .visibility(hidden: false)) }
+                Button(AppString.showAllInGroup.localized) { commit(group, .visibility(hidden: false)) }
                     .disabled(group.anyLocked || group.members.allSatisfy { $0.hidden != true })
-                Button(FrameLocalization.text("그룹 모두 숨기기")) { commit(group, .visibility(hidden: true)) }
+                Button(AppString.hideAllInGroup.localized) { commit(group, .visibility(hidden: true)) }
                     .disabled(group.anyLocked || group.allHidden)
-                Button(FrameLocalization.text("그룹 모두 잠그기")) { commit(group, .lock(locked: true)) }
+                Button(AppString.lockAllInGroup.localized) { commit(group, .lock(locked: true)) }
                     .disabled(group.allLocked)
-                Button(FrameLocalization.text("그룹 모두 잠금 해제")) { commit(group, .lock(locked: false)) }
+                Button(AppString.unlockAllInGroup.localized) { commit(group, .lock(locked: false)) }
                     .disabled(!group.anyLocked)
-                Button(FrameLocalization.text("그룹 다시 번역")) { if !onRetranslate(group) { failed = true } }
+                Button(AppString.retranslateGroup.localized) { if !onRetranslate(group) { failed = true } }
                     .disabled(!canRetranslate)
                 if !canRetranslate {
-                    Text(FrameLocalization.text("다시 번역하려면 지원 OS와 잠금·숨김이 없는 번역본, 시간이 일치하는 원문 연결이 모두 필요합니다. 이전 그룹의 원문은 자동 추정하지 않습니다."))
+                    Text(AppString.retranslationRequiresASupportedOsVisibleAndUnlockedTranslati_007d7e.localized)
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Button(FrameLocalization.text("그룹 SRT 내보내기")) { if !onExport(group) { failed = true } }
-                Text(FrameLocalization.text("그룹 SRT에는 숨긴 번역 자막도 포함됩니다.")).font(.caption).foregroundStyle(.secondary)
+                Button(AppString.exportGroupAsSrt.localized) { if !onExport(group) { failed = true } }
+                Text(AppString.groupSrtAlsoIncludesHiddenTranslatedSubtitles.localized).font(.caption).foregroundStyle(.secondary)
             }
-            Section(FrameLocalization.text("원문 및 번역")) {
+            Section(AppString.originalsAndTranslations.localized) {
                 ForEach(group.members) { member in
                     memberRow(member, source: member.subtitleTranslationSourceID.flatMap { lookup[$0] })
                 }
             }
             Section {
-                Button(FrameLocalization.text("그룹 해제")) { pendingUngroup = group }.disabled(group.anyLocked)
-                Button(FrameLocalization.text("번역 그룹 삭제"), role: .destructive) { pendingDelete = group }.disabled(group.anyLocked)
+                Button(AppString.ungroup.localized) { pendingUngroup = group }.disabled(group.anyLocked)
+                Button(AppString.deleteTranslationGroup.localized, role: .destructive) { pendingDelete = group }.disabled(group.anyLocked)
             }
         }
-        .navigationTitle(FrameLocalization.text("번역 그룹 관리"))
+        .navigationTitle(AppString.manageTranslationGroups.localized)
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -776,19 +776,19 @@ struct SubtitleGroupManager: View {
             Text(verbatim: interval.lowerBound.timeLabel + " – " + interval.upperBound.timeLabel)
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             if let source {
-                Text(FrameLocalization.text("원문")).font(.caption).foregroundStyle(.secondary)
+                Text(AppString.originalText.localized).font(.caption).foregroundStyle(.secondary)
                 Text(verbatim: source.text ?? "").font(.subheadline)
                 if source.interval(duration: duration) != interval {
-                    Text(FrameLocalization.text("원문과 번역 시간이 다릅니다.")).font(.caption).foregroundStyle(.orange)
+                    Text(AppString.theOriginalAndTranslationHaveDifferentTimings.localized).font(.caption).foregroundStyle(.orange)
                 }
             } else {
-                Text(FrameLocalization.text("연결된 원문 없음")).font(.caption).foregroundStyle(.secondary)
+                Text(AppString.noLinkedOriginal.localized).font(.caption).foregroundStyle(.secondary)
             }
-            Text(FrameLocalization.text("번역 내용")).font(.caption).foregroundStyle(.secondary)
+            Text(AppString.translatedText.localized).font(.caption).foregroundStyle(.secondary)
             Text(verbatim: member.text ?? "")
             HStack {
-                if member.hidden == true { Label(FrameLocalization.text("숨김"), systemImage: "eye.slash") }
-                if member.locked == true { Label(FrameLocalization.text("잠금"), systemImage: "lock") }
+                if member.hidden == true { Label(AppString.hidden.localized, systemImage: "eye.slash") }
+                if member.locked == true { Label(AppString.lock.localized, systemImage: "lock") }
             }.font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 4)
     }
@@ -875,7 +875,7 @@ struct CaptionLanguagePicker: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: displayName(entry))
-                Text(verbatim: entry.offline ? entry.id : FrameLocalization.format("%@ · 오프라인 미지원", entry.id))
+                Text(verbatim: entry.offline ? entry.id : AppString.valueOfflineUnavailable.format( entry.id))
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.disabled(!entry.offline || chosenRange == nil)
@@ -888,55 +888,55 @@ struct CaptionLanguagePicker: View {
         return NavigationStack {
             List {
                 Section {
-                    Text(FrameLocalization.text("자동 자막은 기기에서 음성을 처리하며 소음과 작은 목소리를 자동 보정합니다. iOS 26 이상에서는 Apple 음성 모델이 필요할 때 다운로드될 수 있습니다. 인식 자체는 오프라인으로 처리합니다."))
+                    Text(AppString.autoCaptionsProcessSpeechOnDeviceAndAutomaticallyAdjustNoise_a552cd.localized)
                         .font(.footnote).foregroundStyle(.secondary)
                     Button { settingsHelp = true } label: {
-                        Label(FrameLocalization.text("음성 언어 추가 및 설정"), systemImage: "gearshape")
+                        Label(AppString.addAndConfigureSpeechLanguages.localized, systemImage: "gearshape")
                     }
                     Button { Task { await reloadLanguages() } } label: {
-                        Label(FrameLocalization.text("언어 목록 새로고침"), systemImage: "arrow.clockwise")
+                        Label(AppString.refreshLanguageList.localized, systemImage: "arrow.clockwise")
                     }
-                    Toggle(FrameLocalization.text("지원 언어 모두 보기"), isOn: $showAllLanguages)
+                    Toggle(AppString.showAllSupportedLanguages.localized, isOn: $showAllLanguages)
                 }
-                Section(FrameLocalization.text("인식 범위")) {
-                    Picker(FrameLocalization.text("인식 범위"), selection: $scope) {
-                        Text(FrameLocalization.text("전체 프로젝트")).tag(Scope.entire)
-                        if selectedRange != nil { Text(FrameLocalization.text("선택 클립")).tag(Scope.selected) }
-                        Text(FrameLocalization.text("직접 시간 지정")).tag(Scope.custom)
+                Section(AppString.recognitionRange.localized) {
+                    Picker(AppString.recognitionRange.localized, selection: $scope) {
+                        Text(AppString.entireProject.localized).tag(Scope.entire)
+                        if selectedRange != nil { Text(AppString.selectedClip.localized).tag(Scope.selected) }
+                        Text(AppString.customTimeRange.localized).tag(Scope.custom)
                     }
                     if scope == .custom {
                         HStack {
-                            Text(FrameLocalization.text("시작 시간 (초)"))
-                            TextField(FrameLocalization.text("시작"), value: $start, format: .number.precision(.fractionLength(0...3)))
+                            Text(AppString.startTimeS.localized)
+                            TextField(AppString.start.localized, value: $start, format: .number.precision(.fractionLength(0...3)))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                         }
                         HStack {
-                            Text(FrameLocalization.text("종료 시간 (초)"))
-                            TextField(FrameLocalization.text("종료"), value: $end, format: .number.precision(.fractionLength(0...3)))
+                            Text(AppString.endTimeS.localized)
+                            TextField(AppString.end.localized, value: $end, format: .number.precision(.fractionLength(0...3)))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                         }
-                        if chosenRange == nil { Text(FrameLocalization.text("프로젝트 안에서 시작보다 큰 종료 시간을 입력해 주세요.")).foregroundStyle(.orange) }
+                        if chosenRange == nil { Text(AppString.enterAnEndTimeAfterTheStartWithinTheProjectDuration.localized).foregroundStyle(.orange) }
                     }
                     if let range = chosenRange {
                         Text(verbatim: range.lowerBound.timeLabel + " – " + range.upperBound.timeLabel)
                             .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
-                Section(FrameLocalization.text("인식 설정")) {
-                    Toggle(FrameLocalization.text("전체 오디오 믹스 인식"), isOn: $useMixedAudio)
-                    Text(FrameLocalization.text("켜면 원본 소리, PIP, 내레이션과 편집된 음량을 함께 인식합니다. 끄면 메인 영상 원본 음성을 인식합니다."))
+                Section(AppString.recognitionSettings.localized) {
+                    Toggle(AppString.recognizeFullAudioMix.localized, isOn: $useMixedAudio)
+                    Text(AppString.onRecognizeOriginalAudioPipNarrationAndEditedVolumeTogetherO_1fe367.localized)
                         .font(.footnote).foregroundStyle(.secondary)
-                    Toggle(FrameLocalization.text("짧은 강조 자막"), isOn: $shortSegments)
-                    Text(FrameLocalization.text("음성 인식기가 반환하는 실제 구간별로 짧은 강조 자막을 만듭니다. 기기와 언어에 따라 단어 대신 문구 단위가 될 수 있습니다."))
+                    Toggle(AppString.shortEmphasisCaptions.localized, isOn: $shortSegments)
+                    Text(AppString.createsShortHighlightedCaptionsForTheActualSpeechRecognition_56c32b.localized)
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !recent.isEmpty {
-                    Section(FrameLocalization.text("최근 사용")) { ForEach(recent) { languageRow($0) } }
+                    Section(AppString.recentlyUsed.localized) { ForEach(recent) { languageRow($0) } }
                 }
-                Section(FrameLocalization.text("음성 언어")) {
-                    if !loaded { ProgressView(FrameLocalization.text("지원 언어 확인 중…")) }
+                Section(AppString.speechLanguage.localized) {
+                    if !loaded { ProgressView(AppString.checkingSupportedLanguages.localized) }
                     else if filtered.isEmpty {
-                        Text(verbatim: search.isEmpty ? FrameLocalization.text("사용 가능한 오프라인 음성 인식 언어가 없습니다.") : FrameLocalization.text("검색 결과가 없습니다."))
+                        Text(verbatim: search.isEmpty ? AppString.noOfflineSpeechRecognitionLanguagesAreAvailable.localized : AppString.noSearchResults.localized)
                             .foregroundStyle(.secondary)
                     }
                     ForEach(filtered.filter { !recentIDs.contains($0.id) }) { entry in
@@ -944,22 +944,22 @@ struct CaptionLanguagePicker: View {
                     }
                 }
             }
-            .searchable(text: $search, prompt: Text(FrameLocalization.text("언어 검색")))
-            .navigationTitle(translateAfter ? FrameLocalization.text("자동 자막 및 번역") : FrameLocalization.text("자동 자막"))
+            .searchable(text: $search, prompt: Text(AppString.searchLanguages.localized))
+            .navigationTitle(translateAfter ? AppString.autoCaptionsAndTranslation.localized : AppString.autoCaptions.localized)
             .tint(AppTheme.accent)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorHeaderActionButton(.cancel, label: "자동 자막 언어 선택 취소") { dismiss() }
+                    EditorHeaderActionButton(.cancel, label: AppString.cancelAutomaticCaptionLanguageSelection.rawValue) { dismiss() }
                 }
             }
-            .alert(FrameLocalization.text("음성 언어 추가 및 설정"), isPresented: $settingsHelp) {
-                Button(FrameLocalization.text("FRAME 설정 열기")) {
+            .alert(AppString.addAndConfigureSpeechLanguages.localized, isPresented: $settingsHelp) {
+                Button(AppString.openFrameSettings.localized) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
-                Button(FrameLocalization.text("닫기"), role: .cancel) {}
+                Button(AppString.close.localized, role: .cancel) {}
             } message: {
-                Text(FrameLocalization.text("기기의 설정에서 원하는 언어의 받아쓰기 및 음성 인식 권한을 확인하세요. 언어를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다."))
+                Text(AppString.checkDictationAndSpeechRecognitionPermissionsForTheDesiredLa_e1dfd1.localized)
             }
             .task { if end == 0 { end = duration }; await reloadLanguages() }
             .onChange(of: scenePhase) { _, phase in
@@ -1025,7 +1025,7 @@ struct TextDictationLanguagePicker: View {
             List {
                 systemLanguageSection
                 if !recentLanguages.isEmpty {
-                    Section(FrameLocalization.text("최근 사용")) {
+                    Section(AppString.recentlyUsed.localized) {
                         ForEach(recentLanguages) { entry in
                             Button { choose(entry.recognitionIdentifier) } label: { languageRow(entry) }
                         }
@@ -1034,13 +1034,13 @@ struct TextDictationLanguagePicker: View {
                 supportedLanguageSection
                 unsupportedLanguageSection
             }
-            .searchable(text: $search, prompt: Text(FrameLocalization.text("언어 검색")))
-            .navigationTitle(FrameLocalization.text("음성 입력 언어"))
+            .searchable(text: $search, prompt: Text(AppString.searchLanguages.localized))
+            .navigationTitle(AppString.dictationLanguage.localized)
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.accent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorHeaderActionButton(.cancel, label: "음성 입력 언어 닫기") { dismiss() }
+                    EditorHeaderActionButton(.cancel, label: AppString.closeDictationLanguages.rawValue) { dismiss() }
                 }
             }
             .task { await reload() }
@@ -1057,7 +1057,7 @@ struct TextDictationLanguagePicker: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(FrameLocalization.text("시스템 언어"))
+                        Text(AppString.systemLanguage.localized)
                         Text(FrameLocalization.currentLocale.localizedString(forIdentifier: TextDictationPolicy.requestedLocale("").identifier)
                              ?? TextDictationPolicy.requestedLocale("").identifier)
                             .font(.caption).foregroundStyle(.secondary)
@@ -1066,12 +1066,12 @@ struct TextDictationLanguagePicker: View {
                     if selection.isEmpty { Image(systemName: "checkmark") }
                 }
             }
-            Button(FrameLocalization.text("지원 언어 다시 확인")) { Task { await reload() } }
-            Button(FrameLocalization.text("FRAME 설정 열기")) {
+            Button(AppString.recheckSupportedLanguages.localized) { Task { await reload() } }
+            Button(AppString.openFrameSettings.localized) {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
         } footer: {
-            Text(FrameLocalization.text("기기 내 인식만 사용합니다. 최신 OS에서 언어 모델을 처음 준비할 때 다운로드가 필요할 수 있습니다. 구형 OS에서는 시스템 설정의 키보드 및 받아쓰기/Siri 언어를 확인해 주세요. 관리 기기의 제한은 관리자에게 문의해야 합니다."))
+            Text(AppString.onlyOnDeviceRecognitionIsUsedNewerOsVersionsMayRequireAnInit_69b293.localized)
         }
     }
 
@@ -1082,10 +1082,10 @@ struct TextDictationLanguagePicker: View {
 
     private var supportedLanguageSection: some View {
         let ids = Set(recentLanguages.map(\.id))
-        return Section(FrameLocalization.text("기기 내 음성 인식 지원 언어")) {
-            if loading { ProgressView(FrameLocalization.text("지원 언어 확인 중…")) }
+        return Section(AppString.onDeviceSpeechLanguages.localized) {
+            if loading { ProgressView(AppString.checkingSupportedLanguages.localized) }
             else if filtered.filter(\.offline).isEmpty {
-                Text(verbatim: search.isEmpty ? FrameLocalization.text("현재 확인된 지원 언어가 없습니다.") : FrameLocalization.text("검색 결과가 없습니다."))
+                Text(verbatim: search.isEmpty ? AppString.noSupportedLanguagesHaveBeenConfirmed.localized : AppString.noSearchResults.localized)
                     .foregroundStyle(.secondary)
             }
             ForEach(filtered.filter { $0.offline && !ids.contains($0.id) }) { entry in
@@ -1099,9 +1099,9 @@ struct TextDictationLanguagePicker: View {
     @ViewBuilder
     private var unsupportedLanguageSection: some View {
         if !filtered.filter({ !$0.offline }).isEmpty {
-            Section(FrameLocalization.text("현재 기기 내 인식 미지원")) {
+            Section(AppString.onDeviceRecognitionUnavailable.localized) {
                 ForEach(filtered.filter { !$0.offline }) { entry in
-                    languageRow(entry).foregroundStyle(.secondary).accessibilityHint(FrameLocalization.text("현재 선택할 수 없습니다."))
+                    languageRow(entry).foregroundStyle(.secondary).accessibilityHint(AppString.currentlyUnavailable.localized)
                 }
             }
         }
@@ -1111,7 +1111,7 @@ struct TextDictationLanguagePicker: View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: displayName(entry))
-                Text(verbatim: entry.offline ? entry.id : entry.id + FrameLocalization.text(" · 현재 오프라인 미지원"))
+                Text(verbatim: entry.offline ? entry.id : entry.id + AppString.offlineUnavailable.localized)
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -1162,13 +1162,13 @@ struct CaptionReviewPanel: View {
         return NavigationStack {
             List {
                 Section {
-                    Text(FrameLocalization.format("선택한 자막 %lld개", count))
-                    Text(FrameLocalization.text("인식된 문장을 수정하거나 제외할 수 있습니다. 적용하면 새 자막 트랙을 만들며 기존 자막은 보존합니다."))
+                    Text(AppString.valueCaptionsSelected.format( count))
+                    Text(AppString.editOrExcludeRecognizedTextApplyingCreatesANewCaptionTrackAn_af200c.localized)
                         .font(.footnote).foregroundStyle(.secondary)
                     HStack {
-                        Button(FrameLocalization.text("전체 선택")) { for index in rows.indices { rows[index].included = true } }
+                        Button(AppString.selectAll.localized) { for index in rows.indices { rows[index].included = true } }
                         Spacer()
-                        Button(FrameLocalization.text("전체 해제")) { for index in rows.indices { rows[index].included = false } }
+                        Button(AppString.deselectAll.localized) { for index in rows.indices { rows[index].included = false } }
                     }.buttonStyle(.borderless)
                 }
                 ForEach($rows) { $row in
@@ -1177,18 +1177,18 @@ struct CaptionReviewPanel: View {
                             Text(verbatim: row.original.start.timeLabel + " – " + row.original.end.timeLabel)
                                 .font(.caption).monospacedDigit()
                         }
-                        TextField(FrameLocalization.text("자막 내용"), text: $row.text, axis: .vertical)
+                        TextField(AppString.captionText.localized, text: $row.text, axis: .vertical)
                             .lineLimit(1...5)
                             .disabled(!row.included)
                     }.padding(.vertical, 4)
                 }
             }
-            .navigationTitle(FrameLocalization.text("자동 자막 검토"))
+            .navigationTitle(AppString.reviewAutomaticCaptions.localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(FrameLocalization.text("취소"), action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized, action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(FrameLocalization.text("적용")) { onApply(rows) }.disabled(count == 0)
+                    Button(AppString.apply.localized) { onApply(rows) }.disabled(count == 0)
                 }
             }
         }

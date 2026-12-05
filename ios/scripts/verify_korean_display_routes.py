@@ -146,7 +146,7 @@ def scan(source):
         for j in arg: check_literal(j)
         if token.value == "Text" and len(arg):
             first = arg.start
-            explicit = values[first:first+2] == ["verbatim", ":"] or values[first:first+2] == ["FrameLocalization", "."]
+            explicit = values[first:first+2] == ["verbatim", ":"] or values[first:first+2] == ["FrameLocalization", "."] or values[first:first+2] == ["AppString", "."] or any(values[j] == "localized" or values[j] == "format" for j in arg)
             # Neutral numeric/brand/technical SwiftUI literals and interpolation
             # remain valid, but raw computed strings must declare their data route.
             if not tokens[first].string and not explicit:
@@ -188,38 +188,7 @@ def self_test():
 def verify_indirect_routes():
     # These previously leaked despite complete .strings files. Keep the
     # producer/consumer contracts, not only a check for direct UI literals.
-    routes = {
-        "Views/EditorTimeline.swift": [
-            'timelineTrackName("main", fallback: FrameLocalization.text("메인 영상"))',
-            'clip.displayDerivedEditLabel(language: editorLocale.identifier)',
-        ],
-        "Models/EditClip.swift": [
-            'derivedEditLabel.map { FrameLocalization.text($0, language: language) }',
-        ],
-        "Views/EditorEffects.swift": [
-            'VideoEffectCatalog.byID[id].map { FrameLocalization.text($0.title) }',
-        ],
-        "Views/EditorText.swift": [
-            'FrameLocalization.text(textDictation.preparationStatus)',
-            'titleDraft.isEmpty ? FrameLocalization.text("여기에 입력") : titleDraft',
-        ],
-        "Views/EditorAudio.swift": [
-            'warnings = [FrameLocalization.text("오디오의 위치·길이·속도가 현재 영상에 맞춰집니다.")]',
-            'warnings.append(FrameLocalization.text("음량과 페이드는 유지합니다."))',
-            'detached.label = cue.label + " · 분리됨"',
-        ],
-        "Models/AudioCue.swift": [
-            'Self.detachedLabelSuffixes.first(where:',
-            'title + FrameLocalization.text(detached, language: requested)',
-        ],
-        "Media/AudioCompositionBuilder.swift": [
-            'FrameLocalization.format("오디오 합성 실패: %@", cue.displayLabel())',
-        ],
-        "Media/VideoExporter.swift": [
-            'case .preparing(let detail): return FrameLocalization.text(detail)',
-            'FrameLocalization.text("측정 불가")',
-        ],
-    }
+    routes = {'Views/EditorTimeline.swift': ['timelineTrackName("main", fallback: AppString.mainVideo.localized)', 'clip.displayDerivedEditLabel(language: editorLocale.identifier)'], 'Models/EditClip.swift': ['var derivedEditType: AdvancedTimeAction?', 'if let action = derivedEditType { return action.titleKey.localized(language: language) }'], 'Views/EditorEffects.swift': ['VideoEffectCatalog.byID[id].map { FrameLocalization.text($0.title) }'], 'Views/EditorText.swift': ['FrameLocalization.text(textDictation.preparationStatus)', 'titleDraft.isEmpty ? AppString.enterTextHere.localized : titleDraft'], 'Views/EditorAudio.swift': ['warnings = [AppString.audioPositionLengthAndSpeedWillMatchTheCurrentVideo.localized]', 'warnings.append(AppString.volumeAndFadesAreRetained.localized)', 'detached.label = AudioCue.detachedLabel(cue.label)'], 'Models/AudioCue.swift': ['Self.detachedLabelSuffixes.first(where:', 'title + AppString.detachedSuffix.localized(language: requested)'], 'Media/AudioCompositionBuilder.swift': ['AppString.audioMixingFailedValue.format( cue.displayLabel())'], 'Media/VideoExporter.swift': ['case .preparing(let detail): return FrameLocalization.text(detail)', 'AppString.unavailable.localized']}
     for file, checks in routes.items():
         source = (APP / file).read_text(encoding="utf-8")
         for check in checks:

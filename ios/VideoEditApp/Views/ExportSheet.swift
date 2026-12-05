@@ -41,7 +41,7 @@ struct ExportSheet: View {
     private var controlsLocked: Bool { analyzing || analysis == nil || exporter.isExporting || exportTask != nil || outputURL != nil }
     private var fpsLabel: String {
         if let fps = plan?.fps { return fps.formatted(.number.precision(.fractionLength(0...2)).locale(FrameLocalization.currentLocale)) + " FPS" }
-        return selectedFrameRate == 0 ? FrameLocalization.text("원본 FPS") : "\(selectedFrameRate) FPS"
+        return selectedFrameRate == 0 ? AppString.sourceFps.localized : "\(selectedFrameRate) FPS"
     }
 
     var body: some View {
@@ -52,8 +52,8 @@ struct ExportSheet: View {
                 ScrollView {
                     VStack(spacing: 20) {
                         Capsule().fill(.white.opacity(0.2)).frame(width: 38, height: 5).padding(.top, 10)
-                        EditorWorkspaceHeader(title: "영상 내보내기") {
-                            EditorHeaderActionButton(.cancel, label: "내보내기 닫기") {
+                        EditorWorkspaceHeader(title: AppString.exportVideo.rawValue) {
+                            EditorHeaderActionButton(.cancel, label: AppString.closeExport.rawValue) {
                                 if exporter.isExporting || exportTask != nil { cancelExport() }
                                 else if !saving { finishResult { dismiss() } }
                             }.disabled(saving || finishingResult || exporter.stage == .cancelling && exporter.isExporting)
@@ -67,7 +67,7 @@ struct ExportSheet: View {
                                 Text("\(project.duration.timeLabel) · MP4 · \(settings.codec.title) · \(fpsLabel)").font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                             }
                             Spacer()
-                            Text(verbatim: project.canvas ?? FrameLocalization.text("원본")).font(.system(size: 11, weight: .semibold)).padding(7).background(AppTheme.elevated, in: Capsule())
+                            Text(verbatim: project.canvas ?? AppString.original.localized).font(.system(size: 11, weight: .semibold)).padding(7).background(AppTheme.elevated, in: Capsule())
                         }.padding(14).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                         sourceInformation
                         geometryControls.disabled(controlsLocked)
@@ -116,7 +116,7 @@ struct ExportSheet: View {
             }
         }
         #endif
-        .alert(FrameLocalization.text("내보내기 실패"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button(FrameLocalization.text("확인"), role: .cancel) {} } message: { Text(FrameLocalization.text(error ?? "")) }
+        .alert(AppString.exportFailed.localized, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button(AppString.ok.localized, role: .cancel) {} } message: { Text(FrameLocalization.text(error ?? "")) }
     }
 
     private var exportActions: some View {
@@ -129,67 +129,67 @@ struct ExportSheet: View {
                     ProgressView().tint(AppTheme.accent)
                 }
                 Text(verbatim: exporter.stage.title).font(.system(size: 13, weight: .semibold))
-                Text(FrameLocalization.format("경과 %@ · 기록 %@", String(describing: elapsedLabel), String(describing: FrameLocalization.byteCount(exporter.writtenBytes, style: .file))))
+                Text(AppString.elapsedValueWrittenValue.format( String(describing: elapsedLabel), String(describing: FrameLocalization.byteCount(exporter.writtenBytes, style: .file))))
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                 if exporter.composedRequests > 0 {
-                    Text(FrameLocalization.format("합성 요청 완료 %lld회 · 위치 %@", Int64(exporter.composedRequests), exporter.composedTime.timeLabel))
+                    Text(AppString.valueCompositionRequestsCompletedPositionValue.format( Int64(exporter.composedRequests), exporter.composedTime.timeLabel))
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
-                Text(FrameLocalization.format("관측 최대 메모리 %@", exporter.benchmark.memoryLabel))
+                Text(AppString.peakSampledMemoryValue.format( exporter.benchmark.memoryLabel))
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 if let estimate = exporter.estimatedBytes {
-                    Text(FrameLocalization.format("예상 파일 크기 약 %@", String(describing: FrameLocalization.byteCount(estimate, style: .file))))
+                    Text(AppString.estimatedFileSizeValue.format( String(describing: FrameLocalization.byteCount(estimate, style: .file))))
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
                 if exporter.waitingForProgress {
-                    Text(FrameLocalization.text("새 진행 상태를 기다리고 있습니다. 긴 영상이나 복잡한 효과는 준비에 시간이 걸릴 수 있습니다. 취소하고 다시 시도할 수 있습니다."))
+                    Text(AppString.waitingForProgressLongVideosOrComplexEffectsMayTakeTimeToPre_eccaf3.localized)
                         .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
                 }
                 ForEach([exporter.storageWarning, exporter.thermalWarning].compactMap { $0 }, id: \.self) { warning in
                     Text(FrameLocalization.text(warning)).font(.system(size: 12)).foregroundStyle(.orange).multilineTextAlignment(.center)
                 }
-                Text(FrameLocalization.text("내보내기가 끝날 때까지 앱을 열어 두세요."))
+                Text(AppString.keepTheAppOpenUntilExportFinishes.localized)
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                Button(FrameLocalization.text("취소"), role: .cancel) { cancelExport() }.foregroundStyle(AppTheme.primaryText)
+                Button(AppString.cancel.localized, role: .cancel) { cancelExport() }.foregroundStyle(AppTheme.primaryText)
                     .disabled(exporter.stage == .cancelling)
             } else if let outputURL {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)
-                Text(FrameLocalization.text("영상이 준비됐어요")).font(.system(size: 17, weight: .semibold))
+                Text(AppString.yourVideoIsReady.localized).font(.system(size: 17, weight: .semibold))
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(FrameLocalization.text("내보내기 실측 결과")).font(.system(size: 13, weight: .semibold))
+                    Text(AppString.exportBenchmarkResults.localized).font(.system(size: 13, weight: .semibold))
                     Text(verbatim: exporter.benchmark.summary).font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(AppTheme.secondaryText).textSelection(.enabled)
                     if let source = exporter.benchmark.sourceBytes, source > 0 {
-                        LabeledContent(FrameLocalization.text("원본 대비 실제 용량"), value: ExportSizeComparison.format(Double(exporter.benchmark.bytes) / Double(source) - 1))
+                        LabeledContent(AppString.actualSizeVsSource.localized, value: ExportSizeComparison.format(Double(exporter.benchmark.bytes) / Double(source) - 1))
                             .font(.caption)
                     }
                     if exporter.benchmark.targetSizeExceeded {
-                        Text(FrameLocalization.text("실제 파일이 목표 용량을 초과했습니다. 더 낮은 목표 비트레이트로 다시 내보낼 수 있습니다."))
+                        Text(AppString.theActualFileExceedsTheTargetSizeExportAgainWithALowerTarget_c67a4c.localized)
                             .font(.caption).foregroundStyle(.orange)
                     }
-                    Button(FrameLocalization.text("측정 결과 복사"), systemImage: "doc.on.doc") {
+                    Button(AppString.copyMeasurementResults.localized, systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = exporter.benchmark.summary
                     }.buttonStyle(.bordered)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             #if targetEnvironment(macCatalyst)
                 Button { showFileSave = true } label: {
-                    Label(FrameLocalization.text("파일로 저장"), systemImage: "folder").frame(maxWidth: .infinity).padding(15)
+                    Label(AppString.saveToFiles.localized, systemImage: "folder").frame(maxWidth: .infinity).padding(15)
                         .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15))
                 }
-                ShareLink(item: outputURL) { Label(FrameLocalization.text("공유하기"), systemImage: "square.and.arrow.up") }
+                ShareLink(item: outputURL) { Label(AppString.share_ab8864.localized, systemImage: "square.and.arrow.up") }
             #else
-                Button { showShare = true } label: { Label(FrameLocalization.text("공유하기"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15)) }.disabled(finishingResult || saving)
+                Button { showShare = true } label: { Label(AppString.share_ab8864.localized, systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15)) }.disabled(finishingResult || saving)
             #endif
-                Button(FrameLocalization.text("설정 변경 후 다시 내보내기")) {
+                Button(AppString.changeSettingsAndExportAgain.localized) {
                     finishResult { self.outputURL = nil; savedToPhotos = false; adGate.reset() }
                 }.buttonStyle(.bordered).disabled(saving || finishingResult)
                 if FrameAdConfiguration.mode != nil && adGate.delivered {
-                    Button(FrameLocalization.text("완료")) { finishResult { dismiss() } }
+                    Button(AppString.done.localized) { finishResult { dismiss() } }
                         .buttonStyle(.borderedProminent).disabled(finishingResult || saving)
                 }
-                Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? FrameLocalization.text("사진 앱에 저장 완료") : (saving ? FrameLocalization.text("사진 앱에 저장 중…") : FrameLocalization.text("사진 앱에 저장")), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos || finishingResult)
+                Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? AppString.savedToPhotos.localized : (saving ? AppString.savingToPhotos.localized : AppString.saveToPhotos.localized), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos || finishingResult)
             } else {
-                Button { exportTask = Task { await render(); exportTask = nil } } label: { Text(FrameLocalization.text("내보내기 시작")).font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
+                Button { exportTask = Task { await render(); exportTask = nil } } label: { Text(AppString.startExport.localized).font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
             }
         }
     }
@@ -197,7 +197,7 @@ struct ExportSheet: View {
     @ViewBuilder private var sourceInformation: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label(FrameLocalization.text("원본 미디어 정보"), systemImage: "film")
+                Label(AppString.sourceMediaInformation.localized, systemImage: "film")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 if analyzing { ProgressView() }
@@ -206,37 +206,37 @@ struct ExportSheet: View {
                 Text(verbatim: String(Int(analysis.firstSize.width.rounded())) + " × " + String(Int(analysis.firstSize.height.rounded())) + " · " + (analysis.sourceFPS.map { $0.formatted(.number.precision(.fractionLength(0...2)).locale(FrameLocalization.currentLocale)) + " FPS" } ?? "—") + " · " + (analysis.sourceCodec?.title ?? "—"))
                     .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
                 if let color = analysis.sourceColor {
-                    LabeledContent(FrameLocalization.text("색상 범위"), value: FrameLocalization.text(color.title)).font(.caption)
+                    LabeledContent(AppString.dynamicRange.localized, value: FrameLocalization.text(color.title)).font(.caption)
                 }
                 if let bytes = analysis.sourceBytes {
-                    LabeledContent(FrameLocalization.text(analysis.sourceCount > 1 ? "사용 원본 전체 파일 합계" : "원본 파일 크기"), value: FrameLocalization.byteCount(bytes, style: .file))
+                    LabeledContent(FrameLocalization.text(analysis.sourceCount > 1 ? AppString.totalSizeOfSourceFiles.rawValue : AppString.sourceFileSize.rawValue), value: FrameLocalization.byteCount(bytes, style: .file))
                         .font(.caption)
                 }
                 if let video = analysis.samples.first?.videoBitrate, analysis.sourceCount == 1 {
-                    LabeledContent(FrameLocalization.text("원본 영상 비트레이트"), value: (video / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
+                    LabeledContent(AppString.sourceVideoBitrate.localized, value: (video / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
                         .font(.caption)
                 }
                 if let audio = analysis.samples.first?.audioBitrate, analysis.sourceCount == 1, audio > 0 {
-                    LabeledContent(FrameLocalization.text("원본 오디오 비트레이트"), value: (audio / 1_000).formatted(.number.precision(.fractionLength(0...1)).locale(FrameLocalization.currentLocale)) + " kbps")
+                    LabeledContent(AppString.sourceAudioBitrate.localized, value: (audio / 1_000).formatted(.number.precision(.fractionLength(0...1)).locale(FrameLocalization.currentLocale)) + " kbps")
                         .font(.caption)
                 }
                 if analysis.sourceCount > 1 {
-                    Text(FrameLocalization.text("혼합 원본은 첫 메인 영상의 해상도와 메인 영상의 가장 높은 FPS를 원본 기준으로 사용합니다."))
+                    Text(AppString.forMixedSourcesUseTheFirstMainClipsResolutionAndTheHighestMa_ad4384.localized)
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
                 if analysis.sourceFPS == nil {
-                    Text(FrameLocalization.text("원본 FPS를 확인하지 못했습니다. 프레임 속도를 직접 선택해 주세요."))
+                    Text(AppString.sourceFpsCouldNotBeReadSelectAFrameRateManually.localized)
                         .font(.caption).foregroundStyle(.orange)
                 }
                 if analysis.samples.contains(where: { !$0.still && ($0.fps == nil || $0.codec == nil || $0.color == nil) }) {
-                    Text(FrameLocalization.text("일부 원본 형식을 확인하지 못했습니다. 확인되지 않은 항목은 H.264·SDR·30fps 참조값을 사용합니다."))
+                    Text(AppString.someSourceFormatsCouldNotBeIdentifiedUnknownPropertiesUseH26_70afab.localized)
                         .font(.caption).foregroundStyle(.orange)
                 }
                 if analysis.incompleteBitrate {
-                    Text(FrameLocalization.text("일부 원본의 비트레이트를 확인하지 못해 일반 추정값을 함께 사용합니다."))
+                    Text(AppString.someSourceBitratesAreUnavailableGeneralEstimatesAreAlsoUsed.localized)
                         .font(.caption).foregroundStyle(.orange)
                 }
-                Button(FrameLocalization.text("원본 설정 사용")) {
+                Button(AppString.useSourceSettings.localized) {
                     selectedQuality = nil; selectedFrameRate = 0
                     settings.mode = .original; settings.megabitsPerSecond = nil; settings.targetMegabytes = nil
                     if let codec = analysis.sourceCodec { settings.codec = codec }
@@ -244,9 +244,9 @@ struct ExportSheet: View {
                 }.buttonStyle(.bordered).disabled(controlsLocked || analysis.sourceFPS == nil)
             } else if let failure = analysisError {
                 Text(FrameLocalization.text(failure)).font(.caption).foregroundStyle(.orange)
-                Button(FrameLocalization.text("다시 시도")) { analysisID = UUID() }.buttonStyle(.bordered)
+                Button(AppString.retry.localized) { analysisID = UUID() }.buttonStyle(.bordered)
             } else {
-                Text(FrameLocalization.text("원본 영상 정보 확인 중…")).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                Text(AppString.readingSourceVideoInformation.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
             .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
@@ -254,10 +254,10 @@ struct ExportSheet: View {
 
     private var geometryControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(FrameLocalization.text("해상도")).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+            Text(AppString.resolution.localized).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 3), spacing: 8) {
                 Button { selectedQuality = nil } label: {
-                    qualityCard("원본", selected: selectedQuality == nil)
+                    qualityCard(AppString.original.rawValue, selected: selectedQuality == nil)
                 }.buttonStyle(.plain).accessibilityAddTraits(selectedQuality == nil ? .isSelected : [])
                 ForEach(ExportQuality.allCases) { quality in
                     Button { selectedQuality = quality } label: {
@@ -265,16 +265,16 @@ struct ExportSheet: View {
                     }.buttonStyle(.plain).accessibilityAddTraits(selectedQuality == quality ? .isSelected : [])
                 }
             }
-            Text(FrameLocalization.text("프레임 속도")).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-            Picker(FrameLocalization.text("프레임 속도"), selection: $selectedFrameRate) {
-                Text(FrameLocalization.text("원본")).tag(0)
+            Text(AppString.frameRate.localized).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+            Picker(AppString.frameRate.localized, selection: $selectedFrameRate) {
+                Text(AppString.original.localized).tag(0)
                 ForEach([24, 25, 30, 50, 60], id: \.self) { fps in Text("\(fps)").tag(fps) }
             }.pickerStyle(.segmented)
             if let plan {
                 Text("\(Int(plan.size.width)) × \(Int(plan.size.height)) · \(fpsLabel)")
                     .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
                 if plan.expandsResolution {
-                    Text(FrameLocalization.text("원본보다 큰 해상도입니다. 확대해도 원본에 없는 세부 정보는 복원되지 않습니다."))
+                    Text(AppString.outputResolutionExceedsTheSourceUpscalingCannotRestoreMissin_e93dbd.localized)
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -371,23 +371,23 @@ private struct ExportEncodingControls: View {
     var body: some View {
         let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: 12) {
-            Text(FrameLocalization.text("코덱")).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-            Picker(FrameLocalization.text("코덱"), selection: $settings.codec) {
+            Text(AppString.codec.localized).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+            Picker(AppString.codec.localized, selection: $settings.codec) {
                 ForEach(ExportVideoCodec.allCases) { codec in Text(verbatim: codec.title).tag(codec) }
             }.pickerStyle(.segmented)
-            Text(FrameLocalization.text("색상 범위")).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-            Picker(FrameLocalization.text("색상 범위"), selection: $settings.color) {
+            Text(AppString.dynamicRange.localized).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+            Picker(AppString.dynamicRange.localized, selection: $settings.color) {
                 ForEach(ExportColorMode.allCases) { color in Text(FrameLocalization.text(color.title)).tag(color) }
             }.pickerStyle(.segmented)
             if settings.color == .hdrHLG {
-                Text(FrameLocalization.text("HDR은 HEVC 10비트 HLG로 출력합니다. 지원하지 않는 기기에서는 오류를 안내하며 품질을 자동으로 낮추지 않습니다."))
+                Text(AppString.hdrExportsAs10BitHevcHlgUnsupportedSettingsShowAnErrorQualit_21790f.localized)
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 if analysis?.sourceColor == .sdr {
-                    Text(FrameLocalization.text("SDR 원본을 HDR로 변환해도 원본에 없는 밝기나 색상 정보가 복원되지는 않습니다."))
+                    Text(AppString.convertingSdrToHdrCannotRestoreBrightnessOrColorInformationM_0ed2d5.localized)
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
             }
-            Picker(FrameLocalization.text("압축 방식"), selection: Binding(get: { settings.mode }, set: { mode in
+            Picker(AppString.compressionMode.localized, selection: Binding(get: { settings.mode }, set: { mode in
                 let current = plan?.videoBitrate ?? 1_000_000
                 let currentBytes = plan?.estimatedBytes ?? 100_000_000
                 settings.mode = mode
@@ -397,21 +397,21 @@ private struct ExportEncodingControls: View {
                 ForEach(ExportCompressionMode.allCases) { mode in Text(FrameLocalization.text(mode.title)).tag(mode) }
             }.pickerStyle(.menu)
             if settings.mode == .manual || settings.mode == .targetSize {
-                Text(FrameLocalization.text("고정 비트레이트·목표 용량은 해상도나 FPS를 높여도 자동으로 증가하지 않습니다."))
+                Text(AppString.fixedBitrateAndTargetSizeDoNotIncreaseAutomaticallyWhenResol_b7171e.localized)
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
             } else {
-                Text(FrameLocalization.text("자동 압축은 원본과 출력 해상도·FPS·코덱·색상에 맞춰 비트레이트를 조절합니다."))
+                Text(AppString.automaticCompressionAdjustsBitrateToTheSourceAndOutputResolu_92376d.localized)
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
             if settings.mode == .manual {
                 HStack {
-                    Text(FrameLocalization.text("영상 비트레이트"))
+                    Text(AppString.videoBitrate.localized)
                     Spacer()
                     TextField("Mbps", value: manualRate, format: .number.precision(.fractionLength(0...3)))
                         .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(maxWidth: 100)
                     Text("Mbps").foregroundStyle(AppTheme.secondaryText)
                 }.padding(9).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10))
-                Picker(FrameLocalization.text("비트레이트 프리셋"), selection: manualRate) {
+                Picker(AppString.bitratePreset.localized, selection: manualRate) {
                     if let rate = settings.megabitsPerSecond, !ExportVideoSettings.bitrates.contains(rate) {
                         Text(verbatim: rate.formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps").tag(rate)
                     }
@@ -419,22 +419,22 @@ private struct ExportEncodingControls: View {
                         Text(verbatim: rate.formatted(.number.precision(.fractionLength(0...2)).locale(FrameLocalization.currentLocale)) + " Mbps").tag(rate)
                     }
                 }.pickerStyle(.menu)
-                Text(FrameLocalization.text("0.1~160 Mbps 범위에서 직접 설정할 수 있습니다.")).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                Text(AppString.enterAValueFrom01To160Mbps.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
             } else if settings.mode == .targetSize {
                 HStack {
-                    Text(FrameLocalization.text("목표 파일 크기"))
+                    Text(AppString.targetFileSize.localized)
                     Spacer()
                     TextField("MB", value: targetSize, format: .number.precision(.fractionLength(0...2)))
                         .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(maxWidth: 120)
                     Text("MB").foregroundStyle(AppTheme.secondaryText)
                 }.padding(9).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10))
-                Text(FrameLocalization.text("목표 용량에서 오디오와 컨테이너 여유분을 제외해 비트레이트를 계산합니다. 실제 용량은 달라질 수 있습니다."))
+                Text(AppString.bitrateIsCalculatedAfterAllowingForAudioAndContainerOverhead_b2c72a.localized)
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
             if let plan {
                 estimate(plan)
             } else if analysis != nil {
-                Text(FrameLocalization.text(settings.mode == .targetSize ? "목표 용량에 맞는 비트레이트를 설정할 수 없습니다. 목표 용량을 조정해 주세요." : "유효한 내보내기 설정을 선택해 주세요."))
+                Text(FrameLocalization.text(settings.mode == .targetSize ? AppString.noSupportedBitrateFitsTheTargetSizeAdjustTheTargetSize.rawValue : AppString.selectValidExportSettings.rawValue))
                     .font(.caption).foregroundStyle(.orange)
             }
         }
@@ -449,29 +449,29 @@ private struct ExportEncodingControls: View {
     private func estimate(_ plan: ExportPlan) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if plan.transfer != .none {
-                Label(FrameLocalization.text(plan.transfer == .copyMP4 ? "원본 복사 (재인코딩 없음)" : "원본 스트림 유지 (재인코딩 없음)"), systemImage: "checkmark.circle")
+                Label(FrameLocalization.text(plan.transfer == .copyMP4 ? AppString.copyOriginalNoReEncoding.rawValue : AppString.keepSourceStreamsNoReEncoding.rawValue), systemImage: "checkmark.circle")
                     .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.accent)
             }
-            LabeledContent(FrameLocalization.text("목표 영상 비트레이트"), value: (Double(plan.videoBitrate) / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
+            LabeledContent(AppString.targetVideoBitrate.localized, value: (Double(plan.videoBitrate) / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
                 .font(.caption)
             if plan.audioBitrate > 0 {
-                LabeledContent(FrameLocalization.text("목표 오디오 비트레이트"), value: (Double(plan.audioBitrate) / 1_000).formatted(.number.precision(.fractionLength(0...1)).locale(FrameLocalization.currentLocale)) + " kbps")
+                LabeledContent(AppString.targetAudioBitrate.localized, value: (Double(plan.audioBitrate) / 1_000).formatted(.number.precision(.fractionLength(0...1)).locale(FrameLocalization.currentLocale)) + " kbps")
                     .font(.caption)
             }
             bitrateWarnings(plan)
-            LabeledContent(FrameLocalization.text("예상 파일 크기"), value: FrameLocalization.byteCount(plan.estimatedBytes, style: .file))
+            LabeledContent(AppString.estimatedFileSize.localized, value: FrameLocalization.byteCount(plan.estimatedBytes, style: .file))
                 .font(.subheadline.weight(.semibold))
             if let source = plan.sourceBytes, source > 0 {
                 let delta = Double(plan.estimatedBytes) / Double(source) - 1
-                LabeledContent(FrameLocalization.text("원본 대비 예상 용량"), value: ExportSizeComparison.format(delta))
+                LabeledContent(AppString.estimatedSizeVsSource.localized, value: ExportSizeComparison.format(delta))
                     .font(.caption).foregroundStyle(delta > 0.01 ? .orange : AppTheme.secondaryText)
                 if delta > 0.01 {
-                    Text(FrameLocalization.text("출력 설정에 따라 원본보다 커질 수 있습니다. 용량 절약 또는 목표 파일 크기를 선택할 수 있습니다."))
+                    Text(AppString.outputSettingsMayProduceALargerFileThanTheOriginalChooseSave_6fb7fd.localized)
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
             }
             if plan.transfer == .none {
-                Text(FrameLocalization.text("목표 평균 비트레이트입니다. 실제 파일 크기는 영상 내용에 따라 달라집니다."))
+                Text(AppString.targetAverageBitrateActualFileSizeDependsOnTheVideoContent.localized)
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -480,17 +480,17 @@ private struct ExportEncodingControls: View {
 
     @ViewBuilder private func bitrateWarnings(_ plan: ExportPlan) -> some View {
         if let recommended = plan.recommendedVideoBitrate {
-            LabeledContent(FrameLocalization.text("균형 추천 영상 비트레이트"), value: (Double(recommended) / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
+            LabeledContent(AppString.balancedRecommendedVideoBitrate.localized, value: (Double(recommended) / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
                 .font(.caption)
             if Double(plan.videoBitrate) < Double(recommended) * 0.8 {
-                Text(FrameLocalization.text("균형 추천값보다 낮은 비트레이트입니다. 화질이 저하될 수 있습니다."))
+                Text(AppString.theBitrateIsBelowTheBalancedRecommendationImageQualityMayBeReduced.localized)
                     .font(.caption).foregroundStyle(.orange)
             }
         }
         if let limit = plan.bitrateLimit {
             Text(FrameLocalization.text(limit == .maximum ?
-                "자동 비트레이트가 설정 범위의 최댓값(160 Mbps)에 도달했습니다." :
-                "자동 비트레이트가 설정 범위의 최솟값(0.1 Mbps)에 도달했습니다."))
+                AppString.automaticBitrateHasReachedTheMaximumSetting160Mbps.rawValue :
+                AppString.automaticBitrateHasReachedTheMinimumSetting01Mbps.rawValue))
                 .font(.caption).foregroundStyle(.orange)
         }
     }

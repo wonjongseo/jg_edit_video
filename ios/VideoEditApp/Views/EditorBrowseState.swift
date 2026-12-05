@@ -24,20 +24,20 @@ struct EditorBrowseFilter: Equatable {
 }
 
 struct EditorBrowseMemory {
-    var effect = EditorBrowseFilter(category: "인기")
-    var color = EditorBrowseFilter(category: "인기")
-    var transition = EditorBrowseFilter(category: "인기")
-    var sticker = EditorBrowseFilter(category: "인기")
+    var effect = EditorBrowseFilter(category: AppString.popular.rawValue)
+    var color = EditorBrowseFilter(category: AppString.popular.rawValue)
+    var transition = EditorBrowseFilter(category: AppString.popular.rawValue)
+    var sticker = EditorBrowseFilter(category: AppString.popular.rawValue)
     var font = EditorBrowseFilter(category: "")
     var audio: [String: EditorBrowseFilter] = [:]
-    var audioFavoritesScope = "즐겨찾기"
+    var audioFavoritesScope = AppString.favorites.rawValue
     var audioSelection: [String: String] = [:]
     var canvasVisited = false
-    var textAnimationTab = "인"
-    var stickerAnimationTab = "인"
+    var textAnimationTab: EditorPanelTab = .entrance
+    var stickerAnimationTab: EditorPanelTab = .entrance
     var appliedEffectSelection: [UUID: UUID] = [:]
     var effectAppliedTabs: [UUID: Bool] = [:]
-    var transitionTabs: [String: String] = [:]
+    var transitionTabs: [String: EditorPanelTab] = [:]
     // 항목 위치는 화면 자체를 다시 렌더링할 필요가 없는 정보입니다.
     // 필터/검색은 @State로 갱신하고 스크롤 쓰기는 이 세션의 가벼운 참조 저장소에만 기록합니다.
     private final class AnchorStore {
@@ -108,7 +108,7 @@ struct EditorBrowseMemory {
     }
 
     func audioFilter(for page: String) -> EditorBrowseFilter {
-        audio[page] ?? EditorBrowseFilter(category: "전체")
+        audio[page] ?? EditorBrowseFilter(category: AppString.all.rawValue)
     }
 }
 

@@ -41,7 +41,7 @@ overlay = between(layers, "func overlayMoreGrid(", "func splitContextualPIP(")
 screen = between(editor, "private func editorScreenContent(", ".onChange(of: selectedTrack)")
 dedicated = between(video, "func dedicatedTrackWorkspace(", "func standardToolPanel(")
 assert "ForEach(SharedVideoTool.allCases.filter { layer != nil || $0 != .delete })" in basic
-assert video.index('if title == "캔버스", selectedTrack == nil') < video.index('.id("selectedVideoDelete")')
+assert video.index('if title == .canvas, selectedTrack == nil') < video.index('.id("selectedVideoDelete")')
 assert "EditorVideoMenuCatalog.moreVisualTabs" in more_common
 assert "videoShortcutCount" not in video
 assert "timelineContent(" not in screen and "타임라인 · 상세 편집 중" not in screen
@@ -49,12 +49,12 @@ assert "timelineContent(" in workspace
 assert "if !dedicatedWorkspaceIsMenu" in dedicated and "advancedVisualTab.usesSelectionTimeStrip" in dedicated
 assert "case .mask, .chroma, .cutout, .blend, .animation: return false" in models
 for block in (basic, more, more_common, pip):
-    assert not any('mainClipAction("' + title + '"' in block for title in ("효과", "필터·보정", "캔버스", "키프레임 편집")), block
-assert 'mainClipAction("순서"' not in more
-assert 'mainClipAction("키프레임 편집"' not in overlay
+    assert not any("mainClipAction(." + title in block for title in ('effects', 'filterAndColorCorrection', 'filtersAndAdjustments', 'canvas', 'keyframeEditor')), block
+assert 'mainClipAction(.arrangement' not in more
+assert 'mainClipAction(.keyframeEditor' not in overlay
 assert "layerManagementMenu" not in pip and "videoLayoutPresetMenu" not in pip
 assert "originalAudioVideoButton" not in video
-assert 'mainClipAction("소리 복원"' in more
+assert 'mainClipAction(.restoreAudio' in more
 print("QA-17j static tool ownership and detail layout check passed.")
 
 # QA-17k/l: 영상 애니메이션 선택 → 최신 합성 준비 → 자연 종료까지 실제 재생.
@@ -75,7 +75,7 @@ assert "return (start + lower - context)...index.duration" in models
 assert "else if !continuousVideoAnimationPreview, let range = detailPlaybackRange" in playback
 assert "advancedVisualDraft != nil && advancedVisualTab == .animation" in playback
 assert "handleEditorPlaybackEnd(notification)" in editor
-assert "저장 후 키프레임 편집" not in animation_panel
+assert 'AppString.editKeyframesAfterSaving' not in animation_panel
 print("QA-17l static continuous animation playback and prior context check passed.")
 
 # QA-17m: 세 탐색 경로에 공통 모델이 연결되고, 저장 좌표를 표시에도 사용한다.
@@ -161,7 +161,7 @@ assert "static let defaultValue: Self = .normal" in snap_model
 assert "preferredEnter = Self.enterDistance * strength.factor" in snap_model
 assert "preferredRelease = Self.releaseDistance * strength.factor" in snap_model
 assert "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in home and "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in editor
-assert 'Picker(FrameLocalization.text("키프레임 스냅 강도"), selection: $keyframeSnapStrength)' in home and 'Picker(FrameLocalization.text("키프레임 스냅 강도"), selection: $keyframeSnapStrength)' in timeline
+assert 'Picker(AppString.keyframeSnapStrength.localized, selection: $keyframeSnapStrength)' in home and 'Picker(AppString.keyframeSnapStrength.localized, selection: $keyframeSnapStrength)' in timeline
 assert playback.count("strength: keyframeSnapStrength") == 2
 assert time_strip.count("strength: snapStrength") == 2
 assert "snapStrength: keyframeSnapStrength" in layers and "snapStrength: keyframeSnapStrength" in motion_view
@@ -187,7 +187,7 @@ print("QA-17t static audio adjacent duplication, collision-only movement and ato
 # QA-17u: 일반 오버레이만 모서리 드래그로 전환하며 기존 정밀 상자/PIP의 손잡이를 보존합니다.
 preview = (views / "EditorPreview.swift").read_text()
 preview_components = (views / "EditorPreviewComponents.swift").read_text()
-assert 'cornersOnly:editingTab != "텍스트 상자"' in preview
+assert 'cornersOnly:editingTab != .textBox' in preview
 assert "cornersOnly: Bool = false" in preview
 assert "directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas)" in timeline
 assert "cornersOnly ? PreviewResizeEdge.corners : PreviewResizeEdge.sides" in preview_components
@@ -200,7 +200,7 @@ print("QA-17u static corner resize, precision box/PIP preservation and gesture r
 # QA-17y / QA-23d: read-only guides and diagnostic routing.
 motion_v169 = (views / "EditorMotion.swift").read_text()
 preview_v169 = (views / "EditorPreview.swift").read_text()
-assert 'DisclosureGroup(FrameLocalization.text("고급 · 속성값 및 변화율 그래프")' in motion_v169
+assert 'DisclosureGroup(AppString.advancedValueAndRateGraphs.localized' in motion_v169
 assert "MotionGraphSeries.samples" in motion_v169
 assert "if motionPathVisible, !showFullPreview, let draft = motionDraft" in preview_v169
 assert "if motionDraft != nil && !showFullPreview && !wantsPlayback" in preview_v169
@@ -275,7 +275,7 @@ assert "shiftLayers(startingAt: boundary, by: edited.duration - original.duratio
 assert importer.count("EditClip.photo(") == 3
 assert importer.count("stillImage: false") == 3
 assert 'if clip.isStillImage || isLegacyPhotoCandidate(clip)' in video
-assert 'mainClipAction(clip.isStillImage ? "사진 길이" : "이전 사진 길이"' in video
+assert 'mainClipAction(clip.isStillImage ? AppString.photoDuration.rawValue : AppString.legacyPhotoDuration.rawValue' in video
 assert "updated.setPhotoDuration(" in video and "photoDurationClip(id)" in editor
 assert "let shortClip = tileWidth < 48" in timeline
 assert "TimelineWorkspaceMath.trimHandleOffset(width: tileWidth" in timeline
@@ -471,7 +471,7 @@ animation_models = (app / "Models/StickerCatalogModels.swift").read_text()
 text_panel = between(layers, "func contextualOverlayPanel(", "func overlayTransformMenu(")
 split_action = between(layers, "func splitContextualText(", "func duplicateContextualOverlay(")
 split_model = between(project_models, "mutating func splitTextOverlay(", "mutating func moveTextOverlay(")
-assert 'mainClipAction("분할", icon: "scissors") { splitContextualText(item) }' in text_panel
+assert 'mainClipAction(.split, icon: "scissors") { splitContextualText(item) }' in text_panel
 assert "item.canSplitText(at: playhead" in text_panel and "guard !overlayDraftMode" in split_action
 assert split_action.count("pushUndo()") == 1 and "selectedTrack = .overlay(right.id)" in split_action
 assert "persist(); refreshPreview()" in split_action and "let row = textTimelineRows[id]" in split_model

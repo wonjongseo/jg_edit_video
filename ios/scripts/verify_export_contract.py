@@ -30,7 +30,7 @@ assert "settings.hasFixedBitrate ? .balanced : settings.mode" in plan
 assert "let sameFPS = frameRate == 0" in plan
 assert "estimatedStorageBudget" not in exporter and "func targetBitrate(" not in plan
 assert "bitrateLimit" in plan and "recommendedVideoBitrate" in plan
-assert "bitrateWarnings(plan)" in sheet and "고정 비트레이트·목표 용량은" in sheet
+assert "bitrateWarnings(plan)" in sheet and "AppString.fixedBitrateAndTargetSizeDoNotIncreaseAutomaticallyWhenResol_b7171e" in sheet
 assert "settings.mode == .targetSize" in plan and "Double(targetLimit)" in plan
 assert "settings.codec == analysis.sourceCodec" in plan and "settings.color == analysis.sourceColor" in plan
 assert "AVAssetExportPresetPassthrough" in exporter and "copyOriginal" in exporter
@@ -39,7 +39,7 @@ assert "AVEncoderBitRateKey: plan.audioBitrate" in exporter
 assert "actualDuration: result.composition.duration.seconds" in exporter
 assert "outputPlan?.frameDuration" in builder
 assert "ExportPlan.make" in sheet and "sourceAnalysis: analysis" in sheet
-assert "benchmark.targetSizeExceeded" in sheet and "원본 대비 예상 용량" in sheet
+assert "benchmark.targetSizeExceeded" in sheet and "AppString.estimatedSizeVsSource" in sheet
 assert "testSourceAwareExportPlanForCompressed60FPSOriginal" in tests
 assert "testOriginalTransferExcludesEditedClips" in tests
 assert "testSourceAwareExporterOriginalAndReencodedOutput" in runtime

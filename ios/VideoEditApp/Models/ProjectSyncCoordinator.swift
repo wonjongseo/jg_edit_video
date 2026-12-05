@@ -141,10 +141,10 @@ final class ProjectSyncCoordinator: ObservableObject {
         automatic ? automaticPermitted(backup) : enabled && backup.syncBlockReason(preferences, automatic: false) == nil
     }
     func automaticWaitReason(_ backup: ProjectBackupCoordinator) -> String? {
-        if preferences.mode == .manual { return "수동 동기화 대기" }
+        if preferences.mode == .manual { return AppString.waitingForManualSync.rawValue }
         if let reason = backup.syncBlockReason(preferences, automatic: true) { return reason }
         if backup.foregroundOperationActive || backup.automaticBackupRunning || (backup.busy && !runningAutomatically) {
-            return "다른 작업 종료 대기"
+            return AppString.waitingForAnotherOperationToFinish.rawValue
         }
         return nil
     }
@@ -236,24 +236,24 @@ final class ProjectSyncCoordinator: ObservableObject {
         return !link.pendingDelete && !link.pendingRestore && link.pendingRevision == nil
     }
 
-    func stateKey(_ project: EditProject) -> String {
+    func stateKey(_ project: EditProject) -> ProjectSyncStatus {
         let id = project.id
         let link = ledger.links[id]
         if let status = ProjectSyncStatus.preliminary(link: link, enabled: enabled,
             working: projectWork.permits(id), upload: uploadObservations[id], failed: projectFailures[id] != nil) {
-            return status.rawValue
+            return status
         }
-        guard let link else { return ProjectSyncStatus.notLinked.rawValue }
-        if conflict(id) { return ProjectSyncStatus.conflict.rawValue }
-        if link.pendingDelete || link.pendingRestore || link.pendingRevision != nil { return ProjectSyncStatus.waiting.rawValue }
+        guard let link else { return .notLinked }
+        if conflict(id) { return .conflict }
+        if link.pendingDelete || link.pendingRestore || link.pendingRevision != nil { return .waiting }
         guard let base = link.base, let graph = graphs[id], graph.complete,
-              let head = graph.heads.first else { return ProjectSyncStatus.waiting.rawValue }
-        if head.id != base { return ProjectSyncStatus.remoteUpdate.rawValue }
-        if !uploaded.contains(base) { return ProjectSyncStatus.waiting.rawValue }
-        guard let fingerprint = link.fingerprint else { return ProjectSyncStatus.waiting.rawValue }
+              let head = graph.heads.first else { return .waiting }
+        if head.id != base { return .remoteUpdate }
+        if !uploaded.contains(base) { return .waiting }
+        guard let fingerprint = link.fingerprint else { return .waiting }
         // 지속적인 UI 갱신에서 파일 I/O는 하지 않음. 실제 변경 여부는 작업 루프에서 검증한다.
-        if fingerprints[id] != fingerprint || observedProjects[id] != SyncProjectStamp(project) { return ProjectSyncStatus.waiting.rawValue }
-        return ProjectSyncStatus.complete.rawValue
+        if fingerprints[id] != fingerprint || observedProjects[id] != SyncProjectStamp(project) { return .waiting }
+        return .complete
     }
     @Published private var fingerprints: [UUID: String] = [:]
     private var observedProjects: [UUID: SyncProjectStamp] = [:]
@@ -301,7 +301,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         try requireAccount(accountEpoch)
         let known = cache
         let verified = uploaded
-        let result = try await backup.transfer("동기화 목록 확인 중…", automatic: automatic, requireBackupEnabled: false,
+        let result = try await backup.transfer(AppString.checkingSyncList.rawValue, automatic: automatic, requireBackupEnabled: false,
                                                syncPermission: { self.transferPermitted(backup, automatic: automatic) }) { _ -> SyncHeaderResult in
             let root = try ProjectSyncIO.root(account: account)
             let folder = ProjectSyncIO.recordDirectory(root)
@@ -449,7 +449,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         if link.base != nil && base == nil { throw ProjectBackupError.uploadPending }
         let parents = link.base.map { [$0] } ?? []
         let device = backup.deviceID
-        let manifest = try await backup.transfer("동기화 데이터 준비 중…", automatic: automatic, requireBackupEnabled: false,
+        let manifest = try await backup.transfer(AppString.preparingSyncData.rawValue, automatic: automatic, requireBackupEnabled: false,
                                                  syncPermission: { self.transferPermitted(backup, automatic: automatic) }) { progress in
             let root = try ProjectSyncIO.root(account: account)
             let old = try base.map { try ProjectSyncIO.readManifest($0, root: root) }
@@ -470,7 +470,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         guard let record = link.pendingRevision else { return false }
         let accountEpoch = epoch
         guard let account = ledger.account else { throw ProjectBackupError.unavailable }
-        let state = try await backup.transfer("iCloud 저장 확인 중…", automatic: automatic, requireBackupEnabled: false,
+        let state = try await backup.transfer(AppString.checkingIcloudStorage.rawValue, automatic: automatic, requireBackupEnabled: false,
                                               syncPermission: { self.transferPermitted(backup, automatic: automatic) }) { _ -> ProjectSyncUploadState in
             let root = try ProjectSyncIO.root(account: account)
             let url = ProjectSyncIO.recordURL(record.id, root: root)
@@ -695,7 +695,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         let reuse = sources, previous = prior
         let staging = library.backupStagingURL()
         defer { try? FileManager.default.removeItem(at: staging) }
-        let restored = try await backup.transfer("프로젝트 동기화 중…", automatic: automatic, requireBackupEnabled: false,
+        let restored = try await backup.transfer(AppString.syncingProject.rawValue, automatic: automatic, requireBackupEnabled: false,
                                                  syncPermission: { self.transferPermitted(backup, automatic: automatic) }) { progress in
             let root = try ProjectSyncIO.root(account: account)
             let manifest = try ProjectSyncIO.readManifest(head, root: root)
@@ -770,10 +770,10 @@ final class ProjectSyncCoordinator: ObservableObject {
               let project = library.projects.first(where: { $0.id == projectID }),
               let head = graphs[projectID]?.heads.first, let account = ledger.account,
               let fp = link.fingerprint, try input(project, library: library).1 == fp else {
-            throw ProjectSyncPolicyError(key: "동기화가 완료된 최신 프로젝트만 이 기기에서 제거할 수 있습니다.")
+            throw ProjectSyncPolicyError(key: AppString.onlyFullySyncedUpToDateProjectsCanBeRemovedFromThisDevice.rawValue)
         }
         let accountEpoch = epoch
-        try await backup.transfer("동기화 데이터 확인 중…", requireBackupEnabled: false,
+        try await backup.transfer(AppString.verifyingSyncedData.rawValue, requireBackupEnabled: false,
                                   syncPermission: { self.transferPermitted(backup, automatic: false) }) { _ in
             let root = try ProjectSyncIO.root(account: account)
             let manifest = try ProjectSyncIO.readManifest(head, root: root)
@@ -818,7 +818,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         let record = ProjectSyncRevision(projectID: selected.projectID, deviceID: backup.deviceID,
             parents: graph.heads.map(\.id), name: selected.name, bytes: selected.bytes,
             manifestID: selected.manifestID, deleted: restoring ? false : selected.deleted, deviceKind: backup.syncDeviceKind)
-        try await backup.transfer("동기화 버전 확정 중…", requireBackupEnabled: false, syncPermission: { self.transferPermitted(backup, automatic: false) }) { _ in
+        try await backup.transfer(AppString.confirmingSyncVersion.rawValue, requireBackupEnabled: false, syncPermission: { self.transferPermitted(backup, automatic: false) }) { _ in
             let root = try ProjectSyncIO.root(account: account)
             let manifest = try ProjectSyncIO.readManifest(selected, root: root)
             guard try ProjectBackupCloud.complete(manifest, root: root) else { throw ProjectBackupError.uploadPending }
@@ -861,7 +861,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         let record = ProjectSyncRevision(projectID: selected.projectID, deviceID: backup.deviceID, parents: [selected.id],
             name: selected.name, bytes: selected.bytes, manifestID: selected.manifestID, deleted: true,
             deviceKind: backup.syncDeviceKind)
-        try await backup.transfer("동기화 버전 확정 중…", requireBackupEnabled: false, syncPermission: { self.transferPermitted(backup, automatic: false) }) { _ in
+        try await backup.transfer(AppString.confirmingSyncVersion.rawValue, requireBackupEnabled: false, syncPermission: { self.transferPermitted(backup, automatic: false) }) { _ in
             let root = try ProjectSyncIO.root(account: account)
             // 이미 게시된 payload를 참조하는 삭제 marker만 기록. 미디어를 다운로드하지 않는다.
             try ProjectSyncIO.writeRevision(record, root: root)
@@ -880,7 +880,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         guard let account = ledger.account else { throw ProjectBackupError.unavailable }
         let staging = library.backupStagingURL()
         defer { try? FileManager.default.removeItem(at: staging) }
-        let result = try await backup.transfer("프로젝트 복원 중…", requireBackupEnabled: false, syncPermission: { self.transferPermitted(backup, automatic: false) }) { progress in
+        let result = try await backup.transfer(AppString.restoringProject.rawValue, requireBackupEnabled: false, syncPermission: { self.transferPermitted(backup, automatic: false) }) { progress in
             let root = try ProjectSyncIO.root(account: account)
             let manifest = try ProjectSyncIO.readManifest(record, root: root)
             return try ProjectBackupCloud.restore(manifest, root: root, staging: staging, progress: progress)
@@ -901,13 +901,13 @@ func syncErrorDescription(_ error: Error) -> String {
     guard let failure = error as? ProjectBackupError else { return error.localizedDescription }
     let key: String
     switch failure {
-    case .unavailable: key = "iCloud 동기화를 사용할 수 없습니다."
-    case .invalid: key = "동기화 데이터가 손상되었거나 지원하지 않는 버전입니다."
-    case .missing: key = "동기화에 필요한 미디어를 찾지 못했습니다."
-    case .changed: key = "프로젝트가 변경되었습니다. 다시 동기화해 주세요."
-    case .storage: key = "동기화에 필요한 저장 공간이 부족합니다."
-    case .busy: key = "다른 작업 종료 대기"
-    case .uploadPending: key = "iCloud 저장이 완료되지 않았습니다."
+    case .unavailable: key = AppString.icloudSyncIsUnavailable.rawValue
+    case .invalid: key = AppString.syncDataIsDamagedOrUsesAnUnsupportedVersion.rawValue
+    case .missing: key = AppString.mediaRequiredForSyncCouldNotBeFound.rawValue
+    case .changed: key = AppString.theProjectHasChangedSyncAgain.rawValue
+    case .storage: key = AppString.notEnoughStorageSpaceToSync.rawValue
+    case .busy: key = AppString.waitingForAnotherOperationToFinish.rawValue
+    case .uploadPending: key = AppString.savingToIcloudHasNotFinished.rawValue
     case .editingActive, .unsupportedAssets: return error.localizedDescription
     }
     return FrameLocalization.text(key)

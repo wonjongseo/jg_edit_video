@@ -69,12 +69,12 @@ extension EditorView {
             // 실제 새 합성 준비(초기 불러오기/편집 변경)의 로딩 표시는 유지합니다.
             if trimDragClipID == nil && pipTrimID == nil && previewError == nil &&
                 previewLoading && previewStillImage == nil && (previewCanvas.width <= 0 || player.currentItem == nil) {
-                ProgressView().tint(.white).accessibilityLabel(FrameLocalization.text("미리보기 준비 중"))
+                ProgressView().tint(.white).accessibilityLabel(AppString.preparingPreview_e217de.localized)
             } else if trimDragClipID == nil && pipTrimID == nil, let previewError {
                 VStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle").font(.title2)
                     Text(FrameLocalization.text(previewError)).font(.footnote).multilineTextAlignment(.center)
-                    Button(FrameLocalization.text("미리보기 다시 불러오기")) { refreshPreview() }
+                    Button(AppString.reloadPreview.localized) { refreshPreview() }
                         .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 }.foregroundStyle(.white).padding(16)
                     .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14)).padding()
@@ -82,7 +82,7 @@ extension EditorView {
                 VStack {
                     Spacer()
                     Button { refreshPreview() } label: {
-                        Label(FrameLocalization.text(stillError) + FrameLocalization.text(" · 다시 불러오기"), systemImage: "arrow.clockwise")
+                        Label(FrameLocalization.text(stillError) + AppString.reload_581f1c.localized, systemImage: "arrow.clockwise")
                             .font(.system(size: 10, weight: .medium)).multilineTextAlignment(.center)
                             .padding(8).foregroundStyle(.white)
                             .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
@@ -91,19 +91,19 @@ extension EditorView {
                 }.padding(8)
             }
             VStack { HStack {
-                Text(verbatim: canvasDisplayRatio ?? FrameLocalization.text("원본 비율")).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                Text(verbatim: canvasDisplayRatio ?? AppString.originalAspectRatio.localized).font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .padding(7).foregroundStyle(.white).background(.black.opacity(0.6), in: Capsule())
                 Spacer(minLength: 4)
                 if showPreviewAspectControl {
                     Button { previewAspectLocked.toggle() } label: {
-                        Label(FrameLocalization.text("비율"), systemImage: previewAspectLocked ? "lock.fill" : "lock.open")
+                        Label(AppString.aspectRatio_4f2b88.localized, systemImage: previewAspectLocked ? "lock.fill" : "lock.open")
                             .font(.system(size: 11,weight:.semibold))
                             .foregroundStyle(previewAspectLocked ? AppTheme.accent : .white)
                             .padding(.horizontal,8).frame(minHeight:44)
                     }.buttonStyle(.plain)
                         .disabled(previewObjectDraft != nil)
-                        .accessibilityLabel(FrameLocalization.text("가로세로 비율 유지"))
-                        .accessibilityValue(previewAspectLocked ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
+                        .accessibilityLabel(AppString.keepAspectRatio.localized)
+                        .accessibilityValue(previewAspectLocked ? AppString.on.localized : AppString.off.localized)
                 }
                 if colorDraft != nil { colorPreviewCompareControls }
             }; Spacer(); HStack {
@@ -114,8 +114,8 @@ extension EditorView {
                         .frame(width: 44, height: 44)
                         .background(.black.opacity(0.45), in: Circle())
                 }.buttonStyle(.plain)
-                    .accessibilityLabel(FrameLocalization.text("경계선"))
-                    .accessibilityValue(showCanvasBoundary ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
+                    .accessibilityLabel(AppString.guides.localized)
+                    .accessibilityValue(showCanvasBoundary ? AppString.on.localized : AppString.off.localized)
                     .accessibilityAddTraits(showCanvasBoundary ? .isSelected : [])
                     .accessibilityIdentifier("editor.preview.boundary")
                 Spacer(minLength: 4)
@@ -124,7 +124,7 @@ extension EditorView {
                         .foregroundStyle(.white).frame(width: 44, height: 44)
                         .background(.black.opacity(0.45), in: Circle())
                 }.disabled(previewObjectDraft != nil || motionDraft != nil || advancedVisualDraft != nil || usesDedicatedTrackWorkspace || (audioMode && (recorder != nil || audioBusy)))
-                    .accessibilityLabel(FrameLocalization.text("전체 화면 미리보기"))
+                    .accessibilityLabel(AppString.fullscreenPreview.localized)
             } }.padding(12)
         }.clipped().accessibilityIdentifier("editor.preview")
     }
@@ -170,7 +170,7 @@ extension EditorView {
            playhead >= layer.start, playhead < layer.start+layer.clip.duration { return true }
         if let item = project.canvasOverlays.first(where:{$0.id == overlaySelection}), item.text == nil,
            item.locked != true, item.hidden != true, item.interval(duration:project.duration).contains(playhead),
-           !stickerMode || stickerTab == "조절" { return true }
+           !stickerMode || stickerTab == .stickerAdjust { return true }
         return false
     }
 
@@ -212,7 +212,7 @@ extension EditorView {
                 }
             })
         }.allowsHitTesting(!previewLoading && previewError == nil && !showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
-                           !usesDedicatedTrackWorkspace && !(activeTool == "오디오" && selectedAudioCue != nil && audioTimelineTool != nil))
+                           !usesDedicatedTrackWorkspace && !(activeTool == .audio && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of:previewObjectMoveActive) { _,active in
             if !active { DispatchQueue.main.async {
                 if !previewObjectMoveActive, previewObjectDraft?.operation == .move { cancelDirectPreviewTransform() }
@@ -233,20 +233,20 @@ extension EditorView {
         let target = TrackKind.overlay(item.id)
         let selected = motionDraft == nil && overlaySelection == item.id
         let moving = previewObjectDraft?.target == target
-        let editingTab: String? = editingOverlay == item.id ? (textMode ? textTab : stickerMode ? stickerTab : nil) : nil
+        let editingTab: EditorPanelTab? = editingOverlay == item.id ? (textMode ? textTab : stickerMode ? stickerTab : nil) : nil
         let isAnimationPreview = animationDraftPreview && editingOverlay == item.id
         let guide = PreviewSelectionPolicy.mode(selected:selected,playing:wantsPlayback,fullScreen:showFullPreview,
-            animating:isAnimationPreview,tab:editingTab == "변형" ? "조절" : editingTab,moving:moving,canResize:item.locked != true)
+            animating:isAnimationPreview,tab:editingTab == .transform ? .stickerAdjust : editingTab,moving:moving,canResize:item.locked != true)
         let animation: OverlayAnimationState = {
             if !wantsPlayback && overlayDraftMode && editingOverlay == item.id {
                 if !isAnimationPreview {
-                    if stickerMode && stickerTab == "컬렉션" && !moving {
+                    if stickerMode && stickerTab == .collection && !moving {
                         return StickerPackLibrary.motion(for:item,elapsed:textAnimationPreviewTime)
                     }
                     return OverlayAnimationState()
                 }
                 if overlayAnimationScrubbing { return OverlayAnimationState.value(for:item,time:time,duration:editorDuration) }
-                let part: OverlayAnimationState.PreviewPart = animationTab == "아웃" ? .exit : animationTab == "루프" ? .loop : .entrance
+                let part: OverlayAnimationState.PreviewPart = animationTab == .exit ? .exit : animationTab == .loop ? .loop : .entrance
                 return OverlayAnimationState.preview(for:item,elapsed:textAnimationPreviewTime,duration:editorDuration,part:part)
             }
             return OverlayAnimationState.value(for:item,time:time,duration:editorDuration)
@@ -266,7 +266,7 @@ extension EditorView {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     if textMode {
-                        if editingOverlay == item.id && textTab != "변형" { textTab = "입력"; textFocused = true }
+                        if editingOverlay == item.id && textTab != .transform { textTab = .input; textFocused = true }
                         return
                     }
                     if stickerMode { return }
@@ -283,7 +283,7 @@ extension EditorView {
                 // 텍스트 상자 탭만 기존 폭/높이 손잡이로 정밀 편집합니다.
                 // 일반 선택과 스티커 조절은 네 모서리 자체를 크기 조절 핸들로 사용합니다.
                 directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas,
-                    cornersOnly:editingTab != "텍스트 상자")
+                    cornersOnly:editingTab != .textBox)
             }
         }.frame(width:canvas.width,height:canvas.height)
     }
@@ -453,7 +453,7 @@ extension EditorView {
         guard textMode, editingOverlay == item.id, item.text?.isEmpty == true else { return item }
         var preview = item
         // 빈 입력란에서도 스타일을 미리 확인할 수 있으며 실제 저장값은 변경하지 않습니다.
-        preview.text = FrameLocalization.text("텍스트 입력", language: editorLocale.identifier)
+        preview.text = AppString.textInput.localized( language: editorLocale.identifier)
         return preview
     }
 
