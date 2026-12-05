@@ -9,7 +9,7 @@
 | iOS/iPadOS | `ca-app-pub-9712392194582442~4405398726` | `ca-app-pub-9712392194582442/4854001613` | `ca-app-pub-9712392194582442/9723184914` | `ca-app-pub-9712392194582442/6513346451` |
 | Android (ID 기록만, SDK 미연동) | `ca-app-pub-9712392194582442~3732491636` | `ca-app-pub-9712392194582442/8344643730` | `ca-app-pub-9712392194582442/6170952715` | `ca-app-pub-9712392194582442/4219576794` |
 
-iOS Google Mobile Ads SDK Swift Package 13.13.0 고정. UMP를 통해 실제 요청 전 동의 상태를 확인. Mac Catalyst는 광고 비활성화(패키지 해석/링크 회귀 확인 필요).
+iOS Google Mobile Ads SDK Swift Package 13.13.0 및 호환 UMP 3.1.0을 공유 `Package.resolved`로 고정(공식 Git 태그 및 manifest 확인). UMP를 통해 실제 요청 전 동의 상태를 확인. Mac Catalyst는 광고 비활성화(패키지 해석/링크 회귀 확인 필요).
 
 | iOS 실행 구성 | Bundle ID | 광고 |
 |---|---|---|
@@ -42,3 +42,17 @@ DevelopmentLite에서 Google의 공식 iOS 샘플 App ID `ca-app-pub-39402560999
 - 광고 표시 자체는 Google 응답·동의·네트워크·정책에 따라 성공하지 않을 수 있다. 배너/전면 광고 배치 관련 최신 정책 및 실기기 접근성 검수 필수. Android 광고 SDK 및 Android 동등 UI는 추후 별도 구현.
 
 공식 참고: [iOS SDK](https://developers.google.com/admob/ios/quick-start), [테스트 광고](https://developers.google.com/admob/ios/test-ads), [네이티브](https://developers.google.com/admob/ios/native/advanced), [배너](https://developers.google.com/admob/ios/banner), [전면](https://developers.google.com/admob/ios/interstitial), [개인정보](https://developers.google.com/admob/ios/privacy).
+
+
+## QA-43b — Xcode Missing package product 'GoogleMobileAds'
+
+Git으로 처음 패키지를 추가하거나 변경한 뒤 기존 Xcode 창이 열린 상태면 패키지 해석이 필요할 수 있다. `Package.resolved`가 공식 두 패키지의 버전/리비전을 고정한다. 이미 등록된 패키지를 중복 추가하지 않는다.
+
+1. Xcode를 완전히 종료하고 저장소 루트에서 실행:
+
+```bash
+xcodebuild -resolvePackageDependencies -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite
+```
+
+2. 성공하면 Xcode를 다시 열고 DevelopmentLite 빌드. 실패하면 Xcode의 File > Packages > Reset Package Caches 후 Resolve Package Versions를 실행하여 다시 시도한다. GitHub 및 SDK 바이너리 배포 서버에 접근 가능해야 한다.
+3. 재실패 시 패키지 해석 명령의 최초 오류와 전체 출력 확인. 제품명/태그는 공식 manifest와 일치하나 Linux 정적 검사로 실제 Xcode 해석·다운로드 성공까지 확인할 수 없다.

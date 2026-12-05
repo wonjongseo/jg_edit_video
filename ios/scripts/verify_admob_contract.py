@@ -1,5 +1,6 @@
 """QA-43: build isolation and placement invariants (not a substitute for device QA)."""
 from pathlib import Path
+import json
 import plistlib
 import re
 import xml.etree.ElementTree as ET
@@ -42,6 +43,37 @@ assert 'kind = exactVersion; version = 13.13.0;' in project
 assert 'platformFilter = ios; productRef' in project
 assert 'productName = GoogleMobileAds;' in project
 assert project.count("FrameAds.swift in Sources") == 2
+
+# Resolve the same checked-in dependency graph on fresh Xcode installations.
+lock = json.loads((root / "VideoEditApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())
+assert lock["version"] in (2, 3)
+pins = {pin["identity"]: pin for pin in lock["pins"]}
+assert set(pins) == {
+    "swift-package-manager-google-mobile-ads",
+    "swift-package-manager-google-user-messaging-platform",
+}
+for identity, version, revision in (
+    ("swift-package-manager-google-mobile-ads", "13.13.0", "1e305d74a0edcc8d74f7f2cae7a267e36d722ca2"),
+    ("swift-package-manager-google-user-messaging-platform", "3.1.0", "13b248eaa73b7826f0efb1bcf455e251d65ecb1b"),
+):
+    pin = pins[identity]
+    assert pin["kind"] == "remoteSourceControl"
+    assert pin["location"] == f"https://github.com/googleads/{identity}.git"
+    assert pin["state"] == {"version": version, "revision": revision}
+# Check the whole project → package → product → target/framework phase chain.
+package_ref = re.search(r'([A-F0-9]{24}) /\* XCRemoteSwiftPackageReference [^*]+\*/ = \{\s*isa = XCRemoteSwiftPackageReference;\s*repositoryURL = "([^"]+)";', project)
+assert package_ref and package_ref[2] == pins["swift-package-manager-google-mobile-ads"]["location"]
+assert re.search(r"packageReferences = \(\s*" + package_ref[1] + r"\s*/\*", project)
+product_ref = re.search(r"([A-F0-9]{24}) /\* GoogleMobileAds \*/ = \{\s*isa = XCSwiftPackageProductDependency;\s*package = " + package_ref[1] + r"[^;]*;\s*productName = GoogleMobileAds;", project)
+assert product_ref
+assert re.search(r"packageProductDependencies = \(\s*" + product_ref[1] + r"\s*/\*", project)
+build_ref = re.search(r"([A-F0-9]{24}) /\* GoogleMobileAds in Frameworks \*/ = \{isa = PBXBuildFile; platformFilter = ios; productRef = " + product_ref[1], project)
+assert build_ref
+phase_ref = re.search(r"([A-F0-9]{24}) /\* Frameworks \*/ = \{\s*isa = PBXFrameworksBuildPhase;\s*buildActionMask = [0-9]+;\s*files = \(\s*" + build_ref[1], project)
+assert phase_ref
+target = re.search(r"isa = PBXNativeTarget;(?:(?!isa = PBXNativeTarget;).)*?name = VideoEditApp;", project, re.S)
+assert target and phase_ref[1] in target[0]
+print("QA-43b package pin and target product reference graph: OK")
 for unit in ("2934735716", "2435281174", "3986624511", "4411468910"):
     assert f"ca-app-pub-3940256099942544/{unit}" in ads
 for unit in ("4854001613", "9723184914", "6513346451"):
