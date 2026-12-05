@@ -2922,3 +2922,8 @@
 "네온" = "Néon";
 "뉴스" = "Actualités";
 "골드" = "Or";
+
+"지원하는 음성이 없습니다." = "Aucune voix compatible disponible.";
+
+"애니메이션이 너무 길거나 복잡합니다. 표시 구간을 나눈 후 키프레임을 편집해 주세요." = "L’animation est trop longue ou complexe. Divisez sa plage d’affichage avant de modifier les images clés.";
+"기존 키프레임과 선택한 효과가 함께 적용됩니다." = "Les images clés existantes et l’effet sélectionné sont appliqués ensemble.";

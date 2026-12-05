@@ -133,8 +133,9 @@ extension EditorView {
             }
             project.overlays = final
         }
+        let returnToMore = textTab == "변형"
         textMode = false; editingOverlay = nil; textPreviousSelection = nil
-        contextualMoreTrack = nil
+        contextualMoreTrack = returnToMore ? selectedTrack : nil
         persist()
     }
 
@@ -242,7 +243,7 @@ extension EditorView {
             }
             Divider()
             // 입력 중에는 키보드 공간을 확보하고 나머지 도구는 닫을 때 복원합니다.
-            if !textUsesSoftwareKeyboardLayout {
+            if !textUsesSoftwareKeyboardLayout && textTab != "변형" {
             ScrollViewReader { tabs in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
@@ -286,7 +287,9 @@ extension EditorView {
                 }
                 }.scrollIndicators(.visible)
             } else if let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
-                textDesignResetRow
+                if textTab == "변형" {
+                    EditorResetRow { updateOverlayDraft { $0.resetOverlayTransform(includePosition: true) } }
+                } else { textDesignResetRow }
                 if scrollOptions {
                     ScrollView(.vertical, showsIndicators: true) { textFormatOptions(item) }
                         .id(textTab == "애니메이션" ? textTab + ":" + animationTab : textTab)
@@ -357,7 +360,9 @@ extension EditorView {
 
     func textFormatOptions(_ item: CanvasOverlay) -> some View {
         VStack(spacing: 7) {
-            if textTab == "스타일" {
+            if textTab == "변형" {
+                overlayTransformControls(item, includePosition: true).padding(.horizontal, 12).id("transform")
+            } else if textTab == "스타일" {
                 textStylePanel(item).id("style")
             } else if textTab == "색상" {
                 textColorOptions(item).id("colors")
@@ -378,37 +383,8 @@ extension EditorView {
                 textBoxDesignPanel(item).id("box.design")
             } else if textTab == "고급" {
                 textCurveDesignPanel(item).id("curve.design")
-            } else {
-                if textTab == "애니메이션" {
-                    HStack(spacing: 6) {
-                        ForEach([("인", "시작"), ("아웃", "종료"), ("루프", "반복")], id: \.0) { value, label in
-                            textSegment(label, selected: animationTab == value) {
-                                animationTab = value
-                                browseMemory.textAnimationTab = value
-                                restartOverlayAnimationPreview()
-                            }
-                        }
-                    }.padding(.horizontal, 12).padding(.top, 8).id("animation.tabs")
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        switch textTab {
-                        case "정렬": textAlignmentOptions(item)
-                        case "애니메이션": textAnimationOptions(item)
-                        default: EmptyView()
-                        }
-                    }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 5)
-                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.options", category: textTab == "애니메이션" ? animationTab : textTab), anchor: .leading).id("options")
-                if textTab == "애니메이션" {
-                    textAnimationTiming(item).id("timing")
-                    replayOverlayAnimationButton.id("animation.replay")
-                    Button("저장 후 키프레임 편집",systemImage:"diamond") {
-                        let id = item.id
-                        finishTextMode(save:true)
-                        beginMotionEditor(target: .overlay(id))
-                    }.font(.system(size:12,weight:.semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
-                      .disabled(titleDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || item.locked == true)
-                }
+            } else if textTab == "애니메이션" {
+                overlayAnimationPanel(item, sticker: false)
             }
         }.scrollTargetLayout().padding(.bottom, 8)
     }

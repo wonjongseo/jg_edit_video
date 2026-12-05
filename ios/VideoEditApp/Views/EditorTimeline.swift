@@ -1632,7 +1632,9 @@ extension EditorView {
                 }.stroke(AppTheme.accent.opacity(0.85),style:StrokeStyle(lineWidth:1.5,dash:[3,2]))
                     .allowsHitTesting(false)
             }
-            ForEach(visible,id: \.self) { time in
+            let displayKeys = TimelineVisualKeyTimes.displayMarkers(visible, pointsPerSecond: pps,
+                preferred: [playhead] + (timelineKeyframeSnap.latched.map { [$0] } ?? []))
+            ForEach(displayKeys,id: \.self) { time in
                 let x = TimelineVisualKeyTimes.x(time: time, start: display.lowerBound, pointsPerSecond: pps)
                 let snapped = timelineKeyframeSnap.latched == time
                 if active {

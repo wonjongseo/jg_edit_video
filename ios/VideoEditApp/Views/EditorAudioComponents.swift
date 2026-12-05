@@ -648,7 +648,10 @@ struct EditorSelectionTimeStrip: View {
                     Rectangle().fill(AppTheme.accent.opacity(0.12))
                         .frame(width: geo.size.width * CGFloat(f))
                     Canvas { context,size in
-                        for key in keys where key.isFinite && range.contains(key) {
+                        let visible = keys.filter { $0.isFinite && range.contains($0) }.sorted()
+                        let displayed = TimelineVisualKeyTimes.displayMarkers(visible, pointsPerSecond: size.width / CGFloat(duration),
+                            preferred: [displayedTime] + (snap.latched.map { [$0] } ?? []))
+                        for key in displayed {
                             let x = size.width * CGFloat(fraction(key))
                             let radius: CGFloat = snap.latched == key ? 6 : 4
                             let y = size.height / 2

@@ -1302,8 +1302,8 @@ final class SpeechFileWriter {
     private var file: AVAudioFile?
     private var finished = false
 
-    func render(text: String, language: String, destination: URL) async throws {
-        guard let voice = AVSpeechSynthesisVoice(language: language) else { throw CaptionRecognitionError.voiceUnavailable }
+    func render(text: String, voiceIdentifier: String, destination: URL) async throws {
+        guard let voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier) else { throw CaptionRecognitionError.voiceUnavailable }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

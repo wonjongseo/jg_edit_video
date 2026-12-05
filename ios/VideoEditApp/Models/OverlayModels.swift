@@ -183,6 +183,8 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var scaleMotion: [MotionPoint]? = nil
     var rotationMotion: [MotionPoint]? = nil
     var opacityMotion: [MotionPoint]? = nil
+    // 프리셋에서 변환한 크기는 35% 미만/200% 초과도 그대로 렌더링합니다.
+    var extendedMotionScale: Bool? = nil
     var motionExtras: VisualMotionTracks? = nil
     // Optional for backward-compatible decoding. This is a timeline row, not a compositing layer.
     var textTrackID: UUID? = nil
@@ -263,7 +265,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         return design
     }
 
-    var safeScale: Double { min(2, max(0.35, scale ?? 1)) }
+    var safeScale: Double { min(overlayScaleRange.upperBound, max(overlayScaleRange.lowerBound, scale ?? 1)) }
     var safeOpacity: Double { min(1, max(0, opacity ?? 1)) }
     var safeRotation: Double { rotation ?? 0 }
     var label: String {
@@ -295,7 +297,22 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         guard let width = stickerStrokeWidth, width.isFinite else { return 0 }
         return min(0.12, max(0, width))
     }
-    func scale(at time: Double) -> Double { min(2, max(0.35, MotionPoint.position(scaleMotion, at: time, fallback: CGPoint(x: safeScale, y: 0)).x)) }
+    var overlayScaleRange: ClosedRange<Double> { extendedMotionScale == true ? 0.05...4 : 0.35...2 }
+    func scale(at time: Double) -> Double {
+        min(overlayScaleRange.upperBound, max(overlayScaleRange.lowerBound,
+            MotionPoint.position(scaleMotion, at: time, fallback: CGPoint(x: safeScale, y: 0)).x))
+    }
+    mutating func resetOverlayTransform(includePosition: Bool) {
+        scale = nil; rotation = nil; opacity = nil; axisScaleX = nil; axisScaleY = nil
+        extendedMotionScale = nil
+        var tracks = visualTracks
+        for channel in [VisualMotionChannel.scale, .scaleX, .scaleY, .rotation, .opacity] { tracks[channel] = nil }
+        if includePosition {
+            x = 0.5; y = 0.5
+            for channel in [VisualMotionChannel.position, .positionX, .positionY] { tracks[channel] = nil }
+        }
+        visualTracks = tracks
+    }
     func rotation(at time: Double) -> Double { MotionPoint.position(rotationMotion, at: time, fallback: CGPoint(x: safeRotation, y: 0)).x }
     func opacity(at time: Double) -> Double { min(1, max(0, MotionPoint.position(opacityMotion, at: time, fallback: CGPoint(x: safeOpacity, y: 0)).x)) }
     // 일반 편집에서는 기존 움직임 전체를 조정하고 새로운 키는 생성하지 않습니다.
@@ -306,7 +323,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
         x = value.x; y = value.y
     }
     mutating func setScale(_ value: Double, at time: Double) {
-        scaleMotion = MotionPoint.offsetting(scaleMotion,at:time,to:CGPoint(x:value,y:0),fallback:CGPoint(x:safeScale,y:0),xRange:0.35...2)
+        scaleMotion = MotionPoint.offsetting(scaleMotion,at:time,to:CGPoint(x:value,y:0),fallback:CGPoint(x:safeScale,y:0),xRange:overlayScaleRange)
         scale = value
     }
     mutating func setRotation(_ value: Double, at time: Double) {

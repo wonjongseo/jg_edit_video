@@ -114,6 +114,7 @@ struct EditorView: View {
     @State var trackingOverlay = false
     @State var processingPitch = false
     @State var generatingSpeech = false
+    @State var speechGenerationItem: CanvasOverlay?
     @State var generatingCaptions = false
     @State var captionProgress: Double? = nil
     @State var captionError: String?
@@ -1153,6 +1154,13 @@ struct EditorView: View {
             SubtitleGroupManager(items: project.canvasOverlays, duration: project.duration,
                 initialGroupID: initialSubtitleGroupID, onAction: applySubtitleGroupAction,
                 onRetranslate: requestSubtitleGroupRetranslation, onExport: requestSubtitleGroupExport)
+        }
+        .sheet(item: $speechGenerationItem) { item in
+            SpeechGenerationView(item: item) { voiceIdentifier in
+                guard let current = project.canvasOverlays.first(where: { $0.id == item.id }),
+                      current.locked != true, current.hidden != true else { return }
+                generateSpeech(for: current, voiceIdentifier: voiceIdentifier)
+            }
         }
         .sheet(isPresented: $showSubtitleTranslation, onDismiss: { subtitleReplacementGroup = nil }) {
             #if !targetEnvironment(macCatalyst) || compiler(>=6.2)

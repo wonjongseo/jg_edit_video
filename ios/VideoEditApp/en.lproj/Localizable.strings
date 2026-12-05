@@ -2922,3 +2922,8 @@
 "네온" = "Neon";
 "뉴스" = "News";
 "골드" = "Gold";
+
+"지원하는 음성이 없습니다." = "No supported voices are available.";
+
+"애니메이션이 너무 길거나 복잡합니다. 표시 구간을 나눈 후 키프레임을 편집해 주세요." = "The animation is too long or complex. Split its visible range before editing keyframes.";
+"기존 키프레임과 선택한 효과가 함께 적용됩니다." = "Existing keyframes and the selected effect are applied together.";

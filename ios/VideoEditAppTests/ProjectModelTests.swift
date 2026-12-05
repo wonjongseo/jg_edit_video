@@ -6675,6 +6675,95 @@ final class ProjectModelTests: XCTestCase {
         [state.opacity, state.scale, state.x, state.y, state.rotation]
     }
 
+    func testOverlayAnimationConversionMatchesRenderedPoseAndPreservesUnrelatedKeys() throws {
+        var item = CanvasOverlay(text: "FRAME", x: 0.5, y: 0.6, visibleFrom: 2, visibleUntil: 8)
+        item.scale = 0.4
+        item.animationIn = "pop"; item.animationOut = "fade"; item.animationLoop = "wiggle"
+        item.motion = [MotionPoint(time: 1, x: 0.4, y: 0.6),
+                       MotionPoint(time: 3, x: 0.5, y: 0.6, easing: "easeInOut"),
+                       MotionPoint(time: 6, x: 0.7, y: 0.4),
+                       MotionPoint(time: 9, x: 0.8, y: 0.4)]
+        var sourceTracks = item.visualTracks
+        sourceTracks[.textFillOpacity] = [MotionPoint(time: 3, x: 0.4, y: 0)]
+        item.visualTracks = sourceTracks
+        let converted = try XCTUnwrap(item.convertedAnimationTracks(duration: 10))
+        XCTAssertEqual(converted[.textFillOpacity], sourceTracks[.textFillOpacity])
+        XCTAssertTrue(converted.position?.contains(item.motion![0]) == true)
+        XCTAssertTrue(converted.position?.contains(item.motion![3]) == true)
+        XCTAssertTrue(converted.position?.contains { $0.time == 3 } == true)
+        XCTAssertTrue(converted.times(in: 2...8).contains(2))
+        XCTAssertTrue(converted.times(in: 2...8).contains(8))
+        var project = EditProject(name: "Animation", clips: [EditClip(fileName: "clip.mov", sourceDuration: 10, end: 10)])
+        project.overlays = [item]
+        var draft = VisualMotionDraft(target: .overlay(item.id), label: "Text", timelineStart: 2, duration: 6,
+            origin: 2, rate: 1, fallback: item.motionValue(at: 2), tracks: sourceTracks, storageEnd: 8)
+        draft.tracks = converted; draft.convertsOverlayAnimation = true; draft.extendsOverlayScale = true
+        let baked = try XCTUnwrap(draft.applying(to: project).canvasOverlays.first)
+        XCTAssertNil(baked.animationIn); XCTAssertNil(baked.animationOut); XCTAssertNil(baked.animationLoop)
+        XCTAssertEqual(baked.convertedAnimationTracks(duration: 10), nil)
+        XCTAssertEqual(project.canvasOverlays.first, item) // 원본은 취소 시 유지
+        for frame in 0...360 {
+            let time = 2 + Double(frame) / 60
+            let before = item.motionValue(at: time)
+            let effect = OverlayAnimationState.value(for: item, time: time, duration: 10)
+            let after = baked.motionValue(at: time)
+            XCTAssertEqual(after.position.x, before.position.x + effect.x, accuracy: 0.001)
+            XCTAssertEqual(after.position.y, before.position.y + effect.y, accuracy: 0.001)
+            XCTAssertEqual(after.scale, before.scale * effect.scale, accuracy: 0.004)
+            XCTAssertEqual(after.rotation, before.rotation + effect.rotation, accuracy: 0.3)
+            XCTAssertEqual(after.opacity, before.opacity * effect.opacity, accuracy: 0.004)
+        }
+        let roundTrip = try JSONDecoder.projectDecoder.decode(CanvasOverlay.self, from: JSONEncoder.projectEncoder.encode(baked))
+        XCTAssertEqual(roundTrip, baked)
+    }
+
+    func testOverlayAnimationConversionKeepsSplitPhaseAndUnwrappedRotation() throws {
+        var item = CanvasOverlay(text: "FRAME", x: 0.5, y: 0.5, visibleFrom: 5, visibleUntil: 9)
+        item.animationReference = OverlayAnimationReference(start: 0, end: 30)
+        item.animationLoop = "rotate"; item.animationLoopSpeed = 2
+        let tracks = try XCTUnwrap(item.convertedAnimationTracks(duration: 30))
+        XCTAssertEqual(tracks.rotation?.first?.time, 5)
+        XCTAssertEqual(tracks.rotation?.last?.time, 9)
+        for frame in 0...240 {
+            let time = 5 + Double(frame) / 60
+            let expected = OverlayAnimationState.value(for: item, time: time, duration: 30).rotation
+            let actual = tracks.value(at: time, fallback: VisualMotionValue()).rotation
+            XCTAssertEqual(cos(actual * .pi / 180), cos(expected * .pi / 180), accuracy: 0.004)
+            XCTAssertEqual(sin(actual * .pi / 180), sin(expected * .pi / 180), accuracy: 0.004)
+        }
+        item.animationLoop = "shake"; item.visibleFrom = 0; item.visibleUntil = 1800
+        item.animationReference = nil
+        XCTAssertNil(item.convertedAnimationTracks(duration: 1800))
+        XCTAssertEqual(item.animationLoop, "shake")
+    }
+
+    func testDenseAnimationMarkersCoalesceOnlyAtDisplayScale() {
+        let times = (0...1000).map { Double($0) / 100 }
+        let displayed = TimelineVisualKeyTimes.displayMarkers(times, pointsPerSecond: 20, preferred: [4.25])
+        XCTAssertLessThan(displayed.count, 100)
+        XCTAssertTrue(displayed.contains(4.25))
+        XCTAssertTrue(displayed.allSatisfy { times.contains($0) })
+        XCTAssertEqual(TimelineVisualKeyTimes.displayMarkers(times, pointsPerSecond: 1000, preferred: []), times)
+        XCTAssertEqual(TimelineVisualKeyTimes.markers(in: times, range: 0...10).count, 1001)
+    }
+
+    func testOverlayTransformResetKeepsOtherChannelsAndStickerPosition() {
+        var item = CanvasOverlay(text: nil, x: 0.2, y: 0.7)
+        var tracks = VisualMotionTracks()
+        tracks[.position] = [MotionPoint(time: 0, x: 0.3, y: 0.7)]
+        tracks[.scale] = [MotionPoint(time: 0, x: 0.1, y: 0)]
+        tracks[.anchorX] = [MotionPoint(time: 0, x: 0.6, y: 0)]
+        item.visualTracks = tracks; item.extendedMotionScale = true
+        item.resetOverlayTransform(includePosition: false)
+        XCTAssertEqual(item.visualTracks.position, tracks.position)
+        XCTAssertEqual(item.visualTracks[.anchorX], tracks[.anchorX])
+        XCTAssertNil(item.scaleMotion)
+        XCTAssertNil(item.extendedMotionScale)
+        item.resetOverlayTransform(includePosition: true)
+        XCTAssertNil(item.motion)
+        XCTAssertEqual(item.x, 0.5); XCTAssertEqual(item.y, 0.5)
+    }
+
     func testNewAnimationsAndTiming() {
         var item = CanvasOverlay(text: "Sample", x: 0.5, y: 0.5)
         item.visibleFrom = 1

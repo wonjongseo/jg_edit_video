@@ -315,6 +315,23 @@ enum TimelineVisualKeyTimes {
         return times[first..<lo]
     }
 
+    // 반복 효과의 촘촘한 키도 보이는 해상도만큼만 그립니다. 실제 키·이동·스냅 목록은 변경하지 않습니다.
+    static func displayMarkers(_ times: [Double], pointsPerSecond: CGFloat, preferred: [Double]) -> [Double] {
+        guard times.count > 1, pointsPerSecond > 0, pointsPerSecond.isFinite else { return times }
+        let spacing = 6 / Double(pointsPerSecond)
+        var displayed: [Double] = []
+        for time in times {
+            if let last = displayed.last, time - last < spacing {
+                let candidateDistance = preferred.map { abs($0 - time) }.min() ?? .infinity
+                let lastDistance = preferred.map { abs($0 - last) }.min() ?? .infinity
+                if candidateDistance < lastDistance && candidateDistance < spacing / 2 {
+                    displayed[displayed.count - 1] = time
+                }
+            } else { displayed.append(time) }
+        }
+        return displayed
+    }
+
     static func x(time: Double, start: Double, pointsPerSecond: CGFloat) -> CGFloat {
         CGFloat(time - start) * pointsPerSecond
     }
