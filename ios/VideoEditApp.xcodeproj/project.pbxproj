@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F48000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F48000000000000000000002 /* Assets.xcassets */; };
 		E44000000000000000000001 /* AppString.swift in Sources */ = {isa = PBXBuildFile; fileRef = E44000000000000000000002 /* AppString.swift */; };
 		E44000000000000000000003 /* LocalizationKeys.json in Resources */ = {isa = PBXBuildFile; fileRef = E44000000000000000000004 /* LocalizationKeys.json */; };
 		AD4200000000000000000001 /* FrameAds.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4200000000000000000002 /* FrameAds.swift */; };
@@ -120,6 +121,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F48000000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E44000000000000000000002 /* AppString.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppString.swift; sourceTree = "<group>"; };
 		E44000000000000000000004 /* LocalizationKeys.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = LocalizationKeys.json; sourceTree = "<group>"; };
 		AD4200000000000000000002 /* FrameAds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameAds.swift; sourceTree = "<group>"; };
@@ -252,6 +254,7 @@
 		C00000000000000000000002 /* VideoEditApp */ = {
 			isa = PBXGroup;
 			children = (
+				F48000000000000000000002 /* Assets.xcassets */,
 				B00000000000000000000001 /* VideoEditAppApp.swift */,
 				E44000000000000000000002 /* AppString.swift */,
 				E44000000000000000000004 /* LocalizationKeys.json */,
@@ -504,6 +507,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				ABCDEF000000000000000001,
+				F48000000000000000000001 /* Assets.xcassets in Resources */,
 				F1A000000000000000000004 /* InfoPlist.strings in Resources */,
 				F1A000000000000000000002 /* Localizable.strings in Resources */,
 				E44000000000000000000003 /* LocalizationKeys.json in Resources */,
@@ -723,6 +727,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -754,6 +759,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -850,6 +856,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -881,6 +888,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -963,6 +971,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 6B7JBM5DS9;
 				GENERATE_INFOPLIST_FILE = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = VideoEditApp/Info.plist;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

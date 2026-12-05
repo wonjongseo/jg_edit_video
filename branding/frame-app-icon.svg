@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>FRAME — App Icon</title>
+  <rect width="1024" height="1024" fill="#000000"/>
+  <polygon fill="#FFFFFF" points="184,196 368,196 368,252 240,252 240,380 184,380"/>
+  <polygon fill="#FFFFFF" points="656,196 840,196 840,380 784,380 784,252 656,252"/>
+  <polygon fill="#FFFFFF" points="184,644 240,644 240,772 368,772 368,828 184,828"/>
+  <polygon fill="#FFFFFF" points="784,644 840,644 840,828 656,828 656,772 784,772"/>
+  <polygon fill="#7958E9" points="420,378 420,646 652,512"/>
+</svg>
