@@ -955,6 +955,17 @@ struct EditingPreviewSizeKey: PreferenceKey {
 }
 
 
+// 텍스트/스티커의 저장 좌표는 변경하지 않고 실제 영상 경계에서만 픽셀과 터치 영역을 제한합니다.
+struct EditorCanvasViewport: ViewModifier {
+    let size: CGSize
+
+    func body(content: Content) -> some View {
+        content.frame(width: size.width, height: size.height)
+            .clipped()
+            .contentShape(Rectangle())
+    }
+}
+
 // 선택 표시는 편집기의 오버레이일 뿐이며 아트워크 및 출력에는 들어가지 않습니다.
 enum PreviewSelectionPolicy {
     enum Mode: Equatable { case hidden, corners, resize }

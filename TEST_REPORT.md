@@ -429,3 +429,8 @@
 - 환경: Linux, Swift/Xcode 및 Apple 시뮬레이터/실기기 없음. `bash ios/scripts/run_static_regression.sh --baseline-ref HEAD` 전체 통과(7개 언어 strict, 패키징 4개/현지화 계약 6개, QA-39 정적 연결 및 1,120 수치 참조 케이스 포함).
 - 신규 XCTest: 프로젝트별 배율 저장/복원/삭제, 원본 프레임 및 리플 배속 매핑/곡선/PIP, 시각 설정별 커버 키. 기존 실제 트림/사진 디코드 시험에 회전 방향·크롭/스케일/불투명도/마스크의 픽셀 결과 검증 추가. 미실행.
 - 실제 Apple 빌드·기기 및 장시간 영상의 커버 렌더링 지연은 확인 전. iPhone/iPad/Mac 상세 초기화 고정 위치 및 개별 범위/확인/취소/Undo 검증 필요. Android 보류.
+
+
+## 2026-12-05 — v1.1.103 QA-40 (HOME-001, PREVIEW-001, TEXT-001, UX-012)
+- Linux에서 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref HEAD` 통과: 7 언어 strict 0 신규 누락, 패키징 4/현지화 계약 6 테스트, QA-39 및 QA-40 25 스타일/70 후보/675 좌표 참조 케이스 포함.
+- 신규 XCTest 4개: 25 프리셋 저장 왕복/픽셀 샘플·기존 시간/키/글꼴 보호, 실제 설치 폰트/표시 ID, 결정론적 알파 마스크 768→240 실제 커버 픽셀 및 실패/미검출 캐시 정책, SwiftUI ImageRenderer 영상 경계 부분/전체 클리핑. Swift/Xcode 없음으로 미실행; 실제 Vision 인물/피사체 인식 및 기기 UI/속도 별도 검증.

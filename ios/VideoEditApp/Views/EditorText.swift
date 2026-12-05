@@ -15,6 +15,12 @@ enum SharedTextTool: String, CaseIterable, Identifiable {
     case input = "입력", style = "스타일", font = "글꼴", color = "색상", background = "배경"
     case spacing = "간격", outline = "외곽선", shadow = "그림자", placement = "텍스트 상자", advanced = "고급", animation = "애니메이션"
     var id: String { rawValue }
+    func displayTitle(editingExisting: Bool) -> String {
+        self == .input && editingExisting ? "수정" : rawValue
+    }
+    func displayIcon(editingExisting: Bool) -> String {
+        self == .input && editingExisting ? "square.and.pencil" : icon
+    }
     var icon: String {
         switch self {
         case .input: return "keyboard"
@@ -227,8 +233,9 @@ extension EditorView {
     }
 
     func textModePanel(scrollOptions: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: textTab == "입력" ? "텍스트 입력" : textTab, subtitle: "텍스트 및 자막") {
+        let editingExisting = textModeOriginal.contains { $0.id == editingOverlay }
+        return VStack(spacing: 0) {
+            EditorWorkspaceHeader(title: textTab == "입력" ? (editingExisting ? "텍스트 수정" : "텍스트 입력") : textTab, subtitle: "텍스트 및 자막") {
                 EditorHeaderActionButton(.cancel, label: "텍스트 편집 취소") { finishTextMode(save: false) }
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: "텍스트 편집 완료") { finishTextMode(save: true) }
@@ -240,7 +247,7 @@ extension EditorView {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                     ForEach(SharedTextTool.allCases) { tool in
-                        EditorControlTab(title: tool.rawValue, icon: tool.icon, selected: textTab == tool.rawValue) {
+                        EditorControlTab(title: tool.displayTitle(editingExisting: editingExisting), icon: tool.displayIcon(editingExisting: editingExisting), selected: textTab == tool.rawValue) {
                             textTab = tool.rawValue
                             textColorTarget = tool == .background ? "배경색" : "글자색"
                             textFocused = tool == .input
@@ -412,28 +419,20 @@ extension EditorView {
 
     @ViewBuilder
     func textStyleOptions(_ item: CanvasOverlay) -> some View {
-        ForEach([("기본", "default"), ("클린", "clean"), ("페이퍼", "paper"),
-                 ("바이올렛", "violet"), ("시네마", "cinema")], id: \.1) { label, style in
-            textOption(label, selected: (item.style ?? "default") == style, action: {
-                updateTextDraft {
-                    $0.style = style == "default" ? nil : style
-                    $0.textColor = nil
-                    $0.textBackground = nil
-                    $0.textBackgroundOpacity = nil
-                    $0.textDesign = nil
-                }
+        ForEach(BuiltInTextStyle.all) { preset in
+            textOption(preset.title, selected: (item.style ?? "default") == preset.id, action: {
+                updateTextDraft { preset.apply(to: &$0) }
             }) {
-                let sample = CanvasOverlay(text: "Aa", x: 0.5, y: 0.5, style: style)
-                Image(uiImage: OverlayArtwork.previewImage(for: sample, size: CGSize(width: 100, height: 52), fontSize: 32))
+                Image(uiImage: OverlayArtwork.previewImage(for: preset.sample, size: CGSize(width: 100, height: 52), fontSize: 32))
                     .resizable().scaledToFit().frame(width: EditorPlatformUI.sample(50), height: EditorPlatformUI.sample(26))
-            }.id(style)
+            }.id(preset.id)
         }
     }
 
     func textStylePanel(_ item: CanvasOverlay) -> some View {
         VStack(spacing: 7) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { textStyleOptions(item) }.scrollTargetLayout()
+                LazyHStack(spacing: 8) { textStyleOptions(item) }.scrollTargetLayout()
                     .padding(.horizontal, 12).padding(.vertical, 5)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "text.styles"), anchor: .leading)
             HStack(spacing: 6) {
@@ -623,7 +622,7 @@ extension EditorView {
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                LazyHStack(spacing: 8) {
                     ForEach(quickTextFonts(item)) { choice in
                         textOption(choice.title, selected: choice.matches(item), action: { selectTextFont(choice) }) {
                             Text("Aa가").font(choice.name.map { Font.custom($0, size: 21) } ?? Font.system(size: 21, weight: .bold))
@@ -819,7 +818,7 @@ extension EditorView {
     }
 
     func designReset(_ action: @escaping () -> Void) -> some View {
-        EditorResetRow(title: "이 항목 초기화", action: action)
+        EditorResetRow(action: action)
     }
 
     func designColor(_ title: String, _ design: TextDesign, _ key: WritableKeyPath<TextDesign, String>,

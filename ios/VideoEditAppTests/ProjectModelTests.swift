@@ -6144,6 +6144,65 @@ final class ProjectModelTests: XCTestCase {
 
         XCTAssertEqual(project.duration, 11, accuracy: 0.001)
     }
+    @MainActor
+    func testExpandedTextStyleCatalogRendersAndPreservesEditState() throws {
+        let presets = BuiltInTextStyle.all
+        XCTAssertEqual(presets.count, 25)
+        XCTAssertEqual(Set(presets.map(\.id)).count, presets.count)
+        XCTAssertEqual(Array(presets.prefix(5).map(\.id)), ["default", "clean", "paper", "violet", "cinema"])
+        var original = CanvasOverlay(text: "한글 日本語 Aa", x: 1.3, y: -0.2, visibleFrom: 2, visibleUntil: 7)
+        original.motion = [MotionPoint(time: 2, x: 0.5, y: 0.5), MotionPoint(time: 7, x: 1.3, y: -0.2)]
+        original.fontName = "Menlo"; original.fontFile = "font_saved.ttf"
+        original.textBoxWidth = 0.55; original.textBoxHeight = 0.4
+        original.animationIn = "left"
+        var rasterSamples = Set<Data>()
+        for preset in presets {
+            var item = original
+            preset.apply(to: &item)
+            XCTAssertEqual(item.id, original.id)
+            XCTAssertEqual(item.text, original.text)
+            XCTAssertEqual(item.x, original.x); XCTAssertEqual(item.y, original.y)
+            XCTAssertEqual(item.visibleFrom, original.visibleFrom); XCTAssertEqual(item.visibleUntil, original.visibleUntil)
+            XCTAssertEqual(item.motion, original.motion)
+            XCTAssertEqual(item.fontName, original.fontName); XCTAssertEqual(item.fontFile, original.fontFile)
+            XCTAssertEqual(item.textBoxWidth, original.textBoxWidth); XCTAssertEqual(item.textBoxHeight, original.textBoxHeight)
+            XCTAssertEqual(item.animationIn, original.animationIn)
+            XCTAssertEqual(item.style ?? "default", preset.id)
+            XCTAssertEqual(try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item)), item)
+            let sample = OverlayArtwork.previewImage(for: preset.sample, size: CGSize(width: 240, height: 120), fontSize: 32)
+            rasterSamples.insert(try XCTUnwrap(sample.pngData()))
+        }
+        XCTAssertGreaterThanOrEqual(rasterSamples.count, 20)
+        var legacy = original
+        legacy.style = "paper"; legacy.outline = true; legacy.textShadow = true
+        presets[1].apply(to: &legacy)
+        XCTAssertEqual(legacy.outline, true); XCTAssertEqual(legacy.textShadow, true)
+        let expanded = try XCTUnwrap(presets.first { $0.id == "neon" })
+        expanded.apply(to: &legacy)
+        presets[1].apply(to: &legacy)
+        XCTAssertNil(legacy.outline); XCTAssertNil(legacy.textShadow)
+    }
+
+    @MainActor
+    func testExpandedSystemFontsAreInstalledUniqueAndRequireNoFile() {
+        let recommended = ProjectFont.recommendedChoices
+        let system = ProjectFont.systemChoices
+        XCTAssertEqual(recommended.first, TextFontChoice.system)
+        XCTAssertGreaterThan(recommended.count, 15)
+        XCTAssertGreaterThan(system.count, 15)
+        XCTAssertEqual(Set(recommended.map(\.id)).count, recommended.count)
+        XCTAssertEqual(Set(system.map(\.id)).count, system.count)
+        for choice in Array(recommended.dropFirst()) + system {
+            XCTAssertNil(choice.file)
+            if let name = choice.name { XCTAssertNotNil(UIFont(name: name, size: 20)) }
+            else { XCTFail("시스템 글꼴 ID 누락") }
+        }
+        XCTAssertEqual(SharedTextTool.input.rawValue, "입력")
+        XCTAssertEqual(SharedTextTool.input.displayTitle(editingExisting: true), "수정")
+        XCTAssertEqual(SharedTextTool.input.displayTitle(editingExisting: false), "입력")
+        XCTAssertEqual(SharedTextTool.style.displayTitle(editingExisting: true), "스타일")
+    }
+
     func testApplyingTextStylePreservesContentTimingAndPosition() {
         var source = CanvasOverlay(text: "원본", x: 0.2, y: 0.3)
         source.textColor = "FF0000"; source.lineSpacing = 4; source.textShadow = true
@@ -6300,6 +6359,65 @@ final class ProjectModelTests: XCTestCase {
         let photoRequest = try XCTUnwrap(ProjectThumbnailRequest(clip: photo, url: url))
         XCTAssertEqual(photoRequest.start, 0)
         XCTAssertEqual(photoRequest.end, 0)
+    }
+
+    @MainActor
+    func testCutoutThumbnailRendersMaskBeforeDisplayDownsample() async throws {
+        let sourceSize = CGSize(width: 960, height: 540)
+        let workingSize = CGSize(width: 768, height: 432)
+        let outputSize = CGSize(width: 240, height: 135)
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let source = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(origin: .zero, size: sourceSize))
+        let decoded = try XCTUnwrap(context.createCGImage(source, from: source.extent))
+        let url = URL(fileURLWithPath: "/test/cutout.mp4")
+        var clip = EditClip(fileName: "cutout.mp4", sourceDuration: 5, end: 5)
+        let oldRequest = try XCTUnwrap(ProjectThumbnailRequest(clip: clip, url: url))
+        XCTAssertEqual(ProjectThumbnailRenderPolicy.workingEdge(for: clip), 240)
+        clip.automaticCutout = "person"
+        XCTAssertNotEqual(oldRequest, ProjectThumbnailRequest(clip: clip, url: url))
+        XCTAssertEqual(ProjectThumbnailRenderPolicy.workingEdge(for: clip), 768)
+        XCTAssertEqual(ProjectThumbnailRenderPolicy.size(sourceSize, edge: 768), workingSize)
+        let (transform, cropPlacement) = try CompositionBuilder.mainFrameGeometry(clip: clip, naturalSize: sourceSize,
+            preferredTransform: .identity, renderSize: workingSize)
+        let plane = FramePlane(track: kCMPersistentTrackID_Invalid, transform: transform, clip: clip, start: 0,
+            sourceURL: url, sourceRange: CMTimeRange(start: .zero, duration: CMTime(seconds: 5, preferredTimescale: 600)),
+            sourceSize: sourceSize, cropPlacement: cropPlacement)
+        // Vision 모델에 의존하지 않는 결정론적 실제 알파 마스크로 커버의 전체 합성 경로를 검증합니다.
+        let raster = try await ProjectThumbnailRasterizer.shared.render(decoded, plane: plane, workingSize: workingSize,
+            outputSize: outputSize, cutout: { image, mode, quality in
+                XCTAssertEqual(mode, "person")
+                XCTAssertEqual(quality, .cover)
+                XCTAssertEqual(image.extent.width, workingSize.width, accuracy: 0.01)
+                let box = image.extent
+                let keep = CGRect(x: box.midX - box.width / 4, y: box.minY, width: box.width / 2, height: box.height)
+                let mask = CIImage(color: .white).cropped(to: keep).composited(over: CIImage(color: .black).cropped(to: box))
+                return AutomaticCutoutRenderer.Outcome(image: AutomaticCutoutRenderer.applyingMask(mask, to: image), status: .applied)
+            })
+        let result = try XCTUnwrap(raster)
+        XCTAssertEqual(result.image.width, 240); XCTAssertEqual(result.image.height, 135)
+        XCTAssertTrue(result.cacheable)
+        func blue(_ x: CGFloat, _ y: CGFloat) -> UInt8 {
+            var rgba = [UInt8](repeating: 0, count: 4)
+            rgba.withUnsafeMutableBytes { buffer in
+                context.render(CIImage(cgImage: result.image), toBitmap: buffer.baseAddress!, rowBytes: 4,
+                    bounds: CGRect(x: x, y: y, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            }
+            return rgba[2]
+        }
+        XCTAssertGreaterThan(blue(120, 67), 180)
+        XCTAssertLessThan(blue(10, 67), 20)
+        XCTAssertLessThan(blue(230, 67), 20)
+
+        let temporaryFailure = try await ProjectThumbnailRasterizer.shared.render(decoded, plane: plane,
+            workingSize: workingSize, outputSize: outputSize, cutout: { image, _, _ in
+                AutomaticCutoutRenderer.Outcome(image: image, status: .failed)
+            })
+        XCTAssertFalse(try XCTUnwrap(temporaryFailure).cacheable)
+        let noSubject = try await ProjectThumbnailRasterizer.shared.render(decoded, plane: plane,
+            workingSize: workingSize, outputSize: outputSize, cutout: { image, _, _ in
+                AutomaticCutoutRenderer.Outcome(image: image, status: .noSubject)
+            })
+        XCTAssertTrue(try XCTUnwrap(noSubject).cacheable)
     }
 
     func testProjectThumbnailSampleWindowNeverUsesDeletedIntro() throws {

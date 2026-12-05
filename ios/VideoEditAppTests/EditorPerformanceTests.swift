@@ -8,6 +8,37 @@ import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
+    @MainActor
+    func testEditorCanvasViewportClipsOffCanvasArtworkWithoutMovingIt() throws {
+        let context = CIContext(options: [.cacheIntermediates: false])
+        // 100×60 실제 영상은 200×120 미리보기의 중앙에 놓입니다.
+        for x in [CGFloat(5), 95, 130, -30] {
+            let view = ZStack {
+                Color.black
+                ZStack {
+                    Color.clear
+                    Rectangle().fill(.red).frame(width: 40, height: 24).position(x: x, y: 30)
+                }.modifier(EditorCanvasViewport(size: CGSize(width: 100, height: 60)))
+            }.frame(width: 200, height: 120)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let cg = try XCTUnwrap(renderer.uiImage?.cgImage)
+            func red(_ px: CGFloat) -> UInt8 {
+                var rgba = [UInt8](repeating: 0, count: 4)
+                rgba.withUnsafeMutableBytes { buffer in
+                    context.render(CIImage(cgImage: cg), toBitmap: buffer.baseAddress!, rowBytes: 4,
+                        bounds: CGRect(x: px, y: 60, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                }
+                return rgba[0]
+            }
+            XCTAssertLessThan(red(35), 20)
+            XCTAssertLessThan(red(165), 20)
+            if x == 5 { XCTAssertGreaterThan(red(55), 180) }
+            if x == 95 { XCTAssertGreaterThan(red(145), 180) }
+            if x == 130 || x == -30 { XCTAssertLessThan(red(100), 20) }
+        }
+    }
+
     func testLongStandardLayerSlicesKeepRealEdgesAndMarkerCoordinates() throws {
         for duration in [0.05, 900.0, 177 * 60.0] {
             for width in [CGFloat(320), 1200, 2400] {

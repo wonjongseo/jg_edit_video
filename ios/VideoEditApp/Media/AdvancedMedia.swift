@@ -212,42 +212,80 @@ actor AdvancedMediaProcessor {
 }
 
 enum AutomaticCutoutRenderer {
-    // 방향이 적용된 프레임을 낮은 해상도로 분석하며 각 프레임의 실제 알파 마스크를 사용합니다.
-    // 피사체가 탐지되지 않거나 기기가 요청을 처리하지 못하면 해당 프레임을 보존합니다.
-    static func apply(_ image: CIImage, mode: String) -> CIImage {
-        let box = image.extent
-        guard !box.isInfinite, box.width > 1, box.height > 1 else { return image }
-        let scale = min(1,384/max(box.width,box.height))
-        let source = image.transformed(by:CGAffineTransform(translationX:-box.minX,y:-box.minY))
-            .transformed(by:CGAffineTransform(scaleX:scale,y:scale))
-        do {
-            let handler = VNImageRequestHandler(ciImage:source,options:[:])
-            let buffer: CVPixelBuffer
-            if mode == "foreground" {
-                let request = VNGenerateForegroundInstanceMaskRequest()
-                try handler.perform([request])
-                guard let result = request.results?.first, !result.allInstances.isEmpty else { return image }
-                buffer = try result.generateScaledMaskForImage(forInstances:result.allInstances,from:handler)
-            } else {
-                let request = VNGeneratePersonSegmentationRequest()
-                request.qualityLevel = .fast
-                request.outputPixelFormat = kCVPixelFormatType_OneComponent8
-                try handler.perform([request])
-                guard let result = request.results?.first else { return image }
-                buffer = result.pixelBuffer
-                guard containsPerson(buffer) else { return image }
-            }
-            let raw = CIImage(cvPixelBuffer:buffer)
-            guard raw.extent.width > 0, raw.extent.height > 0 else { return image }
-            let mask = raw.transformed(by:CGAffineTransform(translationX:-raw.extent.minX,y:-raw.extent.minY))
-                .transformed(by:CGAffineTransform(scaleX:box.width/raw.extent.width,y:box.height/raw.extent.height))
-                .transformed(by:CGAffineTransform(translationX:box.minX,y:box.minY))
-                .cropped(to:box)
-            return image.applyingFilter("CIBlendWithMask",parameters:[
-                kCIInputBackgroundImageKey:CIImage(color:.clear).cropped(to:box),kCIInputMaskImageKey:mask
-            ]).cropped(to:box)
-        } catch { return image }
+    enum Quality: Equatable, Sendable {
+        case playback, cover
+        var analysisLimit: CGFloat { self == .cover ? 768 : 384 }
     }
+    enum Status: Equatable { case applied, noSubject, failed }
+    struct Outcome {
+        let image: CIImage
+        let status: Status
+    }
+
+    // 작은 커버에서는 고품질 분석을 먼저 실행하고, 처리 실패/미검출 시 기존 재생 분석도 시도합니다.
+    // 실제 피사체가 없으면 원본을 보존하며, 처리 오류로 인한 원본 복귀는 캐시하지 않습니다.
+    static func apply(_ image: CIImage, mode: String, quality: Quality = .playback) -> CIImage {
+        outcome(image, mode: mode, quality: quality).image
+    }
+
+    static func outcome(_ image: CIImage, mode: String, quality: Quality) -> Outcome {
+        let box = image.extent
+        guard !box.isInfinite, box.width.isFinite, box.height.isFinite, box.width > 1, box.height > 1 else {
+            return Outcome(image: image, status: .failed)
+        }
+        let attempts: [Quality] = quality == .cover ? [.cover, .playback] : [.playback]
+        var hadFailure = false
+        for attempt in attempts {
+            do {
+                if let raw = try subjectMask(image, mode: mode, quality: attempt) {
+                    return Outcome(image: applyingMask(raw, to: image), status: .applied)
+                }
+            } catch {
+                // 기기/모델 리소스 등의 일시적 실패는 다음 품질 경로에서 다시 처리할 수 있습니다.
+                hadFailure = true
+                continue
+            }
+        }
+        return Outcome(image: image, status: hadFailure ? .failed : .noSubject)
+    }
+
+    private static func subjectMask(_ image: CIImage, mode: String, quality: Quality) throws -> CIImage? {
+        let box = image.extent
+        let scale = min(1, quality.analysisLimit / max(box.width, box.height))
+        let source = image.transformed(by: CGAffineTransform(translationX: -box.minX, y: -box.minY))
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let handler = VNImageRequestHandler(ciImage: source, options: [:])
+        let buffer: CVPixelBuffer
+        if mode == "foreground" {
+            let request = VNGenerateForegroundInstanceMaskRequest()
+            try handler.perform([request])
+            guard let result = request.results?.first, !result.allInstances.isEmpty else { return nil }
+            buffer = try result.generateScaledMaskForImage(forInstances: result.allInstances, from: handler)
+        } else {
+            let request = VNGeneratePersonSegmentationRequest()
+            request.qualityLevel = quality == .cover ? .accurate : .fast
+            request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+            try handler.perform([request])
+            guard let result = request.results?.first else { return nil }
+            buffer = result.pixelBuffer
+            guard containsPerson(buffer) else { return nil }
+        }
+        return CIImage(cvPixelBuffer: buffer)
+    }
+
+    // 실제 Vision 마스크와 시험용 마스크가 같은 알파 합성 경로를 사용합니다.
+    static func applyingMask(_ raw: CIImage, to image: CIImage) -> CIImage {
+        let box = image.extent
+        guard raw.extent.width > 0, raw.extent.height > 0, !raw.extent.isInfinite else { return image }
+        let mask = raw.transformed(by: CGAffineTransform(translationX: -raw.extent.minX, y: -raw.extent.minY))
+            .transformed(by: CGAffineTransform(scaleX: box.width / raw.extent.width, y: box.height / raw.extent.height))
+            .transformed(by: CGAffineTransform(translationX: box.minX, y: box.minY))
+            .cropped(to: box)
+        return image.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: box), kCIInputMaskImageKey: mask
+        ]).cropped(to: box)
+    }
+
     private static func containsPerson(_ buffer: CVPixelBuffer) -> Bool {
         guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent8 else { return true }
         guard CVPixelBufferLockBaseAddress(buffer,.readOnly) == kCVReturnSuccess else { return true }

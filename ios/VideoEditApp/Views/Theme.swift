@@ -89,17 +89,15 @@ enum ProjectFont {
     private static let supportedExtensions: Set<String> = ["ttf", "otf"]
     // 사용자 글꼴 등록 전에 시스템 목록을 한 번 읽습니다.
     @MainActor static let systemChoices: [TextFontChoice] = {
-        #if JG_LITE_RESOURCES
-        return Array(recommendedChoices.dropFirst())
-        #else
-        var seen = Set<String>()
-        return UIFont.familyNames.sorted { $0.localizedCompare($1) == .orderedAscending }.flatMap { family in
+        let recommended = Array(recommendedChoices.dropFirst())
+        var seen = Set(recommended.compactMap(\.name))
+        let installed = UIFont.familyNames.sorted { $0.localizedCompare($1) == .orderedAscending }.flatMap { family in
             UIFont.fontNames(forFamilyName: family).sorted().compactMap { name -> TextFontChoice? in
-                guard seen.insert(name).inserted else { return nil }
+                guard seen.insert(name).inserted, UIFont(name: name, size: 20) != nil else { return nil }
                 return TextFontChoice(title: name.replacingOccurrences(of: "-", with: " "), name: name, file: nil)
             }
         }
-        #endif
+        return recommended + installed
     }()
 
     @MainActor static let recommendedChoices: [TextFontChoice] = {
@@ -112,10 +110,31 @@ enum ProjectFont {
             ("포스터", "Impact"), ("디지털", "CourierNewPSMT"),
             ("일본어 고딕", "HiraginoSans-W3"), ("일본어 명조", "HiraginoMinchoProN-W3")
         ]
-        return [.system] + preferred.compactMap { title, name in
-            guard UIFont(name: name, size: 20) != nil else { return nil }
+        // 설치된 Apple 시스템 글꼴만 표시합니다. 추가 폰트 바이너리/다운로드는 필요하지 않습니다.
+        let additional = [
+            "AppleSDGothicNeo-Thin", "AppleSDGothicNeo-Light", "AppleSDGothicNeo-Medium",
+            "AppleSDGothicNeo-SemiBold", "AppleSDGothicNeo-ExtraBold", "AppleSDGothicNeo-Heavy",
+            "HiraginoSans-W0", "HiraginoSans-W1", "HiraginoSans-W6", "HiraginoSans-W8", "HiraginoMinchoProN-W6",
+            "PingFangSC-Regular", "PingFangSC-Light", "PingFangSC-Semibold", "PingFangTC-Regular",
+            "SongtiSC-Regular", "SongtiSC-Bold", "KaitiSC-Regular", "KohinoorBangla-Regular",
+            "HelveticaNeue-Light", "HelveticaNeue-Medium", "HelveticaNeue-Bold", "HelveticaNeue-CondensedBlack",
+            "AvenirNext-UltraLight", "AvenirNext-Medium", "AvenirNext-Heavy", "AvenirNextCondensed-DemiBold",
+            "AvenirNextCondensed-Heavy", "Futura-Medium", "Futura-CondensedExtraBold", "GillSans", "GillSans-Bold",
+            "ArialMT", "Arial-BoldMT", "Verdana", "Verdana-Bold", "TrebuchetMS", "Optima-Regular",
+            "Didot", "Didot-Italic", "Baskerville-Italic", "Georgia-Bold", "Palatino-Roman", "AmericanTypewriter-Bold",
+            "ChalkboardSE-Regular", "ChalkboardSE-Bold", "MarkerFelt-Wide", "Noteworthy-Bold", "BradleyHandITCTT-Bold",
+            "Papyrus", "Copperplate-Bold", "Cochin-Bold", "Menlo-Bold", "CourierNewPS-BoldMT", "Zapfino"
+        ]
+        var seen = Set<String>()
+        let curated = preferred.compactMap { title, name -> TextFontChoice? in
+            guard UIFont(name: name, size: 20) != nil, seen.insert(name).inserted else { return nil }
             return TextFontChoice(title: title, name: name, file: nil)
         }
+        let more = additional.compactMap { name -> TextFontChoice? in
+            guard let font = UIFont(name: name, size: 20), seen.insert(name).inserted else { return nil }
+            return TextFontChoice(title: font.fontName.replacingOccurrences(of: "-", with: " "), name: name, file: nil)
+        }
+        return [.system] + curated + more
     }()
 
     private static func fontFiles(in directory: URL) -> [URL] {

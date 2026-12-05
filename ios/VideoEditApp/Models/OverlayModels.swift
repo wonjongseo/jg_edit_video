@@ -51,6 +51,72 @@ struct TextDesign: Codable, Hashable {
     var hasCurvature: Bool { abs(Self.bound(curvature, -1...1)) > 0.001 }
 }
 
+// 각 프리셋은 저장 가능한 실제 색상/서식 값입니다. 미리보기와 내보내기가 같은 텍스트 렌더러를 사용합니다.
+struct BuiltInTextStyle: Identifiable, Equatable {
+    let id: String
+    let title: String
+    var foreground: String? = nil
+    var background: String? = nil
+    var backgroundOpacity: Double? = nil
+    var outline: Bool? = nil
+    var shadow: Bool? = nil
+    var design: TextDesign? = nil
+
+    private static func styled(_ id: String, _ title: String, foreground: String, background: String = "transparent",
+                               alpha: Double? = nil, outline: Bool = false, shadow: Bool = false,
+                               configure: (inout TextDesign) -> Void = { _ in }) -> Self {
+        var design = TextDesign()
+        configure(&design)
+        return Self(id: id, title: title, foreground: foreground, background: background,
+                    backgroundOpacity: alpha, outline: outline ? true : nil, shadow: shadow ? true : nil, design: design)
+    }
+
+    static let all: [Self] = [
+        // 이전 5개의 저장 ID 및 기본 렌더링을 그대로 유지합니다.
+        .init(id: "default", title: "기본"), .init(id: "clean", title: "클린"),
+        .init(id: "paper", title: "페이퍼"), .init(id: "violet", title: "바이올렛"),
+        .init(id: "cinema", title: "시네마"),
+        styled("caption", "자막", foreground: "FFFFFF", outline: true) { $0.outlineWidth = 5; $0.weight = "bold" },
+        styled("emphasis", "강조", foreground: "FFDF46", outline: true) { $0.outlineWidth = 4; $0.weight = "heavy" },
+        styled("highlight", "하이라이트", foreground: "202020", background: "FFE166", alpha: 1) { $0.corner = 0.08; $0.paddingLeft = 0.45; $0.paddingRight = 0.45 },
+        styled("softShadow", "그림자", foreground: "FFFFFF", shadow: true) { $0.shadowBlur = 0.28; $0.shadowDistance = 0.18 },
+        styled("gradient", "그라데이션", foreground: "FF7598", outline: true) { $0.textGradient = true; $0.textGradientEnd = "FEE077"; $0.textGradientAngle = 0; $0.outlineColor = "37233A"; $0.outlineWidth = 2 },
+        styled("pastel", "파스텔", foreground: "503B6A", background: "E7D9F9", alpha: 0.95) { $0.corner = 0.8; $0.weight = "medium" },
+        styled("retro", "레트로", foreground: "FFF2D5", background: "A63C35", alpha: 1, outline: true) { $0.outlineColor = "672D26"; $0.outlineWidth = 2; $0.corner = 0.1 },
+        styled("film", "필름", foreground: "E9E5D8", background: "151515", alpha: 0.82) { $0.weight = "regular"; $0.corner = 0; $0.paddingLeft = 0.55; $0.paddingRight = 0.55 },
+        styled("rose", "로즈", foreground: "FFF9F5", background: "B65F75", alpha: 0.96) { $0.corner = 0.65; $0.weight = "medium" },
+        styled("poster", "포스터", foreground: "FFFFFF", background: "2352B2", alpha: 1) { $0.weight = "heavy"; $0.corner = 0.04; $0.borderColor = "D6E7FF"; $0.borderWidth = 0.05 },
+        styled("modern", "모던", foreground: "DFF9FF", background: "103541", alpha: 0.94) { $0.corner = 0.18; $0.weight = "medium" },
+        styled("classic", "클래식", foreground: "322D24", background: "F5EAD3", alpha: 0.97) { $0.weight = "regular"; $0.borderColor = "B5A688"; $0.borderWidth = 0.05; $0.corner = 0.2 },
+        styled("minimal", "미니멀", foreground: "F3F3F3") { $0.weight = "regular"; $0.paddingLeft = 0.15; $0.paddingRight = 0.15 },
+        styled("mint", "민트", foreground: "124537", background: "ADEBD0", alpha: 0.96) { $0.corner = 0.8; $0.weight = "bold" },
+        styled("coral", "코랄", foreground: "FFFFFF", background: "E96756", alpha: 0.98) { $0.corner = 0.45; $0.weight = "heavy" },
+        styled("whiteCard", "흰색", foreground: "161616", background: "FFFFFF", alpha: 1) { $0.corner = 0.15 },
+        styled("blackCard", "검정", foreground: "FFFFFF", background: "000000", alpha: 0.92) { $0.corner = 0.15; $0.weight = "medium" },
+        styled("neon", "네온", foreground: "8FFFEA", outline: true, shadow: true) { $0.outlineColor = "087B77"; $0.outlineWidth = 4; $0.shadowColor = "32E5DC"; $0.shadowBlur = 0.42; $0.shadowDistance = 0 },
+        styled("news", "뉴스", foreground: "FFFFFF", background: "B71E30", alpha: 1) { $0.corner = 0; $0.weight = "heavy"; $0.paddingLeft = 0.65; $0.paddingRight = 0.65 },
+        styled("gold", "골드", foreground: "FCE7AA", background: "272018", alpha: 0.96) { $0.textGradient = true; $0.textGradientEnd = "C39536"; $0.textGradientAngle = 90; $0.borderColor = "DAB763"; $0.borderWidth = 0.06; $0.corner = 0.22 }
+    ]
+
+    func apply(to item: inout CanvasOverlay) {
+        let previousExpanded = Self.all.first { $0.id == item.style }?.design != nil
+        item.style = id == "default" ? nil : id
+        item.textColor = foreground; item.textBackground = background; item.textBackgroundOpacity = backgroundOpacity
+        // 기존 5종끼리 전환할 때의 수동 외곽선/그림자 정책은 보존합니다.
+        if design != nil || previousExpanded { item.outline = outline; item.textShadow = shadow }
+        // 명시적으로 정한 상자 및 글꼴, 시간·위치·키프레임은 스타일 변경으로 수정하지 않습니다.
+        var replacement = design
+        if replacement != nil { replacement?.autoWidth = item.textBoxWidth == nil }
+        item.textDesign = replacement
+    }
+
+    var sample: CanvasOverlay {
+        var item = CanvasOverlay(text: "Aa", x: 0.5, y: 0.5)
+        apply(to: &item)
+        return item
+    }
+}
+
 struct UserTextStylePreset: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String

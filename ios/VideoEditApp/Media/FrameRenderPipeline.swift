@@ -71,7 +71,9 @@ enum FrameRenderPipeline {
     private static func preparedImage(_ source: CIImage, plane: FramePlane, time: Double, bounds: CGRect,
                                       colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip],
                                       motionPreviewTime: Double? = nil, pipOverride: VideoLayer? = nil,
-                                      evaluatedPose: VisualMotionValue? = nil) -> CIImage {
+                                      evaluatedPose: VisualMotionValue? = nil,
+                                      cutoutQuality: AutomaticCutoutRenderer.Quality = .playback,
+                                      cutout: ((CIImage, String, AutomaticCutoutRenderer.Quality) -> CIImage)? = nil) -> CIImage {
         // AVFoundation과 AVAssetImageGenerator는 원본보다 작은 버퍼를 반환할 수 있습니다.
         // transform을 계산한 트랙의 naturalSize 좌표계로 먼저 맞춥니다.
         var image = normalize(source, to: plane.sourceSize)
@@ -134,24 +136,28 @@ enum FrameRenderPipeline {
             image = image.cropped(to: cropBounds)
         }
         if let mode = plane.clip.automaticCutout {
-            image = AutomaticCutoutRenderer.apply(image, mode: mode)
+            image = cutout?(image, mode, cutoutQuality) ?? AutomaticCutoutRenderer.apply(image, mode: mode, quality: cutoutQuality)
         }
         return image
     }
 
-    static func coverImage(_ source: CIImage, plane: FramePlane, bounds: CGRect) -> CIImage {
-        mainImage(source, plane: plane, time: plane.start, bounds: bounds, colorOverrides: [:], canvasOverrides: [:])
+    static func coverImage(_ source: CIImage, plane: FramePlane, bounds: CGRect,
+                           cutout: ((CIImage, String, AutomaticCutoutRenderer.Quality) -> CIImage)? = nil) -> CIImage {
+        mainImage(source, plane: plane, time: plane.start, bounds: bounds, colorOverrides: [:], canvasOverrides: [:],
+                  cutoutQuality: .cover, cutout: cutout)
     }
 
     private static func mainImage(_ source: CIImage, plane: FramePlane, time: Double, bounds: CGRect,
                                   colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip],
-                                  motionPreviewTime: Double? = nil) -> CIImage {
+                                  motionPreviewTime: Double? = nil,
+                                  cutoutQuality: AutomaticCutoutRenderer.Quality = .playback,
+                                  cutout: ((CIImage, String, AutomaticCutoutRenderer.Quality) -> CIImage)? = nil) -> CIImage {
         let clip = canvasOverrides[plane.clip.id] ?? plane.clip
         let motionTime = canvasOverrides[plane.clip.id] != nil ? (motionPreviewTime ?? time) : time
         let motion = clip.visualMotion(at: plane.effectLocalTime ?? max(0,motionTime-plane.start))
         var image = preparedImage(source, plane: plane, time: time, bounds: bounds,
                                   colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime: motionPreviewTime,
-                                  evaluatedPose: motion)
+                                  evaluatedPose: motion, cutoutQuality: cutoutQuality, cutout: cutout)
         if let sourceMask = animatedMask(plane: plane, clip: clip, pip: nil, tracks: clip.mainMotion ?? VisualMotionTracks(), value: motion), image.extent.width > 0, image.extent.height > 0 {
             let box = image.extent
             let mask = sourceMask.transformed(by: CGAffineTransform(scaleX: box.width/sourceMask.extent.width,

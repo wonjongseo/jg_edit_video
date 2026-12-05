@@ -204,6 +204,7 @@ extension EditorView {
                         } ?? editorProject.overlays(at: time)
                         ForEach(visible) { item in
                             previewOverlayObject(item,canvas:canvas,time:time)
+                                .modifier(EditorCanvasViewport(size: canvas))
                         }
                         overlayCenterGuides(width:canvas.width,height:canvas.height)
                     }.frame(width:canvas.width,height:canvas.height)

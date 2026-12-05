@@ -33,7 +33,7 @@ assert "actual >= start - frameDuration - Self.epsilon && actual < end" in home
 assert "window.accepts(actualTime.seconds)" in home
 assert "retained.insertTimeRange(CMTimeRange(start: sampleStart, end: sampleEnd)" in home
 assert "try Task.checkCancellation()" in home and "cache.totalCostLimit = 32 * 1024 * 1024" in home
-assert "if loadedRequest == request, thumbnail != nil { return }" in home
+assert "if loadedRequest == request, thumbnail != nil, !thumbnailNeedsRetry { return }" in home
 tests = (app.parent / "VideoEditAppTests/ProjectModelTests.swift").read_text()
 assert "testProjectThumbnailSampleWindowNeverUsesDeletedIntro" in tests
 assert "testProjectThumbnailDecodesTrimmedVideoAndStillCarrier" in tests

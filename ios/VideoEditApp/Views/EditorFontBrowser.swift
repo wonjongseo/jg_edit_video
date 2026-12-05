@@ -22,7 +22,11 @@ struct TextFontBrowser: View {
     private var visibleChoices: [TextFontChoice] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return choices }
-        return choices.filter { $0.title.localizedCaseInsensitiveContains(query) || ($0.name ?? "").localizedCaseInsensitiveContains(query) }
+        return choices.filter { choice in
+            choice.title.localizedCaseInsensitiveContains(query) ||
+                (choice.file == nil && FrameLocalization.text(choice.title).localizedCaseInsensitiveContains(query)) ||
+                (choice.name ?? "").localizedCaseInsensitiveContains(query)
+        }
     }
 
     private var recentChoices: [TextFontChoice] {
@@ -54,7 +58,7 @@ struct TextFontBrowser: View {
                             } label: {
                                 HStack(spacing: 12) {
                                     VStack(alignment: .leading, spacing: 6) {
-                                        Text(choice.title).font(.system(size: EditorPlatformUI.label(13), weight: .medium))
+                                        Text(choice.file == nil ? FrameLocalization.text(choice.title) : choice.title).font(.system(size: EditorPlatformUI.label(13), weight: .medium))
                                             .foregroundStyle(AppTheme.primaryText)
                                         Text(current.text?.isEmpty == false ? String((current.text ?? "").prefix(22)) : FrameLocalization.text("Aa 한글 日本語"))
                                             .font(choice.name.map { Font.custom($0, size: 23) } ?? Font.system(size: 23, weight: .semibold))

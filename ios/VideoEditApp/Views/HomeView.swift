@@ -838,9 +838,54 @@ struct ProjectThumbnailWindow {
     }
 }
 
+enum ProjectThumbnailRenderPolicy {
+    static let displayEdge: CGFloat = 240
+    static func workingEdge(for clip: EditClip) -> CGFloat {
+        clip.automaticCutout == nil ? displayEdge : AutomaticCutoutRenderer.Quality.cover.analysisLimit
+    }
+
+    static func size(_ source: CGSize, edge: CGFloat) -> CGSize {
+        let ratio = min(1, edge / max(source.width, source.height))
+        return CGSize(width: max(2, (source.width * ratio).rounded()),
+                      height: max(2, (source.height * ratio).rounded()))
+    }
+}
+
+// Vision/CI 래스터는 홈 UI 액터에서 실행하지 않습니다. 커버 하나씩 렌더링하고 취소된 결과는 폐기합니다.
+actor ProjectThumbnailRasterizer {
+    struct Raster {
+        let image: CGImage
+        let cacheable: Bool
+    }
+
+    static let shared = ProjectThumbnailRasterizer()
+    private let renderContext = CIContext(options: [.cacheIntermediates: false])
+
+    func render(_ source: CGImage, plane: FramePlane, workingSize: CGSize, outputSize: CGSize,
+                cutout: ((CIImage, String, AutomaticCutoutRenderer.Quality) -> AutomaticCutoutRenderer.Outcome)? = nil) throws -> Raster? {
+        try Task.checkCancellation()
+        let bounds = CGRect(origin: .zero, size: workingSize)
+        var cacheable = true
+        let rendered = FrameRenderPipeline.coverImage(CIImage(cgImage: source), plane: plane, bounds: bounds, cutout: { image, mode, quality in
+            let outcome = cutout?(image, mode, quality) ?? AutomaticCutoutRenderer.outcome(image, mode: mode, quality: quality)
+            if outcome.status == .failed { cacheable = false }
+            return outcome.image
+        })
+        let output = rendered.transformed(by: CGAffineTransform(scaleX: outputSize.width / workingSize.width,
+                                                               y: outputSize.height / workingSize.height))
+        try Task.checkCancellation()
+        guard let image = renderContext.createCGImage(output, from: CGRect(origin: .zero, size: outputSize)) else { return nil }
+        return Raster(image: image, cacheable: cacheable)
+    }
+}
+
 @MainActor
 enum ProjectThumbnailLoader {
-    private static let renderContext = CIContext(options: [.cacheIntermediates: false])
+    struct Loaded {
+        let image: UIImage
+        let needsRetry: Bool
+    }
+
     private static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 100
@@ -848,14 +893,18 @@ enum ProjectThumbnailLoader {
         return cache
     }()
 
-    private static func generator(_ asset: AVAsset) -> AVAssetImageGenerator {
+    private static func generator(_ asset: AVAsset, edge: CGFloat) -> AVAssetImageGenerator {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = false
-        generator.maximumSize = CGSize(width: 240, height: 240)
+        generator.maximumSize = CGSize(width: edge, height: edge)
         return generator
     }
 
     static func image(for request: ProjectThumbnailRequest) async throws -> UIImage? {
+        try await load(for: request)?.image
+    }
+
+    static func load(for request: ProjectThumbnailRequest) async throws -> Loaded? {
         try Task.checkCancellation()
         guard let values = try? request.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
               let size = values.fileSize, let modified = values.contentModificationDate else { return nil }
@@ -864,7 +913,7 @@ enum ProjectThumbnailLoader {
             return "\(url.path)|\(stamp?.fileSize ?? -1)|\(stamp?.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0)"
         }.joined(separator: "|")
         let key = "\(request.visualKey)|\(request.canvas ?? "")|\(request.url.path)|\(size)|\(modified.timeIntervalSinceReferenceDate)|\(assets)" as NSString
-        if let image = cache.object(forKey: key) { return image }
+        if let image = cache.object(forKey: key) { return Loaded(image: image, needsRetry: false) }
 
         let asset = AVURLAsset(url: request.url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { return nil }
@@ -877,7 +926,8 @@ enum ProjectThumbnailLoader {
         guard let window = ProjectThumbnailWindow(request: request, trackStart: range.start.seconds,
                 trackEnd: CMTimeRangeGetEnd(range).seconds, frameDuration: frameDuration) else { return nil }
 
-        let decoder = generator(asset)
+        let workingEdge = ProjectThumbnailRenderPolicy.workingEdge(for: request.clip)
+        let decoder = generator(asset, edge: workingEdge)
         var decoded: CGImage?
         for target in window.candidates {
             try Task.checkCancellation()
@@ -903,7 +953,7 @@ enum ProjectThumbnailLoader {
                     try retained.insertTimeRange(CMTimeRange(start: sampleStart, end: sampleEnd), of: track, at: .zero)
                     retained.preferredTransform = preferredTransform
                     try Task.checkCancellation()
-                    let fallback = generator(composition)
+                    let fallback = generator(composition, edge: workingEdge)
                     let duration = CMTimeSubtract(sampleEnd, sampleStart).seconds
                     let target = min(window.frameDuration / 2, duration / 2)
                     fallback.requestedTimeToleranceBefore = CMTime(seconds: target, preferredTimescale: 60_000)
@@ -923,9 +973,8 @@ enum ProjectThumbnailLoader {
         let oriented = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform).standardized.size
         guard let fullSize = ExportGeometry.size(source: oriented, rotation: clip.rotationDegrees ?? 0,
                                                   canvas: request.canvas, quality: nil) else { return nil }
-        let ratio = min(1, 240 / max(fullSize.width, fullSize.height))
-        let renderSize = CGSize(width: max(2, (fullSize.width * ratio).rounded()),
-                                height: max(2, (fullSize.height * ratio).rounded()))
+        let outputSize = ProjectThumbnailRenderPolicy.size(fullSize, edge: ProjectThumbnailRenderPolicy.displayEdge)
+        let renderSize = ProjectThumbnailRenderPolicy.size(fullSize, edge: workingEdge)
         let (transform, cropPlacement) = try CompositionBuilder.mainFrameGeometry(clip: clip,
             naturalSize: naturalSize, preferredTransform: preferredTransform, renderSize: renderSize)
         var background: CIImage?
@@ -939,13 +988,14 @@ enum ProjectThumbnailLoader {
             chromaData: clip.advancedChroma?.cube(), maskImage: clip.advancedMask.flatMap { LayerMask.make(settings: $0) },
             cropPlacement: cropPlacement, backgroundImage: background, lut: lut,
             rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube())
-        let bounds = CGRect(origin: .zero, size: renderSize)
-        let rendered = FrameRenderPipeline.coverImage(CIImage(cgImage: decoded), plane: plane, bounds: bounds)
-        guard let result = renderContext.createCGImage(rendered, from: bounds) else { return nil }
+        guard let result = try await ProjectThumbnailRasterizer.shared.render(decoded, plane: plane,
+            workingSize: renderSize, outputSize: outputSize) else { return nil }
         try Task.checkCancellation()
-        let image = UIImage(cgImage: result)
-        cache.setObject(image, forKey: key, cost: result.bytesPerRow * result.height)
-        return image
+        let image = UIImage(cgImage: result.image)
+        if result.cacheable {
+            cache.setObject(image, forKey: key, cost: result.image.bytesPerRow * result.image.height)
+        }
+        return Loaded(image: image, needsRetry: !result.cacheable)
     }
 }
 
@@ -977,6 +1027,7 @@ private struct ProjectCard: View {
     private var thumbnailRequest: ProjectThumbnailRequest? { card.thumbnailRequest }
     @State private var thumbnail: UIImage?
     @State private var loadedRequest: ProjectThumbnailRequest?
+    @State private var thumbnailNeedsRetry = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1007,14 +1058,17 @@ private struct ProjectCard: View {
 
     @MainActor private func loadThumbnail(_ request: ProjectThumbnailRequest?) async {
         guard !Task.isCancelled else { return }
-        if loadedRequest == request, thumbnail != nil { return }
-        thumbnail = nil; loadedRequest = nil
+        if loadedRequest == request, thumbnail != nil, !thumbnailNeedsRetry { return }
+        if loadedRequest != request {
+            thumbnail = nil; loadedRequest = nil; thumbnailNeedsRetry = false
+        }
         guard let request else { return }
         do {
-            guard let image = try await ProjectThumbnailLoader.image(for: request) else { return }
+            guard let result = try await ProjectThumbnailLoader.load(for: request) else { return }
             try Task.checkCancellation()
-            thumbnail = image
+            thumbnail = result.image
             loadedRequest = request
+            thumbnailNeedsRetry = result.needsRetry
         } catch {
             // 취소된 복호화 결과가 새 요청의 썸네일을 지우지 않습니다.
         }

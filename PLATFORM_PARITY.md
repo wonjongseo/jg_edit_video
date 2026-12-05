@@ -440,3 +440,10 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 |---|---|---|
 | TL-001 프로젝트별 배율, EDIT-002 배속 커서 | 공유 Swift 구현, 정적 검증, SDK/기기 대기 | 보류 |
 | HOME-001 편집된 첫 메인 클립 커버, UX-012 초기화 | 공유 Swift 구현, 정적 검증, SDK/기기 대기 | 보류 |
+
+
+## 2026-12-05 — v1.1.103 QA-40 (HOME-001, PREVIEW-001, TEXT-001, UX-012)
+| 공통 기능 | iPhone/iPad/Mac Catalyst | Android |
+|---|---|---|
+| HOME-001 배경 제거 커버 | Apple Vision 작업 크기/품질 및 실패 캐시 대응, 정적 검증; 실제 Vision/SDK 대기 | 보류 |
+| TEXT-001/UX-012 카탈로그 및 수정/초기화, PREVIEW-001 경계 | Apple 공유 구현, 25 스타일·설치 글꼴/70 후보; 정적 검증, SDK/기기 대기 | 보류 |

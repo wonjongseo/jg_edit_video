@@ -477,7 +477,7 @@ extension EditorView {
                                   overlayDraftMode || trackingOverlay || generatingCaptions || timelineScrubActive ||
                                   scrubStart != nil || trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil)
                     ForEach(SharedTextTool.allCases) { tool in
-                        mainClipAction(tool.rawValue, icon: tool.icon) { beginTextMode(item, tab: tool.rawValue) }
+                        mainClipAction(tool.displayTitle(editingExisting: true), icon: tool.displayIcon(editingExisting: true)) { beginTextMode(item, tab: tool.rawValue) }
                             .disabled(!editable)
                     }
                     mainClipAction("복제", icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)

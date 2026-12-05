@@ -103,3 +103,8 @@ SubtitleModels의 SubtitleContextWindow는 문맥 묶음 계획 및 엄격한 UU
 ## 2026-12-05 — v1.1.102 QA-39 (TL-001, EDIT-002, HOME-001, UX-012)
 - EditorTimelineZoomPreference는 UserDefaults 프로젝트 UUID key로 저장하고 EditorView State 초기화에서 복원한다. VideoSpeedCursorMapping은 메인 리플/PIP 비리플/속도 곡선 구간 시간 매핑을 공통화한다.
 - ProjectThumbnailRequest는 시각 값 SHA256·캔버스/파일을 기준으로 요청 및 캐시를 분리한다. 240px AVAssetImageGenerator raw frame → 공유 mainFrameGeometry/FrameRenderPipeline.coverImage → CIContext 래스터. EditorResetRow/EditorResetLabel은 고정 패널 및 섹션 보조 컨트롤.
+
+
+## 2026-12-05 — v1.1.103 QA-40 (HOME-001, PREVIEW-001, TEXT-001, UX-012)
+- ProjectThumbnailRenderPolicy는 분리 시 작업 최대 768px, 캐시 240px. ProjectThumbnailRasterizer actor / AutomaticCutoutRenderer.Outcome은 고품질+기존 재생 분석 fallback 및 실패 비캐시/카드 재시도를 분리, 실제 첫 프레임/일반 미리보기 성능 유지.
+- BuiltInTextStyle 모델은 25개 안정 ID와 실제 TextDesign/색/서식, UI 샘플·저장/출력 공통. ProjectFont 전체 설치 시스템/추천 후보/사용자 파일 ID 유지. EditorCanvasViewport는 CanvasOverlay 렌더/터치 경계만 제한, SharedTextTool의 입력 라우팅 ID와 표시 문구 분리.

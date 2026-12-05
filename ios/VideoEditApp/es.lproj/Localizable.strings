@@ -2916,3 +2916,9 @@
 /* 기존 홈 디자인 복원 */
 "STUDIO" = "ESTUDIO";
 "CREATE SOMETHING" = "CREA ALGO";
+
+"수정" = "Editar";
+"텍스트 수정" = "Editar texto";
+"네온" = "Neón";
+"뉴스" = "Noticias";
+"골드" = "Dorado";
