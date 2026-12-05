@@ -9,6 +9,52 @@ import UniformTypeIdentifiers
 
 final class EditorPerformanceTests: XCTestCase {
     @MainActor
+    func testFrameAdConfigurationNeverUsesLiveIDsInDevelopment() {
+        XCTAssertEqual(FrameAdConfiguration.resolve(mode: "test", bundleID: "com.jongseowon.frameeditor.lite", appID: FrameAdConfiguration.testAppID), .test)
+        XCTAssertNil(FrameAdConfiguration.resolve(mode: "test", bundleID: "com.wonjongseo.frame", appID: FrameAdConfiguration.liveAppID))
+        XCTAssertNil(FrameAdConfiguration.resolve(mode: "live", bundleID: "com.jongseowon.frameeditor.lite", appID: FrameAdConfiguration.liveAppID))
+        XCTAssertEqual(FrameAdConfiguration.resolve(mode: "live", bundleID: "com.wonjongseo.frame", appID: FrameAdConfiguration.liveAppID), .live)
+        XCTAssertNil(FrameAdConfiguration.resolve(mode: "disabled", bundleID: "com.wonjongseo.frame", appID: FrameAdConfiguration.liveAppID))
+        for type in [FrameAdConfiguration.Placement.banner, .adaptiveBanner, .native, .interstitial] {
+            XCTAssertTrue(FrameAdConfiguration.unit(type, mode: .test).hasPrefix("ca-app-pub-3940256099942544/"))
+            XCTAssertTrue(FrameAdConfiguration.unit(type, mode: .live).hasPrefix("ca-app-pub-9712392194582442/"))
+        }
+    }
+
+    func testExportInterstitialConsumesOnlyDeliveredUniqueResults() {
+        var gate = FrameExportAdGate()
+        XCTAssertFalse(gate.consume())
+        gate.rendered()
+        let first = gate.resultID
+        XCTAssertFalse(gate.consume())
+        gate.recordDelivery(result: UUID())
+        XCTAssertFalse(gate.consume())
+        gate.recordDelivery(result: first)
+        XCTAssertTrue(gate.consume())
+        gate.recordDelivery(result: first)
+        XCTAssertFalse(gate.consume())
+        gate.reset()
+        XCTAssertFalse(gate.consume())
+        gate.rendered()
+        XCTAssertNotEqual(gate.resultID, first)
+        gate.recordDelivery(result: first)
+        XCTAssertFalse(gate.consume())
+        gate.recordDelivery(result: gate.resultID)
+        XCTAssertTrue(gate.consume())
+        XCTAssertFalse(gate.consume())
+    }
+
+    func testFrameAdLayoutOmitsEmptyHomeAndConstrainedEditor() {
+        XCTAssertNil(FrameAdLayoutPolicy.homeInsertionIndex(count: 0))
+        XCTAssertEqual(FrameAdLayoutPolicy.homeInsertionIndex(count: 1), 1)
+        XCTAssertEqual(FrameAdLayoutPolicy.homeInsertionIndex(count: 12), 4)
+        XCTAssertFalse(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 310, height: 800)))
+        XCTAssertFalse(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 390, height: 600)))
+        XCTAssertFalse(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 844, height: 390)))
+        XCTAssertTrue(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 390, height: 750)))
+        XCTAssertTrue(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 820, height: 1080)))
+    }
+
     func testEditorCanvasViewportClipsOffCanvasArtworkWithoutMovingIt() throws {
         let context = CIContext(options: [.cacheIntermediates: false])
         // 100×60 실제 영상은 200×120 미리보기의 중앙에 놓입니다.

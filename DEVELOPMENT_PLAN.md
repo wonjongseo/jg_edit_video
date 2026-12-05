@@ -263,3 +263,8 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 
 ## 2026-12-05 — v1.1.103 QA-40 (HOME-001, PREVIEW-001, TEXT-001, UX-012)
 - QA-40 Apple 공유 코드 반영. 인물/피사체의 실제 Vision 썸네일 첫 프레임 분석 및 속도, 25개 스타일/기기 글꼴 수, 오프캔버스 키프레임 저장/복귀/내보내기, 입력/수정/초기화 및 기존 회귀를 Apple에서 확인. Android 보류.
+
+## 2026-12-05 — v1.1.106 QA-43 (PROD-003)
+- [x] iOS/iPadOS AdMob SDK 설정·공식 테스트/실광고 ID 격리, 홈 네이티브/일반 편집 배너/전달 성공 후 전면 광고, 정적 계약 검사와 XCTest 3개 등록.
+- [ ] Development Lite 실제 SDK 해석/빌드, iPhone/iPad QA-43, Catalyst 빌드 회귀, 서명·UMP·스토어 정책 및 실광고 출시 검증. [AdMob 사양](ios/ADMOB.md).
+- [ ] Android 동등 SDK/UI (ID 기록 완료), 광고 제거/구매 정책.

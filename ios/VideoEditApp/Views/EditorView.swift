@@ -662,6 +662,9 @@ struct EditorView: View {
     }
 
     private func handleEditorMemoryWarning() {
+        #if !targetEnvironment(macCatalyst)
+        FrameAds.shared.clearPrefetch()
+        #endif
         cancelMotionWarmup()
         thumbnailMemoryConstrained = true; thumbnailMemoryWarning = UUID()
         TimelineThumbnailCache.clearMemory()
@@ -1306,7 +1309,11 @@ struct EditorView: View {
                 } else if usesDedicatedTrackWorkspace {
                     AnyView(dedicatedTrackWorkspace(size: modeSize))
                 } else {
-                    AnyView(responsiveWorkspace(size: modeSize))
+                    AnyView(FrameEditorBannerLayout(size: modeSize,
+                        enabled: !showExport && !showFullPreview && !textSoftwareKeyboardVisible,
+                        suspended: scenePhase != .active || !editorViewVisible || timelineThumbnailWorkBusy) { available in
+                        AnyView(responsiveWorkspace(size: available))
+                    })
                 }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             })

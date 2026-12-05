@@ -2934,3 +2934,6 @@
 "경계 %@" = "Cut %@";
 "시작 위치 %@" = "Start position %@";
 "적용할 클립 직접 선택: %@" = "Choose clips to apply to: %@";
+"광고" = "Ad";
+"광고 개인정보 설정" = "Ad privacy settings";
+"부적절한 광고 신고" = "Report an inappropriate ad";

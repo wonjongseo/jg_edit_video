@@ -444,3 +444,8 @@
 - `bash ios/scripts/run_static_regression.sh`: 현지화 7개 언어 2,890개 UI 키/권한 4개, 미등록 후보 0, 기존 정적 계약 및 신규 QA-42 검사, BGM 패키징 4개/현지화 계약 6개 통과.
 - 신규 `testSavedOverlayAnimationKeyframesRoundTrip`, `testTrackingRemovalPreservesManualKeys`, `testAnimatedCoverUsesVisibleTime` 등록. 현 환경은 Apple SDK/Xcode가 없어 XCTest는 실행하지 못함.
 - 기기 QA: 7개 언어의 진행 팝업·접근성·수치 입력/길이, 첫 클립 페이드/슬라이드/트림·배경 제거 홈 커버, 음성 변경 시 중지/무파일/닫기, 추적 재적용/해제/Undo 및 수동 키, 텍스트·스티커 애니메이션 선택 즉시 마커/저장·재진입·상세 취소/키 수정·Undo·출력, 캔버스 우측 삭제 및 마지막 영상, 배속/회전/크롭/효과/전환 값과 취소. 실제 4K/장시간 성능 계측 대기.
+
+## 2026-12-05 — v1.1.106 QA-43
+- 최신 main `d5162d6` 기반으로 기존 QA-42와 광고 변경 통합. Google Mobile Ads SDK 13.13.0 패키지 공식 태그 존재 확인. 정적 전체 회귀 및 AdMob 빌드 구성/ID 격리/결과 전달 계약 통과. 구성/전달·중복 차단/화면 크기 XCTest 3개 등록.
+- Linux 환경에서 Xcode/Swift Apple SDK 실행 불가: 패키지 해석/컴파일·실행/XCTest 및 광고 응답, 실제 기기 화면, Catalyst 빌드, UMP/서명은 미검증. [QA-43 절차](ios/ADMOB.md).
+- Android ID만 기록, 구현 미진행.

@@ -108,3 +108,7 @@ SubtitleModels의 SubtitleContextWindow는 문맥 묶음 계획 및 엄격한 UU
 ## 2026-12-05 — v1.1.103 QA-40 (HOME-001, PREVIEW-001, TEXT-001, UX-012)
 - ProjectThumbnailRenderPolicy는 분리 시 작업 최대 768px, 캐시 240px. ProjectThumbnailRasterizer actor / AutomaticCutoutRenderer.Outcome은 고품질+기존 재생 분석 fallback 및 실패 비캐시/카드 재시도를 분리, 실제 첫 프레임/일반 미리보기 성능 유지.
 - BuiltInTextStyle 모델은 25개 안정 ID와 실제 TextDesign/색/서식, UI 샘플·저장/출력 공통. ProjectFont 전체 설치 시스템/추천 후보/사용자 파일 ID 유지. EditorCanvasViewport는 CanvasOverlay 렌더/터치 경계만 제한, SharedTextTool의 입력 라우팅 ID와 표시 문구 분리.
+
+## v1.1.106 — 광고 계층 (QA-43)
+- `FrameAds.swift`가 모드/단위 ID, UMP, SDK 로딩, 화면 연결, 단일 전면 광고 선로드, UIKit 광고 뷰 및 크기를 격리한다. 홈/일반 편집은 독립 광고 컨테이너, `ExportSheet`의 결과 UUID와 전달 성공으로 전면 광고를 최대 1회 소비한다. 편집·렌더 엔진/프로젝트 모델/원본 파일 불변.
+- SDK는 iOS 링크, Catalyst는 조건부 제외. [AdMob 사양](ios/ADMOB.md). 출시 서명 및 Apple SDK 빌드/기기 검증 별도.
