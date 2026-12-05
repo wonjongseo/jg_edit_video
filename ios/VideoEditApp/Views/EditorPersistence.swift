@@ -52,6 +52,11 @@ extension EditorView {
 
     @discardableResult
     func persist() -> Bool {
+        if project.clips.contains(where: { $0.compoundGroupID != nil }) {
+            var normalized = project
+            normalized.normalizeCompoundGroups()
+            if normalized.clips != project.clips { project = normalized }
+        }
         if stickerMode || overlayMotionFromSticker == true {
             var original = project
             original.overlays = stickerModeOriginal

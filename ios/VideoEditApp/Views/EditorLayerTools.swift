@@ -28,6 +28,8 @@ enum ContextualLayerOption: String {
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     func chooseTool(_ title: EditorPrimaryTool) {
+        cancelCompoundSelection()
+        compoundInternalGroup = nil
         if title == .guides { showCanvasBoundary.toggle(); return }
         let previousRoute = captureToolReturnRoute()
         discardMainClipRotationDraft()

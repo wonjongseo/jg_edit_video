@@ -470,3 +470,9 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 
 - QA-47: iPhone/iPad 미디어 사진첩·파일/드래그 UX 공통화, Mac Finder 유지. Apple 공통 자동 자막 안정화 및 오디오 전용 합성; Android 보류.
+
+## P1-52 고급 편집 도구 (2026-12-05)
+- 브랜치: fix/apple-advanced-editor-p1, 기준 main 82915d2.
+- 공통 요구 ID P1-52-01~08은 FRAME_SPEC.md의 실제 코드/잔여 상용 조건 기준으로 관리.
+- iPhone/iPad/Mac Catalyst: 공통 Swift 구현 코드 및 RNNoise C/가중치 포함, 정적 검사 및 Linux C 추론 테스트 수행. 각 플랫폼 SDK 빌드 및 사용성/실영상 출력 미검증.
+- Android: 사용자 보류 유지, 코드 및 UI 변경 없음.

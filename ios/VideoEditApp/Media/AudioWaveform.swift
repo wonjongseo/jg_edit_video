@@ -428,3 +428,38 @@ struct AudioWaveform: Sendable {
         return AudioWaveform(start: start, duration: duration, peaks: peaks)
     }
 }
+
+// Peak-envelope correlation for coarse multicam alignment. Weak/ambiguous
+// matches are rejected; the user may instead trim every camera to a common clap.
+enum MulticamAudioSync {
+    static func offset(reference: AudioWaveform, other: AudioWaveform) -> Double? {
+        let period = 0.02
+        guard reference.duration.isFinite, other.duration.isFinite, reference.duration > 0, other.duration > 0 else { return nil }
+        let firstCount = Int(reference.duration / period)
+        let otherCount = Int(other.duration / period)
+        guard firstCount >= 100, otherCount >= 100 else { return nil }
+        let first = (0..<firstCount).map { i in
+            Double(reference.peak(from: reference.start + Double(i)*period, to: reference.start + Double(i+1)*period))
+        }
+        let second = (0..<otherCount).map { i in
+            Double(other.peak(from: other.start + Double(i)*period, to: other.start + Double(i+1)*period))
+        }
+        var scores: [(lag: Int, score: Double)] = []
+        for lag in -250...250 {
+            let start = max(0, -lag), end = min(first.count, second.count - lag)
+            guard end - start >= 100 else { continue }
+            var sumA = 0.0, sumB = 0.0, aa = 0.0, bb = 0.0, ab = 0.0
+            for i in start..<end {
+                let a = first[i], b = second[i+lag]
+                sumA += a; sumB += b; aa += a*a; bb += b*b; ab += a*b
+            }
+            let n = Double(end-start), va = aa-sumA*sumA/n, vb = bb-sumB*sumB/n
+            guard va > 0.001, vb > 0.001 else { continue }
+            scores.append((lag, (ab-sumA*sumB/n)/sqrt(va*vb)))
+        }
+        guard let best = scores.max(by: { $0.score < $1.score }), best.score >= 0.65 else { return nil }
+        let runnerUp = scores.filter { abs($0.lag - best.lag) > 5 }.map(\.score).max() ?? 0
+        guard best.score - runnerUp >= 0.06 else { return nil }
+        return Double(best.lag) * period
+    }
+}

@@ -447,6 +447,10 @@
     "key": "ui.choose_an_image_or_gif_no_larger_than50_mb",
     "member": "chooseAnImageOrGifNoLargerThan50Mb"
   },
+  "60fps 프레임 블렌드": {
+    "key": "editor.p1.frame_blend",
+    "member": "p1FrameBlend"
+  },
   "6자리 HEX 색상 코드 (예: #FF6347)": {
     "key": "ui.value6_digit_hex_color_code_e_g_ff6347",
     "member": "value6DigitHexColorCodeEGFf6347"
@@ -490,6 +494,10 @@
   "A+ 만점": {
     "key": "ui.a_grade",
     "member": "aGrade"
+  },
+  "AI 음성 소음 제거": {
+    "key": "editor.p1.a_i_noise",
+    "member": "p1AINoise"
   },
   "AVPlayer.pause() 반환: %@": {
     "key": "ui.avplayer_pause_returned_value",
@@ -770,6 +778,34 @@
   "iPhone 설정 > 일반 > 키보드에서 원하는 언어의 키보드를 추가하고 받아쓰기를 활성화해 보세요. FRAME 설정에서는 음성 인식 권한을 확인할 수 있습니다. 키보드를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다.": {
     "key": "ui.in_iphone_settings_general_keyboard_add_the_desired_keyboard_and_enabl_49c52f",
     "member": "inIphoneSettingsGeneralKeyboardAddTheDesiredKeyboardAndEnabl_49c52f"
+  },
+  "ui.caption_apply_partial": {
+    "key": "ui.caption_apply_partial",
+    "member": "captionApplyPartial"
+  },
+  "ui.caption_failed_ranges": {
+    "key": "ui.caption_failed_ranges",
+    "member": "captionFailedRanges"
+  },
+  "ui.caption_partial_failure": {
+    "key": "ui.caption_partial_failure",
+    "member": "captionPartialFailure"
+  },
+  "ui.caption_retry_failed_ranges": {
+    "key": "ui.caption_retry_failed_ranges",
+    "member": "captionRetryFailedRanges"
+  },
+  "ui.drag_select_media": {
+    "key": "ui.drag_select_media",
+    "member": "dragSelectMedia"
+  },
+  "ui.replace_photo_selection_with_files": {
+    "key": "ui.replace_photo_selection_with_files",
+    "member": "replacePhotoSelectionWithFiles"
+  },
+  "ui.retrying_caption_range": {
+    "key": "ui.retrying_caption_range",
+    "member": "retryingCaptionRange"
   },
   "−1 프레임": {
     "key": "ui.value1_frame_8ec1bb",
@@ -1166,6 +1202,10 @@
   "고급 편집": {
     "key": "ui.advanced_editing",
     "member": "advancedEditing"
+  },
+  "고급 편집 도구": {
+    "key": "editor.p1.advanced_tools",
+    "member": "p1AdvancedTools"
   },
   "고딕": {
     "key": "ui.sans_serif",
@@ -1971,6 +2011,10 @@
     "key": "ui.no_video_clips_to_export",
     "member": "noVideoClipsToExport"
   },
+  "내부 클립 편집": {
+    "key": "editor.p1.edit_members",
+    "member": "p1EditMembers"
+  },
   "내용": {
     "key": "ui.content",
     "member": "content"
@@ -2542,6 +2586,10 @@
   "동기화에 필요한 저장 공간이 부족합니다.": {
     "key": "ui.not_enough_storage_space_to_sync",
     "member": "notEnoughStorageSpaceToSync"
+  },
+  "동기화하지 못했습니다. 같은 장면의 시작점을 맞춘 후 수동 동기화를 사용하세요.": {
+    "key": "editor.p1.sync_failed",
+    "member": "p1SyncFailed"
   },
   "동물": {
     "key": "ui.animals",
@@ -3118,6 +3166,14 @@
   "먼지와 세로 긁힘이 지나가요": {
     "key": "ui.dust_and_vertical_scratches_pass_by",
     "member": "dustAndVerticalScratchesPassBy"
+  },
+  "멀티캠 기준 음성": {
+    "key": "editor.p1.multicam_reference",
+    "member": "p1MulticamReference"
+  },
+  "멀티캠 만들기": {
+    "key": "editor.p1.multicam",
+    "member": "p1Multicam"
   },
   "멋짐": {
     "key": "ui.cool_7f6bdd",
@@ -4067,6 +4123,14 @@
     "key": "ui.chick",
     "member": "chick"
   },
+  "병합 클립": {
+    "key": "editor.p1.compound",
+    "member": "p1Compound"
+  },
+  "병합 해제": {
+    "key": "editor.p1.ungroup",
+    "member": "p1Ungroup"
+  },
   "보라": {
     "key": "ui.purple",
     "member": "purple"
@@ -4190,6 +4254,10 @@
   "분리된 원본 오디오": {
     "key": "ui.detached_original_audio",
     "member": "detachedOriginalAudio"
+  },
+  "분석 가능한 피사체를 발견하지 못했습니다.": {
+    "key": "editor.p1.no_subject",
+    "member": "p1NoSubject"
   },
   "분석 결과": {
     "key": "ui.analysis_results",
@@ -5119,6 +5187,10 @@
     "key": "ui.unselected_projects_remain_on_this_device_only",
     "member": "unselectedProjectsRemainOnThisDeviceOnly"
   },
+  "선택한 2~4개 영상을 공통 촬영 구간 하나로 동기화합니다. 타임라인 길이가 줄어듭니다.": {
+    "key": "editor.p1.multicam_description",
+    "member": "p1MulticamDescription"
+  },
   "선택한 A/B 구도로 돌아가기": {
     "key": "ui.return_to_selected_a_b_framing",
     "member": "returnToSelectedABFraming"
@@ -5494,6 +5566,10 @@
   "손글씨": {
     "key": "ui.handwriting",
     "member": "handwriting"
+  },
+  "손떨림 보정": {
+    "key": "editor.p1.stabilization",
+    "member": "p1Stabilization"
   },
   "손에 든 카메라처럼 흔들려요": {
     "key": "ui.shakes_like_a_handheld_camera",
@@ -6191,6 +6267,14 @@
     "key": "ui.no_language_information",
     "member": "noLanguageInformation"
   },
+  "얼굴 블러": {
+    "key": "editor.p1.mosaic_blur",
+    "member": "p1MosaicBlur"
+  },
+  "얼굴 자동 모자이크": {
+    "key": "editor.p1.auto_mosaic",
+    "member": "p1AutoMosaic"
+  },
   "업무 노트북": {
     "key": "ui.work_laptop",
     "member": "workLaptop"
@@ -6218,6 +6302,10 @@
   "여러 세로 조각으로 교체": {
     "key": "ui.replace_in_vertical_strips",
     "member": "replaceInVerticalStrips"
+  },
+  "여러 클립 선택": {
+    "key": "editor.p1.multi_select",
+    "member": "p1MultiSelect"
   },
   "여우": {
     "key": "ui.fox",
@@ -6690,6 +6778,10 @@
   "오디오 음량 조절": {
     "key": "ui.adjust_audio_volume",
     "member": "adjustAudioVolume"
+  },
+  "오디오 자동 동기화": {
+    "key": "editor.p1.sync_audio",
+    "member": "p1SyncAudio"
   },
   "오디오 재생을 시작하지 못했습니다: %@": {
     "key": "ui.could_not_start_audio_playback_value",
@@ -7191,6 +7283,10 @@
     "key": "ui.not_enough_space_to_duplicate_audio_after_the_source_move_other_clips_or_2cd058",
     "member": "notEnoughSpaceToDuplicateAudioAfterTheSourceMoveOtherClipsOr_2cd058"
   },
+  "원본 벡터스코프 (SDR)": {
+    "key": "editor.p1.vectorscope",
+    "member": "p1Vectorscope"
+  },
   "원본 복사 (재인코딩 없음)": {
     "key": "ui.copy_original_no_re_encoding",
     "member": "copyOriginalNoReEncoding"
@@ -7198,6 +7294,10 @@
   "원본 비율": {
     "key": "ui.original_aspect_ratio",
     "member": "originalAspectRatio"
+  },
+  "원본 색 공간 및 전송 특성": {
+    "key": "editor.p1.source_color_tags",
+    "member": "p1SourceColorTags"
   },
   "원본 색을 반전해 네거티브로 표현": {
     "key": "ui.inverts_original_colors_for_a_negative_look",
@@ -7330,6 +7430,10 @@
   "원본 해상도": {
     "key": "ui.source_resolution",
     "member": "sourceResolution"
+  },
+  "원본 휘도 파형 (SDR)": {
+    "key": "editor.p1.luma_waveform",
+    "member": "p1LumaWaveform"
   },
   "원본과 번역 함께 표시": {
     "key": "ui.show_both_original_and_translation",
@@ -7662,6 +7766,10 @@
   "음성 입력 중지": {
     "key": "ui.stop_voice_input",
     "member": "stopVoiceInput"
+  },
+  "음성 제거 잔여음 (실험적)": {
+    "key": "editor.p1.speech_residual",
+    "member": "p1SpeechResidual"
   },
   "음성·소음": {
     "key": "ui.voice_noise",
@@ -8111,6 +8219,10 @@
     "key": "ui.auto_detect",
     "member": "autoDetect"
   },
+  "자동 감지는 얼굴을 놓칠 수 있습니다. 내보내기 전 전체 영상을 확인하세요.": {
+    "key": "editor.p1.review_mosaic",
+    "member": "p1ReviewMosaic"
+  },
   "자동 동기화 (권장)": {
     "key": "ui.automatic_sync_recommended",
     "member": "automaticSyncRecommended"
@@ -8154,6 +8266,10 @@
   "자동 압축은 원본과 출력 해상도·FPS·코덱·색상에 맞춰 비트레이트를 조절합니다.": {
     "key": "ui.automatic_compression_adjusts_bitrate_to_the_source_and_output_resolu_92376d",
     "member": "automaticCompressionAdjustsBitrateToTheSourceAndOutputResolu_92376d"
+  },
+  "자동 영상 비율 변환": {
+    "key": "editor.p1.auto_reframe",
+    "member": "p1AutoReframe"
   },
   "자동 자막": {
     "key": "ui.auto_captions",
@@ -8430,6 +8546,10 @@
   "재생 헤드부터 표시": {
     "key": "ui.show_from_playhead",
     "member": "showFromPlayhead"
+  },
+  "재생 헤드에서 카메라 전환": {
+    "key": "editor.p1.switch_camera",
+    "member": "p1SwitchCamera"
   },
   "재생할 수 있는 영상 또는 사진을 가져오지 못했습니다.": {
     "key": "ui.could_not_import_a_playable_video_or_photo",
@@ -9215,6 +9335,10 @@
     "key": "ui.import_your_first_video_to_tell_your_story",
     "member": "importYourFirstVideoToTellYourStory"
   },
+  "첫 프레임에서 숨길 피사체를 탭하거나 영역을 드래그하세요. 추적 실패 구간은 전체 화면을 가립니다.": {
+    "key": "editor.p1.pick_target_hint",
+    "member": "p1PickTargetHint"
+  },
   "청록": {
     "key": "ui.teal",
     "member": "teal"
@@ -9467,6 +9591,10 @@
     "key": "ui.camera",
     "member": "camera"
   },
+  "카메라 %lld": {
+    "key": "editor.p1.camera",
+    "member": "p1Camera"
+  },
   "카메라 촬영 가이드 표시": {
     "key": "ui.displays_camera_shooting_guides",
     "member": "displaysCameraShootingGuides"
@@ -9474,6 +9602,10 @@
   "카메라가 빠르게 흔들려요": {
     "key": "ui.the_camera_shakes_rapidly",
     "member": "theCameraShakesRapidly"
+  },
+  "카메라를 전환할 구간으로 재생 헤드를 이동하세요.": {
+    "key": "editor.p1.move_playhead",
+    "member": "p1MovePlayhead"
   },
   "카세트": {
     "key": "ui.cassette",
@@ -9803,6 +9935,10 @@
     "key": "ui.outside_the_clip_range_or_overlaps_a_key_of_the_same_property",
     "member": "outsideTheClipRangeOrOverlapsAKeyOfTheSameProperty"
   },
+  "클립 병합": {
+    "key": "editor.p1.merge",
+    "member": "p1Merge"
+  },
   "클립 복제": {
     "key": "ui.duplicate_clip",
     "member": "duplicateClip"
@@ -9970,6 +10106,10 @@
   "타임라인에 적용": {
     "key": "ui.apply_to_timeline",
     "member": "applyToTimeline"
+  },
+  "타임라인에서 연속된 클립을 탭하세요. 원본과 내부 편집은 유지됩니다.": {
+    "key": "editor.p1.select_adjacent",
+    "member": "p1SelectAdjacent"
   },
   "타임라인으로 돌아가기": {
     "key": "ui.back_to_timeline",
@@ -10254,6 +10394,10 @@
   "파랑": {
     "key": "ui.blue_5751d6",
     "member": "blue_5751d6"
+  },
+  "파생 영상 생성 전 자동 추적 및 손떨림 보정을 해제하세요.": {
+    "key": "editor.p1.needs_clear_tracking",
+    "member": "p1NeedsClearTracking"
   },
   "파스텔": {
     "key": "ui.pastel",
@@ -10599,6 +10743,14 @@
     "key": "ui.fresh",
     "member": "fresh"
   },
+  "프레임 보간": {
+    "key": "editor.p1.frame_interpolation",
+    "member": "p1FrameInterpolation"
+  },
+  "프레임 블렌드는 60fps 미만의 SDR 영상만 지원합니다.": {
+    "key": "editor.p1.blend_unsupported",
+    "member": "p1BlendUnsupported"
+  },
   "프레임 속도": {
     "key": "ui.frame_rate",
     "member": "frameRate"
@@ -10815,6 +10967,10 @@
     "key": "ui.auto_subject_cutout",
     "member": "autoSubjectCutout"
   },
+  "피사체 직접 선택": {
+    "key": "editor.p1.pick_target",
+    "member": "p1PickTarget"
+  },
   "피사체 추적": {
     "key": "ui.subject_tracking",
     "member": "subjectTracking"
@@ -10830,6 +10986,10 @@
   "피치": {
     "key": "ui.peach_477906",
     "member": "peach_477906"
+  },
+  "픽셀 모자이크": {
+    "key": "editor.p1.mosaic_pixels",
+    "member": "p1MosaicPixels"
   },
   "픽셀 블록이 커졌다 작아져요": {
     "key": "ui.pixel_blocks_grow_then_shrink",
@@ -11247,6 +11407,10 @@
     "key": "ui.delete_current_keyframe",
     "member": "deleteCurrentKeyframe"
   },
+  "현재 트림 시작점 기준 동기화": {
+    "key": "editor.p1.sync_manual",
+    "member": "p1SyncManual"
+  },
   "현재 프로젝트의 원본 소리는 이미 타임라인에 있어요. 그 클립을 선택하고 연결 해제하면 별도로 편집할 수 있습니다.": {
     "key": "ui.original_audio_is_already_on_the_timeline_select_that_clip_and_unlink_it_3cde93",
     "member": "originalAudioIsAlreadyOnTheTimelineSelectThatClipAndUnlinkIt_3cde93"
@@ -11570,33 +11734,5 @@
   "히어로": {
     "key": "ui.hero",
     "member": "hero"
-  },
-  "ui.drag_select_media": {
-    "key": "ui.drag_select_media",
-    "member": "dragSelectMedia"
-  },
-  "ui.replace_photo_selection_with_files": {
-    "key": "ui.replace_photo_selection_with_files",
-    "member": "replacePhotoSelectionWithFiles"
-  },
-  "ui.retrying_caption_range": {
-    "key": "ui.retrying_caption_range",
-    "member": "retryingCaptionRange"
-  },
-  "ui.caption_failed_ranges": {
-    "key": "ui.caption_failed_ranges",
-    "member": "captionFailedRanges"
-  },
-  "ui.caption_partial_failure": {
-    "key": "ui.caption_partial_failure",
-    "member": "captionPartialFailure"
-  },
-  "ui.caption_retry_failed_ranges": {
-    "key": "ui.caption_retry_failed_ranges",
-    "member": "captionRetryFailedRanges"
-  },
-  "ui.caption_apply_partial": {
-    "key": "ui.caption_apply_partial",
-    "member": "captionApplyPartial"
   }
 }

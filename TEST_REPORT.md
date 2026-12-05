@@ -496,3 +496,12 @@
 ## 2026-12-05 — QA-51 전체 편집 도구 통합
 - 전체 정적 회귀 검사(`bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`) 통과. 전체 도구 순서 8개, 모드 읽기/필터/전환 UI 제거, 단일 전체 도구 스크롤 범위와 대상별 범위, 기존 프로젝트 메뉴 및 QA-50 광고 유지 확인.
 - `testBottomToolOffsetRestoresGlobalAndTrackScopesIndependentlyBySession` 및 `testVideoMenusHaveFixedDisjointToolOwnership` XCTest 보강. Linux에서 SDK/Xcode/XCTest·실기기 미실행. 이전 간편 모드 설정으로 앱 갱신 후 영상 레이어 포함 전체 도구 및 선택·상세·복귀/스크롤 확인 필요.
+
+## 2026-12-05 — Apple P1-52 advanced editor (v1.1.115)
+
+- 작업 기준: main 82915d2, 작업 브랜치 fix/apple-advanced-editor-p1.
+- Linux 환경: Swift/Xcode/Apple SDK 없음. `bash ios/scripts/run_static_regression.sh` 최종 실행 exit 0; 전체 정적 계약·7개 언어 키·기존 회귀 및 Python 테스트 통과.
+- 신규 `verify_advanced_p1.py`: 원본 시간, 합성 경로, 저장/백업, 다중 선택·양쪽 손잡이, 멀티캠 및 RNNoise Xcode 구성 확인. 실제 벤더 C 소스 및 학습 가중치를 cc로 공유 라이브러리 컴파일; 100개의 480-sample 프레임에 대한 rnnoise_process_frame 호출, 유한 VAD/샘플, 비영 출력과 실제 변경을 확인. 음질 또는 Swift AVAudioFile 연결 결과를 검증한 것은 아님.
+- `ProjectModelTests`에 연속 병합/이동/해제 JSON roundtrip, 추적 누락 보호/배속·분할, 멀티캠 소스 전환/백업, 무정보 오디오 동기화 거부의 XCTest 4개 추가. Apple 실행 미검증.
+- 해야 할 실기기 회귀: 세 플랫폼 터치/마우스 다중 선택 및 병합 외곽 트림/복제/해제/Undo/재시작; 90° 원본·가로/세로·다중 얼굴/누락 구간·속도/분할·외곽 확장과 실제 출력 픽셀; 저조도/빠른 피사체 리프레임; 안정화 전후 방향/크롭; 44.1k/48k/stereo RNNoise 길이·지연·취소/초기화; SDR 24/25/30fps VFR·원본 방향/60fps/음성 동기 출력; 2~4인 멀티캠 기준 음성/컷/원본 복원 및 동기 실패; SDR/HDR 내보내기 실제 태그/스코프.
+- 출시 판정: 미완료. 전문 스템 분리, 광류, 실시간 멀티뷰, 고급 HDR 및 전체 복합클립 합성/키프레임은 FRAME_SPEC.md P1-52의 남은 상용 조건으로 분리. 정적 통과를 실제 Xcode·실기기 빌드 또는 8개 기능 완성으로 보고하지 않음.

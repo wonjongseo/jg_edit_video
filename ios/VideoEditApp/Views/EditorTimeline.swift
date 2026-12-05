@@ -671,7 +671,7 @@ extension EditorView {
                                             .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
                                     }
                                 }
-                                if motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
+                                if !compoundSelecting && activeCompoundGroup == nil && motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
                                     trackDrag == nil && trackRowDrag == nil && timelineHeldClip == nil && timelinePanTrim == nil {
                                     mediaBoundaryOverlay(width: width, pps: pps)
                                         .zIndex(10)
@@ -1230,6 +1230,8 @@ extension EditorView {
     }
 
     func clearTimelineSelection() {
+        guard !compoundSelecting else { return }
+        compoundInternalGroup = nil
         guard canSelectTimelineClipByTap, !audioBusy, audioTimelineTool != .keyframe else { return }
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
@@ -1243,6 +1245,11 @@ extension EditorView {
     }
 
     func selectMainTimelineClip(_ clip: EditClip) {
+        if compoundSelecting {
+            toggleCompoundSelection(clip)
+            return
+        }
+        if compoundInternalGroup != clip.compoundGroupID { compoundInternalGroup = nil }
         if audioTimelineTool == .keyframe, audioKeyframeDraft != nil { return }
         if motionDraft?.target == .main(clip.id) { return }
         finishMotionEditor(save:true)
@@ -1261,6 +1268,8 @@ extension EditorView {
     }
 
     func selectTrack(_ row: StudioTrack) {
+        guard !compoundSelecting else { return }
+        compoundInternalGroup = nil
         if audioTimelineTool == .keyframe, audioKeyframeDraft != nil, selectedTrack != row.id { return }
         if motionDraft != nil && selectedTrack == row.id { return }
         discardMainClipRotationDraft()
@@ -1707,11 +1716,19 @@ extension EditorView {
 
     // Only the selected clip's actual trim handles capture a horizontal pan.
     func timelineTrimTarget(at point: CGPoint, labelWidth: CGFloat, width: CGFloat, pps: CGFloat) -> TimelinePanTrim? {
-        guard motionDraft == nil, pps > 0, point.x >= labelWidth, point.x <= labelWidth + width else { return nil }
+        guard !compoundSelecting, motionDraft == nil, pps > 0, point.x >= labelWidth, point.x <= labelWidth + width else { return nil }
         let x = point.x - labelWidth
         let center = timelineRenderCenter(width: width, pps: pps)
         func position(_ time: Double) -> CGFloat {
             TimelineWorkspaceMath.clipStartX(time: time, center: center, width: width, pps: pps)
+        }
+        if point.y >= 0, point.y <= mainTimelineLaneHeight, let group = activeCompoundGroup,
+           let first = project.compoundMembers(for: group).first,
+           let last = project.compoundMembers(for: group).last {
+            let a = position(clipStart(first)) - max(0, (44 - CGFloat(first.duration)*pps)/2)
+            let b = position(clipStart(last)+last.duration) + max(0, (44 - CGFloat(last.duration)*pps)/2)
+            if min(abs(x-a), abs(x-b)) <= 22 { return abs(x-a) <= abs(x-b) ? .main(first, true) : .main(last, false) }
+            return nil
         }
         if point.y >= 0, point.y <= mainTimelineLaneHeight, selectedTrack == nil,
            let clip = project.clips.first(where: { $0.id == selectedClipID }) {
@@ -1756,7 +1773,7 @@ extension EditorView {
 
     // Native hold begins only after the hold duration; ordinary swipes remain scroll gestures.
     func timelineHoldTarget(at point: CGPoint, labelWidth: CGFloat, width: CGFloat, pps: CGFloat) -> TimelineHeldClip.Target? {
-        guard timelineHeldClip == nil, timelinePanTrim == nil, trackDrag == nil, clipDragID == nil,
+        guard !compoundSelecting, timelineHeldClip == nil, timelinePanTrim == nil, trackDrag == nil, clipDragID == nil,
               trimDragClipID == nil, trackRowDrag == nil, scrubStart == nil, motionDraft == nil,
               !audioBusy, !importing, !overlayDraftMode, pps > 0,
               point.x >= labelWidth, point.x <= labelWidth + width else { return nil }
@@ -1767,7 +1784,7 @@ extension EditorView {
         if point.y >= 0, point.y <= mainTimelineLaneHeight {
             ensureTimelineReadCache()
             return timelineReadCache.mainIndex.at(time).first
-                .map { .main($0.clip.id) }
+                .flatMap { segment in segment.clip.compoundGroupID == nil ? .main(segment.clip.id) : nil }
         }
         let lanes = visibleStudioLanes
         // 텍스트는 실제로 표시된 막대의 프레임을 우선 사용합니다. 회전/분할 창에서
@@ -2211,11 +2228,16 @@ extension EditorView {
 
     // SwiftUI의 큰 제네릭 표현식을 독립적인 타입 검사 경계로 분리합니다.
     func clipTile(_ clip: EditClip, timelineWidth: CGFloat, slice: TimelineMainClipSlice, segmentStart: Double, pps: CGFloat) -> some View {
-        let selected: Bool = selectedClipID == clip.id && selectedTrack == nil
+        let selected: Bool = compoundSelecting ? compoundSelection.contains(clip.id) :
+            (activeCompoundGroup != nil && clip.compoundGroupID == activeCompoundGroup) ||
+            (selectedClipID == clip.id && selectedTrack == nil)
         let hasOriginalAudio: Bool = videoHasOriginalAudio(clip)
         let linked: Bool = hasOriginalAudio && clip.originalAudioDetached != true
         let paired: Bool = linked && selectedTrack == .cue(clip.id)
-        let showTrim: Bool = motionDraft == nil && (selected || trimDragClipID == clip.id)
+        let showTrim: Bool = !compoundSelecting && motionDraft == nil && (selected || trimDragClipID == clip.id)
+        let groupMembers = activeCompoundGroup.map { project.compoundMembers(for: $0) } ?? []
+        let showLeadingTrim = showTrim && (groupMembers.isEmpty || groupMembers.first?.id == clip.id)
+        let showTrailingTrim = showTrim && (groupMembers.isEmpty || groupMembers.last?.id == clip.id)
         let handleInset: CGFloat = max(0, (44 - slice.fullWidth) / 2)
         let handleOffset: CGFloat = 22 + handleInset
 
@@ -2223,13 +2245,26 @@ extension EditorView {
             accessibleClipTileFace(clip, timelineWidth: timelineWidth, slice: slice,
                                    selected: selected, paired: paired, linked: linked, hasOriginalAudio: hasOriginalAudio)
         }
+        .overlay(alignment: .topLeading) {
+            if slice.showsStart && compoundSelecting {
+                Image(systemName: compoundSelection.contains(clip.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(AppTheme.accent)
+                    .padding(3).background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 5))
+                    .allowsHitTesting(false)
+            } else if slice.showsStart && clip.compoundGroupID != nil {
+                Image(systemName: "link").font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(AppTheme.accent).padding(3)
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .leading) {
             clipTileTrimHandle(clip, leading: true, timelineWidth: timelineWidth,
-                               visible: slice.showsStart && showTrim, offset: -handleOffset)
+                               visible: slice.showsStart && showLeadingTrim, offset: -handleOffset)
         }
         .overlay(alignment: .trailing) {
             clipTileTrimHandle(clip, leading: false, timelineWidth: timelineWidth,
-                               visible: slice.showsEnd && showTrim, offset: handleOffset)
+                               visible: slice.showsEnd && showTrailingTrim, offset: handleOffset)
         }
         .overlay(alignment: .top) {
             clipTileMotionOverlay(clip, slice: slice, segmentStart: segmentStart, pps: pps)

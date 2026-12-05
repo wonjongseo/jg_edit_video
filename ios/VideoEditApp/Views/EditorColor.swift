@@ -654,9 +654,18 @@ extension EditorView {
 
     var colorAdvancedContent: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let tags = colorSource?.sourceColorTags, !tags.isEmpty {
+                Text(AppString.p1SourceColorTags.localized).font(.system(size: 12, weight: .semibold))
+                Text(verbatim: tags.joined(separator: " · ")).font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(AppTheme.secondaryText).textSelection(.enabled)
+            }
             if let histogram = colorSource?.histogram {
                 Text(AppString.sourceRgbHistogram.localized).font(.system(size: 12, weight: .semibold))
                 colorHistogramGraph(histogram).id("histogram")
+                Text(AppString.p1LumaWaveform.localized).font(.system(size: 12, weight: .semibold))
+                sourceScope(histogram.lumaWaveform, circular: false).id("lumaWaveform")
+                Text(AppString.p1Vectorscope.localized).font(.system(size: 12, weight: .semibold))
+                sourceScope(histogram.vectorscope, circular: true).id("vectorscope")
             }
             colorCurveContent.id("curve")
             Divider()
@@ -695,6 +704,42 @@ extension EditorView {
                 $0.advancedColor = settings.isNeutral ? nil : settings
             }
         }, finish: { scheduleColorPreview(immediate: true) })
+    }
+
+    func sourceScope(_ density: [Int], circular: Bool) -> some View {
+        Canvas { context, size in
+            guard density.count == 4096 else { return }
+            let plot = circular ? CGRect(x: (size.width - size.height) / 2, y: 0,
+                                         width: size.height, height: size.height) :
+                CGRect(origin: .zero, size: size)
+            var grid = Path()
+            if circular {
+                grid.addEllipse(in: plot.insetBy(dx: plot.width * 0.03, dy: plot.height * 0.03))
+                for fraction in [0.25, 0.5, 0.75] {
+                    let inset = plot.width * (1 - fraction) / 2
+                    grid.addEllipse(in: plot.insetBy(dx: inset, dy: inset))
+                }
+                grid.move(to: CGPoint(x: plot.midX, y: plot.minY))
+                grid.addLine(to: CGPoint(x: plot.midX, y: plot.maxY))
+            } else {
+                for level in 0...4 {
+                    let y = plot.height * CGFloat(level) / 4
+                    grid.move(to: CGPoint(x: plot.minX, y: y)); grid.addLine(to: CGPoint(x: plot.maxX, y: y))
+                }
+            }
+            grid.move(to: CGPoint(x: plot.minX, y: plot.midY)); grid.addLine(to: CGPoint(x: plot.maxX, y: plot.midY))
+            context.stroke(grid, with: .color(AppTheme.secondaryText.opacity(0.4)), lineWidth: 0.5)
+            let stepX = plot.width / 64, stepY = plot.height / 64
+            let peak = Double(max(1, density.max() ?? 1))
+            for index in density.indices where density[index] > 0 {
+                let rect = CGRect(x: plot.minX + CGFloat(index % 64) * stepX,
+                                  y: plot.maxY - CGFloat(index / 64 + 1) * stepY,
+                                  width: max(1, stepX), height: max(1, stepY))
+                let alpha = max(0.14, sqrt(Double(density[index]) / peak))
+                context.fill(Path(rect), with: .color(AppTheme.accent.opacity(alpha)))
+            }
+        }.frame(height: circular ? 130 : 88).padding(8)
+            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
     }
 
     func colorHistogramGraph(_ histogram: ColorFrameHistogram) -> some View {

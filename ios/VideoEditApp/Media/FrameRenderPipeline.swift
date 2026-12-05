@@ -108,6 +108,10 @@ enum FrameRenderPipeline {
                                               intensity: intensity, timelineTime: time)
         }
         image = image.cropped(to: sourceBounds)
+        let sourceTime = clip.start + local * min(10, max(0.25, clip.speed))
+        if let analysis = clip.subjectMosaic {
+            image = trackedMosaic(image, analysis: analysis, file: clip.fileName, time: sourceTime)
+        }
         let flipSource = CGAffineTransform(translationX: 0, y: sourceBounds.height).scaledBy(x: 1, y: -1)
         let flipCanvas = CGAffineTransform(translationX: 0, y: bounds.height).scaledBy(x: 1, y: -1)
         let canvasClip = canvasOverrides[plane.clip.id] ?? plane.clip
@@ -128,17 +132,77 @@ enum FrameRenderPipeline {
                 if cropPlacement != nil { cropPlacement = rect }
             }
         }
-        image = image.transformed(by: flipSource.concatenating(transform).concatenating(flipCanvas))
+        let sourceToCanvas = flipSource.concatenating(transform).concatenating(flipCanvas)
+        var subjectTransform = sourceToCanvas
+        image = image.transformed(by: sourceToCanvas)
         if let placement = cropPlacement {
             // 키프레임/전환이 적용되기 전에 물리적으로 잘라내므로 잘린 픽셀이 다시 보이지 않습니다.
             let cropBounds = CGRect(x: placement.minX, y: bounds.height - placement.maxY,
                                     width: placement.width, height: placement.height)
             image = image.cropped(to: cropBounds)
         }
+        if plane.pip == nil {
+            if let motion = clip.stabilization, motion.sourceFile == clip.fileName {
+                let correction = motion.correction(at: sourceTime)
+                let a = CGPoint.zero.applying(sourceToCanvas)
+                let b = CGPoint(x: correction.x * sourceBounds.width,
+                                y: correction.y * sourceBounds.height).applying(sourceToCanvas)
+                let extent = image.extent
+                let factor = CGFloat(max(1, motion.zoom))
+                if extent.width > 0, extent.height > 0 {
+                    let dx = min(extent.width * (factor - 1) / 2, max(-extent.width * (factor - 1) / 2, b.x - a.x))
+                    let dy = min(extent.height * (factor - 1) / 2, max(-extent.height * (factor - 1) / 2, b.y - a.y))
+                    let adjust = CGAffineTransform(translationX: -extent.midX, y: -extent.midY)
+                        .concatenating(CGAffineTransform(scaleX: factor, y: factor))
+                        .concatenating(CGAffineTransform(translationX: extent.midX + dx, y: extent.midY + dy))
+                    image = image.transformed(by: adjust).cropped(to: extent)
+                    subjectTransform = subjectTransform.concatenating(adjust)
+                }
+            }
+            if let analysis = clip.subjectReframe, analysis.sourceFile == clip.fileName {
+                let subject = analysis.center(at: sourceTime).map {
+                    CGPoint(x: $0.x * sourceBounds.width, y: $0.y * sourceBounds.height).applying(subjectTransform)
+                } ?? CGPoint(x: image.extent.midX, y: image.extent.midY)
+                image = subjectFill(image, subject: subject, bounds: bounds)
+            }
+        }
         if let mode = plane.clip.automaticCutout {
             image = cutout?(image, mode, cutoutQuality) ?? AutomaticCutoutRenderer.apply(image, mode: mode, quality: cutoutQuality)
         }
         return image
+    }
+
+    private static func trackedMosaic(_ image: CIImage, analysis: SubjectMotionAnalysis, file: String, time: Double) -> CIImage {
+        let extent = image.extent
+        let boxes = analysis.sourceFile == file ? analysis.privacyBoxes(at: time) : nil
+        let padding = CGFloat(max(0.2, analysis.padding))
+        let regions = boxes?.map { box in
+            CGRect(x: extent.minX + box.minX * extent.width, y: extent.minY + box.minY * extent.height,
+                   width: box.width * extent.width, height: box.height * extent.height)
+                .insetBy(dx: -box.width * extent.width * padding, dy: -box.height * extent.height * padding)
+                .intersection(extent)
+        } ?? [extent]
+        let valid = regions.filter { !$0.isNull && !$0.isEmpty }
+        var result = image
+        for region in valid.isEmpty ? [extent] : valid {
+            let size = max(16, min(region.width, region.height) * CGFloat(max(0.3, analysis.strength)) / 3)
+            let obscured = analysis.blur
+                ? image.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: size * 1.6])
+                : image.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: size])
+            result = obscured.cropped(to: region).composited(over: result)
+        }
+        return result.cropped(to: extent)
+    }
+
+    private static func subjectFill(_ image: CIImage, subject: CGPoint, bounds: CGRect) -> CIImage {
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0, bounds.width > 0, bounds.height > 0 else { return image }
+        let factor = max(bounds.width / extent.width, bounds.height / extent.height)
+        let scaled = extent.applying(CGAffineTransform(scaleX: factor, y: factor))
+        let x = min(bounds.minX - scaled.minX, max(bounds.maxX - scaled.maxX, bounds.midX - subject.x * factor))
+        let y = min(bounds.minY - scaled.minY, max(bounds.maxY - scaled.maxY, bounds.midY - subject.y * factor))
+        return image.transformed(by: CGAffineTransform(scaleX: factor, y: factor)
+            .concatenating(CGAffineTransform(translationX: x, y: y))).cropped(to: bounds)
     }
 
     static func coverImage(_ source: CIImage, plane: FramePlane, bounds: CGRect, time: Double? = nil,

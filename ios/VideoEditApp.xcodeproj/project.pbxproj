@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FA1000000000000000000008 /* RNNoise-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000008 /* RNNoise-LICENSE.txt */; };
+		FA1000000000000000000007 /* celt_lpc.c in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000007 /* celt_lpc.c */; };
+		FA1000000000000000000006 /* kiss_fft.c in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000006 /* kiss_fft.c */; };
+		FA1000000000000000000005 /* pitch.c in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000005 /* pitch.c */; };
+		FA1000000000000000000004 /* rnn_reader.c in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000004 /* rnn_reader.c */; };
+		FA1000000000000000000003 /* rnn_data.c in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000003 /* rnn_data.c */; };
+		FA1000000000000000000002 /* rnn.c in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000002 /* rnn.c */; };
+		FA1000000000000000000001 /* denoise.c in Sources */ = {isa = PBXBuildFile; fileRef = FA2000000000000000000001 /* denoise.c */; };
 		F48000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F48000000000000000000002 /* Assets.xcassets */; };
 		E44000000000000000000001 /* AppString.swift in Sources */ = {isa = PBXBuildFile; fileRef = E44000000000000000000002 /* AppString.swift */; };
 		E44000000000000000000003 /* LocalizationKeys.json in Resources */ = {isa = PBXBuildFile; fileRef = E44000000000000000000004 /* LocalizationKeys.json */; };
@@ -121,6 +129,14 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		FA2000000000000000000008 /* RNNoise-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "RNNoise/RNNoise-LICENSE.txt"; sourceTree = "<group>"; };
+		FA2000000000000000000007 /* celt_lpc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "RNNoise/celt_lpc.c"; sourceTree = "<group>"; };
+		FA2000000000000000000006 /* kiss_fft.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "RNNoise/kiss_fft.c"; sourceTree = "<group>"; };
+		FA2000000000000000000005 /* pitch.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "RNNoise/pitch.c"; sourceTree = "<group>"; };
+		FA2000000000000000000004 /* rnn_reader.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "RNNoise/rnn_reader.c"; sourceTree = "<group>"; };
+		FA2000000000000000000003 /* rnn_data.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "RNNoise/rnn_data.c"; sourceTree = "<group>"; };
+		FA2000000000000000000002 /* rnn.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "RNNoise/rnn.c"; sourceTree = "<group>"; };
+		FA2000000000000000000001 /* denoise.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "RNNoise/denoise.c"; sourceTree = "<group>"; };
 		F48000000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E44000000000000000000002 /* AppString.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppString.swift; sourceTree = "<group>"; };
 		E44000000000000000000004 /* LocalizationKeys.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = LocalizationKeys.json; sourceTree = "<group>"; };
@@ -299,6 +315,14 @@
 				B00000000000000000000016 /* AudioWaveform.swift */,
 				B00000000000000000000004 /* CompositionBuilder.swift */,
 				B00000000000000000000031 /* AdvancedMedia.swift */,
+				FA2000000000000000000008 /* RNNoise-LICENSE.txt */,
+				FA2000000000000000000007 /* celt_lpc.c */,
+				FA2000000000000000000006 /* kiss_fft.c */,
+				FA2000000000000000000005 /* pitch.c */,
+				FA2000000000000000000004 /* rnn_reader.c */,
+				FA2000000000000000000003 /* rnn_data.c */,
+				FA2000000000000000000002 /* rnn.c */,
+				FA2000000000000000000001 /* denoise.c */,
 				B00000000000000000000026 /* ColorFilterRenderer.swift */,
 				B00000000000000000000023 /* VideoEffectSampleCache.swift */,
 				B00000000000000000000005 /* VideoExporter.swift */,
@@ -515,6 +539,7 @@
 				A00000000000000000000033 /* BuiltInGIFs in Resources */,
 				A00000000000000000000034 /* ResourcesLite in Resources */,
 				A00000000000000000000024 /* EffectSample.mp4 in Resources */,
+				FA1000000000000000000008 /* RNNoise-LICENSE.txt in Resources */,
 				A00000000000000000000029 /* TransitionSampleB.mp4 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -638,6 +663,13 @@
 				F1D000000000000000000004 /* ProjectSync.swift in Sources */,
 				A00000000000000000000004 /* CompositionBuilder.swift in Sources */,
 				A00000000000000000000031 /* AdvancedMedia.swift in Sources */,
+				FA1000000000000000000007 /* celt_lpc.c in Sources */,
+				FA1000000000000000000006 /* kiss_fft.c in Sources */,
+				FA1000000000000000000005 /* pitch.c in Sources */,
+				FA1000000000000000000004 /* rnn_reader.c in Sources */,
+				FA1000000000000000000003 /* rnn_data.c in Sources */,
+				FA1000000000000000000002 /* rnn.c in Sources */,
+				FA1000000000000000000001 /* denoise.c in Sources */,
 				A00000000000000000000026 /* ColorFilterRenderer.swift in Sources */,
 				A00000000000000000000025 /* ColorFilters.swift in Sources */,
 				A00000000000000000000023 /* VideoEffectSampleCache.swift in Sources */,
@@ -721,6 +753,7 @@
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );
 				FRAME_BGM_MODE = full;
+				SWIFT_OBJC_BRIDGING_HEADER = VideoEditApp/Frame-Bridging-Header.h;
 				JG_APP_DISPLAY_NAME = FRAME;
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -754,6 +787,7 @@
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );
 				FRAME_BGM_MODE = full;
+				SWIFT_OBJC_BRIDGING_HEADER = VideoEditApp/Frame-Bridging-Header.h;
 				JG_APP_DISPLAY_NAME = FRAME;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
@@ -850,6 +884,7 @@
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
 				FRAME_BGM_MODE = lite;
+				SWIFT_OBJC_BRIDGING_HEADER = VideoEditApp/Frame-Bridging-Header.h;
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -883,6 +918,7 @@
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
 				FRAME_BGM_MODE = lite;
+				SWIFT_OBJC_BRIDGING_HEADER = VideoEditApp/Frame-Bridging-Header.h;
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
@@ -965,6 +1001,7 @@
 			buildSettings = {
 				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );
 				FRAME_BGM_MODE = lite;
+				SWIFT_OBJC_BRIDGING_HEADER = VideoEditApp/Frame-Bridging-Header.h;
 				JG_APP_DISPLAY_NAME = "FRAME Lite";
 				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";

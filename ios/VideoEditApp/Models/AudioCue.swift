@@ -71,6 +71,7 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var fadeInDuration: Double? = nil
     var duckUnderVoice: Bool? = nil
     var pitchOriginalFile: String? = nil
+    var neuralSpeechMode: String? = nil
     var pitchSemitones: Double? = nil
     var noiseReduction: Double? = nil
     var fadeOutDuration: Double? = nil

@@ -8396,3 +8396,65 @@ final class ProjectModelTests: XCTestCase {
     }
 
 }
+
+extension ProjectModelTests {
+    func testP1CompoundGroupsPreserveSourcesAndRequireAdjacency() throws {
+        let a = EditClip(fileName: "a.mov", sourceDuration: 5, end: 5)
+        let b = EditClip(fileName: "b.mov", sourceDuration: 4, end: 4)
+        let c = EditClip(fileName: "c.mov", sourceDuration: 3, end: 3)
+        var project = EditProject(name: "compound", clips: [a,b,c])
+        XCTAssertNil(project.groupMainClips([a.id,c.id]))
+        let group = try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        XCTAssertEqual(project.duration, 12, accuracy: 0.0001)
+        XCTAssertEqual(project.compoundMembers(for: group).map(\.fileName), ["a.mov","b.mov"])
+        XCTAssertNil(project.groupMainClips([b.id,c.id]))
+        XCTAssertTrue(project.moveCompoundGroup(group, direction: 1))
+        XCTAssertEqual(project.clips.map(\.id), [c.id,a.id,b.id])
+        let data = try JSONEncoder().encode(project)
+        var restored = try JSONDecoder().decode(EditProject.self, from: data)
+        restored.ungroupMainClips(group)
+        XCTAssertEqual(restored.clips, [c,a,b])
+    }
+
+    func testP1MosaicMissingDetectionIsFailClosedAndSourceTimeStable() throws {
+        let rect = CGRect(x: 0.1, y: 0.3, width: 0.2, height: 0.15)
+        let moved = rect.offsetBy(dx: 0.04, dy: 0)
+        let analysis = SubjectMotionAnalysis(sourceFile: "a.mov", samples: [
+            .init(time: 5, boxes: [rect]), .init(time: 5.1, boxes: [moved]),
+            .init(time: 5.2, boxes: [])
+        ], strength: 0.9, padding: 0.35, blur: false)
+        XCTAssertNil(analysis.privacyBoxes(at: 4.8))
+        XCTAssertNil(analysis.privacyBoxes(at: 5.15))
+        XCTAssertTrue(try XCTUnwrap(analysis.privacyBoxes(at: 5.05)).contains(rect.union(moved)))
+        var clip = EditClip(fileName: "a.mov", sourceDuration: 10, start: 5, end: 6, speed: 2)
+        clip.subjectMosaic = analysis
+        let piece = DerivedClipEdit.slice(clip, from: 0.025, to: 0.5, id: UUID())
+        XCTAssertEqual(piece.start, 5.05, accuracy: 0.00001)
+        XCTAssertEqual(piece.subjectMosaic, analysis)
+        XCTAssertTrue(CompositionBuilder.requiresCustomClipRendering(piece))
+        var noMosaic = piece; noMosaic.subjectMosaic = nil; noMosaic.start = piece.end; noMosaic.end = 7
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([piece, noMosaic]).count, 2)
+    }
+
+    func testP1MulticamSwitchPreservesDurationAndAllSourceReferences() throws {
+        var clip = EditClip(fileName: "a.mov", sourceDuration: 8, start: 3, end: 6)
+        clip.originalAudioDetached = true
+        clip.multicam = MulticamClipSettings(id: UUID(), angles: [
+            .init(file: "a.mov", start: 2, end: 8, sourceDuration: 9),
+            .init(file: "b.mov", start: 5, end: 11, sourceDuration: 14)
+        ], active: 0)
+        let changed = try XCTUnwrap(clip.multicam?.switching(clip, to: 1))
+        XCTAssertEqual(changed.start, 6, accuracy: 0.0001)
+        XCTAssertEqual(changed.end, 9, accuracy: 0.0001)
+        XCTAssertEqual(changed.duration, clip.duration, accuracy: 0.0001)
+        XCTAssertEqual(changed.id, clip.id)
+        let project = EditProject(name: "sync", clips: [changed])
+        let files = ProjectBackupInput.requiredFiles(project: project, history: EditorHistory())
+        XCTAssertTrue(files.isSuperset(of: ["a.mov", "b.mov"]))
+    }
+
+    func testP1MulticamAudioSyncRejectsConstantAudio() {
+        let waveform = AudioWaveform(start: 0, duration: 6, peaks: Array(repeating: 0.1, count: 300))
+        XCTAssertNil(MulticamAudioSync.offset(reference: waveform, other: waveform))
+    }
+}

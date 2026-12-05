@@ -96,6 +96,8 @@ struct ProjectBackupInput: @unchecked Sendable {
         func collect(_ clips: [EditClip], _ layers: [VideoLayer]?, _ cues: [AudioCue]?, _ overlays: [CanvasOverlay]?, _ music: String?) {
             for clip in clips + (layers ?? []).map(\.clip) {
                 result.insert(clip.fileName)
+                if let name = clip.interpolationOriginalFile { result.insert(name) }
+                for angle in clip.multicam?.angles ?? [] { result.insert(angle.file) }
                 if let name = clip.backgroundFile { result.insert(name) }
                 if let name = clip.lutFile { result.insert(name) }
             }

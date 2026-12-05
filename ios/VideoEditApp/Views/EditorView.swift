@@ -222,6 +222,10 @@ struct EditorView: View {
     @AppStorage("editor.sharedDetailLandscapeFraction") var sharedDetailLandscapeFraction = 0.55
     @AppStorage("textPortraitPanelFraction") var textPortraitPanelFraction = 0.65
     @AppStorage("textLandscapePanelFraction") var textLandscapePanelFraction = 0.43
+    @State var mosaicTargetClip: EditClip?
+    @State var compoundSelecting = false
+    @State var compoundSelection: Set<UUID> = []
+    @State var compoundInternalGroup: UUID?
     @State var selectedClipID: UUID?
     @State var previewTask: Task<Void, Never>?
     @State var previewLoading = false
@@ -974,6 +978,13 @@ struct EditorView: View {
             } onCancel: {
                 smartEditPlan = nil; smartEditBase = nil
             }
+        }
+        .sheet(item: $mosaicTargetClip) { clip in
+            MosaicTargetPanel(clip: clip, url: library.mediaURL(for: clip, projectID: project.id)) { box, blur in
+                mosaicTargetClip = nil
+                guard selectedClip == clip else { return }
+                analyzeP1(.mosaic(blur: blur, seed: box))
+            } onCancel: { mosaicTargetClip = nil }
         }
         .sheet(item: $advancedTimeRequest) { request in
             AdvancedTimePanel(request: request) { choice in

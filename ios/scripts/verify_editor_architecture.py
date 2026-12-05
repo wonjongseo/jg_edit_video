@@ -332,9 +332,9 @@ assert "previewOverlayObject(item,canvas:canvas,time:time)" in preview_views
 assert "TimelineMainClipSlice.make(" in timeline and ".frame(width: slice.width)" in timeline
 assert "viewportStart: Double(slice.localOffset)" in timeline and "fullClipWidth: slice.fullWidth" in timeline
 clip_tile = between(timeline, "func clipTile(_ clip:", "private func clipTileThumbnails(")
-assert "let showTrim: Bool = motionDraft == nil && (selected || trimDragClipID == clip.id)" in clip_tile
-assert "visible: slice.showsStart && showTrim, offset: -handleOffset" in clip_tile
-assert "visible: slice.showsEnd && showTrim, offset: handleOffset" in clip_tile
+assert "let showTrim: Bool = !compoundSelecting && motionDraft == nil && (selected || trimDragClipID == clip.id)" in clip_tile
+assert "visible: slice.showsStart && showLeadingTrim, offset: -handleOffset" in clip_tile
+assert "visible: slice.showsEnd && showTrailingTrim, offset: handleOffset" in clip_tile
 assert "viewportRange: viewportRange" in timeline
 # QA-46: 메인 클립의 SwiftUI 타입 검사 경계와 이전 표시/제스처 계약.
 assert "let handleInset: CGFloat = max(0, (44 - slice.fullWidth) / 2)" in clip_tile

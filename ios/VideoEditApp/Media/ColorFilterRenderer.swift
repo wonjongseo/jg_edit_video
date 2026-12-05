@@ -187,6 +187,9 @@ struct ColorFrameHistogram: Sendable {
     let green: [Int]
     let blue: [Int]
     let luminance: [Int]
+    // 64x64 density grids for real decoded-source SDR scopes.
+    var lumaWaveform: [Int] = []
+    var vectorscope: [Int] = []
 
     static func measure(_ image: CGImage) -> ColorFrameHistogram? {
         let side = 64
@@ -200,13 +203,22 @@ struct ColorFrameHistogram: Sendable {
         }
         guard drawn else { return nil }
         var red = [Int](repeating: 0, count: 64), green = red, blue = red, luma = red
+        var waveform = [Int](repeating: 0, count: side * side)
+        var vector = waveform
         for i in stride(from: 0, to: pixels.count, by: 4) {
             let r = Int(pixels[i]), g = Int(pixels[i+1]), b = Int(pixels[i+2])
             red[r / 4] += 1; green[g / 4] += 1; blue[b / 4] += 1
             let y = Int(0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b))
             luma[min(63, max(0, y / 4))] += 1
+            let x = (i / 4) % side, level = min(63, max(0, y / 4))
+            waveform[level * side + x] += 1
+            let cb = (Double(b) - Double(y)) / (255 * 1.8556)
+            let cr = (Double(r) - Double(y)) / (255 * 1.5748)
+            let vx = min(63, max(0, Int((cb + 0.5) * 63)))
+            let vy = min(63, max(0, Int((cr + 0.5) * 63)))
+            vector[vy * side + vx] += 1
         }
-        return ColorFrameHistogram(red: red, green: green, blue: blue, luminance: luma)
+        return ColorFrameHistogram(red: red, green: green, blue: blue, luminance: luma, lumaWaveform: waveform, vectorscope: vector)
     }
 
     func percentile(_ q: Double) -> Double {
@@ -229,6 +241,7 @@ struct ColorThumbnailSource: @unchecked Sendable {
     let key: String
     let frame: CGImage
     let histogram: ColorFrameHistogram?
+    var sourceColorTags: [String] = []
 
     init(key: String, frame: CGImage) {
         self.key = key; self.frame = frame
@@ -265,11 +278,30 @@ actor ColorFilterThumbnailCache {
         return cache
     }()
 
+    private var colorTags: [URL: [String]] = [:]
+
     func sourceFrame(url: URL, seconds: Double) async throws -> ColorThumbnailSource {
         let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         let key = "\(url.path)|\(time.value)"
-        if let cached = rawCache.object(forKey: key as NSString) { return ColorThumbnailSource(key: key, frame: cached) }
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        let asset = AVURLAsset(url: url)
+        let tags: [String]
+        if let cached = colorTags[url] { tags = cached } else {
+            let track = (try? await asset.loadTracks(withMediaType: .video))?.first
+            var formats: [CMFormatDescription] = []
+            if let track { formats = (try? await track.load(.formatDescriptions)) ?? [] }
+            tags = formats.first.map { description in
+                [kCMFormatDescriptionExtension_ColorPrimaries, kCMFormatDescriptionExtension_TransferFunction,
+                 kCMFormatDescriptionExtension_YCbCrMatrix].compactMap { key in
+                    CMFormatDescriptionGetExtension(description, extensionKey: key) as? String
+                }
+            } ?? []
+            if colorTags.count >= 32 { colorTags.removeAll() }
+            colorTags[url] = tags
+        }
+        if let cached = rawCache.object(forKey: key as NSString) {
+            var source = ColorThumbnailSource(key: key, frame: cached); source.sourceColorTags = tags; return source
+        }
+        let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 300, height: 300)
         generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 15)
@@ -281,7 +313,7 @@ actor ColorFilterThumbnailCache {
         }, onCancel: { generator.cancelAllCGImageGeneration() })
         try Task.checkCancellation()
         rawCache.setObject(image, forKey: key as NSString)
-        return ColorThumbnailSource(key: key, frame: image)
+        var source = ColorThumbnailSource(key: key, frame: image); source.sourceColorTags = tags; return source
     }
 
     init() { cache.totalCostLimit = 18 * 1024 * 1024; cache.countLimit = 140 }

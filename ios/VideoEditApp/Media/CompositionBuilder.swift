@@ -671,6 +671,7 @@ enum CompositionBuilder {
 
     // 큰 옵셔널 비교식을 작은 판정으로 나눠 Swift 컴파일러의 타입 추론 부담을 줄입니다.
     static func requiresCustomClipRendering(_ clip: EditClip) -> Bool {
+        if clip.subjectMosaic != nil || clip.subjectReframe != nil || clip.stabilization != nil { return true }
         if clip.advancedMask != nil || clip.advancedChroma != nil || clip.automaticCutout != nil {
             return true
         }
