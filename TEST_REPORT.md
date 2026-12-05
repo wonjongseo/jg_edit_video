@@ -453,3 +453,6 @@
 ## QA-43b — GoogleMobileAds 패키지 해석 보강 (2026-12-05)
 - main `a6d8f53` 기준. 공식 Google Mobile Ads 13.13.0 및 UMP 3.1.0 Git 태그, manifest 제품, 의존 범위와 커밋 해시 확인. 공유 Package.resolved 추가 및 프로젝트/타깃/제품/Frameworks 연결 정적 검사 강화. 광고 정책과 번들 ID 불변.
 - 실제 Xcode Missing package product 원인은 패키지 해석 로그 없이 확정 불가. Mac에서 패키지 해석 및 DevelopmentLite 빌드 재확인 필요. 절차는 [AdMob 사양](ios/ADMOB.md).
+
+## QA-43c — GoogleMobileAds SDK Swift API (2026-12-05)
+- iPad DevelopmentLite 빌드에서 `startMuted` 명칭 변경 진단을 확인. 공식 Swift API `shouldStartMuted`를 적용하고 계약 검사 추가. 실제 Xcode 재빌드 및 광고 표시는 별도 검증.

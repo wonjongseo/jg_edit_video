@@ -439,7 +439,7 @@ private struct FrameNativeAdSurface: UIViewControllerRepresentable {
         private func requestIfVisible() {
             guard !requested, !suspended, viewIfLoaded?.window != nil, FrameAds.shared.ready else { return }
             requested = true
-            let video = VideoOptions(); video.startMuted = true
+            let video = VideoOptions(); video.shouldStartMuted = true
             let loader = AdLoader(adUnitID: FrameAdConfiguration.unit(.native, mode: mode),
                                   rootViewController: self, adTypes: [.native], options: [video])
             self.loader = loader; loader.delegate = self; loader.load(Request())

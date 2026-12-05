@@ -2,6 +2,8 @@
 
 ## v1.1.106 — 2026-12-05
 
+- QA-43c: GoogleMobileAds Swift VideoOptions의 음소거 속성명을 현재 SDK API인 shouldStartMuted로 수정.
+
 - QA-43b: GoogleMobileAds 제품 참조 및 공식 SDK/UMP 의존 리비전을 검증하고 공유 Package.resolved를 추가. Xcode 패키지 해석 절차 기록(실제 기기/SDK 검증 대기).
 
 - Apple PROD-003/QA-43: AdMob 홈 네이티브·일반 편집 배너·내보내기 전달 성공 후 전면 광고 연동. DevelopmentLite 등 테스트 ID 격리, Full Release만 FRAME 실광고/새 번들 ID, 나머지 ID 및 iCloud 보존. SDK/실기기 검증 대기, Android ID 기록만, Catalyst 광고 비활성. [사양/QA](ios/ADMOB.md).

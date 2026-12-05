@@ -40,6 +40,7 @@ ids = [item["SKAdNetworkIdentifier"] for item in info["SKAdNetworkItems"]]
 assert len(ids) >= 50 and len(set(ids)) == len(ids)
 assert all(re.fullmatch(r"[a-z0-9]{10}\.skadnetwork", value) for value in ids)
 assert 'kind = exactVersion; version = 13.13.0;' in project
+assert "video.shouldStartMuted = true" in ads and ".startMuted" not in ads
 assert 'platformFilter = ios; productRef' in project
 assert 'productName = GoogleMobileAds;' in project
 assert project.count("FrameAds.swift in Sources") == 2

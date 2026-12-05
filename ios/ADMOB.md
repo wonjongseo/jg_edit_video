@@ -56,3 +56,7 @@ xcodebuild -resolvePackageDependencies -project ios/VideoEditApp.xcodeproj -sche
 
 2. 성공하면 Xcode를 다시 열고 DevelopmentLite 빌드. 실패하면 Xcode의 File > Packages > Reset Package Caches 후 Resolve Package Versions를 실행하여 다시 시도한다. GitHub 및 SDK 바이너리 배포 서버에 접근 가능해야 한다.
 3. 재실패 시 패키지 해석 명령의 최초 오류와 전체 출력 확인. 제품명/태그는 공식 manifest와 일치하나 Linux 정적 검사로 실제 Xcode 해석·다운로드 성공까지 확인할 수 없다.
+
+## QA-43c — 네이티브 영상 옵션 SDK 호환
+
+- Google Mobile Ads 13.13.0 Swift API에 맞게 `VideoOptions.shouldStartMuted = true` 사용. 광고 재생 음소거 기본값과 기존 정책 유지. Xcode 실제 빌드 재확인 필요.
