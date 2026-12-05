@@ -171,12 +171,23 @@ extension EditorView {
     func beginMotionEditor(target explicit: VisualMotionTarget? = nil, selectKeyAt markerTime: Double? = nil) {
         guard motionDraft == nil, transitionDraft == nil, !canvasMode, !overlayDraftMode,
               !audioMode, !audioBusy, colorDraft == nil, effectDraft == nil, !importing, !trackingOverlay,
-              let target = explicit ?? selectedMotionTarget, let draft = makeMotionDraft(target) else { return }
+              let target = explicit ?? selectedMotionTarget, var draft = makeMotionDraft(target) else { return }
         if explicit == nil {
             guard draft.contains(playhead), !previewLoading, previewError == nil else { return }
         }
         let markerKey = markerTime.flatMap { draft.existingMarkerKey(at: $0) }
         if markerTime != nil && markerKey == nil { return }
+        // 일반 키 추가/삭제에는 영향을 주지 않고 상세 편집 진입에서만 변환합니다.
+        if case .overlay(let id) = target,
+           let item = project.canvasOverlays.first(where: { $0.id == id }), item.hasEditableOverlayAnimation {
+            guard let tracks = item.convertedAnimationTracks(duration: project.duration) else {
+                showEditorSnackbar("애니메이션이 너무 길거나 복잡합니다. 표시 구간을 나눈 후 키프레임을 편집해 주세요.", icon: "info.circle")
+                return
+            }
+            draft.tracks = tracks
+            draft.convertsOverlayAnimation = true
+            draft.extendsOverlayScale = tracks.scale != item.visualTracks.scale
+        }
         if wantsPlayback && markerTime == nil {
             let stoppedAt = player.currentTime().seconds
             if stoppedAt.isFinite && draft.contains(stoppedAt) && !isSeeking { playhead = stoppedAt }
@@ -297,8 +308,18 @@ extension EditorView {
         switch motionDraft?.target {
         case .main(_)?: return 0.25...4
         case .pip(_)?: return 0.4...3
+        case .overlay(let id)?:
+            if motionDraft?.extendsOverlayScale == true { return 0.05...4 }
+            return project.canvasOverlays.first(where: { $0.id == id })?.overlayScaleRange ?? 0.35...2
         default: return 0.35...2
         }
+    }
+    var motionRotationRange: ClosedRange<Double> {
+        guard isOverlayMotionDraft else { return -360...360 }
+        let keys = motionDraft?.tracks.rotation ?? []
+        let lower = min(-360, keys.map(\.x).min() ?? -360, motionValue.rotation)
+        let upper = max(360, keys.map(\.x).max() ?? 360, motionValue.rotation)
+        return floor(lower)...ceil(upper)
     }
     var motionPositionRange: ClosedRange<Double> {
         EditorPositionCoordinates.storageRange
@@ -1103,7 +1124,7 @@ extension EditorView {
             motionSlider("크기",value:value.scale,range:motionScaleRange,format:"%.0f%%",multiplier:100,channel:.scale) {
                 changeMotion(.scale,point:CGPoint(x:$0,y:0))
             }
-            motionSlider("회전",value:value.rotation,range:-360...360,format:"%.0f°",channel:.rotation) {
+            motionSlider("회전",value:value.rotation,range:motionRotationRange,format:"%.0f°",channel:.rotation) {
                 changeMotion(.rotation,point:CGPoint(x:$0,y:0))
             }
             motionSlider("불투명도",value:value.opacity,range:0...1,format:"%.0f%%",multiplier:100,channel:.opacity) {

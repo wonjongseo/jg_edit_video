@@ -561,6 +561,9 @@ struct VisualMotionDraft: Equatable {
     let originalPan: VisualPanRange?
     let exactStorageEnd: Double?
     var panRange: VisualPanRange?
+    // 초안의 완료에서만 프리셋을 제거합니다(취소 시 기존 프로젝트 유지).
+    var convertsOverlayAnimation = false
+    var extendsOverlayScale = false
 
     init(target: VisualMotionTarget,label: String,timelineStart: Double,duration: Double,
          origin: Double,rate: Double,fallback: VisualMotionValue,tracks: VisualMotionTracks,panRange: VisualPanRange? = nil,storageEnd: Double? = nil) {
@@ -639,7 +642,7 @@ struct VisualMotionDraft: Equatable {
         return true
     }
 
-    var hasChanges: Bool { tracks != original || panRange != originalPan }
+    var hasChanges: Bool { convertsOverlayAnimation || tracks != original || panRange != originalPan }
 
     var hasPositionScaleKeys: Bool {
         [VisualMotionChannel.position,.positionX,.positionY,.scale].contains { channel in
@@ -674,7 +677,12 @@ struct VisualMotionDraft: Equatable {
         case .overlay(let id):
             var items = result.canvasOverlays
             if let i = items.firstIndex(where:{$0.id == id}) {
-                items[i].visualTracks = tracks; result.overlays = items
+                items[i].visualTracks = tracks
+                if convertsOverlayAnimation {
+                    items[i].animationIn = nil; items[i].animationOut = nil; items[i].animationLoop = nil
+                    if extendsOverlayScale { items[i].extendedMotionScale = true }
+                }
+                result.overlays = items
             }
         }
         return result
@@ -826,7 +834,7 @@ extension CanvasOverlay {
     func motionValue(at time: Double) -> VisualMotionValue {
         var value = visualTracks.value(at: time, fallback: VisualMotionValue(position: CGPoint(x:x,y:y), scale: safeScale,
             rotation: safeRotation, opacity: safeOpacity, colorValues: motionPropertyFallback))
-        value.scale = min(2, max(0.35, value.scale)); value.opacity = min(1, max(0, value.opacity))
+        value.scale = min(overlayScaleRange.upperBound, max(overlayScaleRange.lowerBound, value.scale)); value.opacity = min(1, max(0, value.opacity))
         return value
     }
 

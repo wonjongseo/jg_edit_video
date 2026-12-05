@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AVKit
+import AVFoundation
 import PhotosUI
 import Photos
 import UniformTypeIdentifiers
@@ -9,6 +10,86 @@ import Speech
 import Translation
 import AudioToolbox
 import Vision
+
+// 선택 번역과 동일한 NavigationStack / Form / 언어 선택 규약을 사용합니다.
+struct SpeechGenerationView: View {
+    let item: CanvasOverlay
+    let onGenerate: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var displayLocale
+    @AppStorage("editor.speechGenerationLanguage") private var recentLanguage = ""
+    @AppStorage("editor.speechGenerationVoice") private var recentVoice = ""
+    @State private var voices: [AVSpeechSynthesisVoice] = []
+    @State private var language = ""
+    @State private var voiceID = ""
+    @State private var loaded = false
+
+    private var languages: [String] {
+        Set(voices.map(\.language)).sorted { languageName($0).localizedStandardCompare(languageName($1)) == .orderedAscending }
+    }
+    private var matchingVoices: [AVSpeechSynthesisVoice] {
+        voices.filter { $0.language == language }.sorted {
+            if $0.name == $1.name { return $0.identifier < $1.identifier }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+    private func languageName(_ identifier: String) -> String {
+        displayLocale.localizedString(forIdentifier: identifier) ?? identifier
+    }
+    private func chooseLanguage(_ identifier: String) {
+        language = identifier
+        voiceID = matchingVoices.first(where: { $0.identifier == recentVoice })?.identifier
+            ?? matchingVoices.first?.identifier ?? ""
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("언어") {
+                    Picker("언어", selection: Binding(get: { language }, set: chooseLanguage)) {
+                        if languages.isEmpty { Text("선택").tag("") }
+                        ForEach(languages, id: \.self) { value in
+                            Text(languageName(value)).tag(value)
+                        }
+                    }.disabled(languages.isEmpty)
+                    Picker("음성", selection: $voiceID) {
+                        if matchingVoices.isEmpty { Text("선택").tag("") }
+                        ForEach(matchingVoices, id: \.identifier) { voice in
+                            Text(voice.name).tag(voice.identifier)
+                        }
+                    }.disabled(matchingVoices.isEmpty)
+                    if !loaded { Text("지원 언어 확인 중…").foregroundStyle(.secondary) }
+                    else if voices.isEmpty { Text("지원하는 음성이 없습니다.").foregroundStyle(.secondary) }
+                }
+                Section("원문") {
+                    Text(item.text ?? "").textSelection(.enabled)
+                }
+                Button("음성 생성") {
+                    guard matchingVoices.contains(where: { $0.identifier == voiceID }) else { return }
+                    recentLanguage = language; recentVoice = voiceID
+                    onGenerate(voiceID); dismiss()
+                }
+                .buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                .disabled(voiceID.isEmpty || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .navigationTitle("음성 생성")
+            .navigationBarTitleDisplayMode(.inline)
+            .tint(AppTheme.accent)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorHeaderActionButton(.cancel, label: "취소") { dismiss() }
+                }
+            }
+        }
+        .task {
+            voices = AVSpeechSynthesisVoice.speechVoices()
+            let preferred = AVSpeechSynthesisVoice.currentLanguageCode()
+            chooseLanguage(languages.contains(recentLanguage) ? recentLanguage :
+                (languages.contains(preferred) ? preferred : languages.first ?? ""))
+            loaded = true
+        }
+    }
+}
 
 #if !targetEnvironment(macCatalyst) || compiler(>=6.2)
 @available(iOS 18.0, macCatalyst 26.0, *)

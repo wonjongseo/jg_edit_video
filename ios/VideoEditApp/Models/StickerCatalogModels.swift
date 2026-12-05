@@ -192,11 +192,11 @@ struct OverlayAnimationState {
         return wave * wave
     }
 
-    static func value(for item: CanvasOverlay, time: Double, duration: Double) -> OverlayAnimationState {
+    static func value(for item: CanvasOverlay, time: Double, duration: Double, includeStickerMotion: Bool = true) -> OverlayAnimationState {
         let interval = item.animationInterval(duration: duration)
         let incoming = min(1, max(0, (time - interval.lowerBound) / span(for: item, duration: duration, entering: true)))
         let outgoing = min(1, max(0, (interval.upperBound - time) / span(for: item, duration: duration, entering: false)))
-        var result = StickerPackLibrary.motion(for: item, elapsed: time - interval.lowerBound)
+        var result = includeStickerMotion ? StickerPackLibrary.motion(for: item, elapsed: time - interval.lowerBound) : OverlayAnimationState()
         func apply(_ kind: String?, _ progress: Double) {
             let remaining = 1 - progress
             let smooth = progress * progress * (3 - 2 * progress)
@@ -306,5 +306,140 @@ struct OverlayAnimationState {
             time = range.lowerBound + clock
         }
         return value(for: sample, time: time, duration: duration)
+    }
+}
+
+// 프리셋과 수동 키의 합성 결과를 편집 가능한 키로 변환합니다.
+// 기존 수동 키의 시간, 다른 속성, 범위 밖 키는 보존하고 영향을 받는 채널만 변환합니다.
+// 곡선은 허용 오차 이내의 적응형 선형 키로 변환하며, 과도한 키가 필요한 경우 원본을 그대로 둡니다.
+extension CanvasOverlay {
+    var hasEditableOverlayAnimation: Bool {
+        [animationIn, animationOut, animationLoop].contains { $0 != nil && $0 != "none" }
+    }
+
+    func convertedAnimationTracks(duration: Double) -> VisualMotionTracks? {
+        guard hasEditableOverlayAnimation, duration.isFinite, duration > 0 else { return nil }
+        let visible = interval(duration: duration)
+        let reference = animationInterval(duration: duration)
+        let lower = visible.lowerBound
+        let upper = visible.upperBound
+        guard lower.isFinite, upper.isFinite, upper > lower else { return nil }
+        let original = visualTracks
+        var result = original
+        func affected(_ kind: String?) -> Set<VisualMotionChannel> {
+            var channels: Set<VisualMotionChannel>
+            switch kind {
+            case "fade", "blink": channels = [.opacity]
+            case "zoom", "pulse", "breathe", "heartbeat": channels = [.scale]
+            case "zoomFade", "shrink", "pop": channels = [.scale, .opacity]
+            case "left", "right", "up", "down", "float", "shake", "bounce", "drift": channels = [.position]
+            case "diagonalUp", "diagonalDown", "bounceIn": channels = [.position, .opacity]
+            case "spin": channels = [.rotation, .scale, .opacity]
+            case "tilt": channels = [.rotation, .opacity]
+            case "swing", "rotate": channels = [.rotation]
+            case "wiggle": channels = [.position, .rotation]
+            default: channels = []
+            }
+            if channels.contains(.position), original.hasIndependentPosition {
+                channels.remove(.position); channels.formUnion([.positionX, .positionY])
+            }
+            return channels
+        }
+        let loopChannels = affected(animationLoop)
+        let channels = affected(animationIn).union(affected(animationOut)).union(loopChannels)
+        guard !channels.isEmpty else { return nil }
+
+        var boundaries: Set<Double> = [lower, upper, visible.lowerBound, visible.upperBound,
+            reference.lowerBound, reference.upperBound]
+        if animationIn != nil && animationIn != "none" {
+            boundaries.insert(reference.lowerBound + OverlayAnimationState.span(for: self, duration: duration, entering: true))
+        }
+        if animationOut != nil && animationOut != "none" {
+            boundaries.insert(reference.upperBound - OverlayAnimationState.span(for: self, duration: duration, entering: false))
+        }
+        // 최대 주파수보다 촘촘한 기준점으로 반복파의 중간점이 우연히 모두 0이 되는 경우를 방지합니다.
+        let maxKeys = 16000
+        var loopBoundaries = Set<Double>()
+        if let loop = animationLoop, loop != "none" {
+            let speed = OverlayAnimationState.loopSpeed(for: self)
+            let frequency: Double = loop == "shake" ? 4 : loop == "wiggle" ? 3 : 1
+            let step = 1 / (frequency * speed * 4)
+            let firstIndex = max(0, floor((lower - reference.lowerBound) / step))
+            let count = max(0, ceil((upper - reference.lowerBound) / step) - firstIndex)
+            guard firstIndex.isFinite, count.isFinite, count < Double(maxKeys) else { return nil }
+            for index in 0...Int(count) {
+                let time = reference.lowerBound + (firstIndex + Double(index)) * step
+                if time > lower && time < upper { loopBoundaries.insert(time) }
+            }
+        }
+
+        // 회전 반복은 360도 경계에서 역방향 보간되지 않도록 연속 각도로 표현합니다.
+        func point(_ channel: VisualMotionChannel, at time: Double) -> CGPoint {
+            let effect = OverlayAnimationState.value(for: self, time: time, duration: duration, includeStickerMotion: false)
+            switch channel {
+            case .position, .positionX, .positionY:
+                let combined = MotionPoint.position(original.position, at: time, fallback: CGPoint(x: x, y: y))
+                let px = MotionPoint.position(original.positionX, at: time, fallback: CGPoint(x: combined.x, y: 0)).x + effect.x
+                let py = MotionPoint.position(original.positionY, at: time, fallback: CGPoint(x: combined.y, y: 0)).x + effect.y
+                if channel == .positionX { return CGPoint(x: px, y: 0) }
+                if channel == .positionY { return CGPoint(x: py, y: 0) }
+                return CGPoint(x: px, y: py)
+            case .scale: return CGPoint(x: scale(at: time) * effect.scale, y: 0)
+            case .rotation:
+                let speed = OverlayAnimationState.loopSpeed(for: self)
+                let turns = animationLoop == "rotate" ?
+                    floor(max(0, time - reference.lowerBound) * speed / 3) -
+                    floor(max(0, lower - reference.lowerBound) * speed / 3) : 0
+                return CGPoint(x: rotation(at: time) + effect.rotation + 360 * turns, y: 0)
+            case .opacity: return CGPoint(x: opacity(at: time) * effect.opacity, y: 0)
+            default: return .zero
+            }
+        }
+
+        var totalGenerated = 0
+        for channel in channels {
+            let old = original[channel] ?? []
+            let sourceKeys = [.positionX, .positionY].contains(channel) ? old + (original.position ?? []) : old
+            let channelBoundaries = loopChannels.contains(channel) ? boundaries.union(loopBoundaries) : boundaries
+            let knots = channelBoundaries.union(sourceKeys.filter { (lower...upper).contains($0.time) }.map(\.time))
+                .filter { $0 >= lower && $0 <= upper }.sorted()
+            guard knots.count <= maxKeys, let first = knots.first else { return nil }
+            var points: [MotionPoint] = []
+            let tolerance: Double = channel == .rotation ? 0.12 :
+                ([.position, .positionX, .positionY].contains(channel) ? 0.0003 : 0.0015)
+            func append(_ time: Double, _ value: CGPoint) {
+                points.append(MotionPoint(time: time, x: value.x, y: value.y, easing: "linear"))
+            }
+            func segment(_ a: Double, _ av: CGPoint, _ b: Double, _ bv: CGPoint, depth: Int) -> Bool {
+                guard points.count < maxKeys else { return false }
+                let width = b - a
+                if width > 0.00001, depth < 20 {
+                    let inaccurate = [0.25, 0.5, 0.75].contains { fraction in
+                        let value = point(channel, at: a + width * fraction)
+                        let x = av.x + (bv.x - av.x) * fraction
+                        let y = av.y + (bv.y - av.y) * fraction
+                        return max(abs(value.x - x), abs(value.y - y)) > tolerance
+                    }
+                    if inaccurate {
+                        let mid = a + width / 2
+                        let value = point(channel, at: mid)
+                        return segment(a, av, mid, value, depth: depth + 1) &&
+                            segment(mid, value, b, bv, depth: depth + 1)
+                    }
+                }
+                append(b, bv)
+                return true
+            }
+            append(first, point(channel, at: first))
+            for (a, b) in zip(knots, knots.dropFirst()) {
+                guard segment(a, point(channel, at: a), b, point(channel, at: b), depth: 0) else { return nil }
+            }
+            // 지원 범위를 벗어난 크기는 조용히 잘라내지 않습니다.
+            if channel == .scale && points.contains(where: { !(0.05...4).contains($0.x) }) { return nil }
+            totalGenerated += points.count
+            guard totalGenerated <= maxKeys * 2 else { return nil }
+            result[channel] = old.filter { $0.time < lower || $0.time > upper } + points
+        }
+        return result
     }
 }

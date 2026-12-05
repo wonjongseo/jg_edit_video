@@ -434,3 +434,8 @@
 ## 2026-12-05 — v1.1.103 QA-40 (HOME-001, PREVIEW-001, TEXT-001, UX-012)
 - Linux에서 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref HEAD` 통과: 7 언어 strict 0 신규 누락, 패키징 4/현지화 계약 6 테스트, QA-39 및 QA-40 25 스타일/70 후보/675 좌표 참조 케이스 포함.
 - 신규 XCTest 4개: 25 프리셋 저장 왕복/픽셀 샘플·기존 시간/키/글꼴 보호, 실제 설치 폰트/표시 ID, 결정론적 알파 마스크 768→240 실제 커버 픽셀 및 실패/미검출 캐시 정책, SwiftUI ImageRenderer 영상 경계 부분/전체 클리핑. Swift/Xcode 없음으로 미실행; 실제 Vision 인물/피사체 인식 및 기기 UI/속도 별도 검증.
+
+## QA-41 — 음성 생성 및 오버레이 애니메이션/변형 (2026-12-05)
+- 정적: `run_static_regression.sh` 및 `verify_overlay_animation_speech_ui.py`, 7개 현지화 검사.
+- XCTest 등록(Apple 실행 미확인): 변환 전후 표본 자세/기존 키/비영향 채널/JSON/미확정 원본, 분할 반복 위상·연속 회전·긴 구간 제한, 밀집 마커 표시, 위치 포함/미포함 초기화.
+- 기기 필요: iPhone/iPad/Mac Catalyst에서 실제 설치 음성의 지역/음성 선택·출력·취소, 텍스트 변형/스티커 조절 초기화·Undo, 각 시작/종료/반복 저장→키 편집 즉시 표시·재편집·취소·개별 키 수정·출력 프레임 비교, 긴 반복 표시 및 직접 조작 성능. Android는 별도.

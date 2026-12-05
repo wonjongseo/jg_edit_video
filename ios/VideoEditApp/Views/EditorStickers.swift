@@ -182,7 +182,7 @@ extension EditorView {
 
     func stickerModePanel() -> some View {
         VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: "스티커 편집", subtitle: "실시간 미리보기") {
+            EditorWorkspaceHeader(title: stickerTab == "컬렉션" ? "스티커 편집" : stickerTab, subtitle: "스티커") {
                 EditorHeaderActionButton(.cancel, label: "스티커 편집 취소") { finishStickerMode(save: false) }
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: "스티커 편집 완료") { finishStickerMode(save: true) }
@@ -190,37 +190,26 @@ extension EditorView {
             }
             Divider()
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 3) {
+                HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                     ForEach([("컬렉션", "square.grid.2x2"),
                              ("조절", "slider.horizontal.3"), ("색상", "paintpalette"),
                              ("애니메이션", "sparkles"), ("가져오기", "square.and.arrow.down")], id: \.0) { tab, icon in
-                        Button {
+                        EditorControlTab(title: tab, icon: icon, selected: stickerTab == tab) {
                             stickerSearchFocused = false
                             stickerTab = tab
                             restartOverlayAnimationPreview()
-                        } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: icon).font(.system(size: 19, weight: .medium))
-                                Text(LocalizedStringKey(tab)).font(.system(size: 10, weight: .medium)).lineLimit(1)
-                            }.frame(minWidth: 58, minHeight: 48)
-                                .foregroundStyle(stickerTab == tab ? AppTheme.accent : AppTheme.secondaryText)
-                                .background(stickerTab == tab ? AppTheme.accent.opacity(0.13) : Color.clear,
-                                            in: RoundedRectangle(cornerRadius: 10))
-                        }.accessibilityLabel(Text(LocalizedStringKey(tab))).accessibilityAddTraits(stickerTab == tab ? .isSelected : []).id(tab)
+                        }.frame(minWidth: EditorPlatformUI.control(74, 94)).id(tab)
                     }
-                }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 7)
+                }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.tabs"), anchor: .leading)
             Divider()
             if stickerTab == "컬렉션" {
                 stickerCollection
             } else {
                 if stickerTab == "조절", stickerDraft != nil {
-                    EditorResetRow(title: "변형·키프레임 초기화") {
+                    EditorResetRow {
                         updateOverlayDraft {
-                            $0.scale = nil; $0.rotation = nil; $0.opacity = nil
-                            $0.axisScaleX = nil; $0.axisScaleY = nil
-                            var tracks = $0.visualTracks; tracks[.scaleX] = nil; tracks[.scaleY] = nil; $0.visualTracks = tracks
-                            $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil
+                            $0.resetOverlayTransform(includePosition: false)
                             $0.stickerFlipX = nil; $0.stickerFlipY = nil; $0.stickerShadow = nil
                         }
                     }
@@ -234,13 +223,7 @@ extension EditorView {
                         case "색상": stickerColorPanel(item)
                         case "조절": stickerAdjustmentPanel(item)
                         case "애니메이션":
-                            stickerAnimationPanel(item)
-                            Button("저장 후 키프레임 편집",systemImage:"diamond") {
-                                let id = item.id
-                                finishStickerMode(save:true)
-                                beginMotionEditor(target: .overlay(id))
-                            }.font(.system(size:12,weight:.semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
-                                .disabled(item.locked == true || item.hidden == true)
+                            overlayAnimationPanel(item, sticker: true)
                         default: EmptyView()
                         }
                     } else {
@@ -420,8 +403,8 @@ extension EditorView {
                 stickerColorSwatches(selected: selected, transparent: transparent)
                 if border {
                     let width = OverlayArtwork.stickerStrokeWidth(for: item)
-                    stickerSlider("두께", value: width * 100, bounds: 0...12, step: 0.5,
-                                  display: String(format: "%.1f%%", width * 100), resetValue: (StickerPackLibrary.design(item.stickerPackID)?.style.defaultStroke ?? 0) * 100) { value in
+                    EditorLayerValueSlider(title: "두께", value: width * 100, range: 0...12, step: 0.5,
+                        format: "%.1f%%", resetValue: (StickerPackLibrary.design(item.stickerPackID)?.style.defaultStroke ?? 0) * 100) { value in
                         updateOverlayDraft {
                             $0.stickerStrokeWidth = value / 100
                             if value > 0 && $0.stickerStrokeColor == "transparent" { $0.stickerStrokeColor = nil }
@@ -456,38 +439,40 @@ extension EditorView {
             .frame(height: 83)
     }
 
-    func stickerSlider(_ title: String, value: Double, bounds: ClosedRange<Double>, step: Double,
-                               display: String, resetValue: Double, change: @escaping (Double) -> Void) -> some View {
-        VStack(spacing: 2) {
-            HStack {
-                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
-                Spacer()
-                EditorNumericValueButton(label: title,value: value,range: bounds,format: "%.2f",multiplier: 1,
-                    displayText: display,resetValue: resetValue,onChange: { next in
-                        change(min(bounds.upperBound,max(bounds.lowerBound,(next/step).rounded()*step)))
-                    })
+    // 텍스트와 스티커는 같은 수치 조절 UI와 레이어 전체 불투명도를 사용합니다.
+    func overlayTransformControls(_ item: CanvasOverlay, includePosition: Bool) -> some View {
+        let pose = item.motionValue(at: playhead)
+        let wrapped = pose.rotation.truncatingRemainder(dividingBy: 360)
+        let angle = wrapped > 180 ? wrapped - 360 : wrapped < -180 ? wrapped + 360 : wrapped
+        return VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
+            EditorLayerValueSlider(title: "크기", value: pose.scale, range: item.overlayScaleRange, step: 0.01,
+                format: "%.0f%%", multiplier: 100, resetValue: 1) { value in
+                updateOverlayDraft { $0.setScale(value, at: playhead) }
             }
-            Slider(value: Binding(get: { min(bounds.upperBound, max(bounds.lowerBound, value)) }, set: change), in: bounds, step: step)
-                .tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(title)))
-        }.padding(.horizontal, 12)
+            EditorLayerValueSlider(title: "회전", value: angle, range: -180...180, step: 1,
+                format: "%.0f°", resetValue: 0) { value in
+                updateOverlayDraft { $0.setRotation(pose.rotation + value - angle, at: playhead) }
+            }
+            if includePosition {
+                EditorLayerValueSlider(title: "가로 위치", value: EditorPositionCoordinates.offset(pose.position.x),
+                    range: EditorPositionCoordinates.offsetRange, step: 0.005, format: "%+.0f%%", multiplier: 100, resetValue: 0) { value in
+                    updateOverlayDraft { $0.setStaticPosition(CGPoint(x: EditorPositionCoordinates.stored(value), y: $0.motionValue(at: playhead).position.y), at: playhead) }
+                }
+                EditorLayerValueSlider(title: "세로 위치", value: EditorPositionCoordinates.offset(pose.position.y),
+                    range: EditorPositionCoordinates.offsetRange, step: 0.005, format: "%+.0f%%", multiplier: 100, resetValue: 0) { value in
+                    updateOverlayDraft { $0.setStaticPosition(CGPoint(x: $0.motionValue(at: playhead).position.x, y: EditorPositionCoordinates.stored(value)), at: playhead) }
+                }
+            }
+            EditorLayerValueSlider(title: "불투명도", value: pose.opacity, range: 0...1, step: 0.01,
+                format: "%.0f%%", multiplier: 100, resetValue: 1) { value in
+                updateOverlayDraft { $0.setOpacity(value, at: playhead) }
+            }
+        }
     }
 
     func stickerAdjustmentPanel(_ item: CanvasOverlay) -> some View {
-        let size = item.scale(at: playhead)
-        let rawRotation = item.rotation(at: playhead)
-        let wrapped = rawRotation.truncatingRemainder(dividingBy: 360)
-        let angle = wrapped > 180 ? wrapped - 360 : wrapped < -180 ? wrapped + 360 : wrapped
-        let opacity = item.opacity(at: playhead)
-        return VStack(spacing: 9) {
-            stickerSlider("크기", value: size * 100, bounds: 35...200, step: 1, display: "\(Int(size * 100))%", resetValue: 100) { value in
-                updateOverlayDraft { $0.setScale(value / 100, at: playhead) }
-            }
-            stickerSlider("회전", value: angle, bounds: -180...180, step: 1, display: "\(Int(angle))°", resetValue: 0) { value in
-                updateOverlayDraft { $0.setRotation(value, at: playhead) }
-            }
-            stickerSlider("투명도", value: opacity * 100, bounds: 0...100, step: 1, display: "\(Int(opacity * 100))%", resetValue: 100) { value in
-                updateOverlayDraft { $0.setOpacity(value / 100, at: playhead) }
-            }
+        VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
+            overlayTransformControls(item, includePosition: false).padding(.horizontal, 12)
             HStack(spacing: 6) {
                 textFormatToggle("좌우 반전", icon: "arrow.left.and.right", selected: item.stickerFlipX == true) {
                     updateOverlayDraft { $0.stickerFlipX = $0.stickerFlipX != true }
@@ -505,22 +490,42 @@ extension EditorView {
         }
     }
 
-    func stickerAnimationPanel(_ item: CanvasOverlay) -> some View {
-        VStack(spacing: 8) {
+    // 애니메이션 탭, 프리셋, 속도/길이, 다시 보기, 키프레임 진입을 완전히 공유합니다.
+    func overlayAnimationPanel(_ item: CanvasOverlay, sticker: Bool) -> some View {
+        VStack(spacing: 7) {
             HStack(spacing: 6) {
                 ForEach([("인", "시작"), ("아웃", "종료"), ("루프", "반복")], id: \.0) { value, label in
                     textSegment(label, selected: animationTab == value) {
-                        animationTab = value; browseMemory.stickerAnimationTab = value; restartOverlayAnimationPreview()
+                        animationTab = value
+                        if sticker { browseMemory.stickerAnimationTab = value }
+                        else { browseMemory.textAnimationTab = value }
+                        restartOverlayAnimationPreview()
                     }
                 }
-            }.padding(.horizontal, 12)
+            }.padding(.horizontal, 12).padding(.top, 8).id("animation.tabs")
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { textAnimationOptions(item) }.scrollTargetLayout().padding(.horizontal, 12)
-            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.animation", category: animationTab), anchor: .leading)
-            textAnimationTiming(item)
-            replayOverlayAnimationButton
+                HStack(spacing: 8) { textAnimationOptions(item) }
+                    .scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 5)
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: sticker ? "sticker.animation" : "text.options", category: animationTab), anchor: .leading).id("options")
+            textAnimationTiming(item).id("timing")
+            if VisualMotionChannel.transformChannels.contains(where: { item.visualTracks[$0]?.isEmpty == false }) ||
+                item.visualTracks.hasIndependentPosition {
+                Text("기존 키프레임과 선택한 효과가 함께 적용됩니다.")
+                    .font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+            }
+            replayOverlayAnimationButton.id("animation.replay")
+            Button("저장 후 키프레임 편집", systemImage: "diamond") {
+                let id = item.id
+                if sticker { finishStickerMode(save: true) }
+                else { finishTextMode(save: true) }
+                beginMotionEditor(target: .overlay(id))
+            }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
+                .disabled(item.locked == true || item.hidden == true ||
+                    (!sticker && titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         }
     }
+
 }
 
 private struct EditorStickerPoster: View {

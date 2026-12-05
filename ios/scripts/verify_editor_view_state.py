@@ -51,8 +51,8 @@ for filename, marker in [
     ("EditorAudio", "audioDetailResetRow(cue, tool: tool)"),
     ("EditorText", "textDesignResetRow"),
     ("EditorColor", "colorPersonalResetMenu"),
-    ("EditorStickers", "EditorResetRow(title:"),
-    ("EditorLayerTools", "EditorResetRow(title:"),
+    ("EditorStickers", "EditorResetRow {"),
+    ("EditorLayerTools", 'beginTextMode(item, tab: "변형")'),
     ("EditorMotion", "motionResetConfirm = true"),
 ]:
     assert marker in source("Views/" + filename + ".swift"), filename

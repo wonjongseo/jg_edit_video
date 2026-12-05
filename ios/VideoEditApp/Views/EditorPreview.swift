@@ -236,7 +236,7 @@ extension EditorView {
         let editingTab: String? = editingOverlay == item.id ? (textMode ? textTab : stickerMode ? stickerTab : nil) : nil
         let isAnimationPreview = animationDraftPreview && editingOverlay == item.id
         let guide = PreviewSelectionPolicy.mode(selected:selected,playing:wantsPlayback,fullScreen:showFullPreview,
-            animating:isAnimationPreview,tab:editingTab,moving:moving,canResize:item.locked != true)
+            animating:isAnimationPreview,tab:editingTab == "변형" ? "조절" : editingTab,moving:moving,canResize:item.locked != true)
         let animation: OverlayAnimationState = {
             if !wantsPlayback && overlayDraftMode && editingOverlay == item.id {
                 if !isAnimationPreview {
@@ -265,7 +265,7 @@ extension EditorView {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     if textMode {
-                        if editingOverlay == item.id { textTab = "입력"; textFocused = true }
+                        if editingOverlay == item.id && textTab != "변형" { textTab = "입력"; textFocused = true }
                         return
                     }
                     if stickerMode { return }

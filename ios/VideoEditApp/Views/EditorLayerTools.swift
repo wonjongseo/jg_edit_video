@@ -12,8 +12,8 @@ import Vision
 
 // 설정이 필요한 컨텍스트 도구는 공통 상세 패널로 이동합니다.
 enum ContextualLayerOption: String {
-    case transform = "변형", rotation = "회전", opacity = "불투명도", spacing = "자간·행간"
-    case speech = "음성 생성", tracking = "피사체 추적", timing = "표시 시간"
+    case rotation = "회전", spacing = "자간·행간"
+    case tracking = "피사체 추적", timing = "표시 시간"
 }
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
@@ -145,7 +145,7 @@ extension EditorView {
         }
     }
 
-    func generateSpeech(for item: CanvasOverlay, language: String) {
+    func generateSpeech(for item: CanvasOverlay, voiceIdentifier: String) {
         guard !generatingSpeech, let text = item.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let projectID = project.id
         let start = min(max(0, item.visibleFrom ?? playhead), project.duration)
@@ -157,7 +157,7 @@ extension EditorView {
             defer { generatingSpeech = false }
             do {
                 let writer = SpeechFileWriter()
-                try await writer.render(text: text, language: language, destination: destination)
+                try await writer.render(text: text, voiceIdentifier: voiceIdentifier, destination: destination)
                 guard project.id == projectID else { try? FileManager.default.removeItem(at: destination); return }
                 addCue(AudioCue(file: name, label: "음성 내레이션", start: start, kind: "voice"))
             } catch {
@@ -500,7 +500,7 @@ extension EditorView {
     }
 
     func overlayTransformMenu(_ item: CanvasOverlay) -> some View {
-        contextualOptionButton(.transform, icon: "arrow.up.left.and.arrow.down.right")
+        mainClipAction("변형", icon: "arrow.up.left.and.arrow.down.right") { beginTextMode(item, tab: "변형") }
             .disabled(item.locked == true || item.hidden == true)
     }
 
@@ -527,37 +527,19 @@ extension EditorView {
             EditorWorkspaceHeader(title: option.rawValue) {
                 EditorBackButton(label: "뒤로") { contextualOption = nil }
             } trailing: { EmptyView() }
-            if option == .transform, let item {
-                EditorResetRow(title: "변형·키프레임 초기화") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.axisScaleX = nil; $0.axisScaleY = nil; var tracks = $0.visualTracks; tracks[.scaleX] = nil; tracks[.scaleY] = nil; $0.visualTracks = tracks; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
-            }
             ScrollView {
                 EditorActionGrid {
                     if let item {
                         switch option {
-                        case .transform, .rotation:
-                            if option == .transform {
-                                mainClipAction("크게 +", icon: "plus.magnifyingglass") { editOverlay(item) { $0.setScale(min(2, $0.scale(at: playhead) + 0.15), at: playhead) } }
-                                mainClipAction("작게 −", icon: "minus.magnifyingglass") { editOverlay(item) { $0.setScale(max(0.35, $0.scale(at: playhead) - 0.15), at: playhead) } }
-                            }
+                        case .rotation:
                             mainClipAction("왼쪽 15°", icon: "rotate.left") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
                             mainClipAction("오른쪽 15°", icon: "rotate.right") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
 
-                        case .opacity:
-                            ForEach([25, 50, 75, 100], id: \.self) { value in
-                                mainClipAction("\(value)%", icon: "circle.lefthalf.filled") { editOverlay(item) { $0.setOpacity(Double(value) / 100, at: playhead) } }
-                            }
                         case .spacing:
                             mainClipAction("자간 넓게", icon: "arrow.left.and.right") { editOverlay(item) { $0.letterSpacing = min(10, ($0.letterSpacing ?? 0) + 1) } }
                             mainClipAction("자간 좁게", icon: "textformat") { editOverlay(item) { $0.letterSpacing = max(-2, ($0.letterSpacing ?? 0) - 1) } }
                             mainClipAction("행간 넓게", icon: "arrow.up.and.down") { editOverlay(item) { $0.lineSpacing = min(12, ($0.lineSpacing ?? 0) + 1) } }
                             mainClipAction("행간 좁게", icon: "text.alignleft") { editOverlay(item) { $0.lineSpacing = max(0, ($0.lineSpacing ?? 0) - 1) } }
-                        case .speech:
-                            ForEach(["한국어", "English", "日本語"], id: \.self) { title in
-                                mainClipAction(title, icon: "waveform") {
-                                    contextualOption = nil
-                                    generateSpeech(for: item, language: title == "한국어" ? "ko-KR" : title == "English" ? "en-US" : "ja-JP")
-                                }.disabled(generatingSpeech)
-                            }
                         case .tracking:
                             trackingChoices { size in contextualOption = nil; trackOverlay(item, boxSize: size) }
                                 .disabled(trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
@@ -604,8 +586,11 @@ extension EditorView {
                         openSubtitleGroups(groupID: linkedGroups.count == 1 ? linkedGroups.first : nil)
                     }
                 }
-                contextualOptionButton(.speech, icon: "waveform", title: generatingSpeech ? "생성 중…" : "음성 생성")
-                    .disabled(item.locked == true || generatingSpeech || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                mainClipAction(generatingSpeech ? "생성 중…" : "음성 생성", icon: "waveform") {
+                    pausePlayback()
+                    speechGenerationItem = item
+                }
+                    .disabled(item.locked == true || item.hidden == true || generatingSpeech || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
                 }.id("text")
             }
@@ -614,7 +599,6 @@ extension EditorView {
                 .disabled(item.locked == true || trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
             if item.text != nil {
                 overlayTransformMenu(item)
-                contextualOptionButton(.opacity, icon: "circle.lefthalf.filled").disabled(item.locked == true)
             }
             }.id("motion")
             EditorActionSection(title: "배치") {
