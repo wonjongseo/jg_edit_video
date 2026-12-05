@@ -720,6 +720,31 @@ enum GIFFrames {
     }
 }
 
+// 공통 초기화 위치는 패널/섹션 상단 우측이며, 적용 범위는 라벨로 구분합니다.
+struct EditorResetLabel: View {
+    var title: String = "초기화"
+
+    var body: some View {
+        Label(LocalizedStringKey(title), systemImage: "arrow.counterclockwise")
+            .font(.system(size: EditorPlatformUI.label(12), weight: .semibold))
+            .foregroundStyle(AppTheme.accent)
+            .padding(.horizontal, 8).frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+struct EditorResetRow: View {
+    var title: String = "초기화"
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 0)
+            Button(action: action) { EditorResetLabel(title: title) }.buttonStyle(.plain)
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+}
+
 // Shared inline panel spacing.
 enum EditorInlinePanelMetrics {
     static let horizontal: CGFloat = 16

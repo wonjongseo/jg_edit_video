@@ -255,3 +255,7 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 - [x] 편집기 깊은 연쇄 getter를 비인라인 순차 AnyView 적용으로 변경, GeometryReader 레이아웃 분리, QA-38 정적 검사 및 호스트 테스트 강화.
 - [ ] 실제 iPhone Development Lite 신규/기존 프로젝트 최초/반복 진입·레이아웃 및 시트/편집/내보내기 검증. iPad/Mac 및 다른 빌드 구성 회귀. 기기 스택 원인·재발 여부 확인.
 - Android 변경 보류.
+
+
+## 2026-12-05 — v1.1.102 QA-39 (TL-001, EDIT-002, HOME-001, UX-012)
+- Apple 코드 반영: 프로젝트별 배율, 배속 커서, 실제 홈 커버, 초기화 UI. QA-39 SDK 빌드 및 Apple 기기(특히 Development Lite), 편집 화면 진입/왕복·핀치·배속/곡선·커버·초기화 및 기존 회귀 검증 필요. Android 보류.

@@ -96,6 +96,7 @@ struct MainClipCropEditor: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 header
+                EditorResetRow { draft.reset() }.disabled(frame == nil)
                 Divider()
                 GeometryReader { content in
                     let landscape = EditorAdaptiveLayout.isLandscape(content.size)
@@ -304,7 +305,6 @@ struct MainClipCropEditor: View {
                 action("왼쪽 90°", icon: "rotate.left") { draft.turn(clockwise: false) }
                 action("오른쪽 90°", icon: "rotate.right") { draft.turn(clockwise: true) }
                 action("좌우 반전", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right") { draft.flip() }
-                action("초기화", icon: "arrow.counterclockwise") { draft.reset() }
             }
             Text("모서리로 영역 조절 · 안쪽을 드래그해 이동 · 두 손가락으로 확대/축소")
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)

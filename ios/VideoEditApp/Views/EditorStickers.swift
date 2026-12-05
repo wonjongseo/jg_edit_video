@@ -214,6 +214,17 @@ extension EditorView {
             if stickerTab == "컬렉션" {
                 stickerCollection
             } else {
+                if stickerTab == "조절", stickerDraft != nil {
+                    EditorResetRow(title: "변형·키프레임 초기화") {
+                        updateOverlayDraft {
+                            $0.scale = nil; $0.rotation = nil; $0.opacity = nil
+                            $0.axisScaleX = nil; $0.axisScaleY = nil
+                            var tracks = $0.visualTracks; tracks[.scaleX] = nil; tracks[.scaleY] = nil; $0.visualTracks = tracks
+                            $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil
+                            $0.stickerFlipX = nil; $0.stickerFlipY = nil; $0.stickerShadow = nil
+                        }
+                    }
+                }
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(spacing: 8) {
                     if stickerTab == "가져오기" {
@@ -488,15 +499,7 @@ extension EditorView {
                     updateOverlayDraft { $0.stickerShadow = $0.stickerShadow != true }
                 }
             }.padding(.horizontal, 12)
-            Button("변형·키프레임 초기화", systemImage: "arrow.counterclockwise") {
-                updateOverlayDraft {
-                    $0.scale = nil; $0.rotation = nil; $0.opacity = nil
-                    $0.axisScaleX = nil; $0.axisScaleY = nil
-                    var tracks = $0.visualTracks; tracks[.scaleX] = nil; tracks[.scaleY] = nil; $0.visualTracks = tracks
-                    $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil
-                    $0.stickerFlipX = nil; $0.stickerFlipY = nil; $0.stickerShadow = nil
-                }
-            }.font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.accent).padding(4)
+
             Text("캔버스에서 드래그, 두 손가락 확대·회전으로도 조절할 수 있어요.")
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }

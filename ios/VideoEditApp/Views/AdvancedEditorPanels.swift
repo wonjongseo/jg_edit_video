@@ -38,19 +38,43 @@ struct AdvancedVisualControls: View {
     @Binding var draft: AdvancedVisualDraft
     @Binding var tab: AdvancedVisualTab
     var time: Double = 0
+    var resetOnly = false
     let selectAnimation: (ClipAnimationPreset) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            switch tab {
-            case .mask: maskControls
-            case .chroma: chromaControls
-            case .cutout: cutoutControls
-            case .blend: blendControls
-            case .animation: animationControls
-            case .scale, .rotation, .position, .opacity, .volume, .speed: layerAdjustmentControls
+            if resetOnly { resetControls }
+            else {
+                switch tab {
+                case .mask: maskControls
+                case .chroma: chromaControls
+                case .cutout: cutoutControls
+                case .blend: blendControls
+                case .animation: animationControls
+                case .scale, .rotation, .position, .opacity, .volume, .speed: layerAdjustmentControls
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(AppTheme.primaryText)
+    }
+
+    @ViewBuilder
+    private var resetControls: some View {
+        switch tab {
+        case .scale: EditorResetRow { draft.setAdjustmentScale(1, at: time) }
+        case .rotation:
+            if draft.layer != nil { EditorResetRow { draft.layer?.setRotation(0, at: time) } }
+        case .position: EditorResetRow { draft.resetAdjustmentPosition(at: time) }
+        case .opacity: EditorResetRow { draft.setAdjustmentOpacity(1, at: time) }
+        case .volume: EditorResetRow { draft.clip.volume = draft.layer == nil ? 1 : 0 }
+        case .speed: EditorResetRow { draft.setLayerSpeed(1) }
+        case .mask:
+            if draft.mask.shape != "none" {
+                EditorResetRow(title: "위치 및 크기 초기화") {
+                    var value = AdvancedMask(); value.shape = draft.mask.shape; draft.mask = value
+                }
+            }
+        default: EmptyView()
+        }
     }
 
     // 영상 레이어의 수치 조절은 마스크/합성과 같은 편집 워크스페이스를 사용합니다.
@@ -67,7 +91,7 @@ struct AdvancedVisualControls: View {
                 layerPresets([0.5, 1, 1.5, 2, 3], value: value, format: "%.0f%%", multiplier: 100) {
                     draft.setAdjustmentScale($0, at: time)
                 }
-                resetButton { draft.setAdjustmentScale(1, at: time) }
+
             case .rotation:
                 if let layer = draft.layer {
                     let rotation = layer.rotation(at: time)
@@ -81,7 +105,7 @@ struct AdvancedVisualControls: View {
                         Spacer()
                         Button("+90°") { draft.layer?.setRotation(min(range.upperBound, rotation + 90), at: time) }
                     }.buttonStyle(.bordered)
-                    resetButton { draft.layer?.setRotation(0, at: time) }
+
                 }
             case .position:
                 let point = draft.adjustmentPosition(at: time)
@@ -96,7 +120,7 @@ struct AdvancedVisualControls: View {
                     draft.setAdjustmentPosition(CGPoint(x: current.x, y: EditorPositionCoordinates.stored($0)), at: time)
                 }
                 Button("화면 중앙으로 이동") { draft.setAdjustmentPosition(CGPoint(x: 0.5, y: 0.5), at: time) }.buttonStyle(.bordered)
-                resetButton { draft.resetAdjustmentPosition(at: time) }
+
             case .opacity:
                 let value = draft.adjustmentOpacity(at: time)
                 layerSlider("불투명도", value: value, range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
@@ -105,7 +129,7 @@ struct AdvancedVisualControls: View {
                 layerPresets([0.25, 0.5, 0.75, 1], value: value, format: "%.0f%%", multiplier: 100) {
                     draft.setAdjustmentOpacity($0, at: time)
                 }
-                resetButton { draft.setAdjustmentOpacity(1, at: time) }
+
             case .volume:
                 layerSlider("음량", value: draft.adjustmentVolume, range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100) {
                     draft.clip.volume = Float($0)
@@ -116,11 +140,11 @@ struct AdvancedVisualControls: View {
                 if draft.layer != nil {
                     AllClipsScopeButton(isOn: draft.allLayerVolumes, title: "모든 영상 레이어에 적용") { draft.allLayerVolumes.toggle() }
                 }
-                resetButton { draft.clip.volume = draft.layer == nil ? 1 : 0 }
+
             case .speed:
                 layerSlider("속도", value: draft.clip.speed, range: 0.25...2, step: 0.05, format: "%.2f×") { draft.setLayerSpeed($0) }
                 layerPresets([0.5, 1, 1.5, 2], value: draft.clip.speed, format: "%.1f×") { draft.setLayerSpeed($0) }
-                resetButton { draft.setLayerSpeed(1) }
+
             default:
                 EmptyView()
             }
@@ -149,12 +173,6 @@ struct AdvancedVisualControls: View {
         }
     }
 
-    private func resetButton(action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label("초기화", systemImage: "arrow.counterclockwise").frame(minHeight: 44) }
-            .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
-            .buttonStyle(.plain)
-    }
-
     private var maskControls: some View {
         VStack(alignment:.leading,spacing:10) {
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) {
@@ -172,8 +190,6 @@ struct AdvancedVisualControls: View {
                 valueSlider("가장자리 부드럽게",value:maskBinding(\.feather),range:0...0.2)
                 Toggle("마스크 반전",isOn:Binding(get:{draft.mask.inverted},set:{ var v=draft.mask;v.inverted=$0;draft.mask=v }))
                     .tint(AppTheme.accent).font(.system(size:13,weight:.medium))
-                Button("위치 및 크기 초기화") { var v=AdvancedMask();v.shape=draft.mask.shape;draft.mask=v }
-                    .font(.system(size:12,weight:.medium)).foregroundStyle(AppTheme.accent)
             }
         }
     }

@@ -6205,6 +6205,84 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testEditorTimelineZoomPreferenceIsProjectLocalAndSurvivesReopen() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let a = EditProject(name: "A", clips: [EditClip(fileName: "a.mp4", sourceDuration: 10, end: 10)])
+        let b = EditProject(name: "B", clips: [EditClip(fileName: "b.mp4", sourceDuration: 10, end: 10)])
+        let library = ProjectLibrary(documentsDirectory: directory)
+        defer {
+            UserDefaults.standard.removeObject(forKey: "frame.editor.timelineZoom." + a.id.uuidString)
+            UserDefaults.standard.removeObject(forKey: "frame.editor.timelineZoom." + b.id.uuidString)
+        }
+        XCTAssertTrue(library.save(a)); XCTAssertTrue(library.save(b))
+        XCTAssertNil(library.editorTimelineZoom(for: a))
+        let manual = EditorTimelineZoomPreference(zoom: 3.75, fitActive: false)
+        let fit = EditorTimelineZoomPreference(zoom: 0.5, fitActive: true)
+        library.saveEditorTimelineZoom(manual, for: a)
+        library.saveEditorTimelineZoom(fit, for: b)
+        library.saveEditorTimelineZoom(.init(zoom: .nan, fitActive: false), for: a)
+        let reopened = ProjectLibrary(documentsDirectory: directory)
+        XCTAssertEqual(reopened.editorTimelineZoom(for: a), manual)
+        XCTAssertEqual(reopened.editorTimelineZoom(for: b), fit)
+        XCTAssertEqual(TimelineZoomLayout.resolvedZoom(duration: 10, width: 400, requested: CGFloat(manual.zoom), fitActive: manual.fitActive), 3.75)
+        XCTAssertEqual(TimelineZoomLayout.resolvedZoom(duration: 10, width: 400, requested: CGFloat(fit.zoom), fitActive: fit.fitActive), TimelineZoomLayout.fit(duration: 10, width: 400))
+        reopened.delete(a)
+        XCTAssertNil(reopened.editorTimelineZoom(for: a))
+        XCTAssertEqual(reopened.editorTimelineZoom(for: b), fit)
+    }
+
+    func testVideoSpeedCursorMappingPreservesOriginalFrameAndRipple() {
+        let start = 5.0, old = 8.0
+        for new in [2.0, 4.0, 8.0, 16.0, 32.0] {
+            let duration = 25 + new - old
+            func main(_ cursor: Double) -> Double {
+                VideoSpeedCursorMapping.time(cursor, start: start, oldDuration: old,
+                    newDuration: new, projectDuration: duration, ripple: true)
+            }
+            XCTAssertEqual(main(2), 2, accuracy: 0.000001)
+            XCTAssertEqual(main(start), start, accuracy: 0.000001)
+            XCTAssertEqual(main(7), start + new / 4, accuracy: 0.000001)
+            XCTAssertEqual(main(13), start + new, accuracy: 0.000001)
+            XCTAssertEqual(main(17), 17 + new - old, accuracy: 0.000001)
+            XCTAssertEqual(main(25), duration, accuracy: 0.000001)
+            let pip = VideoSpeedCursorMapping.time(7, start: start, oldDuration: old, newDuration: new,
+                projectDuration: 25, ripple: false)
+            XCTAssertEqual(pip, start + new / 4, accuracy: 0.000001)
+            XCTAssertEqual(VideoSpeedCursorMapping.time(17, start: start, oldDuration: old, newDuration: new,
+                projectDuration: 25, ripple: false), 17)
+        }
+        let curve = SpeedCurve(rates: [0.5, 0.8, 1.2, 2, 3])
+        let segments = curve.segments(from: 3, to: 11)
+        let expected = segments.reduce(0.0) { $0 + $1.length }
+        let mapped = VideoSpeedCursorMapping.time(7, start: 5, oldDuration: 8, newDuration: expected,
+            projectDuration: 25 + expected - 8, ripple: true) { local in
+                SpeedCurve.outputTime(3 + local, segments: segments)
+            }
+        XCTAssertEqual(mapped, 5 + SpeedCurve.outputTime(5, segments: segments), accuracy: 0.000001)
+        XCTAssertNotEqual(mapped, 5 + expected / 4, accuracy: 0.01)
+    }
+
+    func testProjectThumbnailIdentityTracksVisualEdits() throws {
+        let url = URL(fileURLWithPath: "/test/cover.mp4")
+        let clip = EditClip(fileName: "cover.mp4", sourceDuration: 10, end: 10)
+        let original = try XCTUnwrap(ProjectThumbnailRequest(clip: clip, url: url))
+        var rotated = clip; rotated.rotationDegrees = 90
+        var cropped = clip; cropped.crop = ClipCrop(x: 0.25, width: 0.5)
+        var scaled = AdvancedVisualDraft(clip: clip); scaled.setAdjustmentScale(0.5, at: 0)
+        var faded = AdvancedVisualDraft(clip: clip); faded.setAdjustmentOpacity(0.5, at: 0)
+        var masked = clip; masked.advancedMask = AdvancedMask(shape: "ellipse")
+        for changed in [rotated, cropped, scaled.clip, faded.clip, masked] {
+            XCTAssertNotEqual(original, ProjectThumbnailRequest(clip: changed, url: url))
+        }
+        XCTAssertNotEqual(original, ProjectThumbnailRequest(clip: clip, url: url, canvas: "9:16"))
+        XCTAssertEqual(original, ProjectThumbnailRequest(clip: clip, url: url))
+        var audioOnly = clip; audioOnly.volume = 0.25
+        XCTAssertEqual(original, ProjectThumbnailRequest(clip: audioOnly, url: url))
+    }
+
     func testProjectThumbnailIdentityTracksFirstRetainedSourceFrame() throws {
         let url = URL(fileURLWithPath: "/test/video.mov")
         var clip = EditClip(fileName: "video.mov", sourceDuration: 20, start: 0, end: 20)
@@ -6270,9 +6348,9 @@ final class ProjectModelTests: XCTestCase {
         await withCheckedContinuation { continuation in exporter.exportAsynchronously { continuation.resume() } }
         XCTAssertEqual(exporter.status, .completed)
 
-        func pixel(_ image: UIImage?) throws -> [UInt8] {
+        func pixel(_ image: UIImage?, x: Double = 0.5, y: Double = 0.5) throws -> [UInt8] {
             let cg = try XCTUnwrap(image?.cgImage)
-            let center = try XCTUnwrap(cg.cropping(to: CGRect(x: cg.width / 2, y: cg.height / 2, width: 1, height: 1)))
+            let center = try XCTUnwrap(cg.cropping(to: CGRect(x: Int(Double(cg.width) * x), y: Int(Double(cg.height) * y), width: 1, height: 1)))
             var rgba = [UInt8](repeating: 0, count: 4)
             let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
                 guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
@@ -6291,6 +6369,33 @@ final class ProjectModelTests: XCTestCase {
         let videoPixel = try pixel(videoImage)
         XCTAssertGreaterThan(videoPixel[2], 100)
         XCTAssertGreaterThan(videoPixel[2], videoPixel[0])
+        // 같은 URL/트림이라도 실제 렌더링 픽셀과 캔버스 방향이 바뀌어야 합니다.
+        var rotated = video; rotated.rotationDegrees = 90
+        let rotatedImage = try await ProjectThumbnailLoader.image(for: XCTUnwrap(ProjectThumbnailRequest(clip: rotated, url: url)))
+        let rotatedCG = try XCTUnwrap(rotatedImage?.cgImage)
+        XCTAssertLessThan(rotatedCG.width, rotatedCG.height)
+
+        var faded = AdvancedVisualDraft(clip: video)
+        faded.setAdjustmentOpacity(0, at: 0)
+        let transparent = try await ProjectThumbnailLoader.image(for: XCTUnwrap(ProjectThumbnailRequest(clip: faded.clip, url: url)))
+        XCTAssertLessThan(try pixel(transparent)[2], 20)
+
+        var scaled = AdvancedVisualDraft(clip: video)
+        scaled.setAdjustmentScale(0.5, at: 0)
+        let small = try await ProjectThumbnailLoader.image(for: XCTUnwrap(ProjectThumbnailRequest(clip: scaled.clip, url: url)))
+        XCTAssertGreaterThan(try pixel(small)[2], 100)
+        XCTAssertLessThan(try pixel(small, x: 0.05, y: 0.05)[2], 20)
+
+        var masked = video; masked.advancedMask = AdvancedMask(shape: "ellipse")
+        let mask = try await ProjectThumbnailLoader.image(for: XCTUnwrap(ProjectThumbnailRequest(clip: masked, url: url)))
+        XCTAssertGreaterThan(try pixel(mask)[2], 100)
+        XCTAssertLessThan(try pixel(mask, x: 0.05, y: 0.05)[2], 20)
+
+        var cropped = video; cropped.crop = ClipCrop(x: 0.25, width: 0.5)
+        let crop = try await ProjectThumbnailLoader.image(for: XCTUnwrap(ProjectThumbnailRequest(clip: cropped, url: url)))
+        XCTAssertGreaterThan(try pixel(crop)[2], 100)
+        XCTAssertLessThan(try pixel(crop, x: 0.05, y: 0.5)[2], 20)
+
         let still = EditClip.photo(fileName: "red.mp4", duration: 40)
         let photoRequest = try XCTUnwrap(ProjectThumbnailRequest(clip: still, url: red))
         let photoImage = try await ProjectThumbnailLoader.image(for: photoRequest)

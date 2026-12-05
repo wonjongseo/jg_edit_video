@@ -1018,6 +1018,13 @@ extension EditorView {
                 fxTabButton("키프레임",icon:"diamond",active:motionTab == "키프레임") { motionTab = "키프레임" }
                 fxTabButton("곡선",icon:"chart.line.uptrend.xyaxis",active:motionTab == "곡선") { motionTab = "곡선" }
             }.padding(.horizontal, 8).padding(.bottom, 5)
+            if motionTab == "키프레임" {
+                EditorResetRow(title: "클립의 키프레임 전체 초기화") { motionResetConfirm = true }.disabled(!motionCanEdit)
+                .confirmationDialog("이 클립의 키프레임을 초기화할까요?",isPresented:$motionResetConfirm,titleVisibility:.visible) {
+                    Button("초기화",role:.destructive) { resetMotion() }
+                    Button("취소",role:.cancel) {}
+                }
+            }
             Divider()
             ScrollView(.vertical) {
                 VStack(alignment: .leading,spacing: 12) {
@@ -1263,12 +1270,7 @@ extension EditorView {
             Text("마름모를 탭해 선택하고 좌우로 드래그해 시간을 조절합니다. 다중 선택 중에는 선택된 키 전체가 이동합니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             motionBatchControls
-            Button("클립의 키프레임 전체 초기화",systemImage:"arrow.counterclockwise") { motionResetConfirm = true }
-                .font(.caption).foregroundStyle(.red).disabled(!motionCanEdit)
-                .confirmationDialog("이 클립의 키프레임을 초기화할까요?",isPresented:$motionResetConfirm,titleVisibility:.visible) {
-                    Button("초기화",role:.destructive) { resetMotion() }
-                    Button("취소",role:.cancel) {}
-                }
+
         }
     }
 

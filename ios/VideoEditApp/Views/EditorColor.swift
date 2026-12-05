@@ -348,10 +348,12 @@ extension EditorView {
             if colorTab == "필터" {
                 colorFilterBrowser
             } else if colorTab == "조정" {
+                EditorResetRow(title: "보정 초기화") { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
                 ScrollView { colorAdjustmentContent.padding(8) }
                     .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.adjust", category: colorAdvancedTab ? "advanced" : "basic"))
                     .frame(maxHeight: .infinity)
             } else {
+                colorPersonalResetMenu
                 ScrollView { colorPersonalContent.padding(8) }
                     .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.personal"))
                     .frame(maxHeight: .infinity)
@@ -622,8 +624,6 @@ extension EditorView {
                 textSegment("기본", selected: !colorAdvancedTab) { colorAdvancedTab = false }
                 textSegment("고급", selected: colorAdvancedTab) { colorAdvancedTab = true }
                 Spacer(minLength: 0)
-                Button("보정 초기화") { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.accent)
             }
             if colorAdvancedTab {
                 colorAdvancedContent
@@ -730,8 +730,7 @@ extension EditorView {
             HStack {
                 Text("HSL · 색상별 보정").font(.system(size: 13, weight: .bold))
                 Spacer()
-                Button("초기화") { updateColorDraft(immediate: true) { $0.hslAdjustments = nil } }
-                    .font(.system(size: 11)).foregroundStyle(AppTheme.accent)
+                Button { updateColorDraft(immediate: true) { $0.hslAdjustments = nil } } label: { EditorResetLabel() }.buttonStyle(.plain)
             }
             HStack(spacing: 12) {
                 let colors: [Color] = [.red, .yellow, .green, .cyan, .blue, .pink]
@@ -768,8 +767,7 @@ extension EditorView {
             HStack {
                 Text("RGB 곡선").font(.system(size: 13, weight: .bold))
                 Spacer()
-                Button("곡선 초기화") { updateColorDraft(immediate: true) { $0.rgbCurves = nil } }
-                    .font(.system(size: 11)).foregroundStyle(AppTheme.accent)
+                Button { updateColorDraft(immediate: true) { $0.rgbCurves = nil } } label: { EditorResetLabel(title: "곡선 초기화") }.buttonStyle(.plain)
             }
             HStack {
                 ForEach([("master", "전체"), ("red", "빨강"), ("green", "초록"), ("blue", "파랑")], id: \.0) { value, title in
@@ -827,6 +825,17 @@ extension EditorView {
         } catch { colorError = error.localizedDescription }
     }
 
+    var colorPersonalResetMenu: some View {
+        HStack {
+            Spacer(minLength: 0)
+            Menu {
+                Button("기본 필터만 초기화") { updateColorDraft(immediate: true) { $0.resetFilter() } }
+                Button("보정만 초기화") { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
+                Button("모두 초기화", role: .destructive) { updateColorDraft(immediate: true) { $0 = ClipColorGrade() } }
+            } label: { EditorResetLabel() }
+        }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+    }
+
     var colorPersonalContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -834,11 +843,7 @@ extension EditorView {
                 Button("붙여넣기", systemImage: "doc.on.clipboard") { pasteCurrentColor() }
                     .buttonStyle(.bordered).disabled(library.copiedColorGrade == nil)
                 Spacer(minLength: 0)
-                Menu {
-                    Button("기본 필터만 초기화") { updateColorDraft(immediate: true) { $0.resetFilter() } }
-                    Button("보정만 초기화") { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
-                    Button("모두 초기화", role: .destructive) { updateColorDraft(immediate: true) { $0 = ClipColorGrade() } }
-                } label: { Image(systemName: "arrow.counterclockwise").frame(width: 34, height: 32) }
+
             }.font(.system(size: 12, weight: .medium))
             if let notice = colorCopyNotice { Text(FrameLocalization.text(notice)).font(.system(size: 11)).foregroundStyle(AppTheme.accent) }
             Divider()

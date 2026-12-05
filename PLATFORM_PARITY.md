@@ -433,3 +433,10 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 ## v1.1.101 — HOME-001/QA-38
 - iPhone/iPad/Mac Catalyst 공통 HomeView를 기존 홈 디자인으로 복원. 최신 프로젝트 및 현지화·동기화 보존. 플랫폼별 실제 레이아웃 미검증.
 - 공통 EditorView의 반복 getter 스택 구조 수정. Development Lite iPhone 보고 검증 및 모든 Apple 구성의 재진입/편집기·시트·내보내기 검증 대기. Android 보류.
+
+
+## 2026-12-05 — v1.1.102 QA-39 (TL-001, EDIT-002, HOME-001, UX-012)
+| 공통 기능 | iPhone/iPad/Mac Catalyst | Android |
+|---|---|---|
+| TL-001 프로젝트별 배율, EDIT-002 배속 커서 | 공유 Swift 구현, 정적 검증, SDK/기기 대기 | 보류 |
+| HOME-001 편집된 첫 메인 클립 커버, UX-012 초기화 | 공유 Swift 구현, 정적 검증, SDK/기기 대기 | 보류 |

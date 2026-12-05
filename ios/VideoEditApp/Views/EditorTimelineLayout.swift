@@ -674,6 +674,17 @@ enum TimelineKeyboardPolicy {
 
 // 일반 작업 공간의 재생 버튼은 좌우 동일 폭으로 배치합니다.
 // 실제 가용 폭을 기준으로 전체 보기 및 프레임 단위 확대를 계산합니다.
+// 프로젝트별 UI 상태: 수동 배율과 전체 보기 모드를 구분합니다.
+struct EditorTimelineZoomPreference: Codable, Equatable {
+    let zoom: Double
+    let fitActive: Bool
+
+    var validated: Self? {
+        guard zoom.isFinite, zoom >= 0.000000001, zoom <= Double(TimelineZoomLayout.maximum) else { return nil }
+        return self
+    }
+}
+
 enum TimelineZoomLayout {
     static let maximum: CGFloat = 32
     static func minimum(duration: Double, width: CGFloat) -> CGFloat {

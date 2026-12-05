@@ -139,6 +139,10 @@ enum FrameRenderPipeline {
         return image
     }
 
+    static func coverImage(_ source: CIImage, plane: FramePlane, bounds: CGRect) -> CIImage {
+        mainImage(source, plane: plane, time: plane.start, bounds: bounds, colorOverrides: [:], canvasOverrides: [:])
+    }
+
     private static func mainImage(_ source: CIImage, plane: FramePlane, time: Double, bounds: CGRect,
                                   colorOverrides: [UUID: ResolvedPreviewColor], canvasOverrides: [UUID: EditClip],
                                   motionPreviewTime: Double? = nil) -> CIImage {

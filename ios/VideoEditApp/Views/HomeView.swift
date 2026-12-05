@@ -6,6 +6,8 @@ import AVKit
 import UIKit
 import UniformTypeIdentifiers
 import Combine
+import CoreImage
+import CryptoKit
 
 struct HomeView: View {
     @EnvironmentObject private var library: ProjectLibrary
@@ -239,7 +241,8 @@ struct HomeView: View {
                 }
                 .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
                 .navigationDestination(item: $activeProject) { project in
-                    EditorView(project: project, initialCursor: library.editorCursor(for: project))
+                    EditorView(project: project, initialCursor: library.editorCursor(for: project),
+                               initialTimelineZoom: library.editorTimelineZoom(for: project))
                         .onAppear { backup.setEditing(editorSession, active: true) }
                         .onDisappear { backup.setEditing(editorSession, active: false) }
                 }
@@ -361,7 +364,10 @@ struct HomeView: View {
 
     private func projectCardData(_ project: EditProject) -> HomeProjectCardData {
         let request = project.clips.first(where: { $0.duration > 0 }).flatMap { clip in
-            ProjectThumbnailRequest(clip: clip, url: library.mediaURL(for: clip, projectID: project.id))
+            ProjectThumbnailRequest(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
+                canvas: project.canvas,
+                backgroundURL: clip.backgroundFile.map { library.projectFile($0, projectID: project.id) },
+                lutURL: clip.lutFile.map { library.projectFile($0, projectID: project.id) })
         }
         return HomeProjectCardData(project: project, thumbnailRequest: request,
                                    syncStatus: sync.stateKey(project), hasRemoteUpdate: sync.hasRemoteUpdate(project))
@@ -765,18 +771,43 @@ struct FrameSettingsView: View {
     }
 }
 
-// 같은 원본을 트림하거나 분할 후 첫 클립을 지워도 요청 ID가 바뀝니다.
+// 같은 원본이라도 첫 클립의 편집값·캔버스·관련 파일이 바뀌면 새 커버를 렌더링합니다.
 struct ProjectThumbnailRequest: Hashable {
-    let clipID: UUID
+    let clip: EditClip
+    var clipID: UUID { clip.id }
     let url: URL
     let start: Double
     let end: Double
+    let canvas: String?
+    let backgroundURL: URL?
+    let lutURL: URL?
+    let visualKey: String
 
-    init?(clip: EditClip, url: URL) {
+    init?(clip: EditClip, url: URL, canvas: String? = nil, backgroundURL: URL? = nil, lutURL: URL? = nil) {
         guard clip.start.isFinite, clip.end.isFinite, clip.start >= 0, clip.end > clip.start else { return nil }
-        clipID = clip.id; self.url = url
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        // 음량/연결 음성/다음 클립 전환만 바뀌면 첫 프레임을 다시 디코드하지 않습니다.
+        var visual = clip
+        visual.volume = nil; visual.originalAudioSettings = nil; visual.originalAudioDetached = nil
+        visual.transitionOut = nil; visual.transitionTarget = nil; visual.transitionDuration = nil
+        visual.transitionBefore = nil; visual.transitionAfter = nil; visual.derivedEditLabel = nil
+        guard let data = try? encoder.encode(visual) else { return nil }
+        visualKey = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        self.clip = clip; self.url = url; self.canvas = canvas
+        self.backgroundURL = backgroundURL; self.lutURL = lutURL
         start = clip.physicalSampleTime(clip.start)
         end = clip.physicalSampleTime(clip.end)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.visualKey == rhs.visualKey && lhs.url == rhs.url && lhs.canvas == rhs.canvas &&
+            lhs.backgroundURL == rhs.backgroundURL && lhs.lutURL == rhs.lutURL
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(visualKey); hasher.combine(url); hasher.combine(canvas)
+        hasher.combine(backgroundURL); hasher.combine(lutURL)
     }
 }
 
@@ -809,6 +840,7 @@ struct ProjectThumbnailWindow {
 
 @MainActor
 enum ProjectThumbnailLoader {
+    private static let renderContext = CIContext(options: [.cacheIntermediates: false])
     private static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 100
@@ -818,7 +850,7 @@ enum ProjectThumbnailLoader {
 
     private static func generator(_ asset: AVAsset) -> AVAssetImageGenerator {
         let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
+        generator.appliesPreferredTrackTransform = false
         generator.maximumSize = CGSize(width: 240, height: 240)
         return generator
     }
@@ -827,11 +859,17 @@ enum ProjectThumbnailLoader {
         try Task.checkCancellation()
         guard let values = try? request.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
               let size = values.fileSize, let modified = values.contentModificationDate else { return nil }
-        let key = "\(request.clipID)|\(request.url.path)|\(request.start.bitPattern)|\(request.end.bitPattern)|\(size)|\(modified.timeIntervalSinceReferenceDate)" as NSString
+        let assets = [request.backgroundURL, request.lutURL].compactMap { $0 }.map { url -> String in
+            let stamp = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            return "\(url.path)|\(stamp?.fileSize ?? -1)|\(stamp?.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0)"
+        }.joined(separator: "|")
+        let key = "\(request.visualKey)|\(request.canvas ?? "")|\(request.url.path)|\(size)|\(modified.timeIntervalSinceReferenceDate)|\(assets)" as NSString
         if let image = cache.object(forKey: key) { return image }
 
         let asset = AVURLAsset(url: request.url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { return nil }
+        let naturalSize = try await track.load(.naturalSize)
+        let preferredTransform = try await track.load(.preferredTransform)
         let range = try await track.load(.timeRange)
         let nominal = Double((try? await track.load(.nominalFrameRate)) ?? 0)
         let minimum = (try? await track.load(.minFrameDuration))?.seconds ?? 0
@@ -863,7 +901,7 @@ enum ProjectThumbnailLoader {
                 let sampleEnd = CMTime(seconds: min(window.end, window.start + max(0.5, window.frameDuration)), preferredTimescale: 60_000)
                 if CMTimeCompare(sampleEnd, sampleStart) > 0 {
                     try retained.insertTimeRange(CMTimeRange(start: sampleStart, end: sampleEnd), of: track, at: .zero)
-                    retained.preferredTransform = (try? await track.load(.preferredTransform)) ?? .identity
+                    retained.preferredTransform = preferredTransform
                     try Task.checkCancellation()
                     let fallback = generator(composition)
                     let duration = CMTimeSubtract(sampleEnd, sampleStart).seconds
@@ -880,8 +918,33 @@ enum ProjectThumbnailLoader {
 
         try Task.checkCancellation()
         guard let decoded else { return nil }
-        let image = UIImage(cgImage: decoded)
-        cache.setObject(image, forKey: key, cost: decoded.bytesPerRow * decoded.height)
+        // 전체 프로젝트를 합성하지 않고 첫 프레임만 실제 편집 파이프라인으로 그립니다.
+        let clip = request.clip
+        let oriented = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform).standardized.size
+        guard let fullSize = ExportGeometry.size(source: oriented, rotation: clip.rotationDegrees ?? 0,
+                                                  canvas: request.canvas, quality: nil) else { return nil }
+        let ratio = min(1, 240 / max(fullSize.width, fullSize.height))
+        let renderSize = CGSize(width: max(2, (fullSize.width * ratio).rounded()),
+                                height: max(2, (fullSize.height * ratio).rounded()))
+        let (transform, cropPlacement) = try CompositionBuilder.mainFrameGeometry(clip: clip,
+            naturalSize: naturalSize, preferredTransform: preferredTransform, renderSize: renderSize)
+        var background: CIImage?
+        if clip.backdrop == "image", let url = request.backgroundURL {
+            background = CIImage(contentsOf: url, options: [.applyOrientationProperty: true])
+            guard background != nil else { return nil }
+        }
+        let lut = try request.lutURL.map { try CubeLUT.parse(Data(contentsOf: $0)) }
+        let plane = FramePlane(track: track.trackID, transform: transform, clip: clip, start: 0,
+            sourceURL: request.url, sourceRange: range, sourceSize: naturalSize,
+            chromaData: clip.advancedChroma?.cube(), maskImage: clip.advancedMask.flatMap { LayerMask.make(settings: $0) },
+            cropPlacement: cropPlacement, backgroundImage: background, lut: lut,
+            rgbCurveData: clip.rgbCurves?.cube(), hslData: clip.hslAdjustments?.cube())
+        let bounds = CGRect(origin: .zero, size: renderSize)
+        let rendered = FrameRenderPipeline.coverImage(CIImage(cgImage: decoded), plane: plane, bounds: bounds)
+        guard let result = renderContext.createCGImage(rendered, from: bounds) else { return nil }
+        try Task.checkCancellation()
+        let image = UIImage(cgImage: result)
+        cache.setObject(image, forKey: key, cost: result.bytesPerRow * result.height)
         return image
     }
 }

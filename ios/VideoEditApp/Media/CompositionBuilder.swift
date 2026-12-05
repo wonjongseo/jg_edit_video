@@ -39,6 +39,35 @@ struct CompositionPreparationCadence {
 }
 
 enum CompositionBuilder {
+    // 홈 커버와 실제 합성이 동일한 회전·크롭·캔버스 좌표를 사용합니다.
+    static func mainFrameGeometry(clip: EditClip, naturalSize: CGSize, preferredTransform: CGAffineTransform,
+                                  renderSize: CGSize) throws -> (CGAffineTransform, CGRect?) {
+        let transformedBounds = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform).standardized
+        let clipWidth = abs(transformedBounds.width)
+        let clipHeight = abs(transformedBounds.height)
+        guard clipWidth.isFinite, clipHeight.isFinite, clipWidth > 0, clipHeight > 0 else {
+            throw CompositionError.invalidDimensions(clip.fileName)
+        }
+
+        // 크롭은 회전/반전과 각도 보정 후의 영상 좌표에서 실행됩니다.
+        // 선택 영역을 캔버스에 배치하고, 합성 시 영역 밖 픽셀을 제거합니다.
+        let oriented = CGSize(width: clipWidth, height: clipHeight)
+        let stage = ClipCropGeometry.stageSize(source: oriented, degrees: clip.rotationDegrees ?? 0)
+        let crop = clip.crop?.normalized
+        let region = crop?.rect(in: stage) ?? CGRect(origin: .zero, size: stage)
+        let placement = CanvasPlacement.rect(source: region.size, canvas: renderSize, clip: clip)
+        let scale = placement.width / region.width
+        let transform = preferredTransform
+            .concatenating(CGAffineTransform(translationX: -transformedBounds.minX, y: -transformedBounds.minY))
+            .concatenating(ClipCropGeometry.stageTransform(source: oriented, degrees: clip.rotationDegrees ?? 0,
+                                                        mirrored: clip.mirrored == true, straighten: crop?.straighten ?? 0))
+            .concatenating(CGAffineTransform(translationX: -region.minX, y: -region.minY))
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: placement.minX, y: placement.minY))
+
+        return (transform, crop == nil ? nil : placement)
+    }
+
     // 전환 상대 영상은 기존 사양대로 잘라낸 구간 밖을 노출하지 않는 경계 정지 프레임입니다.
     // 단일 프레임을 AVMutableCompositionTrack에서 긴 구간으로 늘리면
     // 일부 코덱/짧은 클립에서 AVFoundation이 해당 트랙의 프레임을 공급하지 못할 수 있습니다.
@@ -273,28 +302,8 @@ enum CompositionBuilder {
 
             let naturalSize = source.size
             let preferredTransform = source.transform
-            let transformedBounds = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform).standardized
-            let clipWidth = abs(transformedBounds.width)
-            let clipHeight = abs(transformedBounds.height)
-            guard clipWidth.isFinite, clipHeight.isFinite, clipWidth > 0, clipHeight > 0 else {
-                throw CompositionError.invalidDimensions(clip.fileName)
-            }
-
-            // 크롭은 회전/반전과 각도 보정 후의 영상 좌표에서 실행됩니다.
-            // 선택 영역을 캔버스에 배치하고, 합성 시 영역 밖 픽셀을 제거합니다.
-            let oriented = CGSize(width: clipWidth, height: clipHeight)
-            let stage = ClipCropGeometry.stageSize(source: oriented, degrees: clip.rotationDegrees ?? 0)
-            let crop = clip.crop?.normalized
-            let region = crop?.rect(in: stage) ?? CGRect(origin: .zero, size: stage)
-            let placement = CanvasPlacement.rect(source: region.size, canvas: renderSize, clip: clip)
-            let scale = placement.width / region.width
-            let transform = preferredTransform
-                .concatenating(CGAffineTransform(translationX: -transformedBounds.minX, y: -transformedBounds.minY))
-                .concatenating(ClipCropGeometry.stageTransform(source: oriented, degrees: clip.rotationDegrees ?? 0,
-                                                            mirrored: clip.mirrored == true, straighten: crop?.straighten ?? 0))
-                .concatenating(CGAffineTransform(translationX: -region.minX, y: -region.minY))
-                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-                .concatenating(CGAffineTransform(translationX: placement.minX, y: placement.minY))
+            let (transform, cropPlacement) = try mainFrameGeometry(clip: clip, naturalSize: naturalSize,
+                preferredTransform: preferredTransform, renderSize: renderSize)
 
             let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
             var backgroundImage: CIImage?
@@ -315,7 +324,6 @@ enum CompositionBuilder {
             let maskImage: CIImage? = clip.advancedMask.flatMap { settings in
                 LayerMask.make(settings: settings)
             }
-            let cropPlacement: CGRect? = crop == nil ? nil : placement
             let rgbCurveData: Data? = clip.rgbCurves?.cube()
             let hslData: Data? = clip.hslAdjustments?.cube()
             let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip,

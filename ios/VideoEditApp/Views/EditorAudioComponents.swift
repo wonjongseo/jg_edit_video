@@ -223,6 +223,7 @@ struct AudioValueSlider: View {
     let step: Double
     let format: (Double) -> String
     var resetValue: Double = 1
+    var showReset = true
     let commit: (Double) -> Void
     @State private var draft: Double?
     @State private var editing = false
@@ -233,14 +234,15 @@ struct AudioValueSlider: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if showReset {
+                EditorResetRow {
+                    draft = nil; editing = false
+                    commit(min(bounds.upperBound, max(bounds.lowerBound, resetValue)))
+                }
+            }
             HStack {
                 Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
                 Spacer()
-                Button {
-                    commit(min(bounds.upperBound, max(bounds.lowerBound, resetValue)))
-                } label: {
-                    Image(systemName: "arrow.counterclockwise").frame(width: 34,height: 34)
-                }.buttonStyle(.plain).accessibilityLabel("음량 기본값")
                 EditorNumericValueButton(label: title,value: displayed,range: bounds,format: "%.0f%%",multiplier: 100,
                     displayText: format(displayed),resetValue: resetValue,onChange: { next in
                         let snapped = min(bounds.upperBound,max(bounds.lowerBound,(next/step).rounded()*step))
@@ -315,17 +317,7 @@ struct AudioFadeSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            HStack {
-                Text("페이드 파형").font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Button {
-                    draftIn = nil; draftOut = nil
-                    commit(0, 0, .linear, .linear)
-                } label: {
-                    Label("초기화", systemImage: "arrow.counterclockwise")
-                        .font(.system(size: 12, weight: .medium)).frame(minHeight: 36)
-                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
-            }
+            Text("페이드 파형").font(.system(size: 13, weight: .semibold))
             waveform
             HStack {
                 Text(range.start.timeLabel); Spacer(); Text(range.end.timeLabel)
@@ -587,6 +579,9 @@ struct EditorNumericValueButton: View {
                         editing = false
                     }.disabled(parsed == nil)
                 }
+                EditorResetRow {
+                    input = String(format: "%.3f", min(range.upperBound,max(range.lowerBound,resetValue))*multiplier)
+                }
                 TextField(label, text: $input).keyboardType(.numbersAndPunctuation)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
@@ -596,9 +591,6 @@ struct EditorNumericValueButton: View {
                     }
                 Text(FrameLocalization.format("입력 범위 %.2f ~ %.2f", range.lowerBound * multiplier, range.upperBound * multiplier))
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                Button("초기화", systemImage: "arrow.counterclockwise") {
-                    input = String(format: "%.3f", min(range.upperBound,max(range.lowerBound,resetValue))*multiplier)
-                }.buttonStyle(.bordered)
                 Spacer(minLength: 0)
             }.padding(16)
             #if targetEnvironment(macCatalyst)

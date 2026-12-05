@@ -268,6 +268,7 @@ extension EditorView {
                     inlineDraftHeader(title: advancedVisualTab.rawValue,
                         cancel: { finishAdvancedVisual(save: false) },
                         confirm: { finishAdvancedVisual(save: true) })
+                    advancedVisualControls(draft, resetOnly: true)
                     ScrollView {
                         advancedVisualControls(draft)
                             .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
@@ -283,6 +284,7 @@ extension EditorView {
                         confirm: {
                             if tool == .speed { commitMainClipSpeed() } else { commitMainClipRotation() }
                         })
+                    mainClipResetRow(tool)
                     ScrollView {
                         Group {
                             if tool == .speed, let draft = mainClipSpeedDraft {
@@ -350,6 +352,7 @@ extension EditorView {
         } else {
         VStack(spacing: 2) {
             mainClipPanelHeader(clip, tool: tool)
+            mainClipResetRow(tool)
             Group {
                 switch tool {
                 case .actions:
@@ -510,6 +513,15 @@ extension EditorView {
     }
 
     // FRAME EDIT-002: 일반 배속과 프리셋의 터치 영역을 분리합니다.
+    @ViewBuilder
+    func mainClipResetRow(_ tool: MainClipTool) -> some View {
+        if tool == .speed, let draft = mainClipSpeedDraft {
+            EditorResetRow { updateMainClipSpeed(1, clipID: draft.original.id) }.disabled(audioBusy)
+        } else if tool == .rotation, mainClipRotationDraft != nil {
+            EditorResetRow { updateMainClipRotation { $0.resetRotationWithCrop() } }.disabled(audioBusy)
+        }
+    }
+
     func mainClipSpeedControls(_ draft: MainClipSpeedDraft) -> some View {
         EditorSpeedPanel(draft: draft, onRateChange: { value in
             updateMainClipSpeed(value, clipID: draft.original.id)
@@ -528,7 +540,6 @@ extension EditorView {
                 mainClipAction("오른쪽 90°", icon: "rotate.right") { updateMainClipRotation { $0.turnWithCrop(clockwise: true) } }
                 mainClipAction("좌우 반전", icon: "arrow.left.and.right",
                                emphasized: clip.mirrored == true) { updateMainClipRotation { $0.flipWithCrop() } }
-                mainClipAction("초기화", icon: "arrow.counterclockwise") { updateMainClipRotation { $0.resetRotationWithCrop() } }
             }
             HStack(spacing: 8) {
                 Text(FrameLocalization.format("현재 각도 %.0f°", angle) + (clip.mirrored == true ? FrameLocalization.text(" · 반전") : ""))
@@ -801,6 +812,7 @@ extension EditorView {
                 let processor = AdvancedMediaProcessor.shared
                 var next = project
                 let selected: UUID
+                var mappedCursor: Double?
                 switch choice {
                 case .curve(let curve):
                     let length = try await processor.speedCurve(url:url,clip:original,curve:curve,output:output)
@@ -812,6 +824,11 @@ extension EditorView {
                     try Task.checkCancellation()
                     next = project
                     guard next.replaceRetime(original:original,updated:clip) else { throw AdvancedMediaError.invalidDuration }
+                    mappedCursor = VideoSpeedCursorMapping.time(playhead, start: clipStart(original),
+                        oldDuration: original.duration, newDuration: clip.duration, projectDuration: next.duration, ripple: true) { local in
+                            let sourceTime = original.start + local * min(10, max(0.25, original.speed))
+                            return SpeedCurve.outputTime(sourceTime, segments: segments) * length / max(0.001, expected)
+                        }
                     selected = clip.id
                 case .reverse(let settings):
                     let length = try await processor.reverse(url:url,clip:original,settings:settings,output:output) { value in
@@ -836,8 +853,8 @@ extension EditorView {
                 try Task.checkCancellation()
                 pushUndo(); project = next; keep = true
                 returnToMainClipMenu(clipID: selected, menu: advancedTimeReturnMenu)
-                // 길이가 바뀐 경우에도 기존 커서를 가능한 범위에서 유지합니다.
-                playhead = min(project.duration, max(0, playhead))
+                playhead = mappedCursor ?? min(project.duration, max(0, playhead))
+                checkpointEditorCursor(force: true)
                 persist(); refreshPreview()
             } catch is CancellationError {
                 returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu)
@@ -921,12 +938,12 @@ extension EditorView {
         return [layer.id: layer]
     }
 
-    func advancedVisualControls(_ draft: AdvancedVisualDraft) -> some View {
+    func advancedVisualControls(_ draft: AdvancedVisualDraft, resetOnly: Bool = false) -> some View {
         let start = draft.layer?.start ?? clipStart(draft.original)
         let duration = draft.clip.duration
         let time = min(max(start, start + duration - min(1.0 / 600, duration / 2)), max(start, playhead))
         return AdvancedVisualControls(draft: Binding(get: { advancedVisualDraft ?? draft }, set: { updateAdvancedVisualDraft($0) }),
-                                      tab: $advancedVisualTab, time: draft.layer == nil ? time - start : time,
+                                      tab: $advancedVisualTab, time: draft.layer == nil ? time - start : time, resetOnly: resetOnly,
                                       selectAnimation: selectAdvancedAnimation)
     }
 
@@ -1011,9 +1028,15 @@ extension EditorView {
         advancedVisualPlayAfterBuild = false
         cancelMotionFastFrame()
         pausePlayback()
+        var returnTime = advancedVisualReturn?.time ?? playhead
         if save {
             let updated = draft.applying(to:project)
             if updated.clips != project.clips || updated.videoLayers != project.videoLayers {
+                if let old = draft.originalLayer, let new = updated.videoLayers?.first(where: { $0.id == old.id }),
+                   old.clip.speed != new.clip.speed {
+                    returnTime = VideoSpeedCursorMapping.time(returnTime, start: old.start,
+                        oldDuration: old.clip.duration, newDuration: new.clip.duration, projectDuration: updated.duration, ripple: false)
+                }
                 pushUndo(); project = updated; persist()
                 if let preset = draft.animationPreset, preset != .none {
                     rememberRecent(preset.rawValue, scope: .clipAnimation)
@@ -1021,10 +1044,10 @@ extension EditorView {
             }
         }
         advancedVisualDraft = nil
-        if let position = advancedVisualReturn {
-            playhead = min(project.duration,max(0,position.time)); timelineViewportOffset = position.offset
-        }
+        playhead = min(project.duration,max(0,returnTime))
+        if let position = advancedVisualReturn { timelineViewportOffset = position.offset }
         advancedVisualReturn = nil
+        checkpointEditorCursor(force: true)
         if let layer = draft.originalLayer {
             selectedTrack = .pip(layer.id); pipSelection = layer.id; activeTool = "영상 레이어"; inspectorOpen = true
         } else { returnToMainClipMenu(clipID: draft.original.id, menu: advancedVisualReturnMenu) }
@@ -1114,8 +1137,14 @@ extension EditorView {
         }
         var updated = project
         if updated.applyMainClipSpeed(draft) {
-            pausePlayback(); pushUndo()
+            pausePlayback()
+            let mapped = VideoSpeedCursorMapping.time(playhead, start: clipStart(draft.original),
+                oldDuration: draft.originalDuration, newDuration: draft.proposedDuration,
+                projectDuration: updated.duration, ripple: true)
+            pushUndo()
             project = updated
+            playhead = mapped
+            checkpointEditorCursor(force: true)
             persist(); refreshPreview()
         }
         returnToMainClipMenu(clipID: draft.original.id)

@@ -58,3 +58,24 @@ struct MainClipSpeedDraft: Equatable {
         return clip
     }
 }
+
+// 원본 프레임을 유지하고 메인 트랙 뒤쪽만 변경된 길이만큼 이동합니다.
+enum VideoSpeedCursorMapping {
+    static func time(_ cursor: Double, start: Double, oldDuration: Double, newDuration: Double,
+                     projectDuration: Double, ripple: Bool,
+                     localMap: ((Double) -> Double)? = nil) -> Double {
+        guard cursor.isFinite, start.isFinite, oldDuration.isFinite, oldDuration > 0,
+              newDuration.isFinite, newDuration > 0, projectDuration.isFinite else { return 0 }
+        let end = start + oldDuration
+        let mapped: Double
+        if cursor < start { mapped = cursor }
+        else if cursor < end {
+            let local = cursor - start
+            let value = localMap?(local) ?? (local / oldDuration * newDuration)
+            mapped = start + min(newDuration, max(0, value.isFinite ? value : local / oldDuration * newDuration))
+        } else {
+            mapped = ripple ? cursor + newDuration - oldDuration : cursor
+        }
+        return min(max(0, projectDuration), max(0, mapped))
+    }
+}

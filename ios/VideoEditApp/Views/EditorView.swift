@@ -29,9 +29,14 @@ struct EditorView: View {
         nonmutating set { editorProject = EditorProjectState(project: newValue, previous: editorProject) }
     }
 
-    init(project: EditProject, initialCursor: Double? = nil) {
+    init(project: EditProject, initialCursor: Double? = nil, initialTimelineZoom: EditorTimelineZoomPreference? = nil) {
         let state = EditorProjectState(project: project)
         _editorProject = State(initialValue: state)
+        if let preference = initialTimelineZoom?.validated {
+            _timelineZoom = State(initialValue: CGFloat(preference.zoom))
+            _lastScale = State(initialValue: CGFloat(preference.zoom))
+            _timelineFitActive = State(initialValue: preference.fitActive)
+        }
         if let initialCursor {
             let cursor = ProjectLibrary.boundedEditorCursor(initialCursor, duration: project.duration)
             _playhead = State(initialValue: cursor)
@@ -503,6 +508,7 @@ struct EditorView: View {
     @AppStorage("editorToolMode") var editorToolMode = "pro"
     @State var lastScale: CGFloat = 1
     @State var timelineZoom: CGFloat = 1
+    @State var timelineZoomDirty = false
     @State var timelineFitActive = false
     @AppStorage("editor.workspace.previewFraction") var workspacePreviewFraction = 0.40
     @AppStorage("editor.workspace.workFraction") var workspaceWorkFraction = 0.28
@@ -698,6 +704,7 @@ struct EditorView: View {
             stopAudioAudition()
             pausePlayback(); finishRecording()
             checkpointEditorCursor(force: true)
+            checkpointTimelineZoom()
         } else if phase == .active && recordingNeedsPreviewRefresh {
             recordingNeedsPreviewRefresh = false
             do { try configurePlaybackAudio() }
@@ -766,6 +773,7 @@ struct EditorView: View {
         guard !showFullPreview else { return }
         TimelineThumbnailCache.clearMemory()
         checkpointEditorCursor(force: true)
+        checkpointTimelineZoom()
         editorViewVisible = false
         finishMotionEditor(save:true, rebuild:false)
         advancedVisualRefresh?.cancel()
@@ -1430,6 +1438,7 @@ struct EditorView: View {
         HStack(spacing: 4) {
             Button {
                 checkpointEditorCursor(force: true)
+                checkpointTimelineZoom()
                 finishMotionEditor(save:true,rebuild:false)
                 // 실패한 편집 초안을 화면에 남겨 저장 공간 확보 후 재시도할 수 있게 합니다.
                 if persist() { dismiss() }

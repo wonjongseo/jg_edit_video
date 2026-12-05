@@ -98,3 +98,8 @@ SubtitleModels의 SubtitleContextWindow는 문맥 묶음 계획 및 엄격한 UU
 ## v1.1.101 HOME-001/QA-38
 - 이전 HomeView UI만 복원하고 데이터/미디어/백업·동기화 계층과 이후 QA-35/36/37 동작은 보존한다.
 - EditorView 생명주기·프레젠테이션 AnyView getter 연쇄를 `makeEditorContent()`의 명시적 순차 함수 호출로 대체한다. 비인라인 경계로 프레임 중첩을 제한하고 화면 레이아웃도 별도 함수로 평가한다. 상태/기존 modifier 순서·metadata host 및 알림/시트 연결 유지. 실제 Apple SDK 및 스택 측정 대기.
+
+
+## 2026-12-05 — v1.1.102 QA-39 (TL-001, EDIT-002, HOME-001, UX-012)
+- EditorTimelineZoomPreference는 UserDefaults 프로젝트 UUID key로 저장하고 EditorView State 초기화에서 복원한다. VideoSpeedCursorMapping은 메인 리플/PIP 비리플/속도 곡선 구간 시간 매핑을 공통화한다.
+- ProjectThumbnailRequest는 시각 값 SHA256·캔버스/파일을 기준으로 요청 및 캐시를 분리한다. 240px AVAssetImageGenerator raw frame → 공유 mainFrameGeometry/FrameRenderPipeline.coverImage → CIContext 래스터. EditorResetRow/EditorResetLabel은 고정 패널 및 섹션 보조 컨트롤.

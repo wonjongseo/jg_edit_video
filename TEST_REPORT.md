@@ -423,3 +423,9 @@
 - `bash ios/scripts/run_static_regression.sh`: 9개 정적 검사, BGM/현지화 Python 시험 총 10개 통과. 7개 언어 2,876 UI 키/권한 4, 신규/기존 미번역 후보 0. 순차 호출 순서·비인라인 경계, 원래 홈 및 QA-26b/QA-33b/QA-35/36/37 연결 회귀 포함.
 - `testEditorRuntimeMountAndReopenWithMedia` 수정: 기존 실제 앱 호스트 및 7개 언어 반복 진입에 각 레이아웃 5회, 원본 바이트/창 연결 확인 추가. Linux에 Xcode/Swift 컴파일러 및 기기가 없어 Apple SDK/XCTest/실제 스택 측정은 미실행.
 - 실기기: iPhone Development Lite 동일 프로젝트와 신규 프로젝트 반복 열기/종료, 방향 전환·재생·트림·미디어/자막 그룹/시트/내보내기 및 Android 제외 iPad/Mac/타 빌드 구성. 기존 디자인·7개 언어·지속 저장/동기화 확인. 오류가 다시 나타나면 전체 LLDB backtrace와 scheme 기록.
+
+
+## 2026-12-05 — v1.1.102 QA-39 (TL-001, EDIT-002, HOME-001, UX-012)
+- 환경: Linux, Swift/Xcode 및 Apple 시뮬레이터/실기기 없음. `bash ios/scripts/run_static_regression.sh --baseline-ref HEAD` 전체 통과(7개 언어 strict, 패키징 4개/현지화 계약 6개, QA-39 정적 연결 및 1,120 수치 참조 케이스 포함).
+- 신규 XCTest: 프로젝트별 배율 저장/복원/삭제, 원본 프레임 및 리플 배속 매핑/곡선/PIP, 시각 설정별 커버 키. 기존 실제 트림/사진 디코드 시험에 회전 방향·크롭/스케일/불투명도/마스크의 픽셀 결과 검증 추가. 미실행.
+- 실제 Apple 빌드·기기 및 장시간 영상의 커버 렌더링 지연은 확인 전. iPhone/iPad/Mac 상세 초기화 고정 위치 및 개별 범위/확인/취소/Undo 검증 필요. Android 보류.

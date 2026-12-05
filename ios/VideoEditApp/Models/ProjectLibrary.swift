@@ -43,6 +43,18 @@ final class ProjectLibrary: ObservableObject {
     // 로컬 UI 상태를 별도 저장합니다. 프로젝트 수정일·내보내기·Undo에는 영향이 없습니다.
     private func cursorKey(_ id: UUID) -> String { "frame.editor.cursor." + id.uuidString }
 
+    private func timelineZoomKey(_ id: UUID) -> String { "frame.editor.timelineZoom." + id.uuidString }
+
+    func editorTimelineZoom(for project: EditProject) -> EditorTimelineZoomPreference? {
+        guard let data = UserDefaults.standard.data(forKey: timelineZoomKey(project.id)) else { return nil }
+        return (try? JSONDecoder().decode(EditorTimelineZoomPreference.self, from: data))?.validated
+    }
+
+    func saveEditorTimelineZoom(_ preference: EditorTimelineZoomPreference, for project: EditProject) {
+        guard let value = preference.validated, let data = try? JSONEncoder().encode(value) else { return }
+        UserDefaults.standard.set(data, forKey: timelineZoomKey(project.id))
+    }
+
     static func boundedEditorCursor(_ value: Double, duration: Double) -> Double {
         guard value.isFinite, duration.isFinite, duration > 0 else { return 0 }
         return min(duration, max(0, value))
@@ -563,6 +575,7 @@ final class ProjectLibrary: ObservableObject {
         try? FileManager.default.removeItem(at: root.appendingPathComponent(project.id.uuidString))
         try? FileManager.default.removeItem(at: historyURL(for: project.id))
         UserDefaults.standard.removeObject(forKey: cursorKey(project.id))
+        UserDefaults.standard.removeObject(forKey: timelineZoomKey(project.id))
     }
 
     // DATA-003: 동기화 코디네이터의 최신 원격 검증 이후에만 호출한다.

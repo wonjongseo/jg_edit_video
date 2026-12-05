@@ -279,6 +279,7 @@ extension EditorView {
                 }
                 }.scrollIndicators(.visible)
             } else if let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
+                textDesignResetRow
                 if scrollOptions {
                     ScrollView(.vertical, showsIndicators: true) { textFormatOptions(item) }
                         .id(textTab == "애니메이션" ? textTab + ":" + animationTab : textTab)
@@ -762,9 +763,63 @@ extension EditorView {
         }
     }
 
+    @ViewBuilder
+    var textDesignResetRow: some View {
+        switch textTab {
+        case "글꼴":
+            designReset { updateTextDesign { $0.fontScale = 1; $0.weight = "original" } }
+        case "색상":
+            designReset { updateTextDesign { $0.fillOpacity = 1; $0.textGradient = false; $0.textGradientEnd = "FFB36B"; $0.textGradientAngle = 0 } }
+        case "배경":
+            designReset {
+                updateTextDesign {
+                    let defaults = TextDesign()
+                    $0.paddingTop = defaults.paddingTop; $0.paddingBottom = defaults.paddingBottom
+                    $0.paddingLeft = defaults.paddingLeft; $0.paddingRight = defaults.paddingRight
+                    $0.corner = defaults.corner; $0.backgroundRegion = defaults.backgroundRegion
+                    $0.borderColor = defaults.borderColor; $0.borderWidth = 0; $0.borderOpacity = 1
+                    $0.backgroundGradient = false; $0.backgroundGradientEnd = defaults.backgroundGradientEnd
+                    $0.backgroundGradientAngle = 0
+                }
+            }
+        case "간격", "정렬":
+            designReset { updateTextDraft { $0.letterSpacing = nil; $0.lineSpacing = nil; $0.textAlignment = nil; $0.textDesign?.verticalAlignment = "center" } }
+        case "외곽선":
+            designReset {
+                updateTextDraft { $0.outline = nil; $0.textDesign?.outlineColor = "000000"; $0.textDesign?.outlineWidth = 3
+                    $0.textDesign?.outlineOpacity = 1; $0.textDesign?.secondOutline = false
+                    $0.textDesign?.secondOutlineColor = "FFFFFF"; $0.textDesign?.secondOutlineWidth = 4 }
+            }
+        case "그림자":
+            designReset {
+                updateTextDraft { $0.textShadow = nil; $0.textDesign?.shadowColor = "000000"; $0.textDesign?.shadowOpacity = 0.8
+                    $0.textDesign?.shadowDistance = 0.1; $0.textDesign?.shadowDirection = 53; $0.textDesign?.shadowBlur = 0.12 }
+            }
+        case "텍스트 상자":
+            designReset {
+                updateTextDraft { target in
+                    target.textBoxWidth = nil; target.textBoxHeight = nil
+                    target.textDesign?.autoWidth = true; target.textDesign?.wrapping = "word"
+                    if target.textDesign == nil { target.textDesign = target.effectiveTextDesign }
+                }
+            }
+        case "고급":
+            designReset { updateTextDesign { $0.curvature = 0; $0.curveMode = nil; $0.circleRadius = nil; $0.glyphTilt = nil } }
+        case "스타일":
+            designReset {
+                updateTextDraft {
+                    $0.textDesign = nil; $0.textColor = nil; $0.textBackground = nil; $0.textBackgroundOpacity = nil
+                    $0.fontName = nil; $0.fontFile = nil; $0.textAlignment = nil; $0.letterSpacing = nil; $0.lineSpacing = nil
+                    $0.textBoxWidth = nil; $0.textBoxHeight = nil; $0.style = nil; $0.outline = nil; $0.textShadow = nil
+                    $0.isItalic = nil; $0.isUnderlined = nil
+                }
+            }
+        default: EmptyView()
+        }
+    }
+
     func designReset(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label("이 항목 초기화", systemImage: "arrow.counterclockwise").frame(minHeight: 44) }
-            .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
+        EditorResetRow(title: "이 항목 초기화", action: action)
     }
 
     func designColor(_ title: String, _ design: TextDesign, _ key: WritableKeyPath<TextDesign, String>,
@@ -783,7 +838,6 @@ extension EditorView {
             }
             Text("가져온 글꼴의 굵기는 해당 글꼴이 지원하는 경우에만 변경됩니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            designReset { updateTextDesign { $0.fontScale = 1; $0.weight = "original" } }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 
@@ -797,7 +851,6 @@ extension EditorView {
                 designColor("그라데이션 끝 색상", d, \.textGradientEnd, fallback: "FFB36B")
                 designValue("그라데이션 각도", d, \.textGradientAngle, -180...180, step: 1, multiplier: 1, format: "%.0f°")
             }
-            designReset { updateTextDesign { $0.fillOpacity = 1; $0.textGradient = false; $0.textGradientEnd = "FFB36B"; $0.textGradientAngle = 0 } }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 
@@ -827,17 +880,6 @@ extension EditorView {
             designValue("모서리 둥글기", d, \.corner, 0...3)
             textBackgroundBorderPanel(d)
             textBackgroundGradientPanel(d)
-            designReset {
-                updateTextDesign {
-                    let defaults = TextDesign()
-                    $0.paddingTop = defaults.paddingTop; $0.paddingBottom = defaults.paddingBottom
-                    $0.paddingLeft = defaults.paddingLeft; $0.paddingRight = defaults.paddingRight
-                    $0.corner = defaults.corner; $0.backgroundRegion = defaults.backgroundRegion
-                    $0.borderColor = defaults.borderColor; $0.borderWidth = 0; $0.borderOpacity = 1
-                    $0.backgroundGradient = false; $0.backgroundGradientEnd = defaults.backgroundGradientEnd
-                    $0.backgroundGradientAngle = 0
-                }
-            }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 
@@ -887,7 +929,6 @@ extension EditorView {
                          value: item.textDesign?.verticalAlignment ?? "center") { value in updateTextDesign { $0.verticalAlignment = value } }
             Text("세로 정렬은 최소 높이를 지정했을 때 여유 공간을 조절합니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            designReset { updateTextDraft { $0.letterSpacing = nil; $0.lineSpacing = nil; $0.textAlignment = nil; $0.textDesign?.verticalAlignment = "center" } }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 
@@ -935,13 +976,6 @@ extension EditorView {
             }
             Text("글자 크기는 유지됩니다. 사용자 지정 너비는 줄바꿈 기준이며, 높이는 내용에 맞게 늘어납니다. 캔버스 밖은 출력에서 잘립니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            designReset {
-                updateTextDraft { target in
-                    target.textBoxWidth = nil; target.textBoxHeight = nil
-                    target.textDesign?.autoWidth = true; target.textDesign?.wrapping = "word"
-                    if target.textDesign == nil { target.textDesign = target.effectiveTextDesign }
-                }
-            }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 
@@ -961,11 +995,6 @@ extension EditorView {
                     designValue("바깥 외곽선 두께", d, \.secondOutlineWidth, 0...20, step: 0.1, multiplier: 1, format: "%.1f%%")
                 }
             }
-            designReset {
-                updateTextDraft { $0.outline = nil; $0.textDesign?.outlineColor = "000000"; $0.textDesign?.outlineWidth = 3
-                    $0.textDesign?.outlineOpacity = 1; $0.textDesign?.secondOutline = false
-                    $0.textDesign?.secondOutlineColor = "FFFFFF"; $0.textDesign?.secondOutlineWidth = 4 }
-            }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 
@@ -980,10 +1009,6 @@ extension EditorView {
                 designValue("거리", d, \.shadowDistance, 0...1.5)
                 designValue("방향", d, \.shadowDirection, -180...180, step: 1, multiplier: 1, format: "%.0f°")
                 designValue("흐림", d, \.shadowBlur, 0...1)
-            }
-            designReset {
-                updateTextDraft { $0.textShadow = nil; $0.textDesign?.shadowColor = "000000"; $0.textDesign?.shadowOpacity = 0.8
-                    $0.textDesign?.shadowDistance = 0.1; $0.textDesign?.shadowDirection = 53; $0.textDesign?.shadowBlur = 0.12 }
             }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
@@ -1012,7 +1037,6 @@ extension EditorView {
             }
             Text("곡선, 글자 각도, 외곽선 및 그라데이션을 함께 사용할 수 있습니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            designReset { updateTextDesign { $0.curvature = 0; $0.curveMode = nil; $0.circleRadius = nil; $0.glyphTilt = nil } }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
             .padding(.top, EditorInlinePanelMetrics.contentTop)
     }
@@ -1085,14 +1109,6 @@ extension EditorView {
             }.disabled(captions.isEmpty)
             Text("현재 스타일을 선택한 자막에 적용합니다. 내용·표시 시간·위치·키프레임은 유지하며 잠김·숨김 자막은 제외합니다.")
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            designReset {
-                updateTextDraft {
-                    $0.textDesign = nil; $0.textColor = nil; $0.textBackground = nil; $0.textBackgroundOpacity = nil
-                    $0.fontName = nil; $0.fontFile = nil; $0.textAlignment = nil; $0.letterSpacing = nil; $0.lineSpacing = nil
-                    $0.textBoxWidth = nil; $0.textBoxHeight = nil; $0.style = nil; $0.outline = nil; $0.textShadow = nil
-                    $0.isItalic = nil; $0.isUnderlined = nil
-                }
-            }
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 

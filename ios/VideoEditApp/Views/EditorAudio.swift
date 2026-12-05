@@ -615,6 +615,7 @@ extension EditorView {
                     .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
             }
             if tool == .keyframe { audioKeyframeHistoryButtons(cue) }
+            audioDetailResetRow(cue, tool: tool).disabled(audioBusy || cue.locked == true)
             Divider()
             ScrollView(.vertical, showsIndicators: true) {
                 audioCueControls(cue, tool: tool)
@@ -808,12 +809,33 @@ extension EditorView {
     }
 
     @ViewBuilder
+    func audioDetailResetRow(_ cue: AudioCue, tool: AudioEditTool) -> some View {
+        switch tool {
+        case .volume:
+            EditorResetRow { applyAudioClipVolume(cue, value: 1) }
+        case .fade:
+            if audioRange(cue) != nil {
+                EditorResetRow {
+                    audioFadeDraft = nil
+                    updateAudioCue(cue.id) {
+                        $0.fadeInDuration = nil; $0.fadeOutDuration = nil
+                        $0.fadeInCurve = nil; $0.fadeOutCurve = nil
+                    }
+                }
+            }
+        case .speed:
+            if audioSpeedDraft != nil { EditorResetRow { audioSpeedDraft?.selectRate(1) } }
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder
     func audioCueControls(_ cue: AudioCue, tool: AudioEditTool) -> some View {
         switch tool {
         case .volume:
             VStack(alignment: .leading, spacing: 12) {
                 AudioValueSlider(title: "클립 음량", value: Double(cue.volume), bounds: 0...1, step: 0.01,
-                                 format: { "\(Int(($0 * 100).rounded()))%" }) { value in
+                                 format: { "\(Int(($0 * 100).rounded()))%" }, showReset: false) { value in
                     applyAudioClipVolume(cue, value: value)
                 }
                 HStack(spacing: 6) {

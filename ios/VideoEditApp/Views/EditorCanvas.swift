@@ -312,6 +312,7 @@ extension EditorView {
                 fxTabButton("크기 및 위치", icon: "arrow.up.left.and.arrow.down.right", active: canvasTab == "크기 및 위치") { canvasTab = "크기 및 위치" }
                 fxTabButton("배경", icon: "square.on.square", active: canvasTab == "배경") { canvasTab = "배경" }
             }.padding(.horizontal, 8).padding(.vertical, 3)
+            if canvasTab == "크기 및 위치" { EditorResetRow { resetCanvasPlacement() } }
             ScrollView {
                 Group {
                     if canvasTab == "비율" { canvasRatioContent }
@@ -437,7 +438,6 @@ extension EditorView {
                 canvasPlacementAction("채우기", icon: "arrow.up.left.and.arrow.down.right", active: canvasDraft?.clip.canvasFill == true) {
                     resetCanvasPlacement(fill: true)
                 }
-                canvasPlacementAction("초기화", icon: "arrow.counterclockwise") { resetCanvasPlacement() }
             }.id("fit")
             canvasPrecisionSlider("크기", value: canvasDraft?.clip.canvasScale ?? 1, range: 0.3...3, multiplier: 100, resetValue: 1) { value in
                 updateCanvasClip(immediate: false) { $0.canvasScale = value }

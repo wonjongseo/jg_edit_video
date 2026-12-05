@@ -527,6 +527,9 @@ extension EditorView {
             EditorWorkspaceHeader(title: option.rawValue) {
                 EditorBackButton(label: "뒤로") { contextualOption = nil }
             } trailing: { EmptyView() }
+            if option == .transform, let item {
+                EditorResetRow(title: "변형·키프레임 초기화") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.axisScaleX = nil; $0.axisScaleY = nil; var tracks = $0.visualTracks; tracks[.scaleX] = nil; tracks[.scaleY] = nil; $0.visualTracks = tracks; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
+            }
             ScrollView {
                 EditorActionGrid {
                     if let item {
@@ -538,9 +541,7 @@ extension EditorView {
                             }
                             mainClipAction("왼쪽 15°", icon: "rotate.left") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) - 15, at: playhead) } }
                             mainClipAction("오른쪽 15°", icon: "rotate.right") { editOverlay(item) { $0.setRotation($0.rotation(at: playhead) + 15, at: playhead) } }
-                            if option == .transform {
-                                mainClipAction("초기화", icon: "arrow.counterclockwise") { editOverlay(item) { $0.scale = nil; $0.rotation = nil; $0.opacity = nil; $0.axisScaleX = nil; $0.axisScaleY = nil; var tracks = $0.visualTracks; tracks[.scaleX] = nil; tracks[.scaleY] = nil; $0.visualTracks = tracks; $0.scaleMotion = nil; $0.rotationMotion = nil; $0.opacityMotion = nil } }
-                            }
+
                         case .opacity:
                             ForEach([25, 50, 75, 100], id: \.self) { value in
                                 mainClipAction("\(value)%", icon: "circle.lefthalf.filled") { editOverlay(item) { $0.setOpacity(Double(value) / 100, at: playhead) } }

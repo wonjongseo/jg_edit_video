@@ -21,6 +21,13 @@ extension EditorView {
         library.saveEditorCursor(current, for: project)
         lastCursorCheckpoint = .now
     }
+    // 실제 확대/축소 조작만 저장하고 화면 크기에 따른 임시 보정은 저장하지 않습니다.
+    func checkpointTimelineZoom() {
+        guard timelineZoomDirty else { return }
+        library.saveEditorTimelineZoom(EditorTimelineZoomPreference(zoom: Double(timelineZoom), fitActive: timelineFitActive), for: project)
+        timelineZoomDirty = false
+    }
+
     func resetClipDrag() { clipDragID = nil; mainReorderPlan = nil }
     func reorderClip(_ id: UUID, delta: Double) {
         defer { resetClipDrag() }

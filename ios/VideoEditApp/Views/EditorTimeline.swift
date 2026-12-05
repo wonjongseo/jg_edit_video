@@ -354,9 +354,14 @@ extension EditorView {
                     active = true
                 }.onChanged { scale in
                     guard timelineHeldClip == nil, timelinePanTrim == nil, trackRowDrag == nil, scrubStart == nil else { return }
+                    guard scale.isFinite, scale > 0 else { return }
                     timelineFitActive = false
                     timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: editorDuration, width: width), lastScale * scale))
-                }.onEnded { _ in lastScale = timelineZoom })
+                    timelineZoomDirty = true
+                }.onEnded { _ in
+                    lastScale = timelineZoom
+                    checkpointTimelineZoom()
+                })
             }
             if !compact && !streamlined {
                 HStack {
@@ -389,6 +394,12 @@ extension EditorView {
             Button("취소", role: .cancel) { timelineRenameID = nil }
             Button("저장") { saveTimelineTrackName(); timelineRenameID = nil }
         } message: { Text("빈 이름을 저장하면 기본 이름으로 돌아갑니다.") }
+        .onChange(of: timelineZoomGestureActive) { _, active in
+            if !active, timelineZoomDirty {
+                lastScale = timelineZoom
+                checkpointTimelineZoom()
+            }
+        }
         .onChange(of: editorDuration) { _, duration in
             guard timelineFitActive, timelineHeldClip == nil, timelinePanTrim == nil, timelineViewportFrame.width > 0 else { return }
             timelineZoom = TimelineZoomLayout.fit(duration: duration, width: timelineViewportFrame.width)
@@ -1138,6 +1149,8 @@ extension EditorView {
             timelineViewportOffset = 0
         }
         lastScale = timelineZoom
+        timelineZoomDirty = true
+        checkpointTimelineZoom()
     }
 
     func laneLabel(_ title: String, icon: String, color: Color, width: CGFloat) -> some View {

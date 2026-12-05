@@ -302,6 +302,7 @@ struct ColorWheelControl: View {
     let finish: () -> Void
     var body: some View {
         VStack(spacing: 5) {
+            Button { write(ColorWheelValue()); finish() } label: { EditorResetLabel() }.buttonStyle(.plain)
             GeometryReader { geo in
                 let d = min(geo.size.width, geo.size.height), r = max(1, d / 2)
                 let x = min(1, max(-1, value.x)), y = min(1, max(-1, value.y))
@@ -323,8 +324,7 @@ struct ColorWheelControl: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 110)
             Text(LocalizedStringKey(title)).font(.system(size: 11, weight: .medium))
-            Button("초기화") { write(ColorWheelValue()); finish() }
-                .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+
         }.frame(maxWidth: .infinity)
     }
 }

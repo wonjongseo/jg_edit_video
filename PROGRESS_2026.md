@@ -325,3 +325,7 @@ FRAME_SPEC v1.1.36 및 PLATFORM_PARITY 표를 우선한다. Apple 편집 환경,
 
 ## 2026-12-04 — SUB-001/QA-37
 main a074e4d 기준 문맥 번역/그룹 관리·원문 연결·SRT·재번역·단일 Undo, 저장 실패 원복 구현. 7개 언어 2,874 키/언어 및 신규 정적 계약, XCTest 7개 추가. Apple Translation 실제 품질과 실기기 동작은 미검증.
+
+
+## 2026-12-05 — v1.1.102 QA-39 (TL-001, EDIT-002, HOME-001, UX-012)
+- 최신 main 938c706 기준 QA-39 작업 브랜치. 프로젝트별 배율/전체 보기 및 배속 커서, 실제 홈 커버와 공통 초기화 UI 반영. 정적 회귀 통과; Apple SDK/실기기와 Android 대기.
