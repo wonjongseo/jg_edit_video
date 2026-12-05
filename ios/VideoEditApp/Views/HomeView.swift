@@ -14,6 +14,7 @@ struct HomeView: View {
     @EnvironmentObject private var backup: ProjectBackupCoordinator
     @EnvironmentObject private var sync: ProjectSyncCoordinator
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(FrameLocalization.preferenceKey) private var appLanguage = FrameLocalization.system
     @AppStorage(ProjectBackupCoordinator.autoKey) private var autoBackup = false
     @State private var backupRoute: HomeBackupRoute?
     @State private var syncRoute: HomeSyncRoute?
@@ -45,6 +46,7 @@ struct HomeView: View {
     @State private var searchText = ""
 
     var body: some View {
+        let _ = appLanguage // 설정 변경 즉시 홈 표시 갱신; 프로젝트/시트 상태는 유지
         NavigationStack {
             ZStack {
                 AppTheme.background.ignoresSafeArea()
@@ -57,25 +59,25 @@ struct HomeView: View {
                                     Text("FRAME").font(.system(size: 16, weight: .heavy, design: .rounded)).tracking(2)
                                     Text("STUDIO").font(.system(size: 10, weight: .semibold)).tracking(1)
                                 }.foregroundStyle(AppTheme.accent)
-                                Text("당신의 순간,\n하나의 작품으로.").font(.system(size: 32, weight: .bold, design: .rounded)).lineSpacing(2)
+                                Text(FrameLocalization.text("당신의 순간,\n하나의 작품으로.")).font(.system(size: 32, weight: .bold, design: .rounded)).lineSpacing(2)
                             }
                             Spacer()
                             Button { showSettings = true } label: {
                                 Image(systemName: "gearshape").font(.title3).foregroundStyle(AppTheme.primaryText)
                                     .frame(width: 46, height: 46).background(AppTheme.surface, in: Circle())
-                            }.buttonStyle(.plain).accessibilityLabel("설정").accessibilityIdentifier("home.settings")
+                            }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("설정")).accessibilityIdentifier("home.settings")
                         }
                         if library.indexLoadFailed {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("프로젝트 목록을 불러오지 못했어요").font(.headline)
-                                Text("기존 데이터를 보호하기 위해 새 프로젝트 저장을 잠시 중지했습니다. 앱을 삭제하지 말고 다시 시도해 주세요.")
+                                Text(FrameLocalization.text("프로젝트 목록을 불러오지 못했어요")).font(.headline)
+                                Text(FrameLocalization.text("기존 데이터를 보호하기 위해 새 프로젝트 저장을 잠시 중지했습니다. 앱을 삭제하지 말고 다시 시도해 주세요."))
                                     .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
-                                Button("다시 불러오기") { library.retryLoadIndex() }.buttonStyle(.bordered)
+                                Button(FrameLocalization.text("다시 불러오기")) { library.retryLoadIndex() }.buttonStyle(.bordered)
                             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
                         }
                         if library.indexSaveFailed && !library.indexLoadFailed {
-                            Text("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
+                            Text(FrameLocalization.text("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요."))
                                 .font(.subheadline).foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
@@ -98,9 +100,9 @@ struct HomeView: View {
                                 VStack(alignment: .leading, spacing: 10) {
                                     Label("CREATE SOMETHING", systemImage: "sparkle").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8)
                                         .foregroundStyle(.white.opacity(0.8))
-                                    Text("새 프로젝트").font(.system(size: 25, weight: .bold))
-                                    Text("영상·사진을 가져와\n나만의 이야기를 완성하세요.").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.85))
-                                    Label("편집 시작", systemImage: "plus").font(.system(size: 13, weight: .bold))
+                                    Text(FrameLocalization.text("새 프로젝트")).font(.system(size: 25, weight: .bold))
+                                    Text(FrameLocalization.text("영상·사진을 가져와\n나만의 이야기를 완성하세요.")).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+                                    Label(FrameLocalization.text("편집 시작"), systemImage: "plus").font(.system(size: 13, weight: .bold))
                                         .foregroundStyle(Color(red: 0.22, green: 0.12, blue: 0.46))
                                         .padding(.horizontal, 16).padding(.vertical, 11).background(.white, in: Capsule())
                                 }.foregroundStyle(.white).padding(20)
@@ -113,38 +115,38 @@ struct HomeView: View {
                                         .frame(width: 44, height: 44).background(AppTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
                                         .foregroundStyle(AppTheme.accent)
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text("이어서 편집").font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-                                        Text(recent.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                                        Text(FrameLocalization.text("이어서 편집")).font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+                                        Text(verbatim: recent.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
                                     }
-                                    Spacer(); Text(recent.duration.timeLabel).font(.system(size: 12, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                                    Spacer(); Text(verbatim: recent.duration.timeLabel).font(.system(size: 12, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
                                     Image(systemName: "arrow.right").foregroundStyle(AppTheme.accent)
                                 }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 17))
                             }.buttonStyle(.plain)
                         }
                         HStack {
-                            Text("최근 프로젝트").font(.system(size: 19, weight: .semibold))
+                            Text(FrameLocalization.text("최근 프로젝트")).font(.system(size: 19, weight: .semibold))
                             Spacer()
                             if sync.enabled {
                                 Button { runHomeSync { try await sync.syncNow(library: library, backup: backup) } } label: {
                                     Image(systemName: "arrow.triangle.2.circlepath").font(.subheadline)
-                                }.accessibilityLabel("지금 동기화").disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
+                                }.accessibilityLabel(FrameLocalization.text("지금 동기화")).disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
                                 Button { syncRoute = HomeSyncRoute() } label: {
                                     Image(systemName: "icloud").font(.subheadline)
-                                }.accessibilityLabel("기기 간 동기화")
+                                }.accessibilityLabel(FrameLocalization.text("기기 간 동기화"))
                             }
                             if !libraryEntries.isEmpty {
                                 Button { sortNewestFirst.toggle() } label: {
-                                    Label(LocalizedStringKey(sortNewestFirst ? "최신순" : "이름순"), systemImage: "arrow.up.arrow.down")
+                                    Label(FrameLocalization.text(sortNewestFirst ? "최신순" : "이름순"), systemImage: "arrow.up.arrow.down")
                                         .font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
                                 }
                             }
                         }.accessibilityIdentifier("home.recentProjects")
                         if sync.enabled {
-                            Label(LocalizedStringKey(sync.preferences.mode == .automatic ? "자동 동기화 사용 중" : "수동 동기화 사용 중"),
+                            Label(FrameLocalization.text(sync.preferences.mode == .automatic ? "자동 동기화 사용 중" : "수동 동기화 사용 중"),
                                   systemImage: "icloud").font(.caption).foregroundStyle(AppTheme.secondaryText)
                         }
                         if !libraryEntries.isEmpty {
-                            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField("프로젝트 검색", text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField(FrameLocalization.text("프로젝트 검색"), text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                         }
                         if library.indexLoadFailed {
                             EmptyView()
@@ -152,16 +154,16 @@ struct HomeView: View {
                             VStack(spacing: 14) {
                                 Image(systemName: "film.stack").font(.system(size: 34, weight: .light)).foregroundStyle(AppTheme.accent)
                                     .frame(width: 76, height: 76).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 24))
-                                Text("아직 프로젝트가 없어요").font(.system(size: 16, weight: .semibold))
-                                Text("첫 영상을 가져와 나만의 이야기를 만들어보세요.").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
-                                Button("영상 선택하기") { startNewProject() }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
+                                Text(FrameLocalization.text("아직 프로젝트가 없어요")).font(.system(size: 16, weight: .semibold))
+                                Text(FrameLocalization.text("첫 영상을 가져와 나만의 이야기를 만들어보세요.")).font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
+                                Button(FrameLocalization.text("영상 선택하기")) { startNewProject() }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
                             }.frame(maxWidth: .infinity).padding(.vertical, 44).padding(.horizontal, 20).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 24))
                         } else {
                             if visibleLibraryEntries.isEmpty {
                                 VStack(spacing: 8) {
                                     Image(systemName: "magnifyingglass").font(.title2)
-                                    Text("검색 결과가 없어요")
-                                    Button("검색어 지우기") { searchText = "" }.buttonStyle(.bordered)
+                                    Text(FrameLocalization.text("검색 결과가 없어요"))
+                                    Button(FrameLocalization.text("검색어 지우기")) { searchText = "" }.buttonStyle(.bordered)
                                 }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
                             homeProjectsWithAdvertisement
@@ -170,7 +172,7 @@ struct HomeView: View {
                         if backup.automatic && (autoBackup || sync.enabled) {
                             HStack(spacing: 10) {
                                 Image(systemName: "icloud.and.arrow.up").foregroundStyle(AppTheme.accent)
-                                Text(LocalizedStringKey(backup.status)).font(.caption)
+                                Text(FrameLocalization.text(backup.status)).font(.caption)
                                 Spacer()
                                 if backup.totalBytes > 0 { ProgressView(value: backup.progress).frame(maxWidth: 100) }
                                 else { ProgressView() }
@@ -178,13 +180,13 @@ struct HomeView: View {
                         }
                         if syncOpenTask != nil {
                             HStack {
-                                Text("동기화 작업 중…").font(.caption)
+                                Text(FrameLocalization.text("동기화 작업 중…")).font(.caption)
                                 if backup.totalBytes > 0 { ProgressView(value: backup.progress) }
                                 else { ProgressView() }
-                                Button("취소") { syncOpenTask?.cancel() }
+                                Button(FrameLocalization.text("취소")) { syncOpenTask?.cancel() }
                             }.padding(10)
                         }
-                        if importing { ProgressView("미디어 가져오는 중…").tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
+                        if importing { ProgressView(FrameLocalization.text("미디어 가져오는 중…")).tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
                     }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
                         .frame(maxWidth: 1100).frame(maxWidth: .infinity)
                 }
@@ -209,10 +211,10 @@ struct HomeView: View {
                         showNewTemplate = false
                     }
                 }
-                .confirmationDialog("미디어 가져오기", isPresented: $showMacMediaSource, titleVisibility: .visible) {
+                .confirmationDialog(FrameLocalization.text("미디어 가져오기"), isPresented: $showMacMediaSource, titleVisibility: .visible) {
                     Button(EditorPlatformUI.isDesktop ? FrameLocalization.text("Finder에서 선택") : FrameLocalization.text("파일 앱에서 선택")) { showFileImporter = true }
-                    Button("사진 보관함") { showPicker = true }
-                    Button("취소", role: .cancel) {}
+                    Button(FrameLocalization.text("사진 보관함")) { showPicker = true }
+                    Button(FrameLocalization.text("취소"), role: .cancel) {}
                 }
                 .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
                     switch result {
@@ -247,7 +249,7 @@ struct HomeView: View {
                     NavigationStack {
                         ProjectBackupView(initialProjectID: route.projectID, incomingArchive: route.incomingArchive)
                             .toolbar { ToolbarItem(placement: .cancellationAction) {
-                                Button("닫기") { backupRoute = nil }.disabled(backup.busy || backup.foregroundOperationActive)
+                                Button(FrameLocalization.text("닫기")) { backupRoute = nil }.disabled(backup.busy || backup.foregroundOperationActive)
                             } }
                     }.interactiveDismissDisabled(backup.busy || backup.foregroundOperationActive)
                 }
@@ -255,7 +257,7 @@ struct HomeView: View {
                     NavigationStack {
                         ProjectSyncView(initialProjectID: route.projectID)
                             .toolbar { ToolbarItem(placement: .cancellationAction) {
-                                Button("닫기") { syncRoute = nil }.disabled(syncManualBusy)
+                                Button(FrameLocalization.text("닫기")) { syncRoute = nil }.disabled(syncManualBusy)
                             } }
                     }.interactiveDismissDisabled(syncManualBusy)
                 }
@@ -273,22 +275,22 @@ struct HomeView: View {
                 .task(id: autoBackupAllowed) {
                     if autoBackupAllowed { await backup.autoLoop(library: library, excluded: { sync.hiddenIDs }, canStart: { !sync.running }) }
                 }
-                .alert("문제가 발생했습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("확인", role: .cancel) { fallbackProjectID = nil }
-                    if let fallbackProjectID { Button("이 기기의 버전으로 열기") { self.fallbackProjectID = nil; openLocalProject(fallbackProjectID) } }
+                .alert(FrameLocalization.text("문제가 발생했습니다"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button(FrameLocalization.text("확인"), role: .cancel) { fallbackProjectID = nil }
+                    if let fallbackProjectID { Button(FrameLocalization.text("이 기기의 버전으로 열기")) { self.fallbackProjectID = nil; openLocalProject(fallbackProjectID) } }
                 } message: { Text(FrameLocalization.text(errorMessage ?? "")) }
-                .alert("프로젝트 이름 변경", isPresented: $showProjectNameEditor, presenting: renameProjectID) { projectID in
-                    TextField("프로젝트 이름", text: $projectName)
-                    Button("취소", role: .cancel) {}
-                    Button("저장") {
+                .alert(FrameLocalization.text("프로젝트 이름 변경"), isPresented: $showProjectNameEditor, presenting: renameProjectID) { projectID in
+                    TextField(FrameLocalization.text("프로젝트 이름"), text: $projectName)
+                    Button(FrameLocalization.text("취소"), role: .cancel) {}
+                    Button(FrameLocalization.text("저장")) {
                         if !library.rename(projectID: projectID, to: projectName) {
                             errorMessage = FrameLocalization.text("프로젝트 변경사항을 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
                         }
                     }.disabled(projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } message: { _ in
-                    Text("프로젝트 목록에 표시되는 이름이에요.")
+                    Text(FrameLocalization.text("프로젝트 목록에 표시되는 이름이에요."))
                 }
-                .confirmationDialog("프로젝트 삭제", isPresented: Binding(get: { deletingProject != nil }, set: { if !$0 { deletingProject = nil } }), titleVisibility: .visible) {
-                    Button(LocalizedStringKey(deletingProject.map { sync.linked($0.id) } == true ? "모든 기기에서 삭제" : "삭제"), role: .destructive) {
+                .confirmationDialog(FrameLocalization.text("프로젝트 삭제"), isPresented: Binding(get: { deletingProject != nil }, set: { if !$0 { deletingProject = nil } }), titleVisibility: .visible) {
+                    Button(FrameLocalization.text(deletingProject.map { sync.linked($0.id) } == true ? "모든 기기에서 삭제" : "삭제"), role: .destructive) {
                         if let project = deletingProject {
                             if sync.linked(project.id) {
                                 runHomeSync {
@@ -299,33 +301,33 @@ struct HomeView: View {
                         }
                         deletingProject = nil
                     }
-                    Button("취소", role: .cancel) { deletingProject = nil }
+                    Button(FrameLocalization.text("취소"), role: .cancel) { deletingProject = nil }
                 } message: {
-                    Text(LocalizedStringKey(deletingProject.map { sync.linked($0.id) } == true ?
+                    Text(FrameLocalization.text(deletingProject.map { sync.linked($0.id) } == true ?
                         "동기화된 기기에도 삭제가 반영됩니다. 30일 동안 휴지통에서 복원할 수 있으며 다른 기기의 미동기화 편집은 보존됩니다." :
                         "프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다."))
                 }
-                .confirmationDialog("이 기기에서 파일 제거", isPresented: Binding(get: { removingLocalProject != nil }, set: { if !$0 { removingLocalProject = nil } }), titleVisibility: .visible) {
-                    Button("이 기기에서 파일 제거", role: .destructive) {
+                .confirmationDialog(FrameLocalization.text("이 기기에서 파일 제거"), isPresented: Binding(get: { removingLocalProject != nil }, set: { if !$0 { removingLocalProject = nil } }), titleVisibility: .visible) {
+                    Button(FrameLocalization.text("이 기기에서 파일 제거"), role: .destructive) {
                         if let id = removingLocalProject {
                             runHomeSync { try await sync.removeLocalCopy(id, library: library, backup: backup) }
                         }
                         removingLocalProject = nil
                     }
-                    Button("취소", role: .cancel) { removingLocalProject = nil }
+                    Button(FrameLocalization.text("취소"), role: .cancel) { removingLocalProject = nil }
                 } message: {
-                    Text("iCloud의 최신 프로젝트는 유지됩니다. 이 기기에서 다시 열 때 파일을 가져옵니다.")
+                    Text(FrameLocalization.text("iCloud의 최신 프로젝트는 유지됩니다. 이 기기에서 다시 열 때 파일을 가져옵니다."))
                 }
-                .confirmationDialog("모든 기기에서 삭제", isPresented: Binding(get: { deletingRemoteProject != nil }, set: { if !$0 { deletingRemoteProject = nil } }), titleVisibility: .visible) {
-                    Button("모든 기기에서 삭제", role: .destructive) {
+                .confirmationDialog(FrameLocalization.text("모든 기기에서 삭제"), isPresented: Binding(get: { deletingRemoteProject != nil }, set: { if !$0 { deletingRemoteProject = nil } }), titleVisibility: .visible) {
+                    Button(FrameLocalization.text("모든 기기에서 삭제"), role: .destructive) {
                         if let revision = deletingRemoteProject {
                             runHomeSync { try await sync.deleteRemote(revision, library: library, backup: backup) }
                         }
                         deletingRemoteProject = nil
                     }
-                    Button("취소", role: .cancel) { deletingRemoteProject = nil }
+                    Button(FrameLocalization.text("취소"), role: .cancel) { deletingRemoteProject = nil }
                 } message: {
-                    Text("동기화된 기기에도 삭제가 반영됩니다. 30일 동안 휴지통에서 복원할 수 있으며 다른 기기의 미동기화 편집은 보존됩니다.")
+                    Text(FrameLocalization.text("동기화된 기기에도 삭제가 반영됩니다. 30일 동안 휴지통에서 복원할 수 있으며 다른 기기의 미동기화 편집은 보존됩니다."))
                 }
         }.tint(AppTheme.accent)
             // 내비게이션 안쪽 목록이 사라져도 동기화 설정 화면에서는 자동 작업을 계속합니다.
@@ -435,17 +437,17 @@ struct HomeView: View {
             Button { openProject(card.id) } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     ProjectCard(card: card)
-                    Label(LocalizedStringKey(status), systemImage: syncStatusIcon(status))
+                    Label(FrameLocalization.text(status), systemImage: syncStatusIcon(status))
                         .font(.caption2).foregroundStyle((status == ProjectSyncStatus.conflict.rawValue || status == ProjectSyncStatus.failed.rawValue) ? .orange : status == ProjectSyncStatus.complete.rawValue ? AppTheme.accent : AppTheme.secondaryText)
                         .lineLimit(1)
                 }
             }.buttonStyle(.plain)
 
             Menu {
-                Button("이름 변경", systemImage: "pencil") {
+                Button(FrameLocalization.text("이름 변경"), systemImage: "pencil") {
                     beginProjectRename(card.id)
                 }
-                Button("복제", systemImage: "plus.square.on.square") {
+                Button(FrameLocalization.text("복제"), systemImage: "plus.square.on.square") {
                     guard let current = localProjects.first(where: { $0.id == card.id }) else { return }
                     backup.suspendAutomatic()
                     do {
@@ -454,11 +456,11 @@ struct HomeView: View {
                         activeProject = copy
                     } catch { errorMessage = error.localizedDescription }
                 }
-                Button("백업 및 이동", systemImage: "externaldrive.badge.icloud") {
+                Button(FrameLocalization.text("백업 및 이동"), systemImage: "externaldrive.badge.icloud") {
                     backup.suspendAutomatic()
                     backupRoute = HomeBackupRoute(projectID: card.id)
                 }
-                Button("기기 간 동기화", systemImage: "arrow.triangle.2.circlepath.icloud") {
+                Button(FrameLocalization.text("기기 간 동기화"), systemImage: "arrow.triangle.2.circlepath.icloud") {
                     syncRoute = HomeSyncRoute(projectID: card.id)
                 }
                 if sync.enabled {
@@ -467,24 +469,24 @@ struct HomeView: View {
                         catch { errorMessage = error.localizedDescription }
                     }.disabled(!sync.canChangeProjectSettings)
                     if sync.linked(card.id) {
-                        Button("지금 동기화", systemImage: "arrow.triangle.2.circlepath") {
+                        Button(FrameLocalization.text("지금 동기화"), systemImage: "arrow.triangle.2.circlepath") {
                             runHomeSync { try await sync.syncNow(library: library, backup: backup, projectID: card.id) }
                         }.disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
                         if sync.canRemoveLocalCopy(card.id) {
-                            Button("이 기기에서 파일 제거", systemImage: "internaldrive", role: .destructive) {
+                            Button(FrameLocalization.text("이 기기에서 파일 제거"), systemImage: "internaldrive", role: .destructive) {
                                 removingLocalProject = card.id
                             }.disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
                         }
                     }
                     if sync.ledger.links[card.id]?.base != nil {
-                        Button("이전 동기화 버전", systemImage: "clock.arrow.circlepath") { syncRoute = HomeSyncRoute(projectID: card.id) }
+                        Button(FrameLocalization.text("이전 동기화 버전"), systemImage: "clock.arrow.circlepath") { syncRoute = HomeSyncRoute(projectID: card.id) }
                     }
                 }
                 if card.hasRemoteUpdate {
-                    Button("이 기기의 버전으로 열기", systemImage: "internaldrive") { openLocalProject(card.id) }
+                    Button(FrameLocalization.text("이 기기의 버전으로 열기"), systemImage: "internaldrive") { openLocalProject(card.id) }
                 }
                 Divider()
-                Button(LocalizedStringKey(sync.linked(card.id) ? "모든 기기에서 삭제" : "삭제"), systemImage: "trash", role: .destructive) {
+                Button(FrameLocalization.text(sync.linked(card.id) ? "모든 기기에서 삭제" : "삭제"), systemImage: "trash", role: .destructive) {
                     deletingProject = localProjects.first(where: { $0.id == card.id })
                 }
             } label: {
@@ -497,7 +499,7 @@ struct HomeView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("프로젝트 메뉴")
+            .accessibilityLabel(FrameLocalization.text("프로젝트 메뉴"))
             .accessibilityHint(card.name)
             .accessibilityIdentifier("home.projectActions")
             .padding(4)
@@ -526,30 +528,30 @@ struct HomeView: View {
                         RoundedRectangle(cornerRadius: 14).fill(AppTheme.elevated)
                         Image(systemName: "icloud.and.arrow.down").font(.largeTitle).foregroundStyle(AppTheme.accent)
                     }.frame(height: 100)
-                    Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                    Text(verbatim: revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
                     HStack {
-                        Text(revision.displayDevice)
+                        Text(verbatim: revision.displayDevice)
                         Spacer(minLength: 0)
-                        Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: revision.bytes), countStyle: .file))
+                        Text(FrameLocalization.byteCount(Int64(clamping: revision.bytes), style: .file))
                     }.font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    Label(LocalizedStringKey(ready ? (sync.preferences.mode == .manual ? "이 기기로 가져오기" : "열어서 편집") : "동기화 대기"),
+                    Label(FrameLocalization.text(ready ? (sync.preferences.mode == .manual ? "이 기기로 가져오기" : "열어서 편집") : "동기화 대기"),
                           systemImage: ready ? "icloud" : "clock").font(.caption2).foregroundStyle(AppTheme.secondaryText)
                 }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain).disabled(!ready || syncOpenTask != nil || syncManualBusy)
             Menu {
-                Button("이 기기에 보관", systemImage: "internaldrive") {
+                Button(FrameLocalization.text("이 기기에 보관"), systemImage: "internaldrive") {
                     runHomeSync { _ = try await sync.open(revision.projectID, library: library, backup: backup) }
                 }.disabled(!ready || syncManualBusy || syncOpenTask != nil)
-                Button("이전 동기화 버전", systemImage: "clock.arrow.circlepath") {
+                Button(FrameLocalization.text("이전 동기화 버전"), systemImage: "clock.arrow.circlepath") {
                     syncRoute = HomeSyncRoute(projectID: revision.projectID)
                 }
-                Button("모든 기기에서 삭제", systemImage: "trash", role: .destructive) {
+                Button(FrameLocalization.text("모든 기기에서 삭제"), systemImage: "trash", role: .destructive) {
                     deletingRemoteProject = revision
                 }.disabled(!ready || syncManualBusy || syncOpenTask != nil)
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText).frame(width: 44, height: 44)
-            }.accessibilityLabel("프로젝트 메뉴")
+            }.accessibilityLabel(FrameLocalization.text("프로젝트 메뉴"))
         }
     }
 
@@ -560,8 +562,8 @@ struct HomeView: View {
                     RoundedRectangle(cornerRadius: 14).fill(AppTheme.elevated)
                     Image(systemName: "exclamationmark.icloud").font(.largeTitle).foregroundStyle(.orange)
                 }.frame(height: 100)
-                Text(revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                Label("편집 버전 확인 필요", systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
+                Text(verbatim: revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Label(FrameLocalization.text("편집 버전 확인 필요"), systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
             }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
         }.buttonStyle(.plain)
     }
@@ -571,7 +573,7 @@ struct HomeView: View {
             let count = sync.graphs.values.filter { $0.complete && $0.heads.count > 1 }.count
             if count > 0 {
                 Button { syncRoute = HomeSyncRoute() } label: {
-                    Label("편집 버전 확인 필요", systemImage: "exclamationmark.icloud")
+                    Label(FrameLocalization.text("편집 버전 확인 필요"), systemImage: "exclamationmark.icloud")
                         .foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                 }.buttonStyle(.plain)
@@ -713,73 +715,73 @@ struct FrameSettingsView: View {
 
     var body: some View {
         Form {
-            Section("일반") {
-                Picker("언어", selection: $appLanguage) {
-                    Text("시스템 언어").tag(FrameLocalization.system)
+            Section(FrameLocalization.text("일반")) {
+                Picker(FrameLocalization.text("언어"), selection: $appLanguage) {
+                    Text(FrameLocalization.text("시스템 언어")).tag(FrameLocalization.system)
                     ForEach(FrameLocalization.supportedLanguages, id: \.self) { code in
                         Text(verbatim: FrameLocalization.displayName(for: code)).tag(code)
                     }
                 }
                 Picker(selection: $appearance) {
-                    Text("시스템 설정").tag("system")
-                    Text("라이트").tag("light")
-                    Text("다크").tag("dark")
-                } label: { Label("화면 테마", systemImage: "circle.lefthalf.filled") }
+                    Text(FrameLocalization.text("시스템 설정")).tag("system")
+                    Text(FrameLocalization.text("라이트")).tag("light")
+                    Text(FrameLocalization.text("다크")).tag("dark")
+                } label: { Label(FrameLocalization.text("화면 테마"), systemImage: "circle.lefthalf.filled") }
             }
-            Section("편집 환경") {
-                Picker("영상·영상 레이어 터치", selection: $clipTapOpensTools) {
-                    Text("클립만 선택").tag(false)
-                    Text("편집 도구 자동 표시").tag(true)
+            Section(FrameLocalization.text("편집 환경")) {
+                Picker(FrameLocalization.text("영상·영상 레이어 터치"), selection: $clipTapOpensTools) {
+                    Text(FrameLocalization.text("클립만 선택")).tag(false)
+                    Text(FrameLocalization.text("편집 도구 자동 표시")).tag(true)
                 }
-                Toggle("키프레임 스냅", isOn: $keyframeSnap)
-                Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength) {
+                Toggle(FrameLocalization.text("키프레임 스냅"), isOn: $keyframeSnap)
+                Picker(FrameLocalization.text("키프레임 스냅 강도"), selection: $keyframeSnapStrength) {
                     ForEach(TimelineKeyframeSnapStrength.allCases) { strength in
-                        Text(LocalizedStringKey(strength.title)).tag(strength)
+                        Text(FrameLocalization.text(strength.title)).tag(strength)
                     }
                 }.disabled(!keyframeSnap)
-                Toggle("크기 조절 비율 유지", isOn: $aspectLocked)
-                Toggle("편집 도구 스크롤 위치 기억", isOn: $rememberToolScroll)
+                Toggle(FrameLocalization.text("크기 조절 비율 유지"), isOn: $aspectLocked)
+                Toggle(FrameLocalization.text("편집 도구 스크롤 위치 기억"), isOn: $rememberToolScroll)
                 Button { showDefaults = true } label: {
                     HStack {
-                        Label("기본 템플릿", systemImage: "rectangle.stack")
+                        Label(FrameLocalization.text("기본 템플릿"), systemImage: "rectangle.stack")
                         Spacer()
-                        Text(defaultName).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                        Text(verbatim: defaultName).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppTheme.secondaryText)
                     }
                 }.buttonStyle(.plain)
                 Button { showManage = true } label: {
                     HStack {
-                        Label("나만의 템플릿 관리", systemImage: "folder")
+                        Label(FrameLocalization.text("나만의 템플릿 관리"), systemImage: "folder")
                         Spacer()
                         Text(FrameLocalization.format("%@개", String(describing: ProjectTemplateChoice.decodeUsers(userData).count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppTheme.secondaryText)
                     }
                 }.buttonStyle(.plain)
                 Picker(selection: $exportQuality) {
-                    Text("원본").tag("source")
+                    Text(FrameLocalization.text("원본")).tag("source")
                     ForEach(ExportQuality.allCases) { quality in
-                        Text(LocalizedStringKey(quality.title)).tag(quality.rawValue)
+                        Text(FrameLocalization.text(quality.title)).tag(quality.rawValue)
                     }
-                } label: { Label("기본 내보내기 품질", systemImage: "arrow.up.right.video") }
+                } label: { Label(FrameLocalization.text("기본 내보내기 품질"), systemImage: "arrow.up.right.video") }
             }
-            Section("기기 간 동기화") {
-                NavigationLink { ProjectSyncView() } label: { Label("기기 간 동기화", systemImage: "arrow.triangle.2.circlepath.icloud") }
+            Section(FrameLocalization.text("기기 간 동기화")) {
+                NavigationLink { ProjectSyncView() } label: { Label(FrameLocalization.text("기기 간 동기화"), systemImage: "arrow.triangle.2.circlepath.icloud") }
             }
-            Section("백업 및 복원") {
+            Section(FrameLocalization.text("백업 및 복원")) {
                 NavigationLink { ProjectBackupView() } label: {
-                    Label("백업 및 복원", systemImage: "icloud")
+                    Label(FrameLocalization.text("백업 및 복원"), systemImage: "icloud")
                 }
             }
-            Section("앱 정보") {
+            Section(FrameLocalization.text("앱 정보")) {
                 FrameAdPrivacySettings()
                 HStack {
                     Label("FRAME", systemImage: "viewfinder")
-                    Spacer(); Text(version).foregroundStyle(AppTheme.secondaryText)
+                    Spacer(); Text(verbatim: version).foregroundStyle(AppTheme.secondaryText)
                 }
             }
         }
         .scrollContentBackground(.hidden).background(AppTheme.background)
-        .navigationTitle("설정").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(FrameLocalization.text("설정")).navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .sheet(isPresented: $showDefaults) {
             EditingTemplatesPanel(mode: .defaults,
@@ -1072,6 +1074,7 @@ struct HomeProjectCardData: Identifiable, Equatable {
 }
 
 private struct ProjectCard: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let card: HomeProjectCardData
     private var thumbnailRequest: ProjectThumbnailRequest? { card.thumbnailRequest }
     @State private var thumbnail: UIImage?
@@ -1079,6 +1082,7 @@ private struct ProjectCard: View {
     @State private var thumbnailNeedsRetry = false
 
     var body: some View {
+        let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geometry in
                 ZStack(alignment: .bottomTrailing) {
@@ -1091,13 +1095,13 @@ private struct ProjectCard: View {
                             .foregroundStyle(AppTheme.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)
-                    Text(card.duration.timeLabel).font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    Text(verbatim: card.duration.timeLabel).font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.white).padding(6).background(.black.opacity(0.58), in: Capsule()).padding(7)
                 }.clipped()
             }.aspectRatio(1.35, contentMode: .fit)
             VStack(alignment: .leading, spacing: 5) {
-                Text(card.name).font(.system(size: EditorPlatformUI.label(14), weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                Text(FrameLocalization.format("%@개 클립 · %@", String(describing: card.clipCount), String(describing: card.modifiedAt.formatted(date: .abbreviated, time: .omitted))))
+                Text(verbatim: card.name).font(.system(size: EditorPlatformUI.label(14), weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                Text(FrameLocalization.format("%@개 클립 · %@", String(describing: card.clipCount), String(describing: card.modifiedAt.formatted(.dateTime.year().month(.abbreviated).day().locale(FrameLocalization.currentLocale)))))
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(11)
         }.background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
@@ -1126,6 +1130,7 @@ private struct ProjectCard: View {
 
 // 사진 보관함에서 선택 순서를 유지하며 미디어 종류를 전환합니다.
 struct MediaSelectionView: View {
+    @Environment(\.locale) private var frameDisplayLocale
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     var selectionCount: Int? = nil
@@ -1192,7 +1197,7 @@ struct MediaSelectionView: View {
     private var albumMenu: some View {
         Menu {
             Button { albumID = nil; loadAssets() } label: {
-                Label("모든 미디어", systemImage: albumID == nil ? "checkmark" : "photo.on.rectangle")
+                Label(FrameLocalization.text("모든 미디어"), systemImage: albumID == nil ? "checkmark" : "photo.on.rectangle")
             }
             ForEach(albums, id: \.localIdentifier) { album in
                 Button { albumID = album.localIdentifier; loadAssets() } label: {
@@ -1201,7 +1206,7 @@ struct MediaSelectionView: View {
             }
         } label: {
             HStack {
-                Text(albums.first(where: { $0.localIdentifier == albumID })?.localizedTitle ?? FrameLocalization.text("모든 미디어"))
+                Text(verbatim: albums.first(where: { $0.localIdentifier == albumID })?.localizedTitle ?? FrameLocalization.text("모든 미디어"))
                     .font(.subheadline.weight(.semibold)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption)
                 Spacer()
@@ -1220,13 +1225,13 @@ struct MediaSelectionView: View {
                         HStack(spacing: 0) {
                             Button { if index > 0 { selected.swapAt(index, index-1) } } label: {
                                 Image(systemName: "chevron.left").frame(width: 23, height: 32)
-                            }.disabled(index == 0).accessibilityLabel("앞으로 이동")
+                            }.disabled(index == 0).accessibilityLabel(FrameLocalization.text("앞으로 이동"))
                             Button { toggleSelection(asset) } label: {
                                 Image(systemName: "xmark.circle").frame(width: 23, height: 32)
-                            }.accessibilityLabel("선택 해제")
+                            }.accessibilityLabel(FrameLocalization.text("선택 해제"))
                             Button { if index+1 < selected.count { selected.swapAt(index, index+1) } } label: {
                                 Image(systemName: "chevron.right").frame(width: 23, height: 32)
-                            }.disabled(index+1 >= selected.count).accessibilityLabel("뒤로 이동")
+                            }.disabled(index+1 >= selected.count).accessibilityLabel(FrameLocalization.text("뒤로 이동"))
                         }.font(.caption).buttonStyle(.plain)
                     }
                 }
@@ -1246,7 +1251,7 @@ struct MediaSelectionView: View {
                         } label: {
                             VStack(spacing:4) {
                                 Image(systemName:preset.icon).font(.title3)
-                                Text(LocalizedStringKey(preset.title)).font(.caption2)
+                                Text(FrameLocalization.text(preset.title)).font(.caption2)
                             }.frame(width:76,height:52)
                                 .background(activeLayout == preset ? AppTheme.accent.opacity(0.2) : AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
                         }.buttonStyle(.plain)
@@ -1262,7 +1267,7 @@ struct MediaSelectionView: View {
                         ZStack(alignment:.topLeading) {
                             Rectangle().fill(Color.black)
                             if !preset.supportsSplitRatio && preset != .grid {
-                                Text("메인 영상").font(.caption2).foregroundStyle(.white.opacity(0.8))
+                                Text(FrameLocalization.text("메인 영상")).font(.caption2).foregroundStyle(.white.opacity(0.8))
                                     .frame(width:w,height:h)
                             }
                             ForEach(Array(preset.cells(splitRatio:splitRatio).enumerated()),id:\.offset) { index, cell in
@@ -1282,8 +1287,8 @@ struct MediaSelectionView: View {
                         }.frame(width:w,height:h).clipped().position(x:geo.size.width/2,y:geo.size.height/2)
                     }.frame(width:140,height:104)
                     VStack(alignment:.leading,spacing:6) {
-                        Text(LocalizedStringKey(preset.title)).font(.subheadline.weight(.semibold))
-                        Text("선택 순서대로 배치 · 메인 영상과 소리 유지").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                        Text(FrameLocalization.text(preset.title)).font(.subheadline.weight(.semibold))
+                        Text(FrameLocalization.text("선택 순서대로 배치 · 메인 영상과 소리 유지")).font(.caption2).foregroundStyle(AppTheme.secondaryText)
                         if preset.supportsSplitRatio {
                             Text(FrameLocalization.format("분할 %@ : %@", String(describing: Int(splitRatio*100)), String(describing: 100-Int(splitRatio*100)))).font(.caption)
                             Slider(value:$splitRatio,in:0.2...0.8,step:0.05)
@@ -1306,23 +1311,24 @@ struct MediaSelectionView: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("미디어 종류", selection: $filter) {
-                    Text("동영상").tag("동영상")
-                    Text("사진").tag("사진")
-                    Text("전체").tag("전체")
+                Picker(FrameLocalization.text("미디어 종류"), selection: $filter) {
+                    Text(FrameLocalization.text("동영상")).tag("동영상")
+                    Text(FrameLocalization.text("사진")).tag("사진")
+                    Text(FrameLocalization.text("전체")).tag("전체")
                 }.pickerStyle(.segmented).padding(12)
                 if authorization == .authorized || authorization == .limited {
                     if activeLayout != nil { layoutChooser }
                     if authorization == .limited {
-                        Text("선택한 사진에만 접근할 수 있습니다. 설정에서 접근 범위를 변경할 수 있습니다.")
+                        Text(FrameLocalization.text("선택한 사진에만 접근할 수 있습니다. 설정에서 접근 범위를 변경할 수 있습니다."))
                             .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
                     }
                     albumMenu
                     if visibleAssets.isEmpty {
                         Spacer()
-                        Text("표시할 미디어가 없습니다.").foregroundStyle(.secondary)
+                        Text(FrameLocalization.text("표시할 미디어가 없습니다.")).foregroundStyle(.secondary)
                         Spacer()
                     } else {
                         ScrollView {
@@ -1332,7 +1338,7 @@ struct MediaSelectionView: View {
                                     ZStack(alignment: .topTrailing) {
                                         Button { previewAsset = MediaPreviewSelection(asset: asset) } label: {
                                             MediaAssetThumbnail(asset: asset, position: nil)
-                                        }.buttonStyle(.plain).accessibilityHint("미리보기 열기")
+                                        }.buttonStyle(.plain).accessibilityHint(FrameLocalization.text("미리보기 열기"))
                                         Button { toggleSelection(asset) } label: {
                                             ZStack {
                                                 Circle().fill(position == nil ? Color.black.opacity(0.5) : AppTheme.accent)
@@ -1348,7 +1354,7 @@ struct MediaSelectionView: View {
                     }
                     if !selected.isEmpty { Divider(); selectedStrip }
                     HStack {
-                        Text(requiredCount.map { FrameLocalization.format("선택 %@/%@개", String(describing: selected.count), String(describing: $0)) } ?? FrameLocalization.format("선택 %@개", String(describing: selected.count))).foregroundStyle(.secondary)
+                        Text(verbatim: requiredCount.map { FrameLocalization.format("선택 %@/%@개", String(describing: selected.count), String(describing: $0)) } ?? FrameLocalization.format("선택 %@개", String(describing: selected.count))).foregroundStyle(.secondary)
                         Spacer()
                         Button(FrameLocalization.format("추가 (%@개)", String(describing: selected.count))) {
                             let result = selected
@@ -1362,14 +1368,14 @@ struct MediaSelectionView: View {
                     Spacer(); ProgressView(); Spacer()
                 } else {
                     Spacer()
-                    Text("사진과 동영상을 보려면 사진 보관함 접근을 허용해 주세요.").multilineTextAlignment(.center).padding()
-                    Button("설정 열기") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                    Text(FrameLocalization.text("사진과 동영상을 보려면 사진 보관함 접근을 허용해 주세요.")).multilineTextAlignment(.center).padding()
+                    Button(FrameLocalization.text("설정 열기")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
                     Spacer()
                 }
             }
             .navigationTitle(activeLayout == nil ? FrameLocalization.text("미디어 선택") : FrameLocalization.text("영상 레이아웃"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(FrameLocalization.text("취소")) { dismiss() } } }
             .task {
                 _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
                 reloadLibrary()
@@ -1387,17 +1393,19 @@ struct MediaSelectionView: View {
 }
 
 private struct MediaAssetThumbnail: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let asset: PHAsset
     let position: Int?
     @State private var image: UIImage?
     @State private var requestID: PHImageRequestID?
     var body: some View {
+        let _ = frameDisplayLocale
         GeometryReader { proxy in
             ZStack(alignment: .topTrailing) {
                 Color.gray.opacity(0.25)
                 if let image { Image(uiImage: image).resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height).clipped() }
                 if asset.mediaType == .video {
-                    VStack { Spacer(); HStack { Text(asset.duration.timeLabel).font(.caption2.bold()).padding(4).background(.black.opacity(0.65)); Spacer() } }.foregroundStyle(.white)
+                    VStack { Spacer(); HStack { Text(verbatim: asset.duration.timeLabel).font(.caption2.bold()).padding(4).background(.black.opacity(0.65)); Spacer() } }.foregroundStyle(.white)
                 }
                 if let position {
                     Text("\(position + 1)").font(.caption.bold()).foregroundStyle(.white).frame(width: 24, height: 24).background(AppTheme.accent, in: Circle()).padding(5)
@@ -1426,6 +1434,7 @@ private struct MediaPreviewSelection: Identifiable {
 }
 
 private struct MediaAssetPreviewView: View {
+    @Environment(\.locale) private var frameDisplayLocale
     @Environment(\.dismiss) private var dismiss
     let asset: PHAsset
     let onToggle: () -> Void
@@ -1444,6 +1453,7 @@ private struct MediaAssetPreviewView: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         NavigationStack {
             VStack(spacing: 0) {
                 EditorWorkspaceHeader(title: "미디어 미리보기", subtitle: asset.mediaType == .video ? asset.duration.timeLabel : "사진") {
@@ -1455,11 +1465,11 @@ private struct MediaAssetPreviewView: View {
                     Color.black
                     if let player { VideoPlayer(player: player) }
                     else if let image { Image(uiImage: image).resizable().scaledToFit() }
-                    if loading { ProgressView("미디어 불러오는 중…").tint(.white).foregroundStyle(.white) }
+                    if loading { ProgressView(FrameLocalization.text("미디어 불러오는 중…")).tint(.white).foregroundStyle(.white) }
                     if let error {
                         VStack(spacing: 12) {
                             Text(FrameLocalization.text(error)).multilineTextAlignment(.center)
-                            Button("다시 시도") { load() }.buttonStyle(.borderedProminent)
+                            Button(FrameLocalization.text("다시 시도")) { load() }.buttonStyle(.borderedProminent)
                         }.padding().foregroundStyle(.white)
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)

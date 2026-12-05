@@ -36,6 +36,28 @@ enum FrameLocalization {
     static let preferenceKey = "frame.appLanguage"
     static let system = "system"
     private static let resourceBundles = NSCache<NSString, Bundle>()
+    // 편집 타임라인에서 반복되는 문구는 실제 번역 결과만 캐시합니다.
+    // 키에 번들/언어를 포함하므로 언어를 바꿔도 과거 언어의 문구를 재사용하지 않습니다.
+    private static let localizedValues: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 4096
+        cache.totalCostLimit = 2 * 1024 * 1024
+        return cache
+    }()
+    private static let languageCache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 32
+        return cache
+    }()
+
+    private static func resourceLanguage(_ requested: String, bundle: Bundle) -> String {
+        let preferred = requested == system ? Locale.preferredLanguages : []
+        let cacheKey = ([bundle.bundlePath, requested] + preferred).joined(separator: "\u{1F}") as NSString
+        if let cached = languageCache.object(forKey: cacheKey) { return cached as String }
+        let language = resolvedLanguage(requested, available: bundle.localizations.filter { $0 != "Base" }, preferred: preferred)
+        languageCache.setObject(language as NSString, forKey: cacheKey)
+        return language
+    }
 
     static var supportedLanguages: [String] {
         Bundle.main.localizations.filter { $0 != "Base" }
@@ -60,14 +82,19 @@ enum FrameLocalization {
         return available.contains("en") ? "en" : (available.contains("ko") ? "ko" : available.first ?? "ko")
     }
 
+    static var currentLanguage: String { UserDefaults.standard.string(forKey: preferenceKey) ?? system }
+    static var currentLocale: Locale { locale(for: currentLanguage) }
+
     static func locale(for requested: String) -> Locale {
-        Locale(identifier: resolvedLanguage(requested))
+        Locale(identifier: resourceLanguage(requested, bundle: .main))
     }
 
-    // SwiftUI 밖에서 사용하는 오류와 상태 문구. 선택 언어 → 영어 → 원문 순으로 안전하게 복귀.
+    // 화면과 서비스의 공통 표시 문구. 선택 언어 → 영어 → 원문 순으로 안전하게 복귀.
     static func text(_ key: String, language: String? = nil, bundle: Bundle = .main) -> String {
-        let requested = language ?? UserDefaults.standard.string(forKey: preferenceKey) ?? system
-        let identifier = resolvedLanguage(requested, available: bundle.localizations.filter { $0 != "Base" })
+        let requested = language ?? currentLanguage
+        let identifier = resourceLanguage(requested, bundle: bundle)
+        let valueKey = [bundle.bundlePath, identifier, key].joined(separator: "\u{1F}") as NSString
+        if let cached = localizedValues.object(forKey: valueKey) { return cached as String }
         // 실제 누락과 번역 결과가 원문인 경우를 구분합니다.
         for candidate in identifier == "en" ? ["en"] : [identifier, "en"] {
             guard let path = bundle.path(forResource: candidate, ofType: "lproj") else { continue }
@@ -81,17 +108,24 @@ enum FrameLocalization {
             }
             let missing = "__FRAME_MISSING_LOCALIZATION__"
             let value = localized.localizedString(forKey: key, value: missing, table: "Localizable")
-            if value != missing && !value.isEmpty { return value }
+            if value != missing && !value.isEmpty {
+                localizedValues.setObject(value as NSString, forKey: valueKey, cost: valueKey.length * 2 + value.utf16.count * 2)
+                return value
+            }
         }
         return key
     }
 
     static func format(_ key: String, _ arguments: CVarArg...,
                        language: String? = nil, bundle: Bundle = .main) -> String {
-        let requested = language ?? UserDefaults.standard.string(forKey: preferenceKey) ?? system
-        let resolved = resolvedLanguage(requested, available: bundle.localizations.filter { $0 != "Base" })
+        let requested = language ?? currentLanguage
+        let resolved = resourceLanguage(requested, bundle: bundle)
         return String(format: text(key, language: requested, bundle: bundle),
                       locale: Locale(identifier: resolved), arguments: arguments)
+    }
+
+    static func byteCount(_ count: Int64, style: ByteCountFormatStyle.Style, language: String? = nil) -> String {
+        ByteCountFormatStyle(style: style, locale: locale(for: language ?? currentLanguage)).format(count)
     }
 
     // 복합 카탈로그 제목(모티프 · 스타일)만 조각별 번역합니다.

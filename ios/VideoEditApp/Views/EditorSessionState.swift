@@ -431,7 +431,7 @@ final class EditorInteractionMetrics {
         observerGap = PerformanceLatencyHistogram(); pauseRequestedAt = nil; resetPlaybackClock(); mainQueue.reset()
     }
     func summary(project: EditProject) -> String {
-        let memory = ExportBenchmark.currentMemory().map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "측정 불가"
+        let memory = ExportBenchmark.currentMemory().map { FrameLocalization.byteCount($0, style: .memory) } ?? FrameLocalization.text("측정 불가")
         return [
             FrameLocalization.format("편집 성능 · %@ · 메인 %@개 · PIP %@개 · 오버레이 %@개 · 오디오 %@개",
                 project.duration.timeLabel, String(project.clips.count), String((project.videoLayers ?? []).count),

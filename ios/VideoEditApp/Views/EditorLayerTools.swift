@@ -333,7 +333,7 @@ extension EditorView {
     @ViewBuilder
     func contextualPanelHeader(_ title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
         if more {
-            EditorWorkspaceHeader(title: title, subtitle: detail) {
+            EditorWorkspaceHeader(title: title, subtitle: detail, subtitleVerbatim: true) {
                 EditorBackButton(label: "뒤로", action: back)
             } trailing: {
                 EmptyView()

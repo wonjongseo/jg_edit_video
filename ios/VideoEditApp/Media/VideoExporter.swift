@@ -35,12 +35,12 @@ struct ExportBenchmark: Equatable {
     }
 
     var memoryLabel: String {
-        peakSampledMemory > 0 ? ByteCountFormatter.string(fromByteCount: peakSampledMemory, countStyle: .memory) : "측정 불가"
+        peakSampledMemory > 0 ? FrameLocalization.byteCount(peakSampledMemory, style: .memory) : FrameLocalization.text("측정 불가")
     }
     var summary: String {
         let thermal = FrameLocalization.text(["정상","주의","높음","위험"][min(3, max(0, highestThermalState))])
         let speed = encodingSeconds > 0 ? duration / encodingSeconds : 0
-        let output = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        let output = FrameLocalization.byteCount(bytes, style: .file)
         let route = sourceTransfer == .copyMP4 ? FrameLocalization.text("원본 복사 (재인코딩 없음)") :
             (sourceTransfer == .remuxMP4 ? FrameLocalization.text("원본 스트림 유지 (재인코딩 없음)") : FrameLocalization.text("비트레이트 지정 인코딩"))
         let render = renderRequests > 0 ? FrameLocalization.format("합성 요청 %d회 · 평균 %.2fms · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.2fms", renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : FrameLocalization.text("시스템 합성 경로 (커스텀 요청 없음)")
@@ -79,7 +79,7 @@ enum ExportStage: Equatable {
 
     var title: String {
         switch self {
-        case .preparing(let detail): return detail
+        case .preparing(let detail): return FrameLocalization.text(detail)
         case .waiting: return FrameLocalization.text("인코더 준비 중…")
         case .encoding: return FrameLocalization.text("영상 내보내는 중…")
         case .validating: return FrameLocalization.text("결과 영상 확인 중…")

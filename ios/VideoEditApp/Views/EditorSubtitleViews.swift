@@ -81,26 +81,27 @@ struct SpeechGenerationView: View {
     }
 
     var body: some View {
+        let _ = displayLocale
         NavigationStack {
             Form {
-                Section("언어") {
-                    Picker("언어", selection: Binding(get: { language }, set: chooseLanguage)) {
-                        if languages.isEmpty { Text("선택").tag("") }
+                Section(FrameLocalization.text("언어")) {
+                    Picker(FrameLocalization.text("언어"), selection: Binding(get: { language }, set: chooseLanguage)) {
+                        if languages.isEmpty { Text(FrameLocalization.text("선택")).tag("") }
                         ForEach(languages, id: \.self) { value in
-                            Text(languageName(value)).tag(value)
+                            Text(verbatim: languageName(value)).tag(value)
                         }
                     }.disabled(languages.isEmpty)
-                    Picker("음성", selection: $voiceID) {
-                        if matchingVoices.isEmpty { Text("선택").tag("") }
+                    Picker(FrameLocalization.text("음성"), selection: $voiceID) {
+                        if matchingVoices.isEmpty { Text(FrameLocalization.text("선택")).tag("") }
                         ForEach(matchingVoices, id: \.identifier) { voice in
-                            Text(voice.name).tag(voice.identifier)
+                            Text(verbatim: voice.name).tag(voice.identifier)
                         }
                     }.disabled(matchingVoices.isEmpty)
-                    if !loaded { Text("지원 언어 확인 중…").foregroundStyle(.secondary) }
-                    else if voices.isEmpty { Text("지원하는 음성이 없습니다.").foregroundStyle(.secondary) }
+                    if !loaded { Text(FrameLocalization.text("지원 언어 확인 중…")).foregroundStyle(.secondary) }
+                    else if voices.isEmpty { Text(FrameLocalization.text("지원하는 음성이 없습니다.")).foregroundStyle(.secondary) }
                 }
-                Section("원문") {
-                    Text(item.text ?? "").textSelection(.enabled)
+                Section(FrameLocalization.text("원문")) {
+                    Text(verbatim: item.text ?? "").textSelection(.enabled)
                 }
                 Button {
                     if audition.playing { audition.stop() }
@@ -111,7 +112,7 @@ struct SpeechGenerationView: View {
                     Label(audition.playing ? FrameLocalization.text("미리 듣기 중지") : FrameLocalization.text("미리 듣기"),
                           systemImage: audition.playing ? "stop.circle" : "play.circle")
                 }.disabled(voiceID.isEmpty || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("음성 생성") {
+                Button(FrameLocalization.text("음성 생성")) {
                     audition.stop()
                     guard matchingVoices.contains(where: { $0.identifier == voiceID }) else { return }
                     recentLanguage = language; recentVoice = voiceID
@@ -120,7 +121,7 @@ struct SpeechGenerationView: View {
                 .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 .disabled(voiceID.isEmpty || (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .navigationTitle("음성 생성")
+            .navigationTitle(FrameLocalization.text("음성 생성"))
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.accent)
             .toolbar {
@@ -210,6 +211,7 @@ struct SubtitleTranslationView: View {
     }
 
     var body: some View {
+        let _ = displayLocale
         NavigationStack {
             ZStack {
                 translationForm
@@ -236,21 +238,21 @@ struct SubtitleTranslationView: View {
                 }
             }
         }
-        .alert("사용자 지정 색상", isPresented: $showColorHexEditor) {
+        .alert(FrameLocalization.text("사용자 지정 색상"), isPresented: $showColorHexEditor) {
             TextField("RRGGBB", text: $colorHexDraft)
                 .textInputAutocapitalization(.characters).autocorrectionDisabled()
-            Button("취소", role: .cancel) {}
-            Button("적용") {
+            Button(FrameLocalization.text("취소"), role: .cancel) {}
+            Button(FrameLocalization.text("적용")) {
                 if let hex = OverlayArtwork.normalizedHex(colorHexDraft) { color = hex }
             }.disabled(OverlayArtwork.normalizedHex(colorHexDraft) == nil)
         } message: {
-            Text("6자리 HEX 색상 코드를 입력하세요. 예: #FF6347")
+            Text(FrameLocalization.text("6자리 HEX 색상 코드를 입력하세요. 예: #FF6347"))
         }
         .interactiveDismissDisabled(isTranslating)
         .task { await loadLanguages() }
         .onDisappear { cancelRequest() }
-        .alert("번역할 수 없습니다", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("확인", role: .cancel) { errorMessage = nil }
+        .alert(FrameLocalization.text("번역할 수 없습니다"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(FrameLocalization.text("확인"), role: .cancel) { errorMessage = nil }
         } message: { Text(FrameLocalization.text(errorMessage ?? "")) }
     }
 
@@ -258,53 +260,53 @@ struct SubtitleTranslationView: View {
         Form {
             // 새 번역을 시작하면 상단에서 진행 상태를 먼저 보여 줍니다.
             if isTranslating {
-                Section("번역 진행 상황") {
+                Section(FrameLocalization.text("번역 진행 상황")) {
                     ProgressView(value: Double(results.count), total: Double(max(1, requested.count)))
                     Text(FrameLocalization.format("%@/%@개 · %@%%", String(describing: results.count), String(describing: requested.count), String(describing: Int(Double(results.count) / Double(max(1, requested.count)) * 100))))
-                    Text("언어 모델이 필요하면 시스템 다운로드 안내가 표시됩니다.").font(.footnote).foregroundStyle(.secondary)
-                    Button("번역 중단", role: .destructive) { cancelRequest() }
+                    Text(FrameLocalization.text("언어 모델이 필요하면 시스템 다운로드 안내가 표시됩니다.")).font(.footnote).foregroundStyle(.secondary)
+                    Button(FrameLocalization.text("번역 중단"), role: .destructive) { cancelRequest() }
                 }
             }
             if !ready { setup }
             else { resultPreview }
             if !ready {
-                Button("번역 미리보기") { begin() }
+                Button(FrameLocalization.text("번역 미리보기")) { begin() }
                     .buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(!canStart)
             } else {
-                Button("타임라인에 적용") { apply() }
+                Button(FrameLocalization.text("타임라인에 적용")) { apply() }
                     .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                     .disabled(requested.isEmpty || requested.contains { (results[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-                Button("번역 설정으로 돌아가기") { cancelRequest() }
+                Button(FrameLocalization.text("번역 설정으로 돌아가기")) { cancelRequest() }
             }
         }
     }
 
     private var setup: some View {
         Group {
-            Section("언어") {
-                Picker("원본 언어", selection: Binding(get: { sourceLanguage }, set: { language in
+            Section(FrameLocalization.text("언어")) {
+                Picker(FrameLocalization.text("원본 언어"), selection: Binding(get: { sourceLanguage }, set: { language in
                     sourceLanguage = language
                     onLanguageChange(languageSettings)
                 })) {
-                    Text("자동 감지").tag("")
+                    Text(FrameLocalization.text("자동 감지")).tag("")
                     translationLanguageOptions(.translationSource)
                 }
-                Picker("번역 언어", selection: Binding(get: { targetLanguage }, set: { language in
+                Picker(FrameLocalization.text("번역 언어"), selection: Binding(get: { targetLanguage }, set: { language in
                     targetLanguage = language
                     onLanguageChange(languageSettings)
                 })) {
-                    Text("선택").tag("")
+                    Text(FrameLocalization.text("선택")).tag("")
                     translationLanguageOptions(.translationTarget)
                 }
-                if languages.isEmpty { Text("지원 언어 확인 중…").foregroundStyle(.secondary) }
+                if languages.isEmpty { Text(FrameLocalization.text("지원 언어 확인 중…")).foregroundStyle(.secondary) }
             }.disabled(languages.isEmpty)
-            Section("번역 범위") {
+            Section(FrameLocalization.text("번역 범위")) {
                 if replacementGroup != nil {
-                    Text("그룹의 원문 전체를 다시 번역하며 기존 번역 자막의 위치와 스타일을 유지합니다.")
+                    Text(FrameLocalization.text("그룹의 원문 전체를 다시 번역하며 기존 번역 자막의 위치와 스타일을 유지합니다."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
-                    Picker("대상", selection: $scope) {
-                        ForEach(SubtitleTranslationScope.allCases) { value in Text(LocalizedStringKey(value.rawValue)).tag(value) }
+                    Picker(FrameLocalization.text("대상"), selection: $scope) {
+                        ForEach(SubtitleTranslationScope.allCases) { value in Text(FrameLocalization.text(value.rawValue)).tag(value) }
                     }.pickerStyle(.segmented)
                     if scope == .selected {
                         ForEach(SubtitleTranslationPolicy.eligible(items)) { item in
@@ -312,32 +314,32 @@ struct SubtitleTranslationView: View {
                                 if value { selected.insert(item.id) } else { selected.remove(item.id) }
                             })) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.text ?? "").lineLimit(2)
+                                    Text(verbatim: item.text ?? "").lineLimit(2)
                                     Text(FrameLocalization.format("%@ · %@", String(describing: item.interval(duration: duration).lowerBound.timeLabel), String(describing: FrameLocalization.text(item.subtitleRole == "caption" ? "자막" : "텍스트"))))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
                     } else {
-                        Toggle("제목 및 직접 추가한 텍스트도 번역", isOn: $includeGeneralText)
-                        Text("끄면 자동 생성하거나 SRT에서 가져온 자막만 번역합니다. 켜면 제목, 직접 추가한 텍스트, 이전에 만든 자막이나 번역본도 포함합니다.")
+                        Toggle(FrameLocalization.text("제목 및 직접 추가한 텍스트도 번역"), isOn: $includeGeneralText)
+                        Text(FrameLocalization.text("끄면 자동 생성하거나 SRT에서 가져온 자막만 번역합니다. 켜면 제목, 직접 추가한 텍스트, 이전에 만든 자막이나 번역본도 포함합니다."))
                             .font(.footnote).foregroundStyle(.secondary)
                         if scope == .range {
-                            TextField("시작 (초)", value: $rangeStart, format: .number).keyboardType(.decimalPad)
-                            TextField("종료 (초)", value: $rangeEnd, format: .number).keyboardType(.decimalPad)
-                            Text("0 ~ \(duration.timeLabel) · 범위와 겹치는 자막 전체를 번역합니다.").font(.footnote).foregroundStyle(.secondary)
+                            TextField(FrameLocalization.text("시작 (초)"), value: $rangeStart, format: .number).keyboardType(.decimalPad)
+                            TextField(FrameLocalization.text("종료 (초)"), value: $rangeEnd, format: .number).keyboardType(.decimalPad)
+                            Text(FrameLocalization.format("0 ~ %@ · 범위와 겹치는 자막 전체를 번역합니다.", duration.timeLabel)).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                 }
-                Text("번역 대상 \(targets.count)개").font(.footnote).foregroundStyle(.secondary)
+                Text(FrameLocalization.format("번역 대상 %lld개", Int64(targets.count))).font(.footnote).foregroundStyle(.secondary)
                 if targets.isEmpty {
-                    Text(replacementGroup == nil ? FrameLocalization.text("자막을 선택하거나 다른 텍스트도 번역하도록 설정하세요.") :
+                    Text(verbatim: replacementGroup == nil ? FrameLocalization.text("자막을 선택하거나 다른 텍스트도 번역하도록 설정하세요.") :
                         FrameLocalization.text("그룹을 변경할 수 없습니다")).font(.footnote)
                 }
             }
-            Section("문맥 번역") {
-                Toggle("이어지는 자막을 함께 번역", isOn: $useContext)
-                Text("같은 트랙에서 이어지는 자막을 묶어 번역합니다. 자동 감지에서는 원본 언어 정보가 같은 자막만 묶습니다. 구분을 확인할 수 없으면 개별 번역합니다.")
+            Section(FrameLocalization.text("문맥 번역")) {
+                Toggle(FrameLocalization.text("이어지는 자막을 함께 번역"), isOn: $useContext)
+                Text(FrameLocalization.text("같은 트랙에서 이어지는 자막을 묶어 번역합니다. 자동 감지에서는 원본 언어 정보가 같은 자막만 묶습니다. 구분을 확인할 수 없으면 개별 번역합니다."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if replacementGroup == nil { displayOptions }
@@ -345,32 +347,32 @@ struct SubtitleTranslationView: View {
     }
 
     private var displayOptions: some View {
-        Section("번역 자막 배치 · 스타일") {
-            Toggle("원본과 번역 함께 표시", isOn: $keepOriginal)
+        Section(FrameLocalization.text("번역 자막 배치 · 스타일")) {
+            Toggle(FrameLocalization.text("원본과 번역 함께 표시"), isOn: $keepOriginal)
             if keepOriginal {
-                Picker("번역 위치", selection: $verticalOffset) {
-                    Text("원본 위").tag(-0.12)
-                    Text("원본 아래").tag(0.12)
-                    Text("같은 위치").tag(0.0)
+                Picker(FrameLocalization.text("번역 위치"), selection: $verticalOffset) {
+                    Text(FrameLocalization.text("원본 위")).tag(-0.12)
+                    Text(FrameLocalization.text("원본 아래")).tag(0.12)
+                    Text(FrameLocalization.text("같은 위치")).tag(0.0)
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("글자 크기")
+                    Text(FrameLocalization.text("글자 크기"))
                     Spacer()
-                    Text(scaleMultiplier == 1 ? FrameLocalization.text("원본 · 100%") : "\(Int((scaleMultiplier * 100).rounded()))%")
+                    Text(verbatim: scaleMultiplier == 1 ? FrameLocalization.text("원본 · 100%") : "\(Int((scaleMultiplier * 100).rounded()))%")
                         .monospacedDigit().foregroundStyle(.secondary)
-                    Button("원본") { scaleMultiplier = 1 }.buttonStyle(.borderless)
+                    Button(FrameLocalization.text("원본")) { scaleMultiplier = 1 }.buttonStyle(.borderless)
                 }
                 Slider(value: $scaleMultiplier, in: 0.5...2.0, step: 0.05) {
-                    Text("글자 크기")
+                    Text(FrameLocalization.text("글자 크기"))
                 } minimumValueLabel: { Text("50%").font(.caption) }
                   maximumValueLabel: { Text("200%").font(.caption) }
-                Text("원본 대비 비율입니다. 편집기의 크기 한도 안에서 적용됩니다.")
+                Text(FrameLocalization.text("원본 대비 비율입니다. 편집기의 크기 한도 안에서 적용됩니다."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("글자 색상")
+                Text(FrameLocalization.text("글자 색상"))
                 SharedTextColorControls(current: currentSubtitleColor, transparent: false,
                     selectedHex: OverlayArtwork.hexString(for: currentSubtitleColor) ?? "FFFFFF",
                     resetLabel: "원본 유지", isReset: color.isEmpty,
@@ -384,7 +386,7 @@ struct SubtitleTranslationView: View {
                     .editorBrowsePosition($colorBrowseMemory, key: EditorBrowseKey(page: "subtitle.colors"), anchor: .leading)
                     .frame(height: 83)
             }
-            Text("배치와 스타일은 적용 시 일괄 반영됩니다. 기존 표시 시간은 유지됩니다.").font(.footnote).foregroundStyle(.secondary)
+            Text(FrameLocalization.text("배치와 스타일은 적용 시 일괄 반영됩니다. 기존 표시 시간은 유지됩니다.")).font(.footnote).foregroundStyle(.secondary)
         }
     }
 
@@ -405,19 +407,19 @@ struct SubtitleTranslationView: View {
                 }
                 ForEach(requested) { item in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(item.interval(duration: duration).lowerBound.timeLabel).font(.caption).foregroundStyle(.secondary)
-                        Text(item.text ?? "").font(.subheadline).foregroundStyle(.secondary)
-                        TextField("번역 내용", text: Binding(get: { results[item.id] ?? "" },
+                        Text(verbatim: item.interval(duration: duration).lowerBound.timeLabel).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: item.text ?? "").font(.subheadline).foregroundStyle(.secondary)
+                        TextField(FrameLocalization.text("번역 내용"), text: Binding(get: { results[item.id] ?? "" },
                             set: { results[item.id] = $0 }), axis: .vertical)
                             .lineLimit(1...5)
                         if replacementGroup == nil {
-                            Text(results[item.id] ?? "")
+                            Text(verbatim: results[item.id] ?? "")
                                 .font(.system(size: CGFloat(18 * (scaleMultiplier == 1 ? item.safeScale : min(2, max(0.35, item.safeScale * scaleMultiplier))))))
                                 .foregroundStyle(Color(uiColor: color.isEmpty ? OverlayArtwork.textForegroundColor(for: item) : (OverlayArtwork.color(hex: color) ?? .white)))
                                 .frame(maxWidth: .infinity, alignment: .center)
                                 .padding(8)
                                 .background(Color.black, in: RoundedRectangle(cornerRadius: 6))
-                                .accessibilityLabel("글자 크기와 색상 예시")
+                                .accessibilityLabel(FrameLocalization.text("글자 크기와 색상 예시"))
                         }
                     }.padding(.vertical, 3)
                 }
@@ -583,14 +585,14 @@ struct SubtitleTranslationView: View {
         let recent = EditorRecentUsage.ordered(languages, ids: EditorRecentUsage.ids(scope, in: recentUsageData), id: \.minimalIdentifier)
         let recentIDs = Set(recent.map(\.minimalIdentifier))
         if !recent.isEmpty {
-            Section("최근 사용") {
+            Section(FrameLocalization.text("최근 사용")) {
                 ForEach(recent, id: \.minimalIdentifier) { language in
-                    Text(name(language)).tag(language.minimalIdentifier)
+                    Text(verbatim: name(language)).tag(language.minimalIdentifier)
                 }
             }
         }
         ForEach(languages.filter { !recentIDs.contains($0.minimalIdentifier) }, id: \.minimalIdentifier) { language in
-            Text(name(language)).tag(language.minimalIdentifier)
+            Text(verbatim: name(language)).tag(language.minimalIdentifier)
         }
     }
 
@@ -662,21 +664,22 @@ struct SubtitleGroupManager: View {
     }
 
     var body: some View {
+        let _ = locale
         NavigationStack(path: $path) {
             List {
                 Section {
-                    Text("번역 그룹은 한 번의 번역으로 생성된 자막입니다. 원문은 별도로 보존되며 그룹 조작은 번역본에만 적용됩니다.")
+                    Text(FrameLocalization.text("번역 그룹은 한 번의 번역으로 생성된 자막입니다. 원문은 별도로 보존되며 그룹 조작은 번역본에만 적용됩니다."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if groups.isEmpty {
-                    ContentUnavailableView("번역 그룹 없음", systemImage: "character.bubble",
-                        description: Text("원본과 번역을 함께 표시하도록 번역하면 그룹이 생성됩니다."))
+                    ContentUnavailableView(FrameLocalization.text("번역 그룹 없음"), systemImage: "character.bubble",
+                        description: Text(FrameLocalization.text("원본과 번역을 함께 표시하도록 번역하면 그룹이 생성됩니다.")))
                 }
                 ForEach(groups) { group in
                     NavigationLink(value: group.id) { groupSummary(group) }
                 }
             }
-            .navigationTitle("번역 그룹 관리")
+            .navigationTitle(FrameLocalization.text("번역 그룹 관리"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -687,29 +690,29 @@ struct SubtitleGroupManager: View {
                 if let group = groups.first(where: { $0.id == id }) {
                     groupDetail(group)
                 } else {
-                    ContentUnavailableView("번역 그룹 없음", systemImage: "character.bubble")
+                    ContentUnavailableView(FrameLocalization.text("번역 그룹 없음"), systemImage: "character.bubble")
                 }
             }
         }
         .tint(AppTheme.accent)
-        .alert("번역 그룹 삭제", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+        .alert(FrameLocalization.text("번역 그룹 삭제"), isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                presenting: pendingDelete) { group in
-            Button("취소", role: .cancel) { pendingDelete = nil }
-            Button("삭제", role: .destructive) { commit(group, .delete); pendingDelete = nil }
+            Button(FrameLocalization.text("취소"), role: .cancel) { pendingDelete = nil }
+            Button(FrameLocalization.text("삭제"), role: .destructive) { commit(group, .delete); pendingDelete = nil }
         } message: { _ in
-            Text("이 그룹의 번역 자막만 삭제합니다. 원문과 다른 그룹은 유지됩니다.")
+            Text(FrameLocalization.text("이 그룹의 번역 자막만 삭제합니다. 원문과 다른 그룹은 유지됩니다."))
         }
-        .alert("번역 그룹 해제", isPresented: Binding(get: { pendingUngroup != nil }, set: { if !$0 { pendingUngroup = nil } }),
+        .alert(FrameLocalization.text("번역 그룹 해제"), isPresented: Binding(get: { pendingUngroup != nil }, set: { if !$0 { pendingUngroup = nil } }),
                presenting: pendingUngroup) { group in
-            Button("취소", role: .cancel) { pendingUngroup = nil }
-            Button("그룹 해제") { commit(group, .ungroup); pendingUngroup = nil }
+            Button(FrameLocalization.text("취소"), role: .cancel) { pendingUngroup = nil }
+            Button(FrameLocalization.text("그룹 해제")) { commit(group, .ungroup); pendingUngroup = nil }
         } message: { _ in
-            Text("그룹 연결만 해제합니다. 모든 자막과 원문 연결은 그대로 유지됩니다.")
+            Text(FrameLocalization.text("그룹 연결만 해제합니다. 모든 자막과 원문 연결은 그대로 유지됩니다."))
         }
-        .alert("그룹을 변경할 수 없습니다", isPresented: $failed) {
-            Button("확인", role: .cancel) {}
+        .alert(FrameLocalization.text("그룹을 변경할 수 없습니다"), isPresented: $failed) {
+            Button(FrameLocalization.text("확인"), role: .cancel) {}
         } message: {
-            Text("그룹이나 원문이 변경되었거나 잠겨 있거나 저장하지 못했습니다. 다시 확인해 주세요.")
+            Text(FrameLocalization.text("그룹이나 원문이 변경되었거나 잠겨 있거나 저장하지 못했습니다. 다시 확인해 주세요."))
         }
     }
 
@@ -718,13 +721,13 @@ struct SubtitleGroupManager: View {
             HStack {
                 Text(verbatim: languageName(group)).font(.headline)
                 Spacer()
-                if group.anyLocked { Image(systemName: "lock").accessibilityLabel("잠금") }
-                if group.allHidden { Image(systemName: "eye.slash").accessibilityLabel("숨김") }
+                if group.anyLocked { Image(systemName: "lock").accessibilityLabel(FrameLocalization.text("잠금")) }
+                if group.allHidden { Image(systemName: "eye.slash").accessibilityLabel(FrameLocalization.text("숨김")) }
             }
             Text(FrameLocalization.format("번역 자막 %@개", String(group.members.count)))
                 .font(.caption).foregroundStyle(.secondary)
             if let first = group.members.first {
-                Text(first.text ?? "").lineLimit(2)
+                Text(verbatim: first.text ?? "").lineLimit(2)
             }
         }.padding(.vertical, 3)
     }
@@ -736,34 +739,34 @@ struct SubtitleGroupManager: View {
         return List {
             Section {
                 groupSummary(group)
-                Button("그룹 모두 표시") { commit(group, .visibility(hidden: false)) }
+                Button(FrameLocalization.text("그룹 모두 표시")) { commit(group, .visibility(hidden: false)) }
                     .disabled(group.anyLocked || group.members.allSatisfy { $0.hidden != true })
-                Button("그룹 모두 숨기기") { commit(group, .visibility(hidden: true)) }
+                Button(FrameLocalization.text("그룹 모두 숨기기")) { commit(group, .visibility(hidden: true)) }
                     .disabled(group.anyLocked || group.allHidden)
-                Button("그룹 모두 잠그기") { commit(group, .lock(locked: true)) }
+                Button(FrameLocalization.text("그룹 모두 잠그기")) { commit(group, .lock(locked: true)) }
                     .disabled(group.allLocked)
-                Button("그룹 모두 잠금 해제") { commit(group, .lock(locked: false)) }
+                Button(FrameLocalization.text("그룹 모두 잠금 해제")) { commit(group, .lock(locked: false)) }
                     .disabled(!group.anyLocked)
-                Button("그룹 다시 번역") { if !onRetranslate(group) { failed = true } }
+                Button(FrameLocalization.text("그룹 다시 번역")) { if !onRetranslate(group) { failed = true } }
                     .disabled(!canRetranslate)
                 if !canRetranslate {
-                    Text("다시 번역하려면 지원 OS와 잠금·숨김이 없는 번역본, 시간이 일치하는 원문 연결이 모두 필요합니다. 이전 그룹의 원문은 자동 추정하지 않습니다.")
+                    Text(FrameLocalization.text("다시 번역하려면 지원 OS와 잠금·숨김이 없는 번역본, 시간이 일치하는 원문 연결이 모두 필요합니다. 이전 그룹의 원문은 자동 추정하지 않습니다."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Button("그룹 SRT 내보내기") { if !onExport(group) { failed = true } }
-                Text("그룹 SRT에는 숨긴 번역 자막도 포함됩니다.").font(.caption).foregroundStyle(.secondary)
+                Button(FrameLocalization.text("그룹 SRT 내보내기")) { if !onExport(group) { failed = true } }
+                Text(FrameLocalization.text("그룹 SRT에는 숨긴 번역 자막도 포함됩니다.")).font(.caption).foregroundStyle(.secondary)
             }
-            Section("원문 및 번역") {
+            Section(FrameLocalization.text("원문 및 번역")) {
                 ForEach(group.members) { member in
                     memberRow(member, source: member.subtitleTranslationSourceID.flatMap { lookup[$0] })
                 }
             }
             Section {
-                Button("그룹 해제") { pendingUngroup = group }.disabled(group.anyLocked)
-                Button("번역 그룹 삭제", role: .destructive) { pendingDelete = group }.disabled(group.anyLocked)
+                Button(FrameLocalization.text("그룹 해제")) { pendingUngroup = group }.disabled(group.anyLocked)
+                Button(FrameLocalization.text("번역 그룹 삭제"), role: .destructive) { pendingDelete = group }.disabled(group.anyLocked)
             }
         }
-        .navigationTitle("번역 그룹 관리")
+        .navigationTitle(FrameLocalization.text("번역 그룹 관리"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -773,19 +776,19 @@ struct SubtitleGroupManager: View {
             Text(verbatim: interval.lowerBound.timeLabel + " – " + interval.upperBound.timeLabel)
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             if let source {
-                Text("원문").font(.caption).foregroundStyle(.secondary)
-                Text(source.text ?? "").font(.subheadline)
+                Text(FrameLocalization.text("원문")).font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: source.text ?? "").font(.subheadline)
                 if source.interval(duration: duration) != interval {
-                    Text("원문과 번역 시간이 다릅니다.").font(.caption).foregroundStyle(.orange)
+                    Text(FrameLocalization.text("원문과 번역 시간이 다릅니다.")).font(.caption).foregroundStyle(.orange)
                 }
             } else {
-                Text("연결된 원문 없음").font(.caption).foregroundStyle(.secondary)
+                Text(FrameLocalization.text("연결된 원문 없음")).font(.caption).foregroundStyle(.secondary)
             }
-            Text("번역 내용").font(.caption).foregroundStyle(.secondary)
-            Text(member.text ?? "")
+            Text(FrameLocalization.text("번역 내용")).font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: member.text ?? "")
             HStack {
-                if member.hidden == true { Label("숨김", systemImage: "eye.slash") }
-                if member.locked == true { Label("잠금", systemImage: "lock") }
+                if member.hidden == true { Label(FrameLocalization.text("숨김"), systemImage: "eye.slash") }
+                if member.locked == true { Label(FrameLocalization.text("잠금"), systemImage: "lock") }
             }.font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 4)
     }
@@ -871,68 +874,69 @@ struct CaptionLanguagePicker: View {
             dismiss()
         } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(displayName(entry))
-                Text(entry.offline ? entry.id : FrameLocalization.format("%@ · 오프라인 미지원", entry.id))
+                Text(verbatim: displayName(entry))
+                Text(verbatim: entry.offline ? entry.id : FrameLocalization.format("%@ · 오프라인 미지원", entry.id))
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.disabled(!entry.offline || chosenRange == nil)
     }
 
     var body: some View {
+        let _ = displayLocale
         let recent = recentLanguages
         let recentIDs = Set(recent.map(\.id))
         return NavigationStack {
             List {
                 Section {
-                    Text("자동 자막은 기기에서 음성을 처리하며 소음과 작은 목소리를 자동 보정합니다. iOS 26 이상에서는 Apple 음성 모델이 필요할 때 다운로드될 수 있습니다. 인식 자체는 오프라인으로 처리합니다.")
+                    Text(FrameLocalization.text("자동 자막은 기기에서 음성을 처리하며 소음과 작은 목소리를 자동 보정합니다. iOS 26 이상에서는 Apple 음성 모델이 필요할 때 다운로드될 수 있습니다. 인식 자체는 오프라인으로 처리합니다."))
                         .font(.footnote).foregroundStyle(.secondary)
                     Button { settingsHelp = true } label: {
-                        Label("음성 언어 추가 및 설정", systemImage: "gearshape")
+                        Label(FrameLocalization.text("음성 언어 추가 및 설정"), systemImage: "gearshape")
                     }
                     Button { Task { await reloadLanguages() } } label: {
-                        Label("언어 목록 새로고침", systemImage: "arrow.clockwise")
+                        Label(FrameLocalization.text("언어 목록 새로고침"), systemImage: "arrow.clockwise")
                     }
-                    Toggle("지원 언어 모두 보기", isOn: $showAllLanguages)
+                    Toggle(FrameLocalization.text("지원 언어 모두 보기"), isOn: $showAllLanguages)
                 }
-                Section("인식 범위") {
-                    Picker("인식 범위", selection: $scope) {
-                        Text("전체 프로젝트").tag(Scope.entire)
-                        if selectedRange != nil { Text("선택 클립").tag(Scope.selected) }
-                        Text("직접 시간 지정").tag(Scope.custom)
+                Section(FrameLocalization.text("인식 범위")) {
+                    Picker(FrameLocalization.text("인식 범위"), selection: $scope) {
+                        Text(FrameLocalization.text("전체 프로젝트")).tag(Scope.entire)
+                        if selectedRange != nil { Text(FrameLocalization.text("선택 클립")).tag(Scope.selected) }
+                        Text(FrameLocalization.text("직접 시간 지정")).tag(Scope.custom)
                     }
                     if scope == .custom {
                         HStack {
-                            Text("시작 시간 (초)")
-                            TextField("시작", value: $start, format: .number.precision(.fractionLength(0...3)))
+                            Text(FrameLocalization.text("시작 시간 (초)"))
+                            TextField(FrameLocalization.text("시작"), value: $start, format: .number.precision(.fractionLength(0...3)))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                         }
                         HStack {
-                            Text("종료 시간 (초)")
-                            TextField("종료", value: $end, format: .number.precision(.fractionLength(0...3)))
+                            Text(FrameLocalization.text("종료 시간 (초)"))
+                            TextField(FrameLocalization.text("종료"), value: $end, format: .number.precision(.fractionLength(0...3)))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                         }
-                        if chosenRange == nil { Text("프로젝트 안에서 시작보다 큰 종료 시간을 입력해 주세요.").foregroundStyle(.orange) }
+                        if chosenRange == nil { Text(FrameLocalization.text("프로젝트 안에서 시작보다 큰 종료 시간을 입력해 주세요.")).foregroundStyle(.orange) }
                     }
                     if let range = chosenRange {
                         Text(verbatim: range.lowerBound.timeLabel + " – " + range.upperBound.timeLabel)
                             .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
-                Section("인식 설정") {
-                    Toggle("전체 오디오 믹스 인식", isOn: $useMixedAudio)
-                    Text("켜면 원본 소리, PIP, 내레이션과 편집된 음량을 함께 인식합니다. 끄면 메인 영상 원본 음성을 인식합니다.")
+                Section(FrameLocalization.text("인식 설정")) {
+                    Toggle(FrameLocalization.text("전체 오디오 믹스 인식"), isOn: $useMixedAudio)
+                    Text(FrameLocalization.text("켜면 원본 소리, PIP, 내레이션과 편집된 음량을 함께 인식합니다. 끄면 메인 영상 원본 음성을 인식합니다."))
                         .font(.footnote).foregroundStyle(.secondary)
-                    Toggle("짧은 강조 자막", isOn: $shortSegments)
-                    Text("음성 인식기가 반환하는 실제 구간별로 짧은 강조 자막을 만듭니다. 기기와 언어에 따라 단어 대신 문구 단위가 될 수 있습니다.")
+                    Toggle(FrameLocalization.text("짧은 강조 자막"), isOn: $shortSegments)
+                    Text(FrameLocalization.text("음성 인식기가 반환하는 실제 구간별로 짧은 강조 자막을 만듭니다. 기기와 언어에 따라 단어 대신 문구 단위가 될 수 있습니다."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !recent.isEmpty {
-                    Section("최근 사용") { ForEach(recent) { languageRow($0) } }
+                    Section(FrameLocalization.text("최근 사용")) { ForEach(recent) { languageRow($0) } }
                 }
-                Section("음성 언어") {
-                    if !loaded { ProgressView("지원 언어 확인 중…") }
+                Section(FrameLocalization.text("음성 언어")) {
+                    if !loaded { ProgressView(FrameLocalization.text("지원 언어 확인 중…")) }
                     else if filtered.isEmpty {
-                        Text(search.isEmpty ? FrameLocalization.text("사용 가능한 오프라인 음성 인식 언어가 없습니다.") : FrameLocalization.text("검색 결과가 없습니다."))
+                        Text(verbatim: search.isEmpty ? FrameLocalization.text("사용 가능한 오프라인 음성 인식 언어가 없습니다.") : FrameLocalization.text("검색 결과가 없습니다."))
                             .foregroundStyle(.secondary)
                     }
                     ForEach(filtered.filter { !recentIDs.contains($0.id) }) { entry in
@@ -940,7 +944,7 @@ struct CaptionLanguagePicker: View {
                     }
                 }
             }
-            .searchable(text: $search, prompt: "언어 검색")
+            .searchable(text: $search, prompt: Text(FrameLocalization.text("언어 검색")))
             .navigationTitle(translateAfter ? FrameLocalization.text("자동 자막 및 번역") : FrameLocalization.text("자동 자막"))
             .tint(AppTheme.accent)
             .navigationBarTitleDisplayMode(.inline)
@@ -949,13 +953,13 @@ struct CaptionLanguagePicker: View {
                     EditorHeaderActionButton(.cancel, label: "자동 자막 언어 선택 취소") { dismiss() }
                 }
             }
-            .alert("음성 언어 추가 및 설정", isPresented: $settingsHelp) {
-                Button("FRAME 설정 열기") {
+            .alert(FrameLocalization.text("음성 언어 추가 및 설정"), isPresented: $settingsHelp) {
+                Button(FrameLocalization.text("FRAME 설정 열기")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
-                Button("닫기", role: .cancel) {}
+                Button(FrameLocalization.text("닫기"), role: .cancel) {}
             } message: {
-                Text("기기의 설정에서 원하는 언어의 받아쓰기 및 음성 인식 권한을 확인하세요. 언어를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다.")
+                Text(FrameLocalization.text("기기의 설정에서 원하는 언어의 받아쓰기 및 음성 인식 권한을 확인하세요. 언어를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다."))
             }
             .task { if end == 0 { end = duration }; await reloadLanguages() }
             .onChange(of: scenePhase) { _, phase in
@@ -991,6 +995,7 @@ struct CaptionLanguagePicker: View {
 
 // 텍스트 입력 전용 언어 목록. 실제 지원 언어와 지역만 알려진 미지원 언어를 구분합니다.
 struct TextDictationLanguagePicker: View {
+    @Environment(\.locale) private var frameDisplayLocale
     @AppStorage(EditorRecentUsage.key) private var recentUsageData = Data()
     @Binding var selection: String
     let onSelect: () -> Void
@@ -1011,15 +1016,16 @@ struct TextDictationLanguagePicker: View {
     }
 
     private func displayName(_ entry: CaptionLanguageCatalog.Entry) -> String {
-        Locale.current.localizedString(forIdentifier: entry.id) ?? entry.id
+        FrameLocalization.currentLocale.localizedString(forIdentifier: entry.id) ?? entry.id
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         NavigationStack {
             List {
                 systemLanguageSection
                 if !recentLanguages.isEmpty {
-                    Section("최근 사용") {
+                    Section(FrameLocalization.text("최근 사용")) {
                         ForEach(recentLanguages) { entry in
                             Button { choose(entry.recognitionIdentifier) } label: { languageRow(entry) }
                         }
@@ -1028,8 +1034,8 @@ struct TextDictationLanguagePicker: View {
                 supportedLanguageSection
                 unsupportedLanguageSection
             }
-            .searchable(text: $search, prompt: "언어 검색")
-            .navigationTitle("음성 입력 언어")
+            .searchable(text: $search, prompt: Text(FrameLocalization.text("언어 검색")))
+            .navigationTitle(FrameLocalization.text("음성 입력 언어"))
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.accent)
             .toolbar {
@@ -1051,8 +1057,8 @@ struct TextDictationLanguagePicker: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("시스템 언어")
-                        Text(Locale.current.localizedString(forIdentifier: TextDictationPolicy.requestedLocale("").identifier)
+                        Text(FrameLocalization.text("시스템 언어"))
+                        Text(FrameLocalization.currentLocale.localizedString(forIdentifier: TextDictationPolicy.requestedLocale("").identifier)
                              ?? TextDictationPolicy.requestedLocale("").identifier)
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -1060,12 +1066,12 @@ struct TextDictationLanguagePicker: View {
                     if selection.isEmpty { Image(systemName: "checkmark") }
                 }
             }
-            Button("지원 언어 다시 확인") { Task { await reload() } }
-            Button("FRAME 설정 열기") {
+            Button(FrameLocalization.text("지원 언어 다시 확인")) { Task { await reload() } }
+            Button(FrameLocalization.text("FRAME 설정 열기")) {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
         } footer: {
-            Text("기기 내 인식만 사용합니다. 최신 OS에서 언어 모델을 처음 준비할 때 다운로드가 필요할 수 있습니다. 구형 OS에서는 시스템 설정의 키보드 및 받아쓰기/Siri 언어를 확인해 주세요. 관리 기기의 제한은 관리자에게 문의해야 합니다.")
+            Text(FrameLocalization.text("기기 내 인식만 사용합니다. 최신 OS에서 언어 모델을 처음 준비할 때 다운로드가 필요할 수 있습니다. 구형 OS에서는 시스템 설정의 키보드 및 받아쓰기/Siri 언어를 확인해 주세요. 관리 기기의 제한은 관리자에게 문의해야 합니다."))
         }
     }
 
@@ -1076,10 +1082,10 @@ struct TextDictationLanguagePicker: View {
 
     private var supportedLanguageSection: some View {
         let ids = Set(recentLanguages.map(\.id))
-        return Section("기기 내 음성 인식 지원 언어") {
-            if loading { ProgressView("지원 언어 확인 중…") }
+        return Section(FrameLocalization.text("기기 내 음성 인식 지원 언어")) {
+            if loading { ProgressView(FrameLocalization.text("지원 언어 확인 중…")) }
             else if filtered.filter(\.offline).isEmpty {
-                Text(search.isEmpty ? FrameLocalization.text("현재 확인된 지원 언어가 없습니다.") : FrameLocalization.text("검색 결과가 없습니다."))
+                Text(verbatim: search.isEmpty ? FrameLocalization.text("현재 확인된 지원 언어가 없습니다.") : FrameLocalization.text("검색 결과가 없습니다."))
                     .foregroundStyle(.secondary)
             }
             ForEach(filtered.filter { $0.offline && !ids.contains($0.id) }) { entry in
@@ -1093,9 +1099,9 @@ struct TextDictationLanguagePicker: View {
     @ViewBuilder
     private var unsupportedLanguageSection: some View {
         if !filtered.filter({ !$0.offline }).isEmpty {
-            Section("현재 기기 내 인식 미지원") {
+            Section(FrameLocalization.text("현재 기기 내 인식 미지원")) {
                 ForEach(filtered.filter { !$0.offline }) { entry in
-                    languageRow(entry).foregroundStyle(.secondary).accessibilityHint("현재 선택할 수 없습니다.")
+                    languageRow(entry).foregroundStyle(.secondary).accessibilityHint(FrameLocalization.text("현재 선택할 수 없습니다."))
                 }
             }
         }
@@ -1104,8 +1110,8 @@ struct TextDictationLanguagePicker: View {
     private func languageRow(_ entry: CaptionLanguageCatalog.Entry) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(displayName(entry))
-                Text(entry.offline ? entry.id : entry.id + FrameLocalization.text(" · 현재 오프라인 미지원"))
+                Text(verbatim: displayName(entry))
+                Text(verbatim: entry.offline ? entry.id : entry.id + FrameLocalization.text(" · 현재 오프라인 미지원"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -1137,6 +1143,7 @@ struct TextDictationLanguagePicker: View {
 
 // 결과 수정 및 선택을 마친 뒤에만 자막 행을 한 번의 Undo로 추가합니다.
 struct CaptionReviewPanel: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let review: CaptionGenerationReview
     let onApply: ([CaptionReviewRow]) -> Void
     let onCancel: () -> Void
@@ -1150,17 +1157,18 @@ struct CaptionReviewPanel: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         let count = rows.filter { $0.included && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
         return NavigationStack {
             List {
                 Section {
                     Text(FrameLocalization.format("선택한 자막 %lld개", count))
-                    Text("인식된 문장을 수정하거나 제외할 수 있습니다. 적용하면 새 자막 트랙을 만들며 기존 자막은 보존합니다.")
+                    Text(FrameLocalization.text("인식된 문장을 수정하거나 제외할 수 있습니다. 적용하면 새 자막 트랙을 만들며 기존 자막은 보존합니다."))
                         .font(.footnote).foregroundStyle(.secondary)
                     HStack {
-                        Button("전체 선택") { for index in rows.indices { rows[index].included = true } }
+                        Button(FrameLocalization.text("전체 선택")) { for index in rows.indices { rows[index].included = true } }
                         Spacer()
-                        Button("전체 해제") { for index in rows.indices { rows[index].included = false } }
+                        Button(FrameLocalization.text("전체 해제")) { for index in rows.indices { rows[index].included = false } }
                     }.buttonStyle(.borderless)
                 }
                 ForEach($rows) { $row in
@@ -1169,18 +1177,18 @@ struct CaptionReviewPanel: View {
                             Text(verbatim: row.original.start.timeLabel + " – " + row.original.end.timeLabel)
                                 .font(.caption).monospacedDigit()
                         }
-                        TextField("자막 내용", text: $row.text, axis: .vertical)
+                        TextField(FrameLocalization.text("자막 내용"), text: $row.text, axis: .vertical)
                             .lineLimit(1...5)
                             .disabled(!row.included)
                     }.padding(.vertical, 4)
                 }
             }
-            .navigationTitle("자동 자막 검토")
+            .navigationTitle(FrameLocalization.text("자동 자막 검토"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("취소", action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { Button(FrameLocalization.text("취소"), action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("적용") { onApply(rows) }.disabled(count == 0)
+                    Button(FrameLocalization.text("적용")) { onApply(rows) }.disabled(count == 0)
                 }
             }
         }

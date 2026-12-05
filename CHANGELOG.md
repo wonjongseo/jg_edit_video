@@ -1,5 +1,9 @@
 # 변경 기록
 
+## v1.1.107 — 2026-12-05
+
+- Apple QA-44: 앱 자체 표시 경로의 한국어 하드코딩 및 동적 전달 누락 전수 감사·정리. 기존 사용자 데이터·저장 형식과 편집 상태 보존, 앱 locale 명시 적용·캐시, 표시 경로 검사/모델 XCTest 추가. 정적 회귀 통과, SDK/실화면 검증 대기. Android 보류.
+
 ## v1.1.106 — 2026-12-05
 
 - QA-43c: GoogleMobileAds Swift VideoOptions의 음소거 속성명을 현재 SDK API인 shouldStartMuted로 수정.

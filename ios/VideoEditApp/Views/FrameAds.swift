@@ -264,19 +264,21 @@ struct FrameAdHomeBootstrap: View {
 
 @MainActor
 struct FrameAdPrivacySettings: View {
+    @Environment(\.locale) private var frameDisplayLocale
     #if !targetEnvironment(macCatalyst)
     @ObservedObject private var ads = FrameAds.shared
     @State private var anchor: UIViewController?
     #endif
     var body: some View {
+        let _ = frameDisplayLocale
         #if !targetEnvironment(macCatalyst)
         if FrameAdConfiguration.mode != nil {
             if ads.privacyOptionsRequired {
-                Button("광고 개인정보 설정") { ads.showPrivacyOptions(from: anchor) }
+                Button(FrameLocalization.text("광고 개인정보 설정")) { ads.showPrivacyOptions(from: anchor) }
                     .background(FrameAdAnchor { anchor = $0 }.frame(width: 1, height: 1))
             }
             if let url = URL(string: "https://support.google.com/ads/troubleshooter/4578507") {
-                Link("부적절한 광고 신고", destination: url)
+                Link(FrameLocalization.text("부적절한 광고 신고"), destination: url)
             }
         }
         #else

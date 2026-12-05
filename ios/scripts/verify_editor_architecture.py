@@ -161,7 +161,7 @@ assert "static let defaultValue: Self = .normal" in snap_model
 assert "preferredEnter = Self.enterDistance * strength.factor" in snap_model
 assert "preferredRelease = Self.releaseDistance * strength.factor" in snap_model
 assert "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in home and "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in editor
-assert 'Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength)' in home and 'Picker("키프레임 스냅 강도", selection: $keyframeSnapStrength)' in timeline
+assert 'Picker(FrameLocalization.text("키프레임 스냅 강도"), selection: $keyframeSnapStrength)' in home and 'Picker(FrameLocalization.text("키프레임 스냅 강도"), selection: $keyframeSnapStrength)' in timeline
 assert playback.count("strength: keyframeSnapStrength") == 2
 assert time_strip.count("strength: snapStrength") == 2
 assert "snapStrength: keyframeSnapStrength" in layers and "snapStrength: keyframeSnapStrength" in motion_view
@@ -200,7 +200,7 @@ print("QA-17u static corner resize, precision box/PIP preservation and gesture r
 # QA-17y / QA-23d: read-only guides and diagnostic routing.
 motion_v169 = (views / "EditorMotion.swift").read_text()
 preview_v169 = (views / "EditorPreview.swift").read_text()
-assert 'DisclosureGroup("고급 · 속성값 및 변화율 그래프"' in motion_v169
+assert 'DisclosureGroup(FrameLocalization.text("고급 · 속성값 및 변화율 그래프")' in motion_v169
 assert "MotionGraphSeries.samples" in motion_v169
 assert "if motionPathVisible, !showFullPreview, let draft = motionDraft" in preview_v169
 assert "if motionDraft != nil && !showFullPreview && !wantsPlayback" in preview_v169

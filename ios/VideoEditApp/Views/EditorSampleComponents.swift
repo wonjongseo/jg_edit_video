@@ -12,6 +12,7 @@ import Vision
 
 // 화면에서 실제로 보이는 셀만 샘플 렌더링 및 반복 재생을 요청합니다.
 struct TransitionSampleThumbnail: View {
+    @Environment(\.locale) private var frameDisplayLocale
     static let viewport = "transitionSampleViewport"
     let entry: TransitionCatalog.Entry
     let viewportHeight: CGFloat
@@ -25,6 +26,7 @@ struct TransitionSampleThumbnail: View {
 
     private var mode: Int { visible && !resizing ? (autoplay && !reduceMotion ? 2 : 1) : 0 }
     var body: some View {
+        let _ = frameDisplayLocale
         ZStack {
             AppTheme.surface
             if mode == 2, let loop {
@@ -35,7 +37,7 @@ struct TransitionSampleThumbnail: View {
             else {
                 VStack(spacing: 4) {
                     Image(systemName: entry.icon).font(.system(size: 20, weight: .medium))
-                    Text(failed ? FrameLocalization.text("샘플 없음") : FrameLocalization.text("준비 중")).font(.system(size: EditorPlatformUI.label(9)))
+                    Text(verbatim: failed ? FrameLocalization.text("샘플 없음") : FrameLocalization.text("준비 중")).font(.system(size: EditorPlatformUI.label(9)))
                 }.foregroundStyle(AppTheme.secondaryText)
             }
         }.frame(width: EditorPlatformUI.sample(112), height: EditorPlatformUI.sample(63)).clipShape(RoundedRectangle(cornerRadius: 8))
@@ -90,6 +92,7 @@ struct TransitionSampleThumbnail: View {
 }
 
 struct EffectSampleThumbnail: View {
+    @Environment(\.locale) private var frameDisplayLocale
     static let viewport = "videoEffectSampleViewport"
     let entry: VideoEffectCatalog.Entry
     let viewportHeight: CGFloat
@@ -110,6 +113,7 @@ struct EffectSampleThumbnail: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         ZStack {
             RoundedRectangle(cornerRadius: 9).fill(AppTheme.surface)
             if requestMode == 2, let loop {
@@ -126,7 +130,7 @@ struct EffectSampleThumbnail: View {
                 VStack(spacing: 4) {
                     Image(systemName: failed ? "film" : "film.stack")
                         .font(.system(size: 19, weight: .medium)).foregroundStyle(tint)
-                    Text(failed ? FrameLocalization.text("미리보기 없음") : FrameLocalization.text("샘플 준비 중")).font(.system(size: EditorPlatformUI.label(9)))
+                    Text(verbatim: failed ? FrameLocalization.text("미리보기 없음") : FrameLocalization.text("샘플 준비 중")).font(.system(size: EditorPlatformUI.label(9)))
                         .foregroundStyle(AppTheme.secondaryText)
                 }
             }
@@ -296,11 +300,13 @@ struct ColorCurveControl: View {
 }
 
 struct ColorWheelControl: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     let value: ColorWheelValue
     let write: (ColorWheelValue) -> Void
     let finish: () -> Void
     var body: some View {
+        let _ = frameDisplayLocale
         VStack(spacing: 5) {
             Button { write(ColorWheelValue()); finish() } label: { EditorResetLabel() }.buttonStyle(.plain)
             GeometryReader { geo in
@@ -323,7 +329,7 @@ struct ColorWheelControl: View {
                     }.onEnded { _ in finish() })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 110)
-            Text(LocalizedStringKey(title)).font(.system(size: 11, weight: .medium))
+            Text(FrameLocalization.text(title)).font(.system(size: 11, weight: .medium))
 
         }.frame(maxWidth: .infinity)
     }

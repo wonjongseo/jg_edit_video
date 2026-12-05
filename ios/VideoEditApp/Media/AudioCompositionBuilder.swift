@@ -198,7 +198,7 @@ enum AudioCompositionBuilder {
                 try track.insertTimeRange(actualRange, of: actualTrack, at: insertAt)
             } catch {
                 throw NSError(domain: "FRAME.AudioComposition", code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: FrameLocalization.format("오디오 합성 실패: %@", cue.label),
+                    userInfo: [NSLocalizedDescriptionKey: FrameLocalization.format("오디오 합성 실패: %@", cue.displayLabel()),
                                NSUnderlyingErrorKey: error])
             }
             // 같은 길이에 대한 불필요한 scaleTimeRange 호출과 잘못된 PCM 길이 사용을 제거합니다.

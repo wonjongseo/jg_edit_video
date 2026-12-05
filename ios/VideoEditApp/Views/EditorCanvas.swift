@@ -353,8 +353,8 @@ extension EditorView {
             VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 3).strokeBorder(selected ? AppTheme.accent : AppTheme.secondaryText, lineWidth: 1.6)
                     .frame(width: EditorPlatformUI.sample(width), height: EditorPlatformUI.sample(height)).frame(height: EditorPlatformUI.sample(44))
-                Text(ratio).font(.system(size: 12, weight: .bold))
-                Text(LocalizedStringKey(subtitle)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
+                Text(FrameLocalization.text(ratio)).font(.system(size: 12, weight: .bold))
+                Text(FrameLocalization.text(subtitle)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.7)
             }.frame(maxWidth: .infinity).padding(.vertical, 7)
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
@@ -365,10 +365,10 @@ extension EditorView {
     var canvasRatioContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("화면 비율").font(.system(size: 13, weight: .bold))
+                Text(FrameLocalization.text("화면 비율")).font(.system(size: 13, weight: .bold))
                 Spacer()
                 Button { showCanvasSafeArea.toggle() } label: {
-                    Label("안전 영역", systemImage: showCanvasSafeArea ? "checkmark.square" : "square.dashed")
+                    Label(FrameLocalization.text("안전 영역"), systemImage: showCanvasSafeArea ? "checkmark.square" : "square.dashed")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(showCanvasSafeArea ? AppTheme.accent : AppTheme.secondaryText)
                 }.buttonStyle(.plain)
@@ -386,8 +386,8 @@ extension EditorView {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: "plus").font(.system(size: 21)).frame(height: 44)
-                        Text("직접 설정").font(.system(size: 12, weight: .bold))
-                        Text("사용자 지정").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                        Text(FrameLocalization.text("직접 설정")).font(.system(size: 12, weight: .bold))
+                        Text(FrameLocalization.text("사용자 지정")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                     }.frame(maxWidth: .infinity).padding(.vertical, 7)
                         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
                 }.buttonStyle(.plain).foregroundStyle(AppTheme.accent).id("custom")
@@ -395,17 +395,17 @@ extension EditorView {
             if customRatioVisible {
                 let value = "\(customRatioWidth):\(customRatioHeight)"
                 HStack(spacing: 6) {
-                    TextField("너비", text: $customRatioWidth).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                    TextField(FrameLocalization.text("너비"), text: $customRatioWidth).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                     Text(":")
-                    TextField("높이", text: $customRatioHeight).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-                    Button("적용") { setCanvasRatio(value); customRatioVisible = false }
+                    TextField(FrameLocalization.text("높이"), text: $customRatioHeight).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                    Button(FrameLocalization.text("적용")) { setCanvasRatio(value); customRatioVisible = false }
                         .buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(CanvasAspectRatio.value(value) == nil)
                 }
                 if CanvasAspectRatio.value(value) == nil {
-                    Text("각 값 1~1000, 비율 1:10~10:1").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                    Text(FrameLocalization.text("각 값 1~1000, 비율 1:10~10:1")).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
             }
-            Text("비율은 프로젝트 전체에 적용됩니다.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+            Text(FrameLocalization.text("비율은 프로젝트 전체에 적용됩니다.")).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
         }
     }
 
@@ -413,7 +413,7 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 18))
-                Text(LocalizedStringKey(title)).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(FrameLocalization.text(title)).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
             }.frame(maxWidth: .infinity, minHeight: 54)
                 .foregroundStyle(active ? AppTheme.accent : AppTheme.primaryText)
                 .background(active ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
@@ -429,7 +429,7 @@ extension EditorView {
 
     var canvasPlacementContent: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            Text("미리보기에서 영상 이동 또는 두 손가락으로 확대 · 축소")
+            Text(FrameLocalization.text("미리보기에서 영상 이동 또는 두 손가락으로 확대 · 축소"))
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).id("instructions")
             HStack(spacing: 6) {
                 canvasPlacementAction("맞추기", icon: "arrow.down.right.and.arrow.up.left", active: canvasDraft?.clip.canvasFill != true) {
@@ -442,7 +442,7 @@ extension EditorView {
             canvasPrecisionSlider("크기", value: canvasDraft?.clip.canvasScale ?? 1, range: 0.3...3, multiplier: 100, resetValue: 1) { value in
                 updateCanvasClip(immediate: false) { $0.canvasScale = value }
             }.id("zoom")
-            Text("중앙 0% · 화면 너비/높이 기준").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            Text(FrameLocalization.text("중앙 0% · 화면 너비/높이 기준")).font(.caption2).foregroundStyle(AppTheme.secondaryText)
             canvasPrecisionSlider("가로 위치 (X)", value: EditorPositionCoordinates.offset(canvasPosition.x), range: EditorPositionCoordinates.offsetRange, multiplier: 100, resetValue: 0) { value in
                 setCanvasPosition(x: EditorPositionCoordinates.stored(value))
             }.id("position.x")
@@ -450,9 +450,9 @@ extension EditorView {
                 setCanvasPosition(y: EditorPositionCoordinates.stored(value))
             }.id("position.y")
             HStack {
-                Text("위치 맞춤").font(.system(size: 12, weight: .semibold))
+                Text(FrameLocalization.text("위치 맞춤")).font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Button("가운데로") { updateCanvasClip { $0.canvasCenterX = 0.5; $0.canvasCenterY = 0.5 } }
+                Button(FrameLocalization.text("가운데로")) { updateCanvasClip { $0.canvasCenterX = 0.5; $0.canvasCenterY = 0.5 } }
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.accent)
             }
             HStack(spacing: 6) {
@@ -461,7 +461,7 @@ extension EditorView {
                 canvasPlacementAction("위", icon: "align.vertical.top") { alignCanvas(y: 0) }
                 canvasPlacementAction("아래", icon: "align.vertical.bottom") { alignCanvas(y: 1) }
             }.id("position")
-            Text("중앙에 접근하면 자석처럼 붙고 빨간 정렬선이 표시됩니다.")
+            Text(FrameLocalization.text("중앙에 접근하면 자석처럼 붙고 빨간 정렬선이 표시됩니다."))
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
         }.scrollTargetLayout()
     }
@@ -471,13 +471,13 @@ extension EditorView {
         let safe = min(range.upperBound, max(range.lowerBound, value.isFinite ? value : 0))
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
+                Text(FrameLocalization.text(title)).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: title, value: safe, range: range, format: "%.1f%%",
                                          multiplier: multiplier, resetValue: resetValue, onChange: change)
             }
             Slider(value: Binding(get: { safe }, set: change), in: range, step: 0.005)
-                .tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(title)))
+                .tint(AppTheme.accent).accessibilityLabel(Text(FrameLocalization.text(title)))
         }
     }
 
@@ -504,7 +504,7 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 4) {
                 thumbnail().frame(height: EditorPlatformUI.sample(44)).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 7))
-                Text(LocalizedStringKey(label)).font(.system(size: EditorPlatformUI.label(10), weight: selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(FrameLocalization.text(label)).font(.system(size: EditorPlatformUI.label(10), weight: selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.7)
             }.padding(5).frame(maxWidth: .infinity)
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
@@ -518,7 +518,7 @@ extension EditorView {
                 HStack(spacing: 5) {
                     ForEach(["단색", "그라데이션", "흐림", "패턴", "사진"], id: \.self) { title in
                         Button { canvasBackgroundTab = title } label: {
-                            Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
+                            Text(FrameLocalization.text(title)).font(.system(size: 12, weight: .medium))
                                 .padding(.horizontal, 10).frame(height: 32)
                                 .foregroundStyle(canvasBackgroundTab == title ? AppTheme.accentForeground : AppTheme.secondaryText)
                                 .background(canvasBackgroundTab == title ? AppTheme.accent : AppTheme.elevated, in: Capsule())
@@ -533,9 +533,9 @@ extension EditorView {
             case "사진": canvasPhotoContent
             default: canvasSolidContent
             }
-            Text("영상이 화면을 가득 채우면 배경이 가려질 수 있어요.")
+            Text(FrameLocalization.text("영상이 화면을 가득 채우면 배경이 가려질 수 있어요."))
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-            Button("크기 및 위치 조절", systemImage: "arrow.up.left.and.arrow.down.right") { canvasTab = "크기 및 위치" }
+            Button(FrameLocalization.text("크기 및 위치 조절"), systemImage: "arrow.up.left.and.arrow.down.right") { canvasTab = "크기 및 위치" }
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
         }
     }
@@ -550,7 +550,7 @@ extension EditorView {
                 }
             }.scrollTargetLayout()
             HStack(spacing: 8) {
-                ColorPicker("사용자 지정", selection: Binding(
+                ColorPicker(FrameLocalization.text("사용자 지정"), selection: Binding(
                     get: { canvasColor(CanvasBackdrop.hex(canvasSolidHex) ?? "000000") },
                     set: { value in
                         if let hex = OverlayArtwork.hexString(for: UIColor(value)) {
@@ -560,7 +560,7 @@ extension EditorView {
                     .font(.system(size: 12)).frame(minWidth: 100)
                 TextField("HEX", text: $canvasSolidHex).textInputAutocapitalization(.characters)
                     .autocorrectionDisabled().textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
-                Button("적용") {
+                Button(FrameLocalization.text("적용")) {
                     if let hex = CanvasBackdrop.hex(canvasSolidHex) { canvasSolidHex = hex; chooseCanvasBackground(.solid(hex)) }
                 }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).disabled(CanvasBackdrop.hex(canvasSolidHex) == nil)
             }
@@ -591,22 +591,22 @@ extension EditorView {
             }.scrollTargetLayout()
             RoundedRectangle(cornerRadius: 8).fill(canvasGradient(canvasGradientA, canvasGradientB, angle: canvasGradientAngle)).frame(height: 40)
             HStack {
-                ColorPicker("시작 색상", selection: Binding(get: { canvasColor(canvasGradientA) }, set: { color in
+                ColorPicker(FrameLocalization.text("시작 색상"), selection: Binding(get: { canvasColor(canvasGradientA) }, set: { color in
                     if let hex = OverlayArtwork.hexString(for: UIColor(color)) { canvasGradientA = hex; applyCanvasGradient() }
                 }), supportsOpacity: false)
-                ColorPicker("끝 색상", selection: Binding(get: { canvasColor(canvasGradientB) }, set: { color in
+                ColorPicker(FrameLocalization.text("끝 색상"), selection: Binding(get: { canvasColor(canvasGradientB) }, set: { color in
                     if let hex = OverlayArtwork.hexString(for: UIColor(color)) { canvasGradientB = hex; applyCanvasGradient() }
                 }), supportsOpacity: false)
             }.font(.system(size: 12))
             HStack {
-                Text("방향").font(.system(size: 12, weight: .medium))
+                Text(FrameLocalization.text("방향")).font(.system(size: 12, weight: .medium))
                 Slider(value: Binding(get: { canvasGradientAngle }, set: { value in
                     canvasGradientAngle = value; applyCanvasGradient()
                 }), in: 0...360, step: 1, onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
-                    .tint(AppTheme.accent).accessibilityLabel("그라데이션 방향")
+                    .tint(AppTheme.accent).accessibilityLabel(FrameLocalization.text("그라데이션 방향"))
                 Text("\(Int(canvasGradientAngle))°").font(.system(size: 12, design: .monospaced))
             }
-            Button("그라데이션 적용") { chooseCanvasBackground(.gradient(canvasGradientA, canvasGradientB, canvasGradientAngle)) }
+            Button(FrameLocalization.text("그라데이션 적용")) { chooseCanvasBackground(.gradient(canvasGradientA, canvasGradientB, canvasGradientAngle)) }
                 .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
         }
     }
@@ -616,12 +616,12 @@ extension EditorView {
         let strength: Double = { if case .blur(let value) = style { return value }; return 0.5 }()
         return VStack(alignment: .leading, spacing: 10) {
             Button { chooseCanvasBackground(.blur(strength)) } label: {
-                Label("영상으로 흐림 배경 만들기", systemImage: "drop.halffull").font(.system(size: 13, weight: .semibold))
+                Label(FrameLocalization.text("영상으로 흐림 배경 만들기"), systemImage: "drop.halffull").font(.system(size: 13, weight: .semibold))
                     .frame(maxWidth: .infinity).padding(10)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             }.buttonStyle(.plain).foregroundStyle(style == .blur(strength) ? AppTheme.accent : AppTheme.primaryText)
             HStack {
-                Text("흐림 강도").font(.system(size: 12, weight: .medium))
+                Text(FrameLocalization.text("흐림 강도")).font(.system(size: 12, weight: .medium))
                 Spacer()
                 Text("\(Int((strength * 100).rounded()))%").font(.system(size: 12, design: .monospaced)).foregroundStyle(AppTheme.accent)
             }
@@ -629,7 +629,7 @@ extension EditorView {
                 if case .blur(let value) = CanvasBackdrop.parse(canvasDraft?.clip.backdrop) { return value }; return 0.5
             }, set: { chooseCanvasBackground(.blur($0), immediate: false) }), in: 0...1,
                    onEditingChanged: { if !$0 { scheduleCanvasPreview(immediate: true) } })
-                .tint(AppTheme.accent).accessibilityLabel("배경 흐림 강도")
+                .tint(AppTheme.accent).accessibilityLabel(FrameLocalization.text("배경 흐림 강도"))
         }.scrollTargetLayout()
     }
 
@@ -685,7 +685,7 @@ extension EditorView {
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             }.buttonStyle(.plain).foregroundStyle(AppTheme.accent).disabled(canvasImporting)
             if canvasDraft?.clip.backdrop == "image" {
-                Button("사진 배경 제거", role: .destructive) { chooseCanvasBackground(.solid("000000")); syncCanvasBackgroundControls() }
+                Button(FrameLocalization.text("사진 배경 제거"), role: .destructive) { chooseCanvasBackground(.solid("000000")); syncCanvasBackgroundControls() }
                     .font(.system(size: 12))
             }
         }
@@ -696,13 +696,13 @@ extension EditorView {
         // 이전 비율 안내 줄을 별도 표시하지 않습니다.
         if canvasTab != "비율" {
             HStack(spacing: 8) {
-                Text(canvasScopeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Text(verbatim: canvasScopeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 Button { canvasScopeSheet = true } label: {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(canvasDraft?.additionalClipIDs.isEmpty == false ? AppTheme.accent : AppTheme.secondaryText).frame(width: 44, height: 44)
-                }.buttonStyle(.plain).accessibilityLabel("적용할 클립 직접 선택")
+                }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("적용할 클립 직접 선택"))
                     .disabled(project.clips.count <= 1)
                 AllClipsScopeButton(isOn: canvasDraft?.allClips == true) {
                     setCanvasScope(all: canvasDraft?.allClips != true)
@@ -714,7 +714,7 @@ extension EditorView {
     var canvasScopePicker: some View {
         NavigationStack {
             List {
-                Section("현재 클립은 항상 포함됩니다") {
+                Section(FrameLocalization.text("현재 클립은 항상 포함됩니다")) {
                     ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
                         Button {
                             guard let draft = canvasDraft, clip.id != draft.original.id else { return }
@@ -725,16 +725,16 @@ extension EditorView {
                             HStack {
                                 Image(systemName: canvasDraft?.affects(clip) == true ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(AppTheme.accent)
-                                Text("클립 \(index + 1)").foregroundStyle(AppTheme.primaryText)
+                                Text(FrameLocalization.format("클립 %lld", Int64(index + 1))).foregroundStyle(AppTheme.primaryText)
                                 Spacer()
-                                Text(clip.duration.timeLabel).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                Text(verbatim: clip.duration.timeLabel).font(.caption).foregroundStyle(AppTheme.secondaryText)
                             }
                         }.disabled(clip.id == canvasDraft?.original.id)
                     }
                 }
-                Section { Text("선택한 클립에 현재 탭의 설정과 다른 탭에서 변경한 값을 적용합니다. 비율은 프로젝트 전체에 적용됩니다.")
+                Section { Text(FrameLocalization.text("선택한 클립에 현재 탭의 설정과 다른 탭에서 변경한 값을 적용합니다. 비율은 프로젝트 전체에 적용됩니다."))
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText) }
-            }.navigationTitle("적용할 클립 선택").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle(FrameLocalization.text("적용할 클립 선택")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { EditorHeaderActionButton(.confirm, label: "캔버스 적용 범위 선택 완료") { canvasScopeSheet = false } } }
         }
     }

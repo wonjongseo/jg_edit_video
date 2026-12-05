@@ -456,3 +456,8 @@
 
 ## QA-43c — GoogleMobileAds SDK Swift API (2026-12-05)
 - iPad DevelopmentLite 빌드에서 `startMuted` 명칭 변경 진단을 확인. 공식 Swift API `shouldStartMuted`를 적용하고 계약 검사 추가. 실제 Xcode 재빌드 및 광고 표시는 별도 검증.
+
+## QA-44 — Apple 한국어 표시 경로 전수 감사 (2026-12-05)
+- `bash ios/scripts/run_static_regression.sh`: 7개 언어 각각 UI 키 2,893개와 권한 4개, 카탈로그 863개 표시 키, 직접 미등록 후보 0; 모든 기존 계약 및 신규 QA-44 토큰 검사(86개 Swift 파일/46,837줄, 정상·부정 사례 21개, 간접 표시 계약 14개), BGM 4개와 현지화 계약 6개 통과.
+- 새 모델 XCTest 2개 등록: 파생 편집 라벨·언어 전환 시 저장값 보존, 구버전 분리 오디오 접미사의 모든 지원 언어 조합. 정적 등록 확인만 수행.
+- 이 환경은 Linux로 Apple SDK, Xcode 빌드/XCTest 및 실기기 7개 언어 UI, 실제 VoiceOver/시스템·광고 문구는 검증하지 못함. 토큰 검사만으로 모든 동적 데이터 경로의 완전성을 보장하지 않음.

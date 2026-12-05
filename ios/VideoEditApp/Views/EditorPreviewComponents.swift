@@ -621,6 +621,7 @@ enum TimelineWaveformCache {
 }
 
 struct AudioWaveformView: View {
+    @Environment(\.locale) private var frameDisplayLocale
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
     @Environment(\.timelineMediaPlaybackActive) private var playbackActive
     let url: URL
@@ -638,6 +639,7 @@ struct AudioWaveformView: View {
     @State private var requestID = UUID()
 
     var body: some View {
+        let _ = frameDisplayLocale
         Canvas(rendersAsynchronously: gain == nil) { context, size in
             guard loadedURL == url, let waveform, !waveform.peaks.isEmpty, waveform.duration > 0, sourceLength > 0, size.width > 1 else { return }
             let count = max(1, min(640, Int(size.width / max(1, barSpacing))))
@@ -671,7 +673,7 @@ struct AudioWaveformView: View {
         }
         .overlay {
             if showsStatus && (waveform == nil || failed || reading) && !mediaSuspended {
-                Text(failed ? FrameLocalization.text("파형을 불러오지 못했어요") : FrameLocalization.text("파형 불러오는 중…")).font(.system(size: 11))
+                Text(verbatim: failed ? FrameLocalization.text("파형을 불러오지 못했어요") : FrameLocalization.text("파형 불러오는 중…")).font(.system(size: 11))
                     .foregroundStyle(AppTheme.secondaryText)
             }
         }
@@ -1162,6 +1164,7 @@ struct PreviewObjectResizeHandles: View {
 }
 
 private struct PreviewObjectResizeHandle: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let edge: PreviewResizeEdge
     let touchSize: CGFloat
     let onChange: (CGSize) -> Void
@@ -1170,6 +1173,7 @@ private struct PreviewObjectResizeHandle: View {
     @GestureState private var active = false
 
     var body: some View {
+        let _ = frameDisplayLocale
         ZStack {
             if edge.isCorner {
                 // L자 가이드 자체를 잡습니다. 별도의 원형 표시는 그리지 않습니다.
@@ -1191,7 +1195,7 @@ private struct PreviewObjectResizeHandle: View {
             }
             .onDisappear { onCancel() }
             .accessibilityLabel(FrameLocalization.format("%@ 크기 조절", FrameLocalization.text(edge.title)))
-            .accessibilityHint("드래그하여 크기를 조절합니다.")
+            .accessibilityHint(FrameLocalization.text("드래그하여 크기를 조절합니다."))
     }
 }
 

@@ -89,17 +89,26 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var fadeOutCurve: AudioFadeCurve? = nil
     var laneID: UUID { trackID ?? id }
 
+    private static let detachedLabelSuffixes = Set([" · 분리됨"] + FrameLocalization.supportedLanguages.map {
+        FrameLocalization.text(" · 분리됨", language: $0)
+    }).sorted { $0.count > $1.count }
+
     // 내장 음원은 파일 식별자로 조회합니다. 사용자 파일명/입력 라벨은 그대로 둡니다.
     func displayLabel(language: String? = nil) -> String {
-        let requested = language ?? UserDefaults.standard.string(forKey: FrameLocalization.preferenceKey) ?? FrameLocalization.system
+        let requested = language ?? FrameLocalization.currentLanguage
         if (kind == "music" || kind == "effect"), let entry = AudioCatalog.byFileName[file] {
             return entry.displayTitle(language: requested)
         }
         if kind == "original" || kind == "originalDetached" {
             let prefix = "영상 ", suffix = " · 원본 소리" // l10n-ignore: 기존 분리 원본 소리 라벨 구문 분석용 내부 값
             let detached = " · 분리됨"
-            let raw = kind == "originalDetached" && label.hasSuffix(detached)
-                ? String(label.dropLast(detached.count)) : label
+            var raw = label
+            if kind == "originalDetached", raw.hasPrefix(prefix) {
+                // 이전 버전이 저장한 번역된 분리 접미사도 읽되, 프로젝트 데이터 자체는 수정하지 않습니다.
+                if let storedSuffix = Self.detachedLabelSuffixes.first(where: { raw.hasSuffix($0) }) {
+                    raw = String(raw.dropLast(storedSuffix.count))
+                }
+            }
             if raw.hasPrefix(prefix), raw.hasSuffix(suffix),
                let index = Int(raw.dropFirst(prefix.count).dropLast(suffix.count)), index > 0 {
                 let title = FrameLocalization.format("영상 %@ · 원본 소리", String(index), language: requested)

@@ -361,7 +361,7 @@ extension EditorView {
                     if let draft = mainClipSpeedDraft {
                         mainClipSpeedControls(draft)
                     } else {
-                        Text("클립을 다시 선택해 주세요.").font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                        Text(FrameLocalization.text("클립을 다시 선택해 주세요.")).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     }
                 case .rotation:
                     if let draft = mainClipRotationDraft {
@@ -413,7 +413,7 @@ extension EditorView {
                                 emphasized: Bool = false, multilineTitle: Bool = false, applied: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive, multilineTitle: multilineTitle, applied: applied)
-        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(title)))
+        }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(title)))
             .accessibilityValue(applied ? FrameLocalization.text("적용됨") : "")
     }
 
@@ -891,8 +891,8 @@ extension EditorView {
                 Text("\(Int(advancedProgress*100))%").monospacedDigit().font(.title3)
             } else { ProgressView().tint(AppTheme.accent) }
             Text(FrameLocalization.format("%@ 처리 중", advancedProcessing ?? FrameLocalization.text("편집"))).font(.headline)
-            Text("원본을 보존하며 편집 데이터를 준비하고 있습니다.").font(.footnote).foregroundStyle(AppTheme.secondaryText)
-            Button("취소") { advancedTask?.cancel() }.buttonStyle(.bordered)
+            Text(FrameLocalization.text("원본을 보존하며 편집 데이터를 준비하고 있습니다.")).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            Button(FrameLocalization.text("취소")) { advancedTask?.cancel() }.buttonStyle(.bordered)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).background(AppTheme.background)
     }
 
@@ -1011,7 +1011,7 @@ extension EditorView {
     func advancedVisualScopeFooter(_ draft: AdvancedVisualDraft) -> some View {
         if draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
             HStack(spacing: 8) {
-                Text(draft.allClips ? FrameLocalization.text("모든 클립") : FrameLocalization.text("현재 클립"))
+                Text(verbatim: draft.allClips ? FrameLocalization.text("모든 클립") : FrameLocalization.text("현재 클립"))
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 AllClipsScopeButton(isOn: draft.allClips) {

@@ -183,13 +183,13 @@ extension EditorView {
         Group {
             if textDictation.isBusy {
                 // 키보드 편집은 잠그되, 실시간 음성 결과는 일반 Text로 직접 렌더링합니다.
-                Text(titleDraft.isEmpty ? FrameLocalization.text("여기에 입력") : titleDraft)
+                Text(verbatim: titleDraft.isEmpty ? FrameLocalization.text("여기에 입력") : titleDraft)
                     .foregroundStyle(titleDraft.isEmpty ? AppTheme.secondaryText : Color.primary)
                     .lineLimit(3)
                     .truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                TextField("여기에 입력", text: Binding(
+                TextField(FrameLocalization.text("여기에 입력"), text: Binding(
                     get: { titleDraft },
                     set: { value in
                         guard !textDictation.isBusy else { return }
@@ -207,8 +207,8 @@ extension EditorView {
 
     private var textDictationLanguageControls: some View {
         HStack(spacing: 8) {
-            Text(textDictation.phase == .listening ? FrameLocalization.text("듣는 중…") :
-                 textDictation.phase == .preparing ? textDictation.preparationStatus :
+            Text(verbatim: textDictation.phase == .listening ? FrameLocalization.text("듣는 중…") :
+                 textDictation.phase == .preparing ? FrameLocalization.text(textDictation.preparationStatus) :
                  textDictation.phase == .finishing ? FrameLocalization.text("마지막 음성 인식 중…") : FrameLocalization.text("말해서 텍스트 입력"))
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 .accessibilityIdentifier("editor.textDictation.status")
@@ -218,7 +218,7 @@ extension EditorView {
                 showTextDictationLanguagePicker = true
             } label: {
                 Label(textDictationLanguage.isEmpty ? FrameLocalization.text("시스템 언어") :
-                      Locale.current.localizedString(forIdentifier: textDictationLanguage) ?? textDictationLanguage,
+                      FrameLocalization.currentLocale.localizedString(forIdentifier: textDictationLanguage) ?? textDictationLanguage,
                       systemImage: "globe")
                     .font(.system(size: 11, weight: .semibold)).lineLimit(1)
                     .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
@@ -282,7 +282,7 @@ extension EditorView {
                         .accessibilityIdentifier("editor.textDictation.error")
                 }
                 if textUsesSoftwareKeyboardLayout {
-                    Button("키보드 닫기") { textFocused = false }
+                    Button(FrameLocalization.text("키보드 닫기")) { textFocused = false }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
                 }
@@ -307,25 +307,25 @@ extension EditorView {
                                 onSelect: selectTextFont, search: $browseMemory.font.query, browseMemory: $browseMemory)
             }
         }
-        .alert("사용자 지정 색상", isPresented: $showTextHexEditor) {
+        .alert(FrameLocalization.text("사용자 지정 색상"), isPresented: $showTextHexEditor) {
             TextField("RRGGBB", text: $textHexDraft)
                 .textInputAutocapitalization(.characters).autocorrectionDisabled()
-            Button("취소", role: .cancel) {}
-            Button("적용") {
+            Button(FrameLocalization.text("취소"), role: .cancel) {}
+            Button(FrameLocalization.text("적용")) {
                 if let hex = OverlayArtwork.normalizedHex(textHexDraft) {
                     applyTextColor(hex, background: textColorTarget == "배경색")
                 }
             }.disabled(OverlayArtwork.normalizedHex(textHexDraft) == nil)
         } message: {
-            Text("6자리 HEX 색상 코드를 입력하세요. 예: #FF6347")
+            Text(FrameLocalization.text("6자리 HEX 색상 코드를 입력하세요. 예: #FF6347"))
         }
-        .alert("스타일 프리셋 저장", isPresented: $showTextPresetName) {
-            TextField("프리셋 이름", text: $textPresetName)
-            Button("취소", role: .cancel) {}
-            Button("저장") { saveCurrentTextPreset() }
+        .alert(FrameLocalization.text("스타일 프리셋 저장"), isPresented: $showTextPresetName) {
+            TextField(FrameLocalization.text("프리셋 이름"), text: $textPresetName)
+            Button(FrameLocalization.text("취소"), role: .cancel) {}
+            Button(FrameLocalization.text("저장")) { saveCurrentTextPreset() }
                 .disabled(textPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
-            Text("텍스트 내용과 타이밍은 저장하지 않습니다. 가져온 글꼴은 원본 프로젝트에서만 재사용됩니다.")
+            Text(FrameLocalization.text("텍스트 내용과 타이밍은 저장하지 않습니다. 가져온 글꼴은 원본 프로젝트에서만 재사용됩니다."))
         }
         .sheet(isPresented: $showTextBatchSheet) {
             if let source = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
@@ -346,7 +346,7 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 5) {
                 content()
-                Text(LocalizedStringKey(label)).font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .regular))
+                Text(FrameLocalization.text(label)).font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .regular))
                     .lineLimit(1)
             }
             .padding(.horizontal, 10).frame(minWidth: EditorPlatformUI.sample(58), minHeight: EditorPlatformUI.sample(58))
@@ -355,7 +355,7 @@ extension EditorView {
                         in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
-        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(label)))
+        }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(label)))
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -431,7 +431,7 @@ extension EditorView {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 16, weight: .medium))
-                Text(LocalizedStringKey(label)).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                Text(FrameLocalization.text(label)).font(.system(size: 10, weight: .medium)).lineLimit(1)
             }.frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
                 .background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
@@ -464,7 +464,7 @@ extension EditorView {
 
             if background && !transparent {
                 HStack(spacing: 10) {
-                    Text("배경 불투명도").font(.system(size: 12, weight: .medium))
+                    Text(FrameLocalization.text("배경 불투명도")).font(.system(size: 12, weight: .medium))
                     Slider(value: Binding(
                         get: { Double(OverlayArtwork.textBackgroundColor(for: item).cgColor.alpha) },
                         set: { value in updateTextDraft { $0.textBackgroundOpacity = value } }),
@@ -574,26 +574,26 @@ extension EditorView {
         VStack(spacing: 7) {
             HStack(spacing: 10) {
                 Button { showTextFontBrowser = true } label: {
-                    Label("모든 글꼴", systemImage: "list.bullet").font(.system(size: 12, weight: .semibold))
+                    Label(FrameLocalization.text("모든 글꼴"), systemImage: "list.bullet").font(.system(size: 12, weight: .semibold))
                         .frame(minHeight: 40)
                 }.foregroundStyle(AppTheme.primaryText)
                 Spacer()
                 Button { beginFontImport(for: item) } label: {
-                    Label("글꼴 가져오기", systemImage: "square.and.arrow.down")
+                    Label(FrameLocalization.text("글꼴 가져오기"), systemImage: "square.and.arrow.down")
                         .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 10)
                         .frame(minHeight: 40).foregroundStyle(AppTheme.accent)
                         .background(AppTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-                }.accessibilityHint("TTF 또는 OTF 파일 선택")
+                }.accessibilityHint(FrameLocalization.text("TTF 또는 OTF 파일 선택"))
             }.padding(.horizontal, 12).padding(.top, 4)
             if let name = item.fontName, item.fontFile != nil {
                 let title = importedTextFonts.first(where: { $0.matches(item) })?.title ?? name
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
-                    Text("가져온 글꼴 · \(title)").lineLimit(1)
+                    Text(FrameLocalization.format("가져온 글꼴 · %@", title)).lineLimit(1)
                     Spacer(minLength: 0)
                 }.font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
                 if ProjectFont.hasMissingLetterGlyphs(in: item.text ?? "", fontName: name) {
-                    Label("이 글꼴에 없는 문자(예: 한글)는 시스템 글꼴로 표시될 수 있어요.", systemImage: "info.circle")
+                    Label(FrameLocalization.text("이 글꼴에 없는 문자(예: 한글)는 시스템 글꼴로 표시될 수 있어요."), systemImage: "info.circle")
                         .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
                 }
@@ -602,7 +602,7 @@ extension EditorView {
                 LazyHStack(spacing: 8) {
                     ForEach(quickTextFonts(item)) { choice in
                         textOption(choice.title, selected: choice.matches(item), action: { selectTextFont(choice) }) {
-                            Text("Aa가").font(choice.name.map { Font.custom($0, size: 21) } ?? Font.system(size: 21, weight: .bold))
+                            Text(FrameLocalization.text("Aa가")).font(choice.name.map { Font.custom($0, size: 21) } ?? Font.system(size: 21, weight: .bold))
                                 .lineLimit(1)
                         }.frame(maxWidth: 140).id(choice.id)
                     }
@@ -649,12 +649,12 @@ extension EditorView {
         let recent = EditorRecentUsage.ordered(choices, ids: recentIDs(scope), id: { $0.1 })
         let ordered = EditorRecentUsage.prioritized(choices, ids: recentIDs(scope), id: { $0.1 })
         if !recent.isEmpty {
-            Text("최근 사용").font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+            Text(FrameLocalization.text("최근 사용")).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
         }
         ForEach(ordered, id: \.1) { label, value, icon in
             if !recent.isEmpty, value == ordered.dropFirst(recent.count).first?.1 {
                 Divider().frame(height: 38)
-                Text("전체").font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                Text(FrameLocalization.text("전체")).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
             }
             EditorAnimationChoiceTile(title: label, icon: icon, selected: (current ?? "none") == value) {
                 let selected = value == "none" ? nil : value
@@ -721,7 +721,7 @@ extension EditorView {
     func designChoice(_ title: String, _ choices: [(String, String)], value: String,
                       change: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold))
+            Text(FrameLocalization.text(title)).font(.system(size: 12, weight: .semibold))
             HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                 ForEach(choices, id: \.1) { label, key in
                     textSegment(label, selected: value == key) { change(key) }
@@ -803,7 +803,7 @@ extension EditorView {
             designChoice("글꼴 굵기", [("기본", "original"), ("보통", "regular"), ("중간", "medium"), ("굵게", "bold"), ("매우 굵게", "heavy")], value: d.weight) {
                 value in updateTextDesign { $0.weight = value }
             }
-            Text("가져온 글꼴의 굵기는 해당 글꼴이 지원하는 경우에만 변경됩니다.")
+            Text(FrameLocalization.text("가져온 글꼴의 굵기는 해당 글꼴이 지원하는 경우에만 변경됩니다."))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
@@ -812,7 +812,7 @@ extension EditorView {
         let d = item.textDesign ?? TextDesign()
         return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             designValue("글자 불투명도", d, \.fillOpacity, 0...1)
-            Toggle("글자 그라데이션", isOn: Binding(get: { d.textGradient }, set: { value in updateTextDesign { $0.textGradient = value } }))
+            Toggle(FrameLocalization.text("글자 그라데이션"), isOn: Binding(get: { d.textGradient }, set: { value in updateTextDesign { $0.textGradient = value } }))
                 .tint(AppTheme.accent)
             if d.textGradient {
                 designColor("그라데이션 끝 색상", d, \.textGradientEnd, fallback: "FFB36B")
@@ -827,7 +827,7 @@ extension EditorView {
             designChoice("배경 영역", [("상자", "box"), ("내용", "tight"), ("줄 단위", "lines")], value: d.backgroundRegion) {
                 value in updateTextDesign { $0.backgroundRegion = value }
             }
-            Text("고정 상자는 내부 여백이 바뀌며, 내용·줄 단위 배경에서는 배경의 폭도 함께 변합니다.")
+            Text(FrameLocalization.text("고정 상자는 내부 여백이 바뀌며, 내용·줄 단위 배경에서는 배경의 폭도 함께 변합니다."))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             designChoice("패딩 조절 · 기준 크기", [("기본", "basic"), ("상세", "detail")],
                          value: textPaddingDetailed ? "detail" : "basic") { textPaddingDetailed = $0 == "detail" }
@@ -853,9 +853,9 @@ extension EditorView {
     func textBackgroundBorderPanel(_ d: TextDesign) -> some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             Divider()
-            Text("배경 테두리").font(.system(size: 12, weight: .semibold))
+            Text(FrameLocalization.text("배경 테두리")).font(.system(size: 12, weight: .semibold))
             designValue("두께 · 글자 크기 기준", d, \.borderWidth, 0...0.5, step: 0.005, multiplier: 100, format: "%.1f%%")
-            Text("테두리는 배경 안쪽으로 그려지며 글자 크기와 배경 크기는 유지됩니다.")
+            Text(FrameLocalization.text("테두리는 배경 안쪽으로 그려지며 글자 크기와 배경 크기는 유지됩니다."))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             if d.borderWidth > 0 {
                 designColor("테두리 색상", d, \.borderColor, fallback: "FFFFFF")
@@ -867,7 +867,7 @@ extension EditorView {
     func textBackgroundGradientPanel(_ d: TextDesign) -> some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
             Divider()
-            Toggle("배경 그라데이션", isOn: Binding(get: { d.backgroundGradient }, set: { value in
+            Toggle(FrameLocalization.text("배경 그라데이션"), isOn: Binding(get: { d.backgroundGradient }, set: { value in
                 updateTextDraft { item in
                     var design = item.textDesign ?? TextDesign()
                     design.backgroundGradient = value
@@ -894,7 +894,7 @@ extension EditorView {
                          value: item.textAlignment ?? "center") { value in updateTextDraft { $0.textAlignment = value } }
             designChoice("세로 정렬", [("위", "top"), ("가운데", "center"), ("아래", "bottom")],
                          value: item.textDesign?.verticalAlignment ?? "center") { value in updateTextDesign { $0.verticalAlignment = value } }
-            Text("세로 정렬은 최소 높이를 지정했을 때 여유 공간을 조절합니다.")
+            Text(FrameLocalization.text("세로 정렬은 최소 높이를 지정했을 때 여유 공간을 조절합니다."))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
@@ -938,10 +938,10 @@ extension EditorView {
                 value in updateTextDesign { $0.wrapping = value }
             }
             if clipsVertically {
-                Label("캔버스 밖은 출력에서 잘립니다.", systemImage: "exclamationmark.triangle")
+                Label(FrameLocalization.text("캔버스 밖은 출력에서 잘립니다."), systemImage: "exclamationmark.triangle")
                     .font(.caption2).foregroundStyle(.orange)
             }
-            Text("글자 크기는 유지됩니다. 사용자 지정 너비는 줄바꿈 기준이며, 높이는 내용에 맞게 늘어납니다. 캔버스 밖은 출력에서 잘립니다.")
+            Text(FrameLocalization.text("글자 크기는 유지됩니다. 사용자 지정 너비는 줄바꿈 기준이며, 높이는 내용에 맞게 늘어납니다. 캔버스 밖은 출력에서 잘립니다."))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
@@ -949,13 +949,13 @@ extension EditorView {
     func textOutlineDesignPanel(_ item: CanvasOverlay) -> some View {
         let d = item.textDesign ?? TextDesign()
         return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            Toggle("외곽선", isOn: Binding(get: { item.outline == true }, set: { value in updateTextDraft { $0.outline = value } }))
+            Toggle(FrameLocalization.text("외곽선"), isOn: Binding(get: { item.outline == true }, set: { value in updateTextDraft { $0.outline = value } }))
                 .tint(AppTheme.accent)
             if item.outline == true {
                 designColor("외곽선 색상", d, \.outlineColor, fallback: "000000")
                 designValue("외곽선 두께", d, \.outlineWidth, 0...20, step: 0.1, multiplier: 1, format: "%.1f%%")
                 designValue("외곽선 불투명도", d, \.outlineOpacity, 0...1)
-                Toggle("이중 외곽선", isOn: Binding(get: { d.secondOutline }, set: { value in updateTextDesign { $0.secondOutline = value } }))
+                Toggle(FrameLocalization.text("이중 외곽선"), isOn: Binding(get: { d.secondOutline }, set: { value in updateTextDesign { $0.secondOutline = value } }))
                     .tint(AppTheme.accent)
                 if d.secondOutline {
                     designColor("바깥 외곽선 색상", d, \.secondOutlineColor, fallback: "FFFFFF")
@@ -968,7 +968,7 @@ extension EditorView {
     func textShadowDesignPanel(_ item: CanvasOverlay) -> some View {
         let d = item.textDesign ?? TextDesign()
         return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            Toggle("그림자", isOn: Binding(get: { item.textShadow == true }, set: { value in updateTextDraft { $0.textShadow = value } }))
+            Toggle(FrameLocalization.text("그림자"), isOn: Binding(get: { item.textShadow == true }, set: { value in updateTextDraft { $0.textShadow = value } }))
                 .tint(AppTheme.accent)
             if item.textShadow == true {
                 designColor("그림자 색상", d, \.shadowColor, fallback: "000000")
@@ -994,7 +994,7 @@ extension EditorView {
                 textDesignSlider("원형 반경", value: d.circleRadius ?? 1, range: 1...3, multiplier: 100, resetValue: 1) {
                     value in updateTextDesign { $0.circleRadius = value }
                 }
-                Text("직접 입력한 여러 줄은 동심원으로 배치됩니다. 원형과 상자는 글자 크기에 맞춰 확장됩니다.")
+                Text(FrameLocalization.text("직접 입력한 여러 줄은 동심원으로 배치됩니다. 원형과 상자는 글자 크기에 맞춰 확장됩니다."))
                     .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             } else {
                 designValue("곡률", d, \.curvature, -1...1)
@@ -1002,7 +1002,7 @@ extension EditorView {
             textDesignSlider("글자 각도", value: d.glyphTilt ?? 0, range: -45...45, step: 1, format: "%.0f°", resetValue: 0) {
                 value in updateTextDesign { $0.glyphTilt = value }
             }
-            Text("곡선, 글자 각도, 외곽선 및 그라데이션을 함께 사용할 수 있습니다.")
+            Text(FrameLocalization.text("곡선, 글자 각도, 외곽선 및 그라데이션을 함께 사용할 수 있습니다."))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
             .padding(.top, EditorInlinePanelMetrics.contentTop)
@@ -1031,14 +1031,14 @@ extension EditorView {
         return VStack(alignment: .leading, spacing: 12) {
             Divider()
             HStack {
-                Text("내 스타일").font(.system(size: 12, weight: .semibold))
+                Text(FrameLocalization.text("내 스타일")).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Button { textPresetName = ""; showTextPresetName = true } label: {
-                    Label("내 스타일에 저장", systemImage: "plus").frame(minHeight: 44)
+                    Label(FrameLocalization.text("내 스타일에 저장"), systemImage: "plus").frame(minHeight: 44)
                 }.foregroundStyle(AppTheme.accent)
             }
             if presets.isEmpty {
-                Text("현재 서식을 저장하면 다음 프로젝트에서도 사용할 수 있어요.")
+                Text(FrameLocalization.text("현재 서식을 저장하면 다음 프로젝트에서도 사용할 수 있어요."))
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
             } else {
                 ForEach(presets) { preset in
@@ -1054,7 +1054,7 @@ extension EditorView {
                                 Image(uiImage: OverlayArtwork.previewImage(for: preset.style(for: project.id),
                                     size: CGSize(width: 90, height: 48), fontSize: 18))
                                     .resizable().scaledToFit().frame(width: EditorPlatformUI.sample(64), height: EditorPlatformUI.sample(38))
-                                Text(preset.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                Text(verbatim: preset.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
                                 Spacer()
                             }.frame(minHeight: 44)
                         }
@@ -1070,11 +1070,11 @@ extension EditorView {
             Button {
                 textBatchSelection = Set(captions.map(\.id)); showTextBatchSheet = true
             } label: {
-                Label("다른 자막에 스타일 적용", systemImage: "checklist")
+                Label(FrameLocalization.text("다른 자막에 스타일 적용"), systemImage: "checklist")
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
             }.disabled(captions.isEmpty)
-            Text("현재 스타일을 선택한 자막에 적용합니다. 내용·표시 시간·위치·키프레임은 유지하며 잠김·숨김 자막은 제외합니다.")
+            Text(FrameLocalization.text("현재 스타일을 선택한 자막에 적용합니다. 내용·표시 시간·위치·키프레임은 유지하며 잠김·숨김 자막은 제외합니다."))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
@@ -1103,6 +1103,7 @@ extension EditorView {
 // 텍스트 편집과 자막 번역에서 동일한 색상 컨트롤을 사용합니다.
 // 원본 유지/기본값의 의미와 프로젝트 반영 시점은 호출자가 결정합니다.
 struct SharedTextColorControls: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let current: UIColor
     let transparent: Bool
     let selectedHex: String
@@ -1113,19 +1114,20 @@ struct SharedTextColorControls: View {
     let onReset: () -> Void
 
     var body: some View {
+        let _ = frameDisplayLocale
         HStack(spacing: 10) {
-            ColorPicker("사용자 지정", selection: Binding(
+            ColorPicker(FrameLocalization.text("사용자 지정"), selection: Binding(
                 get: { Color(uiColor: transparent ? UIColor.white : current.withAlphaComponent(1)) },
                 set: { color in
                     if let hex = OverlayArtwork.hexString(for: UIColor(color)) { onColor(hex) }
                 }), supportsOpacity: false)
                 .font(.system(size: 12, weight: .medium))
             Button(action: onHex) {
-                Text(transparent ? "HEX" : "#\(selectedHex)").font(.system(size: 11, design: .monospaced))
+                Text(verbatim: transparent ? "HEX" : "#\(selectedHex)").font(.system(size: 11, design: .monospaced))
                     .padding(8).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-            }.buttonStyle(.plain).accessibilityLabel("HEX 색상 코드 입력")
+            }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("HEX 색상 코드 입력"))
             Button(action: onReset) {
-                Text(LocalizedStringKey(resetLabel)).font(.system(size: 12, weight: .semibold))
+                Text(FrameLocalization.text(resetLabel)).font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(isReset ? AppTheme.accent : AppTheme.secondaryText)
                     .frame(minHeight: 36)
             }.buttonStyle(.plain)
@@ -1135,6 +1137,7 @@ struct SharedTextColorControls: View {
 }
 
 struct SharedTextColorSwatches: View {
+    @Environment(\.locale) private var frameDisplayLocale
     static let palette = [
         "FFFFFF", "FAFAFA", "E7E7E7", "B9B9B9", "808080", "414141", "1F1F1F", "000000",
         "FF334F", "FF5E75", "C9184A", "8B1538", "FF8C42", "FFB36B",
@@ -1151,6 +1154,7 @@ struct SharedTextColorSwatches: View {
     var onTransparent: () -> Void = {}
 
     var body: some View {
+        let _ = frameDisplayLocale
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHGrid(rows: [GridItem(.fixed(38), spacing: 5), GridItem(.fixed(38), spacing: 5)], spacing: 7) {
                 if allowsTransparent {
@@ -1160,7 +1164,7 @@ struct SharedTextColorSwatches: View {
                             Image(systemName: "nosign").font(.system(size: 18, weight: .medium)).foregroundStyle(AppTheme.primaryText)
                         }.frame(width: 34, height: 34)
                             .overlay(Circle().strokeBorder(transparent ? AppTheme.accent : AppTheme.line, lineWidth: transparent ? 2 : 1))
-                    }.buttonStyle(.plain).accessibilityLabel("배경 없음")
+                    }.buttonStyle(.plain).accessibilityLabel(FrameLocalization.text("배경 없음"))
                         .accessibilityAddTraits(transparent ? .isSelected : []).id("transparent")
                 }
                 ForEach(Self.palette, id: \.self) { hex in
@@ -1182,6 +1186,7 @@ struct SharedTextColorSwatches: View {
 
 // The advanced color controls reuse the same palette, custom color and HEX controls.
 private struct TextDesignColorField: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     let hex: String
     let fallback: String
@@ -1190,8 +1195,9 @@ private struct TextDesignColorField: View {
     @State private var hexDraft = ""
 
     var body: some View {
+        let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: 6) {
-            Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold))
+            Text(FrameLocalization.text(title)).font(.system(size: 12, weight: .semibold))
             SharedTextColorControls(current: OverlayArtwork.color(hex: hex) ?? .white,
                 transparent: false, selectedHex: hex, resetLabel: "기본값", isReset: hex == fallback,
                 onColor: change, onHex: { hexDraft = hex; showHex = true }, onReset: { change(fallback) })
@@ -1200,20 +1206,22 @@ private struct TextDesignColorField: View {
                 .frame(height: 83)
         }.alert(FrameLocalization.format("%@ HEX 색상", FrameLocalization.text(title)), isPresented: $showHex) {
             TextField("RRGGBB", text: $hexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
-            Button("취소", role: .cancel) {}
-            Button("적용") { if let value = OverlayArtwork.normalizedHex(hexDraft) { change(value) } }
+            Button(FrameLocalization.text("취소"), role: .cancel) {}
+            Button(FrameLocalization.text("적용")) { if let value = OverlayArtwork.normalizedHex(hexDraft) { change(value) } }
                 .disabled(OverlayArtwork.normalizedHex(hexDraft) == nil)
         }
     }
 }
 
 private struct TextStyleBatchSheet: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let items: [CanvasOverlay]
     @Binding var selection: Set<UUID>
     let apply: () -> Void
     let cancel: () -> Void
 
     var body: some View {
+        let _ = frameDisplayLocale
         VStack(spacing: 0) {
             EditorWorkspaceHeader(title: "자막 서식 일괄 적용", subtitle: FrameLocalization.format("%lld개 선택", selection.count)) {
                 EditorHeaderActionButton(.cancel, label: "취소", action: cancel)
@@ -1221,9 +1229,9 @@ private struct TextStyleBatchSheet: View {
                 EditorHeaderActionButton(.confirm, label: "적용", action: apply).disabled(selection.isEmpty)
             }
             HStack {
-                Button("전체 선택") { selection = Set(items.map(\.id)) }
+                Button(FrameLocalization.text("전체 선택")) { selection = Set(items.map(\.id)) }
                 Spacer()
-                Button("전체 해제") { selection.removeAll() }
+                Button(FrameLocalization.text("전체 해제")) { selection.removeAll() }
             }.font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent).padding()
             List(items) { item in
                 Button {
@@ -1233,15 +1241,15 @@ private struct TextStyleBatchSheet: View {
                         Image(systemName: selection.contains(item.id) ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(selection.contains(item.id) ? AppTheme.accent : AppTheme.secondaryText)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.text ?? "").lineLimit(2)
-                            Text((item.visibleFrom ?? 0).timeLabel + " · " + FrameLocalization.text(item.subtitleRole == "translation" ? FrameLocalization.text("번역") : FrameLocalization.text("자막")))
+                            Text(verbatim: item.text ?? "").lineLimit(2)
+                            Text(verbatim: (item.visibleFrom ?? 0).timeLabel + " · " + FrameLocalization.text(item.subtitleRole == "translation" ? "번역" : "자막"))
                                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
                         }
                         Spacer()
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }.listStyle(.plain)
-            Text("편집기의 확인 버튼을 눌러야 프로젝트에 저장됩니다.")
+            Text(FrameLocalization.text("편집기의 확인 버튼을 눌러야 프로젝트에 저장됩니다."))
                 .font(.caption).foregroundStyle(AppTheme.secondaryText).padding()
         }.background(AppTheme.background)
     }

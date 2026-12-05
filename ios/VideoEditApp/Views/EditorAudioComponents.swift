@@ -130,6 +130,7 @@ struct TimelineAudioAnnotationsView: View {
 
 // 재생 위치에 따라 실제 파형의 색상과 커서를 갱신합니다.
 struct AudioWaveformScrubber: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let url: URL
     let sourceStart: Double
     let sourceLength: Double
@@ -165,6 +166,7 @@ struct AudioWaveformScrubber: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         GeometryReader { geometry in
             let p = displayedProgress
             ZStack(alignment: .leading) {
@@ -203,7 +205,7 @@ struct AudioWaveformScrubber: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("오디오 파형 재생 위치")
+            .accessibilityLabel(FrameLocalization.text("오디오 파형 재생 위치"))
             .accessibilityValue(FrameLocalization.format("%@퍼센트", String(describing: Int(displayedProgress * 100))))
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -217,6 +219,7 @@ struct AudioWaveformScrubber: View {
 
 // 슬라이더를 움직이는 동안 수치만 갱신하고 손을 뗄 때 한 번만 프로젝트를 수정합니다.
 struct AudioValueSlider: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     let value: Double
     let bounds: ClosedRange<Double>
@@ -233,6 +236,7 @@ struct AudioValueSlider: View {
         return min(bounds.upperBound, max(bounds.lowerBound, candidate.isFinite ? candidate : bounds.lowerBound))
     }
     var body: some View {
+        let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: 4) {
             if showReset {
                 EditorResetRow {
@@ -241,7 +245,7 @@ struct AudioValueSlider: View {
                 }
             }
             HStack {
-                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .medium))
+                Text(FrameLocalization.text(title)).font(.system(size: 12, weight: .medium))
                 Spacer()
                 EditorNumericValueButton(label: title,value: displayed,range: bounds,format: "%.0f%%",multiplier: 100,
                     displayText: format(displayed),resetValue: resetValue,onChange: { next in
@@ -259,13 +263,14 @@ struct AudioValueSlider: View {
                     editing = false; draft = nil
                     if abs(next - value) > 0.0001 { commit(next) }
                 }
-            }).tint(AppTheme.accent).accessibilityLabel(Text(LocalizedStringKey(title)))
+            }).tint(AppTheme.accent).accessibilityLabel(Text(FrameLocalization.text(title)))
         }
     }
 }
 
 // 실제 파형 위에 음량의 시작/끝 변화 구간을 표시합니다.
 struct AudioFadeSettings: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let range: AudioEditorRange
     let url: URL
     let playhead: Double
@@ -316,27 +321,28 @@ struct AudioFadeSettings: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            Text("페이드 파형").font(.system(size: 13, weight: .semibold))
+            Text(FrameLocalization.text("페이드 파형")).font(.system(size: 13, weight: .semibold))
             waveform
             HStack {
-                Text(range.start.timeLabel); Spacer(); Text(range.end.timeLabel)
+                Text(verbatim: range.start.timeLabel); Spacer(); Text(verbatim: range.end.timeLabel)
             }.font(.caption2.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
-            Text("회색: 원본 · 색상: 페이드 적용 · 손잡이를 좌우로 이동")
+            Text(FrameLocalization.text("회색: 원본 · 색상: 페이드 적용 · 손잡이를 좌우로 이동"))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             HStack(spacing: 8) {
-                Button("시작 듣기", systemImage: "play.circle") { audition(true) }
-                Button("종료 듣기", systemImage: "play.circle") { audition(false) }
+                Button(FrameLocalization.text("시작 듣기"), systemImage: "play.circle") { audition(true) }
+                Button(FrameLocalization.text("종료 듣기"), systemImage: "play.circle") { audition(false) }
                 Spacer(minLength: 0)
             }.font(.system(size: 12, weight: .medium)).buttonStyle(.bordered)
              .tint(AppTheme.accent).disabled(!playbackReady || draftIn != nil || draftOut != nil)
-            Toggle("선택 오디오만 듣기", isOn: Binding(get: { solo }, set: { _ in toggleSolo() }))
+            Toggle(FrameLocalization.text("선택 오디오만 듣기"), isOn: Binding(get: { solo }, set: { _ in toggleSolo() }))
                 .tint(AppTheme.accent).disabled(!playbackReady)
             Divider()
             fadeSlider(leading: true)
             Divider()
             fadeSlider(leading: false)
-            Text("길이와 곡선은 손을 떼거나 확인할 때 소리에 적용됩니다. 두 구간의 합은 클립 길이를 넘지 않습니다.")
+            Text(FrameLocalization.text("길이와 곡선은 손을 떼거나 확인할 때 소리에 적용됩니다. 두 구간의 합은 클립 길이를 넘지 않습니다."))
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
          .onChange(of: handleDragging) { _, active in
@@ -407,7 +413,7 @@ struct AudioFadeSettings: View {
         let value = leading ? incoming : outgoing
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold))
+                Text(FrameLocalization.text(title)).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 EditorNumericValueButton(label: title, value: value, range: 0...limit,
                     format: "%.2f초", multiplier: 1, resetValue: 0, onChange: { apply($0, leading: leading) })
@@ -419,11 +425,11 @@ struct AudioFadeSettings: View {
             }), in: 0...limit, step: min(0.01,limit), onEditingChanged: { active in
                 if leading { editingIn = active } else { editingOut = active }
                 if !active { finish(leading) }
-            }).tint(AppTheme.accent).disabled(maximum(leading) <= 0).accessibilityLabel(Text(LocalizedStringKey(title)))
-            Picker("곡선", selection: Binding(get: { leading ? inCurve : outCurve }, set: { curve in
+            }).tint(AppTheme.accent).disabled(maximum(leading) <= 0).accessibilityLabel(Text(FrameLocalization.text(title)))
+            Picker(FrameLocalization.text("곡선"), selection: Binding(get: { leading ? inCurve : outCurve }, set: { curve in
                 commit(incoming, outgoing, leading ? curve : inCurve, leading ? outCurve : curve)
             })) {
-                ForEach(AudioFadeCurve.allCases) { curve in Text(LocalizedStringKey(curve.title)).tag(curve) }
+                ForEach(AudioFadeCurve.allCases) { curve in Text(FrameLocalization.text(curve.title)).tag(curve) }
             }.pickerStyle(.segmented)
         }
     }
@@ -441,6 +447,7 @@ extension EnvironmentValues {
 }
 
 struct EditorResizableSplit<Preview: View, Panel: View>: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let size: CGSize
     let storedFraction: Double
     let defaultFraction: Double
@@ -476,6 +483,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         let panelSize = available * fraction(translation ?? 0)
         let axis = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         // 동일한 preview/panel identity로 회전 중 선택·스크롤·초안 유지.
@@ -518,17 +526,19 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
                 @unknown default: break
                 }
             }
-            .accessibilityAction(named: Text("기본 크기로 복원")) { commit(CGFloat(defaultFraction)) }
+            .accessibilityAction(named: Text(FrameLocalization.text("기본 크기로 복원"))) { commit(CGFloat(defaultFraction)) }
     }
 }
 
 
 // 상세 편집 진입의 명칭과 아이콘을 모든 문맥에서 동일하게 유지합니다.
 struct EditorDetailEntry: View {
+    @Environment(\.locale) private var frameDisplayLocale
     var title = "상세 편집"
     let action: () -> Void
 
     var body: some View {
+        let _ = frameDisplayLocale
         Button(action: action) {
             Label(FrameLocalization.text(title), systemImage: "slider.horizontal.3")
                 .font(.system(size: 12, weight: .semibold))
@@ -536,12 +546,13 @@ struct EditorDetailEntry: View {
                 .foregroundStyle(AppTheme.accent)
                 .padding(.horizontal, 8).frame(minHeight: 44)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(title)))
+        }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(title)))
     }
 }
 
 // 숫자 입력은 확정한 값만 편집 초안으로 전달합니다.
 struct EditorNumericValueButton: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let label: String
     let value: Double
     let range: ClosedRange<Double>
@@ -558,11 +569,12 @@ struct EditorNumericValueButton: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         Button {
             input = String(format: "%.3f", value * multiplier)
             editing = true
         } label: {
-            Text(displayText ?? FrameLocalization.format(format, value * multiplier))
+            Text(verbatim: displayText ?? FrameLocalization.format(format, value * multiplier))
                 .font(.system(size: EditorPlatformUI.label(13), weight: .semibold, design: .monospaced))
                 .foregroundStyle(AppTheme.accent)
                 .padding(.horizontal, 8).frame(minHeight: EditorPlatformUI.control(34, 40))
@@ -606,6 +618,7 @@ struct EditorNumericValueButton: View {
 // 선택한 대상의 시간 범위만 표시합니다. 프로젝트 시간은 그대로 사용합니다.
 // 기본은 종료 시 한 번 탐색하며, 실시간 미리보기가 필요한 문맥은 스크럽 콜백을 연결합니다.
 struct EditorSelectionTimeStrip: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let range: ClosedRange<Double>
     let time: Double
     var keys: [Double] = []
@@ -640,6 +653,7 @@ struct EditorSelectionTimeStrip: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         VStack(spacing: 3) {
             GeometryReader { geo in
                 let f = fraction(displayedTime)
@@ -690,12 +704,12 @@ struct EditorSelectionTimeStrip: View {
                         })
             }.frame(height: 28)
             HStack {
-                Text(range.lowerBound.timeLabel)
+                Text(verbatim: range.lowerBound.timeLabel)
                 Spacer()
-                Text(displayedTime.timeLabel)
+                Text(verbatim: displayedTime.timeLabel)
                     .foregroundStyle(AppTheme.accent)
                 Spacer()
-                Text(range.upperBound.timeLabel)
+                Text(verbatim: range.upperBound.timeLabel)
             }.font(.system(size: 10,design: .monospaced))
         }.padding(.horizontal,10).padding(.vertical,4)
             .onChange(of: dragFraction != nil) { _, active in
@@ -714,7 +728,7 @@ struct EditorSelectionTimeStrip: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("선택 구간 시간")
+            .accessibilityLabel(FrameLocalization.text("선택 구간 시간"))
             .accessibilityValue(time.timeLabel)
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -807,6 +821,7 @@ struct EditorSingleRowActions<Content: View>: View {
 }
 
 struct EditorActionTile: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     let icon: String
     var emphasized = false
@@ -819,6 +834,7 @@ struct EditorActionTile: View {
     @Environment(\.editorSingleRowActions) private var singleRow
 
     var body: some View {
+        let _ = frameDisplayLocale
         let flat = toolbar || singleRow
         return VStack(spacing: flat ? EditorToolbarMetrics.contentSpacing : 4) {
             Image(systemName: icon).font(.system(size: flat ? EditorToolbarMetrics.iconSize : EditorPlatformUI.label(17), weight: .semibold))
@@ -831,11 +847,11 @@ struct EditorActionTile: View {
                             .accessibilityHidden(true)
                     }
                 }
-            Text(LocalizedStringKey(title)).font(.system(size: flat ? EditorToolbarMetrics.labelSize : EditorPlatformUI.label(10), weight: .medium))
+            Text(FrameLocalization.text(title)).font(.system(size: flat ? EditorToolbarMetrics.labelSize : EditorPlatformUI.label(10), weight: .medium))
                 .lineLimit(!flat && (multilineTitle || status != nil) ? 2 : 1).minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
             if let status, !flat {
-                Text(status).font(.system(size: EditorPlatformUI.label(9), weight: .medium))
+                Text(FrameLocalization.text(status)).font(.system(size: EditorPlatformUI.label(9), weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
         }
@@ -861,11 +877,13 @@ struct EditorActionGrid<Content: View>: View {
 }
 
 struct EditorActionSection<Content: View>: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     @ViewBuilder var content: () -> Content
     var body: some View {
+        let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(title)).font(.system(size: EditorPlatformUI.label(12), weight: .semibold))
+            Text(FrameLocalization.text(title)).font(.system(size: EditorPlatformUI.label(12), weight: .semibold))
                 .foregroundStyle(AppTheme.secondaryText)
             EditorActionGrid(content: content)
         }
@@ -873,6 +891,7 @@ struct EditorActionSection<Content: View>: View {
 }
 
 struct EditorTrackPanelHeader<Trailing: View>: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     let subtitle: String
     var backTitle = "전체 도구"
@@ -880,6 +899,7 @@ struct EditorTrackPanelHeader<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
+        let _ = frameDisplayLocale
         HStack(spacing: 8) {
             if backTitle == "취소" {
                 EditorHeaderActionButton(.cancel, label: backTitle, action: back)
@@ -887,8 +907,8 @@ struct EditorTrackPanelHeader<Trailing: View>: View {
                 EditorBackButton(label: backTitle, action: back)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(LocalizedStringKey(title)).font(.system(size: EditorPlatformUI.label(13), weight: .semibold)).lineLimit(1)
-                Text(LocalizedStringKey(subtitle)).font(.system(size: EditorPlatformUI.label(10)))
+                Text(FrameLocalization.text(title)).font(.system(size: EditorPlatformUI.label(13), weight: .semibold)).lineLimit(1)
+                Text(verbatim: subtitle).font(.system(size: EditorPlatformUI.label(10)))
                     .foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -899,16 +919,18 @@ struct EditorTrackPanelHeader<Trailing: View>: View {
 
 
 struct EditorControlTab: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     var icon: String? = nil
     let selected: Bool
     let action: () -> Void
 
     var body: some View {
+        let _ = frameDisplayLocale
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon { Image(systemName: icon) }
-                Text(LocalizedStringKey(title))
+                Text(FrameLocalization.text(title))
             }.font(.system(size: EditorPlatformUI.label(12), weight: selected ? .bold : .medium))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, minHeight: EditorPlatformUI.control(38, 44))
@@ -922,13 +944,15 @@ struct EditorControlTab: View {
 
 // 작업 진행 상태를 공통 글자 크기와 간격으로 표시합니다. 취소 가능한 작업만 별도 취소 동작을 제공합니다.
 struct EditorProgressStatus: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     var vertical = false
     var body: some View {
+        let _ = frameDisplayLocale
         let layout = vertical ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
             ProgressView().tint(AppTheme.accent)
-            Text(LocalizedStringKey(title)).font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
+            Text(FrameLocalization.text(title)).font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
         }.accessibilityElement(children: .combine)
     }
 }

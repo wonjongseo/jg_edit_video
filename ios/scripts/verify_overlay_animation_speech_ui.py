@@ -18,7 +18,7 @@ timeline = read("Views/EditorTimeline.swift")
 
 assert 'ForEach(["한국어", "English", "日本語"]' not in layer
 assert "AVSpeechSynthesisVoice.speechVoices()" in speech
-assert 'struct SpeechGenerationView: View' in speech and 'Picker("언어"' in speech and 'Picker("음성"' in speech
+assert 'struct SpeechGenerationView: View' in speech and 'Picker(FrameLocalization.text("언어")' in speech and 'Picker(FrameLocalization.text("음성")' in speech
 assert '.sheet(item: $speechGenerationItem)' in view
 assert 'AVSpeechSynthesisVoice(identifier: voiceIdentifier)' in writer
 assert 'beginTextMode(item, tab: "변형")' in layer

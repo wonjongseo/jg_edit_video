@@ -43,7 +43,7 @@ extension EditorView {
 
     var replayOverlayAnimationButton: some View {
         Button { restartOverlayAnimationPreview() } label: {
-            Label("효과 다시 보기", systemImage: "arrow.clockwise")
+            Label(FrameLocalization.text("효과 다시 보기"), systemImage: "arrow.clockwise")
                 .font(.system(size: 12, weight: .semibold))
         }.buttonStyle(.bordered).disabled(wantsPlayback || overlayAnimationPreviewDuration <= 0)
     }
@@ -237,8 +237,8 @@ extension EditorView {
                     } else {
                         VStack(spacing: 12) {
                             Image(systemName: "star.square").font(.system(size: 26)).foregroundStyle(AppTheme.secondaryText)
-                            Text("먼저 스티커를 선택해 주세요.").font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
-                            Button("컬렉션 열기") { stickerTab = "컬렉션" }.foregroundStyle(AppTheme.accent)
+                            Text(FrameLocalization.text("먼저 스티커를 선택해 주세요.")).font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText)
+                            Button(FrameLocalization.text("컬렉션 열기")) { stickerTab = "컬렉션" }.foregroundStyle(AppTheme.accent)
                         }.padding(20)
                     }
                     }.scrollTargetLayout().padding(.vertical, 8).frame(maxWidth: .infinity)
@@ -246,13 +246,13 @@ extension EditorView {
                     .scrollDismissesKeyboard(.interactively)
             }
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).background(AppTheme.surface)
-        .alert("스티커 색상", isPresented: $showStickerHexEditor) {
+        .alert(FrameLocalization.text("스티커 색상"), isPresented: $showStickerHexEditor) {
             TextField("RRGGBB", text: $stickerHexDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
-            Button("취소", role: .cancel) {}
-            Button("적용") {
+            Button(FrameLocalization.text("취소"), role: .cancel) {}
+            Button(FrameLocalization.text("적용")) {
                 if let hex = OverlayArtwork.normalizedHex(stickerHexDraft) { applyStickerColor(hex) }
             }.disabled(OverlayArtwork.normalizedHex(stickerHexDraft) == nil)
-        } message: { Text("6자리 HEX 색상 코드 (예: #FF6347)") }
+        } message: { Text(FrameLocalization.text("6자리 HEX 색상 코드 (예: #FF6347)")) }
     }
 
     var stickerCollection: some View {
@@ -275,31 +275,31 @@ extension EditorView {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
-                TextField("스티커 · GIF 검색", text: $browseMemory.sticker.query).font(.system(size: 13))
+                TextField(FrameLocalization.text("스티커 · GIF 검색"), text: $browseMemory.sticker.query).font(.system(size: 13))
                     .autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
                     .onSubmit { stickerSearchFocused = false }
                 if !browseMemory.sticker.query.isEmpty {
                     Button { browseMemory.sticker.query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .accessibilityLabel("검색 지우기")
+                        .accessibilityLabel(FrameLocalization.text("검색 지우기"))
                 }
                 Menu {
-                    Picker("카테고리", selection: $browseMemory.sticker.category) {
+                    Picker(FrameLocalization.text("카테고리"), selection: $browseMemory.sticker.category) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
-                            Text(LocalizedStringKey(category)).tag(category)
+                            Text(FrameLocalization.text(category)).tag(category)
                         }
                     }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease.circle")
                         .font(.system(size: 19)).foregroundStyle(AppTheme.accent)
                         .frame(minWidth: 28, minHeight: 28)
-                }.accessibilityLabel("스티커 카테고리 선택")
+                }.accessibilityLabel(FrameLocalization.text("스티커 카테고리 선택"))
             }.padding(9).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
                             Button { browseMemory.sticker.category = category } label: {
-                                Text(LocalizedStringKey(category)).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10)
+                                Text(FrameLocalization.text(category)).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10)
                                     .frame(minHeight: 34)
                                     .foregroundStyle(browseMemory.sticker.category == category ? AppTheme.accent : AppTheme.secondaryText)
                                     .background(browseMemory.sticker.category == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,
@@ -313,13 +313,13 @@ extension EditorView {
                 }
             }
             if count == 0 {
-                Text(browseMemory.sticker.category == "즐겨찾기" && browseMemory.sticker.query.isEmpty ? FrameLocalization.text("별 아이콘을 눌러 즐겨찾기를 추가하세요.") : FrameLocalization.text("표시할 스티커가 없습니다."))
+                Text(verbatim: browseMemory.sticker.category == "즐겨찾기" && browseMemory.sticker.query.isEmpty ? FrameLocalization.text("별 아이콘을 눌러 즐겨찾기를 추가하세요.") : FrameLocalization.text("표시할 스티커가 없습니다."))
                     .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).padding(18)
             } else {
                 HStack {
-                    Text("\(count)개").font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
+                    Text(FrameLocalization.format("%lld개", Int64(count))).font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
                     Spacer()
-                    Text(browseMemory.sticker.category == "GIF" ? FrameLocalization.text("선택하면 움직임을 미리 볼 수 있어요") : FrameLocalization.text("스타일로도 검색할 수 있어요")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                    Text(verbatim: browseMemory.sticker.category == "GIF" ? FrameLocalization.text("선택하면 움직임을 미리 볼 수 있어요") : FrameLocalization.text("스타일로도 검색할 수 있어요")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }
             }
         }
@@ -369,19 +369,19 @@ extension EditorView {
     var stickerImportPanel: some View {
         VStack(spacing: 10) {
             Image(systemName: "photo.on.rectangle.angled").font(.system(size: 27)).foregroundStyle(AppTheme.accent)
-            Text("나만의 스티커").font(.system(size: 15, weight: .semibold))
-            Text("PNG · JPG · GIF 등\n투명 배경과 GIF 애니메이션을 지원합니다.")
+            Text(FrameLocalization.text("나만의 스티커")).font(.system(size: 15, weight: .semibold))
+            Text(FrameLocalization.text("PNG · JPG · GIF 등\n투명 배경과 GIF 애니메이션을 지원합니다."))
                 .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
             Button {
                 pendingStickerImportError = nil
                 stickerImportError = nil
                 showStickerImporter = true
             } label: {
-                Label("파일에서 가져오기", systemImage: "folder")
+                Label(FrameLocalization.text("파일에서 가져오기"), systemImage: "folder")
                     .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 12))
             }
-            Text("최대 50MB · GIF 300프레임").font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+            Text(FrameLocalization.text("최대 50MB · GIF 300프레임")).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
         }.padding(.horizontal, 14)
     }
 
@@ -420,7 +420,7 @@ extension EditorView {
                     }
                 }
             } else {
-                Label("이모지와 가져온 이미지는 원본 색상을 유지합니다. 도형이나 오리지널 스티커의 색상을 변경할 수 있어요.", systemImage: "info.circle")
+                Label(FrameLocalization.text("이모지와 가져온 이미지는 원본 색상을 유지합니다. 도형이나 오리지널 스티커의 색상을 변경할 수 있어요."), systemImage: "info.circle")
                     .font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).padding(16)
             }
         }
@@ -493,7 +493,7 @@ extension EditorView {
                 }
             }.padding(.horizontal, 12)
 
-            Text("캔버스에서 드래그, 두 손가락 확대·회전으로도 조절할 수 있어요.")
+            Text(FrameLocalization.text("캔버스에서 드래그, 두 손가락 확대·회전으로도 조절할 수 있어요."))
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }
     }
@@ -518,12 +518,12 @@ extension EditorView {
             textAnimationTiming(item).id("timing")
             if VisualMotionChannel.transformChannels.contains(where: { item.visualTracks[$0]?.isEmpty == false }) ||
                 item.visualTracks.hasIndependentPosition {
-                Text("기존 키프레임과 선택한 효과가 함께 적용됩니다.")
+                Text(FrameLocalization.text("기존 키프레임과 선택한 효과가 함께 적용됩니다."))
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
             }
             replayOverlayAnimationButton.id("animation.replay")
-            Button("키프레임 편집", systemImage: "diamond") {
+            Button(FrameLocalization.text("키프레임 편집"), systemImage: "diamond") {
                 // 부모 초안을 중간 커밋하지 않습니다. 확인 한 번으로 전체 적용, 취소 시 부모로 복귀.
                 overlayMotionFromSticker = sticker
                 if sticker { stickerMode = false } else { textMode = false }
@@ -549,7 +549,7 @@ private struct EditorStickerPoster: View {
     var body: some View {
         Group {
             if case .emoji(let value) = entry.kind {
-                Text(value).font(.system(size: 30))
+                Text(verbatim: value).font(.system(size: 30))
             } else if let poster {
                 Image(uiImage: poster).resizable().scaledToFit()
             } else {

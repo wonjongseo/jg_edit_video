@@ -69,12 +69,12 @@ extension EditorView {
             // 실제 새 합성 준비(초기 불러오기/편집 변경)의 로딩 표시는 유지합니다.
             if trimDragClipID == nil && pipTrimID == nil && previewError == nil &&
                 previewLoading && previewStillImage == nil && (previewCanvas.width <= 0 || player.currentItem == nil) {
-                ProgressView().tint(.white).accessibilityLabel("미리보기 준비 중")
+                ProgressView().tint(.white).accessibilityLabel(FrameLocalization.text("미리보기 준비 중"))
             } else if trimDragClipID == nil && pipTrimID == nil, let previewError {
                 VStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle").font(.title2)
                     Text(FrameLocalization.text(previewError)).font(.footnote).multilineTextAlignment(.center)
-                    Button("미리보기 다시 불러오기") { refreshPreview() }
+                    Button(FrameLocalization.text("미리보기 다시 불러오기")) { refreshPreview() }
                         .buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 }.foregroundStyle(.white).padding(16)
                     .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14)).padding()
@@ -82,7 +82,7 @@ extension EditorView {
                 VStack {
                     Spacer()
                     Button { refreshPreview() } label: {
-                        Label(stillError + FrameLocalization.text(" · 다시 불러오기"), systemImage: "arrow.clockwise")
+                        Label(FrameLocalization.text(stillError) + FrameLocalization.text(" · 다시 불러오기"), systemImage: "arrow.clockwise")
                             .font(.system(size: 10, weight: .medium)).multilineTextAlignment(.center)
                             .padding(8).foregroundStyle(.white)
                             .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
@@ -91,18 +91,18 @@ extension EditorView {
                 }.padding(8)
             }
             VStack { HStack {
-                Text(canvasDisplayRatio ?? FrameLocalization.text("원본 비율")).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                Text(verbatim: canvasDisplayRatio ?? FrameLocalization.text("원본 비율")).font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .padding(7).foregroundStyle(.white).background(.black.opacity(0.6), in: Capsule())
                 Spacer(minLength: 4)
                 if showPreviewAspectControl {
                     Button { previewAspectLocked.toggle() } label: {
-                        Label("비율", systemImage: previewAspectLocked ? "lock.fill" : "lock.open")
+                        Label(FrameLocalization.text("비율"), systemImage: previewAspectLocked ? "lock.fill" : "lock.open")
                             .font(.system(size: 11,weight:.semibold))
                             .foregroundStyle(previewAspectLocked ? AppTheme.accent : .white)
                             .padding(.horizontal,8).frame(minHeight:44)
                     }.buttonStyle(.plain)
                         .disabled(previewObjectDraft != nil)
-                        .accessibilityLabel("가로세로 비율 유지")
+                        .accessibilityLabel(FrameLocalization.text("가로세로 비율 유지"))
                         .accessibilityValue(previewAspectLocked ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
                 }
                 if colorDraft != nil { colorPreviewCompareControls }
@@ -114,7 +114,7 @@ extension EditorView {
                         .frame(width: 44, height: 44)
                         .background(.black.opacity(0.45), in: Circle())
                 }.buttonStyle(.plain)
-                    .accessibilityLabel("경계선")
+                    .accessibilityLabel(FrameLocalization.text("경계선"))
                     .accessibilityValue(showCanvasBoundary ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
                     .accessibilityAddTraits(showCanvasBoundary ? .isSelected : [])
                     .accessibilityIdentifier("editor.preview.boundary")
@@ -124,7 +124,7 @@ extension EditorView {
                         .foregroundStyle(.white).frame(width: 44, height: 44)
                         .background(.black.opacity(0.45), in: Circle())
                 }.disabled(previewObjectDraft != nil || motionDraft != nil || advancedVisualDraft != nil || usesDedicatedTrackWorkspace || (audioMode && (recorder != nil || audioBusy)))
-                    .accessibilityLabel("전체 화면 미리보기")
+                    .accessibilityLabel(FrameLocalization.text("전체 화면 미리보기"))
             } }.padding(12)
         }.clipped().accessibilityIdentifier("editor.preview")
     }
@@ -453,7 +453,7 @@ extension EditorView {
         guard textMode, editingOverlay == item.id, item.text?.isEmpty == true else { return item }
         var preview = item
         // 빈 입력란에서도 스타일을 미리 확인할 수 있으며 실제 저장값은 변경하지 않습니다.
-        preview.text = "텍스트 입력"
+        preview.text = FrameLocalization.text("텍스트 입력", language: editorLocale.identifier)
         return preview
     }
 

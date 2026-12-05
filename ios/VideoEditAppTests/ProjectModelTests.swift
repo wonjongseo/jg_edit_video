@@ -895,6 +895,39 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testLocalizedDerivedLabelsAndLanguageSwitchingPreserveStorage() {
+        var clip = EditClip(fileName: "원본.mov", sourceDuration: 4, end: 4)
+        for key in ["속도 곡선", "역재생", "정지 프레임"] {
+            clip.derivedEditLabel = key
+            for language in ["en", "ja", "fr", "de", "es", "zh-Hans", "ko", "en"] {
+                let displayed = clip.displayDerivedEditLabel(language: language)
+                XCTAssertEqual(displayed, FrameLocalization.text(key, language: language))
+                if language != "ko" { XCTAssertNotEqual(displayed, key) }
+                XCTAssertEqual(clip.derivedEditLabel, key)
+                XCTAssertEqual(clip.fileName, "원본.mov")
+            }
+        }
+        let formatted = FrameLocalization.format("현재 %@ / 전체 %@", "00:01", "00:04", language: "en")
+        XCTAssertTrue(formatted.contains("00:01"))
+        XCTAssertTrue(formatted.contains("00:04"))
+        XCTAssertFalse(formatted.contains("%@"))
+        XCTAssertFalse(formatted.contains("현재"))
+    }
+
+    func testDetachedAudioLegacyLocalizedSuffixDisplaysInCurrentLanguage() {
+        let label = "영상 2 · 원본 소리"
+        for savedLanguage in FrameLocalization.supportedLanguages {
+            let previouslySaved = label + FrameLocalization.text(" · 분리됨", language: savedLanguage)
+            let cue = AudioCue(file: "audio.m4a", label: previouslySaved, start: 0, kind: "originalDetached")
+            for currentLanguage in FrameLocalization.supportedLanguages {
+                XCTAssertEqual(cue.displayLabel(language: currentLanguage),
+                    FrameLocalization.format("영상 %@ · 원본 소리", "2", language: currentLanguage)
+                    + FrameLocalization.text(" · 분리됨", language: currentLanguage))
+                XCTAssertEqual(cue.label, previouslySaved)
+            }
+        }
+    }
+
     func testLocalizationPreservesUserContentAndLocalizesGeneratedLabels() throws {
         let text = "오디오 추가"
         let overlay = CanvasOverlay(text: text, x: 0.5, y: 0.5)

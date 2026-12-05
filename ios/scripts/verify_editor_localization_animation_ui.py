@@ -30,7 +30,8 @@ assert "cache.source == animationKeyframeSource(duration: duration)" in animatio
 assert "computeConvertedAnimationTracks(duration: duration)" in animation
 assert "refreshAnimationKeyframes(duration: project.duration)" in views["EditorText"]
 assert "convertedAnimationTracks(duration: projectDuration) ?? item.visualTracks" in timeline
-assert 'Button("키프레임 편집", systemImage: "diamond")' in views["EditorStickers"]
+assert 'Button(FrameLocalization.text("키프레임 편집"), systemImage: "diamond")' in views["EditorStickers"]
+assert 'Button(FrameLocalization.text("저장 후 키프레임 편집")' not in views["EditorStickers"]
 assert 'Button("저장 후 키프레임 편집"' not in views["EditorStickers"]
 assert "overlayMotionFromSticker = sticker" in views["EditorStickers"]
 assert "overlayMotionFromSticker == true" in views["EditorPersistence"]

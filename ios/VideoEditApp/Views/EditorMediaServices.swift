@@ -303,8 +303,8 @@ final class TextDictationController: ObservableObject {
             legacyOffline: offline.map(\.identifier), modern: modern)
             .sorted {
                 if $0.offline != $1.offline { return $0.offline }
-                let a = Locale.current.localizedString(forIdentifier: $0.id) ?? $0.id
-                let b = Locale.current.localizedString(forIdentifier: $1.id) ?? $1.id
+                let a = FrameLocalization.currentLocale.localizedString(forIdentifier: $0.id) ?? $0.id
+                let b = FrameLocalization.currentLocale.localizedString(forIdentifier: $1.id) ?? $1.id
                 return a.localizedStandardCompare(b) == .orderedAscending
             }
     }
@@ -362,7 +362,7 @@ final class TextDictationController: ObservableObject {
         self.engine = engine
         let format = engine.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw NSError(domain: "FRAME.Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "사용할 수 있는 마이크 입력이 없습니다."])
+            throw NSError(domain: "FRAME.Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: FrameLocalization.text("사용할 수 있는 마이크 입력이 없습니다.")])
         }
         return (engine, format)
     }
@@ -401,7 +401,7 @@ final class TextDictationController: ObservableObject {
         } : nil
         guard let selected = exact ?? equivalent,
               let recognizer = SFSpeechRecognizer(locale: selected), recognizer.supportsOnDeviceRecognition else {
-            let name = Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
+            let name = FrameLocalization.currentLocale.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
             fail(FrameLocalization.format("%@의 기기 내 음성 인식을 사용할 수 없습니다. 설정에서 키보드/받아쓰기 언어와 Siri를 확인하거나 다른 지원 언어를 선택해 주세요.", String(describing: name)), id: id)
             return
         }
@@ -449,7 +449,7 @@ final class TextDictationController: ObservableObject {
         try checkSession(id)
         preparationStatus = "음성 인식 모델 준비 중…"
         guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else {
-            throw NSError(domain: "FRAME.Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: "지원되는 인식 오디오 형식이 없습니다."])
+            throw NSError(domain: "FRAME.Dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: FrameLocalization.text("지원되는 인식 오디오 형식이 없습니다.")])
         }
         try checkSession(id)
         let analyzer = SpeechAnalyzer(modules: modules)
@@ -462,7 +462,7 @@ final class TextDictationController: ObservableObject {
         guard let bridge = TextDictationAudioBridge(source: sourceFormat, format: analyzerFormat, input: input,
             onFailure: { [weak self] message in Task { @MainActor in self?.fail(message, id: id) } }) else {
             input.finish()
-            throw NSError(domain: "FRAME.Dictation", code: 3, userInfo: [NSLocalizedDescriptionKey: "마이크 형식 변환을 준비하지 못했습니다."])
+            throw NSError(domain: "FRAME.Dictation", code: 3, userInfo: [NSLocalizedDescriptionKey: FrameLocalization.text("마이크 형식 변환을 준비하지 못했습니다.")])
         }
         modernEndInput = { input.finish() }
         let collector = Task { [weak self] in

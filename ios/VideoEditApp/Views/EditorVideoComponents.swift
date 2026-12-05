@@ -13,11 +13,13 @@ import Vision
 // 속도는 패널에 진입한 시점의 클립을 기준으로 계산하고 완료 버튼에서만 저장합니다.
 // 배속 바 전체를 터치 영역으로 사용하고 터치 절대 위치에서 배속을 계산합니다.
 struct MainClipRateSlider: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let rate: Double
     let onChange: (Double) -> Void
     private let thumbDiameter: CGFloat = 24
 
     var body: some View {
+        let _ = frameDisplayLocale
         GeometryReader { geometry in
             let width = max(0, geometry.size.width - thumbDiameter)
             let inset = thumbDiameter / 2
@@ -48,7 +50,7 @@ struct MainClipRateSlider: View {
         }
         .frame(height: 44)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("영상 속도")
+        .accessibilityLabel(FrameLocalization.text("영상 속도"))
         .accessibilityValue(FrameLocalization.format("%.2f배", rate))
         .accessibilityAdjustableAction { direction in
             let next: Double
@@ -70,6 +72,7 @@ struct MainClipRateSlider: View {
 
 // 원본 프레임 위에서만 크롭 초안을 수정합니다. 완료하기 전에는 프로젝트를 변경하지 않습니다.
 struct MainClipCropEditor: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let url: URL
     let time: Double
     let finish: (EditClip?, Bool) -> Void
@@ -93,6 +96,7 @@ struct MainClipCropEditor: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 header
@@ -133,7 +137,7 @@ struct MainClipCropEditor: View {
 
     private var scopeFooter: some View {
         HStack(spacing: 8) {
-            Text(allClips ? FrameLocalization.text("모든 클립 · 상대 위치") : FrameLocalization.text("현재 클립"))
+            Text(verbatim: allClips ? FrameLocalization.text("모든 클립 · 상대 위치") : FrameLocalization.text("현재 클립"))
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             Spacer(minLength: 0)
             AllClipsScopeButton(isOn: allClips) { allClips.toggle() }
@@ -156,11 +160,11 @@ struct MainClipCropEditor: View {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle").font(.title2)
                 Text(FrameLocalization.text(loadError)).font(.footnote).multilineTextAlignment(.center)
-                Button("다시 시도") { self.loadError = nil; loadRevision += 1 }
+                Button(FrameLocalization.text("다시 시도")) { self.loadError = nil; loadRevision += 1 }
                     .buttonStyle(.bordered).tint(AppTheme.accent)
             }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ProgressView("영상 프레임 불러오는 중…")
+            ProgressView(FrameLocalization.text("영상 프레임 불러오는 중…"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -203,7 +207,7 @@ struct MainClipCropEditor: View {
                 .position(x: rect.midX, y: rect.midY)
                 .contentShape(Rectangle())
                 .gesture(cropDrag(horizontal: 0, vertical: 0, size: size, pixels: pixels))
-                .accessibilityLabel("크롭 영역 이동")
+                .accessibilityLabel(FrameLocalization.text("크롭 영역 이동"))
             ForEach(0..<4) { index in
                 let horizontal = index % 2 == 0 ? -1 : 1
                 let vertical = index < 2 ? -1 : 1
@@ -274,7 +278,7 @@ struct MainClipCropEditor: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("비율").font(.system(size: 12, weight: .semibold))
+                Text(FrameLocalization.text("비율")).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 let pixels = draft.region.rect(in: draft.stageSize(source: sourceSize))
                 if pixels.width > 0, pixels.height > 0 {
@@ -297,7 +301,7 @@ struct MainClipCropEditor: View {
                 action("오른쪽 90°", icon: "rotate.right") { draft.turn(clockwise: true) }
                 action("좌우 반전", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right") { draft.flip() }
             }
-            Text("모서리로 영역 조절 · 안쪽을 드래그해 이동 · 두 손가락으로 확대/축소")
+            Text(FrameLocalization.text("모서리로 영역 조절 · 안쪽을 드래그해 이동 · 두 손가락으로 확대/축소"))
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -321,7 +325,7 @@ struct MainClipCropEditor: View {
                                   style: StrokeStyle(lineWidth: 1.5, dash: preset == .free ? [3, 2] : []))
                     .frame(width: width, height: height)
                     .frame(width: 30, height: 29)
-                Text(LocalizedStringKey(preset.rawValue)).font(.system(size: 11, weight: .semibold))
+                Text(FrameLocalization.text(preset.rawValue)).font(.system(size: 11, weight: .semibold))
             }.foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .frame(width: 58, height: 60)
                 .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,

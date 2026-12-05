@@ -38,7 +38,7 @@ extension View {
     // 모바일 접근성 레이블은 유지하고 데스크톱에만 마우스 툴팁을 제공합니다.
     @ViewBuilder func editorPointerHelp(_ title: String) -> some View {
         #if targetEnvironment(macCatalyst)
-        self.help(LocalizedStringKey(title))
+        self.help(FrameLocalization.text(title))
         #else
         self
         #endif
@@ -257,6 +257,7 @@ enum AppTheme {
 // 편집 헤더의 확정/취소 버튼은 동일한 아이콘과 터치 영역을 공유합니다.
 // 실제 저장, 취소, 비활성화 조건은 호출하는 편집 화면이 결정합니다.
 struct EditorHeaderActionButton: View {
+    @Environment(\.locale) private var frameDisplayLocale
     enum Kind: Equatable { case confirm, cancel }
 
     let kind: Kind
@@ -271,6 +272,7 @@ struct EditorHeaderActionButton: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         Button(action: action) {
             Image(systemName: kind == .confirm ? "checkmark" : "xmark")
                 .font(.system(size: EditorPlatformUI.label(18), weight: .semibold))
@@ -282,18 +284,20 @@ struct EditorHeaderActionButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(LocalizedStringKey(label)))
+        .accessibilityLabel(Text(FrameLocalization.text(label)))
         .editorPointerHelp(label)
     }
 }
 
 // 전용 편집 화면은 좌측 닫기/뒤로, 중앙 제목, 우측 확정의 공통 규칙을 사용합니다.
 struct EditorBackButton: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let label: String
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
+        let _ = frameDisplayLocale
         Button(action: action) {
             Image(systemName: "chevron.left")
                 .font(.system(size: EditorPlatformUI.label(18), weight: .semibold))
@@ -301,11 +305,12 @@ struct EditorBackButton: View {
                 .frame(width: 44, height: 44)
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(label))).editorPointerHelp(label)
+        }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(label))).editorPointerHelp(label)
     }
 }
 
 struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let title: String
     var subtitle: String? = nil
     var subtitleVerbatim = false
@@ -314,14 +319,15 @@ struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
+        let _ = frameDisplayLocale
         HStack(spacing: 4) {
             leading().frame(width: sideWidth, height: 44, alignment: .leading)
             VStack(spacing: 2) {
-                Text(LocalizedStringKey(title)).font(.system(size: EditorPlatformUI.label(15), weight: .semibold))
+                Text(FrameLocalization.text(title)).font(.system(size: EditorPlatformUI.label(15), weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
                     .lineLimit(1).minimumScaleFactor(0.75)
                 if let subtitle, !subtitle.isEmpty {
-                    (subtitleVerbatim ? Text(verbatim: subtitle) : Text(LocalizedStringKey(subtitle))).font(.system(size: EditorPlatformUI.label(10)))
+                    (subtitleVerbatim ? Text(verbatim: subtitle) : Text(FrameLocalization.text(subtitle))).font(.system(size: EditorPlatformUI.label(10)))
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
@@ -334,6 +340,7 @@ struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
 
 // 모든 편집 패널에서 적용 범위의 모양과 동작을 공유합니다.
 struct AllClipsScopeButton: View {
+    @Environment(\.locale) private var frameDisplayLocale
     let isOn: Bool
     var title = "전체 적용"
     let action: () -> Void
@@ -344,10 +351,11 @@ struct AllClipsScopeButton: View {
     }
 
     var body: some View {
+        let _ = frameDisplayLocale
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: "square.stack")
-                Text(LocalizedStringKey(title)).lineLimit(1)
+                Text(FrameLocalization.text(title)).lineLimit(1)
                 Image(systemName: isOn ? "checkmark.square.fill" : "square")
             }
             .font(.system(size: 11, weight: .semibold))
@@ -359,7 +367,7 @@ struct AllClipsScopeButton: View {
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.45)
-        .accessibilityLabel(Text(LocalizedStringKey(title)))
+        .accessibilityLabel(Text(FrameLocalization.text(title)))
         .accessibilityValue(isOn ? FrameLocalization.text("켜짐") : FrameLocalization.text("꺼짐"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("editor.scope.all")
@@ -741,10 +749,12 @@ enum GIFFrames {
 
 // 공통 초기화 위치는 패널/섹션 상단 우측이며, 적용 범위는 라벨로 구분합니다.
 struct EditorResetLabel: View {
+    @Environment(\.locale) private var frameDisplayLocale
     var title: String = "초기화"
 
     var body: some View {
-        Label(LocalizedStringKey(title), systemImage: "arrow.counterclockwise")
+        let _ = frameDisplayLocale
+        Label(FrameLocalization.text(title), systemImage: "arrow.counterclockwise")
             .font(.system(size: EditorPlatformUI.label(12), weight: .semibold))
             .foregroundStyle(AppTheme.accent)
             .padding(.horizontal, 8).frame(minWidth: 44, minHeight: 44)

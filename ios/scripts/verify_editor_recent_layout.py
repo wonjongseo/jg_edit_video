@@ -47,7 +47,7 @@ print("QA-27a static wiring checks passed; XCTest, frame accuracy and Apple UI r
 library = read("Models/ProjectLibrary.swift")
 assert "struct HomeProjectCardData: Identifiable, Equatable" in home
 assert "let entries = visibleLibraryEntries" in home and "ForEach(entries)" in home and "case .local(let project): localProjectTile(projectCardData(project))" in home and "if let recent = recentCard" in home
-assert "ProjectCard(card: card)" in home and "Text(card.name)" in home
+assert "ProjectCard(card: card)" in home and "Text(verbatim: card.name)" in home
 assert "presenting: renameProjectID" in home and "isPresented: $showProjectNameEditor" in home
 assert "library.rename(projectID: projectID, to: projectName)" in home
 assert "editingNameProject" not in home
@@ -63,7 +63,7 @@ print("QA-02a static home-card content, rename target, persistence and regressio
 # QA-38: 사용자가 철회한 프로젝트 중심 홈 대신 기존 화면을 유지한다.
 assert 'Text("STUDIO")' in home and 'Label("CREATE SOMETHING"' in home
 assert 'Button { startNewProject() }' in home and '.accessibilityIdentifier("home.importVideos")' in home
-assert 'if let recent = recentCard' in home and 'Text("이어서 편집")' in home
+assert 'if let recent = recentCard' in home and 'Text(FrameLocalization.text("이어서 편집"))' in home
 assert 'aspectRatio(1.35, contentMode: .fit)' in home
 assert 'HomeProjectGridLayout' not in home and 'home.projectGrid' not in home
 assert 'importing || syncOpenTask != nil || library.indexLoadFailed' in home

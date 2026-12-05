@@ -458,3 +458,7 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 | 공통 기능 | iPhone/iPad | Mac Catalyst | Android |
 |---|---|---|---|
 | 홈 네이티브 / 일반 편집 배너 / 완료 전면 광고 | 코드 및 테스트 ID/실광고 분리 반영, 정적 검증; 실제 SDK/기기 대기 | 광고 비활성, 기존 ID 유지 및 빌드 회귀 대기 | 사용자 제공 ID 문서 기록, SDK 미연동 |
+
+## 2026-12-05 — v1.1.107 QA-44 (현지화)
+- Apple 공통 브랜치 `fix/apple-korean-hardcoding-audit`: iPhone/iPad/Mac의 앱 표시 경로·동적 문구·locale 일치, 프로젝트/사용자 텍스트 불변. 정적 통과, SDK/실화면 및 기기별 언어 전환 확인 대기.
+- Android: 동일 의미의 현지화 요구 유지, 이번 개발은 보류.

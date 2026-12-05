@@ -50,6 +50,10 @@ struct EditClip: Identifiable, Codable, Equatable {
     var advancedChroma: AdvancedChroma? = nil
     var automaticCutout: String? = nil
     var derivedEditLabel: String? = nil
+    // 저장된 편집 종류를 바꾸지 않고 현재 선택 언어로 화면에 표시합니다.
+    func displayDerivedEditLabel(language: String? = nil) -> String? {
+        derivedEditLabel.map { FrameLocalization.text($0, language: language) }
+    }
     var transitionOut: String? = nil
     var transitionTarget: UUID? = nil
     var transitionDuration: Double? = nil
