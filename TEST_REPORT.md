@@ -482,3 +482,8 @@
 ## 2026-12-05 — QA-48 공통 앱 아이콘
 - 7개 RGB 픽셀 크기/무알파/검정 외곽/원본 재생성 일치, Mac 아이콘 10개 슬롯 및 iOS 1024px, Full/Lite 앱 구성 5개와 Resources 타깃, Android 적응형 66dp 원형 안전 영역 및 런처 매니페스트 정적 검사 통과. 전체 정적 회귀 검사(원격 main 기준 비교 포함) 통과.
 - Linux 환경에서 Xcode/Android Gradle SDK 빌드 및 iPhone/iPad/Mac Dock/Android 기기 런처 확인 미실시. 시스템 마스크·사용자 테마 적용 모습 확인 필요.
+
+## 2026-12-05 — QA-49 미디어 선택 제스처 및 마름모
+- 전체 정적 회귀(`bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`) 통과. 기존 2,640개 드래그/804개 자막 구간에 더해 835개 셀의 미리보기/44pt 배지 영역 분할, 드래그 시작 시 하단 스트립 가시성 고정, 팬 우선순위/자동 스크롤 제거/기능 및 마름모 색상 계약 검증.
+- `testMediaPickerControlsHaveDisjointHitRegionsAndFrozenSelectionStrip` XCTest 추가(등록 정적 확인). SDK 미설치 Linux로 Xcode 빌드/실제 터치 테스트 미실행.
+- 기기 검증: iPhone/iPad에서 세로 스크롤, 양방향 선택 드래그/중간 재진입/가장자리/첫 선택/마지막 해제 중 격자 위치 고정, 선택 숫자 및 스트립 X 클릭 시 미리보기 미출현, 썸네일 탭 미리보기/재생, 이동/개수 제한/취소, 일반 화면 마름모 채움 및 기본색·보라색/키 추가·삭제·상세. 광고 QA-43 기존 정책 유지.

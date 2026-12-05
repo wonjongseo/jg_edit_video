@@ -7485,6 +7485,31 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(cues[0].text, "one")
     }
 
+    func testMediaPickerControlsHaveDisjointHitRegionsAndFrozenSelectionStrip() {
+        for size in [CGFloat(68), 80, 92, 154, 210] {
+            let tile = CGRect(x: 0, y: 0, width: size, height: size)
+            let badge = MediaPickerInteraction.selectionRect(in: tile)
+            let preview = MediaPickerInteraction.previewRects(in: tile)
+            XCTAssertEqual(badge.width, 44)
+            XCTAssertEqual(badge.height, 44)
+            XCTAssertEqual(badge.maxX, tile.maxX)
+            XCTAssertEqual(badge.minY, tile.minY)
+            XCTAssertTrue(preview.allSatisfy { $0.intersection(badge).isEmpty })
+            XCTAssertEqual(preview.reduce(badge.width * badge.height) { $0 + $1.width * $1.height },
+                           tile.width * tile.height)
+            XCTAssertFalse(preview.contains { $0.contains(CGPoint(x: size - 22, y: 22)) })
+            XCTAssertTrue(preview.contains { $0.contains(CGPoint(x: 10, y: size - 10)) })
+        }
+        XCTAssertTrue(MediaPickerInteraction.isSelectionDrag(CGPoint(x: -60, y: 20)))
+        XCTAssertTrue(MediaPickerInteraction.isSelectionDrag(CGPoint(x: 60, y: -20)))
+        XCTAssertFalse(MediaPickerInteraction.isSelectionDrag(CGPoint(x: 20, y: -60)))
+        XCTAssertFalse(MediaPickerInteraction.isSelectionDrag(CGPoint(x: 20, y: 20)))
+        XCTAssertFalse(MediaPickerInteraction.showsSelectionStrip(baselineCount: 0, selectedCount: 3))
+        XCTAssertTrue(MediaPickerInteraction.showsSelectionStrip(baselineCount: 3, selectedCount: 0))
+        XCTAssertFalse(MediaPickerInteraction.showsSelectionStrip(baselineCount: nil, selectedCount: 0))
+        XCTAssertTrue(MediaPickerInteraction.showsSelectionStrip(baselineCount: nil, selectedCount: 3))
+    }
+
     func testMediaDragSelectionOrderReversalAndLayoutCount() throws {
         let forward = try XCTUnwrap(MediaDragSelection(visibleIDs: ["a", "b", "c", "d", "e"],
             baseline: ["other", "b"], anchorID: "c", limit: nil))

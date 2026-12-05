@@ -1179,8 +1179,46 @@ private struct MediaSelectionDragFramesKey: PreferenceKey {
     }
 }
 
-// 가로로 시작하는 드래그만 선택으로 인식합니다. 세로 스와이프는 네이티브 스크롤,
-// 탭은 미리보기/선택 버튼에 그대로 전달합니다.
+// 사진 격자와 선택 스트립의 터치 영역/드래그 시 레이아웃 계약을 공통화합니다.
+enum MediaPickerInteraction {
+    static let controlSize: CGFloat = 44
+
+    static func isSelectionDrag(_ direction: CGPoint) -> Bool {
+        abs(direction.x) > abs(direction.y)
+    }
+
+    static func selectionRect(in bounds: CGRect) -> CGRect {
+        let width = min(controlSize, max(0, bounds.width))
+        let height = min(controlSize, max(0, bounds.height))
+        return CGRect(x: bounds.maxX - width, y: bounds.minY, width: width, height: height)
+    }
+
+    // 미리보기는 우측 상단 버튼의 전체 터치 영역을 제외한 L자 영역만 소유합니다.
+    static func previewRects(in bounds: CGRect) -> [CGRect] {
+        let control = selectionRect(in: bounds)
+        return [
+            CGRect(x: bounds.minX, y: bounds.minY,
+                   width: max(0, control.minX - bounds.minX), height: control.height),
+            CGRect(x: bounds.minX, y: control.maxY,
+                   width: bounds.width, height: max(0, bounds.maxY - control.maxY))
+        ].filter { !$0.isEmpty }
+    }
+
+    static func showsSelectionStrip(baselineCount: Int?, selectedCount: Int) -> Bool {
+        (baselineCount ?? selectedCount) > 0
+    }
+}
+
+private struct MediaPickerPreviewHitShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for part in MediaPickerInteraction.previewRects(in: rect) { path.addRect(part) }
+        return path
+    }
+}
+
+// 가로로 시작하면 격자의 선택 팬에 우선권을 부여하고, 세로 스와이프는
+// 네이티브 스크롤, 탭은 서로 겹치지 않는 두 버튼에 전달합니다.
 private struct MediaSelectionDragBridge: UIViewRepresentable {
     let canBegin: (CGPoint) -> Bool
     let onBegin: (CGPoint) -> Bool
@@ -1201,8 +1239,6 @@ private struct MediaSelectionDragBridge: UIViewRepresentable {
         private var start = CGPoint.zero
         private var active = false
         private var panWasEnabled = true
-        private var displayLink: CADisplayLink?
-        private var viewportPoint = CGPoint.zero
         private lazy var pan: UIPanGestureRecognizer = {
             let gesture = UIPanGestureRecognizer(target: self, action: #selector(moved(_:)))
             gesture.minimumNumberOfTouches = 1; gesture.maximumNumberOfTouches = 1
@@ -1244,38 +1280,41 @@ private struct MediaSelectionDragBridge: UIViewRepresentable {
             guard let scroll, probe != nil, configuration.canBegin(start) else { return false }
             let velocity = pan.velocity(in: scroll)
             let direction = velocity == .zero ? pan.translation(in: scroll) : velocity
-            return abs(direction.x) > abs(direction.y)
+            return MediaPickerInteraction.isSelectionDrag(direction)
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            // 세로 스크롤을 기다리게 하지 않고 실제 가로 선택이 시작된 뒤에만 세로 팬을 잠급니다.
-            otherGestureRecognizer === scroll?.panGestureRecognizer
+                               shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // 네이티브 팬이 먼저 시작되어 오프셋이 이동하는 경쟁을 막습니다.
+            // 세로 팬이면 위 방향 판정에서 실패하므로 즉시 네이티브 스크롤로 넘어갑니다.
+            gestureRecognizer === pan && otherGestureRecognizer === scroll?.panGestureRecognizer
         }
 
-        private func updateViewport(_ recognizer: UIPanGestureRecognizer, scroll: UIScrollView) {
-            let point = recognizer.location(in: scroll)
-            viewportPoint = CGPoint(x: point.x - scroll.bounds.minX, y: point.y - scroll.bounds.minY)
+        private func updateSelection(_ recognizer: UIPanGestureRecognizer, scroll: UIScrollView, probe: Probe) {
+            // 선택 중 화면 가장자리에서도 자동 스크롤하지 않고, 화면 밖 항목은 건드리지 않습니다.
+            guard scroll.bounds.contains(recognizer.location(in: scroll)) else { return }
+            configuration.onChange(recognizer.location(in: probe))
         }
 
         @objc private func moved(_ recognizer: UIPanGestureRecognizer) {
             guard let scroll, let probe else { return }
-            updateViewport(recognizer, scroll: scroll)
             switch recognizer.state {
             case .began:
-                guard configuration.onBegin(start) else { return }
-                active = true
+                guard configuration.canBegin(start) else { return }
                 panWasEnabled = scroll.panGestureRecognizer.isEnabled
                 scroll.panGestureRecognizer.isEnabled = false
-                let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-                link.preferredFramesPerSecond = 30
-                link.add(to: .main, forMode: .common); displayLink = link
-                configuration.onChange(recognizer.location(in: probe))
+                scroll.setContentOffset(scroll.contentOffset, animated: false)
+                guard configuration.onBegin(start) else {
+                    scroll.panGestureRecognizer.isEnabled = panWasEnabled
+                    return
+                }
+                active = true
+                updateSelection(recognizer, scroll: scroll, probe: probe)
             case .changed:
                 guard active else { return }
-                configuration.onChange(recognizer.location(in: probe))
+                updateSelection(recognizer, scroll: scroll, probe: probe)
             case .ended:
-                if active { configuration.onChange(recognizer.location(in: probe)) }
+                if active { updateSelection(recognizer, scroll: scroll, probe: probe) }
                 finish(cancelled: false)
             case .cancelled, .failed:
                 finish(cancelled: true)
@@ -1283,26 +1322,9 @@ private struct MediaSelectionDragBridge: UIViewRepresentable {
             }
         }
 
-        @objc private func tick(_ link: CADisplayLink) {
-            guard active, let scroll, let probe else { return }
-            let y = viewportPoint.y
-            let step = TimelineTrackHeaderHoldBridge.edgeStep(y: y, height: scroll.bounds.height) * CGFloat(link.duration * 60)
-            let low = -scroll.adjustedContentInset.top
-            let high = max(low, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-            let next = min(high, max(low, scroll.contentOffset.y + step))
-            if abs(next - scroll.contentOffset.y) > 0.01 {
-                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: next), animated: false)
-            }
-            // LazyVGrid의 다음 프레임이 준비된 뒤에도 마지막 손가락 위치를 계속 검사합니다.
-            let contentPoint = CGPoint(x: scroll.bounds.minX + viewportPoint.x,
-                                       y: scroll.bounds.minY + min(max(0, y), max(0, scroll.bounds.height - 1)))
-            configuration.onChange(scroll.convert(contentPoint, to: probe))
-        }
-
         private func finish(cancelled: Bool) {
             guard active else { return }
             active = false
-            displayLink?.invalidate(); displayLink = nil
             scroll?.panGestureRecognizer.isEnabled = panWasEnabled
             configuration.onFinish(cancelled)
         }
@@ -1351,6 +1373,7 @@ struct MediaSelectionView: View {
     @State private var gridFrames: [String: CGRect] = [:]
     @State private var dragSelection: MediaDragSelection?
     @State private var dragAssets: [String: PHAsset] = [:]
+    @State private var dragFrames: [String: CGRect] = [:]
     @State private var lastDragID: String?
     @State private var albums: [PHAssetCollection] = []
     @State private var albumID: String? = nil
@@ -1362,7 +1385,8 @@ struct MediaSelectionView: View {
     }
 
     private func hitMedia(_ point: CGPoint) -> String? {
-        gridFrames.first(where: { $0.value.contains(point) })?.key
+        let frames = dragSelection == nil ? gridFrames : dragFrames
+        return frames.first(where: { $0.value.contains(point) })?.key
     }
 
     private func beginDragSelection(_ point: CGPoint) -> Bool {
@@ -1371,6 +1395,7 @@ struct MediaSelectionView: View {
         guard let session = MediaDragSelection(visibleIDs: visible.map(\.localIdentifier),
             baseline: selected.map(\.localIdentifier), anchorID: anchor, limit: requiredCount) else { return false }
         dragAssets = Dictionary((selected + visible).map { ($0.localIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+        dragFrames = gridFrames
         dragSelection = session; lastDragID = nil
         updateDragSelection(point)
         return true
@@ -1387,7 +1412,7 @@ struct MediaSelectionView: View {
         if cancelled, let session = dragSelection {
             selected = session.baseline.compactMap { dragAssets[$0] }
         }
-        dragSelection = nil; dragAssets = [:]; lastDragID = nil
+        dragSelection = nil; dragAssets = [:]; dragFrames = [:]; lastDragID = nil
     }
 
     private func chooseFiles() {
@@ -1473,30 +1498,90 @@ struct MediaSelectionView: View {
         }
     }
 
+    private var selectedCardSide: CGFloat {
+        max(92, EditorPlatformUI.sample(92))
+    }
+
+    private var showsSelectedStrip: Bool {
+        MediaPickerInteraction.showsSelectionStrip(baselineCount: dragSelection?.baseline.count,
+                                                   selectedCount: selected.count)
+    }
+
+    // 파일 썸네일은 표시만 하고 미리보기와 해제는 완전히 분리된 버튼으로 처리합니다.
+    private func mediaPreviewTarget(_ asset: PHAsset, position: Int?) -> some View {
+        Button {
+            if dragSelection == nil { previewAsset = MediaPreviewSelection(asset: asset) }
+        } label: {
+            Color.clear
+                .contentShape(MediaPickerPreviewHitShape())
+        }
+        .buttonStyle(.plain)
+        .contentShape(MediaPickerPreviewHitShape())
+        .accessibilityLabel(asset.mediaType == .video
+            ? AppString.videoValue_2c2bbc.format(String(describing: asset.duration.timeLabel))
+            : AppString.photos.localized)
+        .accessibilityValue(position.map { AppString.selectionOrderValue.format(String(describing: $0 + 1)) }
+                            ?? AppString.notSelected.localized)
+        .accessibilityHint(AppString.openPreview.localized)
+    }
+
+    private func selectedStripTile(_ asset: PHAsset, index: Int) -> some View {
+        MediaAssetThumbnail(asset: asset, position: nil)
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .overlay(alignment: .topLeading) {
+                Text("\(index + 1)").font(.caption.bold()).foregroundStyle(.white)
+                    .frame(width: 24, height: 24).background(AppTheme.accent, in: Circle())
+                    .padding(6).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .overlay {
+                mediaPreviewTarget(asset, position: index)
+            }
+            .overlay(alignment: .topTrailing) {
+                Button { toggleSelection(asset) } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white).frame(width: 30, height: 30)
+                        .background(.black.opacity(0.8), in: Circle())
+                        .frame(width: MediaPickerInteraction.controlSize, height: MediaPickerInteraction.controlSize)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(AppString.deselect.localized)
+            }
+            .frame(width: selectedCardSide, height: selectedCardSide)
+    }
+
+    private func selectedStripMoveButton(_ asset: PHAsset, offset: Int, icon: String, label: String, enabled: Bool) -> some View {
+        Button {
+            guard dragSelection == nil,
+                  let index = selected.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }),
+                  selected.indices.contains(index + offset) else { return }
+            selected.swapAt(index, index + offset)
+        } label: {
+            Image(systemName: icon)
+                .frame(width: MediaPickerInteraction.controlSize, height: MediaPickerInteraction.controlSize)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!enabled).accessibilityLabel(label)
+    }
+
     private var selectedStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 10) {
                 ForEach(Array(selected.enumerated()), id: \.element.localIdentifier) { index, asset in
-                    VStack(spacing: 2) {
-                        Button { previewAsset = MediaPreviewSelection(asset: asset) } label: {
-                            MediaAssetThumbnail(asset: asset, position: index).frame(width: EditorPlatformUI.sample(68), height: EditorPlatformUI.sample(68))
-                        }.buttonStyle(.plain)
-                        HStack(spacing: 0) {
-                            Button { if index > 0 { selected.swapAt(index, index-1) } } label: {
-                                Image(systemName: "chevron.left").frame(width: 23, height: 32)
-                            }.disabled(index == 0).accessibilityLabel(AppString.moveForward.localized)
-                            Button { toggleSelection(asset) } label: {
-                                Image(systemName: "xmark.circle").frame(width: 23, height: 32)
-                            }.accessibilityLabel(AppString.deselect.localized)
-                            Button { if index+1 < selected.count { selected.swapAt(index, index+1) } } label: {
-                                Image(systemName: "chevron.right").frame(width: 23, height: 32)
-                            }.disabled(index+1 >= selected.count).accessibilityLabel(AppString.moveBackward.localized)
-                        }.font(.caption).buttonStyle(.plain)
+                    VStack(spacing: 4) {
+                        selectedStripTile(asset, index: index)
+                        HStack(spacing: 4) {
+                            selectedStripMoveButton(asset, offset: -1, icon: "chevron.left",
+                                label: AppString.moveForward.localized, enabled: index > 0)
+                            selectedStripMoveButton(asset, offset: 1, icon: "chevron.right",
+                                label: AppString.moveBackward.localized, enabled: index + 1 < selected.count)
+                        }.font(.caption)
                     }
                 }
             }.padding(.horizontal, 12).padding(.top, 8)
         }
+        // 선택 중 마지막 항목을 지워도 이 높이를 보존하여 격자가 움직이지 않게 합니다.
+        .frame(height: selectedCardSide + 4 + MediaPickerInteraction.controlSize + 8)
+        .allowsHitTesting(dragSelection == nil)
     }
+
     private var layoutChooser: some View {
         VStack(alignment:.leading,spacing:8) {
             ScrollView(.horizontal,showsIndicators:false) {
@@ -1565,38 +1650,42 @@ struct MediaSelectionView: View {
             return [GridItem(.adaptive(minimum: 140, maximum: 210), spacing: 4)]
         }
         if mediaSizeClass == .regular {
-            return [GridItem(.adaptive(minimum: 96, maximum: 154), spacing: 2)]
+            return [GridItem(.adaptive(minimum: 96, maximum: 154), spacing: 4)]
         }
-        return Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
+        return Array(repeating: GridItem(.flexible(), spacing: 4), count: 4)
+    }
+
+    private func mediaSelectionBadge(_ asset: PHAsset, position: Int?) -> some View {
+        Button { toggleSelection(asset) } label: {
+            ZStack {
+                Circle().fill(position == nil ? Color.black.opacity(0.7) : AppTheme.accent)
+                if let position { Text("\(position + 1)").font(.subheadline.bold()).foregroundStyle(.white) }
+                else { Circle().strokeBorder(.white, lineWidth: 2) }
+            }
+            .frame(width: 32, height: 32)
+            .frame(width: MediaPickerInteraction.controlSize, height: MediaPickerInteraction.controlSize)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(position == nil ? AppString.select.localized : AppString.deselect.localized)
     }
 
     private func mediaTile(_ asset: PHAsset, position: Int?) -> some View {
-        ZStack(alignment: .topTrailing) {
-            Button { if dragSelection == nil { previewAsset = MediaPreviewSelection(asset: asset) } } label: {
-                MediaAssetThumbnail(asset: asset, position: nil)
-            }.buttonStyle(.plain).accessibilityHint(AppString.openPreview.localized)
-            Button { toggleSelection(asset) } label: {
-                ZStack {
-                    Circle().fill(position == nil ? Color.black.opacity(0.5) : AppTheme.accent)
-                    if let position { Text("\(position+1)").font(.caption.bold()).foregroundStyle(.white) }
-                    else { Circle().strokeBorder(.white, lineWidth: 1.5) }
+        MediaAssetThumbnail(asset: asset, position: nil)
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .overlay { mediaPreviewTarget(asset, position: position) }
+            .overlay(alignment: .topTrailing) { mediaSelectionBadge(asset, position: position) }
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.preference(key: MediaSelectionDragFramesKey.self,
+                        value: [asset.localIdentifier: geometry.frame(in: .named("media.selection.grid"))])
                 }
-                .frame(width: 25, height: 25).frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(position == nil ? AppString.select.localized : AppString.deselect.localized)
-        }
-        .background {
-            GeometryReader { geometry in
-                Color.clear.preference(key: MediaSelectionDragFramesKey.self,
-                    value: [asset.localIdentifier: geometry.frame(in: .named("media.selection.grid"))])
             }
-        }
     }
 
     private var mediaGrid: some View {
         let positions = Dictionary(uniqueKeysWithValues: selected.enumerated().map { ($0.element.localIdentifier, $0.offset) })
         return ScrollView {
-            LazyVGrid(columns: columns, spacing: 2) {
+            LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(visibleAssets, id: \.localIdentifier) { asset in
                     mediaTile(asset, position: positions[asset.localIdentifier])
                 }
@@ -1651,7 +1740,7 @@ struct MediaSelectionView: View {
                 Text(AppString.noMediaToDisplay.localized).foregroundStyle(.secondary)
                 Spacer()
             } else { mediaGrid }
-            if !selected.isEmpty { Divider(); selectedStrip }
+            if showsSelectedStrip { Divider(); selectedStrip }
             selectionFooter
         } else if authorization == .notDetermined {
             Spacer(); ProgressView(); Spacer()

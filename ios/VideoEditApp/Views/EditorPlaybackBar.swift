@@ -153,13 +153,9 @@ extension EditorView {
                                   toggle: @escaping () -> Void, open: @escaping () -> Void) -> some View {
         HStack(spacing: 0) {
             Button(action: toggle) {
-                ZStack(alignment: .bottomTrailing) {
-                    Image(systemName: hasKey ? "diamond.fill" : "diamond")
-                        .font(.system(size: 19, weight: .semibold))
-                    Image(systemName: hasKey ? "minus" : "plus")
-                        .font(.system(size: 9, weight: .bold))
-                        .background(AppTheme.surface).offset(x: 3, y: 2)
-                }.foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
+                Image(systemName: hasKey ? "diamond.fill" : "diamond")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(hasKey ? AppTheme.accent : AppTheme.primaryText)
                     .frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(!canToggle).opacity(canToggle ? 1 : 0.35)
                 .accessibilityLabel(hasKey ? AppString.deleteCurrentKeyframe.localized : AppString.addKeyframeAtCurrentPosition.localized)

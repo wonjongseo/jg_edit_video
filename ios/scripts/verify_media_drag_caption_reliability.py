@@ -25,7 +25,8 @@ assert "guard dragSelection == nil" in home and "start = touch.location(in: prob
 assert "abs(direction.x) > abs(direction.y)" in home
 assert "scroll.panGestureRecognizer.isEnabled = false" in home
 assert "scroll?.panGestureRecognizer.isEnabled = panWasEnabled" in home
-assert "TimelineTrackHeaderHoldBridge.edgeStep" in home
+assert "shouldBeRequiredToFailBy otherGestureRecognizer" in home
+assert "TimelineTrackHeaderHoldBridge.edgeStep" not in home
 assert "session.baseline.compactMap" in home and "LazyHStack(spacing: 10)" in home
 assert "let core: Range<Double>" in media and "maximumChunkDuration - 2 * overlap" in media
 assert "core.contains(midpoint)" in media and "recognizeModernWithTimeout" in media
