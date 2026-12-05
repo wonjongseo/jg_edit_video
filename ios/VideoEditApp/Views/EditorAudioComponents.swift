@@ -832,7 +832,7 @@ struct EditorSingleRowActions<Content: View>: View {
                     .padding(.trailing, 8)
                     .background {
                         if rememberToolScroll, let memory {
-                            EditorToolScrollMemoryBridge(memory: memory, mode: scope)
+                            EditorToolScrollMemoryBridge(memory: memory, scope: scope)
                                 .allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }

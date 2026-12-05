@@ -1303,7 +1303,7 @@ extension EditorView {
     var toolNavigation: some View {
                 ScrollView(.horizontal, showsIndicators: EditorPlatformUI.isDesktop) {
                     HStack(spacing: EditorToolbarMetrics.spacing) {
-                        ForEach(visibleTools, id: \.1) { icon, title in
+                        ForEach(EditorVideoMenuCatalog.globalTools, id: \.1) { icon, title in
                             let applied = EditorVideoMenuCatalog.isApplied(title, clip: selectedClip, canvas: project.canvas)
                             Button {
                                 if activeTool == .audio && title != activeTool { finishRecording() }
@@ -1324,11 +1324,11 @@ extension EditorView {
                     }.padding(.horizontal, 12).padding(.vertical, 3)
                     .background {
                         if rememberToolScroll {
-                            EditorToolScrollMemoryBridge(memory: browseMemory, mode: editorToolMode)
+                            EditorToolScrollMemoryBridge(memory: browseMemory, scope: EditorBrowseMemory.globalToolScope)
                                 .allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
-                }.id(editorToolMode)
+                }
     }
 
     // MARK: - 타임라인 키프레임 편집

@@ -509,7 +509,6 @@ struct EditorView: View {
             duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom,
             overviewPinned: timelineOverviewPinned)
     }
-    @AppStorage("editorToolMode") var editorToolMode = "pro"
     @State var lastScale: CGFloat = 1
     @State var timelineZoom: CGFloat = 1
     @State var timelineZoomDirty = false
@@ -529,14 +528,6 @@ struct EditorView: View {
     @GestureState var timelineScrubActive = false
     @State var scrubFrameState = TimelineScrubFrameState()
     @State var scrubNeedsResumeSeek = false
-
-    let tools = EditorVideoMenuCatalog.globalTools
-
-    var visibleTools: [(String, EditorPrimaryTool)] {
-        guard editorToolMode == "easy" else { return tools }
-        let basic: Set<EditorPrimaryTool> = [.trim, .canvas, .audio, .text, .sticker, .effects, .filters]
-        return tools.filter { basic.contains($0.1) || $0.1 == activeTool }
-    }
 
     // some View만 분리하면 실제 ModifiedContent 제네릭 타입은 계속 중첩됩니다.
     // 화면/생명주기/프레젠테이션 경계에서 실제 타입을 지워 Swift 런타임의
@@ -1487,10 +1478,6 @@ struct EditorView: View {
             workspaceHistoryButtons(buttonWidth: 44)
                 .fixedSize(horizontal: true, vertical: false)
             Menu {
-                Picker(AppString.editingMode.localized, selection: $editorToolMode) {
-                    Label(AppString.simple.localized, systemImage: "sparkles").tag("easy")
-                    Label("PRO", systemImage: "slider.horizontal.3").tag("pro")
-                }
                 Button {
                     previewProxiesEnabled.toggle()
                     if previewProxiesEnabled { preparePreviewProxies() }
@@ -1529,7 +1516,6 @@ struct EditorView: View {
                     .font(.system(size: 19, weight: .semibold))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(AppString.moreProjectOptions.localized)
-                .accessibilityValue(editorToolMode == "easy" ? AppString.simple.localized : "PRO")
                 .accessibilityIdentifier("editor.projectMenu")
             Button { finishMotionEditor(save:true, rebuild:false); showExport = true; suspendPreviewForExport() } label: {
                 Group {

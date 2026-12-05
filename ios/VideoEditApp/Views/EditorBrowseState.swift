@@ -48,6 +48,7 @@ struct EditorBrowseMemory {
     }
     private let positions = AnchorStore()
     static let maxContexts = 128
+    static let globalToolScope = "global.tools"
 
     init() {}
 
@@ -70,16 +71,16 @@ struct EditorBrowseMemory {
     }
 
     // 전체 도구는 항목 ID가 아니라 가로 스크롤의 실제 좌표를 기억합니다.
-    func toolOffset(for mode: String) -> CGFloat {
-        positions.toolOffsets[mode] ?? 0
+    func toolOffset(for scope: String) -> CGFloat {
+        positions.toolOffsets[scope] ?? 0
     }
 
-    func rememberToolOffset(_ value: CGFloat, for mode: String) {
+    func rememberToolOffset(_ value: CGFloat, for scope: String) {
         guard value.isFinite, value >= 0 else { return }
-        positions.toolOffsets[mode] = value
-        if mode.hasPrefix("track.") {
-            positions.recentTrackToolScopes.removeAll { $0 == mode }
-            positions.recentTrackToolScopes.append(mode)
+        positions.toolOffsets[scope] = value
+        if scope.hasPrefix("track.") {
+            positions.recentTrackToolScopes.removeAll { $0 == scope }
+            positions.recentTrackToolScopes.append(scope)
             while positions.recentTrackToolScopes.count > Self.maxContexts {
                 positions.toolOffsets.removeValue(forKey:positions.recentTrackToolScopes.removeFirst())
             }
@@ -91,9 +92,9 @@ struct EditorBrowseMemory {
         positions.recentTrackToolScopes.removeAll()
     }
 
-    func forgetToolOffset(for mode: String) {
-        positions.toolOffsets.removeValue(forKey: mode)
-        positions.recentTrackToolScopes.removeAll { $0 == mode }
+    func forgetToolOffset(for scope: String) {
+        positions.toolOffsets.removeValue(forKey: scope)
+        positions.recentTrackToolScopes.removeAll { $0 == scope }
     }
 
     static func trackToolScope(_ kind: String, id: UUID) -> String { "track.\(kind).\(id.uuidString)" }
@@ -165,7 +166,7 @@ struct EditorLocalBrowsePosition: ViewModifier {
 // UIScrollView의 실제 사용자 스크롤만 저장하며 뷰 제거/초기 레이아웃의 0은 무시합니다.
 struct EditorToolScrollMemoryBridge: UIViewRepresentable {
     let memory: EditorBrowseMemory
-    let mode: String
+    let scope: String
 
     final class Probe: UIView {
         var onLayout: (() -> Void)?
@@ -233,7 +234,7 @@ struct EditorToolScrollMemoryBridge: UIViewRepresentable {
                   target.contentSize.width + 1 >= probe.bounds.width else { return }
             let inset = target.adjustedContentInset
             let maximum = target.contentSize.width + inset.left + inset.right - target.bounds.width
-            let value = EditorBrowseMemory.clampedToolOffset(configuration.memory.toolOffset(for: configuration.mode), maximum: maximum)
+            let value = EditorBrowseMemory.clampedToolOffset(configuration.memory.toolOffset(for: configuration.scope), maximum: maximum)
             // 복원 자체는 사용자 스크롤로 기록하지 않습니다.
             if !restored || abs(target.contentOffset.x + inset.left - value) > 1 {
                 target.setContentOffset(CGPoint(x: value - inset.left, y: target.contentOffset.y), animated: false)
@@ -247,7 +248,7 @@ struct EditorToolScrollMemoryBridge: UIViewRepresentable {
             let inset = scroll.adjustedContentInset
             let maximum = scroll.contentSize.width + inset.left + inset.right - scroll.bounds.width
             let value = EditorBrowseMemory.clampedToolOffset(scroll.contentOffset.x + inset.left, maximum: maximum)
-            configuration.memory.rememberToolOffset(value, for: configuration.mode)
+            configuration.memory.rememberToolOffset(value, for: configuration.scope)
         }
 
         func detach() {
@@ -273,7 +274,7 @@ struct EditorToolScrollMemoryBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: Probe, context: Context) {
-        if context.coordinator.configuration.mode != mode {
+        if context.coordinator.configuration.scope != scope {
             // UIKit 스크롤 뷰가 재사용되어도 이전 대상의 좌표가 새 ID에 저장되지 않습니다.
             context.coordinator.restored = false
         }

@@ -492,3 +492,7 @@
 - 전체 정적 회귀 검사(`bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`) 통과. 광고 ID/동의/내보내기 계약 유지, iPhone/iPad 세로·가로 7개 적합 크기/2개 극소 창 기준, 표준 및 적응형 크기 대체, 20pt 분리/최소 편집 높이 230pt, 재생 및 SDK 준비와 레이아웃 분리 계약 검증.
 - `testFrameAdLayoutOmitsEmptyHomeAndConstrainedEditor` XCTest 확장. Linux에서 Apple SDK/Xcode 빌드 및 XCTest·실기기 배너 수신/레이아웃/성능 미실행.
 - DevelopmentLite 실기기: 재생/정지 반복 및 스크럽/트림, iPhone/iPad 회전·분할창, SDK 준비 지연 및 광고 실패에서 슬롯 유지/안전 간격/편집 도구와 타임라인 접근성, 전체 미리보기/전용 편집/내보내기 등 제외; 실제 노출은 광고 서버/동의 상태에 의존.
+
+## 2026-12-05 — QA-51 전체 편집 도구 통합
+- 전체 정적 회귀 검사(`bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`) 통과. 전체 도구 순서 8개, 모드 읽기/필터/전환 UI 제거, 단일 전체 도구 스크롤 범위와 대상별 범위, 기존 프로젝트 메뉴 및 QA-50 광고 유지 확인.
+- `testBottomToolOffsetRestoresGlobalAndTrackScopesIndependentlyBySession` 및 `testVideoMenusHaveFixedDisjointToolOwnership` XCTest 보강. Linux에서 SDK/Xcode/XCTest·실기기 미실행. 이전 간편 모드 설정으로 앱 갱신 후 영상 레이어 포함 전체 도구 및 선택·상세·복귀/스크롤 확인 필요.

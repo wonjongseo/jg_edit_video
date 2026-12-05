@@ -7114,23 +7114,33 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(black.alphaAndColor(red:1,green:1,blue:1).3,1,accuracy:0.001)
     }
 
-    func testBottomToolOffsetRestoresIndependentlyByModeAndSession() {
+    func testBottomToolOffsetRestoresGlobalAndTrackScopesIndependentlyBySession() {
         let memory = EditorBrowseMemory()
         let viewCopy = memory
-        XCTAssertEqual(memory.toolOffset(for: "easy"), 0)
-        memory.rememberToolOffset(137.5, for: "easy")
-        memory.rememberToolOffset(284.25, for: "pro")
-        XCTAssertEqual(viewCopy.toolOffset(for: "easy"), 137.5)
-        XCTAssertEqual(viewCopy.toolOffset(for: "pro"), 284.25)
-        memory.rememberToolOffset(.nan, for: "easy")
-        memory.rememberToolOffset(-4, for: "easy")
-        XCTAssertEqual(memory.toolOffset(for: "easy"), 137.5)
+        let global = EditorBrowseMemory.globalToolScope
+        let track = EditorBrowseMemory.trackToolScope("main", id: UUID())
+        XCTAssertNotEqual(global, track)
+        XCTAssertEqual(memory.toolOffset(for: global), 0)
+        memory.rememberToolOffset(137.5, for: global)
+        memory.rememberToolOffset(284.25, for: track)
+        XCTAssertEqual(viewCopy.toolOffset(for: global), 137.5)
+        XCTAssertEqual(viewCopy.toolOffset(for: track), 284.25)
+        memory.rememberToolOffset(.nan, for: global)
+        memory.rememberToolOffset(-4, for: global)
+        XCTAssertEqual(memory.toolOffset(for: global), 137.5)
         XCTAssertEqual(EditorBrowseMemory.clampedToolOffset(137.5, maximum: 90), 90)
         XCTAssertEqual(EditorBrowseMemory.clampedToolOffset(137.5, maximum: -10), 0)
         XCTAssertEqual(EditorBrowseMemory.clampedToolOffset(.infinity, maximum: 90), 0)
-        XCTAssertEqual(EditorBrowseMemory().toolOffset(for: "easy"), 0)
-        memory.rememberToolOffset(0, for: "easy")
-        XCTAssertEqual(viewCopy.toolOffset(for: "easy"), 0)
+        XCTAssertEqual(EditorBrowseMemory().toolOffset(for: global), 0)
+        memory.forgetToolOffset(for: track)
+        XCTAssertEqual(viewCopy.toolOffset(for: global), 137.5)
+        memory.rememberToolOffset(0, for: global)
+        XCTAssertEqual(viewCopy.toolOffset(for: global), 0)
+        memory.rememberToolOffset(20, for: global)
+        memory.rememberToolOffset(30, for: track)
+        memory.clearToolOffsets()
+        XCTAssertEqual(viewCopy.toolOffset(for: global), 0)
+        XCTAssertEqual(viewCopy.toolOffset(for: track), 0)
     }
 
     func testBrowseMemoryIsolatedByPageCategorySearchAndSession() {
@@ -7985,7 +7995,9 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testVideoMenusHaveFixedDisjointToolOwnership() {
-        let global = EditorVideoMenuCatalog.globalTools.map { $0.1.rawValue }
+        let orderedGlobal = EditorVideoMenuCatalog.globalTools.map { $0.1 }
+        XCTAssertEqual(orderedGlobal, [.trim, .audio, .text, .sticker, .videoLayer, .filters, .effects, .canvas])
+        let global = orderedGlobal.map(\.rawValue)
         let basic = SharedVideoTool.allCases.map(\.rawValue)
         let more = EditorVideoMenuCatalog.moreVisualTabs.map(\.rawValue)
         XCTAssertEqual(Set(global).count, global.count)
