@@ -49,10 +49,20 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(FrameAdLayoutPolicy.homeInsertionIndex(count: 1), 1)
         XCTAssertEqual(FrameAdLayoutPolicy.homeInsertionIndex(count: 12), 4)
         XCTAssertFalse(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 310, height: 800)))
-        XCTAssertFalse(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 390, height: 600)))
-        XCTAssertFalse(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 844, height: 390)))
-        XCTAssertTrue(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 390, height: 750)))
-        XCTAssertTrue(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 820, height: 1080)))
+        XCTAssertFalse(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 844, height: 299)))
+        XCTAssertFalse(FrameAdLayoutPolicy.bannerAllowed(size: CGSize(width: 844, height: CGFloat.infinity)))
+        for size in [CGSize(width: 320, height: 600), CGSize(width: 390, height: 750),
+                     CGSize(width: 844, height: 390), CGSize(width: 667, height: 300),
+                     CGSize(width: 820, height: 1080), CGSize(width: 1080, height: 720),
+                     CGSize(width: 320, height: 300)] {
+            XCTAssertTrue(FrameAdLayoutPolicy.bannerAllowed(size: size))
+        }
+        XCTAssertFalse(FrameAdLayoutPolicy.prefersAdaptive(size: CGSize(width: 844, height: 390)))
+        XCTAssertTrue(FrameAdLayoutPolicy.prefersAdaptive(size: CGSize(width: 820, height: 1080)))
+        XCTAssertTrue(FrameAdLayoutPolicy.prefersAdaptive(size: CGSize(width: 1080, height: 720)))
+        XCTAssertTrue(FrameAdLayoutPolicy.bannerFits(CGSize(width: 1048, height: 90), in: CGSize(width: 1080, height: 720)))
+        XCTAssertFalse(FrameAdLayoutPolicy.bannerFits(CGSize(width: 1100, height: 90), in: CGSize(width: 1080, height: 720)))
+        XCTAssertFalse(FrameAdLayoutPolicy.bannerFits(CGSize(width: 800, height: 200), in: CGSize(width: 844, height: 390)))
     }
 
     func testEditorCanvasViewportClipsOffCanvasArtworkWithoutMovingIt() throws {

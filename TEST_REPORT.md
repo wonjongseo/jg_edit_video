@@ -487,3 +487,8 @@
 - 전체 정적 회귀(`bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`) 통과. 기존 2,640개 드래그/804개 자막 구간에 더해 835개 셀의 미리보기/44pt 배지 영역 분할, 드래그 시작 시 하단 스트립 가시성 고정, 팬 우선순위/자동 스크롤 제거/기능 및 마름모 색상 계약 검증.
 - `testMediaPickerControlsHaveDisjointHitRegionsAndFrozenSelectionStrip` XCTest 추가(등록 정적 확인). SDK 미설치 Linux로 Xcode 빌드/실제 터치 테스트 미실행.
 - 기기 검증: iPhone/iPad에서 세로 스크롤, 양방향 선택 드래그/중간 재진입/가장자리/첫 선택/마지막 해제 중 격자 위치 고정, 선택 숫자 및 스트립 X 클릭 시 미리보기 미출현, 썸네일 탭 미리보기/재생, 이동/개수 제한/취소, 일반 화면 마름모 채움 및 기본색·보라색/키 추가·삭제·상세. 광고 QA-43 기존 정책 유지.
+
+## 2026-12-05 — QA-50 일반 편집 배너 확대
+- 전체 정적 회귀 검사(`bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`) 통과. 광고 ID/동의/내보내기 계약 유지, iPhone/iPad 세로·가로 7개 적합 크기/2개 극소 창 기준, 표준 및 적응형 크기 대체, 20pt 분리/최소 편집 높이 230pt, 재생 및 SDK 준비와 레이아웃 분리 계약 검증.
+- `testFrameAdLayoutOmitsEmptyHomeAndConstrainedEditor` XCTest 확장. Linux에서 Apple SDK/Xcode 빌드 및 XCTest·실기기 배너 수신/레이아웃/성능 미실행.
+- DevelopmentLite 실기기: 재생/정지 반복 및 스크럽/트림, iPhone/iPad 회전·분할창, SDK 준비 지연 및 광고 실패에서 슬롯 유지/안전 간격/편집 도구와 타임라인 접근성, 전체 미리보기/전용 편집/내보내기 등 제외; 실제 노출은 광고 서버/동의 상태에 의존.

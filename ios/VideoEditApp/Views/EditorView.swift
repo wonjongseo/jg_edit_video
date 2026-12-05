@@ -1320,7 +1320,7 @@ struct EditorView: View {
                 } else {
                     AnyView(FrameEditorBannerLayout(size: modeSize,
                         enabled: !showExport && !showFullPreview && !textSoftwareKeyboardVisible,
-                        suspended: scenePhase != .active || !editorViewVisible || timelineThumbnailWorkBusy) { available in
+                        suspended: scenePhase != .active || !editorViewVisible) { available in
                         AnyView(responsiveWorkspace(size: available))
                     })
                 }

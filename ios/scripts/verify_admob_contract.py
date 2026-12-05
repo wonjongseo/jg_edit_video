@@ -88,9 +88,31 @@ assert 'searchText.isEmpty, let index = FrameAdLayoutPolicy.homeInsertionIndex' 
 assert 'FrameHomeNativeSlot(suspended: !idleHome || syncManualBusy || sync.running || sync.cycleRunning || backup.busy)' in home
 assert 'FrameEditorBannerLayout(size: modeSize' in editor
 assert 'enabled: !showExport && !showFullPreview && !textSoftwareKeyboardVisible' in editor
-assert 'timelineThumbnailWorkBusy)' in editor
-assert 'let spacing: CGFloat = 20' in ads and 'size.height > size.width' in ads
-assert 'height + spacing <= size.height * 0.16' in ads
+editor_banner = editor.split("AnyView(FrameEditorBannerLayout(size: modeSize,", 1)[1].split("AnyView(responsiveWorkspace(size: available))", 1)[0]
+assert "suspended: scenePhase != .active || !editorViewVisible)" in editor_banner
+assert "timelineThumbnailWorkBusy" not in editor_banner and "wantsPlayback" not in editor_banner
+banner_policy = ads.split("enum FrameAdLayoutPolicy {", 1)[1].split("#if !targetEnvironment(macCatalyst)", 1)[0]
+assert "standardBannerSize = CGSize(width: 320, height: 50)" in banner_policy
+assert "bannerSpacing: CGFloat = 20" in banner_policy and "minimumEditorHeight: CGFloat = 230" in banner_policy
+assert "bannerFits(standardBannerSize, in: size)" in banner_policy
+assert "size.height > size.width" not in banner_policy
+assert "size.height - banner.height - bannerSpacing >= minimumEditorHeight" in banner_policy
+layout = ads.split("struct FrameEditorBannerLayout: View {", 1)[1].split("private struct FrameBannerAdSurface", 1)[0]
+assert "if enabled, FrameAdLayoutPolicy.bannerAllowed(size: size), let mode = FrameAdConfiguration.mode" in layout
+assert "return (false, AdSizeBanner)" in layout and "FrameAdLayoutPolicy.bannerFits(candidate.size, in: size)" in layout
+assert "currentOrientationAnchoredAdaptiveBanner" in layout
+assert "content(available).frame(height: available.height)" in layout and "Color.clear.frame(height: spacing).allowsHitTesting(false)" in layout
+assert "@State private var reserve" not in layout and "let bannerSuspended = suspended || !ads.ready" in layout
+assert "height + spacing <= size.height * 0.16" not in layout
+assert "guard !requested, !banner.isHidden, viewIfLoaded?.window != nil, FrameAds.shared.ready" in ads
+# Independent geometry samples include phone/tablet, both orientations and a tiny split window.
+for width, height, allowed, adaptive in (
+    (320, 600, True, False), (390, 750, True, False), (667, 300, True, False),
+    (844, 390, True, False), (820, 1080, True, True), (1080, 720, True, True),
+    (320, 300, True, False), (319, 720, False, False), (844, 299, False, False)
+):
+    assert (width >= 320 and height - 50 - 20 >= 230) == allowed
+    assert (width >= 600 and height >= 560) == adaptive
 assert 'FrameAds.shared.clearPrefetch()' in editor
 assert 'guard resultID != nil, delivered, !consumed' in ads
 assert export.count('adGate.consume()') == 1 and export.count("presentInterstitial(from:") == 1

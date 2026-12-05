@@ -64,10 +64,26 @@ struct FrameExportAdGate {
     mutating func reset() { self = FrameExportAdGate() }
 }
 
-// 작은 창 및 가로 방향에서는 조작 공간을 우선합니다.
+// 방향과 재생 여부에 관계없이 일반 편집의 독립된 광고 영역을 예약합니다.
 enum FrameAdLayoutPolicy {
+    static let standardBannerSize = CGSize(width: 320, height: 50)
+    static let bannerSpacing: CGFloat = 20
+    // 상단 바·재생 제어·도구 한 행과 타임라인이 최소한 남도록 보호합니다.
+    static let minimumEditorHeight: CGFloat = 230
+
+    static func bannerFits(_ banner: CGSize, in size: CGSize) -> Bool {
+        banner.width.isFinite && banner.height.isFinite && size.width.isFinite && size.height.isFinite &&
+            banner.width > 0 && banner.height > 0 && banner.width <= size.width &&
+            size.height - banner.height - bannerSpacing >= minimumEditorHeight
+    }
+
     static func bannerAllowed(size: CGSize) -> Bool {
-        size.width >= 320 && size.height >= 620 && size.height > size.width
+        bannerFits(standardBannerSize, in: size)
+    }
+
+    // iPhone 가로 및 낮은 분할 창은 320×50, 충분한 높이의 큰 창은 적응형을 사용합니다.
+    static func prefersAdaptive(size: CGSize) -> Bool {
+        size.width >= 600 && size.height >= 560
     }
 
     static func homeInsertionIndex(count: Int) -> Int? {
@@ -318,28 +334,35 @@ struct FrameEditorBannerLayout: View {
     let content: (CGSize) -> AnyView
     #if !targetEnvironment(macCatalyst)
     @ObservedObject private var ads = FrameAds.shared
-    @State private var reserve = FrameAdConfiguration.mode == .test || FrameAds.shared.ready
+
+    private func bannerSize() -> (adaptive: Bool, adSize: AdSize) {
+        if FrameAdLayoutPolicy.prefersAdaptive(size: size) {
+            let candidate = currentOrientationAnchoredAdaptiveBanner(width: floor(size.width - 32))
+            if FrameAdLayoutPolicy.bannerFits(candidate.size, in: size) { return (true, candidate) }
+        }
+        return (false, AdSizeBanner)
+    }
     #endif
 
     var body: some View {
         #if !targetEnvironment(macCatalyst)
-        if reserve, enabled, FrameAdLayoutPolicy.bannerAllowed(size: size), let mode = FrameAdConfiguration.mode {
-            let adaptive = size.width >= 600
-            let adSize = adaptive ? currentOrientationAnchoredAdaptiveBanner(width: size.width - 32) : AdSizeBanner
+        // 동의/SDK 준비가 늦게 끝나도 처음부터 슬롯을 유지하고, 준비 후 같은 영역에서 요청합니다.
+        if enabled, FrameAdLayoutPolicy.bannerAllowed(size: size), let mode = FrameAdConfiguration.mode {
+            let selection = bannerSize()
+            let adSize = selection.adSize
             let height = adSize.size.height
-            let spacing: CGFloat = 20
-            if height > 0, height + spacing <= size.height * 0.16 {
-                VStack(spacing: 0) {
-                    content(CGSize(width: size.width, height: size.height - height - spacing))
-                        .frame(height: size.height - height - spacing)
-                    Color.clear.frame(height: spacing).allowsHitTesting(false).accessibilityHidden(true)
-                    FrameBannerAdSurface(mode: mode, adaptive: adaptive, adSize: adSize, suspended: suspended || !ads.ready)
-                        .id(adaptive)
-                        .frame(width: adSize.size.width, height: height)
-                        .allowsHitTesting(!suspended)
-                        .accessibilityHidden(suspended)
-                }
-            } else { content(size) }
+            let spacing = FrameAdLayoutPolicy.bannerSpacing
+            let available = CGSize(width: size.width, height: size.height - height - spacing)
+            let bannerSuspended = suspended || !ads.ready
+            VStack(spacing: 0) {
+                content(available).frame(height: available.height)
+                Color.clear.frame(height: spacing).allowsHitTesting(false).accessibilityHidden(true)
+                FrameBannerAdSurface(mode: mode, adaptive: selection.adaptive, adSize: adSize, suspended: bannerSuspended)
+                    .id(selection.adaptive)
+                    .frame(width: adSize.size.width, height: height)
+                    .allowsHitTesting(!bannerSuspended)
+                    .accessibilityHidden(bannerSuspended)
+            }
         } else { content(size) }
         #else
         content(size)
