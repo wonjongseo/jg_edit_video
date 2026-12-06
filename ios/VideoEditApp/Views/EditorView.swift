@@ -1502,14 +1502,16 @@ struct EditorView: View {
                 }.disabled(audioBusy || importing || project.clips.isEmpty || motionDraft != nil ||
                            mainClipTool == .speed || mainClipTool == .rotation)
                     .accessibilityIdentifier("editor.templates")
+                #if FRAME_DEBUG_DIAGNOSTICS
                 Button {
                     UIPasteboard.general.string = interactionMetrics.summary(project: project)
-                    showEditorSnackbar(AppString.performanceMetricsCopied.rawValue, icon: "doc.on.doc")
-                } label: { Label(AppString.copyEditingPerformanceLog.localized, systemImage: "gauge.with.dots.needle.50percent") }
+                    showEditorSnackbar(AppString.debugOnlyLabel.format(AppString.performanceMetricsCopied.localized), icon: "doc.on.doc")
+                } label: { Label(AppString.debugOnlyLabel.format(AppString.copyEditingPerformanceLog.localized), systemImage: "gauge.with.dots.needle.50percent") }
                 Button {
                     interactionMetrics.reset()
-                    showEditorSnackbar(AppString.performanceMetricsReset.rawValue, icon: "arrow.counterclockwise")
-                } label: { Label(AppString.resetEditingPerformanceLog.localized, systemImage: "arrow.counterclockwise") }
+                    showEditorSnackbar(AppString.debugOnlyLabel.format(AppString.performanceMetricsReset.localized), icon: "arrow.counterclockwise")
+                } label: { Label(AppString.debugOnlyLabel.format(AppString.resetEditingPerformanceLog.localized), systemImage: "arrow.counterclockwise") }
+                #endif
             } label: {
                 Image(systemName: "ellipsis")
                     .rotationEffect(.degrees(90))

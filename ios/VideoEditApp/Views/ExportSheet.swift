@@ -131,12 +131,14 @@ struct ExportSheet: View {
                 Text(verbatim: exporter.stage.title).font(.system(size: 13, weight: .semibold))
                 Text(AppString.elapsedValueWrittenValue.format( String(describing: elapsedLabel), String(describing: FrameLocalization.byteCount(exporter.writtenBytes, style: .file))))
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                #if FRAME_DEBUG_DIAGNOSTICS
                 if exporter.composedRequests > 0 {
-                    Text(AppString.valueCompositionRequestsCompletedPositionValue.format( Int64(exporter.composedRequests), exporter.composedTime.timeLabel))
+                    Text(AppString.debugOnlyLabel.format(AppString.valueCompositionRequestsCompletedPositionValue.format(Int64(exporter.composedRequests), exporter.composedTime.timeLabel)))
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
-                Text(AppString.peakSampledMemoryValue.format( exporter.benchmark.memoryLabel))
+                Text(AppString.debugOnlyLabel.format(AppString.peakSampledMemoryValue.format(exporter.benchmark.memoryLabel)))
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                #endif
                 if let estimate = exporter.estimatedBytes {
                     Text(AppString.estimatedFileSizeValue.format( String(describing: FrameLocalization.byteCount(estimate, style: .file))))
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
@@ -156,8 +158,7 @@ struct ExportSheet: View {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)
                 Text(AppString.yourVideoIsReady.localized).font(.system(size: 17, weight: .semibold))
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(AppString.exportBenchmarkResults.localized).font(.system(size: 13, weight: .semibold))
-                    Text(verbatim: exporter.benchmark.summary).font(.system(size: 11, design: .monospaced))
+                    Text(verbatim: exporter.benchmark.resultSummary).font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(AppTheme.secondaryText).textSelection(.enabled)
                     if let source = exporter.benchmark.sourceBytes, source > 0 {
                         LabeledContent(AppString.actualSizeVsSource.localized, value: ExportSizeComparison.format(Double(exporter.benchmark.bytes) / Double(source) - 1))
@@ -167,9 +168,16 @@ struct ExportSheet: View {
                         Text(AppString.theActualFileExceedsTheTargetSizeExportAgainWithALowerTarget_c67a4c.localized)
                             .font(.caption).foregroundStyle(.orange)
                     }
-                    Button(AppString.copyMeasurementResults.localized, systemImage: "doc.on.doc") {
+                    #if FRAME_DEBUG_DIAGNOSTICS
+                    Divider()
+                    Text(AppString.debugOnlyLabel.format(AppString.exportBenchmarkResults.localized))
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(verbatim: exporter.benchmark.diagnosticsSummary).font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(AppTheme.secondaryText).textSelection(.enabled)
+                    Button(AppString.debugOnlyLabel.format(AppString.copyMeasurementResults.localized), systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = exporter.benchmark.summary
                     }.buttonStyle(.bordered)
+                    #endif
                 }.frame(maxWidth: .infinity, alignment: .leading)
             #if targetEnvironment(macCatalyst)
                 Button { showFileSave = true } label: {

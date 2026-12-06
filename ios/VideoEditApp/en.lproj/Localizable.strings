@@ -740,6 +740,7 @@
 "ui.darken" = "Darken";
 "ui.darkens_the_edges_for_emphasis" = "Darkens the edges for emphasis.";
 "ui.data_blocks" = "Data blocks";
+"ui.debug_only_label" = "%@ (Debug only)";
 "ui.decrease_letter_spacing" = "Decrease letter spacing";
 "ui.decrease_line_spacing" = "Decrease line spacing";
 "ui.deep_portrait" = "Deep portrait";

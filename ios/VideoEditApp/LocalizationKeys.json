@@ -11598,5 +11598,9 @@
   "ui.caption_apply_partial": {
     "key": "ui.caption_apply_partial",
     "member": "captionApplyPartial"
+  },
+  "ui.debug_only_label": {
+    "key": "ui.debug_only_label",
+    "member": "debugOnlyLabel"
   }
 }

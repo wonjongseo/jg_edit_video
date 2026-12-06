@@ -496,3 +496,8 @@
 ## 2026-12-05 — QA-51 전체 편집 도구 통합
 - 전체 정적 회귀 검사(`bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`) 통과. 전체 도구 순서 8개, 모드 읽기/필터/전환 UI 제거, 단일 전체 도구 스크롤 범위와 대상별 범위, 기존 프로젝트 메뉴 및 QA-50 광고 유지 확인.
 - `testBottomToolOffsetRestoresGlobalAndTrackScopesIndependentlyBySession` 및 `testVideoMenusHaveFixedDisjointToolOwnership` XCTest 보강. Linux에서 SDK/Xcode/XCTest·실기기 미실행. 이전 간편 모드 설정으로 앱 갱신 후 영상 레이어 포함 전체 도구 및 선택·상세·복귀/스크롤 확인 필요.
+
+## 2026-12-06 — QA-52 개발 전용 진단
+- `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`: 전체 회귀 통과(Apple 7개 언어 각 2,901 UI 키, 신규 미등록 후보 0, BGM 4/현지화 계약 6 Python 테스트). 신규 `verify_development_diagnostics.py`: Apple 5개 스킴의 Run/Archive 및 플래그, 개발 라벨/릴리스 진단 제외, 일반 정보·안전 경고·파일 저장 경로, 진단 probe 분리 및 Android 변형/7개 언어 포맷 검사.
+- 신규 XCTest `testExportResultSeparatesUserInformationFromDiagnostics`: 일반 결과의 진단 수치 변경 독립성과 상세 복사 조합을 검증. Linux에서 Xcode/Apple SDK/Android SDK·Gradle 빌드 및 실기기 실행은 미검증.
+- 기기 QA: 각 스킴의 Run과 Archive 구성에서 편집 더보기, 내보내기 진행/완료, 실제 결과·용량 비교·용량 초과, 복사 및 초기화, 저장·공유/취소, 언어 전환 및 가로·세로. Android debug/release에서도 성공 결과, 파일 저장/취소, debug 상세 및 clipboard를 확인한다.

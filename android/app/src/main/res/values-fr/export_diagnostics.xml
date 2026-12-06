@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_debug_only_label">%1$s (débogage uniquement)</string>
+    <string name="export_complete_title">Exportation terminée</string>
+    <string name="export_measurements_title">Mesures de performance</string>
+    <string name="export_copy_measurements">Copier les mesures</string>
+    <string name="export_peak_pss">PSS maximal observé %1$s</string>
+    <string name="export_measurement_unavailable">Indisponible</string>
+    <string name="export_output_summary">Résultat : %1$d×%2$d · env. %3$.2f i/s (%4$d images) · %5$.2f s · %6$s</string>
+    <string name="export_diagnostics_summary">Préparation %1$.1f s · Encodage/attente %2$.1f s\nVitesse de codage %3$.2f× temps réel · PSS maximal observé %4$s · État thermique maximal %5$s</string>
+    <string-array name="export_thermal_states">
+        <item>Normal</item>
+        <item>Faible</item>
+        <item>Modéré</item>
+        <item>Sévère</item>
+        <item>Critique</item>
+        <item>Urgence</item>
+        <item>Arrêt</item>
+    </string-array>
+</resources>

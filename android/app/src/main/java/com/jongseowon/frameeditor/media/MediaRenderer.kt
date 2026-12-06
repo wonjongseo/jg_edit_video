@@ -15,10 +15,11 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import com.jongseowon.frameeditor.BuildConfig
+import com.jongseowon.frameeditor.R
 import com.jongseowon.frameeditor.data.ProjectRepository
 import com.jongseowon.frameeditor.model.EditProject
 import java.io.File
-import java.util.Locale
 
 data class ExportProgress(
     val fraction: Float? = null,
@@ -27,6 +28,7 @@ data class ExportProgress(
     val waiting: Boolean = false,
     val peakPssBytes: Long = 0,
     val summary: String? = null,
+    val diagnosticsSummary: String? = null,
 )
 
 @OptIn(UnstableApi::class)
@@ -58,7 +60,7 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
         var nextSample = start
         val power = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
         fun sample(now: Long, force: Boolean = false) {
-            if (!force && now < nextSample) return
+            if (!BuildConfig.DEBUG || (!force && now < nextSample)) return
             nextSample = now + 2000
             peakPss = maxOf(peakPss, Debug.getPss()*1024L)
             if (Build.VERSION.SDK_INT >= 29) thermal = maxOf(thermal,power.currentThermalStatus)
@@ -91,15 +93,20 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                     val measuredFPS = if(seconds > 0) exportResult.videoFrameCount / seconds else 0.0
                     val fpsLimit = project.exportOptions.fpsLimit
                     if (output.isFile && output.length() > 0 && exportResult.videoFrameCount > 0 && exportResult.width == expectedSize.width && exportResult.height == expectedSize.height && kotlin.math.abs(exportResult.approximateDurationMs - project.duration * 1000) < maxOf(1000.0, project.duration * 5.0) && (fpsLimit <= 0 || measuredFPS <= fpsLimit+maxOf(0.5,2/seconds.coerceAtLeast(.001)))) {
-                        val encoding = (now-encodingStart)/1000.0
-                        val peak = if (peakPss > 0) android.text.format.Formatter.formatFileSize(appContext,peakPss) else "측정 불가"
-                        val heat = listOf("정상","약함","보통","심함","위험","비상","종료").getOrNull(thermal) ?: "측정 불가"
-                        val bytes = android.text.format.Formatter.formatFileSize(appContext,output.length())
-                        val summary = String.format(Locale.US,
-                            "결과: %d×%d · 약 %.2f fps (%d 프레임) · %.2f초 · %s\n준비 %.1f초 · 인코딩/대기 %.1f초\n인코딩 기준 실시간 대비 %.2f배 · 관측 최대 PSS %s · 최고 발열 상태 %s",
-                            exportResult.width,exportResult.height,measuredFPS,exportResult.videoFrameCount,seconds,bytes,
-                            (encodingStart-start)/1000.0,encoding,if(encoding>0)seconds/encoding else 0.0,peak,heat)
-                        onProgress(ExportProgress(1f, (now-start)/1000, output.length(),peakPssBytes=peakPss,summary=summary))
+                        val bytes = android.text.format.Formatter.formatFileSize(appContext, output.length())
+                        val summary = appContext.getString(R.string.export_output_summary,
+                            exportResult.width, exportResult.height, measuredFPS, exportResult.videoFrameCount, seconds, bytes)
+                        val diagnostics = if (BuildConfig.DEBUG) {
+                            val encoding = (now - encodingStart) / 1000.0
+                            val peak = if (peakPss > 0) android.text.format.Formatter.formatFileSize(appContext, peakPss)
+                                else appContext.getString(R.string.export_measurement_unavailable)
+                            val heat = appContext.resources.getStringArray(R.array.export_thermal_states).getOrNull(thermal)
+                                ?: appContext.getString(R.string.export_measurement_unavailable)
+                            appContext.getString(R.string.export_diagnostics_summary,
+                                (encodingStart - start) / 1000.0, encoding, if (encoding > 0) seconds / encoding else 0.0, peak, heat)
+                        } else null
+                        onProgress(ExportProgress(1f, (now-start)/1000, output.length(), peakPssBytes = peakPss,
+                            summary = summary, diagnosticsSummary = diagnostics))
                         onComplete(Result.success(output))
                     } else {
                         output.delete()

@@ -740,6 +740,7 @@
 "ui.darken" = "Oscurecer";
 "ui.darkens_the_edges_for_emphasis" = "Oscurece los bordes para resaltarlos.";
 "ui.data_blocks" = "Bloques de datos";
+"ui.debug_only_label" = "%@ (solo depuración)";
 "ui.decrease_letter_spacing" = "Reducir espaciado";
 "ui.decrease_line_spacing" = "Reducir interlineado";
 "ui.deep_portrait" = "Retrato profundo";

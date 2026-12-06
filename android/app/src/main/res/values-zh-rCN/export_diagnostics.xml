@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_debug_only_label">%1$s（仅调试用）</string>
+    <string name="export_complete_title">导出完成</string>
+    <string name="export_measurements_title">性能测量</string>
+    <string name="export_copy_measurements">复制测量结果</string>
+    <string name="export_peak_pss">观测到的最大 PSS %1$s</string>
+    <string name="export_measurement_unavailable">无法测量</string>
+    <string name="export_output_summary">结果：%1$d×%2$d · 约 %3$.2f fps（%4$d 帧）· %5$.2f 秒 · %6$s</string>
+    <string name="export_diagnostics_summary">准备 %1$.1f 秒 · 编码/等待 %2$.1f 秒\n编码速度为实时的 %3$.2f 倍 · 观测到的最大 PSS %4$s · 最高发热状态 %5$s</string>
+    <string-array name="export_thermal_states">
+        <item>正常</item>
+        <item>轻度</item>
+        <item>中度</item>
+        <item>严重</item>
+        <item>危急</item>
+        <item>紧急</item>
+        <item>关机</item>
+    </string-array>
+</resources>

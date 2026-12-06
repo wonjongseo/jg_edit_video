@@ -740,6 +740,7 @@
 "ui.darken" = "变暗";
 "ui.darkens_the_edges_for_emphasis" = "压暗边缘以突出主体。";
 "ui.data_blocks" = "数据块";
+"ui.debug_only_label" = "%@（仅调试用）";
 "ui.decrease_letter_spacing" = "减小字间距";
 "ui.decrease_line_spacing" = "减小行间距";
 "ui.deep_portrait" = "深邃人像";

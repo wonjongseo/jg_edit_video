@@ -763,6 +763,7 @@ extension AppString {
     static let darken = AppString("ui.darken")
     static let darkensTheEdgesForEmphasis = AppString("ui.darkens_the_edges_for_emphasis")
     static let dataBlocks = AppString("ui.data_blocks")
+    static let debugOnlyLabel = AppString("ui.debug_only_label")
     static let decreaseLetterSpacing = AppString("ui.decrease_letter_spacing")
     static let decreaseLineSpacing = AppString("ui.decrease_line_spacing")
     static let deepPortrait = AppString("ui.deep_portrait")

@@ -470,3 +470,8 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 
 - QA-47: iPhone/iPad 미디어 사진첩·파일/드래그 UX 공통화, Mac Finder 유지. Apple 공통 자동 자막 안정화 및 오디오 전용 합성; Android 보류.
+
+## QA-52 — 개발 전용 진단 (BUILD-001 / PERF-001 / EXPORT-001)
+- Apple 공통 iPhone/iPad/Mac: `fix/development-only-diagnostics`, Debug Full/Debug Lite/Development Lite 개발 진단 표시, Release/Release Lite 및 Archive 숨김. 정상 결과·경고 및 저장/공유 유지.
+- Android: 동일 브랜치, debug에 메모리/발열 진단 및 복사 표시, release에 기존 실제 결과·저장 유지. 7개 언어 추가 문구만 지역화; 기존 전체 UI 지역화는 별도.
+- 정적 구현 확인과 Apple SDK/Android Gradle 빌드 및 실제 기기 검증을 구분한다.

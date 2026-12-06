@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_debug_only_label">%1$s (디버그용)</string>
+    <string name="export_complete_title">내보내기 완료</string>
+    <string name="export_measurements_title">성능 측정</string>
+    <string name="export_copy_measurements">측정 결과 복사</string>
+    <string name="export_peak_pss">관측 최대 PSS %1$s</string>
+    <string name="export_measurement_unavailable">측정 불가</string>
+    <string name="export_output_summary">결과: %1$d×%2$d · 약 %3$.2f fps (%4$d 프레임) · %5$.2f초 · %6$s</string>
+    <string name="export_diagnostics_summary">준비 %1$.1f초 · 인코딩/대기 %2$.1f초\n인코딩 기준 실시간 대비 %3$.2f배 · 관측 최대 PSS %4$s · 최고 발열 상태 %5$s</string>
+    <string-array name="export_thermal_states">
+        <item>정상</item>
+        <item>약함</item>
+        <item>보통</item>
+        <item>심함</item>
+        <item>위험</item>
+        <item>비상</item>
+        <item>종료</item>
+    </string-array>
+</resources>

@@ -512,6 +512,31 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(measurement.highestThermalState,2)
     }
 
+    func testExportResultSeparatesUserInformationFromDiagnostics() {
+        var measurement = ExportBenchmark()
+        measurement.width = 1920
+        measurement.height = 1080
+        measurement.actualFPS = 60
+        measurement.duration = 120
+        measurement.bytes = 10_000_000
+        measurement.videoFormat = "H.264 · SDR"
+        measurement.videoBitrateMbps = 2.5
+        measurement.targetVideoBitrateMbps = 3
+        measurement.encodingSeconds = 10
+        measurement.observe(memory: 1_000_000, thermalState: 1)
+        let result = measurement.resultSummary
+        XCTAssertTrue(result.contains("1920"))
+        XCTAssertTrue(result.contains("1080"))
+        XCTAssertTrue(result.contains(measurement.videoFormat))
+        XCTAssertFalse(result.contains(measurement.diagnosticsSummary))
+        XCTAssertTrue(measurement.diagnosticsSummary.contains(measurement.memoryLabel))
+        XCTAssertEqual(measurement.summary, result + "\n" + measurement.diagnosticsSummary)
+        let priorResult = measurement.resultSummary
+        measurement.observe(memory: 50_000_000, thermalState: 3)
+        measurement.encodingSeconds = 40
+        XCTAssertEqual(measurement.resultSummary, priorResult)
+    }
+
     private struct Span: Equatable {
         let id: Int
         let start: Double

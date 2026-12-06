@@ -194,7 +194,7 @@ private fun FrameApp() {
     var exportFile by remember { mutableStateOf<File?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
-    var exportMetrics by remember { mutableStateOf<String?>(null) }
+    var exportResultSummary by remember { mutableStateOf<String?>(null) }
     var exportName by remember { mutableStateOf("FRAME.mp4") }
     val screen = LocalView.current
     DisposableEffect(exporting, screen) {
@@ -267,7 +267,7 @@ private fun FrameApp() {
                 onExport = { project ->
                     if (project.clips.isEmpty()) { error = "내보낼 영상 클립이 없습니다."; return@EditorScreen }
                     exporting = true
-                    exportMetrics = null
+                    exportResultSummary = null
                     exportProgress = ExportProgress()
                     val directory = File(context.cacheDir, "FRAME-Exports-v2")
                     directory.mkdirs()
@@ -279,8 +279,8 @@ private fun FrameApp() {
                         result.onSuccess {
                             exportFile = it
                             exportName = "${project.name}.mp4"
-                            exportMetrics = exportProgress.summary
-                            if (exportMetrics == null) exporterPicker.launch(exportName)
+                            exportResultSummary = exportProgress.summary
+                            if (exportResultSummary == null) exporterPicker.launch(exportName)
                         }
                             .onFailure { error = it.message ?: "MP4 내보내기에 실패했습니다." }
                     } }.onFailure {
@@ -324,26 +324,41 @@ private fun FrameApp() {
                     Text(String.format(Locale.getDefault(), "%.1f%%", fraction * 100))
                 }
                 Text("경과 ${exportProgress.elapsedSeconds}초 · ${android.text.format.Formatter.formatFileSize(context, exportProgress.bytes)}", fontSize = 12.sp)
-                if (exportProgress.peakPssBytes > 0) Text("관측 최대 PSS ${android.text.format.Formatter.formatFileSize(context,exportProgress.peakPssBytes)}",fontSize = 12.sp)
+                if (BuildConfig.DEBUG && exportProgress.peakPssBytes > 0) {
+                    val peak = context.getString(R.string.export_peak_pss, android.text.format.Formatter.formatFileSize(context, exportProgress.peakPssBytes))
+                    Text(context.getString(R.string.export_debug_only_label, peak), fontSize = 12.sp)
+                }
                 if (exportProgress.waiting) Text("새 진행 상태를 기다리고 있습니다. 긴 영상은 준비에 시간이 걸릴 수 있습니다.", fontSize = 12.sp)
                 Text("내보내기가 끝날 때까지 앱을 열어 두세요.", fontSize = 11.sp, color = SecondaryText)
             } },
             confirmButton = { TextButton(onClick = { renderer.cancel(); exporting = false }) { Text("취소") } },
         )
-        if (!exporting && !savingExport) exportMetrics?.let { summary ->
-            AlertDialog(onDismissRequest = { if (exportFile == null) exportMetrics = null },
-                title = { Text("내보내기 완료 · 성능 측정") },
-                text = { Text(summary) },
+        if (!exporting && !savingExport) exportResultSummary?.let { summary ->
+            val diagnostics = if (BuildConfig.DEBUG) exportProgress.diagnosticsSummary else null
+            AlertDialog(onDismissRequest = { if (exportFile == null) exportResultSummary = null },
+                title = { Text(context.getString(R.string.export_complete_title)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(summary)
+                        if (diagnostics != null) {
+                            Text(context.getString(R.string.export_debug_only_label, context.getString(R.string.export_measurements_title)))
+                            Text(diagnostics, fontSize = 12.sp)
+                            TextButton(onClick = {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                                    context.getString(R.string.export_measurements_title), "$summary\n$diagnostics"))
+                            }) {
+                                Text(context.getString(R.string.export_debug_only_label, context.getString(R.string.export_copy_measurements)))
+                            }
+                        }
+                    }
+                },
                 confirmButton = { TextButton(onClick = {
-                    if (exportFile != null) exporterPicker.launch(exportName) else exportMetrics = null
+                    if (exportFile != null) exporterPicker.launch(exportName) else exportResultSummary = null
                 }) { Text(if(exportFile != null) "영상 저장" else "완료") } },
                 dismissButton = { Row {
-                    TextButton(onClick = {
-                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FRAME 성능 측정",summary))
-                    }) { Text("측정 복사") }
                     if (exportFile != null) TextButton(onClick = {
-                        exportFile?.delete(); exportFile = null; exportMetrics = null
+                        exportFile?.delete(); exportFile = null; exportResultSummary = null
                     }) { Text("저장 안 함") }
                 } })
         }

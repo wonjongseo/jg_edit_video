@@ -740,6 +740,7 @@
 "ui.darken" = "比較（暗）";
 "ui.darkens_the_edges_for_emphasis" = "周辺を暗く強調します。";
 "ui.data_blocks" = "データブロック";
+"ui.debug_only_label" = "%@（デバッグ用）";
 "ui.decrease_letter_spacing" = "文字間隔を狭める";
 "ui.decrease_line_spacing" = "行間を狭める";
 "ui.deep_portrait" = "深みのあるポートレート";

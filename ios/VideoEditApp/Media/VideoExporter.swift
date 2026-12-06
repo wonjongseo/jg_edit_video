@@ -37,22 +37,31 @@ struct ExportBenchmark: Equatable {
     var memoryLabel: String {
         peakSampledMemory > 0 ? FrameLocalization.byteCount(peakSampledMemory, style: .memory) : AppString.unavailable.localized
     }
-    var summary: String {
+    // 출시 화면의 실제 결과와 개발 계측 정보를 분리한다.
+    var resultSummary: String {
+        let output = FrameLocalization.byteCount(bytes, style: .file)
+        return [
+            AppString.resultValueValueValueFpsValueSValue.format(String(width), String(height), actualFPS, duration, output),
+            videoFormat + " · " + String(format: "%.2f", videoBitrateMbps) + " Mbps"
+        ].joined(separator: "\n")
+    }
+
+    var diagnosticsSummary: String {
         let thermal = FrameLocalization.text([AppString.normal_35688a.rawValue,AppString.caution.rawValue,AppString.high.rawValue,AppString.critical.rawValue][min(3, max(0, highestThermalState))])
         let speed = encodingSeconds > 0 ? duration / encodingSeconds : 0
-        let output = FrameLocalization.byteCount(bytes, style: .file)
         let route = sourceTransfer == .copyMP4 ? AppString.copyOriginalNoReEncoding.localized :
             (sourceTransfer == .remuxMP4 ? AppString.keepSourceStreamsNoReEncoding.localized : AppString.encodingAtTargetBitrate.localized)
         let render = renderRequests > 0 ? AppString.valueCompositionRequestsMeanValueMsP50ValueMsP95ValueMsMaxValueMs.format( renderRequests, meanRenderSeconds*1000, p50RenderMS, p95RenderMS, longestRenderSeconds*1000) : AppString.systemCompositionNoCustomRequests.localized
         return [
-            AppString.resultValueValueValueFpsValueSValue.format( String(width), String(height), actualFPS, duration, output),
-            videoFormat + " · " + String(format: "%.2f", videoBitrateMbps) + " Mbps · " + route,
+            route,
             AppString.targetVideoBitrate.localized + " " + String(format: "%.2f", targetVideoBitrateMbps) + " Mbps",
             AppString.preparationValueSEncodingWaitValueSValidationValueS.format( preparationSeconds, encodingSeconds, validationSeconds),
             AppString.encodingSpeedValueRealTimePeakObservedMemoryValueHighestTher_25ce0d.format( speed, memoryLabel, thermal),
             render
         ].joined(separator: "\n")
     }
+
+    var summary: String { [resultSummary, diagnosticsSummary].joined(separator: "\n") }
 
     static func currentMemory() -> Int64? {
         var info = task_vm_info_data_t()
@@ -251,7 +260,9 @@ final class VideoExporter: ObservableObject {
         var succeeded = false
         var activity = ExportActivity(now: start)
         var nextDiskCheck = start
+        #if FRAME_DEBUG_DIAGNOSTICS
         var nextMemoryCheck = start
+        #endif
         var lastStage = stage
         // 합성 준비를 포함하여 시간과 실제 인코더/파일 상태를 갱신합니다.
         let polling = Task { @MainActor in
@@ -279,10 +290,12 @@ final class VideoExporter: ObservableObject {
                 }
                 let render = telemetry.snapshot()
                 composedRequests = render.count; composedTime = render.time
+                #if FRAME_DEBUG_DIAGNOSTICS
                 if now >= nextMemoryCheck {
                     nextMemoryCheck = now + 2
                     benchmark.observe(memory: ExportBenchmark.currentMemory(), thermalState: ProcessInfo.processInfo.thermalState.rawValue)
                 }
+                #endif
                 activity.observe(progress: progress, bytes: bytes, renderedRequests: render.count, now: now)
                 waitingForProgress = !cancellationRequested && stage != .validating &&
                     activity.isWaiting(now: now)
@@ -478,7 +491,9 @@ final class VideoExporter: ObservableObject {
         if plan.transfer == .copyMP4 && benchmark.bytes != plan.estimatedBytes { throw ExportError.outputSettingsMismatch }
         benchmark.targetSizeExceeded = plan.targetBytes.map { benchmark.bytes > $0 } ?? false
         benchmark.validationSeconds = ProcessInfo.processInfo.systemUptime - validationStart
+        #if FRAME_DEBUG_DIAGNOSTICS
         benchmark.observe(memory: ExportBenchmark.currentMemory(), thermalState: ProcessInfo.processInfo.thermalState.rawValue)
+        #endif
         progress = 1; stage = .finished; succeeded = true
         return destination
     }

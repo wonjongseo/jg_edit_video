@@ -740,6 +740,7 @@
 "ui.darken" = "Abdunkeln";
 "ui.darkens_the_edges_for_emphasis" = "Betont die Ränder durch Abdunkeln.";
 "ui.data_blocks" = "Datenblöcke";
+"ui.debug_only_label" = "%@ (nur Debug)";
 "ui.decrease_letter_spacing" = "Zeichenabstand verringern";
 "ui.decrease_line_spacing" = "Zeilenabstand verringern";
 "ui.deep_portrait" = "Tiefes Porträt";

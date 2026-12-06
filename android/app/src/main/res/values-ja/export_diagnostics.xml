@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_debug_only_label">%1$s（デバッグ用）</string>
+    <string name="export_complete_title">書き出し完了</string>
+    <string name="export_measurements_title">パフォーマンス測定</string>
+    <string name="export_copy_measurements">測定結果をコピー</string>
+    <string name="export_peak_pss">観測最大PSS %1$s</string>
+    <string name="export_measurement_unavailable">測定不可</string>
+    <string name="export_output_summary">結果：%1$d×%2$d · 約%3$.2f fps（%4$dフレーム）· %5$.2f秒 · %6$s</string>
+    <string name="export_diagnostics_summary">準備 %1$.1f秒 · エンコード/待機 %2$.1f秒\nエンコード速度 実時間の%3$.2f倍 · 観測最大PSS %4$s · 最高発熱状態 %5$s</string>
+    <string-array name="export_thermal_states">
+        <item>正常</item>
+        <item>軽度</item>
+        <item>中程度</item>
+        <item>重度</item>
+        <item>危険</item>
+        <item>緊急</item>
+        <item>シャットダウン</item>
+    </string-array>
+</resources>

@@ -740,6 +740,7 @@
 "ui.darken" = "Obscurcir";
 "ui.darkens_the_edges_for_emphasis" = "Assombrit les bords pour les accentuer.";
 "ui.data_blocks" = "Blocs de données";
+"ui.debug_only_label" = "%@ (débogage uniquement)";
 "ui.decrease_letter_spacing" = "Réduire l’espacement";
 "ui.decrease_line_spacing" = "Réduire l’interligne";
 "ui.deep_portrait" = "Portrait profond";

@@ -12,7 +12,7 @@ Xcode의 상단 Scheme 메뉴에서 선택합니다. 기존 `VideoEditApp`은 De
 
 - Debug: `-Onone`, 증분 컴파일, 활성 아키텍처. 일반 개발 시 Debug Lite 권장.
 - Development Lite: `-O`, 증분 컴파일, 활성 아키텍처. 최적화된 개발 실행용이며 Release 성능과 완전히 같다고 보장하지 않습니다.
-- Release: `-O`, Whole Module 최적화. 전체 최적화 성능과 내보내기 테스트에는 Release 또는 Release Lite를 사용합니다. Release 빌드 자체는 Debug보다 오래 걸릴 수 있습니다.
+- Release: `-O`, Whole Module 최적화. 실제 배포 UI와 엔진 성능 검증에는 Release 또는 Release Lite를 사용합니다. 앱 내 진단 로그를 수집할 때는 Development Lite 등 개발 구성 또는 외부 계측 도구를 사용합니다. Release 빌드 자체는 Debug보다 오래 걸릴 수 있습니다.
 - Full의 기존 리소스 ID/파일명은 유지하고 음악만 선택 패키징합니다. Lite에서는 Copy Bundle Resources에서 Full 카탈로그와 GIF를 제외하고 `ResourcesLite`만 포함합니다. Full 음악 전체 원본 폴더는 어느 모드에서도 자동 복사하지 않습니다.
 - Lite: 대표 벡터 디자인 20종(모티프 10종), GIF 5종, 효과음 10종, 추천 시스템 글꼴. 기존 도형/이모지와 사용자 가져오기 기능은 유지합니다.
 - v1.1.92부터 Full의 원본 100곡(88.00 MiB) 중 `FullMusicSelection.txt`에서 주석 없는 파일만 포함합니다(기본 100곡, 0곡 허용). Lite 대표 5곡(4.15 MiB)은 그대로입니다. 기존 합성 음악은 제거 상태이며 프로젝트에 저장된 기존 파일 및 합성 효과음(Full 58종/Lite 10종)의 ID/파일명을 보존합니다. 음악 파일은 해당 빌드에만 포함하며 설치 후 오프라인 사용합니다. [BGM 라이브러리](BGM_LIBRARY.md) 참고. 실제 설치 크기·빌드 시간은 Xcode 산출물에서 측정해야 합니다.
@@ -66,3 +66,8 @@ Lite 샘플을 바꾸려면 `VideoEditApp/ResourcesLite`의 JSON/GIF 및 `Models
 ## v1.1.106 — AdMob
 - DevelopmentLite, Debug, Debug Lite, Release Lite는 Google 공식 테스트 광고를 사용한다. Full Release만 `com.wonjongseo.frame` 및 실광고 ID. 기존 Debug와 Lite 번들 ID, iCloud 컨테이너, Catalyst ID 유지. 새 Full Release 앱은 Debug와 로컬 데이터를 공유하지 않는다.
 - Full Release 서명과 iCloud 컨테이너 연결 검증 필요. Mac Catalyst 광고 비활성. 실제 광고/테스트 QA: [AdMob](ADMOB.md).
+
+
+## 개발 전용 성능 진단 (QA-52)
+- `FRAME_DEBUG_DIAGNOSTICS`: Debug/Debug Lite/Development Lite에만 정의. Development Lite는 최적화 개발 빌드이므로 일반 `DEBUG`와 별개다. Release/Release Lite 및 모든 Archive는 해당 플래그가 없다.
+- 개발 버전의 편집 성능 기록 복사/초기화, 내보내기 계측과 복사는 현지화된 디버그용 라벨을 붙인다. Release 계열의 일반 출력 정보, 진행 및 발열/저장 공간 경고, 저장·공유는 유지한다. 광고 테스트 모드와 독립적이다.

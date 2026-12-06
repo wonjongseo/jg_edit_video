@@ -487,8 +487,10 @@ final class EditorInteractionMetrics {
     }
 
     func observePlaybackState(playing: Bool, at time: Double) {
+        #if FRAME_DEBUG_DIAGNOSTICS
         if playing { mainQueue.start() }
         else { mainQueue.stop() }
+        #endif
         if !playing, let requested = pauseRequestedAt { pauseState.record(seconds: time - requested) }
         pauseRequestedAt = nil
     }
