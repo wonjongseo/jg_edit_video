@@ -440,6 +440,7 @@ extension EditorView {
             EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive, multilineTitle: multilineTitle, applied: applied)
         }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(title)))
             .accessibilityValue(applied ? AppString.applied.localized : "")
+
     }
 
     func mainClipActionGrid(_ clip: EditClip) -> some View {
@@ -460,6 +461,7 @@ extension EditorView {
                                    applied: tool.isApplied(to: clip, layer: layer)) {
                         performSharedVideoTool(tool, clip: clip, layer: layer)
                     }.disabled(!canUseSharedVideoTool(tool, clip: clip, layer: layer))
+                        .tutorialHighlight(tutorialHighlights(item.command))
                 default: EmptyView()
                 }
             }
@@ -488,6 +490,7 @@ extension EditorView {
 
     func performSharedVideoTool(_ tool: SharedVideoTool, clip: EditClip, layer: VideoLayer?) {
         guard canUseSharedVideoTool(tool, clip: clip, layer: layer) else { return }
+        if tool == .speed { offerTutorialTip(.video) }
         if let layer {
             switch tool {
             case .split: splitContextualPIP(layer)
@@ -557,7 +560,7 @@ extension EditorView {
         }, onCurve: {
             discardMainClipSpeedDraft()
             beginAdvancedTime(.curve)
-        })
+        }, tutorialCurveHighlight: tutorialHighlightEnabled && tutorialStep == .curve)
     }
 
     func mainClipRotationControls(_ draft: ClipRotationDraft) -> some View {
@@ -592,6 +595,7 @@ extension EditorView {
                     if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
                 mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedClip?.derivedEditType == .curve) { beginAdvancedTime(.curve) }.disabled(selectedClip?.isStillImage == true)
+                    .tutorialHighlight(tutorialHighlightEnabled && tutorialStep == .curve)
                 mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditType == .reverse) { beginAdvancedTime(.reverse) }.disabled(selectedClip?.isStillImage == true)
                 mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedClip?.derivedEditType == .freeze) { beginAdvancedTime(.freeze) }.disabled(selectedClip?.isStillImage == true)
             }.id("time")
@@ -1322,6 +1326,7 @@ extension EditorView {
                                 } label: {
                                     EditorActionTile(title: title == .trim ? AppString.edit.rawValue : title.titleKey.rawValue, icon: item.icon, toolbar: true, applied: applied)
                                 }.buttonStyle(.plain).id(title)
+                                    .tutorialHighlight(tutorialHighlights(item.command))
                                     .accessibilityLabel(title == .trim ? AppString.editVideo.localized : title.titleKey.localized)
                                     .accessibilityValue(applied ? AppString.applied.localized : "")
                             } else if item.command == .extra(.selectedVideoDelete), selectedTrack == nil, let clip = selectedClip {

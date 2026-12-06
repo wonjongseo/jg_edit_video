@@ -11614,5 +11614,265 @@
   "ui.reset_tool_order": {
     "key": "ui.reset_tool_order",
     "member": "resetToolOrder"
+  },
+  "ui.tutorial_audio": {
+    "key": "ui.tutorial_audio",
+    "member": "tutorialAudio"
+  },
+  "ui.tutorial_auto_intro": {
+    "key": "ui.tutorial_auto_intro",
+    "member": "tutorialAutoIntro"
+  },
+  "ui.tutorial_basic": {
+    "key": "ui.tutorial_basic",
+    "member": "tutorialBasic"
+  },
+  "ui.tutorial_close": {
+    "key": "ui.tutorial_close",
+    "member": "tutorialClose"
+  },
+  "ui.tutorial_completed": {
+    "key": "ui.tutorial_completed",
+    "member": "tutorialCompleted"
+  },
+  "ui.tutorial_done": {
+    "key": "ui.tutorial_done",
+    "member": "tutorialDone"
+  },
+  "ui.tutorial_exit_note": {
+    "key": "ui.tutorial_exit_note",
+    "member": "tutorialExitNote"
+  },
+  "ui.tutorial_export": {
+    "key": "ui.tutorial_export",
+    "member": "tutorialExport"
+  },
+  "ui.tutorial_help_audio": {
+    "key": "ui.tutorial_help_audio",
+    "member": "tutorialHelpAudio"
+  },
+  "ui.tutorial_help_basic": {
+    "key": "ui.tutorial_help_basic",
+    "member": "tutorialHelpBasic"
+  },
+  "ui.tutorial_help_export": {
+    "key": "ui.tutorial_help_export",
+    "member": "tutorialHelpExport"
+  },
+  "ui.tutorial_help_layers": {
+    "key": "ui.tutorial_help_layers",
+    "member": "tutorialHelpLayers"
+  },
+  "ui.tutorial_help_motion": {
+    "key": "ui.tutorial_help_motion",
+    "member": "tutorialHelpMotion"
+  },
+  "ui.tutorial_help_preferences": {
+    "key": "ui.tutorial_help_preferences",
+    "member": "tutorialHelpPreferences"
+  },
+  "ui.tutorial_help_smart": {
+    "key": "ui.tutorial_help_smart",
+    "member": "tutorialHelpSmart"
+  },
+  "ui.tutorial_help_text": {
+    "key": "ui.tutorial_help_text",
+    "member": "tutorialHelpText"
+  },
+  "ui.tutorial_help_timeline": {
+    "key": "ui.tutorial_help_timeline",
+    "member": "tutorialHelpTimeline"
+  },
+  "ui.tutorial_help_video": {
+    "key": "ui.tutorial_help_video",
+    "member": "tutorialHelpVideo"
+  },
+  "ui.tutorial_help_video_android": {
+    "key": "ui.tutorial_help_video_android",
+    "member": "tutorialHelpVideoAndroid"
+  },
+  "ui.tutorial_highlight": {
+    "key": "ui.tutorial_highlight",
+    "member": "tutorialHighlight"
+  },
+  "ui.tutorial_home": {
+    "key": "ui.tutorial_home",
+    "member": "tutorialHome"
+  },
+  "ui.tutorial_intro_editor": {
+    "key": "ui.tutorial_intro_editor",
+    "member": "tutorialIntroEditor"
+  },
+  "ui.tutorial_intro_project": {
+    "key": "ui.tutorial_intro_project",
+    "member": "tutorialIntroProject"
+  },
+  "ui.tutorial_layers": {
+    "key": "ui.tutorial_layers",
+    "member": "tutorialLayers"
+  },
+  "ui.tutorial_motion": {
+    "key": "ui.tutorial_motion",
+    "member": "tutorialMotion"
+  },
+  "ui.tutorial_next": {
+    "key": "ui.tutorial_next",
+    "member": "tutorialNext"
+  },
+  "ui.tutorial_practice": {
+    "key": "ui.tutorial_practice",
+    "member": "tutorialPractice"
+  },
+  "ui.tutorial_practice_complete": {
+    "key": "ui.tutorial_practice_complete",
+    "member": "tutorialPracticeComplete"
+  },
+  "ui.tutorial_practice_error": {
+    "key": "ui.tutorial_practice_error",
+    "member": "tutorialPracticeError"
+  },
+  "ui.tutorial_practice_note": {
+    "key": "ui.tutorial_practice_note",
+    "member": "tutorialPracticeNote"
+  },
+  "ui.tutorial_preferences": {
+    "key": "ui.tutorial_preferences",
+    "member": "tutorialPreferences"
+  },
+  "ui.tutorial_previous": {
+    "key": "ui.tutorial_previous",
+    "member": "tutorialPrevious"
+  },
+  "ui.tutorial_reset": {
+    "key": "ui.tutorial_reset",
+    "member": "tutorialReset"
+  },
+  "ui.tutorial_reset_note": {
+    "key": "ui.tutorial_reset_note",
+    "member": "tutorialResetNote"
+  },
+  "ui.tutorial_settings": {
+    "key": "ui.tutorial_settings",
+    "member": "tutorialSettings"
+  },
+  "ui.tutorial_skip": {
+    "key": "ui.tutorial_skip",
+    "member": "tutorialSkip"
+  },
+  "ui.tutorial_smart": {
+    "key": "ui.tutorial_smart",
+    "member": "tutorialSmart"
+  },
+  "ui.tutorial_step": {
+    "key": "ui.tutorial_step",
+    "member": "tutorialStep"
+  },
+  "ui.tutorial_step_android_keys": {
+    "key": "ui.tutorial_step_android_keys",
+    "member": "tutorialStepAndroidKeys"
+  },
+  "ui.tutorial_step_curve": {
+    "key": "ui.tutorial_step_curve",
+    "member": "tutorialStepCurve"
+  },
+  "ui.tutorial_step_key": {
+    "key": "ui.tutorial_step_key",
+    "member": "tutorialStepKey"
+  },
+  "ui.tutorial_step_key_two": {
+    "key": "ui.tutorial_step_key_two",
+    "member": "tutorialStepKeyTwo"
+  },
+  "ui.tutorial_step_scrub": {
+    "key": "ui.tutorial_step_scrub",
+    "member": "tutorialStepScrub"
+  },
+  "ui.tutorial_step_speed": {
+    "key": "ui.tutorial_step_speed",
+    "member": "tutorialStepSpeed"
+  },
+  "ui.tutorial_step_split": {
+    "key": "ui.tutorial_step_split",
+    "member": "tutorialStepSplit"
+  },
+  "ui.tutorial_step_text": {
+    "key": "ui.tutorial_step_text",
+    "member": "tutorialStepText"
+  },
+  "ui.tutorial_text": {
+    "key": "ui.tutorial_text",
+    "member": "tutorialText"
+  },
+  "ui.tutorial_timeline": {
+    "key": "ui.tutorial_timeline",
+    "member": "tutorialTimeline"
+  },
+  "ui.tutorial_tips": {
+    "key": "ui.tutorial_tips",
+    "member": "tutorialTips"
+  },
+  "ui.tutorial_title": {
+    "key": "ui.tutorial_title",
+    "member": "tutorialTitle"
+  },
+  "ui.tutorial_video": {
+    "key": "ui.tutorial_video",
+    "member": "tutorialVideo"
+  },
+  "ui.tutorial_welcome": {
+    "key": "ui.tutorial_welcome",
+    "member": "tutorialWelcome"
+  },
+  "ui.tutorial_stickers": {
+    "key": "ui.tutorial_stickers",
+    "member": "tutorialStickers"
+  },
+  "ui.tutorial_help_stickers": {
+    "key": "ui.tutorial_help_stickers",
+    "member": "tutorialHelpStickers"
+  },
+  "ui.tutorial_effects": {
+    "key": "ui.tutorial_effects",
+    "member": "tutorialEffects"
+  },
+  "ui.tutorial_help_effects": {
+    "key": "ui.tutorial_help_effects",
+    "member": "tutorialHelpEffects"
+  },
+  "ui.tutorial_canvas": {
+    "key": "ui.tutorial_canvas",
+    "member": "tutorialCanvas"
+  },
+  "ui.tutorial_help_canvas": {
+    "key": "ui.tutorial_help_canvas",
+    "member": "tutorialHelpCanvas"
+  },
+  "ui.tutorial_preferences_detail": {
+    "key": "ui.tutorial_preferences_detail",
+    "member": "tutorialPreferencesDetail"
+  },
+  "ui.tutorial_preferences_android_detail": {
+    "key": "ui.tutorial_preferences_android_detail",
+    "member": "tutorialPreferencesAndroidDetail"
+  },
+  "ui.tutorial_motion_detail": {
+    "key": "ui.tutorial_motion_detail",
+    "member": "tutorialMotionDetail"
+  },
+  "ui.tutorial_video_detail": {
+    "key": "ui.tutorial_video_detail",
+    "member": "tutorialVideoDetail"
+  },
+  "ui.tutorial_text_detail": {
+    "key": "ui.tutorial_text_detail",
+    "member": "tutorialTextDetail"
+  },
+  "ui.tutorial_audio_detail": {
+    "key": "ui.tutorial_audio_detail",
+    "member": "tutorialAudioDetail"
+  },
+  "ui.tutorial_step_motion_value": {
+    "key": "ui.tutorial_step_motion_value",
+    "member": "tutorialStepMotionValue"
   }
 }

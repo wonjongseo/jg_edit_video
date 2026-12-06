@@ -87,7 +87,7 @@ assert 'count > 0 ? min(4, count) : nil' in ads
 assert 'searchText.isEmpty, let index = FrameAdLayoutPolicy.homeInsertionIndex' in home
 assert 'FrameHomeNativeSlot(suspended: !idleHome || syncManualBusy || sync.running || sync.cycleRunning || backup.busy)' in home
 assert 'FrameEditorBannerLayout(size: modeSize' in editor
-assert 'enabled: !showExport && !showFullPreview && !textSoftwareKeyboardVisible' in editor
+assert 'enabled: !isTutorialPractice && !showExport && !showFullPreview && !textSoftwareKeyboardVisible' in editor
 editor_banner = editor.split("AnyView(FrameEditorBannerLayout(size: modeSize,", 1)[1].split("AnyView(responsiveWorkspace(size: available))", 1)[0]
 assert "suspended: scenePhase != .active || !editorViewVisible)" in editor_banner
 assert "timelineThumbnailWorkBusy" not in editor_banner and "wantsPlayback" not in editor_banner

@@ -371,6 +371,7 @@ extension EditorView {
                 }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
             }
         }.padding(.top, compact ? EditorAdaptiveLayout.compactTimelineTopPadding : 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+            .tutorialHighlight(tutorialHighlightEnabled && tutorialStep == .scrub)
         // Keyboard transport is scoped to the focused timeline, not global shortcuts that
         // would steal Space or arrows from title, caption, numeric and other text inputs.
         .focusable(!textMode && !textFocused)
@@ -386,6 +387,7 @@ extension EditorView {
             let target = TimelineKeyboardPolicy.steppedTime(playhead, direction: key.key == .leftArrow ? -1 : 1,
                 frameDuration: motionFrameDuration, bounds: lower...upper)
             seek(to: target)
+            advanceTutorialAfterScrub(target)
             return .handled
         }
         .alert(AppString.renameTrack.localized, isPresented: Binding(get: { timelineRenameID != nil && !showTimelineManager },
@@ -1190,6 +1192,8 @@ extension EditorView {
                 let target = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled)
                 if snap.latched != nil { UISelectionFeedbackGenerator().selectionChanged() }
                 seek(to: target)
+                advanceTutorialAfterScrub(target)
+                offerTutorialTip(.timeline)
             })
     }
 

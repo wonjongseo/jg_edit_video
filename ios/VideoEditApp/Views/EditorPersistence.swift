@@ -61,7 +61,9 @@ extension EditorView {
             original.overlays = textModeOriginal
             return library.save(original, history: EditorHistory(undo: textModeHistory, redo: textModeRedo))
         } else {
-            return library.save(project, history: EditorHistory(undo: history, redo: redoHistory))
+            let saved = library.save(project, history: EditorHistory(undo: history, redo: redoHistory))
+            advanceTutorialAfterSave(saved)
+            return saved
         }
     }
 }

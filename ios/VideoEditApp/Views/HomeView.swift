@@ -35,6 +35,11 @@ struct HomeView: View {
     @State private var removingLocalProject: UUID?
     @State private var deletingRemoteProject: ProjectSyncRevision?
     @State private var showSettings = false
+    @AppStorage(TutorialPreferences.autoIntro) private var tutorialAutoIntro = true
+    @AppStorage(TutorialPreferences.introSeen) private var tutorialIntroSeen = false
+    @AppStorage(TutorialPreferences.home) private var tutorialHomeVisible = true
+    @State private var showTutorialIntro = false
+    @State private var showTutorialCenter = false
     @State private var showNewTemplate = false
     @State private var openPickerAfterTemplate = false
     @State private var pendingTemplate: ProjectTemplateChoice?
@@ -108,6 +113,15 @@ struct HomeView: View {
                                 }.foregroundStyle(.white).padding(20)
                             }.frame(height: 196).clipShape(RoundedRectangle(cornerRadius: 26))
                         }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil || library.indexLoadFailed).accessibilityIdentifier("home.importVideos")
+                        if tutorialHomeVisible {
+                            Button { showTutorialCenter = true } label: {
+                                HStack {
+                                    Label(AppString.tutorialTitle.localized, systemImage: "graduationcap")
+                                    Spacer(); Image(systemName: "chevron.right").font(.caption)
+                                }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                            }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil)
+                                .accessibilityIdentifier("home.tutorials")
+                        }
                         if let recent = recentCard {
                             Button { openProject(recent.id) } label: {
                                 HStack(spacing: 12) {
@@ -191,7 +205,7 @@ struct HomeView: View {
                         .frame(maxWidth: 1100).frame(maxWidth: .infinity)
                 }
                 .background {
-                    if activeProject == nil && !showSettings && !showPicker && !showNewTemplate && !importing && syncOpenTask == nil {
+                    if activeProject == nil && !showSettings && !showTutorialIntro && !showTutorialCenter && !showPicker && !showNewTemplate && !importing && syncOpenTask == nil {
                         FrameAdHomeBootstrap()
                     }
                 }
@@ -230,6 +244,24 @@ struct HomeView: View {
                     }
                 }
                 .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
+                .sheet(isPresented: $showTutorialIntro, onDismiss: { tutorialIntroSeen = true }) {
+                    TutorialWelcomeView { tutorialIntroSeen = true; showTutorialIntro = false }
+                }
+                .sheet(isPresented: $showTutorialCenter) {
+                    NavigationStack {
+                        TutorialLessonCenter().toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(AppString.tutorialClose.localized) { showTutorialCenter = false }
+                            }
+                        }
+                    }
+                }
+                .task(id: tutorialAutoStart) {
+                    guard tutorialAutoStart else { return }
+                    // 다른 첫 실행 시트와 충돌하지 않도록 홈이 실제로 준비된 다음 표시한다.
+                    await Task.yield()
+                    if tutorialAutoStart { showTutorialIntro = true }
+                }
                 .navigationDestination(item: $activeProject) { project in
                     EditorView(project: project, initialCursor: library.editorCursor(for: project),
                                initialTimelineZoom: library.editorTimelineZoom(for: project))
@@ -254,7 +286,7 @@ struct HomeView: View {
                 }
                 .onOpenURL { url in
                     guard url.pathExtension.lowercased() == "frameproject" else { return }
-                    guard activeProject == nil, !importing, backupRoute == nil, syncRoute == nil, syncOpenTask == nil, !showSettings else {
+                    guard activeProject == nil, !importing, backupRoute == nil, syncRoute == nil, syncOpenTask == nil, !showSettings, !showTutorialIntro, !showTutorialCenter else {
                         errorMessage = AppString.finishEditingOrOtherTasksBeforeImportingTheProjectFile.localized; return
                     }
                     backup.suspendAutomatic()
@@ -336,14 +368,16 @@ struct HomeView: View {
             }
     }
 
+    private var tutorialAutoStart: Bool { tutorialAutoIntro && !tutorialIntroSeen && idleHome && !syncManualBusy && !library.indexLoadFailed }
+
     private var idleHome: Bool {
-        scenePhase == .active && activeProject == nil && !showSettings && backupRoute == nil && syncRoute == nil &&
+        scenePhase == .active && activeProject == nil && !showSettings && !showTutorialIntro && !showTutorialCenter && backupRoute == nil && syncRoute == nil &&
             syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter && !showNewTemplate &&
             deletingProject == nil && removingLocalProject == nil && deletingRemoteProject == nil && !showProjectNameEditor
     }
     private var autoBackupAllowed: Bool { autoBackup && idleHome }
     private var autoSyncAllowed: Bool {
-        sync.automaticEnabled && scenePhase == .active && activeProject == nil && backupRoute == nil &&
+        sync.automaticEnabled && scenePhase == .active && activeProject == nil && !showTutorialIntro && !showTutorialCenter && backupRoute == nil &&
             syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter &&
             !showNewTemplate && deletingProject == nil && removingLocalProject == nil && deletingRemoteProject == nil && !showProjectNameEditor
     }
@@ -771,6 +805,10 @@ struct FrameSettingsView: View {
                         Text(FrameLocalization.text(quality.title)).tag(quality.rawValue)
                     }
                 } label: { Label(AppString.defaultExportQuality.localized, systemImage: "arrow.up.right.video") }
+            }
+            Section(AppString.tutorialTitle.localized) {
+                NavigationLink { TutorialLessonCenter() } label: { Label(AppString.tutorialTitle.localized, systemImage: "graduationcap") }
+                NavigationLink { TutorialSettingsView() } label: { Label(AppString.tutorialSettings.localized, systemImage: "gearshape") }
             }
             Section(AppString.deviceSync.localized) {
                 NavigationLink { ProjectSyncView() } label: { Label(AppString.deviceSync.localized, systemImage: "arrow.triangle.2.circlepath.icloud") }

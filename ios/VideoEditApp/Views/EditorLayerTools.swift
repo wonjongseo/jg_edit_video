@@ -29,6 +29,16 @@ enum ContextualLayerOption: String {
 extension EditorView {
     func chooseTool(_ title: EditorPrimaryTool) {
         if title == .guides { showCanvasBoundary.toggle(); return }
+        switch title {
+        case .trim: offerTutorialTip(.basic)
+        case .text: offerTutorialTip(.text)
+        case .audio: offerTutorialTip(.audio)
+        case .videoLayer: offerTutorialTip(.layers)
+        case .sticker: offerTutorialTip(.stickers)
+        case .effects, .filters: offerTutorialTip(.effects)
+        case .canvas: offerTutorialTip(.canvas)
+        case .guides: break
+        }
         let previousRoute = captureToolReturnRoute()
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
@@ -408,6 +418,7 @@ extension EditorView {
         EditorSingleRowActions(back: { leaveContextualTools() }, memory: browseMemory, scope: "track.text.create") {
             ForEach(toolOrder.items(.textCreation)) { item in
                 textCreationAction(item.command)
+                    .tutorialHighlight(tutorialHighlights(item.command))
             }
         }.accessibilityIdentifier("editor.textCreationPanel")
     }
@@ -420,6 +431,7 @@ extension EditorView {
                 .disabled(project.duration <= 0)
         case .extra(.autoCaptions):
             mainClipAction(generatingCaptions ? AppString.generating.rawValue : AppString.autoCaptions.rawValue, icon: "captions.bubble") {
+                offerTutorialTip(.smart)
                 pendingCaptionLocale = nil; pendingCaptionRange = nil
                 captionLanguageTranslateAfter = false
                 showCaptionLanguagePicker = true

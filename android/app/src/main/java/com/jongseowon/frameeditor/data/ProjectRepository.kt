@@ -16,10 +16,10 @@ import java.io.File
 import java.time.Instant
 import java.util.UUID
 
-class ProjectRepository(context: Context) {
-    private val proxyRoot = File(context.cacheDir, "FRAME-Proxies").apply { mkdirs() }
-    private val root = File(context.filesDir, "Projects").apply { mkdirs() }
-    private val index = File(context.filesDir, "projects.json")
+class ProjectRepository(context: Context, practiceDirectory: File? = null) {
+    private val proxyRoot = File(practiceDirectory ?: context.cacheDir, "FRAME-Proxies").apply { mkdirs() }
+    private val root = File(practiceDirectory ?: context.filesDir, "Projects").apply { mkdirs() }
+    private val index = File(practiceDirectory ?: context.filesDir, "projects.json")
 
     data class History(val undo: List<ProjectSnapshot>, val redo: List<ProjectSnapshot>)
 

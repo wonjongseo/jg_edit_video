@@ -47,6 +47,9 @@ import java.util.concurrent.Executors
 internal fun AdvancedEditorTools(
     project: EditProject, selected: EditClip?, playhead: Float, repository: ProjectRepository,
     toolOrder: AndroidToolOrder,
+    practiceProgress: AndroidTutorialProgress?,
+    tutorialHighlights: Boolean,
+    onTutorialTip: (AndroidTutorialTopic) -> Unit,
     pause: () -> Unit, commit: (EditProject) -> Unit, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
     onExport: (EditProject) -> Unit, exportRequested: Boolean, closeExport: () -> Unit,
     requestedAudio: String?, clearAudioRequest: () -> Unit, requestedPip: String?, clearPipRequest: () -> Unit,
@@ -57,6 +60,13 @@ internal fun AdvancedEditorTools(
     val latest = rememberUpdatedState(project)
     val latestTime = rememberUpdatedState(playhead.toDouble())
     var tool by remember { mutableStateOf<String?>(null) }
+    var pendingTutorialTip by remember { mutableStateOf<AndroidTutorialTopic?>(null) }
+    LaunchedEffect(tool, pendingTutorialTip) {
+        if (tool == null) pendingTutorialTip?.let { tip ->
+            pendingTutorialTip = null
+            onTutorialTip(tip)
+        }
+    }
     var mediaBusy by remember { mutableStateOf(false) }
     var reverseJob by remember { mutableStateOf<Job?>(null) }
     var reverseRetry by remember { mutableStateOf<ReverseVideoSettings?>(null) }
@@ -164,10 +174,11 @@ internal fun AdvancedEditorTools(
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         toolOrder.items(AndroidToolOrderGroup.GLOBAL).forEach { entry ->
+            val highlight = Modifier.tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
-                AndroidToolbarTool.EDIT -> TextButton(enabled = selected != null, onClick = { basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
-                AndroidToolbarTool.SPEED -> TextButton(enabled = selected != null, onClick = { basicTool("속도") }) { AppliedToolText("속도", selected?.isToolApplied("속도") == true) }
-                AndroidToolbarTool.ADD -> TextButton(onClick = onImport) { Text("추가", fontSize = 12.sp) }
+                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight, enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
+                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight, enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AppliedToolText("속도", selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, onClick = onImport) { Text("추가", fontSize = 12.sp) }
                 else -> {
                     val name = when (entry) {
                         AndroidToolbarTool.EFFECTS -> "효과"
@@ -188,9 +199,18 @@ internal fun AdvancedEditorTools(
                         else -> return@forEach
                     }
                     val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP)
-                    TextButton(enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
+                    TextButton(modifier = highlight, enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
+                        pendingTutorialTip = when (entry) {
+                            AndroidToolbarTool.AUDIO -> AndroidTutorialTopic.AUDIO
+                            AndroidToolbarTool.PIP -> AndroidTutorialTopic.LAYERS
+                            AndroidToolbarTool.KEYFRAMES -> AndroidTutorialTopic.MOTION
+                            AndroidToolbarTool.CAPTIONS, AndroidToolbarTool.TRANSLATION, AndroidToolbarTool.SMART -> AndroidTutorialTopic.SMART
+                            AndroidToolbarTool.STICKER -> AndroidTutorialTopic.STICKERS
+                            AndroidToolbarTool.EFFECTS -> AndroidTutorialTopic.EFFECTS
+                            else -> AndroidTutorialTopic.VIDEO
+                        }
                         pause(); basicTool(""); tool = name
                     }) {
                         when (entry) {

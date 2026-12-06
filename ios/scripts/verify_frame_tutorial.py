@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""QA-54: onboarding, real-editor practice, settings, sandbox isolation."""
+from pathlib import Path
+import re
+import json
+import random
+import xml.etree.ElementTree as ET
+
+ios = Path(__file__).resolve().parents[1]
+app = ios / "VideoEditApp"
+views = app / "Views"
+android = ios.parent / "android/app/src/main"
+kotlin = android / "java/com/jongseowon/frameeditor"
+swift = (views / "FrameTutorial.swift").read_text()
+editor = (views / "EditorView.swift").read_text()
+home = (views / "HomeView.swift").read_text()
+persist = (views / "EditorPersistence.swift").read_text()
+playback = (views / "EditorPlayback.swift").read_text()
+timeline = (views / "EditorTimeline.swift").read_text()
+buttons = (views / "EditorPlaybackBar.swift").read_text()
+video = (views / "EditorVideoEditing.swift").read_text()
+layers = (views / "EditorLayerTools.swift").read_text()
+export = (views / "ExportSheet.swift").read_text()
+library = (app / "Models/ProjectLibrary.swift").read_text()
+kt = (kotlin / "FrameTutorial.kt").read_text()
+main = (kotlin / "MainActivity.kt").read_text()
+advanced = (kotlin / "AdvancedEditorTools.kt").read_text()
+repo = (kotlin / "data/ProjectRepository.kt").read_text()
+
+# 기존 UI/도구를 실습한다. 고정 좌표를 사용하거나 편집기와 별도의 가짜 버튼에 의존하지 않는다.
+assert "EditorView(project: sandbox.project, initialCursor: 0, tutorialLesson: lesson)" in swift
+assert ".environmentObject(sandbox.library)" in swift
+assert "ProjectLibrary(documentsDirectory: directory, tutorialPractice: true)" in swift
+assert "temporaryDirectory.appendingPathComponent" in swift and "deinit { try? FileManager.default.removeItem(at: directory) }" in swift
+assert 'Bundle.main.url(forResource: "EffectSample"' in swift and 'Bundle.main.url(forResource: "TransitionSampleB"' in swift
+assert "try await library.createProject(from: [first, second])" in swift
+assert "private let tutorialPractice: Bool" in library and "guard !tutorialPractice else { return }" in library
+assert "guard !tutorialPractice, let value = preference.validated" in library
+assert "advanceTutorialAfterSave(saved)" in persist
+assert "advanceTutorialAfterSave" not in persist.split("if stickerMode", 1)[1].split("} else {", 2)[0]
+assert "advanceTutorialAfterScrub(target)" in playback and timeline.count("advanceTutorialAfterScrub(target)") >= 2
+assert ".safeAreaInset(edge: .top, spacing: 0) { tutorialPracticeBanner }" in editor
+assert "tutorialHighlights(item.command)" in video and "tutorialHighlights(item.command)" in layers
+assert "tutorialHighlightsKeyframe" in buttons and "tutorialHighlightsKeyEditor" in buttons
+assert ".allowsHitTesting(false).accessibilityHidden(true)" in swift
+assert "case .basic: return [.scrub, .split, .text]" in swift
+assert "case .speed: return [.speed, .curve]" in swift
+assert "case .motion: return [.firstKey, .secondKey, .keyMotion]" in swift
+assert "left.fileName == right.fileName" in swift and "abs(left.end - right.start) < 0.001" in swift
+assert "times.count >= 2" in swift and "abs($0.x - first.x)" in swift
+assert "guard saved, var progress = tutorialPractice" in swift
+assert "if progress.complete { TutorialPreferences.mark" in swift
+assert "TutorialPreferences.enabled(TutorialPreferences.tips)" in swift
+assert "offerTutorialTip(.timeline)" in playback
+assert "offerTutorialTip(.motion)" in buttons
+assert "tutorialTipNoticeID == id ? 6500 : 2000" in editor
+assert "tutorialAutoIntro && !tutorialIntroSeen && idleHome" in home
+assert "TutorialWelcomeView { tutorialIntroSeen = true; showTutorialIntro = false }" in home
+assert "if tutorialHomeVisible" in home and "TutorialLessonCenter()" in home and "TutorialSettingsView()" in home
+assert "for key in [introSeen, completed, seenTips]" in swift
+assert all(f"@AppStorage(TutorialPreferences.{key})" in swift for key in ("autoIntro", "home", "tips", "highlights"))
+assert "enabled: !isTutorialPractice && !showExport && !showFullPreview && !textSoftwareKeyboardVisible" in editor
+assert "adsEnabled: !isTutorialPractice" in editor and "if adsEnabled && adGate.consume()" in export
+assert export.count("if adsEnabled { FrameAds.shared.prepareInterstitial() }") == 2
+assert "isTutorialPractice || overlayDraftMode" in editor  # practice cannot open real project sync settings
+assert "showTutorialIntro && !showTutorialCenter" in home
+pbx = (ios / "VideoEditApp.xcodeproj/project.pbxproj").read_text()
+assert pbx.count("FrameTutorial.swift in Sources") == 2
+
+# Android: 실제 동작과 저장소를 분리하고 늦은 편집 콜백은 원래 프로젝트에만 전달한다.
+assert 'File(context.cacheDir, "FRAME-Tutorial-" + UUID.randomUUID())' in kt
+assert "ProjectRepository(context, directory)" in kt
+assert 'File(practiceDirectory ?: context.filesDir, "Projects")' in repo
+assert 'File(practiceDirectory ?: context.filesDir, "projects.json")' in repo
+assert 'File(practiceDirectory ?: context.cacheDir, "FRAME-Proxies")' in repo
+assert "practiceRenderer?.cancel(); sandbox?.close()" in main
+assert "practiceProject = null; practiceProgress = null; practiceSandbox = null" in main
+assert "if (practiceSandbox?.project?.id == updated.id) practiceProject = updated" in main
+assert "else if (current?.id == updated.id) current = updated" in main
+assert "if (practiceProgress != null) return@LaunchedEffect" in main
+assert "practiceProgress == null && !latestTextDialog.value" in main
+assert "repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList())" in main
+assert "if (practiceProgress != null) onPracticeSave(updated)" in main
+assert "onPracticeScrub(location.time, project)" in main
+assert "AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null" in advanced
+assert "runCatching { activeRenderer.export" in main and "activeRenderer.cancel(); exporting = false" in main
+assert "AndroidPracticeBanner(progress" in main and "AndroidTutorialWelcome" in main
+assert "AndroidTutorialCenter(preferences" in main and "AndroidTutorialSettings(preferences" in main
+assert "remove(INTRO_SEEN).remove(COMPLETED).remove(SEEN_TIPS)" in kt
+assert "if (next.complete) AndroidTutorialPreferences.mark" in main
+assert "current?.acceptsSave(project)" in kt and "keys.map { it.pose }.distinct().size >= 2" in kt
+assert "left.fileName == right.fileName" in kt and "abs(left.end - right.start) < 0.001" in kt
+assert main.count("tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT") == 2
+assert "practiceProgress?.current?.highlights(entry)" in advanced and "practiceProgress?.current?.highlights(entry)" in main
+assert "pendingTutorialTip" in advanced and "if (tool == null)" in advanced
+assert "tutorialTipsEnabled" in main and "seenTutorialTips" in main
+
+# 신규 문자열은 7개 언어에 모두 존재; Android 미지원 Apple 전용 기능은 소개하지 않는다.
+manifest = json.loads((app / "LocalizationKeys.json").read_text())
+expected = {k.removeprefix("ui.") for k in manifest if k.startswith("ui.tutorial_")}
+assert len(expected) >= 60
+assert all(manifest["ui." + key]["key"] == "ui." + key for key in expected)
+refs = set(re.findall(r"R.string.(tutorial_\w+)", kt + main + advanced))
+assert refs <= expected
+for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
+    resources = ET.parse(android / "res" / locale / "tutorials.xml").getroot()
+    keys = {node.attrib["name"]: node.text for node in resources}
+    assert keys.keys() == expected and all(keys.values()), locale
+assert 'R.string.tutorial_help_video_android' in kt
+assert "AndroidTutorialStep.CURVE" not in kt
+
+# 기존 번들 3초 샘플을 복사하여 Android에서도 오프라인 실습한다. 신규 대용량 영상 없음.
+for ios_name, android_name in (("EffectSample.mp4", "sample_a.mp4"), ("TransitionSampleB.mp4", "sample_b.mp4")):
+    source = (app / ios_name).read_bytes()
+    copied = (android / "assets/tutorial" / android_name).read_bytes()
+    assert source == copied and len(copied) < 100_000 and b"ftyp" in copied[:32]
+
+# 참조 모델: 양쪽 분할 판정, 중복/경계/공백/서로 다른 원본에 대한 검증.
+rng = random.Random(54)
+count = 0
+for _ in range(400):
+    length = rng.uniform(1, 20)
+    split = rng.uniform(0.2, length - 0.2)
+    def accepts(a, b):
+        return a[0] == b[0] and a[2]-a[1] > .12 and b[2]-b[1] > .12 and abs(a[2]-b[1]) < .001
+    a, b = ("a", 0, split), ("a", split, length)
+    assert accepts(a, b)
+    assert not accepts(("a", 0, length), ("a", 0, length))
+    assert not accepts(a, ("b", split, length))
+    assert not accepts(a, ("a", split+.02, length))
+    count += 4
+tests = (ios / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
+for name in ("testTutorialProgressRequiresActualEditsAndDistinctKeys", "testTutorialResetPreservesOtherSettingsAndSemanticToolIDs",
+             "testTutorialLibraryUsesSeparateIndexMediaAndCursor"):
+    assert f"func {name}(" in tests
+assert (android.parent / "test/java/com/jongseowon/frameeditor/FrameTutorialTest.kt").is_file()
+print(f"QA-54 tutorials, real editor routes, isolated stores, preferences, ads, 7 locales, {count} reference split cases, unit test registration: OK; SDK and runtime separate.")

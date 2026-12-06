@@ -18,6 +18,9 @@ struct EditorView: View {
     // EditProject는 ID만 비교하므로 직접 @State에 넣으면 내용 변경이 무시될 수 있습니다.
     // 편집 상태마다 새로운 revision을 부여해 SwiftUI가 즉시 화면을 갱신하도록 합니다.
     @State var editorProject: EditorProjectState
+    @State var tutorialPractice: TutorialPracticeProgress?
+    @State var tutorialTipNoticeID: UUID?
+    @AppStorage(TutorialPreferences.highlights) var tutorialHighlightEnabled = true
     @State var browseMemory = EditorBrowseMemory()
     @State var timelineReadCache = TimelineReadCache()
     @State var interactionMetrics = EditorInteractionMetrics()
@@ -29,7 +32,8 @@ struct EditorView: View {
         nonmutating set { editorProject = EditorProjectState(project: newValue, previous: editorProject) }
     }
 
-    init(project: EditProject, initialCursor: Double? = nil, initialTimelineZoom: EditorTimelineZoomPreference? = nil) {
+    init(project: EditProject, initialCursor: Double? = nil, initialTimelineZoom: EditorTimelineZoomPreference? = nil, tutorialLesson: TutorialLesson? = nil) {
+        _tutorialPractice = State(initialValue: tutorialLesson.map { TutorialPracticeProgress(lesson: $0) })
         let state = EditorProjectState(project: project)
         _editorProject = State(initialValue: state)
         if let preference = initialTimelineZoom?.validated {
@@ -1203,7 +1207,7 @@ struct EditorView: View {
         }
         .sheet(isPresented: $showExport, onDismiss: {
             if editorViewVisible { refreshPreview() }
-        }) { ExportSheet(project: project, library: library) })
+        }) { ExportSheet(project: project, library: library, adsEnabled: !isTutorialPractice) })
     }
 
     @inline(never)
@@ -1277,7 +1281,7 @@ struct EditorView: View {
     private func editorScreen() -> AnyView {
         AnyView(GeometryReader { geometry in
             editorScreenContent(size: geometry.size)
-        })
+        }.safeAreaInset(edge: .top, spacing: 0) { tutorialPracticeBanner })
     }
 
     // GeometryReader의 실제 화면 구성도 각 렌더에서 별도 호출 프레임으로 평가합니다.
@@ -1313,7 +1317,7 @@ struct EditorView: View {
                     AnyView(dedicatedTrackWorkspace(size: modeSize))
                 } else {
                     AnyView(FrameEditorBannerLayout(size: modeSize,
-                        enabled: !showExport && !showFullPreview && !textSoftwareKeyboardVisible,
+                        enabled: !isTutorialPractice && !showExport && !showFullPreview && !textSoftwareKeyboardVisible,
                         suspended: scenePhase != .active || !editorViewVisible) { available in
                         AnyView(responsiveWorkspace(size: available))
                     })
@@ -1375,7 +1379,7 @@ struct EditorView: View {
             }
             .task(id: editorSnackbar?.id) {
                 guard let id = editorSnackbar?.id else { return }
-                do { try await Task.sleep(for: .milliseconds(2000)) }
+                do { try await Task.sleep(for: .milliseconds(tutorialTipNoticeID == id ? 6500 : 2000)) }
                 catch { return }
                 guard !Task.isCancelled, editorSnackbar?.id == id else { return }
                 withAnimation(.easeOut(duration: 0.18)) { editorSnackbar = nil }
@@ -1497,7 +1501,7 @@ struct EditorView: View {
                     pausePlayback(); showEditorPreferences = true
                 } label: {
                     Label(AppString.editingSettings.localized, systemImage: "gearshape")
-                }.disabled(overlayDraftMode || motionDraft != nil || previewObjectDraft != nil || audioBusy || importing)
+                }.disabled(isTutorialPractice || overlayDraftMode || motionDraft != nil || previewObjectDraft != nil || audioBusy || importing)
                 Button {
                     pausePlayback(); showEditingTemplates = true
                 } label: {
@@ -1522,7 +1526,7 @@ struct EditorView: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(AppString.moreProjectOptions.localized)
                 .accessibilityIdentifier("editor.projectMenu")
-            Button { finishMotionEditor(save:true, rebuild:false); showExport = true; suspendPreviewForExport() } label: {
+            Button { offerTutorialTip(.export); finishMotionEditor(save:true, rebuild:false); showExport = true; suspendPreviewForExport() } label: {
                 Group {
                     if horizontalSizeClass == .compact && !EditorPlatformUI.isDesktop {
                         Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .bold)).frame(width: 44)

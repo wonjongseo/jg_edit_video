@@ -506,3 +506,9 @@
 - `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` (기준 67551e7): 전체 통과. Apple 7개 언어 각각 2,904 UI 키, 미등록 신규 후보 0, QA-53의 카탈로그/기존 명령 소유권/조건/설정 경로/Android 7개 언어/1,024개 참조 순서 모델 및 기존 회귀, Python BGM 4/현지화 6 테스트 통과.
 - 실제 플랫폼 모델 테스트: Apple `testToolOrderPreservesIndependentGroupsAndRestoresDefaults`, `testToolOrderRemovesUnknownAndDuplicateIDsAndAppendsAddedTools` 및 Android `EditorToolOrderTest` 추가. Linux에 Xcode/Apple SDK 및 Gradle/Android SDK가 없어 빌드·해당 단위 테스트 실행·실기기 조작은 미검증.
 - 기기 QA: 홈/편집에서 설정 진입, 순서 변경 및 이동 접근성, 긴 목록/스크롤/모든 그룹·초기화·앱 재시작, 언어 변경 후 동일 배치, 가로/세로와 선택 대상 전환, 사진 길이·삭제·원본 오디오 연결/해제 조건, 기존 Undo/내보내기 및 재생 성능 회귀.
+
+## 2026-12-06 — QA-54 튜토리얼
+- `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` (main 67551e7, 선행 QA-53 ee697b4 포함) 전체 통과: 7개 언어 각각 2,969 UI 키, 신규 미등록 후보 0. QA-54 신규 `verify_frame_tutorial.py`: 실제 편집기 라우팅, 저장/키/분할 증거, 격리된 프로젝트 및 커서, 광고 제외, 설정 초기화 경로, 7개 Android 리소스, 원본 샘플 동일 및 1,600개 참조 분할 사례. Python BGM 4/현지화 6 테스트 및 기존 회귀 통과.
+- ffprobe: 샘플 2개 모두 H.264 480×270, 3.000초. 기존 Apple 에셋 그대로 사용, Android 복사본 총 74,650바이트.
+- Apple `testTutorialProgressRequiresActualEditsAndDistinctKeys`, `testTutorialResetPreservesOtherSettingsAndSemanticToolIDs`, `testTutorialLibraryUsesSeparateIndexMediaAndCursor`, Android `FrameTutorialTest` 단위 테스트 추가. Linux Xcode/SwiftUI·Android SDK/Gradle 미설치: SDK 빌드, 플랫폼 단위 테스트 및 실제 UI 조작 미실행.
+- 기기 QA: 첫 실행/건너뛰기/다시 보기/모든 설정·초기화, 7개 언어 및 각 화면 방향, 사용자 도구 순서 변경 후 실습 강조와 찾기, 분할/텍스트/배속/곡선/키프레임 저장 성공 및 취소·실패·기본값에서 진행하지 않음, 앱 재시작 완료 표시, 임시 종료/실습 준비 실패/내보내기 및 광고 예외, 실제 프로젝트 목록·원본·동기화·커서 및 일반 편집 성능 회귀.

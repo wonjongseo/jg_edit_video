@@ -222,6 +222,8 @@ extension EditorView {
         stopTimelineScrub()
         // 손을 뗄 때는 원래의 정밀 seek/합성 렌더러로 최종 프레임을 요청합니다.
         seek(to: target, immediateStill: true)
+        advanceTutorialAfterScrub(target)
+        offerTutorialTip(.timeline)
         if let fittedOffset { timelineViewportOffset = fittedOffset }
     }
 

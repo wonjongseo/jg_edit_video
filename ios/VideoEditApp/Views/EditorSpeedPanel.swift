@@ -16,6 +16,7 @@ struct EditorSpeedPanel: View {
     let draft: MainClipSpeedDraft
     let onRateChange: (Double) -> Void
     let onCurve: () -> Void
+    var tutorialCurveHighlight = false
 
     var body: some View {
         let _ = frameDisplayLocale
@@ -35,7 +36,7 @@ struct EditorSpeedPanel: View {
                         .font(.system(size: 11, weight: .semibold))
                         .frame(minHeight: 44).padding(.horizontal, 8)
                         .contentShape(Rectangle())
-                }.foregroundStyle(AppTheme.accent).buttonStyle(.plain)
+                }.foregroundStyle(AppTheme.accent).buttonStyle(.plain).tutorialHighlight(tutorialCurveHighlight)
             }
         }.padding(.bottom, 8)
     }

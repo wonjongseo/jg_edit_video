@@ -138,6 +138,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.mutableIntStateOf
 import com.jongseowon.frameeditor.media.ExportProgress
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -211,8 +213,60 @@ private fun FrameApp() {
     val scope = rememberCoroutineScope()
     var importing by remember { mutableStateOf(false) }
     var savingExport by remember { mutableStateOf(false) }
+    var tutorialRevision by remember { mutableIntStateOf(0) }
+    var showTutorialWelcome by remember { mutableStateOf(false) }
+    var welcomeFromCenter by remember { mutableStateOf(false) }
+    var showTutorialCenter by remember { mutableStateOf(false) }
+    var showTutorialSettings by remember { mutableStateOf(false) }
+    var settingsFromCenter by remember { mutableStateOf(false) }
+    var practiceLoading by remember { mutableStateOf(false) }
+    var practiceSandbox by remember { mutableStateOf<AndroidPracticeSandbox?>(null) }
+    var practiceProject by remember { mutableStateOf<EditProject?>(null) }
+    var practiceProgress by remember { mutableStateOf<AndroidTutorialProgress?>(null) }
+    var tutorialTip by remember { mutableStateOf<AndroidTutorialTopic?>(null) }
+    val showTutorialHome = remember(tutorialRevision) { preferences.getBoolean(AndroidTutorialPreferences.HOME, true) }
+    val tutorialHighlights = remember(tutorialRevision) { preferences.getBoolean(AndroidTutorialPreferences.HIGHLIGHTS, true) }
+    val tutorialTipsEnabled = remember(tutorialRevision) { preferences.getBoolean(AndroidTutorialPreferences.TIPS, true) }
+    var seenTutorialTips by remember(tutorialRevision) { mutableStateOf(AndroidTutorialPreferences.ids(preferences, AndroidTutorialPreferences.SEEN_TIPS)) }
+    val activeRepository = practiceSandbox?.repository ?: repository
+    val practiceRenderer = remember(practiceSandbox) { practiceSandbox?.let { MediaRenderer(context, it.repository) } }
+    val activeRenderer = practiceRenderer ?: renderer
+    DisposableEffect(practiceSandbox, practiceRenderer) {
+        val sandbox = practiceSandbox
+        onDispose { practiceRenderer?.cancel(); sandbox?.close() }
+    }
+    fun finishPractice() {
+        if (exporting || savingExport || importing) return
+        practiceProject = null; practiceProgress = null; practiceSandbox = null
+        showTutorialCenter = true
+    }
+    fun updateProgress(next: AndroidTutorialProgress) {
+        if (next == practiceProgress) return
+        practiceProgress = next
+        if (next.complete) AndroidTutorialPreferences.mark(preferences, AndroidTutorialPreferences.COMPLETED, next.lesson.name)
+    }
+    fun offerTutorialTip(topic: AndroidTutorialTopic) {
+        if (practiceSandbox != null || tutorialTip != null || !tutorialTipsEnabled) return
+        if (topic.name in seenTutorialTips) return
+        seenTutorialTips = seenTutorialTips + topic.name
+        tutorialTip = topic
+        AndroidTutorialPreferences.mark(preferences, AndroidTutorialPreferences.SEEN_TIPS, topic.name)
+    }
+    LaunchedEffect(tutorialTip) {
+        val tip = tutorialTip ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(6500)
+        if (tutorialTip == tip) tutorialTip = null
+    }
+    LaunchedEffect(tutorialRevision, current, showPreferences, showTutorialCenter, showTutorialSettings, practiceSandbox, importing) {
+        if (current == null && practiceSandbox == null && !showPreferences && !showTutorialCenter &&
+            !showTutorialSettings && !importing && !practiceLoading &&
+            preferences.getBoolean(AndroidTutorialPreferences.AUTO_INTRO, true) &&
+            !preferences.getBoolean(AndroidTutorialPreferences.INTRO_SEEN, false)) {
+            welcomeFromCenter = false; showTutorialWelcome = true
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty() && !importing) {
+        if (uris.isNotEmpty() && !importing && practiceSandbox == null) {
             val existing = current
             importing = true
             scope.launch {
@@ -248,25 +302,52 @@ private fun FrameApp() {
 
     MaterialTheme(colorScheme = darkColorScheme(background = Background, surface = SurfaceColor, primary = Accent, onPrimary = Color(0xFF11130C), onBackground = MainText, onSurface = MainText)) {
         Surface(Modifier.fillMaxSize(), color = Background) {
-            if (current == null) HomeScreen(
+            val editingProject = practiceProject ?: current
+            val isPracticeEditor = practiceSandbox != null
+            Column(Modifier.fillMaxSize()) {
+                practiceProgress?.let { progress ->
+                    AndroidPracticeBanner(progress, !exporting && !savingExport && !importing) { finishPractice() }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (editingProject == null) HomeScreen(
                 projects = projects,
+                tutorialsVisible = showTutorialHome,
+                onTutorials = { showTutorialCenter = true },
                 onPreferences = { showPreferences = true },
                 onCreate = { picker.launch(arrayOf("video/*", "image/*")) },
                 onOpen = { current = it },
                 onRename = { renameProject = it; renameText = it.name },
                 onDuplicate = { project -> runCatching { repository.duplicate(project) }.onSuccess { projects.add(0, it) }.onFailure { error = it.message } },
                 onDelete = { deleteProject = it },
-            ) else EditorScreen(
-                initialProject = current!!,
-                repository = repository,
+            ) else key(editingProject.id) { EditorScreen(
+                initialProject = editingProject,
+                repository = activeRepository,
+                practiceProgress = practiceProgress,
+                tutorialHighlights = tutorialHighlights,
+                onPracticeSave = { project -> if (practiceSandbox?.project?.id == project.id) practiceProgress?.let { updateProgress(it.observeSave(project)) } },
+                onPracticeScrub = { time, project -> if (practiceSandbox?.project?.id == project.id) practiceProgress?.let { updateProgress(it.observeScrub(time, project)) } },
+                onTutorialTip = ::offerTutorialTip,
                 landscape = landscape,
                 clipTapOpensTools = clipTapOpensTools,
                 snapStrength = snapStrength,
                 toolOrder = toolOrder,
                 exportSuspended = exporting,
-                onPreferences = { showPreferences = true },
-                onBack = { current?.let(repository::save); projects.clear(); projects.addAll(repository.projects()); current = null },
-                onProjectChange = { current = it },
+                onPreferences = {
+                    if (practiceSandbox != null) { settingsFromCenter = false; showTutorialSettings = true }
+                    else showPreferences = true
+                },
+                onBack = {
+                    if (isPracticeEditor) {
+                        if (practiceSandbox?.project?.id == editingProject.id) finishPractice()
+                    } else if (current?.id == editingProject.id) {
+                        current?.let(repository::save); projects.clear(); projects.addAll(repository.projects()); current = null
+                    }
+                },
+                onProjectChange = { updated ->
+                    if (isPracticeEditor) {
+                        if (practiceSandbox?.project?.id == updated.id) practiceProject = updated
+                    } else if (current?.id == updated.id) current = updated
+                },
                 onExport = { project ->
                     if (project.clips.isEmpty()) { error = "내보낼 영상 클립이 없습니다."; return@EditorScreen }
                     exporting = true
@@ -277,7 +358,7 @@ private fun FrameApp() {
                     val cutoff = System.currentTimeMillis() - 86_400_000L
                     directory.listFiles()?.filter { it.extension == "mp4" && it.lastModified() < cutoff }?.forEach { it.delete() }
                     val output = File(directory, "FRAME-${java.util.UUID.randomUUID()}.mp4")
-                    runCatching { renderer.export(project, output, { exportProgress = it }) { result ->
+                    runCatching { activeRenderer.export(project, output, { exportProgress = it }) { result ->
                         exporting = false
                         result.onSuccess {
                             exportFile = it
@@ -291,13 +372,56 @@ private fun FrameApp() {
                         error = it.message ?: "내보내기를 시작하지 못했습니다."
                     }
                 },
-                onImport = { picker.launch(arrayOf("video/*", "image/*")) },
+                onImport = { if (practiceSandbox == null) picker.launch(arrayOf("video/*", "image/*")) },
                 onError = { error = it },
-            )
+            ) }
+                    tutorialTip?.takeIf { editingProject != null && practiceSandbox == null }?.let { tip ->
+                        Surface(Modifier.align(Alignment.TopCenter).padding(10.dp), shape = RoundedCornerShape(12.dp), tonalElevation = 6.dp) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(tip.detail), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { tutorialTip = null }) { Text(stringResource(R.string.tutorial_close)) }
+                            }
+                        }
+                    }
+                }
+            }
         }
+        if (showTutorialWelcome) AndroidTutorialWelcome {
+            preferences.edit().putBoolean(AndroidTutorialPreferences.INTRO_SEEN, true).apply()
+            showTutorialWelcome = false
+            if (welcomeFromCenter) { welcomeFromCenter = false; showTutorialCenter = true }
+        }
+        if (showTutorialCenter) AndroidTutorialCenter(preferences, onClose = { showTutorialCenter = false },
+            onWelcome = { showTutorialCenter = false; welcomeFromCenter = true; showTutorialWelcome = true },
+            onSettings = { showTutorialCenter = false; settingsFromCenter = true; showTutorialSettings = true },
+            onPractice = { lesson ->
+                if (!practiceLoading && !exporting && !importing) {
+                    showTutorialCenter = false; practiceLoading = true; tutorialTip = null
+                    scope.launch {
+                        try {
+                            val sandbox = withContext(Dispatchers.IO) { AndroidPracticeSandbox.prepare(context) }
+                            practiceSandbox = sandbox; practiceProject = sandbox.project
+                            practiceProgress = AndroidTutorialProgress(lesson)
+                        } catch (failure: Exception) {
+                            error = context.getString(R.string.tutorial_practice_error)
+                            showTutorialCenter = true
+                        } finally { practiceLoading = false }
+                    }
+                }
+            })
+        if (showTutorialSettings) AndroidTutorialSettings(preferences, onChanged = {
+            tutorialRevision++
+            if (!preferences.getBoolean(AndroidTutorialPreferences.TIPS, true)) tutorialTip = null
+        }, onClose = {
+            showTutorialSettings = false
+            if (settingsFromCenter) { settingsFromCenter = false; showTutorialCenter = true }
+            else if (practiceSandbox == null) showPreferences = true
+        })
+        if (practiceLoading) AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.tutorial_practice)) },
+            text = { CircularProgressIndicator() }, confirmButton = {})
         if (showPreferences) AlertDialog(
             onDismissRequest = { showPreferences = false }, title = { Text("편집 환경") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("클립 선택 시 편집 도구 자동 표시", modifier = Modifier.weight(1f))
                     androidx.compose.material3.Switch(checked = clipTapOpensTools, onCheckedChange = {
@@ -309,6 +433,8 @@ private fun FrameApp() {
                 TextButton(onClick = { showPreferences = false; showToolOrder = true }) {
                     Text(context.getString(R.string.tool_order_title))
                 }
+                TextButton(onClick = { showPreferences = false; showTutorialCenter = true }) { Text(stringResource(R.string.tutorial_title)) }
+                TextButton(onClick = { showPreferences = false; settingsFromCenter = false; showTutorialSettings = true }) { Text(stringResource(R.string.tutorial_settings)) }
                 Text("키프레임 스냅 감도")
                 Row(Modifier.horizontalScroll(rememberScrollState())) { SnapStrength.entries.forEach { strength ->
                     androidx.compose.material3.FilterChip(selected = snapStrength == strength, onClick = { snapStrength = strength; preferences.edit().putString("keyframeSnap", strength.name).apply() }, label = { Text(when(strength) { SnapStrength.OFF -> "끄기"; SnapStrength.WEAK -> "약함"; SnapStrength.NORMAL -> "보통"; SnapStrength.STRONG -> "강함" }) })
@@ -341,7 +467,7 @@ private fun FrameApp() {
                 if (exportProgress.waiting) Text("새 진행 상태를 기다리고 있습니다. 긴 영상은 준비에 시간이 걸릴 수 있습니다.", fontSize = 12.sp)
                 Text("내보내기가 끝날 때까지 앱을 열어 두세요.", fontSize = 11.sp, color = SecondaryText)
             } },
-            confirmButton = { TextButton(onClick = { renderer.cancel(); exporting = false }) { Text("취소") } },
+            confirmButton = { TextButton(onClick = { activeRenderer.cancel(); exporting = false }) { Text("취소") } },
         )
         if (!exporting && !savingExport) exportResultSummary?.let { summary ->
             val diagnostics = if (BuildConfig.DEBUG) exportProgress.diagnosticsSummary else null
@@ -390,7 +516,8 @@ private fun FrameApp() {
 
 @Composable
 private fun HomeScreen(
-    projects: List<EditProject>, onPreferences: () -> Unit, onCreate: () -> Unit, onOpen: (EditProject) -> Unit,
+    projects: List<EditProject>, tutorialsVisible: Boolean, onTutorials: () -> Unit,
+    onPreferences: () -> Unit, onCreate: () -> Unit, onOpen: (EditProject) -> Unit,
     onRename: (EditProject) -> Unit, onDuplicate: (EditProject) -> Unit, onDelete: (EditProject) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -403,6 +530,9 @@ private fun HomeScreen(
                 Spacer(Modifier.width(16.dp)); Column(Modifier.weight(1f)) { Text("새 프로젝트", color = Color(0xFF10130D), fontSize = 18.sp, fontWeight = FontWeight.Bold); Text("영상과 사진을 선택해 시작하기", color = Color(0xFF485438), fontSize = 12.sp) }
                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = Color(0xFF10130D))
             }
+        }
+        if (tutorialsVisible) item {
+            TextButton(onClick = onTutorials, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tutorial_title)) }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) { Text("최근 프로젝트", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); if (projects.isNotEmpty()) TextButton(onClick = { newestFirst = !newestFirst }) { Text(if (newestFirst) "최신순" else "이름순", color = SecondaryText) } }
@@ -482,6 +612,11 @@ private fun EditorScreen(
     clipTapOpensTools: Boolean,
     snapStrength: SnapStrength,
     toolOrder: AndroidToolOrder,
+    practiceProgress: AndroidTutorialProgress?,
+    tutorialHighlights: Boolean,
+    onPracticeSave: (EditProject) -> Unit,
+    onPracticeScrub: (Double, EditProject) -> Unit,
+    onTutorialTip: (AndroidTutorialTopic) -> Unit,
     exportSuspended: Boolean,
     onPreferences: () -> Unit,
     onBack: () -> Unit,
@@ -495,7 +630,7 @@ private fun EditorScreen(
     val cursorPreferences = remember { context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE) }
     val cursorKey = "cursor.${initialProject.id}"
     val restoredTime = remember(initialProject.id) {
-        cursorPreferences.getFloat(cursorKey, 0f).takeIf { it.isFinite() }?.coerceIn(0f, initialProject.duration.toFloat()) ?: 0f
+        if (practiceProgress != null) 0f else cursorPreferences.getFloat(cursorKey, 0f).takeIf { it.isFinite() }?.coerceIn(0f, initialProject.duration.toFloat()) ?: 0f
     }
     val restoredClip = remember(initialProject.id) {
         var offset = 0.0
@@ -573,6 +708,7 @@ private fun EditorScreen(
         repository.save(updated)
         repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList())
         onProjectChange(updated)
+        if (practiceProgress != null) onPracticeSave(updated)
         selectedId = updated.clips.firstOrNull { it.id == selectedId }?.id ?: updated.clips.firstOrNull()?.id
         if (oldPreview != previewModel(updated)) {
             val location = MainClipIndex(updated.clips).locate(playhead.toDouble())
@@ -595,6 +731,7 @@ private fun EditorScreen(
     val latestCursor = rememberUpdatedState(playhead.coerceIn(0f, project.duration.toFloat()))
     val latestTextDialog = rememberUpdatedState(textDialog)
     LaunchedEffect(initialProject.id) {
+        if (practiceProgress != null) return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(1000)
             if (!latestTextDialog.value && cursorPreferences.getFloat(cursorKey, -1f) != latestCursor.value) {
@@ -604,7 +741,7 @@ private fun EditorScreen(
     }
     DisposableEffect(player) {
         onDispose {
-            if (!latestTextDialog.value) cursorPreferences.edit().putFloat(cursorKey, latestCursor.value).apply()
+            if (practiceProgress == null && !latestTextDialog.value) cursorPreferences.edit().putFloat(cursorKey, latestCursor.value).apply()
             player.release()
         }
     }
@@ -646,6 +783,8 @@ private fun EditorScreen(
             playhead = location.time.toFloat()
             if (!textDialog) selectedId = location.clip.id
             prepareClip(location.clip, (location.source * 1000).toLong())
+            if (practiceProgress != null && !textDialog) onPracticeScrub(location.time, project)
+            else if (!textDialog) onTutorialTip(AndroidTutorialTopic.TIMELINE)
         }
     }
     fun selectTimelineClip(id: String) {
@@ -708,6 +847,7 @@ private fun EditorScreen(
 
     fun startTextMode(item: TextOverlay? = null) {
         if (project.duration <= 0.0) return
+        onTutorialTip(AndroidTutorialTopic.TEXT)
         pendingDictationTarget = null; dictation.cancel(); dictationError = null
         player.pause()
         val start = playhead.toDouble().coerceIn(0.0, (project.duration - 0.1).coerceAtLeast(0.0))
@@ -766,6 +906,7 @@ private fun EditorScreen(
         draftUndo.clear(); draftRedo.clear(); keyAdjustmentStart = null
     }
 
+    BackHandler(enabled = practiceProgress != null && !textDialog && !exportSuspended) { onBack() }
     BackHandler(enabled = textDialog) { closeTextMode(false) }
     val animationPreviewDuration = draftOverlay?.let { draft ->
         val kind = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
@@ -1116,7 +1257,7 @@ private fun EditorScreen(
     } else     if (landscape) {
         Row(Modifier.fillMaxSize().background(Background).padding(bottom = 4.dp)) {
             Column(Modifier.weight(1.15f).fillMaxHeight()) {
-                previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { startTextMode(it) })
+                previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
                 playbackControls(player, showPause, playhead, project, previewClip, onSeek = seekToTimeline)
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -1125,7 +1266,7 @@ private fun EditorScreen(
                 }, onRedo = {
                     if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
                 }, onExport = { requestExport = true })
-                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
+                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
                 timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
@@ -1134,8 +1275,8 @@ private fun EditorScreen(
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
-                    modifier = Modifier.weight(1f))
-                toolPanel(project, selected, activeTool, toolOrder, onTool = { activeTool = it }, onImport = onImport, onSplit = {
+                    modifier = Modifier.weight(1f).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
+                toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
                     selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
                 }, onDuplicate = { selected?.let { clip ->
                     val i = project.clips.indexOf(clip)
@@ -1160,9 +1301,9 @@ private fun EditorScreen(
         }, onRedo = {
             if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
         }, onExport = { requestExport = true })
-        previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) })
+        previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         playbackControls(player, showPause, playhead, project, previewClip, onSeek = seekToTimeline)
-        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
         timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
@@ -1171,8 +1312,8 @@ private fun EditorScreen(
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
-            modifier = Modifier.fillMaxWidth().weight(0.75f))
-        toolPanel(project, selected, activeTool, toolOrder, onTool = { activeTool = it }, onImport = onImport, onSplit = {
+            modifier = Modifier.fillMaxWidth().weight(0.75f).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
+        toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
         }, onDuplicate = { selected?.let { clip ->
                     val i = project.clips.indexOf(clip)
@@ -1348,6 +1489,7 @@ private fun previewSurface(
     onOverlaySelect: (TextOverlay) -> Unit = {},
     onOverlayMove: (String, Float, Float) -> Unit = { _, _, _ -> },
     onOverlayResize: (TextArtworkRenderer.CornerHit, Float, Boolean) -> Unit = { _, _, _ -> },
+    tutorialTextHighlight: Boolean = false,
 ) {
     BoxWithConstraints(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         if (selected != null && repository.mediaFile(project, selected).exists()) {
@@ -1424,7 +1566,7 @@ private fun previewSurface(
                 suppressAnimation, preview = true, showSelection = showSelection, guideUnit = density.density)
             canvas.restoreToCount(checkpoint)
         }
-        if (showAdd) TextButton(onClick = onAddText, modifier = Modifier.align(Alignment.TopEnd)) { Text("텍스트 +", color = Color.White) }
+        if (showAdd) TextButton(onClick = onAddText, modifier = Modifier.align(Alignment.TopEnd).tutorialHighlight(tutorialTextHighlight)) { Text("텍스트 +", color = Color.White) }
         Text("프로젝트 미리보기", Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 10.sp)
     }
 }
@@ -1720,6 +1862,8 @@ private fun toolPanel(
     selected: EditClip?,
     activeTool: String,
     toolOrder: AndroidToolOrder,
+    practiceProgress: AndroidTutorialProgress?,
+    tutorialHighlights: Boolean,
     onTool: (String) -> Unit,
     onImport: () -> Unit,
     onSplit: () -> Unit,
@@ -1738,7 +1882,7 @@ private fun toolPanel(
                 toolOrder.items(AndroidToolOrderGroup.VIDEO).forEach { entry ->
                     when (entry) {
                         AndroidToolbarTool.TRIM_START -> Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
-                        AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("분할", fontSize = 10.sp) }
+                        AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("분할", fontSize = 10.sp) }
                         AndroidToolbarTool.TRIM_END -> Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
                         AndroidToolbarTool.DUPLICATE -> IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
                         AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }

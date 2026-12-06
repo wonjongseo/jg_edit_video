@@ -9,6 +9,7 @@ struct ExportSheet: View {
     @StateObject private var exporter = VideoExporter()
     let project: EditProject
     let library: ProjectLibrary
+    let adsEnabled: Bool
     @State private var outputURL: URL?
     @State private var error: String?
     @State private var showShare = false
@@ -28,8 +29,8 @@ struct ExportSheet: View {
     @State private var finishingResult = false
     private enum ScrollAnchor: Hashable { case exportActions }
 
-    init(project: EditProject, library: ProjectLibrary) {
-        self.project = project; self.library = library
+    init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true) {
+        self.project = project; self.library = library; self.adsEnabled = adsEnabled
         _selectedQuality = State(initialValue: ExportQuality(rawValue: UserDefaults.standard.string(forKey: "defaultExportQuality") ?? ""))
     }
 
@@ -95,12 +96,12 @@ struct ExportSheet: View {
             Task { @MainActor in
                 adAnchor = controller
                 #if !targetEnvironment(macCatalyst)
-                FrameAds.shared.prepareInterstitial()
+                if adsEnabled { FrameAds.shared.prepareInterstitial() }
                 #endif
             }
         }.frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true))
         .task(id: analysisID) { await analyzeSource() }
-        .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving || finishingResult || (FrameAdConfiguration.mode != nil && adGate.delivered))
+        .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving || finishingResult || (adsEnabled && FrameAdConfiguration.mode != nil && adGate.delivered))
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
         #if targetEnvironment(macCatalyst)
         .sheet(isPresented: $showFileSave) {
@@ -191,7 +192,7 @@ struct ExportSheet: View {
                 Button(AppString.changeSettingsAndExportAgain.localized) {
                     finishResult { self.outputURL = nil; savedToPhotos = false; adGate.reset() }
                 }.buttonStyle(.bordered).disabled(saving || finishingResult)
-                if FrameAdConfiguration.mode != nil && adGate.delivered {
+                if adsEnabled && FrameAdConfiguration.mode != nil && adGate.delivered {
                     Button(AppString.done.localized) { finishResult { dismiss() } }
                         .buttonStyle(.borderedProminent).disabled(finishingResult || saving)
                 }
@@ -324,7 +325,7 @@ struct ExportSheet: View {
             adGate.rendered()
             outputURL = url
             #if !targetEnvironment(macCatalyst)
-            FrameAds.shared.prepareInterstitial()
+            if adsEnabled { FrameAds.shared.prepareInterstitial() }
             #endif
         } catch is CancellationError { return }
         catch { if !Task.isCancelled { self.error = compositionErrorDetails(error) } }
@@ -334,7 +335,7 @@ struct ExportSheet: View {
     private func finishResult(_ completion: @escaping () -> Void) {
         guard !finishingResult else { return }
         #if !targetEnvironment(macCatalyst)
-        if adGate.consume() {
+        if adsEnabled && adGate.consume() {
             finishingResult = true
             FrameAds.shared.presentInterstitial(from: adAnchor) {
                 finishingResult = false

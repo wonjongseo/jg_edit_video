@@ -8,6 +8,101 @@ import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
+    func testTutorialProgressRequiresActualEditsAndDistinctKeys() {
+        let first = EditClip(fileName: "sample_a.mp4", sourceDuration: 3, end: 3)
+        let second = EditClip(fileName: "sample_b.mp4", sourceDuration: 3, end: 3)
+        var project = EditProject(name: "practice", clips: [first, second])
+        var basic = TutorialPracticeProgress(lesson: .basic)
+        XCTAssertFalse(basic.observeSave(project))
+        XCTAssertFalse(basic.observeScrub(at: 0, project: project))
+        XCTAssertFalse(basic.observeScrub(at: 3, project: project))
+        XCTAssertTrue(basic.observeScrub(at: 1.5, project: project))
+        var duplicate = first; duplicate.id = UUID()
+        project.clips = [first, duplicate, second]
+        XCTAssertFalse(basic.observeSave(project))
+        var left = first; left.end = 1.5
+        var right = duplicate; right.start = 1.5
+        project.clips = [left, right, second]
+        XCTAssertTrue(basic.observeSave(project))
+        XCTAssertFalse(basic.observeSave(project))
+        project.overlays = [CanvasOverlay(text: "Practice", x: 0.5, y: 0.5)]
+        XCTAssertTrue(basic.observeSave(project))
+        XCTAssertTrue(basic.complete)
+        XCTAssertFalse(basic.observeSave(project))
+
+        var motion = TutorialPracticeProgress(lesson: .motion)
+        project.clips = [first, second]
+        XCTAssertFalse(motion.observeSave(project))
+        var tracks = VisualMotionTracks()
+        tracks.position = [MotionPoint(time: 0.5, x: 0.5, y: 0.5)]
+        project.clips[0].mainMotion = tracks
+        XCTAssertTrue(motion.observeSave(project))
+        XCTAssertFalse(motion.observeSave(project))
+        tracks.position?.append(MotionPoint(time: 1.5, x: 0.5, y: 0.5))
+        project.clips[0].mainMotion = tracks
+        XCTAssertTrue(motion.observeSave(project))
+        XCTAssertFalse(motion.observeSave(project)) // 키가 있어도 같은 값이면 동작 실습 미완료
+        tracks.position = [MotionPoint(time: 0.5, x: 0.5, y: 0.5), MotionPoint(time: 1.5, x: 0.8, y: 0.5)]
+        project.clips[0].mainMotion = tracks
+        XCTAssertTrue(motion.observeSave(project))
+        XCTAssertTrue(motion.complete)
+
+        var speed = TutorialPracticeProgress(lesson: .speed)
+        XCTAssertFalse(speed.observeSave(project))
+        project.clips[0].speed = 2
+        XCTAssertTrue(speed.observeSave(project))
+        XCTAssertFalse(speed.observeSave(project))
+        project.clips[0].derivedEditType = .curve
+        XCTAssertTrue(speed.observeSave(project))
+        XCTAssertTrue(speed.complete)
+    }
+
+    func testTutorialResetPreservesOtherSettingsAndSemanticToolIDs() throws {
+        let suite = "test.frame.tutorial." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: TutorialPreferences.tips)
+        defaults.set(false, forKey: TutorialPreferences.highlights)
+        defaults.set(true, forKey: TutorialPreferences.introSeen)
+        defaults.set("unrelated", forKey: EditorToolOrder.preferenceKey)
+        TutorialPreferences.mark(TutorialLesson.basic.id, key: TutorialPreferences.completed, defaults: defaults)
+        TutorialPreferences.mark(TutorialLesson.basic.id, key: TutorialPreferences.completed, defaults: defaults)
+        TutorialPreferences.mark(TutorialTopic.motion.id, key: TutorialPreferences.seenTips, defaults: defaults)
+        XCTAssertEqual(defaults.string(forKey: TutorialPreferences.completed), "basic")
+        XCTAssertFalse(TutorialPreferences.enabled(TutorialPreferences.tips, defaults: defaults))
+        XCTAssertTrue(TutorialStep.split.highlights(.video(.split)))
+        XCTAssertFalse(TutorialStep.split.highlights(.video(.duplicate)))
+        XCTAssertTrue(TutorialStep.curve.highlights(.video(.more)))
+        TutorialPreferences.resetProgress(defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: TutorialPreferences.introSeen))
+        XCTAssertNil(defaults.object(forKey: TutorialPreferences.completed))
+        XCTAssertNil(defaults.object(forKey: TutorialPreferences.seenTips))
+        XCTAssertFalse(defaults.bool(forKey: TutorialPreferences.tips))
+        XCTAssertFalse(defaults.bool(forKey: TutorialPreferences.highlights))
+        XCTAssertEqual(defaults.string(forKey: EditorToolOrder.preferenceKey), "unrelated")
+    }
+
+    @MainActor
+    func testTutorialLibraryUsesSeparateIndexMediaAndCursor() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let normal = ProjectLibrary(documentsDirectory: root.appendingPathComponent("normal"))
+        let practice = ProjectLibrary(documentsDirectory: root.appendingPathComponent("practice"), tutorialPractice: true)
+        let clip = EditClip(fileName: "source.mp4", sourceDuration: 3, end: 3)
+        let real = EditProject(name: "real", clips: [clip])
+        var temporary = real; temporary.name = "practice"
+        XCTAssertTrue(normal.save(real))
+        XCTAssertTrue(practice.save(temporary))
+        XCTAssertEqual(normal.projects.first?.name, "real")
+        XCTAssertEqual(practice.projects.first?.name, "practice")
+        XCTAssertNotEqual(normal.mediaURL(for: clip, projectID: real.id), practice.mediaURL(for: clip, projectID: real.id))
+        normal.saveEditorCursor(1, for: real)
+        defer { UserDefaults.standard.removeObject(forKey: "frame.editor.cursor." + real.id.uuidString) }
+        practice.saveEditorCursor(2, for: temporary)
+        XCTAssertEqual(practice.editorCursor(for: temporary), 0)
+        XCTAssertEqual(normal.editorCursor(for: real), 1)
+    }
+
     func testToolOrderPreservesIndependentGroupsAndRestoresDefaults() throws {
         let defaults = EditorToolOrder()
         XCTAssertEqual(EditorToolOrderGroup.allCases.count, 8)

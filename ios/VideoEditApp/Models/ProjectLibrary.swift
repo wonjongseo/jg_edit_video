@@ -13,8 +13,10 @@ final class ProjectLibrary: ObservableObject {
     @Published private(set) var projects: [EditProject] = []
     private let root: URL
     private let indexURL: URL
+    private let tutorialPractice: Bool
 
-    init(documentsDirectory: URL? = nil) {
+    init(documentsDirectory: URL? = nil, tutorialPractice: Bool = false) {
+        self.tutorialPractice = tutorialPractice
         let docs = documentsDirectory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         root = docs.appendingPathComponent("Projects", isDirectory: true)
         indexURL = docs.appendingPathComponent("projects.json")
@@ -46,12 +48,12 @@ final class ProjectLibrary: ObservableObject {
     private func timelineZoomKey(_ id: UUID) -> String { "frame.editor.timelineZoom." + id.uuidString }
 
     func editorTimelineZoom(for project: EditProject) -> EditorTimelineZoomPreference? {
-        guard let data = UserDefaults.standard.data(forKey: timelineZoomKey(project.id)) else { return nil }
+        guard !tutorialPractice, let data = UserDefaults.standard.data(forKey: timelineZoomKey(project.id)) else { return nil }
         return (try? JSONDecoder().decode(EditorTimelineZoomPreference.self, from: data))?.validated
     }
 
     func saveEditorTimelineZoom(_ preference: EditorTimelineZoomPreference, for project: EditProject) {
-        guard let value = preference.validated, let data = try? JSONEncoder().encode(value) else { return }
+        guard !tutorialPractice, let value = preference.validated, let data = try? JSONEncoder().encode(value) else { return }
         UserDefaults.standard.set(data, forKey: timelineZoomKey(project.id))
     }
 
@@ -61,10 +63,11 @@ final class ProjectLibrary: ObservableObject {
     }
 
     func editorCursor(for project: EditProject) -> Double {
-        Self.boundedEditorCursor(UserDefaults.standard.double(forKey: cursorKey(project.id)), duration: project.duration)
+        tutorialPractice ? 0 : Self.boundedEditorCursor(UserDefaults.standard.double(forKey: cursorKey(project.id)), duration: project.duration)
     }
 
     func saveEditorCursor(_ value: Double, for project: EditProject) {
+        guard !tutorialPractice else { return }
         UserDefaults.standard.set(Self.boundedEditorCursor(value, duration: project.duration), forKey: cursorKey(project.id))
     }
 
