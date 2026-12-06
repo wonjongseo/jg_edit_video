@@ -7,12 +7,12 @@
 | 항목 | 내용 |
 |---|---|
 | 제품명 | **FRAME** (변경하지 않는다) |
-| 문서 버전 | 1.1.123 |
+| 문서 버전 | 1.1.124 |
 | 최초 작성 / 최종 갱신 | 2026-12-06 (JST) |
 | 저장소 | https://github.com/wonjongseo/jg_edit_video.git |
 | 저장 위치 | 저장소 루트 `FRAME_SPEC.md` |
-| 구현 확인 기준 | 원격 main `1c4c1ce` (2026-12-06 JST) |
-| 추가 작업 기준 | `fix/apple-editor-consistency` / QA-57, SDK 및 실기기 검증 별도 |
+| 구현 확인 기준 | 원격 main `ab0bf97` (2026-12-06 JST) |
+| 추가 작업 기준 | `fix/apple-timeline-runtime-stack` / QA-58, SDK 및 실기기 검증 별도 |
 | 작성 원칙 | 초기 요구사항 + 사용자와 합의한 변경 + 저장소 확인 결과. 후속 제안과 확정 사양을 구분 |
 | 기준 플랫폼 | 현재 iPhone 중심 iOS 코드; iPad·Mac·Android는 동일 기능·UX 의미로 확장 |
 | 배포 목표 | 글로벌 앱스토어/플레이스토어 상용 제품, Mac은 별도 배포 방식 검토 |
@@ -1990,3 +1990,10 @@ P1-52 v1.1.119: 상용 완료 규칙을 적용해 위 구현/잔여 기준을 �
 - UX-013: 다른 도구에 진입하면 이전 팁을 교체, P1 옵션 및 내보내기 시트 안내, 작은 가로 창의 측면 배치, 공통 최근 사용 기록의 실습 격리. 기존 실습용 사용자 미디어 방식은 유지한다. 스티커/필터/효과 버튼의 일부 작은 터치 영역을 44pt로 확대.
 - 기존 라이선스/외부 모델이 필요한 전문 스템 분리/AI 보간, HDR 고급 메타데이터 및 장시간 클록 드리프트는 이번 기존 UI/안정화 범위에서 완료로 표시하지 않는다. 별도 실기기 및 전체 SDK 확인 필요; Android 사용자 보류 유지.
 - QA: 기존 정적 회귀 + verify_editor_consistency.py, SDK 테스트 타깃의 MainActor/타입 추론/enum 비교 수정, 저장 실패 및 재실행 복구/정적 그룹 스타일 렌더 XCTest 추가. 기기 장시간·창 크기·제스처 검증은 미검증. 기능별 QA_TEST_CASES.md 및 Google 검수 시트에 8개 신규 테스트/병합 8번 경로 수정 반영.
+
+## QA-58 — Apple 타임라인 런타임 스택 안정화 (v1.1.124, TL-001~005 / PERF-001)
+
+- 사용자 iPad Development Lite 보고: `EditorTimeline.swift:774`의 `.background(alignment: .topLeading)` 및 `swift_getTypeByMangledNameImpl`, EXC_BAD_ACCESS(code=2), 깊은 main-thread 스택. 최신 main `ab0bf97`에서 동일 소스 위치 확인. 실제 보고 빌드 SHA와 전체 백트레이스는 미확인; 중첩 SwiftUI 타입 메타데이터와 스택 소진은 유력 원인이지 확정된 진단이 아니다. CoreMotion/AdMob/UDP 경고 자체를 크래시 원인으로 단정하지 않는다.
+- 일반 타임라인 루트·눈금·스크롤·메인/보조 행을 실제 AnyView 및 비인라인 경계로 분리하고, 좌표 preference/제스처 bridge/스크롤 등록과 이동·트림 task를 이미 생성된 View에 순차 적용한다. `background`에는 작은 소거 타입의 content와 1×1 bridge만 전달한다.
+- LazyVStack, 명시적 행 ID, named coordinate space, 동일 네이티브 hold/pan, 선택/키프레임/오디오 자동 표시, 작업 취소, 기존 논리 시간·레이아웃·미디어·저장 및 Undo 의미 보존. Android는 기존 사용자 보류.
+- QA-58: 기존 앱 호스트 XCTest를 일반/병합·PIP·텍스트·오디오 프로젝트와 반복 진입·probe 연결/해제, 원본 보존 검사로 확장. iPad 시뮬레이터의 **Development Lite(-O)** 구성을 실제 테스트 대상으로 지정한다. 실기기에서 오류 재현/해소와 실제 제스처·화면 검증 전 해결 확정 금지. 기능별 Google Sheets 03번 탭 9번 및 04번 탭 7번과 QA_TEST_CASES.md 추가; 모두 미검증.

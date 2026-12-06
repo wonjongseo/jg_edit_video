@@ -99,7 +99,7 @@ extension EditorView {
                         playbackControls(showKeyframe: false, showTimelineSettings: true)
                             .frame(height: transport).clipped()
                         workspaceLowerHandle(height: budget, landscape: false)
-                        AnyView(timelineContent(compact: false, streamlined: true))
+                        timelineContent(compact: false, streamlined: true)
                             .frame(height: heights.timeline).clipped()
                             .allowsHitTesting(advancedVisualDraft == nil && !textMode)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -130,7 +130,7 @@ extension EditorView {
                             if !usesSingleRowTools {
                                 workspaceLowerHandle(height: budget, landscape: landscape)
                             }
-                            AnyView(timelineContent(compact: landscape, streamlined: true))
+                            timelineContent(compact: landscape, streamlined: true)
                                 .frame(height: heights.timeline).clipped()
                                 .allowsHitTesting(advancedVisualDraft == nil && !textMode)
                         }
