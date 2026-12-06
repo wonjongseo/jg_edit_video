@@ -48,11 +48,11 @@ extension EditorView {
             } else {
                 HStack(spacing: 4) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: playhead.timeLabel).font(.system(size: EditorPlatformUI.label(13), weight: .semibold, design: .monospaced))
-                        Text("/ " + (detailPlaybackRange?.upperBound ?? editorDuration).timeLabel).font(.system(size: EditorPlatformUI.label(10), design: .monospaced))
+                        Text(verbatim: (playhead - timelineScopeStart).timeLabel).font(.system(size: EditorPlatformUI.label(13), weight: .semibold, design: .monospaced))
+                        Text("/ " + ((detailPlaybackRange?.upperBound ?? editorDuration) - timelineScopeStart).timeLabel).font(.system(size: EditorPlatformUI.label(10), design: .monospaced))
                             .foregroundStyle(AppTheme.secondaryText)
                     }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel(AppString.currentValueTotalValue_4b426b.format( String(describing: playhead.timeLabel), String(describing: editorDuration.timeLabel)))
+                        .accessibilityLabel(AppString.currentValueTotalValue_4b426b.format( String(describing: (playhead - timelineScopeStart).timeLabel), String(describing: timelineScopeDuration.timeLabel)))
                     playbackTransportButtons(precision: precision, extraDisabled: extraDisabled)
                     Group {
                         if showKeyframe { contextualKeyframeControl }

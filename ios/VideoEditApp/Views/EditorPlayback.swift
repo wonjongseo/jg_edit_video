@@ -82,7 +82,16 @@ extension EditorView {
         let projectDuration = timelineReadCache.duration
         let candidateSegments = includeOtherTracks ? segments :
             (selectedTrack == nil ? segments.first(where: { $0.clip.id == selectedClipID }).map { [$0] } ?? [] : [])
+        var seenGroups = Set<UUID>()
         for segment in candidateSegments {
+            if let workspace = compoundInternalGroup, segment.clip.compoundGroupID != workspace { continue }
+            if let group = segment.clip.compoundGroupID, compoundInternalGroup == nil {
+                guard seenGroups.insert(group).inserted, let draft = makeMotionDraft(.main(segment.clip.id)) else { continue }
+                let active = motionDraft?.compoundGroup == group ? motionDraft ?? draft : draft
+                let keys = active.times.map { active.globalTime($0) }
+                if selectedCompoundGroup == group { preferred += keys } else { others += keys }
+                continue
+            }
             let selected = selectedTrack == nil && selectedClipID == segment.clip.id
             guard selected || includeOtherTracks else { continue }
             let times = motionDraft?.target == .main(segment.clip.id) ?

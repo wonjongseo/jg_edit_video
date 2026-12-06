@@ -290,7 +290,8 @@ extension EditorView {
     }
 
     var visibleStudioLanes: [StudioLane] {
-        studioLanes.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
+        guard compoundInternalGroup == nil else { return [] }
+        return studioLanes.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
     }
 
     func toggleTimelineFocus() { timelineFocused.toggle() }

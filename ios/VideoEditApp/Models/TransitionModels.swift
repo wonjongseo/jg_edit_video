@@ -116,8 +116,10 @@ struct TimelineMediaBoundary: Identifiable {
             let left = index > 0 ? clips[index - 1] : nil
             let right = index < clips.count ? clips[index] : nil
             let sameGroup = left?.compoundGroupID != nil && left?.compoundGroupID == right?.compoundGroupID
-            let visible = internalGroup.map { left?.compoundGroupID == $0 && right?.compoundGroupID == $0 } ?? !sameGroup
+            let visible = internalGroup.map { left?.compoundGroupID == $0 || right?.compoundGroupID == $0 } ?? !sameGroup
             if visible && rawX >= 0 && rawX <= width {
+                let left = internalGroup == nil || left?.compoundGroupID == internalGroup ? left : nil
+                let right = internalGroup == nil || right?.compoundGroupID == internalGroup ? right : nil
                 let transition = left.flatMap { l in right.flatMap { r in TransitionTiming.raw(left: l, right: r) } } != nil
                 let x = min(width - 20, max(20, rawX))
                 let boundary = Self(id: index, leftID: left?.id, rightID: right?.id, x: rawX, hasTransition: transition)

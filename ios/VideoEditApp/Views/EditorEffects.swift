@@ -55,7 +55,7 @@ extension EditorView {
         effectReturnPosition = (playhead, timelineViewportOffset)
         selectMainTimelineClip(clip)
         activeTool = .effects
-        let group = clip.compoundGroupID.flatMap { compoundInternalGroup == $0 ? nil : $0 }
+        let group: UUID? = clip.compoundGroupID.flatMap { compoundInternalGroup == $0 ? nil : $0 }
         let members = group.map { project.compoundMembers(for: $0) } ?? []
         let original = members.first ?? clip
         if group != nil { selectedClipID = original.id }
@@ -321,7 +321,7 @@ extension EditorView {
                 Text(verbatim: effectDraft?.compoundGroup != nil ? AppString.p1Compound.localized : (effectDraft?.allClips == true ? AppString.allClips.localized : AppString.currentClip.localized))
                     .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
-                if effectDraft?.compoundGroup == nil {
+                if effectDraft?.compoundGroup == nil && compoundInternalGroup == nil {
                 AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
                     guard var draft = effectDraft else { return }
                     draft.allClips.toggle(); effectDraft = draft

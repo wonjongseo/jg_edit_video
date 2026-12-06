@@ -1389,7 +1389,7 @@ struct EditorView: View {
                     AnyView(advancedProcessingView)
                 } else if let clip = cropEditingClip {
                     AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
-                                               time: cropEditingTime, canApplyAll: cropEditingLayer == nil && project.clips.count > 1, finish: finishMainClipCrop).id(clip.id))
+                                               time: cropEditingTime, canApplyAll: cropEditingLayer == nil && compoundInternalGroup == nil && project.clips.count > 1, finish: finishMainClipCrop).id(clip.id))
                 } else if transitionDraft != nil {
                     AnyView(transitionEditorLayout(size: modeSize))
                 } else if canvasMode {

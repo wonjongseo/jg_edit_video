@@ -23,7 +23,8 @@ extension EditorView {
     }
     // 실제 확대/축소 조작만 저장하고 화면 크기에 따른 임시 보정은 저장하지 않습니다.
     func checkpointTimelineZoom() {
-        guard compoundInternalGroup == nil, timelineZoomDirty else { return }
+        guard compoundInternalGroup == nil else { return }
+        guard timelineZoomDirty else { return }
         library.saveEditorTimelineZoom(EditorTimelineZoomPreference(zoom: Double(timelineZoom), fitActive: timelineFitActive), for: project)
         timelineZoomDirty = false
     }

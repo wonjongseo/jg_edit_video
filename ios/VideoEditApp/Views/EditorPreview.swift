@@ -47,7 +47,7 @@ extension EditorView {
                         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                 }.allowsHitTesting(false)
             }
-            overlayPreview.allowsHitTesting(advancedVisualDraft == nil)
+            if compoundInternalGroup == nil { overlayPreview.allowsHitTesting(advancedVisualDraft == nil) }
             // 이동 경로는 편집 핸들과 독립적인 읽기 전용 가이드입니다.
             if motionPathVisible, !showFullPreview, let draft = motionDraft {
                 MotionPathGuide(draft: draft, canvas: previewCanvas)

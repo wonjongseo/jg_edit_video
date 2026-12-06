@@ -872,7 +872,10 @@ extension EditorView {
             ForEach(groups) { group in
                 let trimAdjacent = selectedTrack == nil && selectedClipID != nil &&
                     group.boundaries.contains { boundary in
-                        boundary.leftID == selectedClipID || boundary.rightID == selectedClipID
+                        boundary.leftID == selectedClipID || boundary.rightID == selectedClipID ||
+                        selectedCompoundGroup.map { selected in
+                            project.compoundMembers(for: selected).contains { $0.id == boundary.leftID || $0.id == boundary.rightID }
+                        } == true
                     }
                 Group {
                     if group.boundaries.count == 1, let boundary = group.boundaries.first, !boundary.isInterior {

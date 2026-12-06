@@ -613,7 +613,7 @@ extension EditorView {
                     guard var current = mainClipRotationDraft else { return }
                     current.allClips.toggle(); mainClipRotationDraft = current
                     refreshPreview()
-                }.disabled(project.clips.count <= 1)
+                }.disabled(project.clips.count <= 1 || compoundInternalGroup != nil)
             }
         }.disabled(audioBusy)
     }
@@ -1077,7 +1077,7 @@ extension EditorView {
 
     @ViewBuilder
     func advancedVisualScopeFooter(_ draft: AdvancedVisualDraft) -> some View {
-        if draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
+        if compoundInternalGroup == nil && draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
             HStack(spacing: 8) {
                 Text(verbatim: draft.allClips ? AppString.allClips.localized : AppString.currentClip.localized)
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
@@ -1289,7 +1289,7 @@ extension EditorView {
             importError = AppString.videoChangedDuringEditingReopenCropEditing.rawValue
             return
         }
-        let clips = ClipCropScope.applying(original: original, edited: updated, allClips: allClips, to: project.clips)
+        let clips = ClipCropScope.applying(original: original, edited: updated, allClips: allClips && compoundInternalGroup == nil, to: project.clips)
         guard clips != project.clips else { return }
         pushUndo(); project.clips = clips
         persist(); refreshPreview()
