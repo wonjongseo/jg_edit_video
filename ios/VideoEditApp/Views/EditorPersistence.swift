@@ -50,7 +50,8 @@ extension EditorView {
         next.clips.removeSubrange(plan.movingRange)
         next.clips.insert(contentsOf: items, at: target)
         project = next
-        persist()
+        let saved = persist()
+        advanceTutorialGesture(.reorder, changed: saved)
         refreshPreview()
     }
 

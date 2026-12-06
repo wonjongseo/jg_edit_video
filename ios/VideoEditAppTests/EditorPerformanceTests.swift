@@ -57,6 +57,52 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertTrue(speed.complete)
     }
 
+    func testTutorialGuideLayoutAndAdvancedPracticeEvidence() {
+        for size in [CGSize(width: 320, height: 568), CGSize(width: 844, height: 390), CGSize(width: 1024, height: 768)] {
+            for y in [CGFloat(20), size.height / 2, size.height - 60] {
+                let target = CGRect(x: size.width - 66, y: y, width: 48, height: 44)
+                for collapsed in [false, true] {
+                    let frame = TutorialGuideLayout(size: size, target: target, collapsed: collapsed).frame
+                    XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame))
+                    XCTAssertFalse(frame.intersects(target))
+                }
+            }
+        }
+        var project = EditProject(name: "guide", clips: [
+            EditClip(fileName: "one.mp4", sourceDuration: 3, end: 3),
+            EditClip(fileName: "two.mp4", sourceDuration: 3, end: 3)
+        ])
+        var gestures = TutorialPracticeProgress(lesson: .gestures)
+        XCTAssertFalse(gestures.observeSave(project))
+        XCTAssertFalse(gestures.observeGesture(.zoom, changed: false))
+        XCTAssertTrue(gestures.observeGesture(.zoom, changed: true))
+        XCTAssertFalse(gestures.observeGesture(.zoom, changed: true))
+        XCTAssertTrue(gestures.observeGesture(.reorder, changed: true))
+        XCTAssertTrue(gestures.complete)
+        var compound = TutorialPracticeProgress(lesson: .compound)
+        XCTAssertFalse(compound.observeSave(project))
+        let group = UUID()
+        project.clips[0].compoundGroupID = group
+        project.clips[1].compoundGroupID = group
+        XCTAssertTrue(compound.observeSave(project))
+        project.clips[0].compoundGroupID = nil
+        project.clips[1].compoundGroupID = nil
+        XCTAssertFalse(compound.observeSave(project))
+        XCTAssertTrue(compound.observeGesture(.ungroup, changed: true))
+        XCTAssertTrue(compound.complete)
+        var mosaic = TutorialPracticeProgress(lesson: .mosaic)
+        XCTAssertFalse(mosaic.observeSave(project))
+        project.clips[0].subjectMosaic = SubjectMotionAnalysis(sourceFile: "one.mp4", samples: [],
+                                                               strength: 1, padding: 0.2, blur: false)
+        XCTAssertFalse(mosaic.observeSave(project))
+        project.clips[0].subjectMosaic?.samples = [SubjectMotionSample(time: 0, boxes: [CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.2)])]
+        XCTAssertTrue(mosaic.observeSave(project))
+        XCTAssertFalse(mosaic.observeSave(project))
+        XCTAssertTrue(mosaic.observeGesture(.mosaicReview, changed: true))
+        XCTAssertTrue(mosaic.complete)
+        XCTAssertEqual(TutorialLesson.allCases.count, 12)
+    }
+
     func testTutorialResetPreservesOtherSettingsAndSemanticToolIDs() throws {
         let suite = "test.frame.tutorial." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

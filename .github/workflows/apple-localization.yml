@@ -54,3 +54,14 @@ jobs:
         run: |
           UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("iPhone")))')"
           xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/ProjectModelTests/testP1FaceMosaicSamplingAndCheckpointValidation -only-testing:VideoEditAppTests/ProjectModelTests/testP1FaceMosaicVerifiedAbsenceAndUnknownRender -only-testing:VideoEditAppTests/ProjectModelTests/testP1FaceMosaicSequentialMediaAndResume -only-testing:VideoEditAppTests/ProjectModelTests/testP1MosaicMissingDetectionIsFailClosedAndSourceTimeStable -only-testing:VideoEditAppTests/ProjectModelTests/testP1MultipleTargetLossAndTailCorrection test
+
+  tutorial-guide-sdk:
+    if: github.ref_name == 'feat/interactive-tutorial-guides'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test Apple tutorial guide
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("iPhone")))' )"
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/EditorPerformanceTests/testTutorialGuideLayoutAndAdvancedPracticeEvidence -only-testing:VideoEditAppTests/EditorPerformanceTests/testTutorialProgressRequiresActualEditsAndDistinctKeys -only-testing:VideoEditAppTests/EditorPerformanceTests/testTutorialResetPreservesOtherSettingsAndSemanticToolIDs -only-testing:VideoEditAppTests/EditorPerformanceTests/testTutorialLibraryUsesSeparateIndexMediaAndCursor test

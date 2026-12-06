@@ -500,3 +500,7 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 ## P1-52 상용 완료 기준 강화 (v1.1.119, 2026-12-06 JST)
 - iPhone/iPad/Mac Catalyst 공통 Swift: 그룹 합성/키프레임, 구도 직접 키, 원근/행별 안정화, PQ 보간·출력, 멀티캠 PCM/QuickTime tmcd32·tc64/수동 보정/프록시 및 HDR 신호 휘도·톤 매핑 경로. 7개 언어 3,039 키. Android P1는 기존 사용자 보류.
 - 상품 상태를 목표로 하되 실제 기기/SDK 평가를 대체하지 않는다. 전문 모델 자산·추론과 출력 HDR metadata/합성 결과 scope·클록 드리프트 보정은 사양서 명시 미충족. 원격 브랜치 전송 승인 대기.
+
+### QA-56 / UX-013
+- iPhone/iPad/Mac Catalyst: 공통 SwiftUI 앵커 기반 가이드와 12개 실습 코드 반영. SDK·창 크기 및 터치/마우스 실기기 검증 별도.
+- Android: 기존 튜토리얼 유지, 사용자 보류 범위에 따라 코치마크/고급 실습 변경 미적용.

@@ -342,7 +342,7 @@ extension EditorView {
                 ForEach([(EditorPanelTab.filters, "camera.filters"), (.colorAdjust, "slider.horizontal.3"), (.myFilters, "heart.text.square")], id: \.0) { title, icon in
                     fxTabButton(title.displayKey, icon: icon, active: colorTab == title) {
                         if colorTab != title { colorSearchFocused = false; colorTab = title }
-                    }
+                    }.tutorialHighlight(tutorialHighlightEnabled && (tutorialStep == .color || tutorialTip == .effects) && title == .colorAdjust && colorTab != .colorAdjust)
                 }
             }.padding(.horizontal, 8).padding(.vertical, 3)
             if colorTab == .filters {
@@ -645,6 +645,7 @@ extension EditorView {
             Divider()
             colorSlider(AppString.saturation.rawValue, key: \.saturation, normal: 1, range: 0...2).id(AppString.saturation.rawValue)
             colorAdvancedSlider(AppString.vibrance.rawValue, key: \.vibrance, range: -1...1).id(AppString.vibrance.rawValue)
+                .tutorialHighlight(tutorialHighlightEnabled && tutorialStep == .color)
             colorSlider(AppString.temperature.rawValue, key: \.warmth, normal: 0, range: -1...1).id(AppString.temperature.rawValue)
             colorSlider(AppString.hue.rawValue, key: \.hue, normal: 0, range: -1...1).id(AppString.hue.rawValue)
             colorSlider(AppString.sharpness.rawValue, key: \.sharpness, normal: 0, range: 0...2).id(AppString.sharpness.rawValue)

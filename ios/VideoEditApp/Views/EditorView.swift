@@ -19,7 +19,8 @@ struct EditorView: View {
     // 편집 상태마다 새로운 revision을 부여해 SwiftUI가 즉시 화면을 갱신하도록 합니다.
     @State var editorProject: EditorProjectState
     @State var tutorialPractice: TutorialPracticeProgress?
-    @State var tutorialTipNoticeID: UUID?
+    @State var tutorialTip: TutorialTopic?
+    @State var tutorialGuideCollapsed = false
     @AppStorage(TutorialPreferences.highlights) var tutorialHighlightEnabled = true
     @State var browseMemory = EditorBrowseMemory()
     @State var timelineReadCache = TimelineReadCache()
@@ -1037,6 +1038,7 @@ struct EditorView: View {
                     pausePlayback()
                     playhead=clipStart(clip)+max(0,min(clip.duration,(time-clip.start)/max(0.25,clip.speed)))
                     refreshPreview()
+                    advanceTutorialGesture(.mosaicReview, changed: true)
                 }
             }
         }
@@ -1374,7 +1376,9 @@ struct EditorView: View {
     private func editorScreen() -> AnyView {
         AnyView(GeometryReader { geometry in
             editorScreenContent(size: geometry.size)
-        }.safeAreaInset(edge: .top, spacing: 0) { tutorialPracticeBanner })
+        }.overlayPreferenceValue(TutorialTargetPreference.self) { anchors in
+            tutorialGuideOverlay(anchors)
+        })
     }
 
     // GeometryReader의 실제 화면 구성도 각 렌더에서 별도 호출 프레임으로 평가합니다.
@@ -1472,7 +1476,7 @@ struct EditorView: View {
             }
             .task(id: editorSnackbar?.id) {
                 guard let id = editorSnackbar?.id else { return }
-                do { try await Task.sleep(for: .milliseconds(tutorialTipNoticeID == id ? 6500 : 2000)) }
+                do { try await Task.sleep(for: .milliseconds(2000)) }
                 catch { return }
                 guard !Task.isCancelled, editorSnackbar?.id == id else { return }
                 withAnimation(.easeOut(duration: 0.18)) { editorSnackbar = nil }
@@ -1709,9 +1713,18 @@ extension EditorView {
     var isTutorialPractice: Bool { tutorialPractice != nil }
     var tutorialStep: TutorialStep? { tutorialPractice?.current }
     func tutorialHighlights(_ command: EditorToolbarCommand) -> Bool {
-        tutorialStep?.highlights(command) == true && tutorialHighlightEnabled
+        guard tutorialHighlightEnabled else { return false }
+        if let step = tutorialStep { return step.highlights(command) }
+        switch tutorialTip {
+        case .basic: return command == .video(.split)
+        case .video: return command == .video(.speed)
+        case .text: return command == .extra(.addText)
+        case .smart: return command == .extra(.autoCaptions)
+        case .layers: return command == .extra(.addPip)
+        default: return false
+        }
     }
-    var tutorialHighlightsKeyEditor: Bool { tutorialHighlightEnabled && tutorialStep == .keyMotion }
+    var tutorialHighlightsKeyEditor: Bool { tutorialHighlightEnabled && (tutorialStep == .keyMotion || tutorialTip == .motion) }
     var tutorialHighlightsKeyframe: Bool {
         tutorialHighlightEnabled && (tutorialStep == .firstKey || tutorialStep == .secondKey)
     }
@@ -1728,37 +1741,59 @@ extension EditorView {
 
     private func updateTutorialProgress(_ progress: TutorialPracticeProgress) {
         tutorialPractice = progress
+        tutorialGuideCollapsed = false
         if progress.complete { TutorialPreferences.mark(progress.lesson.id, key: TutorialPreferences.completed) }
         UIAccessibility.post(notification: .announcement,
             argument: progress.current?.instruction.localized ?? AppString.tutorialPracticeComplete.localized)
     }
 
-    func offerTutorialTip(_ topic: TutorialTopic) {
-        guard !isTutorialPractice, editorSnackbar == nil,
-              TutorialPreferences.enabled(TutorialPreferences.tips),
-              !TutorialPreferences.contains(topic.id, in: UserDefaults.standard.string(forKey: TutorialPreferences.seenTips) ?? "") else { return }
-        showEditorSnackbar(topic.detail.rawValue, icon: "lightbulb")
-        tutorialTipNoticeID = editorSnackbar?.id
-        TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
+    func advanceTutorialGesture(_ step: TutorialStep, changed: Bool) {
+        guard var progress = tutorialPractice, progress.observeGesture(step, changed: changed) else { return }
+        updateTutorialProgress(progress)
     }
 
-    @ViewBuilder var tutorialPracticeBanner: some View {
-        if let practice = tutorialPractice {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(practice.complete ? AppString.tutorialCompleted.localized :
-                            AppString.tutorialStep.localized + " \(practice.index + 1)/\(practice.lesson.steps.count)")
-                        .font(.caption.bold()).foregroundStyle(AppTheme.accent)
-                    Text(practice.current?.instruction.localized ?? AppString.tutorialPracticeComplete.localized)
-                        .font(.caption).fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(importing || advancedTask != nil || audioBusy || generatingCaptions)
-                    .accessibilityLabel(AppString.tutorialExitNote.localized)
-            }.padding(.horizontal, 12).padding(.vertical, 5)
-            .background(AppTheme.elevated)
-            .accessibilityIdentifier("tutorial.practiceStep")
+    func offerTutorialTip(_ topic: TutorialTopic) {
+        guard !isTutorialPractice, tutorialTip == nil,
+              TutorialPreferences.enabled(TutorialPreferences.tips),
+              !TutorialPreferences.contains(topic.id, in: UserDefaults.standard.string(forKey: TutorialPreferences.seenTips) ?? "") else { return }
+        tutorialGuideCollapsed = false
+        tutorialTip = topic
+    }
+
+    func tutorialActionTarget(_ key: String) -> Bool {
+        guard tutorialHighlightEnabled else { return false }
+        switch tutorialStep {
+        case .merge: return key == AppString.p1MultiSelect.rawValue || key == AppString.p1Merge.rawValue
+        case .ungroup: return key == AppString.p1Ungroup.rawValue || key == AppString.more_6e50be.rawValue
+        case .mosaic: return key == AppString.p1AutoMosaic.rawValue
+        case .mosaicReview: return key == AppString.p1AutoMosaic.rawValue || key == AppString.p1MosaicSettings.rawValue
+        case .reframe: return key == AppString.p1AutoReframe.rawValue
+        case .stabilization: return key == AppString.p1Stabilization.rawValue
+        case .interpolation: return key == AppString.p1FrameInterpolation.rawValue
+        case .multicam: return key == AppString.p1Multicam.rawValue || key == AppString.p1MultiSelect.rawValue
+        case .noise: return key == AppString.p1AINoise.rawValue || key == AppString.voiceNoise.rawValue
+        default: return false
+        }
+    }
+
+    @ViewBuilder func tutorialGuideOverlay(_ anchors: [Anchor<CGRect>]) -> some View {
+        if !importing && advancedTask == nil && !audioBusy && !generatingCaptions && !textSoftwareKeyboardVisible,
+           let title = tutorialPractice?.lesson.title ?? tutorialTip?.title {
+            let practice = tutorialPractice
+            let instruction = practice.map { $0.current?.instruction ?? .tutorialPracticeComplete } ?? tutorialTip?.detail ?? title
+            let progress = practice.map { $0.complete ? AppString.tutorialCompleted.localized :
+                AppString.tutorialStep.localized + " \($0.index + 1)/\($0.lesson.steps.count)" }
+            TutorialGuideOverlay(anchors: tutorialHighlightEnabled ? anchors : [], title: title,
+                instruction: instruction, progress: progress,
+                gesture: practice?.current?.gesture ?? (tutorialTip == .timeline ? .drag : .tap),
+                completed: practice?.complete == true,
+                practicing: practice != nil, collapsed: $tutorialGuideCollapsed) {
+                    if practice != nil { dismiss() }
+                    else if let topic = tutorialTip {
+                        TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
+                        tutorialTip = nil
+                    }
+                }
         }
     }
 }

@@ -3083,3 +3083,27 @@
 "editor.p1.mosaic_timing" = "経過 %@・残り約 %@";
 "editor.p1.mosaic_elapsed" = "経過 %@";
 "editor.p1.mosaic_resume_hint" = "中断しても完了した区間は端末に保存されます。同じ動画で再実行すると続きから処理します。";
+
+"ui.tutorial_guide_minimize" = "ガイドを折りたたむ";
+
+"ui.tutorial_guide_zoom" = "タイムラインをピンチして拡大・縮小します。Macではズーム操作を使います。";
+
+"ui.tutorial_guide_reorder" = "タイムラインのクリップを長押しし、別のクリップを越えてドラッグして順序を変えます。";
+
+"ui.tutorial_guide_merge" = "編集 > 複数クリップ選択で隣接する2つのクリップを選び、結合を確定します。";
+
+"ui.tutorial_guide_ungroup" = "結合クリップを選択し、その他 > 結合解除を実行します。";
+
+"ui.tutorial_guide_mosaic" = "顔が映る動画を練習に追加します。編集 > その他 > 顔の自動モザイクで解析し、結果を確認します。";
+
+"ui.tutorial_guide_reframe" = "被写体のある動画を選び、キャンバス > 自動リフレームで比率を選択して解析結果を適用します。";
+
+"ui.tutorial_guide_stabilize" = "編集 > その他 > 手ぶれ補正で解析を実行し、保存された結果を確認します。";
+
+"ui.tutorial_guide_interpolation" = "編集 > その他 > フレーム補間でフレームレートと方式を選び、処理完了まで待ちます。";
+
+"ui.tutorial_guide_multicam" = "複数クリップ選択で2つの動画を選び、マルチカムを開きます。サンプルには共通音声がないため手動で同期し確定します。";
+
+"ui.tutorial_guide_noise" = "音声付きファイルを練習に追加します。オーディオクリップ > 音声・ノイズ > AIノイズ除去を実行します。";
+
+"ui.tutorial_guide_color" = "フィルター > 調整で自然な彩度などの高度な色調整値を変更し、確定します。";

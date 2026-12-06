@@ -3083,3 +3083,27 @@
 "editor.p1.mosaic_timing" = "Vergangen %@ · Noch etwa %@";
 "editor.p1.mosaic_elapsed" = "Vergangen %@";
 "editor.p1.mosaic_resume_hint" = "Abgeschlossene Abschnitte bleiben beim Abbruch auf diesem Gerät gespeichert. Starten Sie dasselbe Video erneut.";
+
+"ui.tutorial_guide_minimize" = "Anleitung minimieren";
+
+"ui.tutorial_guide_zoom" = "Zoome in der Zeitleiste mit zwei Fingern. Auf dem Mac nutze die Zoomsteuerung.";
+
+"ui.tutorial_guide_reorder" = "Halte einen Clip gedrückt und ziehe ihn am anderen vorbei, um die Reihenfolge zu ändern.";
+
+"ui.tutorial_guide_merge" = "Öffne Bearbeiten > Mehrfachauswahl, wähle zwei benachbarte Clips und bestätige das Zusammenfügen.";
+
+"ui.tutorial_guide_ungroup" = "Wähle den zusammengefügten Clip und dann Mehr > Gruppierung aufheben.";
+
+"ui.tutorial_guide_mosaic" = "Füge ein Video mit Gesichtern hinzu. Starte unter Bearbeiten > Mehr > Automatisches Gesichtsmosaik die Analyse und prüfe das Ergebnis.";
+
+"ui.tutorial_guide_reframe" = "Wähle ein Video mit Motiv, öffne Leinwand > Auto-Reframing, wähle ein Format und wende die Analyse an.";
+
+"ui.tutorial_guide_stabilize" = "Öffne Bearbeiten > Mehr > Stabilisierung, starte die Analyse und prüfe das gespeicherte Ergebnis.";
+
+"ui.tutorial_guide_interpolation" = "Öffne Bearbeiten > Mehr > Frame-Interpolation, wähle Bildrate und Methode und warte auf den Abschluss.";
+
+"ui.tutorial_guide_multicam" = "Wähle zwei Videos in der Mehrfachauswahl und öffne Multicam. Die Beispiele haben keinen gemeinsamen Ton; richte sie manuell aus und bestätige.";
+
+"ui.tutorial_guide_noise" = "Füge eine Audiodatei mit Sprache hinzu. Wähle den Audioclip, öffne Stimme/Rauschen und starte KI-Rauschminderung.";
+
+"ui.tutorial_guide_color" = "Öffne Filter > Anpassen, ändere einen erweiterten Farbwert wie Dynamik und bestätige.";

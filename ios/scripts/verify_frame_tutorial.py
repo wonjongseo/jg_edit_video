@@ -40,7 +40,14 @@ assert "guard !tutorialPractice, let value = preference.validated" in library
 assert "advanceTutorialAfterSave(saved)" in persist
 assert "advanceTutorialAfterSave" not in persist.split("if stickerMode", 1)[1].split("} else {", 2)[0]
 assert "advanceTutorialAfterScrub(target)" in playback and timeline.count("advanceTutorialAfterScrub(target)") >= 2
-assert ".safeAreaInset(edge: .top, spacing: 0) { tutorialPracticeBanner }" in editor
+assert ".overlayPreferenceValue(TutorialTargetPreference.self)" in editor
+assert "TutorialGuideOverlay" in editor and "TutorialGestureDemonstration" in swift
+assert "transformAnchorPreference(key: TutorialTargetPreference.self" in theme
+assert "FillStyle(eoFill: true)" in swift and ".accessibilityHidden(true)" in swift
+assert "advanceTutorialGesture(.zoom" in timeline and "advanceTutorialGesture(.reorder" in persist
+assert "advanceTutorialGesture(.ungroup" in video and "advanceTutorialGesture(.mosaicReview" in editor
+assert "case .mosaic: return [.mosaic, .mosaicReview]" in swift
+assert "case .ungroup: return false" in swift
 assert "tutorialHighlights(item.command)" in video and "tutorialHighlights(item.command)" in layers
 assert "tutorialHighlightsKeyframe" in buttons and "tutorialHighlightsKeyEditor" in buttons
 assert ".allowsHitTesting(false).accessibilityHidden(true)" in theme
@@ -59,7 +66,9 @@ assert "if progress.complete { TutorialPreferences.mark" in editor
 assert "TutorialPreferences.enabled(TutorialPreferences.tips)" in editor
 assert "offerTutorialTip(.timeline)" in playback
 assert "offerTutorialTip(.motion)" in buttons
-assert "tutorialTipNoticeID == id ? 6500 : 2000" in editor
+assert "tutorialTipNoticeID" not in editor
+assert "showEditorSnackbar(topic.detail" not in editor
+assert "TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)" in editor
 assert "tutorialAutoIntro && !tutorialIntroSeen && idleHome" in home
 assert "TutorialWelcomeView { tutorialIntroSeen = true; showTutorialIntro = false }" in home
 assert "if tutorialHomeVisible" in home and "TutorialLessonCenter()" in home and "TutorialSettingsView()" in home
@@ -116,11 +125,16 @@ assert "tutorialTipsEnabled" in main and "seenTutorialTips" in main
 
 # 신규 문자열은 7개 언어에 모두 존재; Android 미지원 Apple 전용 기능은 소개하지 않는다.
 manifest = json.loads((app / "LocalizationKeys.json").read_text())
-expected = {k.removeprefix("ui.") for k in manifest if k.startswith("ui.tutorial_")}
+expected = {k.removeprefix("ui.") for k in manifest if k.startswith("ui.tutorial_") and not k.startswith("ui.tutorial_guide_")}
 assert len(expected) >= 60
 assert all(manifest["ui." + key]["key"] == "ui." + key for key in expected)
 refs = set(re.findall(r"R.string.(tutorial_\w+)", kt + main + advanced))
 assert refs <= expected
+apple_guide_keys = {k for k in manifest if k.startswith("ui.tutorial_guide_")}
+assert len(apple_guide_keys) == 12
+for locale in ("ko", "en", "ja", "de", "es", "fr", "zh-Hans"):
+    raw = (app / (locale + ".lproj") / "Localizable.strings").read_text()
+    assert all(raw.count(f'"{key}" = ') == 1 for key in apple_guide_keys)
 for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
     resources = ET.parse(android / "res" / locale / "tutorials.xml").getroot()
     keys = {node.attrib["name"]: node.text for node in resources}
@@ -150,7 +164,7 @@ for _ in range(400):
     count += 4
 tests = (ios / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
 for name in ("testTutorialProgressRequiresActualEditsAndDistinctKeys", "testTutorialResetPreservesOtherSettingsAndSemanticToolIDs",
-             "testTutorialLibraryUsesSeparateIndexMediaAndCursor"):
+             "testTutorialLibraryUsesSeparateIndexMediaAndCursor", "testTutorialGuideLayoutAndAdvancedPracticeEvidence"):
     assert f"func {name}(" in tests
 assert (android.parent / "test/java/com/jongseowon/frameeditor/FrameTutorialTest.kt").is_file()
 print(f"QA-54 tutorials, real editor routes, isolated stores, preferences, ads, 7 locales, {count} reference split cases, unit test registration: OK; SDK and runtime separate.")

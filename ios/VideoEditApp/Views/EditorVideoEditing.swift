@@ -450,6 +450,7 @@ extension EditorView {
             EditorActionTile(title: title, icon: icon, emphasized: emphasized, destructive: destructive, multilineTitle: multilineTitle, applied: applied)
         }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(title)))
             .accessibilityValue(applied ? AppString.applied.localized : "")
+            .tutorialHighlight(tutorialActionTarget(title))
 
     }
 
@@ -1360,6 +1361,7 @@ extension EditorView {
                         mainClipAction(.addPip, icon: item.icon) {
                             openVideoLayerPicker()
                         }.disabled(importing || project.duration-playhead <= 0.02)
+                            .tutorialHighlight(tutorialHighlights(item.command))
                     case .extra(.layout): videoLayoutPresetMenu
                     case .extra(.manageLayers): layerManagementMenu
                     default: EmptyView()
@@ -1516,6 +1518,7 @@ extension EditorView {
                     cancelCompoundSelection(); persist(); refreshPreview()
                 }.disabled(project.compoundSelectionRange(compoundSelection) == nil)
                     .accessibilityIdentifier("editor.compound.merge")
+                    .tutorialHighlight(tutorialActionTarget(AppString.p1Merge.rawValue))
             }
             Text(AppString.p1SelectAdjacent.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
             if canCreateMulticam {
@@ -1707,8 +1710,12 @@ extension EditorView {
     }
 
     func ungroupCompound(_ group: UUID) {
+        let existed = project.clips.contains { $0.compoundGroupID == group }
         pushUndo(); project.ungroupMainClips(group)
-        compoundInternalGroup = nil; persist(); refreshPreview()
+        compoundInternalGroup = nil
+        let saved = persist()
+        advanceTutorialGesture(.ungroup, changed: saved && existed && !project.clips.contains { $0.compoundGroupID == group })
+        refreshPreview()
     }
 
     func moveCompound(_ group: UUID, direction: Int) {
