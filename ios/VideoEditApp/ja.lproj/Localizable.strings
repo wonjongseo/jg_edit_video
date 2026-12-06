@@ -3074,3 +3074,12 @@
 "editor.p1.inspect_frame" = "プレビューでフレームを確認";
 
 "editor.p1.inspect_frame_hint" = "保存済みモザイクを表示します。未適用の設定は破棄されます。";
+
+"editor.p1.mosaic_stalled" = "顔分析が応答しないため中断しました。再実行すると保存済みの区間から再開します。";
+"editor.p1.mosaic_resume" = "保存済みの分析区間を確認中";
+"editor.p1.mosaic_analyzing" = "顔を検出・追跡中";
+"editor.p1.mosaic_retrying" = "問題の区間を再分析中";
+"editor.p1.mosaic_finishing" = "分析結果を検証・保存中";
+"editor.p1.mosaic_timing" = "経過 %@・残り約 %@";
+"editor.p1.mosaic_elapsed" = "経過 %@";
+"editor.p1.mosaic_resume_hint" = "中断しても完了した区間は端末に保存されます。同じ動画で再実行すると続きから処理します。";

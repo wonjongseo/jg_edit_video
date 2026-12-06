@@ -12154,5 +12154,37 @@
   "editor.p1.inspect_frame_hint": {
     "key": "editor.p1.inspect_frame_hint",
     "member": "p1InspectFrameHint"
+  },
+  "editor.p1.mosaic_stalled": {
+    "key": "editor.p1.mosaic_stalled",
+    "member": "p1MosaicStalled"
+  },
+  "editor.p1.mosaic_resume": {
+    "key": "editor.p1.mosaic_resume",
+    "member": "p1MosaicResume"
+  },
+  "editor.p1.mosaic_analyzing": {
+    "key": "editor.p1.mosaic_analyzing",
+    "member": "p1MosaicAnalyzing"
+  },
+  "editor.p1.mosaic_retrying": {
+    "key": "editor.p1.mosaic_retrying",
+    "member": "p1MosaicRetrying"
+  },
+  "editor.p1.mosaic_finishing": {
+    "key": "editor.p1.mosaic_finishing",
+    "member": "p1MosaicFinishing"
+  },
+  "editor.p1.mosaic_timing": {
+    "key": "editor.p1.mosaic_timing",
+    "member": "p1MosaicTiming"
+  },
+  "editor.p1.mosaic_elapsed": {
+    "key": "editor.p1.mosaic_elapsed",
+    "member": "p1MosaicElapsed"
+  },
+  "editor.p1.mosaic_resume_hint": {
+    "key": "editor.p1.mosaic_resume_hint",
+    "member": "p1MosaicResumeHint"
   }
 }

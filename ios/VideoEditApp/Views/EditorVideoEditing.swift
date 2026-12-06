@@ -965,7 +965,28 @@ extension EditorView {
                 Text("\(Int(advancedProgress*100))%").monospacedDigit().font(.title3)
             } else { ProgressView().tint(AppTheme.accent) }
             Text(AppString.processingValue.format( advancedProcessing ?? AppString.edit.localized)).font(.headline)
-            Text(AppString.preparingEditDataWhilePreservingOriginals.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            if let status = advancedFaceProgress {
+                let phase: AppString = {
+                    switch status.phase {
+                    case .resuming: return .p1MosaicResume
+                    case .analyzing: return .p1MosaicAnalyzing
+                    case .retrying: return .p1MosaicRetrying
+                    case .finishing: return .p1MosaicFinishing
+                    }
+                }()
+                Text(phase.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                if let remaining = status.remaining {
+                    Text(AppString.p1MosaicTiming.format(status.elapsed.timeLabel, remaining.timeLabel))
+                        .font(.footnote).monospacedDigit().foregroundStyle(AppTheme.secondaryText)
+                } else {
+                    Text(AppString.p1MosaicElapsed.format(status.elapsed.timeLabel))
+                        .font(.footnote).monospacedDigit().foregroundStyle(AppTheme.secondaryText)
+                }
+                Text(AppString.p1MosaicResumeHint.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+            } else {
+                Text(AppString.preparingEditDataWhilePreservingOriginals.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            }
             Button(AppString.cancel.localized) { advancedTask?.cancel() }.buttonStyle(.bordered)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).background(AppTheme.background)
     }
@@ -1892,8 +1913,9 @@ extension EditorView {
         let sources = targets.map { ($0, library.mediaURL(for: $0, projectID: revision.id)) }
         pausePlayback()
         advancedProcessing = action.title.localized; advancedProgress = 0
+        advancedFaceProgress = nil
         advancedTask = Task { @MainActor in
-            defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil }
+            defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil; advancedFaceProgress = nil }
             do {
                 var next = revision
                 for (offset, item) in sources.enumerated() {
@@ -1906,8 +1928,15 @@ extension EditorView {
                     }
                     switch action {
                     case .mosaic(let blur, let seed):
-                        next.clips[index].subjectMosaic = try await AdvancedSubjectAnalyzer.shared.subjects(
-                            url: url, clip: original, facesOnly: true, blur: blur, seed: seed, progress: progress)
+                        var result = try await AdvancedSubjectAnalyzer.shared.subjects(
+                            url: url, clip: original, facesOnly: true, blur: blur, seed: seed, progress: progress,
+                            detail: { status in
+                                await MainActor.run { advancedFaceProgress = status }
+                            })
+                        if let previous = original.subjectMosaic, previous.sourceFile == result.sourceFile {
+                            result.strength = previous.strength; result.padding = previous.padding
+                        }
+                        next.clips[index].subjectMosaic = result
                     case .reframe(let ratio, _):
                         next.clips[index].subjectReframe = try await AdvancedSubjectAnalyzer.shared.subjects(
                             url: url, clip: original, facesOnly: false, blur: false, progress: progress)
@@ -1931,7 +1960,15 @@ extension EditorView {
                 guard editorProject == revisionState else {
                     advancedError = AppString.projectChangedDuringAnalysisAnalyzeAgain.rawValue; return
                 }
-                pushUndo(); project = next; persist(); refreshPreview()
+                let undoBefore = history, redoBefore = redoHistory
+                pushUndo(); project = next
+                guard persist() else {
+                    project = revision; history = undoBefore; redoHistory = redoBefore
+                    advancedError = AppString.couldNotSaveProjectChangesCheckStorageAndRetry.localized
+                    return
+                }
+                if advancedFaceProgress != nil { advancedProgress = 1 }
+                refreshPreview()
                 switch action {
                 case .mosaic, .manualSubject(_, _, _, false):
                     showEditorSnackbar(AppString.p1ReviewMosaic.rawValue, icon: "eye")

@@ -3074,3 +3074,12 @@
 "editor.p1.inspect_frame" = "Inspect frame in preview";
 
 "editor.p1.inspect_frame_hint" = "Opens the currently saved mosaic preview; unapplied settings are discarded.";
+
+"editor.p1.mosaic_stalled" = "Face analysis stopped responding. Run it again to resume from saved sections.";
+"editor.p1.mosaic_resume" = "Checking saved analysis sections";
+"editor.p1.mosaic_analyzing" = "Detecting and tracking faces";
+"editor.p1.mosaic_retrying" = "Retrying the affected section";
+"editor.p1.mosaic_finishing" = "Validating and saving analysis";
+"editor.p1.mosaic_timing" = "Elapsed %@ · About %@ remaining";
+"editor.p1.mosaic_elapsed" = "Elapsed %@";
+"editor.p1.mosaic_resume_hint" = "Completed sections stay on this device when stopped. Run again on the same video to resume.";

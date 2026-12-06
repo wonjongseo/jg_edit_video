@@ -3074,3 +3074,12 @@
 "editor.p1.inspect_frame" = "在预览中检查帧";
 
 "editor.p1.inspect_frame_hint" = "打开已保存的马赛克预览，放弃未应用的设置。";
+
+"editor.p1.mosaic_stalled" = "人脸分析无响应，已停止。再次运行即可从已保存的区段继续。";
+"editor.p1.mosaic_resume" = "正在检查已保存的分析区段";
+"editor.p1.mosaic_analyzing" = "正在检测和追踪人脸";
+"editor.p1.mosaic_retrying" = "正在重新分析问题区段";
+"editor.p1.mosaic_finishing" = "正在验证并保存分析结果";
+"editor.p1.mosaic_timing" = "已用 %@ · 预计剩余 %@";
+"editor.p1.mosaic_elapsed" = "已用 %@";
+"editor.p1.mosaic_resume_hint" = "停止后，已完成的区段将保存在此设备。再次分析同一视频即可继续。";

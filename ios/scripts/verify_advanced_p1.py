@@ -101,3 +101,16 @@ assert 'return .compound(group, abs(x-a) <= abs(x-b))' in group_timeline
 assert all(x in group_timeline for x in ('updateCompoundTimelineTrim', 'finishCompoundTimelineTrim', 'cancelCompoundTimelineTrim', 'pushUndo(draft.undo)'))
 assert 'clip.applyingCompoundGain(to: cue)' in group_audio
 assert 'CompoundTrimPanel' not in group_ui
+
+# 장시간 자동 얼굴 모자이크: 기존 무작위 탐색이 아니라 순차 디코더, 제한된 감시/복구 경로.
+for token in ('FaceMosaicSequentialDecoder','FaceMosaicChunkJob','FaceMosaicCheckpoint',
+              'AVAssetReaderTrackOutput','copyNextSampleBuffer','FaceMosaicSampling.isStalled',
+              'job.cancel()','kCVPixelFormatType_32BGRA','FaceMosaicSampling.mustDetect',
+              'verifiedEmpty','faceCheckpointDirectory','options: [.atomic'):
+    assert token in media, token
+assert 'return try await automaticFaces' in media
+assert 'boxes?.isEmpty == true { return image }' in renderer
+assert 'verifiedEmpty == true, b.verifiedEmpty == true' in models
+assert 'advancedFaceProgress' in ui and 'p1MosaicResumeHint' in ui
+for name in ('testP1FaceMosaicSamplingAndCheckpointValidation','testP1FaceMosaicVerifiedAbsenceAndUnknownRender','testP1FaceMosaicSequentialMediaAndResume'):
+    assert name in tests

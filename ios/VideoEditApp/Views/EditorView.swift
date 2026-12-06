@@ -498,6 +498,7 @@ struct EditorView: View {
     @State var showEditingTemplates = false
     @State var advancedProcessing: String?
     @State var advancedProgress: Double?
+    @State var advancedFaceProgress: FaceMosaicAnalysisProgress?
     @State var advancedTask: Task<Void, Never>?
     @AppStorage("editor.previewProxiesEnabled") var previewProxiesEnabled = false
     @State var advancedError: String?

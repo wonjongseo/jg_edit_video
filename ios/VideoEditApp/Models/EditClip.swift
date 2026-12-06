@@ -204,6 +204,9 @@ struct EditClip: Identifiable, Codable, Equatable {
 struct SubjectMotionSample: Codable, Equatable, Sendable {
     var time: Double
     var boxes: [CGRect]
+    // 구형 분석의 빈 상자는 여전히 미확인(전체 보호)으로 읽는다.
+    var verifiedEmpty: Bool? = nil
+    var discontinuity: Bool? = nil
 }
 
 struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
@@ -230,8 +233,15 @@ struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
     // Fail closed outside the analyzed range, on a lost detection, or a gap.
     // Cover both bounding boxes around the frame rather than assuming identity or order.
     func privacyBoxes(at time: Double) -> [CGRect]? {
-        guard let (a, b) = neighbors(at: time), !a.boxes.isEmpty, !b.boxes.isEmpty,
-              b.time - a.time <= 0.2, a.boxes.count == b.boxes.count else { return nil }
+        guard let (a, b) = neighbors(at: time) else { return nil }
+        return Self.privacyBoxes(between: a, and: b)
+    }
+
+    private static func privacyBoxes(between a: SubjectMotionSample, and b: SubjectMotionSample) -> [CGRect]? {
+        guard b.time - a.time <= 0.2,
+              !(b.discontinuity == true && b.time > a.time) else { return nil }
+        if a.boxes.isEmpty, b.boxes.isEmpty, a.verifiedEmpty == true, b.verifiedEmpty == true { return [] }
+        guard !a.boxes.isEmpty, !b.boxes.isEmpty, a.boxes.count == b.boxes.count else { return nil }
         if a.boxes.count == 1 { return [a.boxes[0].union(b.boxes[0])] }
         guard a.boxes.allSatisfy({ box in b.boxes.contains { box.intersects($0) } }),
               b.boxes.allSatisfy({ box in a.boxes.contains { box.intersects($0) } }) else { return nil }
@@ -266,11 +276,10 @@ struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
             } else { gaps.append(a...b) }
         }
         guard let first = samples.first, let last = samples.last else { return [range] }
-        if samples.count == 1 && first.boxes.isEmpty { return [range] }
+        if samples.count == 1 && first.boxes.isEmpty && first.verifiedEmpty != true { return [range] }
         if first.time > range.lowerBound { append(range.lowerBound, first.time) }
         for (a,b) in zip(samples, samples.dropFirst()) {
-            let midpoint = (a.time + b.time) / 2
-            if privacyBoxes(at: midpoint) == nil { append(a.time,b.time) }
+            if Self.privacyBoxes(between: a, and: b) == nil { append(a.time,b.time) }
         }
         if last.time < range.upperBound { append(last.time,range.upperBound) }
         return gaps

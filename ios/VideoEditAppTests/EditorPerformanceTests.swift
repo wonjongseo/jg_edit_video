@@ -191,6 +191,7 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertFalse(FrameAdLayoutPolicy.bannerFits(CGSize(width: 800, height: 200), in: CGSize(width: 844, height: 390)))
     }
 
+    @MainActor
     func testEditorCanvasViewportClipsOffCanvasArtworkWithoutMovingIt() throws {
         let context = CIContext(options: [.cacheIntermediates: false])
         // 100×60 실제 영상은 200×120 미리보기의 중앙에 놓입니다.

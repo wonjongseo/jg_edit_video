@@ -211,9 +211,11 @@ enum FrameRenderPipeline {
         ]).cropped(to:bounds)
     }
 
-    private static func trackedMosaic(_ image: CIImage, analysis: SubjectMotionAnalysis, file: String, time: Double) -> CIImage {
+    static func trackedMosaic(_ image: CIImage, analysis: SubjectMotionAnalysis, file: String, time: Double) -> CIImage {
         let extent = image.extent
         let boxes = analysis.sourceFile == file ? analysis.privacyBoxes(at: time) : nil
+        // 빈 배열은 연속 검출로 확인한 얼굴 없는 구간, nil은 보호가 필요한 분석 실패.
+        if boxes?.isEmpty == true { return image }
         let padding = CGFloat(max(0.2, analysis.padding))
         let regions = boxes?.map { box in
             CGRect(x: extent.minX + box.minX * extent.width, y: extent.minY + box.minY * extent.height,

@@ -5,11 +5,14 @@ import Vision
 import VideoToolbox
 import simd
 import UIKit
+import CryptoKit
+import ImageIO
 
 enum AdvancedMediaError: LocalizedError {
-    case unavailable, invalidDuration, reverseLimit, encoding, reverseSettingsUnsupported, noSubject, blendUnsupported, multicamSync
+    case unavailable, invalidDuration, reverseLimit, encoding, reverseSettingsUnsupported, noSubject, blendUnsupported, multicamSync, subjectAnalysisStalled
     var errorDescription: String? {
         switch self {
+        case .subjectAnalysisStalled: return AppString.p1MosaicStalled.localized
         case .multicamSync: return AppString.p1SyncFailed.localized
         case .blendUnsupported: return AppString.p1BlendUnsupported.localized
         case .noSubject: return AppString.p1NoSubject.localized
@@ -308,9 +311,501 @@ enum AutomaticCutoutRenderer {
 
 }
 
+// 순차 디코딩은 원본 PTS를 유지하고 작은 구간별로 실패/재개를 격리한다.
+struct FaceMosaicAnalysisProgress: Sendable {
+    enum Phase: Sendable, Equatable { case resuming, analyzing, retrying, finishing }
+    let phase: Phase
+    let fraction: Double
+    let elapsed: Double
+    let remaining: Double?
+}
+
+enum FaceMosaicSampling {
+    static let chunkSeconds = 20.0
+    static let sampleInterval = 1.0 / 15.0
+    static let stallSeconds = 30.0
+
+    static func range(start: Double, end: Double, index: Int) -> Range<Double>? {
+        guard start.isFinite, end.isFinite, start < end, index >= 0 else { return nil }
+        let lower = start + Double(index) * chunkSeconds
+        guard lower < end else { return nil }
+        return lower..<min(end, lower + chunkSeconds)
+    }
+
+    static func mustDetect(elapsed: Double, motion: Double, hasTracks: Bool, reliable: Bool) -> Bool {
+        !hasTracks || !reliable || motion > 8 || elapsed >= 0.25
+    }
+
+    static func isStalled(lastActivity: Double, now: Double) -> Bool {
+        now-lastActivity > stallSeconds
+    }
+
+    static func orientation(_ transform: CGAffineTransform) -> CGImagePropertyOrientation? {
+        // AVFoundation 상단 원점의 회전/반사 행렬을 EXIF 방향으로 변환.
+        let x = hypot(transform.a, transform.b), y = hypot(transform.c, transform.d)
+        guard x > 0, y > 0 else { return nil }
+        let a = transform.a/x, b = transform.b/x, c = transform.c/y, d = transform.d/y
+        let candidates: [(CGImagePropertyOrientation, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (.up,1,0,0,1), (.upMirrored,-1,0,0,1), (.down,-1,0,0,-1), (.downMirrored,1,0,0,-1),
+            (.leftMirrored,0,1,1,0), (.right,0,1,-1,0), (.rightMirrored,0,-1,-1,0), (.left,0,-1,1,0)
+        ]
+        return candidates.first { abs(a-$0.1)+abs(b-$0.2)+abs(c-$0.3)+abs(d-$0.4) < 0.02 }?.0
+    }
+}
+
+// 워커의 동기 AVAssetReader/Vision 호출이 정체되어도 UI/actor의 감시 루프는 독립적으로 실행된다.
+private final class FaceMosaicChunkJob: @unchecked Sendable {
+    private let lock = NSLock()
+    private var reader: AVAssetReader?
+    private var cancelled = false
+    private var result: Result<[SubjectMotionSample], Error>?
+    private var lastActivity = ProcessInfo.processInfo.systemUptime
+    private var position: Double
+    init(start: Double) { position = start }
+
+    func snapshot() -> (Result<[SubjectMotionSample], Error>?, Double, Double) {
+        lock.lock(); defer { lock.unlock() }
+        return (result, lastActivity, position)
+    }
+    func check() throws {
+        lock.lock(); defer { lock.unlock() }
+        if cancelled { throw CancellationError() }
+    }
+    func install(_ value: AVAssetReader) throws {
+        lock.lock(); defer { lock.unlock() }
+        if cancelled { throw CancellationError() }
+        reader = value; lastActivity = ProcessInfo.processInfo.systemUptime
+    }
+    func heartbeat(_ time: Double) {
+        lock.lock(); defer { lock.unlock() }
+        if time > position+0.000001 {
+            position = time; lastActivity = ProcessInfo.processInfo.systemUptime
+        }
+    }
+    func finish(_ value: Result<[SubjectMotionSample], Error>) {
+        lock.lock(); defer { lock.unlock() }
+        result = value; reader = nil
+    }
+    func cancel() {
+        lock.lock()
+        let shouldCancel = !cancelled
+        cancelled = true
+        lock.unlock()
+        if shouldCancel {
+            DispatchQueue.global(qos: .utility).async { [self] in
+                lock.lock(); let current = reader; lock.unlock()
+                current?.cancelReading()
+            }
+        }
+    }
+}
+
+struct FaceMosaicCheckpoint: Codable {
+    let start: Double
+    let end: Double
+    let samples: [SubjectMotionSample]
+
+    func validated(for range: Range<Double>) -> [SubjectMotionSample]? {
+        guard start == range.lowerBound, end == range.upperBound, !samples.isEmpty,
+              samples.count <= 1000 else { return nil }
+        var previous = -Double.infinity
+        for sample in samples {
+            guard sample.time.isFinite, sample.time >= start, sample.time <= end,
+                  sample.time > previous, sample.boxes.allSatisfy({
+                    !$0.isNull && !$0.isEmpty && $0.minX.isFinite && $0.minY.isFinite &&
+                    $0.maxX.isFinite && $0.maxY.isFinite && $0.minX >= 0 && $0.minY >= 0 &&
+                    $0.maxX <= 1.000001 && $0.maxY <= 1.000001
+                  }), !(sample.verifiedEmpty == true && !sample.boxes.isEmpty) else { return nil }
+            previous = sample.time
+        }
+        return samples
+    }
+}
+
+private enum FaceMosaicSequentialDecoder {
+    static func read(url: URL, range: Range<Double>, final: Bool, pixelFormat: OSType,
+                     job: FaceMosaicChunkJob, context: CIContext) async throws -> [SubjectMotionSample] {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw AdvancedMediaError.unavailable }
+        let size = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let oriented = CGRect(origin: .zero, size: size).applying(transform).standardized
+        guard size.width > 0, size.height > 0, oriented.width > 0, oriented.height > 0,
+              let orientation = FaceMosaicSampling.orientation(transform) else { throw AdvancedMediaError.unavailable }
+
+        func rawBox(_ box: CGRect) -> CGRect {
+            let display = CGRect(x: oriented.minX + box.minX * oriented.width,
+                                 y: oriented.minY + (1-box.maxY)*oriented.height,
+                                 width: box.width * oriented.width, height: box.height * oriented.height)
+            let raw = display.applying(transform.inverted()).standardized
+            return CGRect(x: raw.minX/size.width, y: 1-raw.maxY/size.height,
+                          width: raw.width/size.width, height: raw.height/size.height)
+                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: pixelFormat])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw AdvancedMediaError.unavailable }
+        reader.add(output)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: range.lowerBound, preferredTimescale: 60000),
+            end: CMTime(seconds: range.upperBound, preferredTimescale: 60000))
+        try job.install(reader)
+        defer { if reader.status == .reading { reader.cancelReading() } }
+        guard reader.startReading() else { throw reader.error ?? AdvancedMediaError.unavailable }
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        let detector = VNDetectFaceRectanglesRequest()
+        var sequence = VNSequenceRequestHandler()
+        var tracks: [VNTrackObjectRequest] = []
+        var lastDetection = -Double.infinity
+        var priorSignature: [UInt8]?
+        var lastSampleTime = -Double.infinity
+        var negativeCount = 0
+        var samples: [SubjectMotionSample] = []
+        var nextTime = range.lowerBound
+        var lastPTS = range.lowerBound
+        var processed = 0
+        var pending: CMSampleBuffer?
+        var pendingPTS = -Double.infinity
+        var lastDecodedEnd = range.lowerBound
+
+        func signature(_ frame: CGImage) -> [UInt8]? {
+            var data = [UInt8](repeating: 0, count: 256)
+            let valid = data.withUnsafeMutableBytes { bytes -> Bool in
+                guard let cg = CGContext(data: bytes.baseAddress, width: 16, height: 16, bitsPerComponent: 8,
+                    bytesPerRow: 16, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                cg.draw(frame, in: CGRect(x: 0,y: 0,width: 16,height: 16))
+                return true
+            }
+            return valid ? data : nil
+        }
+
+        func resetTracking(_ boxes: [CGRect]) {
+            sequence = VNSequenceRequestHandler()
+            // 많은 얼굴은 잘라 버리지 않고 모든 샘플에서 전체 감지한다.
+            tracks = boxes.count <= 12 ? boxes.map { box in
+                let request = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: box))
+                request.trackingLevel = .fast
+                return request
+            } : []
+        }
+
+        func analyze(_ frame: CGImage, time: Double) -> SubjectMotionSample {
+            let current = signature(frame)
+            let motion: Double
+            if let current, let priorSignature {
+                motion = Double(zip(current, priorSignature).reduce(0) { $0 + abs(Int($1.0)-Int($1.1)) }) / 256
+            } else { motion = 255 }
+            priorSignature = current
+            let cut = lastSampleTime.isFinite && (motion > 45 || time-lastSampleTime > 0.2)
+            if cut { resetTracking([]); negativeCount = 0 }
+            defer { lastSampleTime = time }
+            var tracked: [CGRect] = []
+            var reliable = !tracks.isEmpty
+            if reliable && !FaceMosaicSampling.mustDetect(elapsed: time-lastDetection, motion: motion, hasTracks: true, reliable: true) {
+                do {
+                    try sequence.perform(tracks, on: frame)
+                    for request in tracks {
+                        guard let observation = request.results?.first as? VNDetectedObjectObservation,
+                              observation.confidence >= 0.65,
+                              !observation.boundingBox.isEmpty else { reliable = false; break }
+                        tracked.append(observation.boundingBox)
+                        request.inputObservation = observation
+                    }
+                    if tracked.count != tracks.count { reliable = false }
+                } catch { reliable = false }
+                if reliable {
+                    negativeCount = 0
+                    let boxes = tracked.map(rawBox).filter { !$0.isNull && !$0.isEmpty }
+                    if boxes.count == tracked.count {
+                        return SubjectMotionSample(time: time, boxes: boxes)
+                    }
+                    reliable = false
+                }
+            }
+
+            // 움직임·장면 전환·추적 신뢰도 저하 시 즉시 검출. 얼굴이 없을 때도 검출을 생략하지 않는다.
+            let handler = VNImageRequestHandler(cgImage: frame, options: [:])
+            do {
+                try handler.perform([detector])
+                lastDetection = time
+                let observations = detector.results ?? []
+                let detected = observations.filter { $0.confidence >= 0.35 }.map(\.boundingBox)
+                let lowConfidence = observations.contains { $0.confidence < 0.35 }
+                let boxes = detected.map(rawBox).filter { !$0.isNull && !$0.isEmpty }
+                let hadTracks = !tracks.isEmpty
+                resetTracking(detected)
+                if !tracks.isEmpty {
+                    do {
+                        try sequence.perform(tracks, on: frame)
+                        for request in tracks {
+                            if let observation = request.results?.first as? VNDetectedObjectObservation {
+                                request.inputObservation = observation
+                            }
+                        }
+                    } catch { resetTracking([]) }
+                }
+                if boxes.count != detected.count || lowConfidence || (!boxes.isEmpty && !reliable && !tracked.isEmpty) {
+                    negativeCount = 0
+                    return SubjectMotionSample(time: time, boxes: [], discontinuity: true)
+                }
+                if !boxes.isEmpty {
+                    negativeCount = 0
+                    return SubjectMotionSample(time: time, boxes: boxes, discontinuity: cut ? true : nil)
+                }
+                // 추적이 끊긴 직후에는 음성(얼굴 없음) 검출을 신뢰하지 않는다.
+                negativeCount = (hadTracks || cut) ? 1 : negativeCount+1
+                return SubjectMotionSample(time: time, boxes: [], verifiedEmpty: negativeCount >= 3,
+                    discontinuity: (cut || hadTracks) ? true : nil)
+            } catch {
+                resetTracking([]); negativeCount = 0
+                return SubjectMotionSample(time: time, boxes: [], discontinuity: true)
+            }
+        }
+
+        func process(_ sample: CMSampleBuffer, time: Double) {
+            lastPTS = time
+            guard let buffer = CMSampleBufferGetImageBuffer(sample) else {
+                samples.append(SubjectMotionSample(time: time, boxes: [], discontinuity: true))
+                lastSampleTime = time; resetTracking([]); negativeCount = 0
+                return
+            }
+            let image = CIImage(cvPixelBuffer: buffer).oriented(orientation)
+            let scale = min(1, 960/max(image.extent.width,image.extent.height))
+            let resized = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let rect = resized.extent.integral
+            guard rect.width > 0, rect.height > 0,
+                  let frame = context.createCGImage(resized, from: rect, format: .RGBA8, colorSpace: colorSpace) else {
+                samples.append(SubjectMotionSample(time: time, boxes: [], discontinuity: true))
+                lastSampleTime = time; resetTracking([]); negativeCount = 0
+                return
+            }
+            let result = analyze(frame, time: time)
+            // 연속 세 번의 성공한 음성 검출로 확인하되, 추적 손실/장면 전환 직전의 불확실성은 보존한다.
+            if result.verifiedEmpty == true, negativeCount == 3 {
+                var cursor = samples.count
+                while cursor > 0 && samples.count-cursor < 2 {
+                    let index = cursor-1
+                    guard samples[index].verifiedEmpty == false, samples[index].discontinuity != true else { break }
+                    samples[index].verifiedEmpty = true
+                    cursor -= 1
+                }
+            }
+            samples.append(result)
+            processed += 1
+            job.heartbeat(time)
+        }
+
+        while true {
+            try job.check()
+            let hasSample: Bool = autoreleasepool {
+                guard let sample = output.copyNextSampleBuffer() else { return false }
+                let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                guard pts.isFinite, pts >= range.lowerBound-0.000001, pts < range.upperBound else { return true }
+                job.heartbeat(pts)
+                let frameDuration = CMSampleBufferGetDuration(sample).seconds
+                lastDecodedEnd = max(lastDecodedEnd, pts + (frameDuration.isFinite && frameDuration > 0 ? min(0.2, frameDuration) : 0))
+                guard pts > lastSampleTime+0.000001 else { return true }
+                let time = max(range.lowerBound, pts)
+                guard time >= nextTime-0.000001 else {
+                    if time > pendingPTS { pending = sample; pendingPTS = time }
+                    return true
+                }
+                pending = nil; pendingPTS = -Double.infinity
+                // 목표 격자는 누적 프레임 반올림 드리프트를 피하고 실제 검출은 PTS로 저장한다.
+                nextTime = range.lowerBound + (floor((time-range.lowerBound)/FaceMosaicSampling.sampleInterval)+1)*FaceMosaicSampling.sampleInterval
+                process(sample, time: time)
+                return true
+            }
+            if !hasSample { break }
+        }
+        try job.check()
+        guard reader.status == .completed else { throw reader.error ?? AdvancedMediaError.unavailable }
+        if let pending, pendingPTS > lastSampleTime+0.000001 {
+            autoreleasepool { process(pending, time: pendingPTS) }
+        }
+        guard processed > 0 else { throw AdvancedMediaError.unavailable }
+        // 실제 프레임이 없는 원본 경계는 미확인으로 남긴다.
+        if samples.first.map({ $0.time-range.lowerBound > 0.025 }) == true {
+            samples.insert(SubjectMotionSample(time: range.lowerBound, boxes: [], discontinuity: true), at: 0)
+        }
+        if final, range.upperBound-lastPTS > 0.000001 {
+            if let last = samples.last, lastDecodedEnd >= range.upperBound-0.005, range.upperBound-last.time <= 0.2 {
+                samples.append(SubjectMotionSample(time: range.upperBound, boxes: last.boxes, verifiedEmpty: last.verifiedEmpty))
+            } else {
+                samples.append(SubjectMotionSample(time: range.upperBound, boxes: [], discontinuity: true))
+            }
+        }
+        return samples
+    }
+}
+
+
 // Source analysis is on-device and never modifies the original media.
 actor AdvancedSubjectAnalyzer {
     static let shared = AdvancedSubjectAnalyzer()
+    private var activeFaceJob: FaceMosaicChunkJob?
+    private var faceAnalysisRunning = false
+    private let faceRenderContext = CIContext(options: [.cacheIntermediates: false])
+
+    // 원본 경로/크기/수정 시각/앞뒤 콘텐츠와 분석 구간/엔진 버전으로 캐시를 격리한다.
+    private func faceCheckpointDirectory(url: URL, clip: EditClip) throws -> URL {
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        guard let size = values.fileSize, size > 0 else { throw AdvancedMediaError.unavailable }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let first = try handle.read(upToCount: 65536) ?? Data()
+        try handle.seek(toOffset: UInt64(max(0, size-65536)))
+        let last = try handle.read(upToCount: 65536) ?? Data()
+        var hash = SHA256()
+        hash.update(data: Data("face-mosaic-v3|\(url.standardizedFileURL.path)|\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(clip.start)|\(clip.end)".utf8))
+        hash.update(data: first); hash.update(data: last)
+        let name = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        let root = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("FRAME-FaceMosaic-v3", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let directory = root.appendingPathComponent(name, isDirectory: true)
+        // 오래된 분석을 제거하고 가장 최근 분석을 우선 보존한다. 원본/프로젝트 파일에는 접근하지 않는다.
+        let entries = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? []
+        let now = Date()
+        let ordered = entries.filter { $0 != directory }.sorted {
+            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return a > b
+        }
+        var retainedBytes = 0
+        for (index, entry) in ordered.enumerated() {
+            let changed = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let children = (try? FileManager.default.contentsOfDirectory(at: entry, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            let bytes = children.reduce(0) { total, child in
+                total + ((try? child.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+            if index >= 7 || now.timeIntervalSince(changed) > 7*86400 || retainedBytes+bytes > 128*1024*1024 {
+                try? FileManager.default.removeItem(at: entry)
+            } else { retainedBytes += bytes }
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private func automaticFaces(url: URL, clip: EditClip, blur: Bool,
+                                progress: @Sendable (Double) async -> Void,
+                                detail: (@Sendable (FaceMosaicAnalysisProgress) async -> Void)?) async throws -> SubjectMotionAnalysis {
+        guard !faceAnalysisRunning, activeFaceJob?.snapshot().0 != nil || activeFaceJob == nil else {
+            throw AdvancedMediaError.subjectAnalysisStalled
+        }
+        guard !clip.isStillImage, clip.start.isFinite, clip.end.isFinite,
+              clip.start >= 0, clip.end > clip.start else { throw AdvancedMediaError.invalidDuration }
+        faceAnalysisRunning = true
+        defer { faceAnalysisRunning = false }
+        let started = ProcessInfo.processInfo.systemUptime
+        let directory = try faceCheckpointDirectory(url: url, clip: clip)
+        let duration = clip.end-clip.start
+        var samples: [SubjectMotionSample] = []
+        var index = 0
+        var resumedThrough = clip.start
+        var published = 0.0
+
+        func report(_ phase: FaceMosaicAnalysisProgress.Phase, position: Double) async {
+            let fraction = min(0.99, max(published, (position-clip.start)/duration*0.99))
+            published = fraction
+            let elapsed = ProcessInfo.processInfo.systemUptime-started
+            let processed = max(0, position-resumedThrough)
+            let remaining = processed > 0.25 && elapsed > 1 ?
+                max(0, (clip.end-position)*elapsed/processed) : nil
+            await progress(fraction)
+            await detail?(FaceMosaicAnalysisProgress(phase: phase, fraction: fraction, elapsed: elapsed, remaining: remaining))
+        }
+
+        // 캐시가 연속적일 때만 재개. 손상 구간 및 뒤쪽은 다시 분석한다.
+        await report(.resuming, position: clip.start)
+        while let range = FaceMosaicSampling.range(start: clip.start, end: clip.end, index: index) {
+            try Task.checkCancellation()
+            let file = directory.appendingPathComponent("\(index).json")
+            guard let data = try? Data(contentsOf: file),
+                  let saved = try? JSONDecoder().decode(FaceMosaicCheckpoint.self, from: data),
+                  let checked = saved.validated(for: range),
+                  samples.last.map({ $0.time < checked[0].time }) ?? true else { break }
+            samples.append(contentsOf: checked)
+            index += 1; resumedThrough = range.upperBound
+            if index % 8 == 0 { await report(.resuming, position: resumedThrough) }
+        }
+        await report(.resuming, position: resumedThrough)
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "json" {
+            if let savedIndex = Int(file.deletingPathExtension().lastPathComponent), savedIndex >= index {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+        while let range = FaceMosaicSampling.range(start: clip.start, end: clip.end, index: index) {
+            try Task.checkCancellation()
+            var completed: [SubjectMotionSample]?
+            var lastError: Error = AdvancedMediaError.unavailable
+            // 첫 디코딩 실패 시 BGRA로 동일 구간 재시도. 진행 중 멈추면 취소하고 종료된 워커만 교체한다.
+            for attempt in 0..<2 {
+                try Task.checkCancellation()
+                let job = FaceMosaicChunkJob(start: range.lowerBound)
+                activeFaceJob = job
+                let format = attempt == 0 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
+                let final = range.upperBound == clip.end
+                let context = faceRenderContext
+                Task.detached(priority: .utility) {
+                    do {
+                        let result = try await FaceMosaicSequentialDecoder.read(url: url, range: range,
+                            final: final, pixelFormat: format, job: job, context: context)
+                        job.finish(.success(result))
+                    } catch { job.finish(.failure(error)) }
+                }
+                do {
+                    while true {
+                        try Task.checkCancellation()
+                        let (result, heartbeat, position) = job.snapshot()
+                        if let result {
+                            completed = try result.get()
+                            break
+                        }
+                        if FaceMosaicSampling.isStalled(lastActivity: heartbeat, now: ProcessInfo.processInfo.systemUptime) {
+                            throw AdvancedMediaError.subjectAnalysisStalled
+                        }
+                        await report(attempt == 0 ? .analyzing : .retrying, position: min(range.upperBound, position))
+                        try await Task.sleep(for: .milliseconds(400))
+                    }
+                } catch is CancellationError {
+                    job.cancel()
+                    throw CancellationError()
+                } catch {
+                    lastError = error
+                    job.cancel()
+                    // 현재 호출이 OS 내부에서 돌아오지 않으면 새 디코더를 계속 만들지 않는다.
+                    for _ in 0..<12 where job.snapshot().0 == nil {
+                        try await Task.sleep(for: .milliseconds(250))
+                    }
+                    guard job.snapshot().0 != nil else { throw AdvancedMediaError.subjectAnalysisStalled }
+                }
+                activeFaceJob = nil
+                if completed != nil { break }
+            }
+            guard let completed else { throw lastError }
+            try Task.checkCancellation()
+            let saved = FaceMosaicCheckpoint(start: range.lowerBound, end: range.upperBound, samples: completed)
+            guard let checked = saved.validated(for: range),
+                  samples.last.map({ $0.time < checked[0].time }) ?? true else { throw AdvancedMediaError.unavailable }
+            // 먼저 원자적으로 체크포인트 기록, 이후 메모리/진행률 확정.
+            let file = directory.appendingPathComponent("\(index).json")
+            try JSONEncoder().encode(saved).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            samples.append(contentsOf: checked)
+            index += 1
+            await report(.analyzing, position: range.upperBound)
+        }
+        try Task.checkCancellation()
+        guard !samples.isEmpty, samples.contains(where: { !$0.boxes.isEmpty || $0.verifiedEmpty == true }) else {
+            throw AdvancedMediaError.noSubject
+        }
+        await report(.finishing, position: clip.end)
+        guard try faceCheckpointDirectory(url: url, clip: clip) == directory else { throw AdvancedMediaError.unavailable }
+        // 전체 시간 범위가 확정된 이후에만 프로젝트에 적용된다.
+        return SubjectMotionAnalysis(sourceFile: clip.fileName, samples: samples, strength: 0.9, padding: 0.35, blur: blur)
+    }
 
     private func generator(for asset: AVURLAsset, oriented: Bool, maximum: CGFloat) -> AVAssetImageGenerator {
         let generator = AVAssetImageGenerator(asset: asset)
@@ -335,7 +830,11 @@ actor AdvancedSubjectAnalyzer {
     }
 
     func subjects(url: URL, clip: EditClip, facesOnly: Bool, blur: Bool, seed: CGRect? = nil, seeds: [CGRect] = [],
-                  progress: @Sendable (Double) async -> Void) async throws -> SubjectMotionAnalysis {
+                  progress: @Sendable (Double) async -> Void,
+                  detail: (@Sendable (FaceMosaicAnalysisProgress) async -> Void)? = nil) async throws -> SubjectMotionAnalysis {
+        if facesOnly, seed == nil, seeds.isEmpty {
+            return try await automaticFaces(url: url, clip: clip, blur: blur, progress: progress, detail: detail)
+        }
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first,
               clip.end > clip.start, !clip.isStillImage else { throw AdvancedMediaError.unavailable }

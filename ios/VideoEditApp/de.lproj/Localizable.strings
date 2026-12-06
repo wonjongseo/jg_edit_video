@@ -3074,3 +3074,12 @@
 "editor.p1.inspect_frame" = "Frame in Vorschau prüfen";
 
 "editor.p1.inspect_frame_hint" = "Öffnet die gespeicherte Mosaikvorschau; ungespeicherte Einstellungen verfallen.";
+
+"editor.p1.mosaic_stalled" = "Die Gesichtsanalyse reagiert nicht mehr. Starten Sie sie erneut, um an den gespeicherten Abschnitten fortzufahren.";
+"editor.p1.mosaic_resume" = "Gespeicherte Analyseabschnitte werden geprüft";
+"editor.p1.mosaic_analyzing" = "Gesichter werden erkannt und verfolgt";
+"editor.p1.mosaic_retrying" = "Betroffener Abschnitt wird erneut analysiert";
+"editor.p1.mosaic_finishing" = "Analyseergebnisse werden geprüft und gespeichert";
+"editor.p1.mosaic_timing" = "Vergangen %@ · Noch etwa %@";
+"editor.p1.mosaic_elapsed" = "Vergangen %@";
+"editor.p1.mosaic_resume_hint" = "Abgeschlossene Abschnitte bleiben beim Abbruch auf diesem Gerät gespeichert. Starten Sie dasselbe Video erneut.";

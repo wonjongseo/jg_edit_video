@@ -8753,3 +8753,91 @@ extension ProjectModelTests {
         XCTAssertNil(project.clips[0].compoundAudioGain)
     }
 }
+
+private actor FaceMosaicProgressRecorder {
+    var phases: [FaceMosaicAnalysisProgress.Phase] = []
+    func append(_ status: FaceMosaicAnalysisProgress) { phases.append(status.phase) }
+}
+
+extension ProjectModelTests {
+    func testP1FaceMosaicSamplingAndCheckpointValidation() throws {
+        let start = 2.0, end = 902.0
+        let ranges = (0..<46).compactMap { FaceMosaicSampling.range(start: start,end: end,index: $0) }
+        XCTAssertEqual(ranges.count, 45)
+        XCTAssertEqual(ranges.first?.lowerBound, start)
+        XCTAssertEqual(ranges.last?.upperBound, end)
+        XCTAssertTrue(zip(ranges,ranges.dropFirst()).allSatisfy { pair in pair.0.upperBound == pair.1.lowerBound })
+        XCTAssertTrue(FaceMosaicSampling.mustDetect(elapsed: 0.1,motion: 0,hasTracks: false,reliable: true))
+        XCTAssertTrue(FaceMosaicSampling.mustDetect(elapsed: 0.1,motion: 12,hasTracks: true,reliable: true))
+        XCTAssertTrue(FaceMosaicSampling.mustDetect(elapsed: 0.1,motion: 0,hasTracks: true,reliable: false))
+        XCTAssertTrue(FaceMosaicSampling.mustDetect(elapsed: 0.25,motion: 0,hasTracks: true,reliable: true))
+        XCTAssertFalse(FaceMosaicSampling.mustDetect(elapsed: 0.1,motion: 0,hasTracks: true,reliable: true))
+        XCTAssertFalse(FaceMosaicSampling.isStalled(lastActivity: 10,now: 39.99))
+        XCTAssertTrue(FaceMosaicSampling.isStalled(lastActivity: 10,now: 40.01))
+        XCTAssertEqual(FaceMosaicSampling.orientation(.identity), .up)
+        XCTAssertEqual(FaceMosaicSampling.orientation(CGAffineTransform(a:0,b:1,c:-1,d:0,tx:1080,ty:0)), .right)
+        XCTAssertEqual(FaceMosaicSampling.orientation(CGAffineTransform(a:0,b:1,c:1,d:0,tx:0,ty:0)), .leftMirrored)
+        let sample = SubjectMotionSample(time: 2,boxes: [],verifiedEmpty: true)
+        let valid = FaceMosaicCheckpoint(start: 2,end: 22,samples: [sample])
+        XCTAssertEqual(valid.validated(for: 2..<22), [sample])
+        XCTAssertNil(valid.validated(for: 2..<21))
+        let corrupt = FaceMosaicCheckpoint(start: 2,end: 22,samples: [sample,sample])
+        XCTAssertNil(corrupt.validated(for: 2..<22))
+    }
+
+    func testP1FaceMosaicVerifiedAbsenceAndUnknownRender() throws {
+        let rect = CGRect(x:0.2,y:0.2,width:0.25,height:0.25)
+        let analysis = SubjectMotionAnalysis(sourceFile:"source.mp4",samples:[
+            .init(time:0,boxes:[],verifiedEmpty:true),
+            .init(time:0.1,boxes:[],verifiedEmpty:true),
+            .init(time:0.2,boxes:[]),
+            .init(time:0.3,boxes:[rect],discontinuity:true),
+            .init(time:0.4,boxes:[rect])
+        ],strength:0.9,padding:0.35,blur:false)
+        XCTAssertEqual(analysis.privacyBoxes(at: 0.05), [])
+        XCTAssertNil(analysis.privacyBoxes(at: 0.15))
+        XCTAssertNil(analysis.privacyBoxes(at: 0.25))
+        XCTAssertNotNil(analysis.privacyBoxes(at: 0.35))
+        XCTAssertEqual(analysis.reviewGaps(in: 0...0.4), [0.1...0.3])
+        let decoded = try JSONDecoder().decode(SubjectMotionAnalysis.self,from:JSONEncoder().encode(analysis))
+        XCTAssertEqual(decoded, analysis)
+        let legacy = try JSONDecoder().decode(SubjectMotionSample.self,from: Data(#"{"time":0,"boxes":[]}"#.utf8))
+        XCTAssertNil(legacy.verifiedEmpty)
+        let bounds = CGRect(x:0,y:0,width:64,height:64)
+        let source = CIFilter(name:"CICheckerboardGenerator",parameters:[
+            "inputWidth": 4, "inputSharpness": 1
+        ])!.outputImage!.cropped(to:bounds)
+        let ctx = CIContext()
+        func pixels(_ image: CIImage) throws -> Data {
+            let cg = try XCTUnwrap(ctx.createCGImage(image,from:bounds))
+            return try XCTUnwrap(cg.dataProvider?.data) as Data
+        }
+        XCTAssertEqual(try pixels(source),try pixels(FrameRenderPipeline.trackedMosaic(source,analysis:analysis,file:"source.mp4",time:0.05)))
+        XCTAssertNotEqual(try pixels(source),try pixels(FrameRenderPipeline.trackedMosaic(source,analysis:analysis,file:"source.mp4",time:0.15)))
+    }
+
+    @MainActor
+    func testP1FaceMosaicSequentialMediaAndResume() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let url = directory.appendingPathComponent("source.mp4")
+        let image = UIGraphicsImageRenderer(size:CGSize(width:64,height:36)).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x:0,y:0,width:64,height:36))
+        }
+        let length = try await StillImageMovieWriter.write(imageData:try XCTUnwrap(image.pngData()),to:url,duration:1.2)
+        let clip = EditClip(fileName:url.lastPathComponent,sourceDuration:length,end:length)
+        let first = try await AdvancedSubjectAnalyzer().subjects(url:url,clip:clip,facesOnly:true,blur:false,progress:{ _ in })
+        XCTAssertGreaterThan(first.samples.count, 3)
+        XCTAssertTrue(first.samples.allSatisfy { $0.boxes.isEmpty })
+        XCTAssertEqual(first.privacyBoxes(at: 0.5), [])
+        let recorder = FaceMosaicProgressRecorder()
+        let resumed = try await AdvancedSubjectAnalyzer().subjects(url:url,clip:clip,facesOnly:true,blur:false,
+            progress:{ _ in },detail:{ status in await recorder.append(status) })
+        XCTAssertEqual(resumed, first)
+        let phases = await recorder.phases
+        XCTAssertTrue(phases.contains(.resuming))
+        XCTAssertTrue(phases.contains(.finishing))
+        XCTAssertFalse(phases.contains(.analyzing))
+    }
+}
