@@ -475,3 +475,8 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 - Apple 공통 iPhone/iPad/Mac: `fix/development-only-diagnostics`, Debug Full/Debug Lite/Development Lite 개발 진단 표시, Release/Release Lite 및 Archive 숨김. 정상 결과·경고 및 저장/공유 유지.
 - Android: 동일 브랜치, debug에 메모리/발열 진단 및 복사 표시, release에 기존 실제 결과·저장 유지. 7개 언어 추가 문구만 지역화; 기존 전체 UI 지역화는 별도.
 - 정적 구현 확인과 Apple SDK/Android Gradle 빌드 및 실제 기기 검증을 구분한다.
+
+## QA-53 — 편집 도구 순서 설정 (UX-007)
+- iPhone/iPad/Mac 공통 Swift: 설정 8개 그룹, 각 그룹 재정렬/개별 및 전체 초기화/저장/접근성 이동, 기존 한 줄 도구 유지.
+- Android: 현재 실제 전체/영상/텍스트/스티커 도구 행 4개에 동일 설정 및 드래그/상하 이동 적용. 별도 오디오·PIP 대화상자 및 아직 없는 Apple 기능은 이번 범위가 아니다. 두 플랫폼 모두 7개 언어 신규 설정과 안정적 ID, 프로젝트와 무관한 단말 저장.
+- 동일 브랜치 `feat/custom-editor-tool-order`. 정적 검사와 실제 SDK/단말 검증을 구분한다.

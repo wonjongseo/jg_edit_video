@@ -1982,6 +1982,7 @@
 "ui.reset_size" = "기본 크기로 복원";
 "ui.reset_this_clip_s_keyframes" = "이 클립의 키프레임을 초기화할까요?";
 "ui.reset_this_item" = "이 항목 초기화";
+"ui.reset_tool_order" = "기본 순서로 초기화";
 "ui.reset_transform_and_keyframes" = "변형·키프레임 초기화";
 "ui.resize" = " 크기 조절";
 "ui.resize_preview_and_editing_area_width" = "미리보기 및 편집 영역 너비 조절";
@@ -2570,6 +2571,8 @@
 "ui.toggle_visibility" = "표시 전환";
 "ui.tokyo_tower" = "도쿄타워";
 "ui.tonal" = "토널";
+"ui.tool_order" = "도구 순서 변경";
+"ui.tool_order_hint" = "핸들을 드래그해 순서를 변경하세요. 일부 도구는 해당 편집 대상에서만 표시됩니다.";
 "ui.top_1b27b0" = "위쪽";
 "ui.top_bottom_split" = "상하 2분할";
 "ui.top_e0bebb" = "위";

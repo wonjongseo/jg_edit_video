@@ -11602,5 +11602,17 @@
   "ui.debug_only_label": {
     "key": "ui.debug_only_label",
     "member": "debugOnlyLabel"
+  },
+  "ui.tool_order": {
+    "key": "ui.tool_order",
+    "member": "toolOrder"
+  },
+  "ui.tool_order_hint": {
+    "key": "ui.tool_order_hint",
+    "member": "toolOrderHint"
+  },
+  "ui.reset_tool_order": {
+    "key": "ui.reset_tool_order",
+    "member": "resetToolOrder"
   }
 }

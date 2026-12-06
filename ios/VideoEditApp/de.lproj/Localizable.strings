@@ -1982,6 +1982,7 @@
 "ui.reset_size" = "Größe zurücksetzen";
 "ui.reset_this_clip_s_keyframes" = "Keyframes dieses Clips zurücksetzen?";
 "ui.reset_this_item" = "Dieses Element zurücksetzen";
+"ui.reset_tool_order" = "Standardreihenfolge wiederherstellen";
 "ui.reset_transform_and_keyframes" = "Transformation und Keyframes zurücksetzen";
 "ui.resize" = " Größe ändern";
 "ui.resize_preview_and_editing_area_width" = "Breite von Vorschau und Bearbeitung anpassen";
@@ -2570,6 +2571,8 @@
 "ui.toggle_visibility" = "Sichtbarkeit umschalten";
 "ui.tokyo_tower" = "Tokyo Tower";
 "ui.tonal" = "Tonal";
+"ui.tool_order" = "Werkzeugreihenfolge";
+"ui.tool_order_hint" = "Ziehe die Griffe, um die Reihenfolge zu ändern. Manche Werkzeuge erscheinen nur bei passender Auswahl.";
 "ui.top_1b27b0" = "Oben";
 "ui.top_bottom_split" = "Übereinander geteilt";
 "ui.top_e0bebb" = "Oben";

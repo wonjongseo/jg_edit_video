@@ -1982,6 +1982,7 @@
 "ui.reset_size" = "恢复默认大小";
 "ui.reset_this_clip_s_keyframes" = "重置此片段的关键帧？";
 "ui.reset_this_item" = "重置此项";
+"ui.reset_tool_order" = "恢复默认顺序";
 "ui.reset_transform_and_keyframes" = "重置变换和关键帧";
 "ui.resize" = " 调整大小";
 "ui.resize_preview_and_editing_area_width" = "调整预览和编辑区域宽度";
@@ -2570,6 +2571,8 @@
 "ui.toggle_visibility" = "切换显示";
 "ui.tokyo_tower" = "东京塔";
 "ui.tonal" = "色调";
+"ui.tool_order" = "调整工具顺序";
+"ui.tool_order_hint" = "拖动手柄调整顺序。部分工具仅在选中适用对象时显示。";
 "ui.top_1b27b0" = "顶部";
 "ui.top_bottom_split" = "上下二分屏";
 "ui.top_e0bebb" = "上方";

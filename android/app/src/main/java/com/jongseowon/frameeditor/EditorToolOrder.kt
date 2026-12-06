@@ -1,0 +1,157 @@
+package com.jongseowon.frameeditor
+
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.abs
+
+// 기존 Android의 실제 도구 행만 등록한다. 사용자가 보던 동작과 탭 라우팅은 변경하지 않는다.
+internal enum class AndroidToolbarTool(val titleRes: Int) {
+    EDIT(R.string.tool_order_edit), SPEED(R.string.tool_order_speed), ADD(R.string.tool_order_add),
+    EFFECTS(R.string.tool_order_effects), VOLUME(R.string.tool_order_volume), ANIMATION(R.string.tool_order_animation),
+    TRANSITION(R.string.tool_order_transition), MASK(R.string.tool_order_mask), PAN_ZOOM(R.string.tool_order_pan_zoom),
+    KEYFRAMES(R.string.tool_order_keyframes), REVERSE(R.string.tool_order_reverse), AUDIO(R.string.tool_order_audio),
+    STICKER(R.string.tool_order_sticker), PIP(R.string.tool_order_pip), SMART(R.string.tool_order_smart),
+    PROXY(R.string.tool_order_proxy), CAPTIONS(R.string.tool_order_captions), TRANSLATION(R.string.tool_order_translation),
+    TRIM_START(R.string.tool_order_trim_start), SPLIT(R.string.tool_order_split), TRIM_END(R.string.tool_order_trim_end),
+    DUPLICATE(R.string.tool_order_duplicate), DELETE(R.string.tool_order_delete), INPUT(R.string.tool_order_input),
+    STYLE(R.string.tool_order_style), COLOR(R.string.tool_order_color), FONT(R.string.tool_order_font),
+    ALIGNMENT(R.string.tool_order_alignment), TIME(R.string.tool_order_time), ADJUST(R.string.tool_order_adjust)
+}
+
+internal enum class AndroidToolOrderGroup(val titleRes: Int, val defaults: List<AndroidToolbarTool>) {
+    GLOBAL(R.string.tool_order_group_global, listOf(AndroidToolbarTool.EDIT, AndroidToolbarTool.SPEED, AndroidToolbarTool.ADD, AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE, AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.SMART, AndroidToolbarTool.PROXY, AndroidToolbarTool.CAPTIONS, AndroidToolbarTool.TRANSLATION)),
+    VIDEO(R.string.tool_order_group_video, listOf(AndroidToolbarTool.TRIM_START, AndroidToolbarTool.SPLIT, AndroidToolbarTool.TRIM_END, AndroidToolbarTool.DUPLICATE, AndroidToolbarTool.DELETE)),
+    TEXT(R.string.tool_order_group_text, listOf(AndroidToolbarTool.INPUT, AndroidToolbarTool.STYLE, AndroidToolbarTool.COLOR, AndroidToolbarTool.FONT, AndroidToolbarTool.ALIGNMENT, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.TIME)),
+    STICKER(R.string.tool_order_group_sticker, listOf(AndroidToolbarTool.ADJUST, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.TIME))
+}
+
+internal data class AndroidToolOrder(private val saved: Map<String, List<String>> = emptyMap()) {
+    private val resolved = AndroidToolOrderGroup.entries.associateWith { group ->
+        normalize(saved[group.name].orEmpty(), group.defaults)
+    }
+
+    fun items(group: AndroidToolOrderGroup): List<AndroidToolbarTool> = resolved.getValue(group)
+
+    fun replacing(group: AndroidToolOrderGroup, items: List<AndroidToolbarTool>?): AndroidToolOrder =
+        AndroidToolOrder(if (items == null) saved - group.name else saved + (group.name to normalize(items.map { it.name }, group.defaults).map { it.name }))
+
+    fun encode(): String = JSONObject().apply {
+        saved.forEach { (key, values) -> put(key, JSONArray(values)) }
+    }.toString()
+
+    companion object {
+        const val PREFERENCE_KEY = "editor.tools.customOrder.v1"
+        fun normalize(stored: List<String>, defaults: List<AndroidToolbarTool>): List<AndroidToolbarTool> {
+            val byID = defaults.associateBy { it.name }
+            return (stored.mapNotNull(byID::get) + defaults).distinct()
+        }
+        fun decode(value: String?): AndroidToolOrder = runCatching {
+            val obj = JSONObject(value.orEmpty())
+            AndroidToolOrder(obj.keys().asSequence().associateWith { key ->
+                val array = obj.optJSONArray(key)
+                if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+            })
+        }.getOrDefault(AndroidToolOrder())
+    }
+}
+
+@Composable
+internal fun AndroidToolOrderDialog(order: AndroidToolOrder, onChange: (AndroidToolOrder) -> Unit, onClose: () -> Unit) {
+    var group by remember { mutableStateOf<AndroidToolOrderGroup?>(null) }
+    var draft by remember { mutableStateOf(order) }
+    val active = group
+    fun store(next: AndroidToolOrder) { draft = next; onChange(next) }
+    AlertDialog(
+        onDismissRequest = { if (active == null) onClose() else group = null },
+        title = { Text(stringResource(active?.titleRes ?: R.string.tool_order_title)) },
+        text = {
+            if (active == null) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AndroidToolOrderGroup.entries.forEach { item ->
+                        TextButton(onClick = { group = item }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(item.titleRes)) }
+                    }
+                    TextButton(onClick = { store(AndroidToolOrder()) }) { Text(stringResource(R.string.tool_order_reset_all)) }
+                }
+            } else {
+                key(active) {
+                    val scroll = rememberScrollState()
+                    val scope = rememberCoroutineScope()
+                    val rowPixels = with(LocalDensity.current) { 52.dp.toPx() }
+                    var viewport by remember { mutableIntStateOf(0) }
+                    val moveItem = rememberUpdatedState<(AndroidToolbarTool, Int) -> Boolean>({ item, delta ->
+                        val items = draft.items(active).toMutableList()
+                        val from = items.indexOf(item)
+                        val to = from + delta
+                        if (from < 0 || to !in items.indices) false
+                        else {
+                            items.add(to, items.removeAt(from))
+                            store(draft.replacing(active, items))
+                            val top = (to * rowPixels).toInt()
+                            val bottom = top + rowPixels.toInt()
+                            val target = when {
+                                top < scroll.value -> top
+                                bottom > scroll.value + viewport -> bottom - viewport
+                                else -> scroll.value
+                            }
+                            if (viewport > 0 && target != scroll.value) scope.launch { scroll.scrollTo(target.coerceIn(0, scroll.maxValue)) }
+                            true
+                        }
+                    })
+                    val items = draft.items(active)
+                    Column {
+                        Text(stringResource(R.string.tool_order_hint), style = MaterialTheme.typography.bodySmall)
+                        Column(Modifier.heightIn(max = 360.dp).onSizeChanged { viewport = it.height }.verticalScroll(scroll)) {
+                            items.forEachIndexed { index, item ->
+                                key(item) {
+                                    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(stringResource(item.titleRes), modifier = Modifier.weight(1f))
+                                        IconButton(enabled = index > 0, onClick = { moveItem.value(item, -1) }, modifier = Modifier.size(40.dp)) {
+                                            Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.tool_order_move_up))
+                                        }
+                                        IconButton(enabled = index < items.lastIndex, onClick = { moveItem.value(item, 1) }, modifier = Modifier.size(40.dp)) {
+                                            Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.tool_order_move_down))
+                                        }
+                                        Box(Modifier.size(44.dp).pointerInput(active, item, rowPixels) {
+                                            var distance = 0f
+                                            detectDragGestures(onDragStart = { distance = 0f }, onDragEnd = { distance = 0f }, onDragCancel = { distance = 0f }) { change, amount ->
+                                                change.consume()
+                                                distance += amount.y
+                                                while (abs(distance) >= rowPixels) {
+                                                    val delta = if (distance > 0) 1 else -1
+                                                    if (!moveItem.value(item, delta)) { distance = 0f; break }
+                                                    distance -= delta * rowPixels
+                                                }
+                                            }
+                                        }, contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.DragHandle, contentDescription = null)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        TextButton(onClick = { store(draft.replacing(active, null)) }) { Text(stringResource(R.string.tool_order_reset)) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { if (active == null) onClose() else group = null }) { Text(stringResource(R.string.tool_order_done)) } }
+    )
+}

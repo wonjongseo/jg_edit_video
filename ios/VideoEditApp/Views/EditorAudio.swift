@@ -728,35 +728,58 @@ extension EditorView {
         let locked = cue.locked == true
         let linked = project.isLinkedOriginalAudio(cue.id)
         return HStack(spacing: EditorToolbarMetrics.spacing) {
+            ForEach(toolOrder.items(.audio)) { item in
+                orderedAudioAction(item.command, cue: cue, locked: locked, linked: linked)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func orderedAudioAction(_ command: EditorToolbarCommand, cue: AudioCue, locked: Bool, linked: Bool) -> some View {
+        switch command {
+        case .extra(.splitAudio):
             audioQuickButton(AppString.split.rawValue, icon: "scissors") { splitAudioCue(cue) }
                 .disabled(linked || locked || audioBusy || !canSplitAudio(cue))
                 .accessibilityHint(linked ? AppString.splitLinkedOriginalAudioInTheVideoTrack.localized : AppString.splitWhenThePlayheadIsInsideTheAudioTrack.localized)
+        case .extra(.speedAudio):
             audioQuickButton(AppString.speed.rawValue, icon: "speedometer") { toggleAudioTimelineTool(.speed) }
                 .disabled(linked || locked || audioBusy)
+        case .extra(.volumeAudio):
             audioQuickButton(AppString.volume.rawValue, icon: "speaker.wave.2") { toggleAudioTimelineTool(.volume) }
                 .disabled(locked || audioBusy)
+        case .extra(.fadeAudio):
             audioQuickButton(AppString.fade.rawValue, icon: "waveform.path") { toggleAudioTimelineTool(.fade) }
                 .disabled(locked || audioBusy)
+        case .extra(.duplicate):
             audioQuickButton(AppString.duplicate.rawValue, icon: "plus.square.on.square") { duplicateAudioCue(cue) }
                 .disabled(linked || locked || audioBusy)
                 .accessibilityHint(linked ? AppString.detachOriginalAudioBeforeDuplicating.localized : AppString.duplicatesDirectlyAfterTheSelectedAudioOnTheSameTrackMovingO_ea01c6.localized)
+        case .extra(.unlink):
             if linked {
                 audioQuickButton(AppString.unlink.rawValue, icon: "link", selected: true) { detachOriginalAudio(cue) }
                     .disabled(locked || audioBusy)
-            } else if let owner = project.detachedOriginalOwner(for: cue) {
+            }
+        case .extra(.relink):
+            if !linked, let owner = project.detachedOriginalOwner(for: cue) {
                 audioQuickButton(AppString.relink.rawValue, icon: "link.badge.plus") { requestOriginalAudioReconnect(clipID: owner, preferredCueID: cue.id) }
                     .disabled(locked || audioBusy || project.detachedOriginalAudio(for: owner).contains(where: { $0.locked == true }))
             }
+        case .extra(.voiceNoise):
             if !linked {
                 audioQuickButton(AppString.voiceNoise.rawValue, icon: "mic") { toggleAudioTimelineTool(.voice) }
                     .disabled(locked || audioBusy)
+            }
+        case .extra(.alignAudio):
+            if !linked {
                 audioQuickButton(AppString.alignToPlayhead_fd50cb.rawValue, icon: "arrow.left.arrow.right") { moveAudioCueToPlayhead(cue) }
                     .disabled(locked || audioBusy)
                     .accessibilityLabel(AppString.alignToPlayhead_5ed601.localized)
                     .accessibilityHint(AppString.alignsTheAudioStartWithTheCurrentPlayhead.localized)
             }
+        case .extra(.delete):
             audioQuickButton(AppString.delete.rawValue, icon: "trash", destructive: true) { deleteAudioCue(cue) }
                 .disabled(locked || audioBusy)
+        default: EmptyView()
         }
     }
 

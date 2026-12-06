@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_order_title">Orden de herramientas</string>
+    <string name="tool_order_hint">Arrastra los controles para cambiar el orden. Algunas herramientas solo aparecen con selecciones compatibles.</string>
+    <string name="tool_order_reset">Restablecer orden predeterminado</string>
+    <string name="tool_order_reset_all">Restablecer todo</string>
+    <string name="tool_order_done">Listo</string>
+    <string name="tool_order_move_up">Mover arriba</string>
+    <string name="tool_order_move_down">Mover abajo</string>
+    <string name="tool_order_group_global">Todas las herramientas</string>
+    <string name="tool_order_group_video">Editar vídeo</string>
+    <string name="tool_order_group_text">Editar texto</string>
+    <string name="tool_order_group_sticker">Editar pegatina</string>
+    <string name="tool_order_edit">Editar</string>
+    <string name="tool_order_speed">Velocidad</string>
+    <string name="tool_order_add">Añadir</string>
+    <string name="tool_order_effects">Efectos</string>
+    <string name="tool_order_volume">Volumen</string>
+    <string name="tool_order_animation">Animación</string>
+    <string name="tool_order_transition">Transición</string>
+    <string name="tool_order_mask">Máscara</string>
+    <string name="tool_order_pan_zoom">Paneo y zoom</string>
+    <string name="tool_order_keyframes">Fotogramas clave</string>
+    <string name="tool_order_reverse">Invertir</string>
+    <string name="tool_order_audio">Audio</string>
+    <string name="tool_order_sticker">Pegatinas</string>
+    <string name="tool_order_pip">Capas de vídeo</string>
+    <string name="tool_order_smart">Edición basada en análisis</string>
+    <string name="tool_order_proxy">Vista previa proxy</string>
+    <string name="tool_order_captions">Subtítulos automáticos</string>
+    <string name="tool_order_translation">Traducción</string>
+    <string name="tool_order_split">Dividir</string>
+    <string name="tool_order_duplicate">Duplicar</string>
+    <string name="tool_order_delete">Eliminar</string>
+    <string name="tool_order_input">Entrada</string>
+    <string name="tool_order_style">Estilo</string>
+    <string name="tool_order_color">Color</string>
+    <string name="tool_order_font">Fuente</string>
+    <string name="tool_order_alignment">Ordenar</string>
+    <string name="tool_order_time">Tiempo</string>
+    <string name="tool_order_adjust">Ajustar</string>
+    <string name="tool_order_trim_start">Recortar inicio</string>
+    <string name="tool_order_trim_end">Recortar fin</string>
+</resources>

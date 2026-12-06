@@ -11,7 +11,7 @@ import AudioToolbox
 import Vision
 
 // One source of truth for main and overlay video tool order, names and icons.
-enum SharedVideoTool: String, CaseIterable, Identifiable {
+enum SharedVideoTool: String, CaseIterable, Identifiable, Hashable {
     case split, speed, rotation, crop, scale
     case position, volume, opacity, animation, mask
     case duplicate, delete, more
@@ -448,16 +448,20 @@ extension EditorView {
 
     func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
         HStack(spacing: EditorToolbarMetrics.spacing) {
-            if clip.isStillImage || isLegacyPhotoCandidate(clip) {
-                mainClipAction(clip.isStillImage ? AppString.photoDuration.rawValue : AppString.legacyPhotoDuration.rawValue, icon: "clock") { beginPhotoDuration(clip) }
-                    .disabled(!canUseSharedVideoTool(.speed, clip: clip, layer: layer))
-            }
-            ForEach(SharedVideoTool.allCases.filter { layer != nil || $0 != .delete }) { tool in
-                mainClipAction(tool.displayKey, icon: tool.icon, destructive: tool == .delete,
-                               applied: tool.isApplied(to: clip, layer: layer)) {
-                    performSharedVideoTool(tool, clip: clip, layer: layer)
+            ForEach(toolOrder.items(layer == nil ? .mainVideo : .pipVideo)) { item in
+                switch item.command {
+                case .extra(.photoDuration):
+                    if clip.isStillImage || isLegacyPhotoCandidate(clip) {
+                        mainClipAction(clip.isStillImage ? AppString.photoDuration.rawValue : AppString.legacyPhotoDuration.rawValue, icon: item.icon) { beginPhotoDuration(clip) }
+                            .disabled(!canUseSharedVideoTool(.speed, clip: clip, layer: layer))
+                    }
+                case .video(let tool):
+                    mainClipAction(tool.displayKey, icon: tool.icon, destructive: tool == .delete,
+                                   applied: tool.isApplied(to: clip, layer: layer)) {
+                        performSharedVideoTool(tool, clip: clip, layer: layer)
+                    }.disabled(!canUseSharedVideoTool(tool, clip: clip, layer: layer))
+                default: EmptyView()
                 }
-                .disabled(!canUseSharedVideoTool(tool, clip: clip, layer: layer))
             }
         }.accessibilityIdentifier("editor.sharedVideoActions")
     }
@@ -1284,11 +1288,17 @@ extension EditorView {
     var inspectorActions: some View {
         HStack(spacing: EditorToolbarMetrics.spacing) {
             if activeTool == .videoLayer {
-                mainClipAction(.addPip, icon: "plus.rectangle.on.rectangle") {
-                    openVideoLayerPicker()
-                }.disabled(importing || project.duration-playhead <= 0.02)
-                videoLayoutPresetMenu
-                layerManagementMenu
+                ForEach(toolOrder.items(.videoLayer)) { item in
+                    switch item.command {
+                    case .extra(.addPip):
+                        mainClipAction(.addPip, icon: item.icon) {
+                            openVideoLayerPicker()
+                        }.disabled(importing || project.duration-playhead <= 0.02)
+                    case .extra(.layout): videoLayoutPresetMenu
+                    case .extra(.manageLayers): layerManagementMenu
+                    default: EmptyView()
+                    }
+                }
             }
         }
     }
@@ -1303,17 +1313,18 @@ extension EditorView {
     var toolNavigation: some View {
                 ScrollView(.horizontal, showsIndicators: EditorPlatformUI.isDesktop) {
                     HStack(spacing: EditorToolbarMetrics.spacing) {
-                        ForEach(EditorVideoMenuCatalog.globalTools, id: \.1) { icon, title in
-                            let applied = EditorVideoMenuCatalog.isApplied(title, clip: selectedClip, canvas: project.canvas)
-                            Button {
-                                if activeTool == .audio && title != activeTool { finishRecording() }
-                                chooseTool(title)
-                            } label: {
-                                EditorActionTile(title: title == .trim ? AppString.edit.rawValue : title.titleKey.rawValue, icon: icon, toolbar: true, applied: applied)
-                            }.buttonStyle(.plain).id(title)
-                                .accessibilityLabel(title == .trim ? AppString.editVideo.localized : title.titleKey.localized)
-                                .accessibilityValue(applied ? AppString.applied.localized : "")
-                            if title == .canvas, selectedTrack == nil, let clip = selectedClip {
+                        ForEach(toolOrder.items(.global)) { item in
+                            if case .primary(let title) = item.command {
+                                let applied = EditorVideoMenuCatalog.isApplied(title, clip: selectedClip, canvas: project.canvas)
+                                Button {
+                                    if activeTool == .audio && title != activeTool { finishRecording() }
+                                    chooseTool(title)
+                                } label: {
+                                    EditorActionTile(title: title == .trim ? AppString.edit.rawValue : title.titleKey.rawValue, icon: item.icon, toolbar: true, applied: applied)
+                                }.buttonStyle(.plain).id(title)
+                                    .accessibilityLabel(title == .trim ? AppString.editVideo.localized : title.titleKey.localized)
+                                    .accessibilityValue(applied ? AppString.applied.localized : "")
+                            } else if item.command == .extra(.selectedVideoDelete), selectedTrack == nil, let clip = selectedClip {
                                 Button { removeClip(clip) } label: {
                                     EditorActionTile(title: AppString.delete.rawValue, icon: "trash", destructive: true, toolbar: true)
                                 }.buttonStyle(.plain)

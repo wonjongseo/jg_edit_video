@@ -1982,6 +1982,7 @@
 "ui.reset_size" = "Reset size";
 "ui.reset_this_clip_s_keyframes" = "Reset this clip's keyframes?";
 "ui.reset_this_item" = "Reset this item";
+"ui.reset_tool_order" = "Reset to default order";
 "ui.reset_transform_and_keyframes" = "Reset transform and keyframes";
 "ui.resize" = " Resize";
 "ui.resize_preview_and_editing_area_width" = "Resize preview and editing area width";
@@ -2570,6 +2571,8 @@
 "ui.toggle_visibility" = "Toggle visibility";
 "ui.tokyo_tower" = "Tokyo Tower";
 "ui.tonal" = "Tonal";
+"ui.tool_order" = "Customize tool order";
+"ui.tool_order_hint" = "Drag the handles to change the order. Some tools appear only for applicable selections.";
 "ui.top_1b27b0" = "Top";
 "ui.top_bottom_split" = "Top-bottom split";
 "ui.top_e0bebb" = "Top";

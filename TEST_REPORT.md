@@ -501,3 +501,8 @@
 - `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main`: 전체 회귀 통과(Apple 7개 언어 각 2,901 UI 키, 신규 미등록 후보 0, BGM 4/현지화 계약 6 Python 테스트). 신규 `verify_development_diagnostics.py`: Apple 5개 스킴의 Run/Archive 및 플래그, 개발 라벨/릴리스 진단 제외, 일반 정보·안전 경고·파일 저장 경로, 진단 probe 분리 및 Android 변형/7개 언어 포맷 검사.
 - 신규 XCTest `testExportResultSeparatesUserInformationFromDiagnostics`: 일반 결과의 진단 수치 변경 독립성과 상세 복사 조합을 검증. Linux에서 Xcode/Apple SDK/Android SDK·Gradle 빌드 및 실기기 실행은 미검증.
 - 기기 QA: 각 스킴의 Run과 Archive 구성에서 편집 더보기, 내보내기 진행/완료, 실제 결과·용량 비교·용량 초과, 복사 및 초기화, 저장·공유/취소, 언어 전환 및 가로·세로. Android debug/release에서도 성공 결과, 파일 저장/취소, debug 상세 및 clipboard를 확인한다.
+
+## 2026-12-06 — QA-53 편집 도구 순서 설정
+- `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` (기준 67551e7): 전체 통과. Apple 7개 언어 각각 2,904 UI 키, 미등록 신규 후보 0, QA-53의 카탈로그/기존 명령 소유권/조건/설정 경로/Android 7개 언어/1,024개 참조 순서 모델 및 기존 회귀, Python BGM 4/현지화 6 테스트 통과.
+- 실제 플랫폼 모델 테스트: Apple `testToolOrderPreservesIndependentGroupsAndRestoresDefaults`, `testToolOrderRemovesUnknownAndDuplicateIDsAndAppendsAddedTools` 및 Android `EditorToolOrderTest` 추가. Linux에 Xcode/Apple SDK 및 Gradle/Android SDK가 없어 빌드·해당 단위 테스트 실행·실기기 조작은 미검증.
+- 기기 QA: 홈/편집에서 설정 진입, 순서 변경 및 이동 접근성, 긴 목록/스크롤/모든 그룹·초기화·앱 재시작, 언어 변경 후 동일 배치, 가로/세로와 선택 대상 전환, 사진 길이·삭제·원본 오디오 연결/해제 조건, 기존 Undo/내보내기 및 재생 성능 회귀.

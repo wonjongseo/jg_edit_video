@@ -8,6 +8,37 @@ import UniformTypeIdentifiers
 @testable import VideoEditApp
 
 final class EditorPerformanceTests: XCTestCase {
+    func testToolOrderPreservesIndependentGroupsAndRestoresDefaults() throws {
+        let defaults = EditorToolOrder()
+        XCTAssertEqual(EditorToolOrderGroup.allCases.count, 8)
+        for group in EditorToolOrderGroup.allCases {
+            let expected = EditorToolOrderCatalog.items(group)
+            XCTAssertFalse(expected.isEmpty)
+            XCTAssertEqual(Set(expected.map(\.id)).count, expected.count)
+            XCTAssertEqual(defaults.items(group), expected)
+        }
+        let global = Array(defaults.items(.global).reversed())
+        let main = Array(defaults.items(.mainVideo).reversed())
+        let first = EditorToolOrder(data: try XCTUnwrap(defaults.data(replacing: .global, with: global.map(\.id))))
+        let second = EditorToolOrder(data: try XCTUnwrap(first.data(replacing: .mainVideo, with: main.map(\.id))))
+        XCTAssertEqual(second.items(.global), global)
+        XCTAssertEqual(second.items(.mainVideo), main)
+        XCTAssertEqual(second.items(.pipVideo), defaults.items(.pipVideo))
+        let reset = EditorToolOrder(data: try XCTUnwrap(second.data(replacing: .global, with: nil)))
+        XCTAssertEqual(reset.items(.global), defaults.items(.global))
+        XCTAssertEqual(reset.items(.mainVideo), main)
+        XCTAssertEqual(EditorToolOrder(data: Data("broken".utf8)).items(.global), defaults.items(.global))
+    }
+
+    func testToolOrderRemovesUnknownAndDuplicateIDsAndAppendsAddedTools() {
+        let catalog = EditorToolOrderCatalog.items(.global)
+        let last = catalog[catalog.count - 1]
+        XCTAssertEqual(EditorToolOrder.normalized(["obsolete", last.id, last.id], catalog: catalog),
+                       [last] + Array(catalog.dropLast()))
+        let earlier = Array(catalog.dropLast().reversed()).map(\.id)
+        XCTAssertEqual(EditorToolOrder.normalized(earlier, catalog: catalog).map(\.id), earlier + [last.id])
+    }
+
     @MainActor
     func testFrameAdConfigurationNeverUsesLiveIDsInDevelopment() {
         XCTAssertEqual(FrameAdConfiguration.resolve(mode: "test", bundleID: "com.jongseowon.frameeditor.lite", appID: FrameAdConfiguration.testAppID), .test)

@@ -22,7 +22,7 @@ catalog = video.split("static let globalTools:", 1)[1].split("static let moreVis
 tools = re.findall(r'\("(?:[^"]+)",\s*\.([A-Za-z]+)\)', catalog)
 assert tools == ["trim", "audio", "text", "sticker", "videoLayer", "filters", "effects", "canvas"]
 nav = video.split("var toolNavigation: some View {", 1)[1].split("// MARK:", 1)[0]
-assert "ForEach(EditorVideoMenuCatalog.globalTools, id: \\.1)" in nav
+assert "ForEach(toolOrder.items(.global))" in nav
 assert "chooseTool(title)" in nav
 assert "EditorToolScrollMemoryBridge(memory: browseMemory, scope: EditorBrowseMemory.globalToolScope)" in nav
 assert "if rememberToolScroll" in nav

@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""QA-53: stable IDs, catalog ownership, preferences and editor routing."""
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+import random
+
+ios = Path(__file__).resolve().parents[1]
+views = ios / "VideoEditApp/Views"
+android = ios.parent / "android/app/src/main"
+kotlin = android / "java/com/jongseowon/frameeditor"
+order = (views / "EditorToolOrder.swift").read_text()
+editor = (views / "EditorView.swift").read_text()
+video = (views / "EditorVideoEditing.swift").read_text()
+layers = (views / "EditorLayerTools.swift").read_text()
+audio = (views / "EditorAudio.swift").read_text()
+home = (views / "HomeView.swift").read_text()
+android_order = (kotlin / "EditorToolOrder.kt").read_text()
+main = (kotlin / "MainActivity.kt").read_text()
+advanced = (kotlin / "AdvancedEditorTools.kt").read_text()
+
+def between(source, first, last):
+    return source.split(first, 1)[1].split(last, 1)[0]
+
+groups = between(order, "enum EditorToolOrderGroup:", "var id:")
+assert re.findall(r"\bcase\s+([^\n]+)", groups)[0].split(", ") == [
+    "global", "mainVideo", "textCreation", "text", "sticker", "audio", "videoLayer", "pipVideo"]
+catalog = between(order, "static let groups:", "static func items")
+assert ".global: EditorVideoMenuCatalog.globalTools.map" in catalog
+assert '.mainVideo: [photoDuration] + video.filter { $0.command != .video(.delete) }' in catalog
+assert ".pipVideo: [photoDuration] + video" in catalog
+assert ".text: [addText, extra(.splitText, .split," in catalog and "+ textTools + [duplicate, delete, more]" in catalog
+expected = {
+    "textCreation": ["autoCaptions", "translateCaptions", "manageTranslationGroups", "importSrt", "exportSrt", "autoCaptionsAndTranslation"],
+    "sticker": ["changeSticker", "transformSticker", "animateSticker", "bringToFront"],
+    "audio": ["splitAudio", "speedAudio", "volumeAudio", "fadeAudio", "unlink", "relink", "voiceNoise", "alignAudio"],
+    "videoLayer": ["addPip", "layout", "manageLayers"],
+}
+for group, ids in expected.items():
+    part = re.split(r"\n\s*\.\w+:|\n\s*\]", catalog.split(f".{group}:", 1)[1], 1)[0]
+    assert re.findall(r"extra\(\.(\w+),", part) == ids, group
+
+assert '"primary." + tool.rawValue' in order and '"video." + tool.rawValue' in order and '"text." + tool.rawValue' in order
+assert "JSONDecoder().decode([String: [String]].self" in order and "JSONEncoder().encode(updated)" in order
+assert "seen.insert(id).inserted" in order and "ordered + catalog.filter" in order
+assert '@AppStorage(EditorToolOrder.preferenceKey)' in editor
+assert '.onChange(of: toolOrderData, initial: true)' in editor
+assert "ForEach(toolOrder.items(.global))" in video and "chooseTool(title)" in video
+assert "selectedVideoDelete), selectedTrack == nil, let clip = selectedClip" in video
+assert "ForEach(toolOrder.items(layer == nil ? .mainVideo : .pipVideo))" in video
+assert "clip.isStillImage || isLegacyPhotoCandidate(clip)" in video
+assert "performSharedVideoTool(tool, clip: clip, layer: layer)" in video
+assert "ForEach(toolOrder.items(.videoLayer))" in video
+assert "ForEach(toolOrder.items(.textCreation))" in layers
+assert "ForEach(toolOrder.items(isText ? .text : .sticker))" in layers
+assert "SubtitleTranslationSupport.isAvailable" in layers
+assert "ForEach(toolOrder.items(.audio))" in audio
+assert "if !linked, let owner = project.detachedOriginalOwner(for: cue)" in audio
+assert "NavigationLink { EditorToolOrderSettingsView() }" in home
+assert ".onMove { from, to in" in order and ".environment(\\.editMode, .constant(.active))" in order
+assert "stored = Data()" in order and "data(replacing: group, with: nil)" in order
+assert "EditorToolOrder.swift in Sources" in (ios / "VideoEditApp.xcodeproj/project.pbxproj").read_text()
+assert len(re.findall(r"@AppStorage\(EditorToolOrder.preferenceKey\)", order)) == 2
+assert "editor.tools.customOrder.v1" in android_order
+assert "private val resolved" in android_order
+assert "(stored.mapNotNull(byID::get) + defaults).distinct()" in android_order
+assert "AndroidToolOrderDialog(toolOrder" in main
+assert "AndroidToolOrder.decode(preferences.getString(" in main
+assert "putString(AndroidToolOrder.PREFERENCE_KEY, order.encode())" in main
+assert main.count("AdvancedEditorTools(project, selected, playhead, repository, toolOrder") == 2
+assert main.count("toolPanel(project, selected, activeTool, toolOrder") == 2
+assert "toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT)" in main
+assert "toolOrder.items(AndroidToolOrderGroup.VIDEO)" in main
+assert "toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
+assert "detectDragGestures" in android_order and "change.consume()" in android_order
+assert "draft.replacing(active, null)" in android_order
+android_defaults = {
+    "GLOBAL": "EDIT SPEED ADD EFFECTS VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE AUDIO STICKER PIP SMART PROXY CAPTIONS TRANSLATION",
+    "VIDEO": "TRIM_START SPLIT TRIM_END DUPLICATE DELETE",
+    "TEXT": "INPUT STYLE COLOR FONT ALIGNMENT ANIMATION KEYFRAMES TIME",
+    "STICKER": "ADJUST ANIMATION KEYFRAMES TIME",
+}
+for group, ids in android_defaults.items():
+    line = next(line for line in android_order.splitlines() if line.strip().startswith(group + "(R.string.tool_order_group_"))
+    assert re.findall(r"AndroidToolbarTool\.(\w+)", line) == ids.split()
+    assert len(ids.split()) == len(set(ids.split()))
+refs = set(re.findall(r"R.string.(tool_order_\w+)", android_order + main))
+for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
+    keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "tool_order.xml").getroot()}
+    assert refs == keys.keys() and all(keys.values()), locale
+
+# 참조 정규화 모델: 저장 순서는 보존, 삭제/중복 제외, 신규 항목은 마지막에 추가.
+# 실제 플랫폼 구현의 단위 테스트는 SDK 환경에서 별도 실행한다.
+rng = random.Random(53)
+count = 0
+for ids in android_defaults.values():
+    defaults = ids.split()
+    for _ in range(256):
+        stored = rng.choices(defaults + ["obsolete"], k=rng.randrange(0, 2*len(defaults)+1))
+        known = list(dict.fromkeys(x for x in stored if x in defaults))
+        normalized = known + [x for x in defaults if x not in known]
+        assert sorted(normalized) == sorted(defaults)
+        assert normalized[:len(known)] == known
+        assert list(dict.fromkeys(normalized + defaults + ["NEW"])) == normalized + ["NEW"]
+        count += 1
+tests = (ios / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
+assert "testToolOrderPreservesIndependentGroupsAndRestoresDefaults" in tests
+assert "testToolOrderRemovesUnknownAndDuplicateIDsAndAppendsAddedTools" in tests
+assert (android.parent / "test/java/com/jongseowon/frameeditor/EditorToolOrderTest.kt").is_file()
+print(f"QA-53 all tool-order groups, default ownership, settings routes, 7 Android locales, {count} reference order cases and unit test registration: OK; platform runtime separate.")

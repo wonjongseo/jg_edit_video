@@ -46,6 +46,7 @@ import java.util.concurrent.Executors
 @Composable
 internal fun AdvancedEditorTools(
     project: EditProject, selected: EditClip?, playhead: Float, repository: ProjectRepository,
+    toolOrder: AndroidToolOrder,
     pause: () -> Unit, commit: (EditProject) -> Unit, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
     onExport: (EditProject) -> Unit, exportRequested: Boolean, closeExport: () -> Unit,
     requestedAudio: String?, clearAudioRequest: () -> Unit, requestedPip: String?, clearPipRequest: () -> Unit,
@@ -162,18 +163,44 @@ internal fun AdvancedEditorTools(
     LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; tool = "오디오"; clearAudioRequest() } }
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        TextButton(enabled = selected != null, onClick = { basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
-        TextButton(enabled = selected != null, onClick = { basicTool("속도") }) { AppliedToolText("속도", selected?.isToolApplied("속도") == true) }
-        TextButton(onClick = onImport) { Text("추가", fontSize = 12.sp) }
-        listOf("효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "역재생", "오디오", "스티커", "PIP", SmartMode.SECTION_TITLE, "프록시", "자동 자막", "번역").forEach { name ->
-            val global = name in listOf("오디오", "스티커", "PIP")
-            TextButton(enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) && (name !in listOf("프록시", "역재생", SmartMode.SECTION_TITLE) || selected?.isImage != true), onClick = {
-                if (name == "역재생") { reverseRetry = null; reverseRetryMessage = null }
-                pause(); basicTool(""); tool = name
-            }) {
-                if (name in listOf("효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임", "역재생")) {
-                    AppliedToolText(name, selected?.isToolApplied(name) == true)
-                } else Text(name, fontSize = 12.sp)
+        toolOrder.items(AndroidToolOrderGroup.GLOBAL).forEach { entry ->
+            when (entry) {
+                AndroidToolbarTool.EDIT -> TextButton(enabled = selected != null, onClick = { basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
+                AndroidToolbarTool.SPEED -> TextButton(enabled = selected != null, onClick = { basicTool("속도") }) { AppliedToolText("속도", selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.ADD -> TextButton(onClick = onImport) { Text("추가", fontSize = 12.sp) }
+                else -> {
+                    val name = when (entry) {
+                        AndroidToolbarTool.EFFECTS -> "효과"
+                        AndroidToolbarTool.VOLUME -> "음량"
+                        AndroidToolbarTool.ANIMATION -> "애니메이션"
+                        AndroidToolbarTool.TRANSITION -> "화면전환"
+                        AndroidToolbarTool.MASK -> "마스크"
+                        AndroidToolbarTool.PAN_ZOOM -> "Pan & Zoom"
+                        AndroidToolbarTool.KEYFRAMES -> "키프레임"
+                        AndroidToolbarTool.REVERSE -> "역재생"
+                        AndroidToolbarTool.AUDIO -> "오디오"
+                        AndroidToolbarTool.STICKER -> "스티커"
+                        AndroidToolbarTool.PIP -> "PIP"
+                        AndroidToolbarTool.SMART -> SmartMode.SECTION_TITLE
+                        AndroidToolbarTool.PROXY -> "프록시"
+                        AndroidToolbarTool.CAPTIONS -> "자동 자막"
+                        AndroidToolbarTool.TRANSLATION -> "번역"
+                        else -> return@forEach
+                    }
+                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP)
+                    TextButton(enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
+                        (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
+                        if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
+                        pause(); basicTool(""); tool = name
+                    }) {
+                        when (entry) {
+                            AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
+                            AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
+                            AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AppliedToolText(name, selected?.isToolApplied(name) == true)
+                            else -> Text(name, fontSize = 12.sp)
+                        }
+                    }
+                }
             }
         }
     }

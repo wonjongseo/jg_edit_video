@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_order_title">Ordre des outils</string>
+    <string name="tool_order_hint">Faites glisser les poignées pour changer l’ordre. Certains outils ne sont affichés que pour les sélections adaptées.</string>
+    <string name="tool_order_reset">Rétablir l’ordre par défaut</string>
+    <string name="tool_order_reset_all">Tout réinitialiser</string>
+    <string name="tool_order_done">Terminé</string>
+    <string name="tool_order_move_up">Monter</string>
+    <string name="tool_order_move_down">Descendre</string>
+    <string name="tool_order_group_global">Tous les outils</string>
+    <string name="tool_order_group_video">Modifier la vidéo</string>
+    <string name="tool_order_group_text">Modifier le texte</string>
+    <string name="tool_order_group_sticker">Modifier le sticker</string>
+    <string name="tool_order_edit">Modifier</string>
+    <string name="tool_order_speed">Vitesse</string>
+    <string name="tool_order_add">Ajouter</string>
+    <string name="tool_order_effects">Effets</string>
+    <string name="tool_order_volume">Volume</string>
+    <string name="tool_order_animation">Animation</string>
+    <string name="tool_order_transition">Transition</string>
+    <string name="tool_order_mask">Masque</string>
+    <string name="tool_order_pan_zoom">Panoramique et zoom</string>
+    <string name="tool_order_keyframes">Images clés</string>
+    <string name="tool_order_reverse">Inverser</string>
+    <string name="tool_order_audio">Audio</string>
+    <string name="tool_order_sticker">Stickers</string>
+    <string name="tool_order_pip">Calques vidéo</string>
+    <string name="tool_order_smart">Montage basé sur l’analyse</string>
+    <string name="tool_order_proxy">Aperçu proxy</string>
+    <string name="tool_order_captions">Sous-titres automatiques</string>
+    <string name="tool_order_translation">Traduction</string>
+    <string name="tool_order_split">Scinder</string>
+    <string name="tool_order_duplicate">Dupliquer</string>
+    <string name="tool_order_delete">Supprimer</string>
+    <string name="tool_order_input">Saisie</string>
+    <string name="tool_order_style">Style</string>
+    <string name="tool_order_color">Couleur</string>
+    <string name="tool_order_font">Police</string>
+    <string name="tool_order_alignment">Trier</string>
+    <string name="tool_order_time">Temps</string>
+    <string name="tool_order_adjust">Ajuster</string>
+    <string name="tool_order_trim_start">Couper le début</string>
+    <string name="tool_order_trim_end">Couper la fin</string>
+</resources>

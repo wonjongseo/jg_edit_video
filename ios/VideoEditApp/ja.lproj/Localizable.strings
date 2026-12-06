@@ -1982,6 +1982,7 @@
 "ui.reset_size" = "既定サイズに戻す";
 "ui.reset_this_clip_s_keyframes" = "このクリップのキーフレームをリセットしますか？";
 "ui.reset_this_item" = "この項目をリセット";
+"ui.reset_tool_order" = "既定の順序に戻す";
 "ui.reset_transform_and_keyframes" = "変形・キーフレームをリセット";
 "ui.resize" = " サイズ調整";
 "ui.resize_preview_and_editing_area_width" = "プレビューと編集領域の幅を調整";
@@ -2570,6 +2571,8 @@
 "ui.toggle_visibility" = "表示を切り替え";
 "ui.tokyo_tower" = "東京タワー";
 "ui.tonal" = "トーナル";
+"ui.tool_order" = "ツールの並び替え";
+"ui.tool_order_hint" = "ハンドルをドラッグして順序を変更します。一部のツールは対象を選択した場合にのみ表示されます。";
 "ui.top_1b27b0" = "上側";
 "ui.top_bottom_split" = "上下2分割";
 "ui.top_e0bebb" = "上";

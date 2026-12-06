@@ -746,6 +746,9 @@ struct FrameSettingsView: View {
                 }.disabled(!keyframeSnap)
                 Toggle(AppString.lockAspectRatio.localized, isOn: $aspectLocked)
                 Toggle(AppString.rememberToolScrollPosition.localized, isOn: $rememberToolScroll)
+                NavigationLink { EditorToolOrderSettingsView() } label: {
+                    Label(AppString.toolOrder.localized, systemImage: "list.bullet")
+                }
                 Button { showDefaults = true } label: {
                     HStack {
                         Label(AppString.defaultTemplate.localized, systemImage: "rectangle.stack")

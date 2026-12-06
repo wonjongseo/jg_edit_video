@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_order_title">Customize tool order</string>
+    <string name="tool_order_hint">Drag the handles to change the order. Some tools appear only for applicable selections.</string>
+    <string name="tool_order_reset">Reset to default order</string>
+    <string name="tool_order_reset_all">Reset all</string>
+    <string name="tool_order_done">Done</string>
+    <string name="tool_order_move_up">Move up</string>
+    <string name="tool_order_move_down">Move down</string>
+    <string name="tool_order_group_global">All tools</string>
+    <string name="tool_order_group_video">Edit video</string>
+    <string name="tool_order_group_text">Edit text</string>
+    <string name="tool_order_group_sticker">Edit sticker</string>
+    <string name="tool_order_edit">Edit</string>
+    <string name="tool_order_speed">Speed</string>
+    <string name="tool_order_add">Add</string>
+    <string name="tool_order_effects">Effects</string>
+    <string name="tool_order_volume">Volume</string>
+    <string name="tool_order_animation">Animation</string>
+    <string name="tool_order_transition">Transition</string>
+    <string name="tool_order_mask">Mask</string>
+    <string name="tool_order_pan_zoom">Pan &amp; Zoom</string>
+    <string name="tool_order_keyframes">Keyframes</string>
+    <string name="tool_order_reverse">Reverse</string>
+    <string name="tool_order_audio">Audio</string>
+    <string name="tool_order_sticker">Stickers</string>
+    <string name="tool_order_pip">Video layers</string>
+    <string name="tool_order_smart">Analysis-based editing</string>
+    <string name="tool_order_proxy">Proxy preview</string>
+    <string name="tool_order_captions">Auto captions</string>
+    <string name="tool_order_translation">Translation</string>
+    <string name="tool_order_split">Split</string>
+    <string name="tool_order_duplicate">Duplicate</string>
+    <string name="tool_order_delete">Delete</string>
+    <string name="tool_order_input">Input</string>
+    <string name="tool_order_style">Style</string>
+    <string name="tool_order_color">Color</string>
+    <string name="tool_order_font">Font</string>
+    <string name="tool_order_alignment">Sort</string>
+    <string name="tool_order_time">Time</string>
+    <string name="tool_order_adjust">Adjust</string>
+    <string name="tool_order_trim_start">Trim start</string>
+    <string name="tool_order_trim_end">Trim end</string>
+</resources>

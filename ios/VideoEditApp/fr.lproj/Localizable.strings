@@ -1982,6 +1982,7 @@
 "ui.reset_size" = "Rétablir la taille";
 "ui.reset_this_clip_s_keyframes" = "Réinitialiser les images clés de ce clip ?";
 "ui.reset_this_item" = "Réinitialiser cet élément";
+"ui.reset_tool_order" = "Rétablir l’ordre par défaut";
 "ui.reset_transform_and_keyframes" = "Réinitialiser transformation et clés";
 "ui.resize" = " Redimensionner";
 "ui.resize_preview_and_editing_area_width" = "Ajuster la largeur de l’aperçu et du montage";
@@ -2570,6 +2571,8 @@
 "ui.toggle_visibility" = "Basculer la visibilité";
 "ui.tokyo_tower" = "Tour de Tokyo";
 "ui.tonal" = "Tonal";
+"ui.tool_order" = "Ordre des outils";
+"ui.tool_order_hint" = "Faites glisser les poignées pour changer l’ordre. Certains outils ne sont affichés que pour les sélections adaptées.";
 "ui.top_1b27b0" = "Haut";
 "ui.top_bottom_split" = "Division haut-bas";
 "ui.top_e0bebb" = "Haut";

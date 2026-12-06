@@ -251,6 +251,8 @@ struct EditorView: View {
     @AppStorage("editor.preview.aspectLocked") var previewAspectLocked = true
     @AppStorage("editor.clip.tapOpensTools") var clipTapOpensTools = false
     @AppStorage("editor.tools.rememberScroll") var rememberToolScroll = true
+    @AppStorage(EditorToolOrder.preferenceKey) var toolOrderData = Data()
+    @State var toolOrder = EditorToolOrder(data: UserDefaults.standard.data(forKey: EditorToolOrder.preferenceKey) ?? Data())
     @State var showEditorPreferences = false
     @State var addingVideoLayer = false
     @State var pendingVideoLayout: VideoLayoutPreset = .free
@@ -596,6 +598,7 @@ struct EditorView: View {
                 }
             }
             .onChange(of: rememberToolScroll) { _, _ in browseMemory.clearToolOffsets() }
+            .onChange(of: toolOrderData, initial: true) { _, data in toolOrder = EditorToolOrder(data: data) }
             .onChange(of: mainClipTool) { _, tool in
                 if tool != .rotation { discardMainClipRotationDraft() }
             }

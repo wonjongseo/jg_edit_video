@@ -187,6 +187,8 @@ private fun FrameApp() {
     val preferences = remember { context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE) }
     var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", false)) }
     var showPreferences by remember { mutableStateOf(false) }
+    var showToolOrder by remember { mutableStateOf(false) }
+    var toolOrder by remember { mutableStateOf(AndroidToolOrder.decode(preferences.getString(AndroidToolOrder.PREFERENCE_KEY, null))) }
     var snapStrength by remember { mutableStateOf(runCatching { SnapStrength.valueOf(preferences.getString("keyframeSnap", "NORMAL") ?: "NORMAL") }.getOrDefault(SnapStrength.NORMAL)) }
     val projects = remember { mutableStateListOf<EditProject>().apply { addAll(repository.projects()) } }
     var current by remember { mutableStateOf<EditProject?>(null) }
@@ -260,6 +262,7 @@ private fun FrameApp() {
                 landscape = landscape,
                 clipTapOpensTools = clipTapOpensTools,
                 snapStrength = snapStrength,
+                toolOrder = toolOrder,
                 exportSuspended = exporting,
                 onPreferences = { showPreferences = true },
                 onBack = { current?.let(repository::save); projects.clear(); projects.addAll(repository.projects()); current = null },
@@ -303,12 +306,19 @@ private fun FrameApp() {
                     })
                 }
                 Text("끄면 클립 선택만 하고 편집 버튼을 눌러 도구를 엽니다.", color = SecondaryText, fontSize = 12.sp)
+                TextButton(onClick = { showPreferences = false; showToolOrder = true }) {
+                    Text(context.getString(R.string.tool_order_title))
+                }
                 Text("키프레임 스냅 감도")
                 Row(Modifier.horizontalScroll(rememberScrollState())) { SnapStrength.entries.forEach { strength ->
                     androidx.compose.material3.FilterChip(selected = snapStrength == strength, onClick = { snapStrength = strength; preferences.edit().putString("keyframeSnap", strength.name).apply() }, label = { Text(when(strength) { SnapStrength.OFF -> "끄기"; SnapStrength.WEAK -> "약함"; SnapStrength.NORMAL -> "보통"; SnapStrength.STRONG -> "강함" }) })
                 } }
             } }, confirmButton = { TextButton(onClick = { showPreferences = false }) { Text("완료") } },
         )
+        if (showToolOrder) AndroidToolOrderDialog(toolOrder, onChange = { order ->
+            toolOrder = order
+            preferences.edit().putString(AndroidToolOrder.PREFERENCE_KEY, order.encode()).apply()
+        }, onClose = { showToolOrder = false; showPreferences = true })
         if (importing || savingExport) AlertDialog(onDismissRequest = {}, title = { Text(if (importing) "미디어 가져오기" else "영상 파일 저장") },
             text = { CircularProgressIndicator(color = Accent) }, confirmButton = {})
         if (exporting) AlertDialog(
@@ -471,6 +481,7 @@ private fun EditorScreen(
     landscape: Boolean,
     clipTapOpensTools: Boolean,
     snapStrength: SnapStrength,
+    toolOrder: AndroidToolOrder,
     exportSuspended: Boolean,
     onPreferences: () -> Unit,
     onBack: () -> Unit,
@@ -839,7 +850,19 @@ private fun EditorScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (if (draft.sticker) listOf("입력" to "↔", "애니메이션" to "◌", "키프레임" to "◇", "시간" to "◷") else listOf("입력" to "⌨", "스타일" to "✦", "색상" to "◉", "글꼴" to "Aa", "정렬" to "☰", "애니메이션" to "◌", "키프레임" to "◇", "시간" to "◷")).forEach { (tab, icon) ->
+                    toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT).forEach { entry ->
+                        val (tab, icon) = when (entry) {
+                            AndroidToolbarTool.ADJUST -> "입력" to "↔"
+                            AndroidToolbarTool.INPUT -> "입력" to "⌨"
+                            AndroidToolbarTool.STYLE -> "스타일" to "✦"
+                            AndroidToolbarTool.COLOR -> "색상" to "◉"
+                            AndroidToolbarTool.FONT -> "글꼴" to "Aa"
+                            AndroidToolbarTool.ALIGNMENT -> "정렬" to "☰"
+                            AndroidToolbarTool.ANIMATION -> "애니메이션" to "◌"
+                            AndroidToolbarTool.KEYFRAMES -> "키프레임" to "◇"
+                            AndroidToolbarTool.TIME -> "시간" to "◷"
+                            else -> return@forEach
+                        }
                         val active = textTab == tab
                         Column(Modifier.clip(RoundedCornerShape(10.dp))
                             .background(if (active) Accent.copy(alpha = 0.14f) else Color.Transparent)
@@ -1102,7 +1125,7 @@ private fun EditorScreen(
                 }, onRedo = {
                     if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
                 }, onExport = { requestExport = true })
-                AdvancedEditorTools(project, selected, playhead, repository, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
+                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
                 timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
@@ -1112,7 +1135,7 @@ private fun EditorScreen(
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     modifier = Modifier.weight(1f))
-                toolPanel(project, selected, activeTool, onTool = { activeTool = it }, onImport = onImport, onSplit = {
+                toolPanel(project, selected, activeTool, toolOrder, onTool = { activeTool = it }, onImport = onImport, onSplit = {
                     selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
                 }, onDuplicate = { selected?.let { clip ->
                     val i = project.clips.indexOf(clip)
@@ -1139,7 +1162,7 @@ private fun EditorScreen(
         }, onExport = { requestExport = true })
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) })
         playbackControls(player, showPause, playhead, project, previewClip, onSeek = seekToTimeline)
-        AdvancedEditorTools(project, selected, playhead, repository, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
         timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
@@ -1149,7 +1172,7 @@ private fun EditorScreen(
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
             modifier = Modifier.fillMaxWidth().weight(0.75f))
-        toolPanel(project, selected, activeTool, onTool = { activeTool = it }, onImport = onImport, onSplit = {
+        toolPanel(project, selected, activeTool, toolOrder, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
         }, onDuplicate = { selected?.let { clip ->
                     val i = project.clips.indexOf(clip)
@@ -1696,6 +1719,7 @@ private fun toolPanel(
     project: EditProject,
     selected: EditClip?,
     activeTool: String,
+    toolOrder: AndroidToolOrder,
     onTool: (String) -> Unit,
     onImport: () -> Unit,
     onSplit: () -> Unit,
@@ -1711,11 +1735,16 @@ private fun toolPanel(
     Column(Modifier.fillMaxWidth().background(Background).padding(top = 6.dp, bottom = if (landscape) 6.dp else 14.dp)) {
         AnimatedVisibility(activeTool == "편집" && selected != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
-                Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("분할", fontSize = 10.sp) }
-                Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
-                IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
-                IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
+                toolOrder.items(AndroidToolOrderGroup.VIDEO).forEach { entry ->
+                    when (entry) {
+                        AndroidToolbarTool.TRIM_START -> Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
+                        AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("분할", fontSize = 10.sp) }
+                        AndroidToolbarTool.TRIM_END -> Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
+                        AndroidToolbarTool.DUPLICATE -> IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
+                        AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
+                        else -> Unit
+                    }
+                }
             }
         }
         AnimatedVisibility(activeTool == "속도" && selected != null) {

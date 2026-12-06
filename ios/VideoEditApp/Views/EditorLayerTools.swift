@@ -406,38 +406,55 @@ extension EditorView {
 
     var textCreationPanel: some View {
         EditorSingleRowActions(back: { leaveContextualTools() }, memory: browseMemory, scope: "track.text.create") {
-                mainClipAction(.addText, icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
-                    .disabled(project.duration <= 0)
-                mainClipAction(generatingCaptions ? AppString.generating.rawValue : AppString.autoCaptions.rawValue, icon: "captions.bubble") {
+            ForEach(toolOrder.items(.textCreation)) { item in
+                textCreationAction(item.command)
+            }
+        }.accessibilityIdentifier("editor.textCreationPanel")
+    }
+
+    @ViewBuilder
+    private func textCreationAction(_ command: EditorToolbarCommand) -> some View {
+        switch command {
+        case .extra(.addText):
+            mainClipAction(.addText, icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
+                .disabled(project.duration <= 0)
+        case .extra(.autoCaptions):
+            mainClipAction(generatingCaptions ? AppString.generating.rawValue : AppString.autoCaptions.rawValue, icon: "captions.bubble") {
+                pendingCaptionLocale = nil; pendingCaptionRange = nil
+                captionLanguageTranslateAfter = false
+                showCaptionLanguagePicker = true
+            }.disabled(generatingCaptions || project.duration <= 0)
+        case .extra(.translateCaptions):
+            if SubtitleTranslationSupport.isAvailable {
+                mainClipAction(.translateCaptions, icon: "character.bubble") { openSubtitleTranslation() }
+                    .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
+            } else {
+                #if targetEnvironment(macCatalyst)
+                mainClipAction(.translateCaptions, icon: "character.bubble") { openSubtitleTranslation() }
+                    .accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
+                #else
+                mainClipAction(.translateCaptions, icon: "character.bubble") {}
+                    .disabled(true).accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
+                #endif
+            }
+        case .extra(.manageTranslationGroups):
+            mainClipAction(.manageTranslationGroups, icon: "rectangle.stack") { openSubtitleGroups() }
+        case .extra(.importSrt):
+            mainClipAction(.importSrt, icon: "square.and.arrow.down") { showSubtitleImporter = true }
+                .disabled(project.duration <= 0)
+        case .extra(.exportSrt):
+            mainClipAction(.exportSrt, icon: "square.and.arrow.up") { saveTextSRT() }
+                .disabled(!project.canvasOverlays.contains { $0.text != nil })
+        case .extra(.autoCaptionsAndTranslation):
+            if SubtitleTranslationSupport.isAvailable {
+                mainClipAction(.autoCaptionsAndTranslation, icon: "captions.bubble.fill") {
                     pendingCaptionLocale = nil; pendingCaptionRange = nil
-                    captionLanguageTranslateAfter = false
+                    captionLanguageTranslateAfter = true
                     showCaptionLanguagePicker = true
                 }.disabled(generatingCaptions || project.duration <= 0)
-                if SubtitleTranslationSupport.isAvailable {
-                    mainClipAction(.translateCaptions, icon: "character.bubble") { openSubtitleTranslation() }
-                        .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
-                } else {
-                    #if targetEnvironment(macCatalyst)
-                    mainClipAction(.translateCaptions, icon: "character.bubble") { openSubtitleTranslation() }
-                        .accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
-                    #else
-                    mainClipAction(.translateCaptions, icon: "character.bubble") {}
-                        .disabled(true).accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
-                    #endif
-                }
-                mainClipAction(.manageTranslationGroups, icon: "rectangle.stack") { openSubtitleGroups() }
-                mainClipAction(.importSrt, icon: "square.and.arrow.down") { showSubtitleImporter = true }
-                    .disabled(project.duration <= 0)
-                mainClipAction(.exportSrt, icon: "square.and.arrow.up") { saveTextSRT() }
-                    .disabled(!project.canvasOverlays.contains { $0.text != nil })
-                if SubtitleTranslationSupport.isAvailable {
-                    mainClipAction(.autoCaptionsAndTranslation, icon: "captions.bubble.fill") {
-                        pendingCaptionLocale = nil; pendingCaptionRange = nil
-                        captionLanguageTranslateAfter = true
-                        showCaptionLanguagePicker = true
-                    }.disabled(generatingCaptions || project.duration <= 0)
-                }
-        }.accessibilityIdentifier("editor.textCreationPanel")
+            }
+        default: EmptyView()
+        }
     }
 
     func splitContextualText(_ item: CanvasOverlay) {
@@ -501,33 +518,44 @@ extension EditorView {
                 }.padding(.horizontal, 10).padding(.vertical, 2)
             } else {
                 EditorSingleRowActions(back: { returnToGeneralToolsKeepingSelection() }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope(isText ? "text" : "sticker",id:item.id)) {
-                    if isText {
-                    mainClipAction(.addText, icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
-                        .disabled(project.duration <= 0)
-                    mainClipAction(.split, icon: "scissors") { splitContextualText(item) }
-                        .disabled(!editable || !item.canSplitText(at: playhead, duration: project.duration) ||
-                                  overlayDraftMode || trackingOverlay || generatingCaptions || timelineScrubActive ||
-                                  scrubStart != nil || trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil)
-                    ForEach(SharedTextTool.allCases) { tool in
-                        mainClipAction(tool.displayTitle(editingExisting: true), icon: tool.displayIcon(editingExisting: true), applied: tool == .animation && item.hasAppliedOverlayAnimation) { beginTextMode(item, tab: tool.panelTab) }
-                            .disabled(!editable)
-                    }
-                    mainClipAction(.duplicate, icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
-                    mainClipAction(.delete, icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
-                    mainClipAction(.more_6e50be, icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
-                    } else {
-                    mainClipAction(.change, icon: "face.smiling", emphasized: true) { beginStickerMode(item, tab: .collection) }.disabled(!editable)
-                    mainClipAction(.transform, icon: "arrow.up.left.and.arrow.down.right") { beginStickerMode(item, tab: .stickerAdjust) }.disabled(!editable)
-                    mainClipAction(.animation, icon: "sparkles", applied: item.hasAppliedOverlayAnimation) { beginStickerMode(item, tab: .animation) }.disabled(!editable)
-                    mainClipAction(.duplicate, icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
-                    overlayOrderButton(item)
-                    mainClipAction(.delete, icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
-                    mainClipAction(.more_6e50be, icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
+                    ForEach(toolOrder.items(isText ? .text : .sticker)) { tool in
+                        orderedOverlayAction(tool.command, item: item, editable: editable)
                     }
                 }
             }
         }.background(AppTheme.background)
             .accessibilityIdentifier(isText ? "editor.textContextPanel" : "editor.stickerContextPanel")
+    }
+
+    @ViewBuilder
+    private func orderedOverlayAction(_ command: EditorToolbarCommand, item: CanvasOverlay, editable: Bool) -> some View {
+        switch command {
+        case .extra(.addText):
+            mainClipAction(.addText, icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
+                .disabled(project.duration <= 0)
+        case .extra(.splitText):
+            mainClipAction(.split, icon: "scissors") { splitContextualText(item) }
+                .disabled(!editable || !item.canSplitText(at: playhead, duration: project.duration) ||
+                          overlayDraftMode || trackingOverlay || generatingCaptions || timelineScrubActive ||
+                          scrubStart != nil || trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil)
+        case .text(let tool):
+            mainClipAction(tool.displayTitle(editingExisting: true), icon: tool.displayIcon(editingExisting: true), applied: tool == .animation && item.hasAppliedOverlayAnimation) { beginTextMode(item, tab: tool.panelTab) }
+                .disabled(!editable)
+        case .extra(.duplicate):
+            mainClipAction(.duplicate, icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
+        case .extra(.delete):
+            mainClipAction(.delete, icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
+        case .extra(.more):
+            mainClipAction(.more_6e50be, icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
+        case .extra(.changeSticker):
+            mainClipAction(.change, icon: "face.smiling", emphasized: true) { beginStickerMode(item, tab: .collection) }.disabled(!editable)
+        case .extra(.transformSticker):
+            mainClipAction(.transform, icon: "arrow.up.left.and.arrow.down.right") { beginStickerMode(item, tab: .stickerAdjust) }.disabled(!editable)
+        case .extra(.animateSticker):
+            mainClipAction(.animation, icon: "sparkles", applied: item.hasAppliedOverlayAnimation) { beginStickerMode(item, tab: .animation) }.disabled(!editable)
+        case .extra(.bringToFront): overlayOrderButton(item)
+        default: EmptyView()
+        }
     }
 
     func overlayTransformMenu(_ item: CanvasOverlay) -> some View {

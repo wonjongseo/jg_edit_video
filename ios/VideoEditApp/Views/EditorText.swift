@@ -11,7 +11,7 @@ import AudioToolbox
 import Vision
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
-enum SharedTextTool: String, CaseIterable, Identifiable {
+enum SharedTextTool: String, CaseIterable, Identifiable, Hashable {
     case input, style, font, color, background
     case spacing, outline, shadow, placement, advanced, animation
     var titleKey: AppString {

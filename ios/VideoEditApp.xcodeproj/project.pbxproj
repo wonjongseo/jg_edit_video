@@ -53,6 +53,7 @@
 		800000000000000000000004 /* EditorSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000004 /* EditorSessionState.swift */; };
 		800000000000000000000005 /* EditorDocumentPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000005 /* EditorDocumentPicker.swift */; };
 		800000000000000000000006 /* EditorBrowseState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000006 /* EditorBrowseState.swift */; };
+		800000000000000000000053 /* EditorToolOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000053 /* EditorToolOrder.swift */; };
 		800000000000000000000007 /* EditorFontBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000007 /* EditorFontBrowser.swift */; };
 		800000000000000000000008 /* EditorAudioComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000008 /* EditorAudioComponents.swift */; };
 		800000000000000000000009 /* EditorVideoComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000009 /* EditorVideoComponents.swift */; };
@@ -170,6 +171,7 @@
 		900000000000000000000004 /* EditorSessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSessionState.swift; sourceTree = "<group>"; };
 		900000000000000000000005 /* EditorDocumentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorDocumentPicker.swift; sourceTree = "<group>"; };
 		900000000000000000000006 /* EditorBrowseState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorBrowseState.swift; sourceTree = "<group>"; };
+		900000000000000000000053 /* EditorToolOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorToolOrder.swift; sourceTree = "<group>"; };
 		900000000000000000000007 /* EditorFontBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorFontBrowser.swift; sourceTree = "<group>"; };
 		900000000000000000000008 /* EditorAudioComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorAudioComponents.swift; sourceTree = "<group>"; };
 		900000000000000000000009 /* EditorVideoComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorVideoComponents.swift; sourceTree = "<group>"; };
@@ -353,6 +355,7 @@
 				900000000000000000000004 /* EditorSessionState.swift */,
 				900000000000000000000005 /* EditorDocumentPicker.swift */,
 				900000000000000000000006 /* EditorBrowseState.swift */,
+				900000000000000000000053 /* EditorToolOrder.swift */,
 				900000000000000000000007 /* EditorFontBrowser.swift */,
 				900000000000000000000008 /* EditorAudioComponents.swift */,
 				900000000000000000000009 /* EditorVideoComponents.swift */,
@@ -570,6 +573,7 @@
 				800000000000000000000004 /* EditorSessionState.swift in Sources */,
 				800000000000000000000005 /* EditorDocumentPicker.swift in Sources */,
 				800000000000000000000006 /* EditorBrowseState.swift in Sources */,
+				800000000000000000000053 /* EditorToolOrder.swift in Sources */,
 				800000000000000000000007 /* EditorFontBrowser.swift in Sources */,
 				800000000000000000000008 /* EditorAudioComponents.swift in Sources */,
 				800000000000000000000009 /* EditorVideoComponents.swift in Sources */,
