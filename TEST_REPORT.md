@@ -576,3 +576,10 @@
 - 정적 계약 `verify_timeline_runtime_stack.py`: 비인라인 실제 AnyView 경계, 순차 modifier, 행 ID, bridge 1×1, 기존 task·네이티브 제스처 유지 확인; 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh` exit 0 (7개 언어 3,059 키, RNNoise C 및 Python 계약 포함).
 - iPad 최적화 시뮬레이터 CI 등록. 기존 앱 호스트 XCTest의 단독/복합 프로젝트 반복 진입 및 probe/인식기 연결 해제, 원본 검사를 강화. 현재 Linux에는 Xcode/실기기 없음; 실제 SDK·재현 해결·제스처 검증 미실시.
 - 기능별 Google Sheets 03 편집 UI·재생 A10:I10, 04 타임라인·트랙 A8:I8 추가. 9열 데이터/드롭다운/줄바꿈 API 재조회 일치; 실제 화면 렌더 미검증. 성공여부는 미검증. 과거 결과 보존.
+
+
+## QA-60 — pcmDiskSettings 범위 오류 (2026-12-06)
+- main a3683b1의 사용자 Xcode 스크린샷과 QA-59 Apple CI job 146123813582에서 동일 컴파일 오류 확인. QA-59 정적 회귀 CI는 성공했으나 SDK 컴파일 실패로 XCTest 취소.
+- 수정 후 bash ios/scripts/run_static_regression.sh --baseline-ref origin/main exit 0 (7개 언어 3,060 키, 범위·호출 계약 및 RNNoise C 추론 포함).
+- testCaptionAudioConditionerPCMFile 및 기존 testNeuralSpeechPCMAndVideoContainer를 최적화 Development Lite iPad CI에 등록. 로컬 Linux에 Xcode/SDK 없음; 실제 Apple CI 결과·실기기 별도.
+- 기능별 시트 08 A3:I3, 19 A5:I5, 28 A6:I6 값/줄바꿈/상태 검증 규칙 API 재조회 일치. 실제 Google 화면 렌더 확인은 별도.

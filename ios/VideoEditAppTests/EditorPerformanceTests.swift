@@ -660,6 +660,53 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.canvasOverlays, [item])
     }
 
+    // 자막 전처리도 공통 CAF 설정으로 모노·스테레오 파일을 안전하게 다시 읽을 수 있어야 합니다.
+    func testCaptionAudioConditionerPCMFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        for rate in [44_100.0, 48_000.0] {
+            for channelCount in [AVAudioChannelCount(1), AVAudioChannelCount(2)] {
+                let source = folder.appendingPathComponent("input-\(Int(rate))-\(channelCount).caf")
+                let destination = folder.appendingPathComponent("conditioned-\(Int(rate))-\(channelCount).caf")
+                let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: channelCount))
+                let frames = AVAudioFrameCount(rate / 10)
+                let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+                buffer.frameLength = frames
+                let data = try XCTUnwrap(buffer.floatChannelData)
+                for channel in 0..<Int(channelCount) {
+                    for frame in 0..<Int(frames) {
+                        data[channel][frame] = 0.08 * Float(sin(2 * Double.pi * Double(220 + channel * 110) * Double(frame) / rate))
+                    }
+                }
+                let diskFormat = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32,
+                    sampleRate: rate, channels: channelCount, interleaved: true))
+                do {
+                    let file = try AVAudioFile(forWriting: source, settings: diskFormat.settings,
+                                               commonFormat: .pcmFormatFloat32, interleaved: false)
+                    try file.write(from: buffer)
+                }
+                let original = try Data(contentsOf: source)
+                XCTAssertTrue(try CaptionAudioConditioner.render(source: source, destination: destination))
+                let output = try AVAudioFile(forReading: destination, commonFormat: .pcmFormatFloat32, interleaved: false)
+                XCTAssertEqual(output.processingFormat.sampleRate, rate)
+                XCTAssertEqual(output.processingFormat.channelCount, channelCount)
+                XCTAssertEqual(output.length, AVAudioFramePosition(frames))
+                let decoded = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: output.processingFormat, frameCapacity: frames))
+                try output.read(into: decoded)
+                let samples = try XCTUnwrap(decoded.floatChannelData)
+                XCTAssertEqual(decoded.frameLength, frames)
+                for channel in 0..<Int(channelCount) {
+                    let values = UnsafeBufferPointer(start: samples[channel], count: Int(decoded.frameLength))
+                    XCTAssertTrue(values.allSatisfy { $0.isFinite })
+                    XCTAssertTrue(values.contains { abs($0) > 0.001 })
+                }
+                XCTAssertEqual(try Data(contentsOf: source), original)
+            }
+        }
+    }
+
     @MainActor
     func testNeuralSpeechPCMAndVideoContainer() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -671,7 +718,13 @@ final class EditorPerformanceTests: XCTestCase {
         buffer.frameLength = 44_100
         let channels = try XCTUnwrap(buffer.floatChannelData)
         for c in 0..<2 { for i in 0..<44_100 { channels[c][i] = 0.15 * Float(sin(Double(i) * 0.03)) } }
-        do { let file = try AVAudioFile(forWriting: audioURL, settings: format.settings); try file.write(from: buffer) }
+        let diskFormat = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32,
+            sampleRate: 44_100, channels: 2, interleaved: true))
+        do {
+            let file = try AVAudioFile(forWriting: audioURL, settings: diskFormat.settings,
+                                       commonFormat: .pcmFormatFloat32, interleaved: false)
+            try file.write(from: buffer)
+        }
         let sourceData = try Data(contentsOf: audioURL)
         let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
         let video = AVURLAsset(url: sample), audio = AVURLAsset(url: audioURL)

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """QA-59 source contracts; UIKit/AVFoundation/SwiftUI runtime checks need Apple SDK."""
 from pathlib import Path
+import re
 app = Path(__file__).resolve().parents[1] / "VideoEditApp"
 def read(name): return (app / name).read_text()
 project = read("Models/Project.swift")
@@ -26,7 +27,21 @@ assert "showsOriginalWithGain: false" in read("Views/EditorTimeline.swift") and 
 assert "AudioWaveformGain" in read("Models/AudioTimelineModels.swift")
 media = read("Views/EditorMediaServices.swift")
 assert "decodeSource(source, to: decoded)" in media and "CMBlockBufferCopyDataBytes" in media
-assert "pcmDiskSettings(format)" in media and "AVLinearPCMIsNonInterleaved: false" in media
+# The shared PCM configuration must be at file scope, not an instance member
+# of NeuralSpeechRenderer (QA-60: Xcode could not resolve it in CaptionAudioConditioner).
+assert re.search(r"(?m)^private enum PCMFileSettings \{\n    static func interleavedFloat32\(", media)
+assert "pcmDiskSettings(" not in media
+caption = media.split("enum CaptionAudioConditioner {", 1)[1].split("\n}\n", 1)[0]
+neural = media.split("actor NeuralSpeechRenderer {", 1)[1].split("\n}\n", 1)[0]
+assert caption.count("PCMFileSettings.interleavedFloat32(") == 1
+assert neural.count("PCMFileSettings.interleavedFloat32(") == 3
+assert "AVLinearPCMIsNonInterleaved: false" in media
+assert "AVLinearPCMIsFloatKey: true" in media
+root = app.parents[1]
+assert "func testCaptionAudioConditionerPCMFile()" in (root / "ios/VideoEditAppTests/EditorPerformanceTests.swift").read_text()
+workflow = (root / ".github/workflows/apple-localization.yml").read_text()
+assert "fix/apple-audio-pcm-scope" in workflow
+assert "-only-testing:VideoEditAppTests/EditorPerformanceTests/testCaptionAudioConditionerPCMFile" in workflow
 assert "try Task.checkCancellation()" in media
 audio = read("Views/EditorAudio.swift").split("func applyNeuralSpeech", 1)[1]
 assert audio.count("guard commitEditorChange(next) else { return }") == 2

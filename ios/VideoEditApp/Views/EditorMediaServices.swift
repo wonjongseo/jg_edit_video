@@ -747,6 +747,16 @@ enum CaptionRecognitionPolicy {
     }
 }
 
+// 자동 자막과 RNNoise가 공유하는 CAF 파일 설정. 처리 버퍼는 planar Float32로 유지합니다.
+private enum PCMFileSettings {
+    static func interleavedFloat32(_ format: AVAudioFormat) -> [String: Any] {
+        [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.sampleRate,
+         AVNumberOfChannelsKey: Int(format.channelCount), AVLinearPCMBitDepthKey: 32,
+         AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
+         AVLinearPCMIsNonInterleaved: false]
+    }
+}
+
 // Speech-only preprocessing: no changes to the project's original audio or timeline.
 // A bounded 45-second chunk is read twice with small buffers; no external models or APIs.
 enum CaptionAudioConditioner {
@@ -821,7 +831,7 @@ enum CaptionAudioConditioner {
         guard input.length < Int64.max / Int64(max(1, channels * 4)) - 64 * 1024 * 1024 else { throw AudioPitchError.unsupported }
         try VideoExporter.checkAvailableSpace(destination.deletingLastPathComponent(),
             minimum: input.length * Int64(channels * 4) + 64 * 1024 * 1024)
-        let output = try AVAudioFile(forWriting: destination, settings: pcmDiskSettings(format),
+        let output = try AVAudioFile(forWriting: destination, settings: PCMFileSettings.interleavedFloat32(format),
                                      commonFormat: .pcmFormatFloat32, interleaved: false)
         var index = 0
         var previousGate: Float = 1
@@ -1501,14 +1511,6 @@ final class SpeechFileWriter {
 actor NeuralSpeechRenderer {
     static let shared = NeuralSpeechRenderer()
 
-    private func pcmDiskSettings(_ format: AVAudioFormat) -> [String: Any] {
-        // CAF storage is interleaved; AVAudioFile converts it to planar Float32 for RNNoise.
-        [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.sampleRate,
-         AVNumberOfChannelsKey: Int(format.channelCount), AVLinearPCMBitDepthKey: 32,
-         AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
-         AVLinearPCMIsNonInterleaved: false]
-    }
-
     private func decodeSource(_ source: URL, to destination: URL) async throws {
         let asset = AVURLAsset(url: source)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
@@ -1565,7 +1567,7 @@ actor NeuralSpeechRenderer {
                 let required = target * Int64(channels) * 4
                 try VideoExporter.checkAvailableSpace(destination.deletingLastPathComponent(), minimum: required + 64 * 1024 * 1024)
                 format = pcm
-                file = try AVAudioFile(forWriting: destination, settings: pcmDiskSettings(pcm),
+                file = try AVAudioFile(forWriting: destination, settings: PCMFileSettings.interleavedFloat32(pcm),
                                        commonFormat: .pcmFormatFloat32, interleaved: false)
             }
             guard let file, let format, abs(format.sampleRate - rate) < 0.01,
@@ -1638,7 +1640,7 @@ actor NeuralSpeechRenderer {
             throw AudioPitchError.rendering
         }
         do {
-            let output = try AVAudioFile(forWriting: temporary, settings: pcmDiskSettings(format),
+            let output = try AVAudioFile(forWriting: temporary, settings: PCMFileSettings.interleavedFloat32(format),
                                          commonFormat: .pcmFormatFloat32, interleaved: false)
             var readError: Error?
             var end = false
@@ -1688,7 +1690,7 @@ actor NeuralSpeechRenderer {
             guard let state = rnnoise_create(nil) else { throw AudioPitchError.rendering }
             states.append(state)
         }
-        let output = try AVAudioFile(forWriting: destination, settings: pcmDiskSettings(format),
+        let output = try AVAudioFile(forWriting: destination, settings: PCMFileSettings.interleavedFloat32(format),
                                      commonFormat: .pcmFormatFloat32, interleaved: false)
         var previous = Array(repeating: [Float](repeating: 0, count: frameSize), count: channels)
         var previousCount = 0

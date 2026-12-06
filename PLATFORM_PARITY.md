@@ -513,3 +513,7 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-59 — 편집 사용성·미디어 오류 및 키프레임 런타임
 - `fix/apple-editor-usability-runtime` (main `753f029` 기반): 공통 Apple 14개 사용자 승인 항목, 세부 동작 FRAME_SPEC v1.1.125. iPhone/iPad/Mac Catalyst에 동일 Swift 코드, Android 보류. 플랫폼별 실제 제스처, 음원/영상 컨테이너·오디오 싱크, 키 상세 화면의 Apple SDK와 실기기 검증 대기.
+
+
+## QA-60 — 공통 오디오 PCM 컴파일
+- iPhone/iPad/Mac Catalyst 공유 EditorMediaServices.swift의 자막 및 RNNoise 공통 설정 접근 범위 수정. Android 코드 변경 없음. 정적 회귀와 Apple SDK/실기기 검증 분리.
