@@ -3083,3 +3083,27 @@
 "editor.p1.mosaic_timing" = "Transcurrido %@ · Quedan aprox. %@";
 "editor.p1.mosaic_elapsed" = "Transcurrido %@";
 "editor.p1.mosaic_resume_hint" = "Los tramos completados se guardan en este dispositivo al detener el análisis. Vuelve a ejecutar el mismo vídeo para continuar.";
+
+"ui.tutorial_guide_minimize" = "Minimizar guía";
+
+"ui.tutorial_guide_zoom" = "Amplía o reduce la línea de tiempo con dos dedos. En Mac, usa los controles de zoom.";
+
+"ui.tutorial_guide_reorder" = "Mantén pulsado un clip y arrástralo más allá de otro para cambiar el orden.";
+
+"ui.tutorial_guide_merge" = "Abre Editar > selección múltiple, selecciona dos clips adyacentes y confirma la unión.";
+
+"ui.tutorial_guide_ungroup" = "Selecciona el clip unido y elige Más > Desagrupar.";
+
+"ui.tutorial_guide_mosaic" = "Añade un vídeo con caras. En Editar > Más > mosaico automático de rostros, analiza y revisa el resultado.";
+
+"ui.tutorial_guide_reframe" = "Selecciona un vídeo con sujeto, abre Lienzo > reencuadre automático, elige una relación y aplica el análisis.";
+
+"ui.tutorial_guide_stabilize" = "Abre Editar > Más > estabilización, analiza y comprueba el resultado guardado.";
+
+"ui.tutorial_guide_interpolation" = "Abre Editar > Más > interpolación de fotogramas, elige la tasa y el método y espera a que termine.";
+
+"ui.tutorial_guide_multicam" = "Selecciona dos vídeos y abre Multicam. Las muestras no tienen audio común; alinéalas manualmente y confirma.";
+
+"ui.tutorial_guide_noise" = "Añade un archivo de audio con voz. Selecciona el clip, abre Voz/Ruido y aplica la reducción de ruido con IA.";
+
+"ui.tutorial_guide_color" = "Abre Filtros > Ajustar, cambia un valor avanzado como intensidad y confirma.";

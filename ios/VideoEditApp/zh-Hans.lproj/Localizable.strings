@@ -3083,3 +3083,27 @@
 "editor.p1.mosaic_timing" = "已用 %@ · 预计剩余 %@";
 "editor.p1.mosaic_elapsed" = "已用 %@";
 "editor.p1.mosaic_resume_hint" = "停止后，已完成的区段将保存在此设备。再次分析同一视频即可继续。";
+
+"ui.tutorial_guide_minimize" = "收起引导";
+
+"ui.tutorial_guide_zoom" = "双指缩放时间线。在 Mac 上使用时间线缩放控件。";
+
+"ui.tutorial_guide_reorder" = "长按时间线片段，拖到另一片段的另一侧以调整顺序。";
+
+"ui.tutorial_guide_merge" = "打开编辑 > 多选，选择两个相邻片段并确认合并。";
+
+"ui.tutorial_guide_ungroup" = "选择合并片段，打开更多 > 取消组合。";
+
+"ui.tutorial_guide_mosaic" = "添加含人脸的视频到练习项目。在编辑 > 更多 > 自动人脸马赛克中分析并检查结果。";
+
+"ui.tutorial_guide_reframe" = "选择含主体的视频，在画布 > 自动重构画面中选择比例并应用分析结果。";
+
+"ui.tutorial_guide_stabilize" = "打开编辑 > 更多 > 防抖，运行分析并检查保存的结果。";
+
+"ui.tutorial_guide_interpolation" = "打开编辑 > 更多 > 帧插值，选择帧率和方式，等待处理完成。";
+
+"ui.tutorial_guide_multicam" = "多选两个视频并打开多机位。样片没有共同音频，请手动对齐后确认。";
+
+"ui.tutorial_guide_noise" = "添加包含语音的音频到练习项目。选择音频片段 > 语音/噪声 > AI 降噪。";
+
+"ui.tutorial_guide_color" = "打开滤镜 > 调整，修改自然饱和度等高级色彩参数并确认。";

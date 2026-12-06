@@ -374,7 +374,10 @@ extension EditorView {
                 }.buttonStyle(.plain)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(74)), spacing: 6)], spacing: 6) {
-                ForEach(canvasRatios, id: \.0) { ratio, title in canvasRatioCard(ratio, subtitle: title).id(ratio) }
+                ForEach(canvasRatios, id: \.0) { ratio, title in
+                    canvasRatioCard(ratio, subtitle: title).id(ratio)
+                        .tutorialHighlight(tutorialHighlightEnabled && tutorialTip == .canvas && ratio == "9:16")
+                }
                 if let custom = canvasDisplayRatio, !canvasRatios.contains(where: { $0.0 == custom }) {
                     canvasRatioCard(custom, subtitle: AppString.custom.rawValue).id(custom)
                 }

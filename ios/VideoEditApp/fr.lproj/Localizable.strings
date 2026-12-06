@@ -3083,3 +3083,27 @@
 "editor.p1.mosaic_timing" = "Écoulé %@ · Environ %@ restantes";
 "editor.p1.mosaic_elapsed" = "Écoulé %@";
 "editor.p1.mosaic_resume_hint" = "Les sections terminées restent sur cet appareil en cas d’arrêt. Relancez la même vidéo pour reprendre.";
+
+"ui.tutorial_guide_minimize" = "Réduire le guide";
+
+"ui.tutorial_guide_zoom" = "Zoomez sur la timeline avec deux doigts. Sur Mac, utilisez les commandes de zoom.";
+
+"ui.tutorial_guide_reorder" = "Maintenez un clip appuyé puis faites-le glisser au-delà d’un autre pour modifier l’ordre.";
+
+"ui.tutorial_guide_merge" = "Ouvrez Modifier > sélection multiple, sélectionnez deux clips adjacents et confirmez la fusion.";
+
+"ui.tutorial_guide_ungroup" = "Sélectionnez le clip fusionné, puis Plus > Dissocier.";
+
+"ui.tutorial_guide_mosaic" = "Ajoutez une vidéo avec des visages. Dans Modifier > Plus > mosaïque automatique des visages, lancez l’analyse et vérifiez le résultat.";
+
+"ui.tutorial_guide_reframe" = "Sélectionnez une vidéo avec un sujet, ouvrez Toile > recadrage automatique, choisissez un format et appliquez l’analyse.";
+
+"ui.tutorial_guide_stabilize" = "Ouvrez Modifier > Plus > stabilisation, lancez l’analyse et vérifiez le résultat enregistré.";
+
+"ui.tutorial_guide_interpolation" = "Ouvrez Modifier > Plus > interpolation d’images, choisissez la cadence et la méthode, puis attendez la fin.";
+
+"ui.tutorial_guide_multicam" = "Sélectionnez deux vidéos et ouvrez Multicam. Les exemples n’ont pas de son commun ; alignez-les manuellement puis confirmez.";
+
+"ui.tutorial_guide_noise" = "Ajoutez un fichier audio avec de la parole. Sélectionnez le clip, ouvrez Voix/Bruit et lancez la réduction de bruit IA.";
+
+"ui.tutorial_guide_color" = "Ouvrez Filtres > Ajuster, modifiez un paramètre avancé comme la vibrance et confirmez.";

@@ -246,6 +246,7 @@ extension EditorView {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(audioBusy)
         .accessibilityLabel(tab.titleKey.localized + ", " + FrameLocalization.text(tab.subtitle))
+        .tutorialHighlight(tutorialHighlightEnabled && (tutorialStep == .noise || tutorialTip == .audio) && tab == .importFile)
     }
 
     func audioIDs(_ value: String) -> [String] { value.split(separator: "|").map(String.init).map(AudioCatalog.canonicalID) }
@@ -933,7 +934,7 @@ extension EditorView {
                     applyNeuralSpeech(to: cue, residual: false)
                 } label: {
                     Label(AppString.p1AINoise.localized, systemImage: cue.neuralSpeechMode == "speech" ? "checkmark.circle.fill" : "waveform.badge.minus")
-                }.buttonStyle(.bordered)
+                }.buttonStyle(.bordered).tutorialHighlight(tutorialActionTarget(AppString.p1AINoise.rawValue))
                 Button {
                     applyNeuralSpeech(to: cue, residual: true)
                 } label: {

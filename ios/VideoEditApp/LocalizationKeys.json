@@ -12186,5 +12186,53 @@
   "editor.p1.mosaic_resume_hint": {
     "key": "editor.p1.mosaic_resume_hint",
     "member": "p1MosaicResumeHint"
+  },
+  "ui.tutorial_guide_ungroup": {
+    "key": "ui.tutorial_guide_ungroup",
+    "member": "tutorialGuideUngroup"
+  },
+  "ui.tutorial_guide_minimize": {
+    "key": "ui.tutorial_guide_minimize",
+    "member": "tutorialGuideMinimize"
+  },
+  "ui.tutorial_guide_mosaic": {
+    "key": "ui.tutorial_guide_mosaic",
+    "member": "tutorialGuideMosaic"
+  },
+  "ui.tutorial_guide_multicam": {
+    "key": "ui.tutorial_guide_multicam",
+    "member": "tutorialGuideMulticam"
+  },
+  "ui.tutorial_guide_stabilize": {
+    "key": "ui.tutorial_guide_stabilize",
+    "member": "tutorialGuideStabilize"
+  },
+  "ui.tutorial_guide_interpolation": {
+    "key": "ui.tutorial_guide_interpolation",
+    "member": "tutorialGuideInterpolation"
+  },
+  "ui.tutorial_guide_noise": {
+    "key": "ui.tutorial_guide_noise",
+    "member": "tutorialGuideNoise"
+  },
+  "ui.tutorial_guide_zoom": {
+    "key": "ui.tutorial_guide_zoom",
+    "member": "tutorialGuideZoom"
+  },
+  "ui.tutorial_guide_reorder": {
+    "key": "ui.tutorial_guide_reorder",
+    "member": "tutorialGuideReorder"
+  },
+  "ui.tutorial_guide_merge": {
+    "key": "ui.tutorial_guide_merge",
+    "member": "tutorialGuideMerge"
+  },
+  "ui.tutorial_guide_reframe": {
+    "key": "ui.tutorial_guide_reframe",
+    "member": "tutorialGuideReframe"
+  },
+  "ui.tutorial_guide_color": {
+    "key": "ui.tutorial_guide_color",
+    "member": "tutorialGuideColor"
   }
 }

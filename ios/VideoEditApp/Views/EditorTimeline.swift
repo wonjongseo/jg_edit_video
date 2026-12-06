@@ -375,8 +375,10 @@ extension EditorView {
                     timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: timelineScopeDuration, width: width), lastScale * scale))
                     timelineZoomDirty = true
                 }.onEnded { _ in
+                    let changed = abs(lastScale - timelineZoom) > 0.001
                     lastScale = timelineZoom
                     checkpointTimelineZoom()
+                    advanceTutorialGesture(.zoom, changed: changed)
                 })
             }
             if !compact && !streamlined {
@@ -387,7 +389,7 @@ extension EditorView {
                 }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
             }
         }.padding(.top, compact ? EditorAdaptiveLayout.compactTimelineTopPadding : 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
-            .tutorialHighlight(tutorialHighlightEnabled && tutorialStep == .scrub)
+            .tutorialHighlight(tutorialHighlightEnabled && (tutorialStep == .scrub || tutorialStep == .zoom || tutorialStep == .reorder || tutorialTip == .timeline || (compoundSelecting && (tutorialStep == .merge || tutorialStep == .multicam))))
         // Keyboard transport is scoped to the focused timeline, not global shortcuts that
         // would steal Space or arrows from title, caption, numeric and other text inputs.
         .focusable(!textMode && !textFocused)
@@ -1177,6 +1179,7 @@ extension EditorView {
     }
 
     func zoomTimeline(by factor: CGFloat, fit: Bool = false) {
+        let before = timelineZoom
         let width = timelineViewportFrame.width
         let minimum = TimelineZoomLayout.minimum(duration: timelineScopeDuration, width: width)
         timelineZoom = fit ? TimelineZoomLayout.fit(duration: timelineScopeDuration, width: width) :
@@ -1189,6 +1192,7 @@ extension EditorView {
         lastScale = timelineZoom
         timelineZoomDirty = true
         checkpointTimelineZoom()
+        advanceTutorialGesture(.zoom, changed: abs(before - timelineZoom) > 0.001)
     }
 
     func laneLabel(_ title: String, icon: String, color: Color, width: CGFloat) -> some View {

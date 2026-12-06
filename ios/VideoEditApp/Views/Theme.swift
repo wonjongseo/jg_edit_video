@@ -1111,6 +1111,13 @@ enum AdvancedTextArtwork {
 }
 
 // 튜토리얼 강조도 공통 화면 modifier에서 제공한다.
+struct TutorialTargetPreference: PreferenceKey {
+    static var defaultValue: [Anchor<CGRect>] { [] }
+    static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
 struct TutorialHighlight: ViewModifier {
     let active: Bool
     func body(content: Content) -> some View {
@@ -1119,6 +1126,9 @@ struct TutorialHighlight: ViewModifier {
                 RoundedRectangle(cornerRadius: 9).strokeBorder(AppTheme.accent, lineWidth: 2)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
+        }
+        .transformAnchorPreference(key: TutorialTargetPreference.self, value: .bounds) { values, anchor in
+            if active { values.append(anchor) }
         }
     }
 }

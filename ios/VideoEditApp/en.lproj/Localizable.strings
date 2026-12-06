@@ -3083,3 +3083,27 @@
 "editor.p1.mosaic_timing" = "Elapsed %@ · About %@ remaining";
 "editor.p1.mosaic_elapsed" = "Elapsed %@";
 "editor.p1.mosaic_resume_hint" = "Completed sections stay on this device when stopped. Run again on the same video to resume.";
+
+"ui.tutorial_guide_minimize" = "Minimize guide";
+
+"ui.tutorial_guide_zoom" = "Pinch to zoom the timeline. On Mac, use the timeline zoom controls.";
+
+"ui.tutorial_guide_reorder" = "Hold a timeline clip, then drag it past another clip to change the order.";
+
+"ui.tutorial_guide_merge" = "Open Edit > multi-select, select two adjacent clips and confirm the merge.";
+
+"ui.tutorial_guide_ungroup" = "Select the merged clip and choose More > Ungroup.";
+
+"ui.tutorial_guide_mosaic" = "Add a video containing faces to the practice project. In Edit > More > Auto face mosaic, run analysis and review the result.";
+
+"ui.tutorial_guide_reframe" = "Select a video with a subject, open Canvas > Auto reframe, choose a ratio and apply the analysis.";
+
+"ui.tutorial_guide_stabilize" = "Open Edit > More > Stabilization, run analysis and check the saved result.";
+
+"ui.tutorial_guide_interpolation" = "Open Edit > More > Frame interpolation, choose the frame rate and method, and wait for processing to finish.";
+
+"ui.tutorial_guide_multicam" = "Select two videos in multi-select and open Multicam. The samples have no common audio; align them manually and confirm.";
+
+"ui.tutorial_guide_noise" = "Add an audio file containing speech to the practice project. Select the audio clip, open Voice/Noise and run AI noise reduction.";
+
+"ui.tutorial_guide_color" = "Open Filters > Adjust, change an advanced color value such as vibrance and confirm.";
