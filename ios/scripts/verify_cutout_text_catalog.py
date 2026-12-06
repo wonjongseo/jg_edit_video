@@ -33,11 +33,11 @@ assert "if result.cacheable" in home and "outcome.status == .failed" in home and
 assert "cutoutQuality: .cover" in pipeline and "quality: cutoutQuality" in pipeline
 assert "self == .cover ? 768 : 384" in cutout and ".accurate : .fast" in cutout
 assert "[.cover, .playback] : [.playback]" in cutout and "applyingMask(raw, to: image)" in cutout
-assert "previewOverlayObject(item,canvas:canvas,time:time)" in preview
+assert "previewOverlayObject(item, canvas: canvas, time: time)" in preview
 assert ".modifier(EditorCanvasViewport(size: canvas))" in preview
 viewport = components.split("struct EditorCanvasViewport: ViewModifier",1)[1].split("enum PreviewSelectionPolicy",1)[0]
 assert ".frame(width: size.width, height: size.height)" in viewport
-assert ".clipped()" in viewport and ".contentShape(Rectangle())" in viewport
+assert ".clipped()" in viewport and ".contentShape(Rectangle())" not in viewport
 assert "EditorResetRow(action: action)" in text
 assert 'case input, style, font' in text and 'editingExisting ? AppString.edit_3537f0.rawValue : displayKey' in text
 assert 'editingExisting ? AppString.editText_4268f6.rawValue : AppString.textInput.rawValue' in text

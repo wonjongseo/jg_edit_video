@@ -529,7 +529,7 @@ enum OverlayArtwork {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
-        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+        let rendered = UIGraphicsImageRenderer(size: size, format: format).image { context in
             let rect = CGRect(origin: .zero, size: size)
             if item.text != nil {
                 AdvancedTextArtwork.draw(item, design: item.effectiveTextDesign, rect: rect,
@@ -537,6 +537,15 @@ enum OverlayArtwork {
             } else {
                 drawSticker(item, in: rect, context: context.cgContext, importedFrame: importedFrame)
             }
+        }
+        guard item.text == nil, let pixels = rendered.cgImage,
+              item.stickerFlipX == true || item.stickerFlipY == true else { return rendered }
+        let orientation: UIImage.Orientation
+        if item.stickerFlipX == true { orientation = item.stickerFlipY == true ? .down : .upMirrored }
+        else { orientation = .downMirrored }
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            UIImage(cgImage: pixels, scale: 1, orientation: orientation)
+                .draw(in: CGRect(origin: .zero, size: size))
         }
     }
 
@@ -574,10 +583,6 @@ enum OverlayArtwork {
                               blur: edge * 0.055, color: UIColor.black.withAlphaComponent(0.65).cgColor)
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
-        context.translateBy(x: rect.midX, y: rect.midY)
-        context.scaleBy(x: item.stickerFlipX == true ? -1 : 1, y: item.stickerFlipY == true ? -1 : 1)
-        context.translateBy(x: -rect.midX, y: -rect.midY)
-
         if let importedFrame {
             let image = UIImage(cgImage: importedFrame)
             let area = shadow ? rect.insetBy(dx: edge * 0.1, dy: edge * 0.1) : rect

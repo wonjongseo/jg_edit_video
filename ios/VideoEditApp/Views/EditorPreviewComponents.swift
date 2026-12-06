@@ -632,6 +632,7 @@ struct AudioWaveformView: View {
     var tint: Color? = nil
     var barSpacing: CGFloat = 3
     var gain: ((Double) -> Double)? = nil
+    var showsOriginalWithGain = true
     @State private var waveform: AudioWaveform?
     @State private var loadedURL: URL?
     @State private var failed = false
@@ -658,7 +659,7 @@ struct AudioWaveformView: View {
                 path.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
                 if let gain {
                     let level = max(0, min(1, gain(Double(x / size.width))))
-                    let h = height * CGFloat(level)
+                    let h = level == 0 ? 0.5 : max(0.5, height * CGFloat(level))
                     processed.move(to: CGPoint(x: x, y: (size.height - h) / 2))
                     processed.addLine(to: CGPoint(x: x, y: (size.height + h) / 2))
                 } else if let progress, Double(x / size.width) <= progress {
@@ -667,9 +668,11 @@ struct AudioWaveformView: View {
                 }
             }
             let color = tint ?? (showsStatus ? AppTheme.secondaryText.opacity(0.55) : .white.opacity(0.28))
-            context.stroke(path, with: .color(color), lineWidth: min(1.5, barSpacing * 0.7))
+            if gain == nil || showsOriginalWithGain {
+                context.stroke(path, with: .color(color), lineWidth: min(1.5, barSpacing * 0.7))
+            }
             context.stroke(played, with: .color(AppTheme.audio), lineWidth: 1.5)
-            context.stroke(processed, with: .color(AppTheme.audio), lineWidth: 1.5)
+            context.stroke(processed, with: .color(showsOriginalWithGain ? AppTheme.audio : color), lineWidth: 1.5)
         }
         .overlay {
             if showsStatus && (waveform == nil || failed || reading) && !mediaSuspended {
@@ -964,7 +967,6 @@ struct EditorCanvasViewport: ViewModifier {
     func body(content: Content) -> some View {
         content.frame(width: size.width, height: size.height)
             .clipped()
-            .contentShape(Rectangle())
     }
 }
 

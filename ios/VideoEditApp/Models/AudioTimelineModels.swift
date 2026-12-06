@@ -53,6 +53,35 @@ struct AudioEditorRange: Equatable {
 }
 
 
+// Display the clip's gain without re-decoding the waveform. Ducking/mix are not a source waveform.
+struct AudioWaveformGain {
+    let range: AudioEditorRange
+    let volume: Double
+    let points: [AudioVolumePoint]
+    let envelope: AudioFadeEnvelope?
+    init(cue: AudioCue?, range: AudioEditorRange, muted: Bool) {
+        self.range = range
+        let base = Double(cue?.volume ?? 1)
+        volume = muted || !base.isFinite ? 0 : min(1, max(0, base))
+        points = (cue?.volumePoints ?? []).filter { $0.sourceTime.isFinite && $0.value.isFinite }.sorted { $0.sourceTime < $1.sourceTime }
+        envelope = cue?.fadeEnvelope(for: range.duration)
+    }
+    func level(at fraction: Double) -> Double {
+        let f = fraction.isFinite ? min(1, max(0, fraction)) : 0
+        let source = range.sourceStart + f * range.sourceLength
+        var multiplier = 1.0
+        if let first = points.first, let last = points.last {
+            if source <= first.sourceTime { multiplier = first.value }
+            else if source >= last.sourceTime { multiplier = last.value }
+            else if let pair = zip(points, points.dropFirst()).first(where: { source <= $0.1.sourceTime }) {
+                let t = (source - pair.0.sourceTime) / max(0.000001, pair.1.sourceTime - pair.0.sourceTime)
+                multiplier = pair.0.value + (pair.1.value - pair.0.value) * t
+            }
+        }
+        return volume * min(1, max(0, multiplier)) * (envelope?.gain(at: f * range.duration) ?? 1)
+    }
+}
+
 // 같은 오디오 트랙 내 클립의 실제 재생 범위입니다. 다른 트랙과의 혼합은 허용합니다.
 struct AudioLaneSpan: Equatable {
     let id: UUID

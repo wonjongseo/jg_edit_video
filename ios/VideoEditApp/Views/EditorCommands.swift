@@ -107,7 +107,7 @@ extension EditorView {
         var index = project.mainMediaInsertionIndex(at: playhead)
         if compoundInternalGroup == nil, index > 0, index < project.clips.count,
            let group = project.clips[index - 1].compoundGroupID, project.clips[index].compoundGroupID == group {
-            while index < project.clips.count && project.clips[index].compoundGroupID == group { index += 1 }
+            while index > 0 && project.clips[index - 1].compoundGroupID == group { index -= 1 }
         }
         openMainMediaPicker(before: index < project.clips.count ? project.clips[index].id : nil)
     }

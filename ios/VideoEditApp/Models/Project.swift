@@ -342,14 +342,15 @@ struct EditProject: Identifiable, Codable, Hashable {
 
     // 원본은 그대로 참조하고 편집 식별자만 새로 만듭니다.
     // 원래 다음 클립으로 가던 전환은 복제본 뒤의 실제 경계로 이동합니다.
-    // 재생 위치가 클립 내부이면 해당 클립 뒤의 경계를 사용합니다. 원본을 자동 분할하지 않습니다.
+    // 재생 위치가 클립 내부이면 해당 클립 앞의 경계를 사용합니다. 원본을 자동 분할하지 않습니다.
     func mainMediaInsertionIndex(at time: Double) -> Int {
         guard time.isFinite else { return clips.count }
         if time <= 0.000001 { return 0 }
         var cursor = 0.0
         for (index, clip) in clips.enumerated() {
             cursor += clip.duration
-            if time <= cursor + 0.000001 { return index + 1 }
+            if time < cursor - 0.000001 { return index }
+            if abs(time - cursor) <= 0.000001 { return index + 1 }
         }
         return clips.count
     }

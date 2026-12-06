@@ -64,7 +64,7 @@ assert "times.count >= 2" in swift and "abs($0.x - first.x)" in swift
 assert "guard saved, var progress = tutorialPractice" in editor
 assert "if progress.complete { TutorialPreferences.mark" in editor
 assert "TutorialPreferences.enabled(TutorialPreferences.tips)" in editor
-assert "offerTutorialTip(.timeline)" in playback
+assert "offerTutorialTip(.timeline)" not in playback and "offerTutorialTip(.timeline)" not in timeline
 assert "offerTutorialTip(.motion)" in buttons
 assert "tutorialTipNoticeID" not in editor
 assert "showEditorSnackbar(topic.detail" not in editor

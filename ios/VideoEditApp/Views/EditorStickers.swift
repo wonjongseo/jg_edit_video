@@ -498,6 +498,22 @@ extension EditorView {
         }
     }
 
+    // 부모 초안을 중간 커밋하지 않습니다. 확인 한 번으로 전체 적용, 취소 시 부모 복귀.
+    func openOverlayMotionEditor(_ item: CanvasOverlay, sticker: Bool) {
+        guard editingOverlay == item.id, stickerMode == sticker, textMode != sticker,
+              item.locked != true, item.hidden != true else { return }
+        textFocused = false; stickerSearchFocused = false
+        overlayAnimationScrubbing = false
+        cancelDirectPreviewTransform()
+        overlayMotionFromSticker = sticker
+        if sticker { stickerMode = false } else { textMode = false }
+        beginMotionEditor(target: .overlay(item.id))
+        if motionDraft == nil {
+            overlayMotionFromSticker = nil
+            if sticker { stickerMode = true } else { textMode = true }
+        }
+    }
+
     // 애니메이션 탭, 프리셋, 속도/길이, 다시 보기, 키프레임 진입을 완전히 공유합니다.
     func overlayAnimationPanel(_ item: CanvasOverlay, sticker: Bool) -> some View {
         VStack(spacing: 7) {
@@ -524,15 +540,9 @@ extension EditorView {
             }
             replayOverlayAnimationButton.id("animation.replay")
             Button(AppString.keyframeEditor.localized, systemImage: "diamond") {
-                // 부모 초안을 중간 커밋하지 않습니다. 확인 한 번으로 전체 적용, 취소 시 부모로 복귀.
-                overlayMotionFromSticker = sticker
-                if sticker { stickerMode = false } else { textMode = false }
-                beginMotionEditor(target: .overlay(item.id))
-                if motionDraft == nil {
-                    overlayMotionFromSticker = nil
-                    if sticker { stickerMode = true } else { textMode = true }
-                }
+                openOverlayMotionEditor(item, sticker: sticker)
             }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
+                .accessibilityIdentifier("editor.overlay.animation.keyframes")
                 .disabled(item.locked == true || item.hidden == true ||
                     (!sticker && titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         }

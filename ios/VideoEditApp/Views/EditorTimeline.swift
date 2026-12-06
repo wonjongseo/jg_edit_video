@@ -1371,7 +1371,6 @@ extension EditorView {
                 if snap.latched != nil { UISelectionFeedbackGenerator().selectionChanged() }
                 seek(to: target)
                 advanceTutorialAfterScrub(target)
-                offerTutorialTip(.timeline)
             }))
     }
 
@@ -1629,7 +1628,7 @@ extension EditorView {
             })
             .accessibilityLabel(linked ? row.title : AppString.valueMoveClip.format( String(describing: row.title)))
             .accessibilityHint(linked ? AppString.tapToSelectDetachToMoveIndependently.localized : AppString.tapToSelectHoldAndDragLeftOrRightToMove.localized)
-            audioTimelineWaveform(row, media: media, slice: slice, annotations: annotations,
+            audioTimelineWaveform(row, media: media, slice: slice, displayCue: displayCue, annotations: annotations,
                                   pps: pps, height: height - headerHeight)
                 .opacity(muted ? 0.48 : 1)
         }
@@ -1658,14 +1657,16 @@ extension EditorView {
     }
 
     func audioTimelineWaveform(_ row: StudioTrack, media: TimelineAudioMedia, slice: TimelineAudioSlice,
-                                       annotations: TimelineAudioAnnotations, pps: CGFloat, height: CGFloat) -> some View {
+                                       displayCue: AudioCue?, annotations: TimelineAudioAnnotations, pps: CGFloat, height: CGFloat) -> some View {
         let range = media.range
+        let gain = AudioWaveformGain(cue: waveformDisplayCue(displayCue), range: range, muted: isTrackHidden(row.id))
         let fractionSpan = slice.endFraction - slice.startFraction
         return ZStack {
             AudioWaveformView(url: library.projectFile(media.file, projectID: project.id),
                               sourceStart: range.sourceStart + range.sourceLength * slice.startFraction,
                               sourceLength: range.sourceLength * fractionSpan,
-                              showsStatus: slice.width >= 110, tint: row.color.opacity(0.90), barSpacing: 2)
+                              showsStatus: slice.width >= 110, tint: row.color.opacity(0.90), barSpacing: 2,
+                              gain: { gain.level(at: slice.startFraction + fractionSpan * $0) }, showsOriginalWithGain: false)
             TimelineAudioAnnotationsView(annotations: annotations, slice: slice,
                                          activeFraction: audioTimelineTool == .keyframe && selectedTrack == row.id &&
                                             playhead >= range.start && playhead <= range.end ? range.fraction(at: playhead) : nil,
@@ -2368,12 +2369,8 @@ extension EditorView {
         }
     }
 
-    func pipHandles(canvas: CGSize, time: Double) -> some View {
-        let layers = project.videoLayers ?? []
-        // 실제 레이어 순번은 기본 위치 계산에 필요하므로 색인의 원래 인덱스를 유지합니다.
-        let indices = previewObjectDraft?.pip != nil ? Array(layers.indices) : editorProject.pipIndex.at(time)
-        let entries = indices.map { (offset: $0, element: layers[$0]) }
-        return ForEach(entries, id: \.element.id) { index, original in
+    @ViewBuilder
+    func pipHandles(index: Int, original: VideoLayer, canvas: CGSize, time: Double) -> some View {
             let layer = previewObjectDraft?.pip?.id == original.id ? (previewObjectDraft?.pip ?? original) : original
             if layer.hidden != true && time >= layer.start && time < layer.start+layer.clip.duration,
                let source = pipSizes[layer.id] {
@@ -2397,11 +2394,10 @@ extension EditorView {
                         .rotationEffect(.degrees(geometry.degrees),anchor:UnitPoint(x:pose.anchor.x,y:pose.anchor.y))
                         .position(geometry.center)
                     if guide == .resize {
-                        directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas)
+                        directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas,cornersOnly:true)
                     }
                 }.frame(width:canvas.width,height:canvas.height)
             }
-        }
     }
 
     func editLayer(_ layer: VideoLayer, change: (inout VideoLayer) -> Void) {

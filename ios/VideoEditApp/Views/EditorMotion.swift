@@ -340,9 +340,10 @@ extension EditorView {
     }
     var motionRotationRange: ClosedRange<Double> {
         guard isOverlayMotionDraft else { return -360...360 }
-        let keys = motionDraft?.tracks.rotation ?? []
-        let lower = min(-360, keys.map(\.x).min() ?? -360, motionValue.rotation)
-        let upper = max(360, keys.map(\.x).max() ?? 360, motionValue.rotation)
+        let keys = (motionDraft?.tracks.rotation ?? []).map(\.x).filter { $0.isFinite }
+        let rotation = motionValue.rotation.isFinite ? motionValue.rotation : 0
+        let lower = min(-360, keys.min() ?? -360, rotation)
+        let upper = max(360, keys.max() ?? 360, rotation)
         return floor(lower)...ceil(upper)
     }
     var motionPositionRange: ClosedRange<Double> {
@@ -367,7 +368,7 @@ extension EditorView {
             return [draft.clip.id: draft.clip]
         }
         if let group = motionDraft?.compoundGroup {
-            return Dictionary(uniqueKeysWithValues: motionPreviewProject.compoundMembers(for: group).map { ($0.id, $0) })
+            return Dictionary(motionPreviewProject.compoundMembers(for: group).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         }
         guard let draft = motionDraft, case .main(let id) = draft.target,
               let clip = motionPreviewProject.clips.first(where:{$0.id == id}) else { return [:] }
@@ -705,8 +706,8 @@ extension EditorView {
         refreshPreview()
     }
 
-    var motionPreviewGestureSurface: some View {
-        GeometryReader { geo in
+    var motionPreviewGestureSurface: AnyView {
+        AnyView(GeometryReader { geo in
             if previewCanvas.width > 0,previewCanvas.height > 0 {
                 let scale = min(geo.size.width/previewCanvas.width,geo.size.height/previewCanvas.height)
                 let size = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
@@ -752,7 +753,7 @@ extension EditorView {
                 }
                 .position(x:geo.size.width/2,y:geo.size.height/2)
             }
-        }
+        })
     }
 
     @ViewBuilder
@@ -986,17 +987,17 @@ extension EditorView {
         }.background(AppTheme.surface).accessibilityIdentifier("editor.panZoom")
     }
 
-    var motionEditorHeader: some View {
-        EditorWorkspaceHeader(title: AppString.keyframeEditor.rawValue,
+    var motionEditorHeader: AnyView {
+        AnyView(EditorWorkspaceHeader(title: AppString.keyframeEditor.rawValue,
             subtitle: (motionDraft?.label ?? "") + FrameLocalization.text(motionAutoKeyEnabled ? AppString.autoAddOn_95b21d.rawValue : AppString.autoAddOff_eb4f33.rawValue)) {
             EditorHeaderActionButton(.cancel, label: AppString.cancelKeyframeChanges.rawValue) { finishMotionEditor(save: false) }
         } trailing: {
             EditorHeaderActionButton(.confirm, label: AppString.confirmKeyframeChanges.rawValue) { finishMotionEditor(save: true) }
-        }
+        })
     }
 
-    var motionQuickControls: some View {
-        HStack(spacing: 4) {
+    var motionQuickControls: AnyView {
+        AnyView(HStack(spacing: 4) {
             Button { navigateMotionKey(previous: true) } label: {
                 Image(systemName: "backward.end.fill").frame(width: 34,height: 44)
             }.disabled(!hasMotionKey(previous: true) || motionPlayAfterBuild).accessibilityLabel(AppString.previousKeyframe.localized)
@@ -1006,12 +1007,13 @@ extension EditorView {
             Spacer(minLength: 0)
             motionDraftHistoryButtons
 
-        }.buttonStyle(.plain).padding(.horizontal, 8)
+        }.buttonStyle(.plain).padding(.horizontal, 8))
     }
 
-    func motionDetailLayout(size: CGSize) -> some View {
+    @inline(never)
+    func motionDetailLayout(size: CGSize) -> AnyView {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        return EditorResizableSplit(size: size,
+        return AnyView(EditorResizableSplit(size: size,
             storedFraction: sharedDetailFraction(landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.keyframeDetailEditingArea.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(motionDetailPreview), panel: compoundStaticChannel != nil ? AnyView(compoundStaticPanel) : (panZoomSettings == nil ? AnyView(motionDetailPanel) : AnyView(panZoomPanel)))
@@ -1020,7 +1022,7 @@ extension EditorView {
                 apply: {
                     guard let preset = motionPendingPreset else { return }
                     motionPendingPreset = nil; applyMotionPreset(preset)
-                }))
+                })))
     }
 
     func motionDetailTimelineKeyTimes(_ draft: VisualMotionDraft) -> [Double] {
@@ -1028,8 +1030,8 @@ extension EditorView {
         return draft.times.map { draft.globalTime($0) }
     }
 
-    var motionDetailPreview: some View {
-        VStack(spacing: 0) {
+    var motionDetailPreview: AnyView {
+        AnyView(VStack(spacing: 0) {
             AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
             if let draft = motionDraft {
                 EditorSelectionTimeStrip(range: draft.timelineRange, time: playhead,
@@ -1042,11 +1044,11 @@ extension EditorView {
                     .disabled(motionPlayAfterBuild)
             }
             motionDetailTransport
-        }.background(AppTheme.background)
+        }.background(AppTheme.background))
     }
 
-    var motionDetailTransport: some View {
-        HStack(spacing: 5) {
+    var motionDetailTransport: AnyView {
+        AnyView(HStack(spacing: 5) {
             Text(verbatim: playhead.timeLabel).font(.system(size: 11,weight: .medium,design: .monospaced))
             Spacer(minLength: 0)
             Button { motionSeek(playhead-motionFrameDuration) } label: {
@@ -1060,11 +1062,11 @@ extension EditorView {
                 Image(systemName: "forward.frame.fill").frame(width: 36,height: 40)
             }.disabled(motionPlayAfterBuild || wantsPlayback)
             if compoundStaticChannel == nil, panZoomSettings == nil, let draft = motionDraft { contextualMotionButton(draft) }
-        }.padding(.horizontal,8).padding(.top, 8).buttonStyle(.plain).background(AppTheme.surface)
+        }.padding(.horizontal,8).padding(.top, 8).buttonStyle(.plain).background(AppTheme.surface))
     }
 
-    var compoundStaticPanel: some View {
-        VStack(spacing: 0) {
+    var compoundStaticPanel: AnyView {
+        AnyView(VStack(spacing: 0) {
             EditorWorkspaceHeader(title: compoundStaticChannel?.title ?? AppString.p1Compound.rawValue) {
                 EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { finishMotionEditor(save: false) }
             } trailing: {
@@ -1099,11 +1101,11 @@ extension EditorView {
                     }.padding(.horizontal, EditorInlinePanelMetrics.horizontal).padding(.vertical, 12)
                 }.disabled(!motionCanEdit)
             }
-        }.background(AppTheme.surface)
+        }.background(AppTheme.surface))
     }
 
-    var motionDetailPanel: some View {
-        VStack(spacing: 0) {
+    var motionDetailPanel: AnyView {
+        AnyView(VStack(spacing: 0) {
             motionEditorHeader
             motionQuickControls
             HStack(spacing: 4) {
@@ -1131,7 +1133,7 @@ extension EditorView {
             .onChange(of: motionTab) { _, _ in motionEditingBezier = false }
             .onChange(of: motionCurrentKey) { _, _ in motionEditingBezier = false }
             .onChange(of: motionChannel) { _, _ in motionEditingBezier = false }
-            .onChange(of: motionSelectedSegmentEasing) { _, _ in motionEditingBezier = false }
+            .onChange(of: motionSelectedSegmentEasing) { _, _ in motionEditingBezier = false })
     }
 
     func hasMotionKey(previous: Bool) -> Bool {
@@ -1146,9 +1148,9 @@ extension EditorView {
         if let target { motionSelectKey(target) }
     }
 
-    var motionTransformControls: some View {
+    var motionTransformControls: AnyView {
         let value = motionValue
-        return VStack(spacing:10) {
+        return AnyView(VStack(spacing:10) {
             Toggle(AppString.autoAddKeyframes.localized,isOn: $motionAutoKeyEnabled)
                 .font(.system(size: 14, weight: .medium)).tint(AppTheme.accent)
             Text(verbatim: motionAutoKeyEnabled
@@ -1234,7 +1236,7 @@ extension EditorView {
                     }
                 }
             }
-        }
+        })
     }
 
     func motionPositionSlider(_ label: String, value: Double, channel: VisualMotionChannel?,
@@ -1277,9 +1279,9 @@ extension EditorView {
         return ids.count == 1 ? ids.first : nil
     }
 
-    var motionCurveControls: some View {
+    var motionCurveControls: AnyView {
         let choices = [("linear",AppString.linear.rawValue),("easeIn",AppString.easeIn.rawValue),("easeOut",AppString.easeOut.rawValue),("easeInOut",AppString.smooth.rawValue),("hold",AppString.hold.rawValue),("bounce",AppString.bounce_6f412b.rawValue),("elastic",AppString.elasticity.rawValue),("overshoot",AppString.overshoot.rawValue)]
-        return VStack(alignment:.leading,spacing:9) {
+        return AnyView(VStack(alignment:.leading,spacing:9) {
             Text(verbatim: motionCurrentKey == nil ? AppString.selectAKeyframe_7b9152.localized : AppString.selectedKeyNextKey.localized).font(.system(size:13,weight:.bold))
             Text(AppString.setHowThisKeyTransitionsToTheNextKey.localized).font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
             LazyVGrid(columns:[GridItem(.adaptive(minimum: EditorPlatformUI.sample(90)))],spacing:6) {
@@ -1305,7 +1307,7 @@ extension EditorView {
                 }
             }
             motionCustomCurveControls
-        }
+        })
     }
 
     // MARK: - 화면 전환 스튜디오
@@ -1338,8 +1340,8 @@ extension EditorView {
             .accessibilityLabel(FrameLocalization.format(key == nil ? AppString.addValueKey.rawValue : AppString.deleteValueKey.rawValue, FrameLocalization.text(channel.title)))
     }
 
-    var motionPropertyWorkspace: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    var motionPropertyWorkspace: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(AppString.keyframesByProperty.localized).font(.system(size: 13, weight: .bold))
                 Spacer()
@@ -1364,7 +1366,7 @@ extension EditorView {
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             motionBatchControls
 
-        }
+        })
     }
 
     func motionPropertyLane(_ channel: VisualMotionChannel, draft: VisualMotionDraft) -> some View {
@@ -1505,8 +1507,8 @@ extension EditorView {
         if let data = try? JSONEncoder().encode(Array(presets.suffix(50))) { motionPresetData = data; motionPresetName = "" }
     }
 
-    var motionBatchControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    var motionBatchControls: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 8) {
             Text(AppString.valueSelectedKeys.format( Int64(motionActiveSelection.count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
             HStack {
                 Button(AppString.value1Frame_8ec1bb.localized) { moveSelectedMotionKeys(by: -motionFrameDuration) }
@@ -1568,11 +1570,11 @@ extension EditorView {
                 }
             }.disabled(motionUserPresets.isEmpty)
             if let message = motionManageMessage { Text(FrameLocalization.text(message)).font(.caption).foregroundStyle(AppTheme.secondaryText) }
-        }.font(.system(size: 11,weight: .medium)).tint(AppTheme.accent).disabled(!motionCanEdit)
+        }.font(.system(size: 11,weight: .medium)).tint(AppTheme.accent).disabled(!motionCanEdit))
     }
 
-    var motionCustomCurveControls: some View {
-        VStack(alignment: .leading,spacing: 8) {
+    var motionCustomCurveControls: AnyView {
+        AnyView(VStack(alignment: .leading,spacing: 8) {
             Picker(AppString.properties.localized,selection: $motionChannel) {
                 Text(AppString.all.localized).tag(Optional<VisualMotionChannel>.none)
                 ForEach(motionAllowedChannels,id: \.self) { channel in Text(FrameLocalization.text(channel.title)).tag(Optional(channel)) }
@@ -1633,7 +1635,7 @@ extension EditorView {
                     }),in:-1...1,step:0.05)
                 }
             }
-        }.font(.caption).tint(AppTheme.accent)
+        }.font(.caption).tint(AppTheme.accent))
     }
 
     func motionActualCurveGraph(_ easing: String) -> some View {
@@ -1701,7 +1703,7 @@ extension EditorView {
         return draft.globalTime(first)...draft.globalTime(last)
     }
 
-    var motionSegmentGraph: some View {
+    var motionSegmentGraph: AnyView {
         let series: [MotionGraphSeries] = {
             guard let draft = motionDraft, let (channel, a) = motionCurveSegments.first,
                   let points = draft.tracks[channel],
@@ -1710,7 +1712,7 @@ extension EditorView {
         }()
         let values = series.flatMap(\.values)
         let colors: [Color] = [AppTheme.accent, .cyan]
-        return VStack(alignment:.leading,spacing:3) {
+        return AnyView(VStack(alignment:.leading,spacing:3) {
             if values.count > 1 {
                 Canvas { ctx,size in
                     let lo = values.min() ?? 0, hi = values.max() ?? 1
@@ -1734,7 +1736,7 @@ extension EditorView {
                     }.font(.caption2)
                 }
             } else { Text(AppString.selectAStartingKeyWithAFollowingKeyOnTheSameProperty.localized).font(.caption2).foregroundStyle(AppTheme.secondaryText) }
-        }
+        })
     }
 }
 

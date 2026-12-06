@@ -816,7 +816,7 @@ struct SubtitleDocument: FileDocument {
 // 음성 인식 언어는 기기가 제공하는 목록을 사용하며 서버 인식으로 전환하지 않습니다.
 struct CaptionLanguagePicker: View {
     @AppStorage(EditorRecentUsage.key) private var recentUsageData = Data()
-    let translateAfter: Bool
+    @Binding var translateAfter: Bool
     @Binding var useMixedAudio: Bool
     @Binding var shortSegments: Bool
     let duration: Double
@@ -923,6 +923,9 @@ struct CaptionLanguagePicker: View {
                     }
                 }
                 Section(AppString.recognitionSettings.localized) {
+                    if SubtitleTranslationSupport.isAvailable {
+                        Toggle(AppString.autoCaptionsAndTranslation.localized, isOn: $translateAfter)
+                    }
                     Toggle(AppString.recognizeFullAudioMix.localized, isOn: $useMixedAudio)
                     Text(AppString.onRecognizeOriginalAudioPipNarrationAndEditedVolumeTogetherO_1fe367.localized)
                         .font(.footnote).foregroundStyle(.secondary)

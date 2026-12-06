@@ -12234,5 +12234,9 @@
   "ui.tutorial_guide_color": {
     "key": "ui.tutorial_guide_color",
     "member": "tutorialGuideColor"
+  },
+  "ui.tracking_selection_guide": {
+    "key": "ui.tracking_selection_guide",
+    "member": "trackingSelectionGuide"
   }
 }

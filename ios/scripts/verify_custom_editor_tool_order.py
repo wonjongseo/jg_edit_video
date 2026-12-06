@@ -32,11 +32,11 @@ assert 'extra(.multiSelect, .p1MultiSelect' in catalog
 assert 'ForEach(toolOrder.items(.mainVideo))' in video
 assert 'tool != .delete || compoundInternalGroup != nil' in video
 assert ".pipVideo: [photoDuration] + video" in catalog
-assert ".text: [addText, extra(.splitText, .split," in catalog and "+ textTools + [duplicate, delete, more]" in catalog
+assert ".text: Array(textTools.prefix(1)) + [extra(.splitText, .split," in catalog and "+ Array(textTools.dropFirst()) + [duplicate, delete, more]" in catalog
 expected = {
-    "textCreation": ["autoCaptions", "translateCaptions", "manageTranslationGroups", "importSrt", "exportSrt", "autoCaptionsAndTranslation"],
-    "sticker": ["changeSticker", "transformSticker", "animateSticker", "bringToFront"],
-    "audio": ["splitAudio", "speedAudio", "volumeAudio", "fadeAudio", "unlink", "relink", "voiceNoise", "alignAudio"],
+    "textCreation": ["autoCaptions", "translateCaptions"],
+    "sticker": ["changeSticker", "transformSticker", "animateSticker"],
+    "audio": ["splitAudio", "speedAudio", "volumeAudio", "fadeAudio", "unlink", "relink", "voiceNoise"],
     "videoLayer": ["addPip", "layout", "manageLayers"],
 }
 for group, ids in expected.items():

@@ -770,13 +770,6 @@ extension EditorView {
                 audioQuickButton(AppString.voiceNoise.rawValue, icon: "mic") { toggleAudioTimelineTool(.voice) }
                     .disabled(locked || audioBusy)
             }
-        case .extra(.alignAudio):
-            if !linked {
-                audioQuickButton(AppString.alignToPlayhead_fd50cb.rawValue, icon: "arrow.left.arrow.right") { moveAudioCueToPlayhead(cue) }
-                    .disabled(locked || audioBusy)
-                    .accessibilityLabel(AppString.alignToPlayhead_5ed601.localized)
-                    .accessibilityHint(AppString.alignsTheAudioStartWithTheCurrentPlayhead.localized)
-            }
         case .extra(.delete):
             audioQuickButton(AppString.delete.rawValue, icon: "trash", destructive: true) { deleteAudioCue(cue) }
                 .disabled(locked || audioBusy)
@@ -853,11 +846,30 @@ extension EditorView {
         }
     }
 
+    func waveformDisplayCue(_ cue: AudioCue?) -> AudioCue? {
+        guard let cue else {
+            return AudioCue(file: project.musicFile ?? "", label: AppString.backgroundMusic.rawValue,
+                            start: project.musicStart ?? 0, volume: 0.25, kind: "music")
+        }
+        if project.isLinkedOriginalAudio(cue.id),
+           let clip = project.clips.first(where: { $0.id == cue.id }) {
+            return clip.applyingCompoundGain(to: cue)
+        }
+        return cue
+    }
+
     @ViewBuilder
     func audioCueControls(_ cue: AudioCue, tool: AudioEditTool) -> some View {
         switch tool {
         case .volume:
             VStack(alignment: .leading, spacing: 12) {
+                if let range = audioRange(cue) {
+                    let gain = AudioWaveformGain(cue: waveformDisplayCue(cue), range: range, muted: isTrackHidden(.cue(cue.id)))
+                    AudioWaveformView(url: library.projectFile(cue.file, projectID: project.id),
+                        sourceStart: range.sourceStart, sourceLength: range.sourceLength,
+                        showsStatus: true, tint: AppTheme.audio, gain: gain.level, showsOriginalWithGain: false)
+                        .frame(height: 48)
+                }
                 AudioValueSlider(title: AppString.clipVolume.rawValue, value: Double(cue.volume), bounds: 0...1, step: 0.01,
                                  format: { "\(Int(($0 * 100).rounded()))%" }, showReset: false) { value in
                     applyAudioClipVolume(cue, value: value)
@@ -1715,17 +1727,18 @@ extension EditorView {
                 guard editorProject == revisionState, let index = project.cues?.firstIndex(where: { $0 == cue }) else {
                     throw AudioPitchError.changed
                 }
-                pushUndo()
-                project.cues?[index].file = name
-                project.cues?[index].pitchOriginalFile = original
-                project.cues?[index].pitchSemitones = nil
-                project.cues?[index].noiseReduction = nil
-                project.cues?[index].neuralSpeechMode = residual ? "residual" : "speech"
-                keep = true; persist(); refreshPreview()
+                var next = project
+                next.cues?[index].file = name
+                next.cues?[index].pitchOriginalFile = original
+                next.cues?[index].pitchSemitones = nil
+                next.cues?[index].noiseReduction = nil
+                next.cues?[index].neuralSpeechMode = residual ? "residual" : "speech"
+                guard commitEditorChange(next) else { return }
+                keep = true; refreshPreview()
             } catch is CancellationError {
                 return
             } catch {
-                if !Task.isCancelled { advancedError = error.localizedDescription }
+                if !Task.isCancelled { advancedError = compositionErrorDetails(error) }
             }
         }
     }
@@ -1766,10 +1779,11 @@ extension EditorView {
                 residual.pitchOriginalFile = cue.file; residual.neuralSpeechMode = "residual"
                 residual.noiseReduction = nil
                 cues[index] = speech; cues.insert(residual, at: index+1)
-                pushUndo(); project.cues = cues
-                keep = true; persist(); refreshPreview()
+                var next = project; next.cues = cues
+                guard commitEditorChange(next) else { return }
+                keep = true; refreshPreview()
             } catch is CancellationError { return }
-            catch { if !Task.isCancelled { advancedError = error.localizedDescription } }
+            catch { if !Task.isCancelled { advancedError = compositionErrorDetails(error) } }
         }
     }
 
