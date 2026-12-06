@@ -41,6 +41,7 @@ assert 'CompoundRenderSpan' in models and 'compoundImage(output' in renderer
 assert 'centerKeys' in models and 'setReframeKey' in ui
 assert 'residualShape' in media and 'rowMotion' in media and 'CIPerspectiveTransform' in renderer
 assert 'flowMergeSource' in media and 'mode.formatTransfer' in media
+assert 'audioRange.intersection(range)' in media and 'CMTimeRangeGetIntersection(audioRange, range)' not in media
 assert 'MulticamPCM.refine' in ui and 'MulticamTimecode.read' in ui and 'PreviewProxyCache.prepare' in ui
 assert 'PQFrameCompositor' in (app/'Media/FrameCompositor.swift').read_text()
 assert 'ToneMappedSDRFrameCompositor' in (app/'Media/FrameCompositor.swift').read_text()

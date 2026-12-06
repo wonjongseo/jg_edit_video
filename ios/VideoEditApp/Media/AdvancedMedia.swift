@@ -775,7 +775,7 @@ extension AdvancedMediaProcessor {
         destination.preferredTransform = orientation
         for audio in try await asset.loadTracks(withMediaType: .audio) {
             let audioRange = try await audio.load(.timeRange)
-            let intersection = CMTimeRangeGetIntersection(audioRange, range)
+            let intersection = audioRange.intersection(range)
             if intersection.duration > .zero {
                 guard let target = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                     throw AdvancedMediaError.encoding

@@ -535,3 +535,7 @@
 - 신규 Apple XCTest 6개: 구형 기준 음성 정확한 매칭/모호한 후보 거부, 그룹 스타일 연속성/JSON/단일 트림 및 합성 결과, 자동·수동 리프레임, 원근 모서리/구형 필드, 합성 PCM 지연/동일 시간코드 기준 및 tmcd32/tc64 signed big endian 해석, PQ EOTF 100nit/10000nit·HLG 참조/HEVC 요구. 현재 환경에 Swift/Xcode 및 Apple 기기가 없어 실행하지 못함.
 - 실제 media acceptance: 다중 모자이크 가림/미검출과 실제 프레임, 다양한 방향·장면/속도·트림·Undo, 원근/롤링셔터 추정과 실제 화질·크롭, 광류 가림/씬 컷/FPS/태그·동기, 여러 각도 실제 오디오 및 timecode·프록시·발열, PQ/HLG/SDR 색차 및 내보낸 10비트 확인. Full/Lite iPhone/iPad/Mac Catalyst build 및 테스트 실행 필요.
 - 코드·외부 자산 차단의 구분: 전문 대사/음악/SFX 스템 모델 가중치가 저장소에 없으며 RNNoise는 대체 아님. 적법한 상업 배포 조건 및 모델에 맞는 추론 엔진 필요. HDR10/Dolby Vision metadata, 합성 float 스코프, 멀티캠 long-session 드리프트는 남음. 완전 상품 상태 판정 금지. GitHub 업로드는 이전 실행에서 외부 소스 전송 승인이 요구되어 대기.
+
+## 2026-12-06 — QA-55 Apple P1 컴파일 회귀 (v1.1.120)
+- 사용자 Xcode 14개 오류 보고. CoreMedia 인자명 누락은 SDK 시그니처와 불일치 확인; 나머지는 튜토리얼 멤버 및 연쇄 키 입력 타입 추론 오류. 원격 main의 FrameTutorial 파일 등록은 존재하며 Xcode 캐시 원인은 미확정. 기존 EditorView/Theme 컴파일 단위로 접근 선언을 이동하고 KeyPress 타입을 명시.
+- Linux 정적 전체 회귀 및 실제 RNNoise C 추론 재검증. Apple SDK/Xcode 실행 환경 없음. 실제 iPhone/iPad/Mac Catalyst Full/Lite clean build 및 튜토리얼 실습/키보드 동작 확인 필요.

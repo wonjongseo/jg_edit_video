@@ -1709,3 +1709,62 @@ extension EditorView {
         EditorRecentUsage.remember(id, scope: scope)
     }
 }
+
+// 편집기 자체의 튜토리얼 상태 접근 및 동작은 EditorView와 함께 컴파일한다.
+extension EditorView {
+    var isTutorialPractice: Bool { tutorialPractice != nil }
+    var tutorialStep: TutorialStep? { tutorialPractice?.current }
+    func tutorialHighlights(_ command: EditorToolbarCommand) -> Bool {
+        tutorialStep?.highlights(command) == true && tutorialHighlightEnabled
+    }
+    var tutorialHighlightsKeyEditor: Bool { tutorialHighlightEnabled && tutorialStep == .keyMotion }
+    var tutorialHighlightsKeyframe: Bool {
+        tutorialHighlightEnabled && (tutorialStep == .firstKey || tutorialStep == .secondKey)
+    }
+
+    func advanceTutorialAfterSave(_ saved: Bool) {
+        guard saved, var progress = tutorialPractice, progress.observeSave(project) else { return }
+        updateTutorialProgress(progress)
+    }
+
+    func advanceTutorialAfterScrub(_ time: Double) {
+        guard var progress = tutorialPractice, progress.observeScrub(at: time, project: project) else { return }
+        updateTutorialProgress(progress)
+    }
+
+    private func updateTutorialProgress(_ progress: TutorialPracticeProgress) {
+        tutorialPractice = progress
+        if progress.complete { TutorialPreferences.mark(progress.lesson.id, key: TutorialPreferences.completed) }
+        UIAccessibility.post(notification: .announcement,
+            argument: progress.current?.instruction.localized ?? AppString.tutorialPracticeComplete.localized)
+    }
+
+    func offerTutorialTip(_ topic: TutorialTopic) {
+        guard !isTutorialPractice, editorSnackbar == nil,
+              TutorialPreferences.enabled(TutorialPreferences.tips),
+              !TutorialPreferences.contains(topic.id, in: UserDefaults.standard.string(forKey: TutorialPreferences.seenTips) ?? "") else { return }
+        showEditorSnackbar(topic.detail.rawValue, icon: "lightbulb")
+        tutorialTipNoticeID = editorSnackbar?.id
+        TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
+    }
+
+    @ViewBuilder var tutorialPracticeBanner: some View {
+        if let practice = tutorialPractice {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(practice.complete ? AppString.tutorialCompleted.localized :
+                            AppString.tutorialStep.localized + " \(practice.index + 1)/\(practice.lesson.steps.count)")
+                        .font(.caption.bold()).foregroundStyle(AppTheme.accent)
+                    Text(practice.current?.instruction.localized ?? AppString.tutorialPracticeComplete.localized)
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(importing || advancedTask != nil || audioBusy || generatingCaptions)
+                    .accessibilityLabel(AppString.tutorialExitNote.localized)
+            }.padding(.horizontal, 12).padding(.vertical, 5)
+            .background(AppTheme.elevated)
+            .accessibilityIdentifier("tutorial.practiceStep")
+        }
+    }
+}

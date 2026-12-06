@@ -391,12 +391,12 @@ extension EditorView {
         // Keyboard transport is scoped to the focused timeline, not global shortcuts that
         // would steal Space or arrows from title, caption, numeric and other text inputs.
         .focusable(!textMode && !textFocused)
-        .onKeyPress(keys: [.space], phases: .down) { _ in
+        .onKeyPress(keys: Set<KeyEquivalent>([.space]), phases: KeyPress.Phases.down) { (_: KeyPress) -> KeyPress.Result in
             guard canHandleTimelineKeyboard else { return .ignored }
             togglePlayback()
             return .handled
         }
-        .onKeyPress(keys: [.leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
+        .onKeyPress(keys: Set<KeyEquivalent>([.leftArrow, .rightArrow]), phases: [.down, .repeat]) { (key: KeyPress) -> KeyPress.Result in
             guard canHandleTimelineKeyboard else { return .ignored }
             let lower = detailPlaybackRange?.lowerBound ?? 0
             let upper = max(lower, detailPlaybackRange?.upperBound ?? editorDuration)

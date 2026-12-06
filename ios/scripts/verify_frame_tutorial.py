@@ -13,6 +13,7 @@ android = ios.parent / "android/app/src/main"
 kotlin = android / "java/com/jongseowon/frameeditor"
 swift = (views / "FrameTutorial.swift").read_text()
 editor = (views / "EditorView.swift").read_text()
+theme = (views / "Theme.swift").read_text()
 home = (views / "HomeView.swift").read_text()
 persist = (views / "EditorPersistence.swift").read_text()
 playback = (views / "EditorPlayback.swift").read_text()
@@ -42,15 +43,20 @@ assert "advanceTutorialAfterScrub(target)" in playback and timeline.count("advan
 assert ".safeAreaInset(edge: .top, spacing: 0) { tutorialPracticeBanner }" in editor
 assert "tutorialHighlights(item.command)" in video and "tutorialHighlights(item.command)" in layers
 assert "tutorialHighlightsKeyframe" in buttons and "tutorialHighlightsKeyEditor" in buttons
-assert ".allowsHitTesting(false).accessibilityHidden(true)" in swift
+assert ".allowsHitTesting(false).accessibilityHidden(true)" in theme
+assert "func tutorialHighlight(_ active: Bool) -> some View" in theme
+assert "var tutorialStep: TutorialStep?" in editor
+assert "func advanceTutorialAfterScrub(_ time: Double)" in editor and "func offerTutorialTip(_ topic: TutorialTopic)" in editor
+assert timeline.count("-> KeyPress.Result in") == 2
+assert "Set<KeyEquivalent>([.space])" in timeline and "Set<KeyEquivalent>([.leftArrow, .rightArrow])" in timeline
 assert "case .basic: return [.scrub, .split, .text]" in swift
 assert "case .speed: return [.speed, .curve]" in swift
 assert "case .motion: return [.firstKey, .secondKey, .keyMotion]" in swift
 assert "left.fileName == right.fileName" in swift and "abs(left.end - right.start) < 0.001" in swift
 assert "times.count >= 2" in swift and "abs($0.x - first.x)" in swift
-assert "guard saved, var progress = tutorialPractice" in swift
-assert "if progress.complete { TutorialPreferences.mark" in swift
-assert "TutorialPreferences.enabled(TutorialPreferences.tips)" in swift
+assert "guard saved, var progress = tutorialPractice" in editor
+assert "if progress.complete { TutorialPreferences.mark" in editor
+assert "TutorialPreferences.enabled(TutorialPreferences.tips)" in editor
 assert "offerTutorialTip(.timeline)" in playback
 assert "offerTutorialTip(.motion)" in buttons
 assert "tutorialTipNoticeID == id ? 6500 : 2000" in editor
@@ -66,6 +72,19 @@ assert "isTutorialPractice || overlayDraftMode" in editor  # practice cannot ope
 assert "showTutorialIntro && !showTutorialCenter" in home
 pbx = (ios / "VideoEditApp.xcodeproj/project.pbxproj").read_text()
 assert pbx.count("FrameTutorial.swift in Sources") == 2
+# 주석 개수만 확인하지 않고 실제 앱 target의 Sources -> BuildFile -> FileReference -> Views 연결 확인.
+target = re.search(r'(?ms)/\* Begin PBXNativeTarget section \*/(.*?)/\* End PBXNativeTarget section \*/', pbx).group(1)
+phase = re.search(r'(?ms)/\* Begin PBXSourcesBuildPhase section \*/(.*?)/\* End PBXSourcesBuildPhase section \*/', pbx).group(1)
+app_target = re.search(r'(?ms)^\s*[A-F0-9]{24} /\* VideoEditApp \*/ = \{(.*?)^\s*\};', target).group(1)
+source_id = re.search(r'([A-F0-9]{24}) /\* Sources \*/', app_target).group(1)
+app_phase = re.search(rf'(?ms)^\s*{source_id} /\* Sources \*/ = \{{(.*?)^\s*\}};', phase).group(1)
+for name in ("FrameTutorial.swift", "EditorView.swift", "EditorTimeline.swift", "Theme.swift"):
+    escaped = re.escape(name)
+    build_id, file_id = re.search(rf'([A-F0-9]{{24}}) /\* {escaped} in Sources \*/ = \{{isa = PBXBuildFile; fileRef = ([A-F0-9]{{24}})', pbx).groups()
+    assert build_id in app_phase, name
+    assert re.search(rf'{file_id} /\* {escaped} \*/ = \{{isa = PBXFileReference;[^}}]*path = {escaped};', pbx), name
+    assert (views / name).is_file(), name
+
 
 # Android: 실제 동작과 저장소를 분리하고 늦은 편집 콜백은 원래 프로젝트에만 전달한다.
 assert 'File(context.cacheDir, "FRAME-Tutorial-" + UUID.randomUUID())' in kt

@@ -7,7 +7,7 @@
 | 항목 | 내용 |
 |---|---|
 | 제품명 | **FRAME** (변경하지 않는다) |
-| 문서 버전 | 1.1.117 |
+| 문서 버전 | 1.1.120 |
 | 최초 작성 / 최종 갱신 | 2026-12-06 (JST) |
 | 저장소 | https://github.com/wonjongseo/jg_edit_video.git |
 | 저장 위치 | 저장소 루트 `FRAME_SPEC.md` |
@@ -1955,3 +1955,8 @@
 - 실제 SDK/단말 실행, 외부 라이선스/자산/승인 등 물리적으로 불가능한 검증은 구체적 이유와 수용 테스트를 별도 기록한다. 코드 미구현과 실제 검증 대기를 혼동하지 않는다. 상세 규약: AGENTS.md.
 
 P1-52 v1.1.119: 상용 완료 규칙을 적용해 위 구현/잔여 기준을 갱신했다. 정적 통과는 Apple SDK 빌드, 실제 기기 및 출시 승인과 동일하지 않다. 실제 기능이 없는 전문 스템 모델·고급 출력 메타데이터/float 합성 스코프는 출시 완료로 표시하지 않는다.
+
+## QA-55 — Apple P1 및 튜토리얼 빌드 회귀 (v1.1.120, 2026-12-06 JST)
+
+- 사용자 Xcode 보고 14건: CoreMedia 오디오 교집합 호출을 Swift 인스턴스 API로 변경하고, 편집기 튜토리얼 접근/진행/팁 로직은 EditorView, 공통 강조 modifier는 Theme에 연결한다. 타임라인 키 입력의 Set<KeyEquivalent> 및 KeyPress.Result 타입을 명시한다. 실습 단계·광고 제외·설정/저장·기존 P1 동작은 변경하지 않는다.
+- 앱 target의 실제 Swift Sources 참조 연결을 정적 검사한다. 신규 소스 연결의 Xcode 캐시 여부와 최종 컴파일은 macOS Clean Build Folder 및 Full/Lite/Catalyst 빌드로 확인한다. Linux 정적 검사를 Apple 빌드 성공으로 표시하지 않는다.

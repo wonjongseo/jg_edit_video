@@ -1109,3 +1109,21 @@ enum AdvancedTextArtwork {
         }
     }
 }
+
+// 튜토리얼 강조도 공통 화면 modifier에서 제공한다.
+struct TutorialHighlight: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        content.overlay {
+            if active {
+                RoundedRectangle(cornerRadius: 9).strokeBorder(AppTheme.accent, lineWidth: 2)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+// 기존 버튼의 ID와 현재 배치를 그대로 사용하며 사용자 입력을 가로채지 않는다.
+extension View {
+    func tutorialHighlight(_ active: Bool) -> some View { modifier(TutorialHighlight(active: active)) }
+}
