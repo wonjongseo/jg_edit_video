@@ -512,3 +512,26 @@
 - ffprobe: 샘플 2개 모두 H.264 480×270, 3.000초. 기존 Apple 에셋 그대로 사용, Android 복사본 총 74,650바이트.
 - Apple `testTutorialProgressRequiresActualEditsAndDistinctKeys`, `testTutorialResetPreservesOtherSettingsAndSemanticToolIDs`, `testTutorialLibraryUsesSeparateIndexMediaAndCursor`, Android `FrameTutorialTest` 단위 테스트 추가. Linux Xcode/SwiftUI·Android SDK/Gradle 미설치: SDK 빌드, 플랫폼 단위 테스트 및 실제 UI 조작 미실행.
 - 기기 QA: 첫 실행/건너뛰기/다시 보기/모든 설정·초기화, 7개 언어 및 각 화면 방향, 사용자 도구 순서 변경 후 실습 강조와 찾기, 분할/텍스트/배속/곡선/키프레임 저장 성공 및 취소·실패·기본값에서 진행하지 않음, 앱 재시작 완료 표시, 임시 종료/실습 준비 실패/내보내기 및 광고 예외, 실제 프로젝트 목록·원본·동기화·커서 및 일반 편집 성능 회귀.
+
+## 2026-12-05 — Apple P1-52 advanced editor (v1.1.115)
+
+- 작업 기준: main 82915d2, 작업 브랜치 fix/apple-advanced-editor-p1.
+- Linux 환경: Swift/Xcode/Apple SDK 없음. `bash ios/scripts/run_static_regression.sh` 최종 실행 exit 0; 전체 정적 계약·7개 언어 키·기존 회귀 및 Python 테스트 통과.
+- 신규 `verify_advanced_p1.py`: 원본 시간, 합성 경로, 저장/백업, 다중 선택·양쪽 손잡이, 멀티캠 및 RNNoise Xcode 구성 확인. 실제 벤더 C 소스 및 학습 가중치를 cc로 공유 라이브러리 컴파일; 100개의 480-sample 프레임에 대한 rnnoise_process_frame 호출, 유한 VAD/샘플, 비영 출력과 실제 변경을 확인. 음질 또는 Swift AVAudioFile 연결 결과를 검증한 것은 아님.
+- `ProjectModelTests`에 연속 병합/이동/해제 JSON roundtrip, 추적 누락 보호/배속·분할, 멀티캠 소스 전환/백업, 무정보 오디오 동기화 거부의 XCTest 4개 추가. Apple 실행 미검증.
+- 해야 할 실기기 회귀: 세 플랫폼 터치/마우스 다중 선택 및 병합 외곽 트림/복제/해제/Undo/재시작; 90° 원본·가로/세로·다중 얼굴/누락 구간·속도/분할·외곽 확장과 실제 출력 픽셀; 저조도/빠른 피사체 리프레임; 안정화 전후 방향/크롭; 44.1k/48k/stereo RNNoise 길이·지연·취소/초기화; SDR 24/25/30fps VFR·원본 방향/60fps/음성 동기 출력; 2~4인 멀티캠 기준 음성/컷/원본 복원 및 동기 실패; SDR/HDR 내보내기 실제 태그/스코프.
+- 출시 판정: 미완료. 전문 스템 분리, 광류, 실시간 멀티뷰, 고급 HDR 및 전체 복합클립 합성/키프레임은 FRAME_SPEC.md P1-52의 남은 상용 조건으로 분리. 정적 통과를 실제 Xcode·실기기 빌드 또는 8개 기능 완성으로 보고하지 않음.
+
+## 2026-12-06 — P1-52 통합 및 후속 보강 (v1.1.118)
+- 기준: 원격 main 67551e7, QA-53 ee697b4/QA-54 b558d84 포함, 기존 P1 f4dcc89의 실제 내용 복구(bb853cd). 이전 병합 fe5a03d는 첫 부모와 동일 트리 확인.
+- Linux에서 ios/scripts/run_static_regression.sh --baseline-ref origin/main 전체 실행 성공. P1 소스 계약 + 실제 RNNoise C 라이브러리 컴파일 및 100프레임 추론, 7개 언어 3,017 UI 키, 튜토리얼/도구 순서/광고/동기화/백업 및 기존 정적 회귀 통과. git diff --check 통과. Android SDK 빌드 실행하지 않음.
+- 신규 XCTest 4개 등록: 그룹 범위 트림/원자 이동, 다중 대상 소실 및 재분석, 구버전 회전 JSON/보간, 기준 오디오 메타데이터 roundtrip. 기존 4개 P1 테스트 유지. XCTest는 Linux에서 실행하지 못함.
+- 출시 검증 대기: 실제 iPhone/iPad/Mac Catalyst Full/Lite SDK 빌드와 XCTest, 그룹 접기·터치·이동/트림/잠금/Undo, 원본 방향·가림·다수 대상 추적과 출력 검토, RNNoise 음성/잔여음 혼합·샘플 타이밍, 회전 안정화 방향 및 크롭, Vision 광류와 HLG Main10 출력·FPS/VFR/AV sync·기기 메모리, 멀티캠 동시 재생/기준 음성 교체 정확도, PQ/HLG 코드값 스코프.
+- 코드 미충족: 복합 클립 그룹 전체 합성/키프레임, 리프레임 직접 키프레임/장면 자동분할, 전문 3+ 스템 모델/가중치, 원근·롤링셔터, 고품질 광류 품질 검증/PQ·Dolby Vision 보간, 타임코드·PCM 정밀 동기/프록시, calibrated nits·float 실시간 HDR 색 관리. 완성 판정 아님. Vision 요청이 실패하면 파일을 적용하지 않고, 낮은 끝점 개선은 명시된 블렌드 대체, HDR 지원 태그 외에는 원본을 SDR로 강등하지 않는다.
+
+## 2026-12-06 — P1-52 상용 기준 추가 대응 (v1.1.119)
+- 기준 작업: 888446b, 사용자 명령 문서 커밋 21566a6. 원격 main은 변경하지 않음.
+- Linux: 전체 ios/scripts/run_static_regression.sh --baseline-ref origin/main 성공. 7개 언어 3,039 키, 기존 튜토리얼·도구 순서·광고·백업/동기화·내보내기·P1 검증, 실제 RNNoise C 컴파일/추론 및 git diff --check 통과.
+- 신규 Apple XCTest 6개: 구형 기준 음성 정확한 매칭/모호한 후보 거부, 그룹 스타일 연속성/JSON/단일 트림 및 합성 결과, 자동·수동 리프레임, 원근 모서리/구형 필드, 합성 PCM 지연/동일 시간코드 기준 및 tmcd32/tc64 signed big endian 해석, PQ EOTF 100nit/10000nit·HLG 참조/HEVC 요구. 현재 환경에 Swift/Xcode 및 Apple 기기가 없어 실행하지 못함.
+- 실제 media acceptance: 다중 모자이크 가림/미검출과 실제 프레임, 다양한 방향·장면/속도·트림·Undo, 원근/롤링셔터 추정과 실제 화질·크롭, 광류 가림/씬 컷/FPS/태그·동기, 여러 각도 실제 오디오 및 timecode·프록시·발열, PQ/HLG/SDR 색차 및 내보낸 10비트 확인. Full/Lite iPhone/iPad/Mac Catalyst build 및 테스트 실행 필요.
+- 코드·외부 자산 차단의 구분: 전문 대사/음악/SFX 스템 모델 가중치가 저장소에 없으며 RNNoise는 대체 아님. 적법한 상업 배포 조건 및 모델에 맞는 추론 엔진 필요. HDR10/Dolby Vision metadata, 합성 float 스코프, 멀티캠 long-session 드리프트는 남음. 완전 상품 상태 판정 금지. GitHub 업로드는 이전 실행에서 외부 소스 전송 승인이 요구되어 대기.

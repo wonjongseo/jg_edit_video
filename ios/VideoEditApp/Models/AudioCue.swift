@@ -71,6 +71,9 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var fadeInDuration: Double? = nil
     var duckUnderVoice: Bool? = nil
     var pitchOriginalFile: String? = nil
+    var neuralSpeechMode: String? = nil
+    var multicamReferenceID: UUID? = nil
+    var multicamReferenceAngle: Int? = nil
     var pitchSemitones: Double? = nil
     var noiseReduction: Double? = nil
     var fadeOutDuration: Double? = nil
@@ -140,6 +143,9 @@ struct AudioCue: Identifiable, Codable, Equatable {
             return kind == "originalDetached" ? title + AppString.detachedSuffix.localized(language: requested) : title
         }
         let key = FrameLocalization.canonicalKey(for: label)
+        if [AppString.p1MulticamReference.rawValue, AppString.p1AINoise.rawValue, AppString.p1SpeechResidual.rawValue].contains(key) {
+            return FrameLocalization.text(key, language: requested)
+        }
         if kind == "voice", key == AppString.voiceNarration.rawValue || key == AppString.narration.rawValue {
             return FrameLocalization.text(key, language: requested)
         }

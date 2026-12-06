@@ -226,6 +226,20 @@ struct EditorView: View {
     @AppStorage("editor.sharedDetailLandscapeFraction") var sharedDetailLandscapeFraction = 0.55
     @AppStorage("textPortraitPanelFraction") var textPortraitPanelFraction = 0.65
     @AppStorage("textLandscapePanelFraction") var textLandscapePanelFraction = 0.43
+    @State var mosaicTargetClip: EditClip?
+    @State var subjectTargetReframe = false
+    @State var subjectTargetKeyframe = false
+    @State var reframeKeyListClip: EditClip?
+    @State var mosaicReviewClip: EditClip?
+    @State var multicamPreviewClip: EditClip?
+    @State var multicamAlignment: MulticamAlignmentDraft?
+    @State var stabilizationSettingsClip: EditClip?
+    @State var compoundTrimClip: EditClip?
+    @State var compoundAppearanceClip: EditClip?
+    @State var confirmStyledUngroup = false
+    @State var compoundSelecting = false
+    @State var compoundSelection: Set<UUID> = []
+    @State var compoundInternalGroup: UUID?
     @State var selectedClipID: UUID?
     @State var previewTask: Task<Void, Never>?
     @State var previewLoading = false
@@ -980,6 +994,92 @@ struct EditorView: View {
                 confirmSmartClipEdit(reviewed)
             } onCancel: {
                 smartEditPlan = nil; smartEditBase = nil
+            }
+        }
+        .sheet(item: $mosaicTargetClip) { clip in
+            let start = min(clip.end - 0.002, max(clip.start, clip.start + (playhead - clipStart(clip)) * clip.speed))
+            MosaicTargetPanel(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
+                              initialTime: start, reframe: subjectTargetReframe, manualKey: subjectTargetKeyframe) { boxes, blur, time in
+                mosaicTargetClip = nil
+                guard selectedClip == clip else { return }
+                if subjectTargetKeyframe, let box = boxes.first { setReframeKey(clip, box: box, time: time) }
+                else { analyzeP1(.manualSubject(blur: blur, boxes: boxes, start: time, reframe: subjectTargetReframe)) }
+            } onCancel: { mosaicTargetClip = nil }
+        }
+        .sheet(item: $reframeKeyListClip) { clip in
+            ReframeKeyListPanel(clip: clip) { keys in
+                reframeKeyListClip = nil
+                guard selectedClip == clip else { return }
+                editClip(clip) { $0.subjectReframe?.centerKeys = keys.isEmpty ? nil : keys }
+            } onCancel: { reframeKeyListClip = nil }
+        }
+        .sheet(item: $mosaicReviewClip) { clip in
+            if let analysis = clip.subjectMosaic {
+                MosaicReviewPanel(analysis: analysis, range: clip.start...clip.end) { edited in
+                    mosaicReviewClip = nil
+                    guard selectedClip == clip else { return }
+                    editClip(clip) { $0.subjectMosaic = edited }
+                } onCancel: { mosaicReviewClip = nil } onInspect: { time in
+                    mosaicReviewClip=nil
+                    guard selectedClip==clip else {return}
+                    pausePlayback()
+                    playhead=clipStart(clip)+max(0,min(clip.duration,(time-clip.start)/max(0.25,clip.speed)))
+                    refreshPreview()
+                }
+            }
+        }
+        .sheet(item: $compoundAppearanceClip) { clip in
+            if let group = clip.compoundGroupID {
+                let members = project.compoundMembers(for: group)
+                let duration = members.reduce(0) { $0 + $1.duration }
+                CompoundAppearancePanel(appearance: members.first?.compoundAppearance ?? CompoundAppearance(),
+                    duration: duration, initialTime: playhead - clipStart(members.first ?? clip)) { style in
+                    compoundAppearanceClip = nil
+                    guard project.compoundMembers(for: group) == members else { return }
+                    var next = project
+                    guard next.setCompoundAppearance(group, appearance: style) else { return }
+                    pushUndo(); project = next; persist(); refreshPreview()
+                } onCancel: { compoundAppearanceClip = nil }
+            }
+        }
+        .sheet(item: $compoundTrimClip) { clip in
+            if let group = clip.compoundGroupID {
+                let members = project.compoundMembers(for: group)
+                CompoundTrimPanel(duration: members.reduce(0) { $0 + $1.duration }) { range in
+                    compoundTrimClip = nil
+                    guard project.compoundMembers(for: group) == members else { return }
+                    trimCompound(group, keeping: range)
+                } onCancel: { compoundTrimClip = nil }
+            }
+        }
+        .sheet(item: $multicamAlignment) { draft in
+            MulticamAlignmentPanel(clips:draft.clips) { offsets in
+                multicamAlignment=nil
+                guard let range=project.compoundSelectionRange(compoundSelection),Array(project.clips[range])==draft.clips else { return }
+                createMulticam(autoSync:false,manualOffsets:offsets)
+            } onCancel: {multicamAlignment=nil}
+        }
+        .sheet(item: $stabilizationSettingsClip) { clip in
+            if let analysis=clip.stabilization {
+                StabilizationSettingsPanel(analysis:analysis) { revised in
+                    stabilizationSettingsClip=nil
+                    guard selectedClip==clip else {return}
+                    editClip(clip){$0.stabilization=revised}
+                } onCancel:{stabilizationSettingsClip=nil}
+            }
+        }
+        .sheet(item: $multicamPreviewClip) { clip in
+            if let settings = clip.multicam {
+                let reference = project.resolvedMulticamReferenceCues(for: settings.id).first?.multicamReferenceAngle ?? 0
+                MulticamPreviewPanel(clip: clip, settings: settings,
+                    urls: settings.angles.map { library.projectFile($0.file, projectID: project.id) },
+                    referenceAngle: reference,
+                    initialTime: playhead - clipStart(clip)) { angle, time in
+                    multicamPreviewClip = nil
+                    guard selectedClip == clip else { return }
+                    playhead = clipStart(clip) + time
+                    switchMulticam(clip, to: angle)
+                } onCancel: { multicamPreviewClip = nil }
             }
         }
         .sheet(item: $advancedTimeRequest) { request in

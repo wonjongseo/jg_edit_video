@@ -40,6 +40,41 @@ struct EditProject: Identifiable, Codable, Hashable {
         return result
     }
 
+    // 이전 버전의 기준 오디오는 내부 표시 키만 있었고 그룹 UUID가 없었다.
+    // 출처·원본 구간·타임라인의 대응이 정확하고 후보 그룹이 하나일 때만 복원한다.
+    // 조회 중 저장 데이터를 바꾸지 않으며 사용자가 기준 변경을 확정할 때 메타데이터를 함께 기록한다.
+    func resolvedMulticamReferenceCues(for groupID: UUID) -> [AudioCue] {
+        (cues ?? []).compactMap { cue in
+            if let explicit = cue.multicamReferenceID { return explicit == groupID ? cue : nil }
+            guard cue.multicamReferenceAngle == nil,
+                  cue.kind == "extracted", cue.label == AppString.p1MulticamReference.rawValue,
+                  cue.pitchOriginalFile == nil, cue.neuralSpeechMode == nil,
+                  abs(cue.speed-1)<0.000001,
+                  let length=cue.length, length.isFinite,length>0,
+                  cue.start.isFinite,cue.sourceStart.isFinite else { return nil }
+            var position=0.0
+            var matches=Set<UUID>()
+            for clip in clips {
+                defer {position += clip.duration}
+                guard let settings=clip.multicam, settings.angles.indices.contains(settings.active),
+                      let reference=settings.angles.first,reference.file==cue.file,
+                      clip.fileName==settings.angles[settings.active].file,
+                      clip.originalAudioDetached==true,abs(clip.speed-1)<0.000001,
+                      cue.sourceStart >= reference.start-0.001,
+                      cue.sourceStart+length <= reference.end+0.001 else {continue}
+                let overlap=max(position,cue.start)
+                guard min(position+clip.duration,cue.start+length)-overlap>0.001 else{continue}
+                let expected=reference.start+clip.start-settings.angles[settings.active].start+overlap-position
+                let actual=cue.sourceStart+overlap-cue.start
+                if abs(expected-actual)<0.001 {matches.insert(settings.id)}
+            }
+            guard matches.count==1,matches.contains(groupID) else{return nil}
+            var migrated=cue
+            migrated.multicamReferenceID=groupID;migrated.multicamReferenceAngle=0
+            return migrated
+        }
+    }
+
     func isLinkedOriginalAudio(_ id: UUID) -> Bool {
         clips.contains { $0.id == id && $0.originalAudioDetached != true }
     }

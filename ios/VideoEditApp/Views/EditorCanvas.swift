@@ -405,6 +405,7 @@ extension EditorView {
                     Text(AppString.eachValue11000Ratio110101.localized).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
             }
+            autoReframeMenu
             Text(AppString.aspectRatioAppliesToTheEntireProject.localized).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
         }
     }

@@ -452,10 +452,10 @@ final class VideoExporter: ObservableObject {
             throw ExportError.outputSettingsMismatch
         }
         let outputCharacteristics = try await track.load(.mediaCharacteristics)
-        if settings.color == .hdrHLG {
+        if settings.color.isHDR {
             let transfer = CMFormatDescriptionGetExtension(outputFormat, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
             let primaries = CMFormatDescriptionGetExtension(outputFormat, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String
-            guard transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String),
+            guard transfer == settings.color.formatTransfer,
                   primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String),
                   outputCharacteristics.contains(.containsHDRVideo) else { throw ExportError.outputSettingsMismatch }
         } else if outputCharacteristics.contains(.containsHDRVideo) {
@@ -552,7 +552,7 @@ private final class ConfiguredVideoEncoding: @unchecked Sendable {
         defer {
             if !complete { reader.cancelReading(); writer.cancelWriting() }
         }
-        let hdr = settings.color == .hdrHLG
+        let hdr = settings.color.isHDR
         let pixelFormat = hdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         let videoOutput = AVAssetReaderVideoCompositionOutput(videoTracks: composition.tracks(withMediaType: .video),
             videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: pixelFormat])
@@ -576,7 +576,7 @@ private final class ConfiguredVideoEncoding: @unchecked Sendable {
             AVVideoCompressionPropertiesKey: compression,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: hdr ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2,
-                AVVideoTransferFunctionKey: hdr ? AVVideoTransferFunction_ITU_R_2100_HLG : AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoTransferFunctionKey: settings.color.transferFunction,
                 AVVideoYCbCrMatrixKey: hdr ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2
             ]
         ]

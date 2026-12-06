@@ -318,13 +318,16 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let mainPlane: FramePlane?
     let plainMain: FramePlane?
     let pipPlanes: [FramePlane]
+    let mainCompound: CompoundRenderSpan?
+    let otherCompound: CompoundRenderSpan?
     var allPlanes: [FramePlane] { planes + (transition.map { [$0.other] } ?? []) }
     // 정지 경계 이미지는 별도 AVFoundation 소스 트랙을 요구하지 않습니다.
     // 프레임마다 트랙 ID를 브리지하지 않고 명령 생성 시 한 번 준비합니다.
     private let sourceTrackIDs: [NSValue]
     var requiredSourceTrackIDs: [NSValue]? { sourceTrackIDs }
     init(range: CMTimeRange, planes: [FramePlane], artwork: FrameIntervalIndex<FrameArtwork>, duration: Double,
-         transition: FrameTransition? = nil, exportTelemetry: ExportRenderTelemetry? = nil) {
+         transition: FrameTransition? = nil, exportTelemetry: ExportRenderTelemetry? = nil,
+         compounds: [UUID: CompoundRenderSpan] = [:]) {
         timeRange = range
         self.planes = planes
         sourceTrackIDs = planes.map { NSNumber(value: $0.track) }
@@ -334,6 +337,8 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
         self.exportTelemetry = exportTelemetry
         let main = planes.first { $0.pip == nil }
         mainPlane = main
+        mainCompound = main.flatMap { $0.clip.compoundGroupID }.flatMap { compounds[$0] }
+        otherCompound = transition.flatMap { $0.other.clip.compoundGroupID }.flatMap { compounds[$0] }
         plainMain = main.flatMap { $0.canUsePlainMainRendering ? $0 : nil }
         pipPlanes = planes.filter { $0.pip != nil }
     }

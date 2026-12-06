@@ -67,9 +67,30 @@ enum ExportVideoCodec: String, CaseIterable, Identifiable, Sendable {
     var mediaSubtype: FourCharCode { self == .h264 ? kCMVideoCodecType_H264 : kCMVideoCodecType_HEVC }
 }
 enum ExportColorMode: String, CaseIterable, Identifiable, Sendable {
-    case sdr, hdrHLG
+    case sdr, hdrHLG, hdrPQ
     var id: String { rawValue }
-    var title: String { self == .sdr ? "SDR (Rec.709)" : AppString.hdrHlg10Bit.rawValue }
+    var isHDR: Bool { self != .sdr }
+    var title: String {
+        switch self {
+        case .sdr: return "SDR (Rec.709)"
+        case .hdrHLG: return AppString.hdrHlg10Bit.rawValue
+        case .hdrPQ: return AppString.p1HDRPQ10.rawValue
+        }
+    }
+    var transferFunction: String {
+        switch self {
+        case .sdr: return AVVideoTransferFunction_ITU_R_709_2
+        case .hdrHLG: return AVVideoTransferFunction_ITU_R_2100_HLG
+        case .hdrPQ: return AVVideoTransferFunction_SMPTE_ST_2084_PQ
+        }
+    }
+    var formatTransfer: String {
+        switch self {
+        case .sdr: return kCMFormatDescriptionTransferFunction_ITU_R_709_2 as String
+        case .hdrHLG: return kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String
+        case .hdrPQ: return kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String
+        }
+    }
 }
 
 // 압축 방식은 출력 해상도/FPS/코덱/색상에 맞춰 비트레이트 정책을 선택한다.
@@ -116,8 +137,8 @@ struct ExportBitrateProfile {
         // 알 수 없는 원본 형식은 H.264/SDR 참조로 계산(소스 미확인 안내).
         let codecScale = (outputCodec == .hevc ? hevcRatio : 1) /
             (sourceCodec == .hevc ? hevcRatio : 1)
-        let colorScale = (outputColor == .hdrHLG ? hdrRatio : 1) /
-            (sourceColor == .hdrHLG ? hdrRatio : 1)
+        let colorScale = (outputColor.isHDR ? hdrRatio : 1) /
+            (sourceColor?.isHDR == true ? hdrRatio : 1)
         return codecScale * colorScale
     }
 }
@@ -132,7 +153,7 @@ struct ExportVideoSettings: Equatable, Sendable {
     static let maximumBitrate = 160_000_000
     static let bitrates: [Double] = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 80, 100, 120, 160]
     var isValid: Bool {
-        guard color != .hdrHLG || codec == .hevc else { return false }
+        guard !color.isHDR || codec == .hevc else { return false }
         if let rate = megabitsPerSecond, !rate.isFinite || rate < 0.1 || rate > 160 { return false }
         if mode == .manual && megabitsPerSecond == nil { return false }
         if mode == .targetSize {

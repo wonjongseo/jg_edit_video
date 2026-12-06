@@ -2,12 +2,17 @@ import AVFoundation
 import CoreImage
 import CoreVideo
 import Vision
+import VideoToolbox
+import simd
 import UIKit
 
 enum AdvancedMediaError: LocalizedError {
-    case unavailable, invalidDuration, reverseLimit, encoding, reverseSettingsUnsupported
+    case unavailable, invalidDuration, reverseLimit, encoding, reverseSettingsUnsupported, noSubject, blendUnsupported, multicamSync
     var errorDescription: String? {
         switch self {
+        case .multicamSync: return AppString.p1SyncFailed.localized
+        case .blendUnsupported: return AppString.p1BlendUnsupported.localized
+        case .noSubject: return AppString.p1NoSubject.localized
         case .unavailable: return AppString.cannotReadOriginalVideoTrack.localized
         case .invalidDuration: return AppString.generatedVideoDurationIsInvalid.localized
         case .reverseLimit: return AppString.reverseIsLimitedTo30SecondsPerOperationToProtectMemoryAndPro_a51b61.localized
@@ -301,4 +306,632 @@ enum AutomaticCutoutRenderer {
         return false
     }
 
+}
+
+// Source analysis is on-device and never modifies the original media.
+actor AdvancedSubjectAnalyzer {
+    static let shared = AdvancedSubjectAnalyzer()
+
+    private func generator(for asset: AVURLAsset, oriented: Bool, maximum: CGFloat) -> AVAssetImageGenerator {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = oriented
+        generator.maximumSize = CGSize(width: maximum, height: maximum)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        return generator
+    }
+
+    func rawCenter(url: URL, displayBox: CGRect) async throws -> CGPoint {
+        let asset = AVURLAsset(url:url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw AdvancedMediaError.unavailable }
+        let size = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let oriented = CGRect(origin: .zero,size:size).applying(transform).standardized
+        guard size.width > 0, size.height > 0, oriented.width > 0, oriented.height > 0 else { throw AdvancedMediaError.unavailable }
+        let display = CGPoint(x:oriented.minX + displayBox.midX*oriented.width,
+                              y:oriented.minY + (1-displayBox.midY)*oriented.height)
+        let raw = display.applying(transform.inverted())
+        return CGPoint(x:min(1,max(0,raw.x/size.width)), y:min(1,max(0,1-raw.y/size.height)))
+    }
+
+    func subjects(url: URL, clip: EditClip, facesOnly: Bool, blur: Bool, seed: CGRect? = nil, seeds: [CGRect] = [],
+                  progress: @Sendable (Double) async -> Void) async throws -> SubjectMotionAnalysis {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first,
+              clip.end > clip.start, !clip.isStillImage else { throw AdvancedMediaError.unavailable }
+        let size = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let oriented = CGRect(origin: .zero, size: size).applying(transform).standardized
+        guard size.width > 0, size.height > 0, oriented.width > 0, oriented.height > 0 else {
+            throw AdvancedMediaError.unavailable
+        }
+        // Vision display coordinates -> unrotated source coordinates.
+        func rawBox(_ box: CGRect) -> CGRect {
+            let display = CGRect(x: oriented.minX + box.minX * oriented.width,
+                                 y: oriented.minY + (1 - box.maxY) * oriented.height,
+                                 width: box.width * oriented.width, height: box.height * oriented.height)
+            let raw = display.applying(transform.inverted()).standardized
+            return CGRect(x: raw.minX / size.width, y: 1 - raw.maxY / size.height,
+                          width: raw.width / size.width, height: raw.height / size.height)
+                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let decoder = generator(for: asset, oriented: true, maximum: 960)
+        let interval = facesOnly ? 1.0 / 15.0 : 1.0 / 10.0
+        let count = max(1, Int(ceil((clip.end - clip.start) / interval)))
+        var samples: [SubjectMotionSample] = []
+        var previous: CGRect?
+        var previousSignature: [UInt8]?
+        func signature(_ frame: CGImage) -> [UInt8]? {
+            var data = [UInt8](repeating:0,count:256)
+            let read = data.withUnsafeMutableBytes { bytes -> Bool in
+                guard let context = CGContext(data:bytes.baseAddress,width:16,height:16,bitsPerComponent:8,
+                     bytesPerRow:16,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else { return false }
+                context.draw(frame,in:CGRect(x:0,y:0,width:16,height:16))
+                return true
+            }
+            return read ? data : nil
+        }
+        let initial = seeds.isEmpty ? seed.map { [$0] } ?? [] : Array(seeds.prefix(8))
+        let sequences = initial.map { _ in VNSequenceRequestHandler() }
+        var tracking: [VNTrackObjectRequest?] = initial.map {
+            let request = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: $0))
+            request.trackingLevel = .accurate
+            return request
+        }
+        for index in 0...count {
+            try Task.checkCancellation()
+            let time = clip.start + (clip.end - clip.start) * Double(index) / Double(count)
+            let decodeTime = min(time, max(clip.start, clip.end - 0.002))
+            var boxes: [CGRect] = []
+            if let (frame, _) = try? await decoder.image(at: CMTime(seconds: decodeTime, preferredTimescale: 60000)) {
+                if let current = signature(frame) {
+                    if let old = previousSignature {
+                        let distance = zip(old,current).reduce(0) { $0 + abs(Int($1.0)-Int($1.1)) }
+                        if distance > 256*55 {
+                            previous = nil
+                            if !initial.isEmpty { tracking = tracking.map { _ in nil } }
+                        }
+                    }
+                    previousSignature = current
+                }
+                if !initial.isEmpty {
+                    if index == 0 {
+                        boxes = initial.map(rawBox)
+                        for i in tracking.indices {
+                            guard let request = tracking[i], (try? sequences[i].perform([request], on: frame)) != nil else {
+                                tracking[i] = nil; continue
+                            }
+                            request.inputObservation = request.results?.first as? VNDetectedObjectObservation ?? request.inputObservation
+                        }
+                    } else {
+                        for i in tracking.indices {
+                            guard let request = tracking[i],
+                                  (try? sequences[i].perform([request], on: frame)) != nil,
+                                  let observation = request.results?.first as? VNDetectedObjectObservation,
+                                  observation.confidence >= 0.55 else {
+                                tracking[i] = nil
+                                continue
+                            }
+                            boxes.append(rawBox(observation.boundingBox))
+                            request.inputObservation = observation
+                        }
+                        // 하나라도 잃으면 모자이크의 모든 개별 대상 추적을 신뢰하지 않는다.
+                        if boxes.count != initial.count { boxes = [] }
+                    }
+                } else {
+                let handler = VNImageRequestHandler(cgImage: frame, options: [:])
+                let faces = VNDetectFaceRectanglesRequest()
+                if (try? handler.perform([faces])) != nil {
+                    boxes = (faces.results ?? []).filter { $0.confidence >= 0.45 }.map { rawBox($0.boundingBox) }
+                }
+                if !facesOnly && boxes.isEmpty {
+                    let saliency = VNGenerateObjectnessBasedSaliencyImageRequest()
+                    if (try? handler.perform([saliency])) != nil {
+                        boxes = (saliency.results?.first?.salientObjects ?? []).map { rawBox($0.boundingBox) }
+                    }
+                }
+                boxes = boxes.filter { !$0.isNull && !$0.isEmpty }
+                if !facesOnly, !boxes.isEmpty {
+                    let picked = boxes.max { a, b in
+                        func score(_ rect: CGRect) -> CGFloat {
+                            let area = rect.width * rect.height
+                            guard let previous else { return area }
+                            let overlap = previous.intersection(rect)
+                            let distance = hypot(previous.midX - rect.midX, previous.midY - rect.midY)
+                            return (overlap.isNull ? 0 : overlap.width * overlap.height * 4) + area - distance * 0.4
+                        }
+                        return score(a) < score(b)
+                    }!
+                    let smoothed: CGRect
+                    if let previous, hypot(previous.midX - picked.midX, previous.midY - picked.midY) < 0.3 {
+                        smoothed = CGRect(x: previous.minX * 0.72 + picked.minX * 0.28,
+                                          y: previous.minY * 0.72 + picked.minY * 0.28,
+                                          width: previous.width * 0.72 + picked.width * 0.28,
+                                          height: previous.height * 0.72 + picked.height * 0.28)
+                    } else { smoothed = picked }
+                    previous = smoothed; boxes = [smoothed]
+                } else if boxes.isEmpty { previous = nil }
+                }
+            } else if !initial.isEmpty { tracking = tracking.map { _ in nil } }
+            boxes = boxes.filter { !$0.isNull && !$0.isEmpty }
+            samples.append(SubjectMotionSample(time: time, boxes: boxes))
+            if index % 5 == 0 || index == count { await progress(Double(index) / Double(count)) }
+        }
+        try Task.checkCancellation()
+        guard samples.contains(where: { !$0.boxes.isEmpty }) else { throw AdvancedMediaError.noSubject }
+        return SubjectMotionAnalysis(sourceFile: clip.fileName, samples: samples,
+                                     strength: 0.9, padding: 0.35, blur: blur)
+    }
+
+    func stabilize(url: URL, clip: EditClip,
+                   progress: @Sendable (Double) async -> Void) async throws -> CameraMotionAnalysis {
+        let asset = AVURLAsset(url: url)
+        guard clip.end > clip.start, !clip.isStillImage,
+              !(try await asset.loadTracks(withMediaType: .video)).isEmpty else {
+            throw AdvancedMediaError.unavailable
+        }
+        let decoder = generator(for: asset, oriented: false, maximum: 480)
+        let count = max(1, Int(ceil((clip.end - clip.start) * 15)))
+        var trajectory: [CameraMotionSample] = []
+        var prior: CGImage?
+        var position = CGPoint.zero
+        var rotation = 0.0
+        var shape = CameraWarp.zero
+        func rowMotion(_ a:CGImage,_ b:CGImage) -> CGPoint? {
+            guard a.width == b.width, a.height == b.height, a.height >= 72 else { return nil }
+            let band = max(24,a.height/3)
+            let positions = [0,(a.height-band)/2,a.height-band]
+            var shifts: [CGPoint] = []
+            for y in positions {
+                let rect = CGRect(x:0,y:y,width:a.width,height:band)
+                guard let first = a.cropping(to:rect), let second = b.cropping(to:rect) else { return nil }
+                let request = VNTranslationalImageRegistrationRequest(targetedCGImage:second,options:[:])
+                guard (try? VNImageRequestHandler(cgImage:first,options:[:]).perform([request])) != nil,
+                      let t = request.results?.first?.alignmentTransform else { return nil }
+                let point = CGPoint(x:t.tx/CGFloat(a.width),y:t.ty/CGFloat(a.height))
+                guard point.x.isFinite,point.y.isFinite,abs(point.x)<0.12,abs(point.y)<0.12 else { return nil }
+                shifts.append(point)
+            }
+            let point = CGPoint(x:shifts[1].x-(shifts[0].x+shifts[2].x)/2,
+                                y:shifts[1].y-(shifts[0].y+shifts[2].y)/2)
+            return abs(point.x)<0.04 && abs(point.y)<0.04 ? point : nil
+        }
+        func residualShape(_ matrix:simd_float3x3, width:Int,height:Int,angle:Double) -> CameraWarp? {
+            let w=Double(width),h=Double(height)
+            func project(_ point:CGPoint) -> CGPoint? {
+                let value = matrix * SIMD3<Float>(Float(point.x*w),Float(point.y*h),1)
+                guard value.x.isFinite,value.y.isFinite,value.z.isFinite,abs(value.z)>0.000001 else { return nil }
+                return CGPoint(x:Double(value.x/value.z)/w,y:Double(value.y/value.z)/h)
+            }
+            guard let center = project(CGPoint(x:0.5,y:0.5)) else { return nil }
+            let points = [CGPoint(x:0,y:0),CGPoint(x:1,y:0),CGPoint(x:1,y:1),CGPoint(x:0,y:1)]
+            var corners: [CGPoint] = []
+            for point in points {
+                guard let p = project(point) else { return nil }
+                let x=(point.x-0.5)*w,y=(point.y-0.5)*h
+                let rigid = CGPoint(x:center.x+(cos(angle)*x-sin(angle)*y)/w,
+                                    y:center.y+(sin(angle)*x+cos(angle)*y)/h)
+                let delta = CGPoint(x:p.x-rigid.x,y:p.y-rigid.y)
+                guard abs(delta.x)<0.06,abs(delta.y)<0.06 else { return nil }
+                corners.append(delta)
+            }
+            return CameraWarp(corners:corners)
+        }
+        var runStart = 0
+        var runs: [Range<Int>] = []
+        var validPairs = 0
+        for index in 0...count {
+            try Task.checkCancellation()
+            let time = clip.start + (clip.end - clip.start) * Double(index) / Double(count)
+            let decodeTime = min(time, max(clip.start, clip.end - 0.002))
+            let frame = (try? await decoder.image(at: CMTime(seconds: decodeTime, preferredTimescale: 60000)))?.0
+            var aligned = false
+            if let frame, let prior {
+                let request = VNTranslationalImageRegistrationRequest(targetedCGImage: frame, options: [:])
+                if (try? VNImageRequestHandler(cgImage: prior, options: [:]).perform([request])) != nil,
+                   let result = request.results?.first {
+                    let t = result.alignmentTransform
+                    let dx = t.tx / CGFloat(frame.width), dy = t.ty / CGFloat(frame.height)
+                    if dx.isFinite && dy.isFinite && abs(dx) < 0.12 && abs(dy) < 0.12 {
+                        position.x += dx; position.y += dy
+                        // Estimate rotational motion through image registration, rejecting
+                        // excessive rotation/perspective rather than trusting a bad warp.
+                        let homography = VNHomographicImageRegistrationRequest(targetedCGImage: frame, options: [:])
+                        if (try? VNImageRequestHandler(cgImage: prior, options: [:]).perform([homography])) != nil,
+                           let matrix = homography.results?.first?.warpTransform {
+                            let a = Double(matrix.columns.0.x), b = Double(matrix.columns.0.y)
+                            let c = Double(matrix.columns.1.x), d = Double(matrix.columns.1.y)
+                            let angle = atan2(b-c, a+d)
+                            if angle.isFinite, abs(angle) < 0.12, abs(a*d-b*c-1) < 0.15 {
+                                rotation += angle
+                                if var residual = residualShape(matrix,width:frame.width,height:frame.height,angle:angle) {
+                                    residual.row = rowMotion(prior,frame) ?? .zero
+                                    shape = shape.adding(residual)
+                                }
+                            }
+                        }
+                        aligned = true; validPairs += 1
+                    }
+                }
+            }
+            if !aligned && index > 0 {
+                runs.append(runStart..<index)
+                runStart = index; position = .zero; rotation = 0; shape = .zero
+            }
+            trajectory.append(CameraMotionSample(time: time, x: Double(position.x), y: Double(position.y), rotation: rotation, shape:shape))
+            prior = frame
+            if index % 5 == 0 || index == count { await progress(Double(index) / Double(count)) }
+        }
+        runs.append(runStart..<trajectory.count)
+        try Task.checkCancellation()
+        guard validPairs >= 2 else { throw AdvancedMediaError.unavailable }
+        var corrections = trajectory
+        for run in runs {
+            for index in run {
+                let window = max(run.lowerBound, index - 7)...min(run.upperBound - 1, index + 7)
+                let averageX = window.reduce(0.0) { $0 + trajectory[$1].x } / Double(window.count)
+                let averageY = window.reduce(0.0) { $0 + trajectory[$1].y } / Double(window.count)
+                corrections[index].x = min(0.08, max(-0.08, trajectory[index].x - averageX))
+                corrections[index].y = min(0.08, max(-0.08, trajectory[index].y - averageY))
+                let averageRotation = window.reduce(0.0) { $0 + (trajectory[$1].rotation ?? 0) } / Double(window.count)
+                corrections[index].rotation = min(0.08, max(-0.08, (trajectory[index].rotation ?? 0) - averageRotation))
+                let averageShape = window.reduce(CameraWarp.zero) { $0.adding(trajectory[$1].shape ?? .zero,factor:1/Double(window.count)) }
+                corrections[index].shape = (trajectory[index].shape ?? .zero).adding(averageShape,factor:-1).limited()
+            }
+        }
+        let maxShift = corrections.reduce(0.0) { max($0, max(abs($1.x), abs($1.y))) }
+        return CameraMotionAnalysis(sourceFile: clip.fileName, samples: corrections,
+                                    strength: 0.85, zoom: 1 + 2.2 * maxShift)
+    }
+}
+
+// 실제 인접 PTS로 보간한다. 일반 블렌드와 선택적 Vision 광류 워핑을 구분한다.
+// 광류 신뢰도가 낮으면 블렌드, 장면 전환에서는 이전 프레임을 유지한다.
+extension AdvancedMediaProcessor {
+    func blendFrames(url: URL, output: URL, targetFPS: Int = 60, opticalFlow: Bool = false,
+                     progress: @Sendable (Double) async -> Void) async throws {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw AdvancedMediaError.unavailable }
+        let range = try await track.load(.timeRange)
+        let nominal = Double(try await track.load(.nominalFrameRate))
+        let sourceSize = try await track.load(.naturalSize)
+        let orientation = try await track.load(.preferredTransform)
+        let fps = Double(targetFPS)
+        guard [48, 50, 60, 120].contains(targetFPS), range.duration.seconds.isFinite, range.duration.seconds > 0,
+              abs(range.start.seconds) < 0.001, nominal > 0, nominal < fps - 0.5,
+              sourceSize.width >= 2, sourceSize.height >= 2,
+              sourceSize.width <= 4096, sourceSize.height <= 4096 else { throw AdvancedMediaError.blendUnsupported }
+        // HLG/PQ BT.2020은 10비트 HEVC로 유지. 지원하지 않는 혼합/다른 HDR은 거부한다.
+        var modes: Set<ExportColorMode> = []
+        for format in try await track.load(.formatDescriptions) {
+            let transfer = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+            let primaries = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String
+            let matrix = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_YCbCrMatrix) as? String
+            if transfer == kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String,
+               primaries == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String,
+               matrix == kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String {
+                modes.insert(.hdrHLG)
+            } else if transfer == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String, primaries == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String, matrix == kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String {
+                modes.insert(.hdrPQ)
+            } else if (transfer == nil || transfer == kCMFormatDescriptionTransferFunction_ITU_R_709_2 as String),
+                      (primaries == nil || primaries == kCMFormatDescriptionColorPrimaries_ITU_R_709_2 as String),
+                      (matrix == nil || matrix == kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2 as String) {
+                modes.insert(.sdr)
+            } else { throw AdvancedMediaError.blendUnsupported }
+        }
+        guard modes.count == 1, let mode = modes.first else { throw AdvancedMediaError.blendUnsupported }
+        let hdr = mode.isHDR
+        let pixelFormat = hdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_32BGRA
+        let renderContext: CIContext
+        if hdr {
+            guard let space = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020) else { throw AdvancedMediaError.blendUnsupported }
+            renderContext = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: space, .workingFormat: CIFormat.RGBAh.rawValue])
+        } else { renderContext = context }
+        let width = Int(sourceSize.width), height = Int(sourceSize.height)
+        guard width % 2 == 0, height % 2 == 0 else { throw AdvancedMediaError.blendUnsupported }
+        let bitrate = Int(min(120_000_000, max(2_000_000, Double(width * height) * fps * 0.12)))
+        let bytes = Int64(range.duration.seconds * Double(bitrate) / 8)
+        try VideoExporter.checkAvailableSpace(output.deletingLastPathComponent(), minimum: bytes * 2 + 128 * 1024 * 1024)
+        let temporary = output.deletingLastPathComponent().appendingPathComponent("blend_temp_\(UUID()).mov")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let flowKernel = opticalFlow ? CIKernel(source: Self.flowWarpSource) : nil
+        let mergeKernel = opticalFlow ? CIColorKernel(source: Self.flowMergeSource) : nil
+        if opticalFlow && (flowKernel == nil || mergeKernel == nil) { throw AdvancedMediaError.blendUnsupported }
+        let reader = try AVAssetReader(asset: asset)
+        let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: pixelFormat
+        ])
+        readerOutput.alwaysCopiesSampleData = false
+        guard reader.canAdd(readerOutput) else { throw AdvancedMediaError.encoding }
+        reader.add(readerOutput)
+        guard reader.startReading() else { throw reader.error ?? AdvancedMediaError.encoding }
+        let writer = try AVAssetWriter(outputURL: temporary, fileType: .mov)
+        var compression: [String: Any] = [AVVideoAverageBitRateKey: bitrate, AVVideoExpectedSourceFrameRateKey: targetFPS]
+        if hdr { compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String }
+        let settings: [String: Any] = [AVVideoCodecKey: hdr ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
+            AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: hdr ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: mode.transferFunction,
+                AVVideoYCbCrMatrixKey: hdr ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2],
+            AVVideoCompressionPropertiesKey: compression]
+        guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw AdvancedMediaError.blendUnsupported }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        input.transform = orientation
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: pixelFormat,
+            kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
+        ])
+        guard writer.canAdd(input) else { throw AdvancedMediaError.encoding }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? AdvancedMediaError.encoding }
+        writer.startSession(atSourceTime: .zero)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let colorSpace = CGColorSpace(name: mode == .hdrPQ ? CGColorSpace.itur_2100_PQ : hdr ? CGColorSpace.itur_2100_HLG : CGColorSpace.sRGB)
+        func frame(_ sample: CMSampleBuffer) throws -> CIImage {
+            guard let buffer = CMSampleBufferGetImageBuffer(sample) else { throw AdvancedMediaError.encoding }
+            return FrameRenderPipeline.normalize(CIImage(cvPixelBuffer: buffer), to: bounds.size)
+        }
+        func cut(_ left: CIImage, _ right: CIImage) -> Bool {
+            let diff = left.applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey: right])
+                .applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: bounds)])
+            var pixel = [UInt8](repeating: 0, count: 4)
+            pixel.withUnsafeMutableBytes {
+                if let address = $0.baseAddress {
+                    context.render(diff, toBitmap: address, rowBytes: 4,
+                                   bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: colorSpace)
+                }
+            }
+            return pixel.prefix(3).reduce(0) { $0 + Int($1) } > 175
+        }
+        do {
+            guard let first = readerOutput.copyNextSampleBuffer() else { throw AdvancedMediaError.encoding }
+            var left = try frame(first), leftTime = CMSampleBufferGetPresentationTimeStamp(first).seconds
+            var rightSample = readerOutput.copyNextSampleBuffer()
+            var right = try rightSample.map { try frame($0) }
+            var rightTime = rightSample.map { CMSampleBufferGetPresentationTimeStamp($0).seconds } ?? leftTime
+            var sceneChange = right.map { cut(left, $0) } ?? true
+            var fields: MotionFields? = nil
+            var flowAttempted = false
+            let count = max(1, Int(ceil(range.duration.seconds * fps)))
+            for index in 0..<count {
+                try Task.checkCancellation()
+                let time = Double(index) / fps
+                while let next = right, rightTime <= time {
+                    left = next; leftTime = rightTime
+                    rightSample = readerOutput.copyNextSampleBuffer()
+                    right = try rightSample.map { try frame($0) }
+                    rightTime = rightSample.map { CMSampleBufferGetPresentationTimeStamp($0).seconds } ?? leftTime
+                    sceneChange = right.map { cut(left, $0) } ?? true
+                    fields = nil; flowAttempted = false
+                }
+                let weight = min(1, max(0, (time - leftTime) / max(0.00001, rightTime - leftTime)))
+                let image: CIImage
+                if let right, !sceneChange, weight > 0 {
+                    if let flowKernel, !flowAttempted {
+                        fields = try makeMotionFields(left: left, right: right, bounds: bounds, kernel: flowKernel)
+                        flowAttempted = true
+                    }
+                    let a: CIImage, b: CIImage
+                    if let fields, let flowKernel {
+                        a = try warpMotion(left, field: fields.left, fraction: weight, bounds: bounds, kernel: flowKernel)
+                        b = try warpMotion(right, field: fields.right, fraction: 1-weight, bounds: bounds, kernel: flowKernel)
+                    } else { a = left; b = right }
+                    if fields != nil, let mergeKernel,
+                       let merged=mergeKernel.apply(extent:bounds,arguments:[a,b,weight]) {
+                        image=merged.cropped(to:bounds)
+                    } else {
+                        image = a.applyingFilter("CIDissolveTransition", parameters: [
+                            "inputTargetImage": b, "inputTime": weight
+                        ]).cropped(to: bounds)
+                    }
+                } else { image = left }
+                while !input.isReadyForMoreMediaData {
+                    try Task.checkCancellation()
+                    guard writer.status == .writing else { throw writer.error ?? AdvancedMediaError.encoding }
+                    try await Task.sleep(for: .milliseconds(8))
+                }
+                let ok = autoreleasepool { () -> Bool in
+                    guard let pool = adaptor.pixelBufferPool else { return false }
+                    var value: CVPixelBuffer?
+                    guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &value) == kCVReturnSuccess,
+                          let buffer = value else { return false }
+                    if hdr {
+                        CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, .shouldPropagate)
+                        CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, mode == .hdrPQ ? kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ : kCVImageBufferTransferFunction_ITU_R_2100_HLG, .shouldPropagate)
+                        CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, .shouldPropagate)
+                    }
+                    renderContext.render(image, to: buffer, bounds: bounds, colorSpace: colorSpace)
+                    return adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(index), timescale: Int32(targetFPS)))
+                }
+                guard ok else { throw writer.error ?? AdvancedMediaError.encoding }
+                if index % 30 == 0 {
+                    try VideoExporter.checkAvailableSpace(output.deletingLastPathComponent(), minimum: 128 * 1024 * 1024)
+                    await progress(0.85 * Double(index) / Double(count))
+                }
+            }
+            guard reader.status != .failed else { throw reader.error ?? AdvancedMediaError.encoding }
+            input.markAsFinished()
+            writer.endSession(atSourceTime: range.duration)
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                writer.finishWriting { continuation.resume() }
+            }
+            try Task.checkCancellation()
+            guard writer.status == .completed else { throw writer.error ?? AdvancedMediaError.encoding }
+        } catch {
+            reader.cancelReading(); writer.cancelWriting(); throw error
+        }
+        reader.cancelReading()
+        // Remux the original sound without changing source-time coordinates.
+        let blended = AVURLAsset(url: temporary)
+        let composition = AVMutableComposition()
+        guard let video = try await blended.loadTracks(withMediaType: .video).first,
+              let destination = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw AdvancedMediaError.encoding
+        }
+        let available = try await video.load(.timeRange)
+        guard available.duration.seconds >= range.duration.seconds - 1.0 / fps else { throw AdvancedMediaError.encoding }
+        try destination.insertTimeRange(available, of: video, at: .zero)
+        destination.preferredTransform = orientation
+        for audio in try await asset.loadTracks(withMediaType: .audio) {
+            let audioRange = try await audio.load(.timeRange)
+            let intersection = CMTimeRangeGetIntersection(audioRange, range)
+            if intersection.duration > .zero {
+                guard let target = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                    throw AdvancedMediaError.encoding
+                }
+                try target.insertTimeRange(intersection, of: audio, at: intersection.start)
+            }
+        }
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough),
+              exporter.supportedFileTypes.contains(.mov) else { throw AdvancedMediaError.encoding }
+        exporter.outputURL = output; exporter.outputFileType = .mov
+        let exportID = UUID()
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            speedExports[exportID] = exporter
+            defer { speedExports.removeValue(forKey: exportID) }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                exporter.exportAsynchronously { continuation.resume() }
+            }
+            try Task.checkCancellation()
+        } onCancel: { Task { await self.cancelSpeedExport(exportID) } }
+        guard exporter.status == .completed else { throw exporter.error ?? AdvancedMediaError.encoding }
+        let result = AVURLAsset(url: output)
+        guard let actual = try await result.loadTracks(withMediaType: .video).first,
+              abs(Double(try await actual.load(.nominalFrameRate)) - fps) < 0.5,
+              abs(try await actual.load(.timeRange).duration.seconds - range.duration.seconds) <= 2 / fps else {
+            throw AdvancedMediaError.encoding
+        }
+        if hdr {
+            let descriptions = try await actual.load(.formatDescriptions)
+            guard !descriptions.isEmpty, descriptions.allSatisfy({ format in
+                CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String == mode.formatTransfer &&
+                CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String &&
+                CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC
+            }) else { throw AdvancedMediaError.encoding }
+        }
+        await progress(1)
+    }
+}
+
+// 광류는 480px 이하에서만 계산하고 원본 픽셀을 워핑하여 메모리/속도를 제한한다.
+// 두 방향의 끝점 오차를 비교해 좌표 부호 및 방향을 선택하고, 오차 개선이 없는 경우 블렌드한다.
+extension AdvancedMediaProcessor {
+    private struct MotionField {
+        let image: CIImage
+        let scaleX: Double
+        let scaleY: Double
+    }
+    private struct MotionFields {
+        let left: MotionField
+        let right: MotionField
+    }
+
+    private static let flowMergeSource = """
+    kernel vec4 flowMerge(__sample a, __sample b, float t) {
+        float delta = length(a.rgb-b.rgb)/max(0.25,max(length(a.rgb),length(b.rgb)));
+        float confidence = 1.0-smoothstep(0.15,0.55,delta);
+        float nearer = smoothstep(0.42,0.58,t);
+        return mix(a,b,mix(nearer,t,confidence));
+    }
+    """
+
+    private static let flowWarpSource = """
+    kernel vec4 flowWarp(sampler source, sampler flow, float fraction, float sx, float sy) {
+        vec2 p = destCoord();
+        vec2 delta = (sample(flow, samplerTransform(flow, p)).rg - vec2(0.5)) * vec2(sx, sy);
+        return sample(source, samplerTransform(source, p + fraction * delta));
+    }
+    """
+
+    private func warpMotion(_ source: CIImage, field: MotionField, fraction: Double,
+                            bounds: CGRect, kernel: CIKernel) throws -> CIImage {
+        let scaled = field.image.transformed(by: CGAffineTransform(scaleX: bounds.width/field.image.extent.width,
+                                                                    y: bounds.height/field.image.extent.height))
+        let sx = field.scaleX * Double(bounds.width / field.image.extent.width)
+        let sy = field.scaleY * Double(bounds.height / field.image.extent.height)
+        let margin = CGFloat(max(abs(sx),abs(sy))/2)
+        guard let result = kernel.apply(extent: bounds, roiCallback: { index, rect in
+            index == 0 ? rect.insetBy(dx: -margin, dy: -margin) : rect
+        }, arguments: [source.clampedToExtent(), scaled.clampedToExtent(), fraction, sx, sy]) else {
+            throw AdvancedMediaError.encoding
+        }
+        return result.cropped(to: bounds)
+    }
+
+    private func makeMotionFields(left: CIImage, right: CIImage, bounds: CGRect, kernel: CIKernel) throws -> MotionFields? {
+        let scale = min(1, 480/max(bounds.width,bounds.height))
+        let size = CGSize(width: max(2, floor(bounds.width*scale)), height: max(2, floor(bounds.height*scale)))
+        let small = CGRect(origin: .zero, size: size)
+        let a = left.transformed(by: CGAffineTransform(scaleX: size.width/bounds.width, y: size.height/bounds.height))
+        let b = right.transformed(by: CGAffineTransform(scaleX: size.width/bounds.width, y: size.height/bounds.height))
+        guard let ca = context.createCGImage(a, from: small, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)),
+              let cb = context.createCGImage(b, from: small, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) else {
+            throw AdvancedMediaError.encoding
+        }
+        func flow(_ source: CGImage, _ target: CGImage) throws -> CIImage {
+            let request = VNGenerateOpticalFlowRequest(targetedCGImage: target, options: [:])
+            request.computationAccuracy = .medium
+            request.outputPixelFormat = kCVPixelFormatType_TwoComponent32Float
+            try VNImageRequestHandler(cgImage: source, options: [:]).perform([request])
+            guard let buffer = request.results?.first?.pixelBuffer,
+                  CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_TwoComponent32Float,
+                  CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw AdvancedMediaError.encoding }
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+            let row = CVPixelBufferGetBytesPerRow(buffer)
+            guard width == Int(size.width), height == Int(size.height),
+                  let base = CVPixelBufferGetBaseAddress(buffer) else { throw AdvancedMediaError.encoding }
+            var rgba = [Float](repeating: 1, count: width*height*4)
+            for y in 0..<height {
+                let values = base.advanced(by: y*row).assumingMemoryBound(to: Float.self)
+                for x in 0..<width {
+                    let i = (y*width+x)*4
+                    let dx = values[x*2], dy = values[x*2+1]
+                    rgba[i] = 0.5 + (dx.isFinite ? max(-64,min(64,dx))/128 : 0)
+                    rgba[i+1] = 0.5 + (dy.isFinite ? max(-64,min(64,dy))/128 : 0)
+                    rgba[i+2] = 0
+                }
+            }
+            let pixels = rgba.withUnsafeBytes { Data($0) }
+            return CIImage(bitmapData: pixels, bytesPerRow: width*16, size: size, format: .RGBAf, colorSpace: nil)
+        }
+        try Task.checkCancellation()
+        let first = try flow(ca,cb)
+        try Task.checkCancellation()
+        let second = try flow(cb,ca)
+        func difference(_ image: CIImage, _ target: CIImage) -> Double {
+            let diff = image.applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey: target])
+                .cropped(to: small).applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: small)])
+            var pixels = [Float](repeating: 0, count: 4)
+            pixels.withUnsafeMutableBytes { bytes in
+                if let address = bytes.baseAddress {
+                    context.render(diff, toBitmap: address, rowBytes: 16, bounds: CGRect(x: 0,y: 0,width: 1,height: 1), format: .RGBAf, colorSpace: nil)
+                }
+            }
+            return pixels.prefix(3).reduce(0.0) { $0 + abs(Double($1)) }
+        }
+        let baseline = difference(a,b)
+        guard baseline.isFinite, baseline > 0.001 else { return nil }
+        func best(_ source: CIImage, _ target: CIImage) throws -> MotionField? {
+            var winner: MotionField? = nil, score = baseline * 0.98
+            for raw in [first,second] {
+                for fieldImage in [raw, raw.transformed(by: CGAffineTransform(a: 1,b: 0,c: 0,d: -1,tx: 0,ty: size.height))] {
+                    for sx in [-128.0,128.0] {
+                        for sy in [-128.0,128.0] {
+                            try Task.checkCancellation()
+                            let field = MotionField(image: fieldImage, scaleX: sx, scaleY: sy)
+                            let warped = try warpMotion(source, field: field, fraction: 1, bounds: small, kernel: kernel)
+                            let error = difference(warped,target)
+                            if error.isFinite, error < score { winner = field; score = error }
+                        }
+                    }
+                }
+            }
+            return winner
+        }
+        guard let forward = try best(a,b), let backward = try best(b,a) else { return nil }
+        return MotionFields(left: forward, right: backward)
+    }
 }

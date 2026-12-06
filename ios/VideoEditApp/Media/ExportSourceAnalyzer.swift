@@ -159,6 +159,8 @@ enum ExportSourceAnalyzer {
             let matrix = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_YCbCrMatrix) as? String
             if hdr && transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) &&
                 primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String) { color = .hdrHLG }
+            else if hdr && transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) &&
+                primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String) { color = .hdrPQ }
             else if characteristics != nil && !hdr && (transfer == nil || transfer == (kCMFormatDescriptionTransferFunction_ITU_R_709_2 as String)) &&
                 (primaries == nil || primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_709_2 as String)) &&
                 (matrix == nil || matrix == (kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2 as String)) { color = .sdr }

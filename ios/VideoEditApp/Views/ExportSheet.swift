@@ -388,8 +388,8 @@ private struct ExportEncodingControls: View {
             Picker(AppString.dynamicRange.localized, selection: $settings.color) {
                 ForEach(ExportColorMode.allCases) { color in Text(FrameLocalization.text(color.title)).tag(color) }
             }.pickerStyle(.segmented)
-            if settings.color == .hdrHLG {
-                Text(AppString.hdrExportsAs10BitHevcHlgUnsupportedSettingsShowAnErrorQualit_21790f.localized)
+            if settings.color.isHDR {
+                Text((settings.color == .hdrPQ ? AppString.p1HDRPQDescription : AppString.hdrExportsAs10BitHevcHlgUnsupportedSettingsShowAnErrorQualit_21790f).localized)
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 if analysis?.sourceColor == .sdr {
                     Text(AppString.convertingSdrToHdrCannotRestoreBrightnessOrColorInformationM_0ed2d5.localized)
@@ -448,7 +448,7 @@ private struct ExportEncodingControls: View {
             }
         }
         .onChange(of: settings.color) { _, color in
-            if color == .hdrHLG { settings.codec = .hevc }
+            if color.isHDR { settings.codec = .hevc }
         }
         .onChange(of: settings.codec) { _, codec in
             if codec == .h264 { settings.color = .sdr }

@@ -924,10 +924,27 @@ extension EditorView {
             VStack(alignment: .leading, spacing: 10) {
                 Text(AppString.voiceChanger.localized).font(.system(size: 12, weight: .semibold))
                 audioChoiceRow([(AppString.lower8.rawValue, -8), (AppString.lower4.rawValue, -4), (AppString.original.rawValue, 0), (AppString.higher4.rawValue, 4), (AppString.higher8.rawValue, 8)],
-                               current: cue.pitchSemitones ?? 0) { applyPitch(to: cue, semitones: $0) }
+                               current: cue.pitchSemitones ?? 0) { applyPitch(to: cue, semitones: $0) }.disabled(cue.neuralSpeechMode != nil)
                 Text(AppString.reduceNoise.localized).font(.system(size: 12, weight: .semibold))
                 audioChoiceRow([(AppString.turnOff.rawValue, 0), (AppString.weak_04e36f.rawValue, 0.35), (AppString.normal_666599.rawValue, 0.65), (AppString.strong_779b81.rawValue, 1)],
-                               current: cue.noiseReduction ?? 0) { applyNoiseReduction(to: cue, amount: $0) }
+                               current: cue.noiseReduction ?? 0) { applyNoiseReduction(to: cue, amount: $0) }.disabled(cue.neuralSpeechMode != nil)
+                Divider()
+                Button {
+                    applyNeuralSpeech(to: cue, residual: false)
+                } label: {
+                    Label(AppString.p1AINoise.localized, systemImage: cue.neuralSpeechMode == "speech" ? "checkmark.circle.fill" : "waveform.badge.minus")
+                }.buttonStyle(.bordered)
+                Button {
+                    applyNeuralSpeech(to: cue, residual: true)
+                } label: {
+                    Label(AppString.p1SpeechResidual.localized, systemImage: cue.neuralSpeechMode == "residual" ? "checkmark.circle.fill" : "waveform")
+                }.buttonStyle(.bordered)
+                if cue.neuralSpeechMode == nil && cue.pitchOriginalFile == nil && cue.multicamReferenceID == nil {
+                    Button(AppString.p1SpeechPair.localized) { separateSpeechPair(cue) }.buttonStyle(.bordered)
+                }
+                if cue.neuralSpeechMode != nil {
+                    Button(AppString.reset.localized) { resetNeuralSpeech(cue) }.buttonStyle(.bordered)
+                }
                 Text(AppString.existingOfflineAudioProcessingThatPreservesTheOriginal.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
             }
         case .keyframe: audioKeyframeControls(cue)
@@ -1523,7 +1540,7 @@ extension EditorView {
     }
 
     func applyAudioProcessing(to cue: AudioCue, semitones: Double, noiseReduction: Double) {
-        guard !processingPitch, cue.locked != true,
+        guard !processingPitch, cue.locked != true, cue.neuralSpeechMode == nil,
               abs((cue.pitchSemitones ?? 0) - semitones) > 0.0001 ||
               abs((cue.noiseReduction ?? 0) - noiseReduction) > 0.0001 else { return }
         let original = cue.pitchOriginalFile ?? cue.file
@@ -1667,5 +1684,102 @@ extension EditorView {
                 importError = AppString.couldNotAddTheRecordingValue.format( compositionErrorDetails(error))
             }
         }
+    }
+}
+
+extension EditorView {
+    func applyNeuralSpeech(to cue: AudioCue, residual: Bool) {
+        guard !audioBusy, advancedTask == nil, cue.locked != true, project.cues?.contains(cue) == true,
+              cue.neuralSpeechMode != (residual ? "residual" : "speech") else { return }
+        let revisionState = editorProject
+        let revision = revisionState.project
+        let original = cue.pitchOriginalFile ?? cue.file
+        let source = library.projectFile(original, projectID: revision.id)
+        let name = "speech_\(UUID().uuidString).caf"
+        let output = library.projectFile(name, projectID: revision.id)
+        pausePlayback()
+        advancedProcessing = residual ? AppString.p1SpeechResidual.localized : AppString.p1AINoise.localized
+        advancedProgress = 0
+        advancedTask = Task { @MainActor in
+            var keep = false
+            defer {
+                if !keep { try? FileManager.default.removeItem(at: output) }
+                advancedTask = nil; advancedProcessing = nil; advancedProgress = nil
+            }
+            do {
+                try await NeuralSpeechRenderer.shared.render(source: source, destination: output, residual: residual) { progress in
+                    await MainActor.run { advancedProgress = progress }
+                }
+                try Task.checkCancellation()
+                guard editorProject == revisionState, let index = project.cues?.firstIndex(where: { $0 == cue }) else {
+                    throw AudioPitchError.changed
+                }
+                pushUndo()
+                project.cues?[index].file = name
+                project.cues?[index].pitchOriginalFile = original
+                project.cues?[index].pitchSemitones = nil
+                project.cues?[index].noiseReduction = nil
+                project.cues?[index].neuralSpeechMode = residual ? "residual" : "speech"
+                keep = true; persist(); refreshPreview()
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { advancedError = error.localizedDescription }
+            }
+        }
+    }
+
+    // Two approximate RNNoise components, not a music/voice/instrument stem model.
+    func separateSpeechPair(_ cue: AudioCue) {
+        guard !audioBusy, !importing, advancedTask == nil, cue.locked != true,
+              cue.neuralSpeechMode == nil, cue.pitchOriginalFile == nil,
+              cue.multicamReferenceID == nil, project.cues?.contains(cue) == true else { return }
+        let revision = editorProject
+        let projectID = project.id
+        let source = library.projectFile(cue.file, projectID: projectID)
+        let names = (0..<2).map { _ in "speech_\(UUID().uuidString).caf" }
+        let outputs = names.map { library.projectFile($0, projectID: projectID) }
+        pausePlayback()
+        advancedProcessing = AppString.p1SpeechPair.localized; advancedProgress = 0
+        advancedTask = Task { @MainActor in
+            var keep = false
+            defer {
+                if !keep { outputs.forEach { try? FileManager.default.removeItem(at: $0) } }
+                advancedTask = nil; advancedProcessing = nil; advancedProgress = nil
+            }
+            do {
+                for index in outputs.indices {
+                    try await NeuralSpeechRenderer.shared.render(source: source, destination: outputs[index], residual: index == 1) { progress in
+                        await MainActor.run { advancedProgress = (Double(index) + progress)/2 }
+                    }
+                }
+                try Task.checkCancellation()
+                guard editorProject == revision, var cues = project.cues,
+                      let index = cues.firstIndex(of: cue) else { throw AudioPitchError.changed }
+                var speech = cue, residual = cue
+                speech.file = names[0]; speech.label = AppString.p1AINoise.rawValue
+                speech.pitchOriginalFile = cue.file; speech.neuralSpeechMode = "speech"
+                speech.noiseReduction = nil
+                residual.id = UUID(); residual.trackID = UUID()
+                residual.file = names[1]; residual.label = AppString.p1SpeechResidual.rawValue
+                residual.pitchOriginalFile = cue.file; residual.neuralSpeechMode = "residual"
+                residual.noiseReduction = nil
+                cues[index] = speech; cues.insert(residual, at: index+1)
+                pushUndo(); project.cues = cues
+                keep = true; persist(); refreshPreview()
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { advancedError = error.localizedDescription } }
+        }
+    }
+
+    func resetNeuralSpeech(_ cue: AudioCue) {
+        guard !audioBusy, cue.locked != true, cue.neuralSpeechMode != nil,
+              let original = cue.pitchOriginalFile,
+              let index = project.cues?.firstIndex(where: { $0 == cue }) else { return }
+        pausePlayback(); pushUndo()
+        project.cues?[index].file = original
+        project.cues?[index].pitchOriginalFile = nil
+        project.cues?[index].neuralSpeechMode = nil
+        persist(); refreshPreview()
     }
 }

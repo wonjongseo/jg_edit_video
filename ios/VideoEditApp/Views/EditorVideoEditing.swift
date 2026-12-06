@@ -210,7 +210,7 @@ extension EditorView {
     }
 
     var usesSingleRowTools: Bool {
-        guard !textMode, advancedVisualDraft == nil, !showLayerManagementPanel, contextualOption == nil else { return false }
+        guard !compoundSelecting, activeCompoundGroup == nil, !textMode, advancedVisualDraft == nil, !showLayerManagementPanel, contextualOption == nil else { return false }
         switch standardToolRoute {
         case .main(_, let tool): return tool == .actions
         case .overlay, .pip: return contextualMoreTrack == nil
@@ -230,7 +230,7 @@ extension EditorView {
     }
 
     var usesDedicatedTrackWorkspace: Bool {
-        guard motionDraft == nil else { return false }
+        guard !compoundSelecting, activeCompoundGroup == nil, motionDraft == nil else { return false }
         if advancedVisualDraft != nil || showLayerManagementPanel || contextualOption != nil { return true }
         switch standardToolRoute {
         case .main(_, let tool): return tool != .actions
@@ -279,7 +279,11 @@ extension EditorView {
     // 단일 행은 고정 높이, 실제 설정 및 더보기는 기존 상세 편집 패널을 유지합니다.
     func standardToolPanel(height: CGFloat) -> some View {
         return Group {
-            if textMode {
+            if compoundSelecting {
+                ScrollView { compoundSelectionPanel }
+            } else if let group = activeCompoundGroup {
+                ScrollView { compoundGroupPanel(group) }
+            } else if textMode {
                 textModePanel(scrollOptions: true)
             } else if let draft = advancedVisualDraft {
                 VStack(spacing: 0) {
@@ -590,6 +594,7 @@ extension EditorView {
     var mainClipMoreControls: some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls().id("visual")
+            advancedP1Tools.id("advancedP1")
             EditorActionSection(title: AppString.timeAndMotion.rawValue) {
                 mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedClip?.mainPanRange != nil) {
                     if let clip = selectedClip { beginPanZoomEditor(clip) }
@@ -612,7 +617,7 @@ extension EditorView {
             // 연결/재연결은 오디오 행에서 실행합니다. 분리된 행까지 삭제된
             // 경우에만 메인 영상에서 원본 소리를 복원할 수 있습니다.
             if let clip = selectedClip, videoHasOriginalAudio(clip),
-               clip.originalAudioDetached == true, project.detachedOriginalAudio(for: clip.id).isEmpty {
+               clip.originalAudioDetached == true, clip.multicam == nil, project.detachedOriginalAudio(for: clip.id).isEmpty {
                 EditorActionSection(title: AppString.originalAudio_dcb39d.rawValue) {
                     mainClipAction(.restoreAudio, icon: "link.badge.plus") {
                         requestOriginalAudioReconnect(clipID: clip.id)
@@ -812,6 +817,9 @@ extension EditorView {
 
     func beginAdvancedTime(_ action: AdvancedTimeAction) {
         guard !audioBusy, let clip = selectedClip, selectedTrack == nil, clip.duration > 0.04, !clip.isStillImage else { return }
+        guard clip.subjectMosaic == nil, clip.subjectReframe == nil, clip.stabilization == nil, clip.interpolationOriginalFile == nil, clip.multicam == nil else {
+            advancedError = AppString.p1NeedsClearTracking.rawValue; return
+        }
         pausePlayback()
         let local = playhead - clipStart(clip)
         if action == .freeze && (local < -0.001 || local > clip.duration+0.001) {
@@ -1348,4 +1356,1193 @@ extension EditorView {
     }
 
     // MARK: - 타임라인 키프레임 편집
+}
+
+// P1 tools live outside the effect catalogue. All edits use the existing
+// project, undo history, cancellation, and preview rebuild lifecycle.
+extension EditorView {
+    var activeCompoundGroup: UUID? {
+        guard !compoundSelecting, selectedTrack == nil, activeTool == .trim,
+              mainClipTool != nil, !canvasMode, colorDraft == nil, motionDraft == nil,
+              advancedVisualDraft == nil, let group = selectedClip?.compoundGroupID,
+              compoundInternalGroup != group,
+              project.compoundMembers(for: group).count > 1 || selectedClip?.compoundAppearance?.isEmpty == false else { return nil }
+        return group
+    }
+
+    func beginCompoundSelection() {
+        guard !audioBusy, !importing, let clip = selectedClip else { return }
+        pausePlayback()
+        compoundInternalGroup = nil
+        compoundSelecting = true
+        compoundSelection = Set((clip.compoundGroupID.map { project.compoundMembers(for: $0) } ?? [clip]).map(\.id))
+    }
+
+    func toggleCompoundSelection(_ clip: EditClip) {
+        let ids = Set((clip.compoundGroupID.map { project.compoundMembers(for: $0) } ?? [clip]).map(\.id))
+        if ids.isSubset(of: compoundSelection) { compoundSelection.subtract(ids) }
+        else { compoundSelection.formUnion(ids) }
+    }
+
+    func cancelCompoundSelection() {
+        compoundSelecting = false; compoundSelection.removeAll()
+    }
+
+    var compoundSelectionPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(AppString.p1MultiSelect.localized).font(.headline)
+            Text(AppString.p1SelectAdjacent.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            if canCreateMulticam {
+                Text(AppString.p1MulticamDescription.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                Menu {
+                    Button(AppString.p1SyncAudio.localized) { createMulticam(autoSync: true) }
+                    Button(AppString.p1SyncTimecode.localized) { createMulticam(autoSync: false,timecodeSync:true) }
+                    Button(AppString.p1SyncManual.localized) { openMulticamAlignment() }
+                } label: {
+                    Label(AppString.p1Multicam.localized, systemImage: "video.badge.plus")
+                }.buttonStyle(.bordered)
+            }
+            HStack {
+                Button(AppString.cancel.localized) { cancelCompoundSelection() }.buttonStyle(.bordered)
+                Spacer()
+                Text(AppString.selectedClipsValue.format(Int64(compoundSelection.count))).font(.caption)
+                Button(AppString.p1Merge.localized) {
+                    var next = project
+                    guard let group = next.groupMainClips(compoundSelection),
+                          let first = next.compoundMembers(for: group).first else { return }
+                    pushUndo()
+                    project = next; selectedClipID = first.id; mainClipTool = .actions
+                    cancelCompoundSelection()
+                    persist(); refreshPreview()
+                }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                    .disabled(project.compoundSelectionRange(compoundSelection) == nil)
+                    .accessibilityIdentifier("editor.compound.merge")
+            }
+        }.padding(12).accessibilityIdentifier("editor.compound.selection")
+    }
+
+    func compoundGroupPanel(_ group: UUID) -> some View {
+        let members = project.compoundMembers(for: group)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button { returnToGeneralToolsKeepingSelection() } label: {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                }.accessibilityLabel(AppString.allTools.localized)
+                Text(AppString.p1Compound.localized).font(.headline)
+                Spacer()
+                Text(AppString.selectedClipsValue.format(Int64(members.count))).font(.caption)
+            }
+            EditorActionSection(title: AppString.p1Compound.rawValue) {
+                mainClipAction(.p1EditMembers, icon: "square.stack") {
+                    compoundInternalGroup = group; mainClipTool = .actions
+                }
+                mainClipAction(.p1Ungroup, icon: "link.badge.minus") {
+                    if members.first?.compoundAppearance?.isEmpty == false { confirmStyledUngroup = true }
+                    else { ungroupCompound(group) }
+                }
+                mainClipAction(.p1CompoundAppearance, icon: "wand.and.stars") { compoundAppearanceClip = members.first }
+                mainClipAction(.moveForward, icon: "arrow.left") { moveCompound(group, direction: -1) }
+                    .disabled(project.clips.first?.compoundGroupID == group)
+                mainClipAction(.moveBackward, icon: "arrow.right") { moveCompound(group, direction: 1) }
+                    .disabled(project.clips.last?.compoundGroupID == group)
+                mainClipAction(.p1TrimCompound, icon: "scissors") { compoundTrimClip = members.first }
+                    .disabled(members.contains { $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true })
+                mainClipAction(.duplicate, icon: "plus.square.on.square") { duplicateCompound(group) }
+                mainClipAction(.delete, icon: "trash", destructive: true) { deleteCompound(group) }
+                    .disabled(project.clips.count <= members.count || members.contains {
+                        $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true
+                    })
+                mainClipAction(.p1MultiSelect, icon: "checkmark.circle") { beginCompoundSelection() }
+            }
+        }.padding(12).disabled(audioBusy || importing).accessibilityIdentifier("editor.compound.actions")
+            .confirmationDialog(AppString.p1UngroupStyleWarning.localized, isPresented: $confirmStyledUngroup, titleVisibility: .visible) {
+                Button(AppString.p1Ungroup.localized, role: .destructive) { ungroupCompound(group) }
+                Button(AppString.cancel.localized, role: .cancel) {}
+            }
+    }
+
+    func ungroupCompound(_ group: UUID) {
+        pushUndo(); project.ungroupMainClips(group)
+        compoundInternalGroup = nil; persist(); refreshPreview()
+    }
+
+    func moveCompound(_ group: UUID, direction: Int) {
+        var next = project
+        guard next.moveCompoundGroup(group, direction: direction) else { return }
+        pausePlayback(); pushUndo(); project = next
+        if let clip = selectedClip { playhead = clipStart(clip) }
+        persist(); refreshPreview()
+    }
+
+    func duplicateCompound(_ group: UUID) {
+        let members = project.compoundMembers(for: group)
+        guard let last = members.last, let index = project.clips.firstIndex(where: { $0.id == last.id }) else { return }
+        let ids = Dictionary(uniqueKeysWithValues: members.map { ($0.id, UUID()) })
+        let newGroup = UUID()
+        let copies = members.map { clip -> EditClip in
+            var copy = clip
+            copy.id = ids[clip.id]!
+            copy.compoundGroupID = newGroup
+            copy.additionalEffects = clip.additionalEffects?.map { effect in
+                var copy = effect; copy.id = UUID(); return copy
+            }
+            copy.transitionTarget = clip.transitionTarget.flatMap { ids[$0] }
+            if copy.transitionTarget == nil {
+                copy.transitionOut = nil; copy.transitionDuration = nil
+                copy.transitionBefore = nil; copy.transitionAfter = nil
+            }
+            return copy
+        }
+        pausePlayback(); pushUndo()
+        let boundary = clipStart(last) + last.duration
+        project.shiftLayers(startingAt: boundary, by: copies.reduce(0) { $0 + $1.duration })
+        project.clips[index].transitionOut = nil; project.clips[index].transitionTarget = nil
+        project.clips[index].transitionDuration = nil; project.clips[index].transitionBefore = nil; project.clips[index].transitionAfter = nil
+        project.clips.insert(contentsOf: copies, at: index + 1)
+        selectedClipID = copies.first?.id; playhead = boundary
+        persist(); refreshPreview()
+    }
+
+    func trimCompound(_ group: UUID, keeping range: ClosedRange<Double>) {
+        guard !audioBusy, !importing, advancedTask == nil else { return }
+        let members = Set(project.compoundMembers(for: group).map(\.id))
+        var next = project
+        guard next.trimCompoundGroup(group, keeping: range, audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else { return }
+        pausePlayback(); pushUndo(); project = next
+        compoundInternalGroup = nil
+        if let selected = project.clips.first(where: { members.contains($0.id) }) {
+            selectedClipID = selected.id; playhead = clipStart(selected)
+        } else { selectedClipID = project.clips.first?.id; playhead = min(playhead, project.duration) }
+        persist(); refreshPreview()
+    }
+
+    func deleteCompound(_ group: UUID) {
+        let members = project.compoundMembers(for: group)
+        guard !members.isEmpty, project.clips.count > members.count,
+              let first = members.first, let index = project.clips.firstIndex(where: { $0.id == first.id }),
+              !members.contains(where: { $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true }) else { return }
+        pausePlayback(); pushUndo()
+        let start = clipStart(first)
+        project.shiftLayers(afterRemoving: start..<(start + members.reduce(0) { $0 + $1.duration }),
+                            audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
+        project.clips.removeAll { $0.compoundGroupID == group }
+        let selected = project.clips[min(index, project.clips.count - 1)]
+        selectedClipID = selected.id; playhead = clipStart(selected); compoundInternalGroup = nil
+        persist(); refreshPreview()
+    }
+
+    var advancedP1Tools: some View {
+        EditorActionSection(title: AppString.p1AdvancedTools.rawValue) {
+            mainClipAction(.p1MultiSelect, icon: "checkmark.circle") { beginCompoundSelection() }
+                .disabled(project.clips.count < 2)
+            if let group = selectedClip?.compoundGroupID, compoundInternalGroup == group {
+                mainClipAction(.p1Compound, icon: "square.stack") {
+                    compoundInternalGroup = nil
+                }
+            }
+            Menu {
+                Button(AppString.p1MosaicPixels.localized) { analyzeP1(.mosaic(blur: false, seed: nil)) }
+                Button(AppString.p1MosaicBlur.localized) { analyzeP1(.mosaic(blur: true, seed: nil)) }
+                Button(AppString.p1PickTarget.localized) { subjectTargetReframe = false; subjectTargetKeyframe = false; mosaicTargetClip = selectedClip }
+                if let clip = selectedClip, clip.subjectMosaic != nil {
+                    Button(AppString.p1MosaicSettings.localized) { mosaicReviewClip = clip }
+                    Button(AppString.reset.localized, role: .destructive) { editClip(clip) { $0.subjectMosaic = nil } }
+                }
+            } label: {
+                EditorActionTile(title: AppString.p1AutoMosaic.rawValue, icon: "person.crop.rectangle",
+                                 applied: selectedClip?.subjectMosaic != nil)
+            }.disabled(selectedClip?.isStillImage != false)
+                .accessibilityIdentifier("editor.video.autoMosaic")
+            if let clip = selectedClip, let multicam = clip.multicam {
+                Menu {
+                    Button(AppString.p1MulticamMonitor.localized) {
+                        pausePlayback(); multicamPreviewClip = clip
+                    }
+                    if !project.resolvedMulticamReferenceCues(for: multicam.id).isEmpty {
+                        Menu(AppString.p1MulticamReference.localized) {
+                            ForEach(multicam.angles.indices, id: \.self) { index in
+                                Button(AppString.p1Camera.format(Int64(index + 1))) { changeMulticamReference(clip, to: index) }
+                            }
+                        }
+                    }
+                    ForEach(multicam.angles.indices, id: \.self) { index in
+                        Button {
+                            switchMulticam(clip, to: index)
+                        } label: {
+                            Label(AppString.p1Camera.format(Int64(index + 1)),
+                                  systemImage: index == multicam.active ? "checkmark.circle.fill" : "video")
+                        }.disabled(index == multicam.active)
+                    }
+                } label: {
+                    EditorActionTile(title: AppString.p1SwitchCamera.rawValue, icon: "video.and.waveform", applied: true)
+                }
+            }
+            autoReframeMenu
+            Menu {
+                Menu(AppString.p1FrameBlend.localized) {
+                    ForEach([48, 50, 60, 120], id: \.self) { fps in
+                        Button { applyFrameBlend(fps: fps) } label: { Text(verbatim: "\(fps) fps") } // l10n-ignore: universal frame rate unit
+                    }
+                }
+                Menu(AppString.p1OpticalFlow.localized) {
+                    ForEach([48, 50, 60, 120], id: \.self) { fps in
+                        Button { applyFrameBlend(fps: fps, opticalFlow: true) } label: { Text(verbatim: "\(fps) fps") } // l10n-ignore: universal frame rate unit
+                    }
+                }
+                if let clip = selectedClip, let original = clip.interpolationOriginalFile {
+                    Button(AppString.reset.localized, role: .destructive) {
+                        guard clip.subjectMosaic == nil, clip.subjectReframe == nil, clip.stabilization == nil else {
+                            advancedError = AppString.p1NeedsClearTracking.rawValue; return
+                        }
+                        editClip(clip) { $0.fileName = original; $0.interpolationOriginalFile = nil }
+                    }
+                }
+            } label: {
+                EditorActionTile(title: AppString.p1FrameInterpolation.rawValue, icon: "film.stack",
+                                 applied: selectedClip?.interpolationOriginalFile != nil)
+            }.disabled(selectedClip?.isStillImage != false)
+            Menu {
+                Button(AppString.apply.localized) { analyzeP1(.stabilize) }
+                if let clip = selectedClip, clip.stabilization != nil {
+                    Button(AppString.p1StabilizationSettings.localized) { stabilizationSettingsClip = clip }
+                    Button(AppString.weak_04e36f.localized) { editClip(clip) { $0.stabilization?.strength = 0.4 } }
+                    Button(AppString.normal_666599.localized) { editClip(clip) { $0.stabilization?.strength = 0.7 } }
+                    Button(AppString.strong_779b81.localized) { editClip(clip) { $0.stabilization?.strength = 1 } }
+                    Button(AppString.reset.localized, role: .destructive) { editClip(clip) { $0.stabilization = nil } }
+                }
+            } label: {
+                EditorActionTile(title: AppString.p1Stabilization.rawValue, icon: "camera.shutter.button",
+                                 applied: selectedClip?.stabilization != nil)
+            }.disabled(selectedClip?.isStillImage != false)
+                .accessibilityIdentifier("editor.video.stabilization")
+        }
+    }
+
+    var autoReframeMenu: some View {
+        Menu {
+            ForEach(["9:16", "16:9", "1:1", "4:5"], id: \.self) { ratio in
+                Menu(ratio) {
+                    Button(AppString.currentClip.localized) { startAutoReframe(ratio, all: false) }
+                    Button(AppString.allClips.localized) { startAutoReframe(ratio, all: true) }
+                }
+            }
+            if !canvasMode {
+                Button(AppString.p1PickTarget.localized) { subjectTargetReframe = true; subjectTargetKeyframe = false; mosaicTargetClip = selectedClip }
+                Button(AppString.p1ReframeKey.localized) { subjectTargetReframe = true; subjectTargetKeyframe = true; mosaicTargetClip = selectedClip }
+            }
+            if let clip = selectedClip, clip.subjectReframe != nil, !canvasMode {
+                if clip.subjectReframe?.centerKeys?.isEmpty == false {
+                    Button(AppString.p1ReframeKeyList.localized) { reframeKeyListClip = clip }
+                    Button(AppString.p1ClearReframeKeys.localized, role: .destructive) { editClip(clip) { $0.subjectReframe?.centerKeys = nil } }
+                }
+                Button(AppString.reset.localized, role: .destructive) { editClip(clip) { $0.subjectReframe = nil } }
+            }
+        } label: {
+            EditorActionTile(title: AppString.p1AutoReframe.rawValue, icon: "viewfinder",
+                             applied: selectedClip?.subjectReframe != nil)
+        }.disabled(selectedClip?.isStillImage != false || canvasImporting)
+            .accessibilityIdentifier("editor.video.autoReframe")
+    }
+
+    func startAutoReframe(_ ratio: String, all: Bool) {
+        if canvasMode {
+            finishCanvasMode(save: true)
+            guard !canvasMode else { return }
+        }
+        analyzeP1(.reframe(ratio: ratio, all: all))
+    }
+
+    func setReframeKey(_ clip: EditClip, box: CGRect, time: Double) {
+        guard !importing, !audioBusy, advancedTask == nil, project.clips.contains(clip) else { return }
+        let revision = editorProject
+        let url = library.mediaURL(for: clip, projectID: project.id)
+        pausePlayback()
+        advancedProcessing = AppString.p1ReframeKey.localized
+        advancedTask = Task { @MainActor in
+            defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil }
+            do {
+                let point = try await AdvancedSubjectAnalyzer.shared.rawCenter(url: url, displayBox: box)
+                try Task.checkCancellation()
+                guard editorProject == revision, let index = project.clips.firstIndex(of: clip) else {
+                    throw AudioPitchError.changed
+                }
+                var analysis = clip.subjectReframe ?? SubjectMotionAnalysis(sourceFile: clip.fileName, samples: [], strength: 0.9,padding: 0.35,blur: false)
+                analysis.setCenterKey(at: time, point: point)
+                pushUndo(); project.clips[index].subjectReframe = analysis; persist(); refreshPreview()
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { advancedError = error.localizedDescription } }
+        }
+    }
+
+    enum P1AnalysisAction {
+        case mosaic(blur: Bool, seed: CGRect?), reframe(ratio: String, all: Bool), stabilize
+        case manualSubject(blur: Bool, boxes: [CGRect], start: Double, reframe: Bool)
+        var title: AppString {
+            switch self {
+            case .mosaic: return .p1AutoMosaic
+            case .reframe: return .p1AutoReframe
+            case .stabilize: return .p1Stabilization
+            case .manualSubject(_, _, _, let reframe): return reframe ? .p1AutoReframe : .p1AutoMosaic
+            }
+        }
+    }
+
+    func analyzeP1(_ action: P1AnalysisAction) {
+        guard !audioBusy, !importing, advancedTask == nil, selectedTrack == nil,
+              let clip = selectedClip, !clip.isStillImage else { return }
+        let targets: [EditClip]
+        if case .reframe(_, true) = action { targets = project.clips.filter { !$0.isStillImage } }
+        else { targets = [clip] }
+        let revisionState = editorProject
+        let revision = revisionState.project
+        let sources = targets.map { ($0, library.mediaURL(for: $0, projectID: revision.id)) }
+        pausePlayback()
+        advancedProcessing = action.title.localized; advancedProgress = 0
+        advancedTask = Task { @MainActor in
+            defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil }
+            do {
+                var next = revision
+                for (offset, item) in sources.enumerated() {
+                    let (original, url) = item
+                    guard let index = next.clips.firstIndex(where: { $0.id == original.id }) else { continue }
+                    let progress: @Sendable (Double) async -> Void = { value in
+                        await MainActor.run {
+                            advancedProgress = (Double(offset) + value) / Double(sources.count)
+                        }
+                    }
+                    switch action {
+                    case .mosaic(let blur, let seed):
+                        next.clips[index].subjectMosaic = try await AdvancedSubjectAnalyzer.shared.subjects(
+                            url: url, clip: original, facesOnly: true, blur: blur, seed: seed, progress: progress)
+                    case .reframe(let ratio, _):
+                        next.clips[index].subjectReframe = try await AdvancedSubjectAnalyzer.shared.subjects(
+                            url: url, clip: original, facesOnly: false, blur: false, progress: progress)
+                        next.canvas = ratio
+                    case .manualSubject(let blur, let boxes, let start, let reframe):
+                        var selectedRange = original
+                        selectedRange.start = max(original.start, min(start, original.end - 0.002))
+                        let result = try await AdvancedSubjectAnalyzer.shared.subjects(url: url, clip: selectedRange,
+                            facesOnly: !reframe, blur: blur, seeds: reframe ? Array(boxes.prefix(1)) : boxes, progress: progress)
+                        if reframe {
+                            next.clips[index].subjectReframe = original.subjectReframe?.replacingTail(with: result, from: selectedRange.start) ?? result
+                        } else {
+                            next.clips[index].subjectMosaic = original.subjectMosaic?.replacingTail(with: result, from: selectedRange.start) ?? result
+                        }
+                    case .stabilize:
+                        next.clips[index].stabilization = try await AdvancedSubjectAnalyzer.shared.stabilize(
+                            url: url, clip: original, progress: progress)
+                    }
+                }
+                try Task.checkCancellation()
+                guard editorProject == revisionState else {
+                    advancedError = AppString.projectChangedDuringAnalysisAnalyzeAgain.rawValue; return
+                }
+                pushUndo(); project = next; persist(); refreshPreview()
+                switch action {
+                case .mosaic, .manualSubject(_, _, _, false):
+                    showEditorSnackbar(AppString.p1ReviewMosaic.rawValue, icon: "eye")
+                default: break
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { advancedError = error.localizedDescription }
+            }
+        }
+    }
+}
+
+extension EditorView {
+    func applyFrameBlend(fps: Int = 60, opticalFlow: Bool = false) {
+        guard !audioBusy, !importing, advancedTask == nil, selectedTrack == nil,
+              let clip = selectedClip, !clip.isStillImage, clip.interpolationOriginalFile == nil, clip.multicam == nil else { return }
+        guard clip.subjectMosaic == nil, clip.subjectReframe == nil, clip.stabilization == nil else {
+            advancedError = AppString.p1NeedsClearTracking.rawValue; return
+        }
+        let revisionState = editorProject
+        let revision = revisionState.project
+        let source = library.mediaURL(for: clip, projectID: revision.id)
+        let name = "blend_\(UUID().uuidString).mov"
+        let output = library.projectFile(name, projectID: revision.id)
+        pausePlayback()
+        advancedProcessing = (opticalFlow ? AppString.p1OpticalFlow : AppString.p1FrameBlend).localized; advancedProgress = 0
+        advancedTask = Task { @MainActor in
+            var keep = false
+            defer {
+                if !keep { try? FileManager.default.removeItem(at: output) }
+                advancedTask = nil; advancedProcessing = nil; advancedProgress = nil
+            }
+            do {
+                try await AdvancedMediaProcessor.shared.blendFrames(url: source, output: output, targetFPS: fps, opticalFlow: opticalFlow) { progress in
+                    await MainActor.run { advancedProgress = progress }
+                }
+                try Task.checkCancellation()
+                guard editorProject == revisionState, let index = project.clips.firstIndex(where: { $0 == clip }) else {
+                    advancedError = AppString.projectChangedDuringAnalysisAnalyzeAgain.rawValue; return
+                }
+                pushUndo()
+                project.clips[index].fileName = name
+                project.clips[index].interpolationOriginalFile = clip.fileName
+                keep = true; persist(); refreshPreview()
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { advancedError = error.localizedDescription }
+            }
+        }
+    }
+}
+
+extension EditorView {
+    var canCreateMulticam: Bool {
+        guard let range = project.compoundSelectionRange(compoundSelection), (2...4).contains(range.count) else { return false }
+        return project.clips[range].allSatisfy(\.canBecomeMulticamAngle)
+    }
+
+    func openMulticamAlignment() {
+        guard canCreateMulticam,let range=project.compoundSelectionRange(compoundSelection) else { return }
+        multicamAlignment = MulticamAlignmentDraft(clips:Array(project.clips[range]))
+    }
+
+    func createMulticam(autoSync: Bool, manualOffsets: [Double]? = nil, timecodeSync:Bool = false) {
+        guard !audioBusy, !importing, advancedTask == nil, canCreateMulticam,
+              let range = project.compoundSelectionRange(compoundSelection) else { return }
+        let originals = Array(project.clips[range])
+        let revisionState = editorProject
+        let revision = revisionState.project
+        guard let first = originals.first else { return }
+        let urls = originals.map { library.mediaURL(for: $0, projectID: revision.id) }
+        let position = clipStart(first)
+        pausePlayback()
+        advancedProcessing = AppString.p1Multicam.localized; advancedProgress = 0
+        advancedTask = Task { @MainActor in
+            defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil }
+            do {
+                var offsets = manualOffsets ?? [Double](repeating: 0, count: originals.count)
+                guard offsets.count == originals.count, offsets.allSatisfy({$0.isFinite && abs($0)<=30}),offsets.first==0 else { throw AdvancedMediaError.multicamSync }
+                if timecodeSync {
+                    let reference=try await MulticamTimecode.read(url:urls[0])
+                    for index in originals.indices.dropFirst() {
+                        try Task.checkCancellation()
+                        let timecode=try await MulticamTimecode.read(url:urls[index])
+                        guard let offset=reference.offset(to:timecode,referenceStart:originals[0].start,otherStart:originals[index].start) else {throw AdvancedMediaError.multicamSync}
+                        offsets[index]=offset
+                        advancedProgress=Double(index+1)/Double(originals.count)
+                    }
+                } else if autoSync {
+                    var reference: AudioWaveform?
+                    var referencePCM: MulticamPCM?
+                    for (index, clip) in originals.enumerated() {
+                        try Task.checkCancellation()
+                        let end = min(clip.end, clip.start + 30)
+                        let waveform = try await AudioWaveform.read(url: urls[index],
+                            bins: max(100, Int((end-clip.start)*100)), sourceRange: clip.start..<end)
+                        let pcm = try await MulticamPCM.read(url:urls[index],range:clip.start..<end)
+                        if let reference, let referencePCM {
+                            guard let coarse = MulticamAudioSync.offset(reference: reference, other: waveform),
+                                  let offset = MulticamPCM.refine(reference:referencePCM,other:pcm,coarse:coarse) else {
+                                throw AdvancedMediaError.multicamSync
+                            }
+                            offsets[index] = offset
+                        } else { reference = waveform; referencePCM = pcm }
+                        advancedProgress = Double(index + 1) / Double(originals.count)
+                    }
+                }
+                let overlapStart = max(0, -(offsets.min() ?? 0))
+                let length = zip(originals, offsets).map { clip, shift in
+                    clip.end - (clip.start + overlapStart + shift)
+                }.min() ?? 0
+                guard length >= 0.3 else { throw AdvancedMediaError.multicamSync }
+                let angles = zip(originals, offsets).map { clip, shift in
+                    let start = clip.start + overlapStart + shift
+                    return MulticamAngle(file: clip.fileName, start: start, end: start + length,
+                                         sourceDuration: clip.sourceDuration)
+                }
+                var clip = first
+                clip.start = angles[0].start; clip.end = angles[0].end
+                clip.sourceStart = clip.start; clip.sourceDuration = clip.end
+                clip.originalAudioDetached = true
+                clip.multicam = MulticamClipSettings(id: UUID(), angles: angles, active: 0)
+                let referenceAsset = AVURLAsset(url: urls[0])
+                let audioTracks = try await referenceAsset.loadTracks(withMediaType: .audio)
+                var updated = revision
+                let removedEnd = position + originals.reduce(0) { $0 + $1.duration }
+                // User chose a single synchronized interval rather than serial footage.
+                updated.shiftLayers(afterRemoving: (position + length)..<removedEnd,
+                                    audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
+                updated.clips.replaceSubrange(range, with: [clip])
+                if !audioTracks.isEmpty {
+                    let cue = AudioCue(file: first.fileName, label: AppString.p1MulticamReference.rawValue,
+                                       start: position, sourceStart: angles[0].start, length: length,
+                                       multicamReferenceID: clip.multicam?.id, multicamReferenceAngle: 0,
+                                       kind: "extracted", trackID: UUID())
+                    updated.cues = (updated.cues ?? []) + [cue]
+                }
+                try Task.checkCancellation()
+                guard editorProject == revisionState else {
+                    advancedError = AppString.projectChangedDuringAnalysisAnalyzeAgain.rawValue; return
+                }
+                pushUndo(); project = updated
+                selectedClipID = clip.id; playhead = position; mainClipTool = .more
+                cancelCompoundSelection()
+                persist(); refreshPreview()
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { advancedError = AppString.p1SyncFailed.rawValue }
+            }
+        }
+    }
+
+    func changeMulticamReference(_ clip: EditClip, to angle: Int) {
+        guard !audioBusy, !importing, advancedTask == nil, let settings = clip.multicam,
+              settings.angles.indices.contains(angle), let cues = project.cues else { return }
+        let references = project.resolvedMulticamReferenceCues(for: settings.id)
+        guard !references.isEmpty, references.allSatisfy({ cue in
+            cue.locked != true && cue.pitchOriginalFile == nil && cue.neuralSpeechMode == nil &&
+            settings.angles.indices.contains(cue.multicamReferenceAngle ?? -1)
+        }) else { advancedError = AppString.p1NeedsClearTracking.rawValue; return }
+        let revision = editorProject
+        let target = settings.angles[angle]
+        let url = library.projectFile(target.file, projectID: project.id)
+        pausePlayback()
+        advancedProcessing = AppString.p1MulticamReference.localized
+        advancedTask = Task { @MainActor in
+            defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil }
+            do {
+                guard let track = try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first else {
+                    throw AdvancedMediaError.unavailable
+                }
+                let available = try await track.load(.timeRange)
+                var next = cues
+                for index in next.indices {
+                    guard let reference = references.first(where: { $0.id == next[index].id }) else { continue }
+                    next[index] = reference
+                    let prior = settings.angles[next[index].multicamReferenceAngle ?? 0]
+                    let start = target.start + next[index].sourceStart - prior.start
+                    guard let length = next[index].length, length > 0,
+                          start >= available.start.seconds - 0.001,
+                          start + length <= available.end.seconds + 0.001,
+                          start >= target.start - 0.001,
+                          start + length <= target.end + 0.001 else {
+                        throw AdvancedMediaError.multicamSync
+                    }
+                    let delta = start - next[index].sourceStart
+                    next[index].volumePoints = next[index].volumePoints?.map { point in
+                        var shifted = point; shifted.sourceTime += delta; return shifted
+                    }
+                    next[index].balancePoints = next[index].balancePoints?.map { point in
+                        var shifted = point; shifted.sourceTime += delta; return shifted
+                    }
+                    next[index].file = target.file; next[index].sourceStart = start
+                    next[index].multicamReferenceAngle = angle
+                }
+                try Task.checkCancellation()
+                guard editorProject == revision else { throw AudioPitchError.changed }
+                pushUndo(); project.cues = next; persist(); refreshPreview()
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { advancedError = error.localizedDescription } }
+        }
+    }
+
+    func switchMulticam(_ clip: EditClip, to angle: Int) {
+        guard !audioBusy, !importing, let settings = clip.multicam,
+              let index = project.clips.firstIndex(where: { $0 == clip }) else { return }
+        guard settings.switching(clip, to: angle) != nil else {
+            advancedError = AppString.p1NeedsClearTracking.rawValue; return
+        }
+        pausePlayback()
+        let position = clipStart(clip)
+        let elapsed = playhead - position
+        guard elapsed >= -0.001, elapsed < clip.duration - 0.1 else {
+            advancedError = AppString.p1MovePlayhead.rawValue; return
+        }
+        var parts: [EditClip]
+        if elapsed < 0.1 {
+            guard let changed = settings.switching(clip, to: angle) else { return }
+            parts = [changed]
+        } else {
+            var left = DerivedClipEdit.slice(clip, from: 0, to: elapsed, id: clip.id)
+            left.transitionOut = nil; left.transitionTarget = nil; left.transitionDuration = nil
+            left.transitionBefore = nil; left.transitionAfter = nil
+            let right = DerivedClipEdit.slice(clip, from: elapsed, to: clip.duration, id: UUID())
+            guard let changed = settings.switching(right, to: angle) else { return }
+            parts = [left, changed]
+        }
+        pushUndo(); project.clips.replaceSubrange(index...index, with: parts)
+        selectedClipID = parts.last?.id; mainClipTool = .more
+        persist(); refreshPreview()
+    }
+}
+
+// Source-oriented target picker: tap a subject for a starting box, or drag
+// a custom rectangle. The same coordinate system is passed into Vision.
+struct MosaicTargetPanel: View {
+    let clip: EditClip
+    let url: URL
+    let reframe: Bool
+    let manualKey: Bool
+    let onApply: ([CGRect], Bool, Double) -> Void
+    let onCancel: () -> Void
+    @State private var sourceTime: Double
+    @State private var frame: CGImage?
+    @State private var loadedSourceTime: Double?
+    @State private var boxes: [CGRect] = []
+    @State private var box: CGRect?
+    @State private var blur = false
+    @State private var failed = false
+
+    init(clip: EditClip, url: URL, initialTime: Double, reframe: Bool, manualKey: Bool = false,
+         onApply: @escaping ([CGRect], Bool, Double) -> Void, onCancel: @escaping () -> Void) {
+        self.clip = clip; self.url = url; self.reframe = reframe; self.manualKey = manualKey
+        self.onApply = onApply; self.onCancel = onCancel
+        _sourceTime = State(initialValue: max(clip.start, min(initialTime, clip.end - 0.002)))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button(AppString.cancel.localized, action: onCancel)
+                Spacer()
+                Text(AppString.p1PickTarget.localized).font(.headline)
+                Spacer()
+                Button(AppString.apply.localized) { onApply(boxes, blur, sourceTime) }
+                    .disabled(boxes.isEmpty || frame == nil || loadedSourceTime != sourceTime)
+            }
+            Text((manualKey ? AppString.p1ReframeKeyHint : reframe ? AppString.p1ReframeTargetHint : AppString.p1MultipleTargetsHint).localized)
+                .font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            HStack {
+                Text(AppString.startTimeS.localized)
+                Spacer()
+                Text(verbatim: (sourceTime - clip.start).timeLabel).monospacedDigit()
+            }.font(.caption)
+            Slider(value: $sourceTime, in: clip.start...max(clip.start + 0.001, clip.end - 0.002))
+                .accessibilityLabel(AppString.startTimeS.localized)
+            if let frame {
+                GeometryReader { geometry in
+                    let ratio = min(geometry.size.width / CGFloat(frame.width), geometry.size.height / CGFloat(frame.height))
+                    let size = CGSize(width: CGFloat(frame.width) * ratio, height: CGFloat(frame.height) * ratio)
+                    ZStack(alignment: .topLeading) {
+                        Image(decorative: frame, scale: 1).resizable().frame(width: size.width, height: size.height)
+                        ForEach(Array((boxes + (box.map { [$0] } ?? [])).enumerated()), id: \.offset) { _, region in
+                            Rectangle().strokeBorder(AppTheme.accent, lineWidth: 3)
+                                .background(AppTheme.accent.opacity(0.12))
+                                .frame(width: region.width * size.width, height: region.height * size.height)
+                                .position(x: region.midX * size.width, y: (1 - region.midY) * size.height)
+                                .allowsHitTesting(false)
+                        }
+                    }.frame(width: size.width, height: size.height)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                            guard size.width > 0, size.height > 0, reframe || boxes.count < 8 else { return }
+                            func point(_ p: CGPoint) -> CGPoint {
+                                CGPoint(x: min(1, max(0, p.x / size.width)), y: min(1, max(0, 1-p.y/size.height)))
+                            }
+                            let a = point(value.startLocation), b = point(value.location)
+                            let w = max(0.08, abs(a.x-b.x)), h = max(0.08, abs(a.y-b.y))
+                            box = CGRect(x: min(1-w, max(0, (a.x+b.x-w)/2)),
+                                         y: min(1-h, max(0, (a.y+b.y-h)/2)), width: w, height: h)
+                        }.onEnded { _ in
+                            if let box {
+                                if reframe { boxes = [box] }
+                                else if boxes.count < 8 { boxes.append(box) }
+                            }
+                            box = nil
+                        })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else if failed {
+                Text(AppString.cannotReadOriginalVideoTrack.localized).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            HStack {
+                Text(verbatim: "\(boxes.count) / \(reframe ? 1 : 8)").monospacedDigit()
+                Spacer()
+                Button(AppString.undo_ce7064.localized) { if !boxes.isEmpty { boxes.removeLast() } }.disabled(boxes.isEmpty)
+                Button(AppString.reset.localized) { boxes = []; box = nil }.disabled(boxes.isEmpty)
+            }
+            if !reframe {
+                Picker(AppString.p1AutoMosaic.localized, selection: $blur) {
+                    Text(AppString.p1MosaicPixels.localized).tag(false)
+                    Text(AppString.p1MosaicBlur.localized).tag(true)
+                }.pickerStyle(.segmented)
+            }
+        }.padding().background(AppTheme.background)
+            .task(id: sourceTime) {
+                frame = nil; loadedSourceTime = nil; boxes = []; box = nil; failed = false
+                do {
+                    try await Task.sleep(for: .milliseconds(150))
+                    let requestedTime = sourceTime
+                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                    generator.appliesPreferredTrackTransform = true
+                    generator.maximumSize = CGSize(width: 960, height: 960)
+                    generator.requestedTimeToleranceBefore = .zero
+                    generator.requestedTimeToleranceAfter = .zero
+                    let image = try await generator.image(at: CMTime(seconds: requestedTime, preferredTimescale: 60000)).0
+                    try Task.checkCancellation()
+                    guard requestedTime == sourceTime else { return }
+                    frame = image; loadedSourceTime = requestedTime
+                } catch { if !Task.isCancelled { failed = true } }
+            }
+    }
+}
+
+// 추적 실패 구간은 안전한 전체 모자이크로 렌더한다. 사용자가 실제 시간 범위를 검토할 수 있다.
+struct MosaicReviewPanel: View {
+    let analysis: SubjectMotionAnalysis
+    let range: ClosedRange<Double>
+    let gaps: [ClosedRange<Double>]
+    let onApply: (SubjectMotionAnalysis) -> Void
+    let onCancel: () -> Void
+    let onInspect: (Double) -> Void
+    @State private var reviewTime: Double
+    @State private var strength: Double
+    @State private var padding: Double
+
+    init(analysis: SubjectMotionAnalysis, range: ClosedRange<Double>,
+         onApply: @escaping (SubjectMotionAnalysis) -> Void, onCancel: @escaping () -> Void,
+         onInspect: @escaping (Double) -> Void) {
+        self.analysis = analysis; self.range = range
+        self.gaps = analysis.reviewGaps(in: range)
+        self.onApply = onApply; self.onCancel = onCancel; self.onInspect=onInspect
+        _reviewTime=State(initialValue:range.lowerBound)
+        _strength = State(initialValue: min(1, max(0.3, analysis.strength)))
+        _padding = State(initialValue: min(1, max(0.2, analysis.padding)))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Slider(value: $strength, in: 0.3...1) { Text(AppString.p1MosaicStrength.localized) }
+                    Slider(value: $padding, in: 0.2...1) { Text(AppString.p1MosaicPadding.localized) }
+                }
+                Section(AppString.p1ReviewGaps.localized) {
+                    Text(AppString.p1ReviewMosaic.localized).font(.footnote)
+                    Canvas { context,size in
+                        let length=max(0.001,range.upperBound-range.lowerBound)
+                        for gap in gaps {
+                            let x=(gap.lowerBound-range.lowerBound)/length*size.width
+                            let width=max(2,(gap.upperBound-gap.lowerBound)/length*size.width)
+                            context.fill(Path(CGRect(x:x,y:0,width:width,height:size.height)),with:.color(.red.opacity(0.7)))
+                        }
+                        let cursor=(reviewTime-range.lowerBound)/length*size.width
+                        context.fill(Path(CGRect(x:cursor,y:0,width:2,height:size.height)),with:.color(AppTheme.accent))
+                    }.frame(height:18).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:4))
+                    Slider(value:$reviewTime,in:range)
+                    Button(AppString.p1InspectFrame.localized) { onInspect(reviewTime) }
+                    Text(AppString.p1InspectFrameHint.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    if gaps.isEmpty { Text(AppString.p1NoGaps.localized) }
+                    ForEach(Array(gaps.enumerated()), id: \.offset) { _, gap in
+                        Button { reviewTime=gap.lowerBound; onInspect(reviewTime) } label: {
+                            Text(verbatim: [(gap.lowerBound - range.lowerBound).timeLabel, (gap.upperBound - range.lowerBound).timeLabel].joined(separator: " – ")) // l10n-ignore: numeric time range separator
+                                .monospacedDigit()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(AppString.p1MosaicSettings.localized)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized, action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppString.apply.localized) {
+                        var result = analysis
+                        result.strength = strength; result.padding = padding
+                        onApply(result)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Synchronized source-angle monitor. It does not replace the composed editor audio mix.
+struct MulticamPreviewPanel: View {
+    let clip: EditClip
+    let settings: MulticamClipSettings
+    let urls: [URL]
+    let referenceAngle: Int
+    let onChoose: (Int, Double) -> Void
+    let onCancel: () -> Void
+    @State private var elapsed: Double
+    @State private var players: [AVPlayer] = []
+    @State private var playing = false
+    @State private var ready = false
+    @State private var failed = false
+
+    init(clip: EditClip, settings: MulticamClipSettings, urls: [URL], referenceAngle: Int,
+         initialTime: Double, onChoose: @escaping (Int, Double) -> Void, onCancel: @escaping () -> Void) {
+        self.clip = clip; self.settings = settings; self.urls = urls
+        self.referenceAngle = referenceAngle; self.onChoose = onChoose; self.onCancel = onCancel
+        _elapsed = State(initialValue: max(0, min(initialTime, clip.duration - 0.11)))
+    }
+
+    private func time(_ index: Int, _ elapsed: Double) -> CMTime {
+        CMTime(seconds: settings.angles[index].start + clip.start - settings.angles[settings.active].start + elapsed * clip.speed,
+               preferredTimescale: 60000)
+    }
+
+    private func pause() {
+        players.forEach { $0.pause() }; playing = false
+    }
+
+    private func seek(_ value: Double) {
+        pause()
+        elapsed = value
+        for i in players.indices { players[i].seek(to: time(i, value), toleranceBefore: .zero, toleranceAfter: .zero) }
+    }
+
+    private func play() {
+        guard ready else { return }
+        let host = CMClockGetTime(CMClockGetHostTimeClock()) + CMTime(value: 1, timescale: 3)
+        for i in players.indices { players[i].setRate(Float(clip.speed), time: time(i, elapsed), atHostTime: host) }
+        playing = true
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                if failed {
+                    Text(AppString.cannotReadOriginalVideoTrack.localized).foregroundStyle(AppTheme.secondaryText)
+                } else if players.isEmpty {
+                    ProgressView()
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
+                        ForEach(players.indices, id: \.self) { index in
+                            VStack {
+                                VideoPlayer(player: players[index]).allowsHitTesting(false).aspectRatio(16.0/9, contentMode: .fit)
+                                Button {
+                                    pause(); onChoose(index, elapsed)
+                                } label: {
+                                    Label(AppString.p1Camera.format(Int64(index + 1)), systemImage: index == settings.active ? "checkmark.circle.fill" : "video")
+                                }.disabled(!ready || index == settings.active)
+                            }
+                        }
+                    }
+                }
+                Slider(value: Binding(get: { elapsed }, set: { seek($0) }), in: 0...max(0.001, clip.duration - 0.11)).disabled(!ready)
+                Text(verbatim: elapsed.timeLabel).monospacedDigit()
+                Button {
+                    if playing { pause() } else { play() }
+                } label: { Image(systemName: playing ? "pause.fill" : "play.fill").font(.title2) }
+                .disabled(!ready)
+                Spacer(minLength: 0)
+            }.padding()
+            .navigationTitle(AppString.p1MulticamMonitor.localized)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { pause(); onCancel() } } }
+            .task {
+                guard settings.angles.indices.contains(settings.active), urls.count == settings.angles.count else { failed = true; return }
+                var monitorURLs = urls
+                var protected = Set<URL>()
+                for index in urls.indices where index != referenceAngle {
+                    if Task.isCancelled { return }
+                    let url=urls[index]
+                    if let track = (try? await AVURLAsset(url:url).loadTracks(withMediaType:.video))?.first {
+                        if await PreviewProxyCache.cachedURL(for:url,source:track) == nil {
+                            _ = try? await PreviewProxyCache.prepare(url,preserving:protected)
+                        }
+                        if let proxy = await PreviewProxyCache.cachedURL(for:url,source:track) { monitorURLs[index]=proxy; protected.insert(url) }
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                players = monitorURLs.enumerated().map { index, url in
+                    let player = AVPlayer(url: url); player.isMuted = index != referenceAngle
+                    player.automaticallyWaitsToMinimizeStalling = false
+                    return player
+                }
+                defer { pause() }
+                for _ in 0..<100 {
+                    if Task.isCancelled { return }
+                    if players.contains(where: { $0.currentItem?.status == .failed }) { failed = true; return }
+                    if players.allSatisfy({ $0.currentItem?.status == .readyToPlay }) { ready = true; break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                guard ready else { failed = true; return }
+                seek(elapsed)
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if playing, let player = players.first {
+                        let current = (player.currentTime().seconds - time(0, 0).seconds) / clip.speed
+                        if current.isFinite, current >= elapsed { elapsed = min(max(0, clip.duration-0.11), current) }
+                        if elapsed >= clip.duration-0.11 { pause() }
+                    }
+                }
+            }
+            .onDisappear { pause() }
+        }
+    }
+}
+
+struct CompoundTrimPanel: View {
+    let duration: Double
+    let onApply: (ClosedRange<Double>) -> Void
+    let onCancel: () -> Void
+    @State private var start = 0.0
+    @State private var end: Double
+
+    init(duration: Double, onApply: @escaping (ClosedRange<Double>) -> Void, onCancel: @escaping () -> Void) {
+        self.duration = duration; self.onApply = onApply; self.onCancel = onCancel
+        _end = State(initialValue: duration)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(AppString.startTimeS.localized) {
+                    Slider(value: Binding(get: { start }, set: { start = min($0, end-0.1) }), in: 0...max(0.001, duration-0.1))
+                    Text(verbatim: start.timeLabel).monospacedDigit()
+                }
+                Section(AppString.endTimeS.localized) {
+                    Slider(value: Binding(get: { end }, set: { end = max(start+0.1, $0) }), in: min(0.1,duration)...max(0.101,duration))
+                    Text(verbatim: end.timeLabel).monospacedDigit()
+                }
+            }
+            .navigationTitle(AppString.p1TrimCompound.localized)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized, action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppString.apply.localized) { onApply(start...end) }
+                        .disabled(end-start < 0.099 || (start < 0.001 && duration-end < 0.001))
+                }
+            }
+        }
+    }
+}
+
+// 효과와 모션의 편집 초안은 적용 시 한 번의 Undo로 전체 그룹에 반영한다.
+struct CompoundAppearancePanel: View {
+    let duration: Double
+    let onApply: (CompoundAppearance) -> Void
+    let onCancel: () -> Void
+    @State private var draft: CompoundAppearance
+    @State private var progress: Double
+    @State private var pose: VisualMotionValue
+    @State private var easing = "linear"
+
+    init(appearance: CompoundAppearance, duration: Double, initialTime: Double,
+         onApply: @escaping (CompoundAppearance) -> Void, onCancel: @escaping () -> Void) {
+        self.duration = duration; self.onApply = onApply; self.onCancel = onCancel
+        let fraction = min(1,max(0,initialTime/max(0.001,duration)))
+        _draft = State(initialValue: appearance)
+        _progress = State(initialValue: fraction)
+        _pose = State(initialValue: appearance.value(at: fraction))
+    }
+
+    private var hasKey: Bool { draft.motion.times(in: 0...1).contains { abs($0-progress) < 0.000001 } }
+
+    private func update(_ value: VisualMotionValue) {
+        pose = value
+        draft.addKey(at: progress, value: value, easing: easing)
+    }
+
+    private func selectTime(_ fraction: Double) {
+        progress = fraction
+        pose = draft.value(at: fraction)
+        easing = draft.motion.position?.first(where: { abs($0.time-fraction) < 0.000001 })?.easing ?? "linear"
+    }
+
+    private func slider(_ title: AppString, value: Double, range: ClosedRange<Double>,
+                        change: @escaping (Double) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title.localized)
+                Spacer()
+                Text(verbatim: value.formatted(.number.precision(.fractionLength(2)))).monospacedDigit()
+            }.font(.caption)
+            Slider(value: Binding(get: { value }, set: change), in: range)
+                .accessibilityLabel(title.localized)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(AppString.effects.localized) {
+                    Picker(AppString.none.localized, selection: $draft.effect) {
+                        Text(AppString.none.localized).tag(nil as String?)
+                        ForEach(VideoEffectCatalog.Category.allCases, id: \.self) { category in
+                            Section(category.titleKey.localized) {
+                                ForEach(VideoEffectCatalog.entries.filter { $0.category == category }) { entry in
+                                    Text(FrameLocalization.text(entry.title)).tag(Optional(entry.id))
+                                }
+                            }
+                        }
+                    }
+                    if draft.effect != nil {
+                        slider(.intensity, value: draft.intensity, range: 0...1) { draft.intensity = $0 }
+                    }
+                }
+                Section(AppString.keyframes.localized) {
+                    HStack {
+                        Text(verbatim: (progress*duration).timeLabel).monospacedDigit()
+                        Spacer()
+                        Text(verbatim: duration.timeLabel).monospacedDigit()
+                    }
+                    Slider(value: Binding(get: { progress }, set: { selectTime($0) }), in: 0...1)
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(draft.motion.times(in: 0...1), id: \.self) { key in
+                                Button {
+                                    selectTime(key)
+                                } label: {
+                                    VStack(spacing: 3) {
+                                        Image(systemName: abs(key-progress)<0.000001 ? "diamond.fill" : "diamond")
+                                        Text(verbatim: (key*duration).timeLabel).font(.caption2).monospacedDigit()
+                                    }.frame(minWidth: 44,minHeight: 44)
+                                }.buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    HStack {
+                        Button(AppString.addKeyframeAtCurrentPosition.localized) { update(pose) }.disabled(hasKey)
+                        Spacer()
+                        Button(AppString.delete.localized, role: .destructive) {
+                            draft.removeKey(at: progress); selectTime(progress)
+                        }.disabled(!hasKey)
+                    }
+                    slider(.positionX, value: Double(pose.position.x), range: -1...2) { value in var next = pose; next.position.x = value; update(next) }
+                    slider(.positionY, value: Double(pose.position.y), range: -1...2) { value in var next = pose; next.position.y = value; update(next) }
+                    slider(.scale, value: pose.scale, range: 0.05...8) { value in var next = pose; next.scale = value; update(next) }
+                    slider(.rotate, value: pose.rotation, range: -180...180) { value in var next = pose; next.rotation = value; update(next) }
+                    slider(.opacity, value: pose.opacity, range: 0...1) { value in var next = pose; next.opacity = value; update(next) }
+                    Picker(AppString.p1InterpolationCurve.localized, selection: $easing) {
+                        Text(AppString.linear.localized).tag("linear")
+                        Text(AppString.easeIn.localized).tag("easeIn")
+                        Text(AppString.easeOut.localized).tag("easeOut")
+                        Text(AppString.sCurve.localized).tag("easeInOut")
+                    }.onChange(of: easing) { _, curve in
+                        if hasKey { draft.motion.setEasing(curve,at: progress) }
+                    }.disabled(!hasKey)
+                }
+                Button(AppString.reset.localized, role: .destructive) {
+                    draft = CompoundAppearance(); selectTime(progress)
+                }
+            }
+            .navigationTitle(AppString.p1CompoundAppearance.localized)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized, action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) { Button(AppString.apply.localized) { onApply(draft) } }
+            }
+        }
+    }
+}
+
+struct ReframeKeyListPanel: View {
+    let clip: EditClip
+    let onApply: ([MotionPoint]) -> Void
+    let onCancel: () -> Void
+    @State private var keys: [MotionPoint]
+
+    init(clip: EditClip, onApply: @escaping ([MotionPoint]) -> Void, onCancel: @escaping () -> Void) {
+        self.clip = clip; self.onApply = onApply; self.onCancel = onCancel
+        _keys = State(initialValue: clip.subjectReframe?.centerKeys ?? [])
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach($keys, id: \.time) { $key in
+                    VStack(alignment: .leading) {
+                        HStack {
+                            Text(verbatim: ((key.time-clip.start)/max(0.25,clip.speed)).timeLabel).monospacedDigit()
+                            Spacer()
+                            Button(role: .destructive) { let time = key.time; keys.removeAll { $0.time == time } } label: { Image(systemName: "trash") }
+                        }
+                        HStack {
+                            Text(AppString.positionX.localized)
+                            Slider(value: $key.x, in: 0...1)
+                        }
+                        HStack {
+                            Text(AppString.positionY.localized)
+                            Slider(value: $key.y, in: 0...1)
+                        }
+                        Picker(AppString.p1InterpolationCurve.localized, selection: Binding(
+                            get: { key.easing ?? "linear" }, set: { key.easing = $0 })) {
+                            Text(AppString.linear.localized).tag("linear")
+                            Text(AppString.easeIn.localized).tag("easeIn")
+                            Text(AppString.easeOut.localized).tag("easeOut")
+                            Text(AppString.sCurve.localized).tag("easeInOut")
+                        }
+                    }
+                }
+            }
+            .navigationTitle(AppString.p1ReframeKeyList.localized)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized,action:onCancel) }
+                ToolbarItem(placement: .confirmationAction) { Button(AppString.apply.localized) { onApply(keys) } }
+            }
+        }
+    }
+}
+
+struct MulticamAlignmentDraft: Identifiable {
+    let id=UUID()
+    let clips:[EditClip]
+}
+
+struct MulticamAlignmentPanel: View {
+    let clips:[EditClip]
+    let onApply: ([Double])->Void
+    let onCancel: ()->Void
+    @State private var offsets:[Double]
+
+    init(clips:[EditClip],onApply:@escaping([Double])->Void,onCancel:@escaping()->Void) {
+        self.clips=clips;self.onApply=onApply;self.onCancel=onCancel
+        _offsets=State(initialValue:Array(repeating:0,count:clips.count))
+    }
+    private var overlap:Double {
+        let start=max(0,-(offsets.min() ?? 0))
+        return zip(clips,offsets).map{$0.0.duration-start-$0.1}.min() ?? 0
+    }
+    var body:some View {
+        NavigationStack {
+            Form {
+                Text(AppString.p1AlignmentHint.localized).font(.footnote)
+                ForEach(Array(clips.indices.dropFirst()),id:\.self) { index in
+                    Section(AppString.p1Camera.format(Int64(index+1))) {
+                        HStack {
+                            Text(verbatim:offsets[index].formatted(.number.precision(.fractionLength(3)))).monospacedDigit()
+                            Spacer()
+                            Button { offsets[index]=max(-30,offsets[index]-0.001) } label:{Image(systemName:"minus.circle")}
+                            Button { offsets[index]=min(30,offsets[index]+0.001) } label:{Image(systemName:"plus.circle")}
+                        }
+                        Slider(value:$offsets[index],in:-30...30,step:0.01)
+                    }
+                }
+                Section(AppString.duration.localized) { Text(verbatim:max(0,overlap).timeLabel).monospacedDigit() }
+            }
+            .navigationTitle(AppString.p1SyncManual.localized)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction){Button(AppString.cancel.localized,action:onCancel)}
+                ToolbarItem(placement:.confirmationAction){Button(AppString.apply.localized){onApply(offsets)}.disabled(overlap<0.3)}
+            }
+        }
+    }
+}
+
+struct StabilizationSettingsPanel: View {
+    let onApply:(CameraMotionAnalysis)->Void
+    let onCancel:()->Void
+    @State private var draft:CameraMotionAnalysis
+    init(analysis:CameraMotionAnalysis,onApply:@escaping(CameraMotionAnalysis)->Void,onCancel:@escaping()->Void) {
+        _draft=State(initialValue:analysis);self.onApply=onApply;self.onCancel=onCancel
+    }
+    var body:some View {
+        NavigationStack {
+            Form {
+                Toggle(AppString.p1Stabilization.localized,isOn:Binding(get:{draft.enabled != false},set:{draft.enabled=$0}))
+                Section(AppString.intensity.localized) { Slider(value:$draft.strength,in:0...1) }
+                Section(AppString.p1StabilizationCrop.localized) { Slider(value:$draft.zoom,in:1...1.5) }
+                Toggle(AppString.p1Perspective.localized,isOn:Binding(get:{draft.perspectiveEnabled != false},set:{draft.perspectiveEnabled=$0}))
+                Toggle(AppString.p1RollingShutter.localized,isOn:Binding(get:{draft.rollingShutterEnabled != false},set:{draft.rollingShutterEnabled=$0}))
+                Text(AppString.p1StabilizationHint.localized).font(.footnote)
+            }
+            .navigationTitle(AppString.p1StabilizationSettings.localized)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction){Button(AppString.cancel.localized,action:onCancel)}
+                ToolbarItem(placement:.confirmationAction){Button(AppString.apply.localized){onApply(draft)}}
+            }
+        }
+    }
 }

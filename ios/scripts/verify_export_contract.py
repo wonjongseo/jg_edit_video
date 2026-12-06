@@ -66,7 +66,7 @@ for name, multiplier in modes.items():
 assert all(0 < x <= 1 for x in (area_exp, fps_exp, down_exp, codec_ratio))
 assert hdr_ratio > 1
 assert "let codecScale = (outputCodec == .hevc ? hevcRatio : 1) /" in plan
-assert "let colorScale = (outputColor == .hdrHLG ? hdrRatio : 1) /" in plan
+assert "let colorScale = (outputColor.isHDR ? hdrRatio : 1) /" in plan
 assert "return Double(size.width * size.height) * fps * 0.075 * format" in plan
 assert "if still { return fallback * 0.18 * profile.multiplier }" in plan
 

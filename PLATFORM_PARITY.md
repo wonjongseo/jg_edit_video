@@ -485,3 +485,18 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 - iPhone/iPad/Mac 공통: 시작 안내 4단계, 13개 도움말 주제, 기본/배속 및 속도 곡선/키프레임 실습, 설정 및 기록, 편집·출력 광고 없는 격리 저장소.
 - Android: 동일 시작 안내, 현행 기능 12개 도움말 주제 및 기본/배속/키프레임 실습. 속도 곡선 및 Apple 전용 캔버스/고급 설정은 미지원 안내에서 제외; 실제 모달 제어를 사용. 현지화 7개 언어, 별도 캐시 저장소 및 프록시. 기존 앱 전체 UI 현지화와는 별개.
 - 원격 `feat/interactive-tutorials` (QA-53 포함), 정적 검사와 SDK/실기기 검증을 구분한다.
+
+## P1-52 고급 편집 도구 (2026-12-05)
+- 브랜치: fix/apple-advanced-editor-p1, 기준 main 82915d2.
+- 공통 요구 ID P1-52-01~08은 FRAME_SPEC.md의 실제 코드/잔여 상용 조건 기준으로 관리.
+- iPhone/iPad/Mac Catalyst: 공통 Swift 구현 코드 및 RNNoise C/가중치 포함, 정적 검사 및 Linux C 추론 테스트 수행. 각 플랫폼 SDK 빌드 및 사용성/실영상 출력 미검증.
+- Android: 사용자 보류 유지, 코드 및 UI 변경 없음.
+
+## P1-52 후속 통합 (v1.1.118, 2026-12-06 JST)
+- 작업 브랜치 feat/apple-p1-commercial-editor: QA-53/54 선행 변경 보존 및 실제 P1 적용 누락 복구. Apple iPhone/iPad/Mac Catalyst 공통 Swift 소스에서 8개 영역을 보강.
+- 동일 원본 보존/Undo/잠금/오프라인 원칙과 7개 UI 언어 유지. 광류·HLG 보간/동시 모니터 및 10비트 HDR 스코프는 소스 구현이며 Apple SDK 및 실기기 검증 전 상용 완료 판정 금지.
+- 전문 스템 분리, 그룹 전체 합성/키프레임, 원근/롤링셔터, 정밀 멀티캠, 완전 HDR 색 관리의 미충족 조건은 FRAME_SPEC P1-52 표 기준. Android 기존 보류 유지(선행 QA-53/54 변경 외 신규 P1 없음).
+
+## P1-52 상용 완료 기준 강화 (v1.1.119, 2026-12-06 JST)
+- iPhone/iPad/Mac Catalyst 공통 Swift: 그룹 합성/키프레임, 구도 직접 키, 원근/행별 안정화, PQ 보간·출력, 멀티캠 PCM/QuickTime tmcd32·tc64/수동 보정/프록시 및 HDR 신호 휘도·톤 매핑 경로. 7개 언어 3,039 키. Android P1는 기존 사용자 보류.
+- 상품 상태를 목표로 하되 실제 기기/SDK 평가를 대체하지 않는다. 전문 모델 자산·추론과 출력 HDR metadata/합성 결과 scope·클록 드리프트 보정은 사양서 명시 미충족. 원격 브랜치 전송 승인 대기.

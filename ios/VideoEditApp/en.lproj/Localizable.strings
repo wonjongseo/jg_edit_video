@@ -2968,3 +2968,109 @@
 "ui.tutorial_text_detail" = "Use SRT import/export, automatic captions and translation from the text creation screen. Select text on the timeline to change its style and animation.";
 "ui.tutorial_audio_detail" = "Choose music, effects, recording or files in Add Audio. Speech generation uses voices available on the device. Check the original-audio link before detaching it.";
 "ui.tutorial_step_motion_value" = "Open the key editor, set position or scale of the second key differently from the first, then confirm.";
+"editor.p1.multi_select" = "Select multiple clips";
+"editor.p1.select_adjacent" = "Tap adjacent timeline clips. Originals and internal edits are preserved.";
+"editor.p1.merge" = "Merge clips";
+"editor.p1.compound" = "Merged clips";
+"editor.p1.edit_members" = "Edit inner clips";
+"editor.p1.ungroup" = "Unmerge";
+"editor.p1.advanced_tools" = "Advanced editing tools";
+"editor.p1.auto_mosaic" = "Automatic face mosaic";
+"editor.p1.mosaic_pixels" = "Pixel mosaic";
+"editor.p1.mosaic_blur" = "Face blur";
+"editor.p1.auto_reframe" = "Auto reframe";
+"editor.p1.stabilization" = "Video stabilization";
+"editor.p1.no_subject" = "No analyzable subject was found.";
+"editor.p1.review_mosaic" = "Automatic detection can miss faces. Review the entire video before exporting.";
+"editor.p1.luma_waveform" = "Source luma waveform (SDR)";
+"editor.p1.vectorscope" = "Source vectorscope (SDR)";
+"editor.p1.a_i_noise" = "AI speech denoise";
+"editor.p1.speech_residual" = "Speech-reduced residual (experimental)";
+"editor.p1.needs_clear_tracking" = "Remove automatic tracking and stabilization before creating derived media.";
+"editor.p1.frame_interpolation" = "Frame interpolation";
+"editor.p1.frame_blend" = "Frame blend (SDR/HLG/PQ)";
+"editor.p1.blend_unsupported" = "Choose supported SDR, HLG or PQ video and a frame rate above the original.";
+"editor.p1.multicam" = "Create multicam";
+"editor.p1.multicam_description" = "Synchronize 2–4 selected videos into one common interval. The timeline will become shorter.";
+"editor.p1.sync_audio" = "Auto audio sync";
+"editor.p1.sync_manual" = "Sync at current trim starts";
+"editor.p1.sync_failed" = "Could not synchronize. Align the same event with trims and use manual sync.";
+"editor.p1.multicam_reference" = "Multicam reference audio";
+"editor.p1.camera" = "Camera %lld";
+"editor.p1.switch_camera" = "Switch camera at playhead";
+"editor.p1.move_playhead" = "Move the playhead to the interval where you want to switch cameras.";
+"editor.p1.pick_target" = "Select subject manually";
+"editor.p1.pick_target_hint" = "Tap the subject or drag a region on the first frame. Lost tracking obscures the whole frame.";
+"editor.p1.source_color_tags" = "Source color space and transfer tags";
+
+"editor.p1.mosaic_settings" = "Mosaic settings";
+
+"editor.p1.mosaic_strength" = "Mosaic strength";
+
+"editor.p1.mosaic_padding" = "Target margin";
+
+"editor.p1.review_gaps" = "Tracking gaps (full-frame fallback)";
+
+"editor.p1.no_gaps" = "No detected gaps. Review every target before export.";
+
+"editor.p1.reframe_target_hint" = "Choose a source time and draw one target.";
+
+"editor.p1.multiple_targets_hint" = "Choose a source time and draw up to eight targets.";
+
+"editor.p1.hdr_code_scope" = "HDR source Y′ waveform (10-bit code values)";
+
+"editor.p1.hdr_chroma_scope" = "HDR source Cb/Cr vectorscope (10-bit)";
+
+"editor.p1.hdr_scope_unavailable" = "Native HDR scopes unavailable for this frame.";
+
+"editor.p1.multicam_monitor" = "Multicam monitor";
+
+"editor.p1.trim_compound" = "Trim compound range";
+
+"editor.p1.speech_pair" = "Separate speech + residual (approximate)";
+
+"editor.p1.optical_flow" = "Optical flow (experimental, blend fallback)";
+
+"editor.p1.compound_appearance" = "Compound effects and keyframes";
+
+"editor.p1.ungroup_style_warning" = "Ungrouping removes group-level effects and keyframes. Member edits remain.";
+
+"editor.p1.interpolation_curve" = "Interpolation curve";
+
+"editor.p1.reframe_key" = "Set framing keyframe";
+
+"editor.p1.reframe_key_list" = "Framing keyframes";
+
+"editor.p1.clear_reframe_keys" = "Clear manual framing keys";
+
+"editor.p1.reframe_key_hint" = "Select a time and draw the framing center. Manual keys override automatic framing until cleared.";
+
+"editor.p1.alignment_hint" = "Adjust each camera relative to camera 1, in seconds. Fine buttons change 1 ms.";
+
+"editor.p1.stabilization_settings" = "Stabilization settings";
+
+"editor.p1.stabilization_crop" = "Crop zoom";
+
+"editor.p1.perspective" = "Perspective correction";
+
+"editor.p1.rolling_shutter" = "Rolling shutter correction";
+
+"editor.p1.stabilization_hint" = "Disable correction to compare with the original. Safety crop may increase automatically.";
+
+"editor.p1.hdr_pq10" = "HDR PQ (10-bit)";
+
+"editor.p1.hdr_pq_description" = "PQ output uses BT.2020 10-bit HEVC. Dynamic Dolby Vision metadata is not copied.";
+
+"editor.p1.pq_nits_scope" = "PQ signal luminance (nits, log)";
+
+"editor.p1.hlg_nits_scope" = "HLG luminance (1000-nit reference, log)";
+
+"editor.p1.peak_nits" = "Sample peak (nit)";
+
+"editor.p1.average_nits" = "Sample mean (nit)";
+
+"editor.p1.sync_timecode" = "Sync by embedded timecode";
+
+"editor.p1.inspect_frame" = "Inspect frame in preview";
+
+"editor.p1.inspect_frame_hint" = "Opens the currently saved mosaic preview; unapplied settings are discarded.";

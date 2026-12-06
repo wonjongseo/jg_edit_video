@@ -627,7 +627,7 @@ extension EditorView {
 
     var colorBasicContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let histogram = colorSource?.histogram {
+            if colorSource?.isHDR != true, let histogram = colorSource?.histogram {
                 Button {
                     updateColorDraft(immediate: true) {
                         $0.exposure = histogram.automaticExposure; $0.contrast = histogram.automaticContrast
@@ -654,9 +654,45 @@ extension EditorView {
 
     var colorAdvancedContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let histogram = colorSource?.histogram {
+            if let tags = colorSource?.sourceColorTags, !tags.isEmpty {
+                Text(AppString.p1SourceColorTags.localized).font(.system(size: 12, weight: .semibold))
+                Text(verbatim: tags.joined(separator: " · ")).font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(AppTheme.secondaryText).textSelection(.enabled)
+            }
+            if let scopes = colorSource?.hdrScopes {
+                Text(AppString.p1HDRCodeScope.localized).font(.system(size: 12, weight: .semibold))
+                sourceScope(scopes.waveform, circular: false).id("hdrWaveform")
+                Text(AppString.p1HDRChromaScope.localized).font(.system(size: 12, weight: .semibold))
+                sourceScope(scopes.vectorscope, circular: true).id("hdrVectorscope")
+                if let nits=scopes.nitsWaveform,let peak=scopes.peakNits,let average=scopes.averageNits {
+                    Text((scopes.mode == .hdrHLG ? AppString.p1HLGNitsScope : AppString.p1PQNitsScope).localized)
+                        .font(.system(size:12,weight:.semibold))
+                    HStack(spacing:4) {
+                        VStack(alignment:.trailing) {
+                            ForEach([10000,1000,100,10,0],id:\.self) { value in
+                                Text(verbatim:String(value)).font(.caption2).monospacedDigit()
+                                if value>0 { Spacer(minLength:0) }
+                            }
+                        }.frame(height:88)
+                        sourceScope(nits,circular:false)
+                    }
+                    HStack {
+                        Text(AppString.p1PeakNits.localized)
+                        Text(verbatim:peak.formatted(.number.precision(.fractionLength(1)))).monospacedDigit()
+                        Spacer()
+                        Text(AppString.p1AverageNits.localized)
+                        Text(verbatim:average.formatted(.number.precision(.fractionLength(1)))).monospacedDigit()
+                    }.font(.caption)
+                }
+            } else if colorSource?.isHDR == true {
+                Text(AppString.p1HDRScopeUnavailable.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            } else if let histogram = colorSource?.histogram {
                 Text(AppString.sourceRgbHistogram.localized).font(.system(size: 12, weight: .semibold))
                 colorHistogramGraph(histogram).id("histogram")
+                Text(AppString.p1LumaWaveform.localized).font(.system(size: 12, weight: .semibold))
+                sourceScope(histogram.lumaWaveform, circular: false).id("lumaWaveform")
+                Text(AppString.p1Vectorscope.localized).font(.system(size: 12, weight: .semibold))
+                sourceScope(histogram.vectorscope, circular: true).id("vectorscope")
             }
             colorCurveContent.id("curve")
             Divider()
@@ -695,6 +731,42 @@ extension EditorView {
                 $0.advancedColor = settings.isNeutral ? nil : settings
             }
         }, finish: { scheduleColorPreview(immediate: true) })
+    }
+
+    func sourceScope(_ density: [Int], circular: Bool) -> some View {
+        Canvas { context, size in
+            guard density.count == 4096 else { return }
+            let plot = circular ? CGRect(x: (size.width - size.height) / 2, y: 0,
+                                         width: size.height, height: size.height) :
+                CGRect(origin: .zero, size: size)
+            var grid = Path()
+            if circular {
+                grid.addEllipse(in: plot.insetBy(dx: plot.width * 0.03, dy: plot.height * 0.03))
+                for fraction in [0.25, 0.5, 0.75] {
+                    let inset = plot.width * (1 - fraction) / 2
+                    grid.addEllipse(in: plot.insetBy(dx: inset, dy: inset))
+                }
+                grid.move(to: CGPoint(x: plot.midX, y: plot.minY))
+                grid.addLine(to: CGPoint(x: plot.midX, y: plot.maxY))
+            } else {
+                for level in 0...4 {
+                    let y = plot.height * CGFloat(level) / 4
+                    grid.move(to: CGPoint(x: plot.minX, y: y)); grid.addLine(to: CGPoint(x: plot.maxX, y: y))
+                }
+            }
+            grid.move(to: CGPoint(x: plot.minX, y: plot.midY)); grid.addLine(to: CGPoint(x: plot.maxX, y: plot.midY))
+            context.stroke(grid, with: .color(AppTheme.secondaryText.opacity(0.4)), lineWidth: 0.5)
+            let stepX = plot.width / 64, stepY = plot.height / 64
+            let peak = Double(max(1, density.max() ?? 1))
+            for index in density.indices where density[index] > 0 {
+                let rect = CGRect(x: plot.minX + CGFloat(index % 64) * stepX,
+                                  y: plot.maxY - CGFloat(index / 64 + 1) * stepY,
+                                  width: max(1, stepX), height: max(1, stepY))
+                let alpha = max(0.14, sqrt(Double(density[index]) / peak))
+                context.fill(Path(rect), with: .color(AppTheme.accent.opacity(alpha)))
+            }
+        }.frame(height: circular ? 130 : 88).padding(8)
+            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
     }
 
     func colorHistogramGraph(_ histogram: ColorFrameHistogram) -> some View {

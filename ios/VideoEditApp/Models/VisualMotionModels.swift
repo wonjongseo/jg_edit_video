@@ -901,7 +901,7 @@ enum MainVisualMotion {
     }
 }
 
-struct MotionPoint: Codable, Equatable {
+struct MotionPoint: Codable, Equatable, Sendable {
     var time: Double
     var x: Double
     var y: Double

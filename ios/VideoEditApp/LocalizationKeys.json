@@ -11874,5 +11874,285 @@
   "ui.tutorial_step_motion_value": {
     "key": "ui.tutorial_step_motion_value",
     "member": "tutorialStepMotionValue"
+  },
+  "60fps 프레임 블렌드": {
+    "key": "editor.p1.frame_blend",
+    "member": "p1FrameBlend"
+  },
+  "AI 음성 소음 제거": {
+    "key": "editor.p1.a_i_noise",
+    "member": "p1AINoise"
+  },
+  "고급 편집 도구": {
+    "key": "editor.p1.advanced_tools",
+    "member": "p1AdvancedTools"
+  },
+  "내부 클립 편집": {
+    "key": "editor.p1.edit_members",
+    "member": "p1EditMembers"
+  },
+  "동기화하지 못했습니다. 같은 장면의 시작점을 맞춘 후 수동 동기화를 사용하세요.": {
+    "key": "editor.p1.sync_failed",
+    "member": "p1SyncFailed"
+  },
+  "멀티캠 기준 음성": {
+    "key": "editor.p1.multicam_reference",
+    "member": "p1MulticamReference"
+  },
+  "멀티캠 만들기": {
+    "key": "editor.p1.multicam",
+    "member": "p1Multicam"
+  },
+  "병합 클립": {
+    "key": "editor.p1.compound",
+    "member": "p1Compound"
+  },
+  "병합 해제": {
+    "key": "editor.p1.ungroup",
+    "member": "p1Ungroup"
+  },
+  "분석 가능한 피사체를 발견하지 못했습니다.": {
+    "key": "editor.p1.no_subject",
+    "member": "p1NoSubject"
+  },
+  "선택한 2~4개 영상을 공통 촬영 구간 하나로 동기화합니다. 타임라인 길이가 줄어듭니다.": {
+    "key": "editor.p1.multicam_description",
+    "member": "p1MulticamDescription"
+  },
+  "손떨림 보정": {
+    "key": "editor.p1.stabilization",
+    "member": "p1Stabilization"
+  },
+  "얼굴 블러": {
+    "key": "editor.p1.mosaic_blur",
+    "member": "p1MosaicBlur"
+  },
+  "얼굴 자동 모자이크": {
+    "key": "editor.p1.auto_mosaic",
+    "member": "p1AutoMosaic"
+  },
+  "여러 클립 선택": {
+    "key": "editor.p1.multi_select",
+    "member": "p1MultiSelect"
+  },
+  "오디오 자동 동기화": {
+    "key": "editor.p1.sync_audio",
+    "member": "p1SyncAudio"
+  },
+  "원본 벡터스코프 (SDR)": {
+    "key": "editor.p1.vectorscope",
+    "member": "p1Vectorscope"
+  },
+  "원본 색 공간 및 전송 특성": {
+    "key": "editor.p1.source_color_tags",
+    "member": "p1SourceColorTags"
+  },
+  "원본 휘도 파형 (SDR)": {
+    "key": "editor.p1.luma_waveform",
+    "member": "p1LumaWaveform"
+  },
+  "음성 제거 잔여음 (실험적)": {
+    "key": "editor.p1.speech_residual",
+    "member": "p1SpeechResidual"
+  },
+  "자동 감지는 얼굴을 놓칠 수 있습니다. 내보내기 전 전체 영상을 확인하세요.": {
+    "key": "editor.p1.review_mosaic",
+    "member": "p1ReviewMosaic"
+  },
+  "자동 영상 비율 변환": {
+    "key": "editor.p1.auto_reframe",
+    "member": "p1AutoReframe"
+  },
+  "재생 헤드에서 카메라 전환": {
+    "key": "editor.p1.switch_camera",
+    "member": "p1SwitchCamera"
+  },
+  "첫 프레임에서 숨길 피사체를 탭하거나 영역을 드래그하세요. 추적 실패 구간은 전체 화면을 가립니다.": {
+    "key": "editor.p1.pick_target_hint",
+    "member": "p1PickTargetHint"
+  },
+  "카메라 %lld": {
+    "key": "editor.p1.camera",
+    "member": "p1Camera"
+  },
+  "카메라를 전환할 구간으로 재생 헤드를 이동하세요.": {
+    "key": "editor.p1.move_playhead",
+    "member": "p1MovePlayhead"
+  },
+  "클립 병합": {
+    "key": "editor.p1.merge",
+    "member": "p1Merge"
+  },
+  "타임라인에서 연속된 클립을 탭하세요. 원본과 내부 편집은 유지됩니다.": {
+    "key": "editor.p1.select_adjacent",
+    "member": "p1SelectAdjacent"
+  },
+  "파생 영상 생성 전 자동 추적 및 손떨림 보정을 해제하세요.": {
+    "key": "editor.p1.needs_clear_tracking",
+    "member": "p1NeedsClearTracking"
+  },
+  "프레임 보간": {
+    "key": "editor.p1.frame_interpolation",
+    "member": "p1FrameInterpolation"
+  },
+  "프레임 블렌드는 60fps 미만의 SDR 영상만 지원합니다.": {
+    "key": "editor.p1.blend_unsupported",
+    "member": "p1BlendUnsupported"
+  },
+  "피사체 직접 선택": {
+    "key": "editor.p1.pick_target",
+    "member": "p1PickTarget"
+  },
+  "픽셀 모자이크": {
+    "key": "editor.p1.mosaic_pixels",
+    "member": "p1MosaicPixels"
+  },
+  "현재 트림 시작점 기준 동기화": {
+    "key": "editor.p1.sync_manual",
+    "member": "p1SyncManual"
+  },
+  "editor.p1.mosaic_settings": {
+    "key": "editor.p1.mosaic_settings",
+    "member": "p1MosaicSettings"
+  },
+  "editor.p1.mosaic_strength": {
+    "key": "editor.p1.mosaic_strength",
+    "member": "p1MosaicStrength"
+  },
+  "editor.p1.mosaic_padding": {
+    "key": "editor.p1.mosaic_padding",
+    "member": "p1MosaicPadding"
+  },
+  "editor.p1.review_gaps": {
+    "key": "editor.p1.review_gaps",
+    "member": "p1ReviewGaps"
+  },
+  "editor.p1.no_gaps": {
+    "key": "editor.p1.no_gaps",
+    "member": "p1NoGaps"
+  },
+  "editor.p1.reframe_target_hint": {
+    "key": "editor.p1.reframe_target_hint",
+    "member": "p1ReframeTargetHint"
+  },
+  "editor.p1.multiple_targets_hint": {
+    "key": "editor.p1.multiple_targets_hint",
+    "member": "p1MultipleTargetsHint"
+  },
+  "editor.p1.hdr_code_scope": {
+    "key": "editor.p1.hdr_code_scope",
+    "member": "p1HDRCodeScope"
+  },
+  "editor.p1.hdr_chroma_scope": {
+    "key": "editor.p1.hdr_chroma_scope",
+    "member": "p1HDRChromaScope"
+  },
+  "editor.p1.hdr_scope_unavailable": {
+    "key": "editor.p1.hdr_scope_unavailable",
+    "member": "p1HDRScopeUnavailable"
+  },
+  "editor.p1.multicam_monitor": {
+    "key": "editor.p1.multicam_monitor",
+    "member": "p1MulticamMonitor"
+  },
+  "editor.p1.trim_compound": {
+    "key": "editor.p1.trim_compound",
+    "member": "p1TrimCompound"
+  },
+  "editor.p1.speech_pair": {
+    "key": "editor.p1.speech_pair",
+    "member": "p1SpeechPair"
+  },
+  "editor.p1.optical_flow": {
+    "key": "editor.p1.optical_flow",
+    "member": "p1OpticalFlow"
+  },
+  "editor.p1.compound_appearance": {
+    "key": "editor.p1.compound_appearance",
+    "member": "p1CompoundAppearance"
+  },
+  "editor.p1.ungroup_style_warning": {
+    "key": "editor.p1.ungroup_style_warning",
+    "member": "p1UngroupStyleWarning"
+  },
+  "editor.p1.interpolation_curve": {
+    "key": "editor.p1.interpolation_curve",
+    "member": "p1InterpolationCurve"
+  },
+  "editor.p1.reframe_key": {
+    "key": "editor.p1.reframe_key",
+    "member": "p1ReframeKey"
+  },
+  "editor.p1.reframe_key_list": {
+    "key": "editor.p1.reframe_key_list",
+    "member": "p1ReframeKeyList"
+  },
+  "editor.p1.clear_reframe_keys": {
+    "key": "editor.p1.clear_reframe_keys",
+    "member": "p1ClearReframeKeys"
+  },
+  "editor.p1.reframe_key_hint": {
+    "key": "editor.p1.reframe_key_hint",
+    "member": "p1ReframeKeyHint"
+  },
+  "editor.p1.alignment_hint": {
+    "key": "editor.p1.alignment_hint",
+    "member": "p1AlignmentHint"
+  },
+  "editor.p1.stabilization_settings": {
+    "key": "editor.p1.stabilization_settings",
+    "member": "p1StabilizationSettings"
+  },
+  "editor.p1.stabilization_crop": {
+    "key": "editor.p1.stabilization_crop",
+    "member": "p1StabilizationCrop"
+  },
+  "editor.p1.perspective": {
+    "key": "editor.p1.perspective",
+    "member": "p1Perspective"
+  },
+  "editor.p1.rolling_shutter": {
+    "key": "editor.p1.rolling_shutter",
+    "member": "p1RollingShutter"
+  },
+  "editor.p1.stabilization_hint": {
+    "key": "editor.p1.stabilization_hint",
+    "member": "p1StabilizationHint"
+  },
+  "editor.p1.hdr_pq10": {
+    "key": "editor.p1.hdr_pq10",
+    "member": "p1HDRPQ10"
+  },
+  "editor.p1.hdr_pq_description": {
+    "key": "editor.p1.hdr_pq_description",
+    "member": "p1HDRPQDescription"
+  },
+  "editor.p1.pq_nits_scope": {
+    "key": "editor.p1.pq_nits_scope",
+    "member": "p1PQNitsScope"
+  },
+  "editor.p1.hlg_nits_scope": {
+    "key": "editor.p1.hlg_nits_scope",
+    "member": "p1HLGNitsScope"
+  },
+  "editor.p1.peak_nits": {
+    "key": "editor.p1.peak_nits",
+    "member": "p1PeakNits"
+  },
+  "editor.p1.average_nits": {
+    "key": "editor.p1.average_nits",
+    "member": "p1AverageNits"
+  },
+  "editor.p1.sync_timecode": {
+    "key": "editor.p1.sync_timecode",
+    "member": "p1SyncTimecode"
+  },
+  "editor.p1.inspect_frame": {
+    "key": "editor.p1.inspect_frame",
+    "member": "p1InspectFrame"
+  },
+  "editor.p1.inspect_frame_hint": {
+    "key": "editor.p1.inspect_frame_hint",
+    "member": "p1InspectFrameHint"
   }
 }

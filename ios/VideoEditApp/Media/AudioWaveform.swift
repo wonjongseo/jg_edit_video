@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import CoreGraphics
 import Foundation
 
@@ -426,5 +427,211 @@ struct AudioWaveform: Sendable {
         try Task.checkCancellation()
         guard reader.status == .completed, readSamples else { throw reader.error ?? ProjectError.cannotReadSelectedMedia }
         return AudioWaveform(start: start, duration: duration, peaks: peaks)
+    }
+}
+
+// Peak-envelope correlation for coarse multicam alignment. Weak/ambiguous
+// matches are rejected; the user may instead trim every camera to a common clap.
+enum MulticamAudioSync {
+    static func offset(reference: AudioWaveform, other: AudioWaveform) -> Double? {
+        let period = 0.01
+        guard reference.duration.isFinite, other.duration.isFinite, reference.duration > 0, other.duration > 0 else { return nil }
+        let firstCount = Int(reference.duration / period)
+        let otherCount = Int(other.duration / period)
+        guard firstCount >= 200, otherCount >= 200 else { return nil }
+        let first = (0..<firstCount).map { i in
+            Double(reference.peak(from: reference.start + Double(i)*period, to: reference.start + Double(i+1)*period))
+        }
+        let second = (0..<otherCount).map { i in
+            Double(other.peak(from: other.start + Double(i)*period, to: other.start + Double(i+1)*period))
+        }
+        var scores: [(lag: Int, score: Double)] = []
+        for lag in -500...500 {
+            let start = max(0, -lag), end = min(first.count, second.count - lag)
+            guard end - start >= 200 else { continue }
+            var sumA = 0.0, sumB = 0.0, aa = 0.0, bb = 0.0, ab = 0.0
+            for i in start..<end {
+                let a = first[i], b = second[i+lag]
+                sumA += a; sumB += b; aa += a*a; bb += b*b; ab += a*b
+            }
+            let n = Double(end-start), va = aa-sumA*sumA/n, vb = bb-sumB*sumB/n
+            guard va > 0.001, vb > 0.001 else { continue }
+            scores.append((lag, (ab-sumA*sumB/n)/sqrt(va*vb)))
+        }
+        guard let best = scores.max(by: { $0.score < $1.score }), best.score >= 0.65 else { return nil }
+        let runnerUp = scores.filter { abs($0.lag - best.lag) > 10 }.map(\.score).max() ?? 0
+        guard best.score - runnerUp >= 0.06 else { return nil }
+        // Sub-bin parabolic peak estimate (not guaranteed sample-accurate sync).
+        let before = scores.first { $0.lag == best.lag - 1 }?.score
+        let after = scores.first { $0.lag == best.lag + 1 }?.score
+        var fraction = 0.0
+        if let before, let after {
+            let curvature = before - 2*best.score + after
+            if curvature < -0.000001 { fraction = min(0.5, max(-0.5, 0.5*(before-after)/curvature)) }
+        }
+        return (Double(best.lag) + fraction) * period
+    }
+}
+
+// 영상 원본의 PTS를 기준으로 최대 30초 PCM을 8kHz 분석 격자에 투영한다.
+// 파형 포락선 후보 근처에서 실제 파형 상관을 계산해 0.125ms 해상도 위치를 추정한다.
+struct MulticamPCM: Sendable {
+    static let rate = 8000
+    let values: [Float]
+
+    static func read(url: URL, range: Range<Double>) async throws -> Self {
+        guard range.lowerBound.isFinite,range.upperBound.isFinite,range.upperBound > range.lowerBound else { throw AdvancedMediaError.multicamSync }
+        let duration = min(30,range.upperBound-range.lowerBound)
+        let count = Int(duration*Double(rate))
+        guard count >= rate*2 else { throw AdvancedMediaError.multicamSync }
+        let asset = AVURLAsset(url:url,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
+        guard let track = try await asset.loadTracks(withMediaType:.audio).first else { throw AdvancedMediaError.multicamSync }
+        let available = try await track.load(.timeRange)
+        let timeRange = CMTimeRange(start:CMTime(seconds:range.lowerBound,preferredTimescale:60000),
+                                    duration:CMTime(seconds:duration,preferredTimescale:60000)).intersection(available)
+        guard timeRange.duration.seconds >= 2 else { throw AdvancedMediaError.multicamSync }
+        let reader = try AVAssetReader(asset:asset)
+        reader.timeRange = timeRange
+        let output = AVAssetReaderTrackOutput(track:track,outputSettings:[
+            AVFormatIDKey:kAudioFormatLinearPCM,AVLinearPCMBitDepthKey:16,
+            AVLinearPCMIsFloatKey:false,AVLinearPCMIsBigEndianKey:false,AVLinearPCMIsNonInterleaved:false])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw AdvancedMediaError.multicamSync }
+        reader.add(output); defer { reader.cancelReading() }
+        guard reader.startReading() else { throw AdvancedMediaError.multicamSync }
+        var sum = [Float](repeating:0,count:count), counts = [UInt16](repeating:0,count:count)
+        while let sample = output.copyNextSampleBuffer() {
+            try Task.checkCancellation()
+            guard let desc = CMSampleBufferGetFormatDescription(sample),
+                  let format = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee,
+                  format.mSampleRate>0,format.mBitsPerChannel==16,format.mChannelsPerFrame>0,
+                  let block = CMSampleBufferGetDataBuffer(sample) else { throw AdvancedMediaError.multicamSync }
+            let frames=CMSampleBufferGetNumSamples(sample),channels=Int(format.mChannelsPerFrame)
+            let start=CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            let bytes=frames*channels*2
+            guard bytes>0,bytes<=CMBlockBufferGetDataLength(block),start.isFinite else { continue }
+            var data=Data(count:bytes)
+            let status=data.withUnsafeMutableBytes { raw -> OSStatus in
+                guard let base=raw.baseAddress else { return -1 }
+                return CMBlockBufferCopyDataBytes(block,atOffset:0,dataLength:bytes,destination:base)
+            }
+            guard status==noErr else { throw AdvancedMediaError.multicamSync }
+            data.withUnsafeBytes { raw in
+                for i in 0..<frames {
+                    let position=(start-range.lowerBound+Double(i)/format.mSampleRate)*Double(rate)
+                    guard position>=0,position<Double(count) else { continue }
+                    let bin=Int(position)
+                    var value:Float=0
+                    for channel in 0..<channels {
+                        value += Float(raw.loadUnaligned(fromByteOffset:(i*channels+channel)*2,as:Int16.self))/32768
+                    }
+                    sum[bin] += value/Float(channels)
+                    counts[bin] = counts[bin] == UInt16.max ? UInt16.max : counts[bin]+1
+                }
+            }
+        }
+        guard reader.status == .completed, counts.filter({$0>0}).count >= rate*2 else { throw AdvancedMediaError.multicamSync }
+        for i in sum.indices { sum[i] /= Float(max(1,counts[i])) }
+        // DC 제거 및 저주파 잡음의 영향 감소.
+        var filtered=sum
+        for i in 1..<sum.count { filtered[i]=sum[i]-0.95*sum[i-1] }
+        return Self(values:filtered)
+    }
+
+    static func refine(reference: Self, other: Self, coarse: Double) -> Double? {
+        guard coarse.isFinite,abs(coarse)<=5.1 else { return nil }
+        let center=Int((coarse*Double(rate)).rounded()), radius=rate/20
+        let a=reference.values,b=other.values
+        let begin=max(0,-center+radius), finish=min(a.count,b.count-center-radius)
+        let length=min(rate*8,finish-begin)
+        guard length>=rate*2 else { return nil }
+        // 가장 강한 공통 분석 창을 선택하되 검색 범위는 고정하고 각 후보에서 동일 샘플을 비교한다.
+        let starts=[begin,begin+max(0,(finish-begin-length)/2),max(begin,finish-length)]
+        let start=starts.max { lhs,rhs in
+            a[lhs..<lhs+length].reduce(0.0){$0+Double($1*$1)} < a[rhs..<rhs+length].reduce(0.0){$0+Double($1*$1)}
+        } ?? begin
+        var scores:[(Int,Float)]=[]
+        a.withUnsafeBufferPointer { av in
+            b.withUnsafeBufferPointer { bv in
+                guard let ap=av.baseAddress?.advanced(by:start),let bp=bv.baseAddress else { return }
+                var aa:Float=0
+                vDSP_svesq(ap,1,&aa,vDSP_Length(length))
+                guard aa>0.00001 else { return }
+                for lag in (center-radius)...(center+radius) {
+                    let op=bp.advanced(by:start+lag)
+                    var dot:Float=0,bb:Float=0
+                    vDSP_dotpr(ap,1,op,1,&dot,vDSP_Length(length))
+                    vDSP_svesq(op,1,&bb,vDSP_Length(length))
+                    if bb>0.00001 { scores.append((lag,abs(dot)/sqrt(aa*bb))) }
+                }
+            }
+        }
+        guard let best=scores.max(by:{$0.1<$1.1}),best.1>=0.23 else { return nil }
+        let rival=scores.filter{abs($0.0-best.0)>rate/500}.map { $0.1 }.max() ?? 0
+        guard best.1-rival>=0.025 else { return nil }
+        return Double(best.0)/Double(rate)
+    }
+}
+
+// QuickTime tmcd/tc64 트랙의 첫 프레임 카운터를 실제 샘플 PTS로 보정한다.
+// 서로 다른 프레임 기준/플래그는 자동 추정하지 않고 실패 처리한다.
+struct MulticamTimecode: Sendable {
+    let clockAtSourceZero: Double
+    let frameDuration: Double
+    let flags: UInt32
+
+    // TN2310: tmcd/tc64는 각각 signed 32/64-bit big endian 프레임 번호다.
+    static func frameCount(bytes: Data, subtype: CMTimeCodeFormatType) -> Int64? {
+        switch subtype {
+        case kCMTimeCodeFormatType_TimeCode32 where bytes.count == 4:
+            let bits=bytes.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+            return Int64(Int32(bitPattern:bits))
+        case kCMTimeCodeFormatType_TimeCode64 where bytes.count == 8:
+            let bits=bytes.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+            return Int64(bitPattern:bits)
+        default: return nil
+        }
+    }
+
+    static func read(url:URL) async throws -> Self {
+        let asset=AVURLAsset(url:url,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
+        guard let track=try await asset.loadTracks(withMediaType:.timecode).first else { throw AdvancedMediaError.multicamSync }
+        let reader=try AVAssetReader(asset:asset)
+        let output=AVAssetReaderTrackOutput(track:track,outputSettings:nil)
+        guard reader.canAdd(output) else { throw AdvancedMediaError.multicamSync }
+        reader.add(output);defer{reader.cancelReading()}
+        guard reader.startReading(),let sample=output.copyNextSampleBuffer(),
+              let desc=CMSampleBufferGetFormatDescription(sample),
+              let data=CMSampleBufferGetDataBuffer(sample) else { throw AdvancedMediaError.multicamSync }
+        let subtype=CMFormatDescriptionGetMediaSubType(desc)
+        let byteCount: Int
+        switch subtype {
+        case kCMTimeCodeFormatType_TimeCode32: byteCount=4
+        case kCMTimeCodeFormatType_TimeCode64: byteCount=8
+        default: throw AdvancedMediaError.multicamSync
+        }
+        guard CMBlockBufferGetDataLength(data)>=byteCount else { throw AdvancedMediaError.multicamSync }
+        let duration=CMTimeCodeFormatDescriptionGetFrameDuration(desc).seconds
+        let pts=CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        let flags=CMTimeCodeFormatDescriptionGetTimeCodeFlags(desc)
+        var bytes=Data(count:byteCount)
+        let status=bytes.withUnsafeMutableBytes { raw -> OSStatus in
+            guard let base=raw.baseAddress else {return -1}
+            return CMBlockBufferCopyDataBytes(data,atOffset:0,dataLength:byteCount,destination:base)
+        }
+        guard status==noErr,let frames=frameCount(bytes:bytes,subtype:subtype),
+              // Double로 변환할 때 프레임 정밀도를 잃는 비현실적 카운터는 거부한다.
+              frames >= -9007199254740991,frames <= 9007199254740991,
+              (frames>=0 || flags & UInt32(kCMTimeCodeFlag_NegTimesOK) != 0),
+              duration.isFinite,duration>0,pts.isFinite else {throw AdvancedMediaError.multicamSync}
+        let clock = Double(frames)*duration-pts
+        guard clock.isFinite else {throw AdvancedMediaError.multicamSync}
+        return Self(clockAtSourceZero:clock,frameDuration:duration,flags:flags)
+    }
+
+    func offset(to other:Self,referenceStart:Double,otherStart:Double)->Double? {
+        guard flags==other.flags,abs(frameDuration-other.frameDuration)<0.0000001 else{return nil}
+        let delta=clockAtSourceZero+referenceStart-other.clockAtSourceZero-otherStart
+        return delta.isFinite ? delta : nil
     }
 }

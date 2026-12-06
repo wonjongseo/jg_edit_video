@@ -8396,3 +8396,244 @@ final class ProjectModelTests: XCTestCase {
     }
 
 }
+
+extension ProjectModelTests {
+    func testP1CompoundGroupsPreserveSourcesAndRequireAdjacency() throws {
+        let a = EditClip(fileName: "a.mov", sourceDuration: 5, end: 5)
+        let b = EditClip(fileName: "b.mov", sourceDuration: 4, end: 4)
+        let c = EditClip(fileName: "c.mov", sourceDuration: 3, end: 3)
+        var project = EditProject(name: "compound", clips: [a,b,c])
+        XCTAssertNil(project.groupMainClips([a.id,c.id]))
+        let group = try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        XCTAssertEqual(project.duration, 12, accuracy: 0.0001)
+        XCTAssertEqual(project.compoundMembers(for: group).map(\.fileName), ["a.mov","b.mov"])
+        XCTAssertNil(project.groupMainClips([b.id,c.id]))
+        XCTAssertTrue(project.moveCompoundGroup(group, direction: 1))
+        XCTAssertEqual(project.clips.map(\.id), [c.id,a.id,b.id])
+        let data = try JSONEncoder().encode(project)
+        var restored = try JSONDecoder().decode(EditProject.self, from: data)
+        restored.ungroupMainClips(group)
+        XCTAssertEqual(restored.clips, [c,a,b])
+    }
+
+    func testP1MosaicMissingDetectionIsFailClosedAndSourceTimeStable() throws {
+        let rect = CGRect(x: 0.1, y: 0.3, width: 0.2, height: 0.15)
+        let moved = rect.offsetBy(dx: 0.04, dy: 0)
+        let analysis = SubjectMotionAnalysis(sourceFile: "a.mov", samples: [
+            .init(time: 5, boxes: [rect]), .init(time: 5.1, boxes: [moved]),
+            .init(time: 5.2, boxes: [])
+        ], strength: 0.9, padding: 0.35, blur: false)
+        XCTAssertNil(analysis.privacyBoxes(at: 4.8))
+        XCTAssertNil(analysis.privacyBoxes(at: 5.15))
+        XCTAssertTrue(try XCTUnwrap(analysis.privacyBoxes(at: 5.05)).contains(rect.union(moved)))
+        var clip = EditClip(fileName: "a.mov", sourceDuration: 10, start: 5, end: 6, speed: 2)
+        clip.subjectMosaic = analysis
+        let piece = DerivedClipEdit.slice(clip, from: 0.025, to: 0.5, id: UUID())
+        XCTAssertEqual(piece.start, 5.05, accuracy: 0.00001)
+        XCTAssertEqual(piece.subjectMosaic, analysis)
+        XCTAssertTrue(CompositionBuilder.requiresCustomClipRendering(piece))
+        var noMosaic = piece; noMosaic.subjectMosaic = nil; noMosaic.start = piece.end; noMosaic.end = 7
+        XCTAssertEqual(PreviewClipOptimizer.coalesced([piece, noMosaic]).count, 2)
+    }
+
+    func testP1MulticamSwitchPreservesDurationAndAllSourceReferences() throws {
+        var clip = EditClip(fileName: "a.mov", sourceDuration: 8, start: 3, end: 6)
+        clip.originalAudioDetached = true
+        clip.multicam = MulticamClipSettings(id: UUID(), angles: [
+            .init(file: "a.mov", start: 2, end: 8, sourceDuration: 9),
+            .init(file: "b.mov", start: 5, end: 11, sourceDuration: 14)
+        ], active: 0)
+        let changed = try XCTUnwrap(clip.multicam?.switching(clip, to: 1))
+        XCTAssertEqual(changed.start, 6, accuracy: 0.0001)
+        XCTAssertEqual(changed.end, 9, accuracy: 0.0001)
+        XCTAssertEqual(changed.duration, clip.duration, accuracy: 0.0001)
+        XCTAssertEqual(changed.id, clip.id)
+        let project = EditProject(name: "sync", clips: [changed])
+        let files = ProjectBackupInput.requiredFiles(project: project, history: EditorHistory())
+        XCTAssertTrue(files.isSuperset(of: ["a.mov", "b.mov"]))
+    }
+
+    func testP1MulticamAudioSyncRejectsConstantAudio() {
+        let waveform = AudioWaveform(start: 0, duration: 6, peaks: Array(repeating: 0.1, count: 300))
+        XCTAssertNil(MulticamAudioSync.offset(reference: waveform, other: waveform))
+    }
+}
+
+extension ProjectModelTests {
+    func testP1CompoundIntervalTrimAndGroupedDrag() throws {
+        var a = EditClip(fileName: "a.mov", sourceDuration: 6, start: 1, end: 5, speed: 2)
+        var b = EditClip(fileName: "b.mov", sourceDuration: 6, end: 4)
+        let c = EditClip(fileName: "c.mov", sourceDuration: 3, end: 3)
+        let group = UUID()
+        a.compoundGroupID = group; b.compoundGroupID = group
+        let segments = [TimelineMainSegment(clip: a,start: 0),TimelineMainSegment(clip: b,start: 2),TimelineMainSegment(clip: c,start: 6)]
+        let move = try XCTUnwrap(TimelineMainReorderPlan.make(segments: segments, source: 1, delta: 6))
+        XCTAssertEqual(move.movingRange, 0...1)
+        XCTAssertEqual(move.target, 1)
+        XCTAssertEqual(move.offset(index: 0), 6)
+        XCTAssertEqual(move.offset(index: 1), 6)
+        XCTAssertEqual(move.offset(index: 2), -6)
+        var project = EditProject(name: "Trim", clips: [a,b,c])
+        XCTAssertTrue(project.trimCompoundGroup(group, keeping: 0.5...4))
+        XCTAssertEqual(project.clips.map(\.id), [a.id,b.id,c.id])
+        XCTAssertEqual(project.clips[0].start, 2, accuracy: 0.0001)
+        XCTAssertEqual(project.clips[1].end, 2, accuracy: 0.0001)
+        XCTAssertEqual(project.duration, 6.5, accuracy: 0.0001)
+        XCTAssertTrue(project.trimCompoundGroup(group, keeping: 1.5...3.5))
+        XCTAssertEqual(project.clips.map(\.id), [b.id,c.id])
+        XCTAssertNil(project.clips[0].compoundGroupID)
+    }
+
+    func testP1MultipleTargetLossAndTailCorrection() throws {
+        let a = CGRect(x: 0.1,y: 0.1,width: 0.1,height: 0.1)
+        let b = CGRect(x: 0.6,y: 0.6,width: 0.1,height: 0.1)
+        let original = SubjectMotionAnalysis(sourceFile: "a.mov", samples: [
+            .init(time: 0, boxes: [a,b]), .init(time: 0.1, boxes: [a,b]),
+            .init(time: 0.2, boxes: [a]), .init(time: 0.3, boxes: [])
+        ], strength: 0.8, padding: 0.4, blur: false)
+        XCTAssertNotNil(original.privacyBoxes(at: 0.05))
+        XCTAssertNil(original.privacyBoxes(at: 0.15))
+        XCTAssertEqual(original.reviewGaps(in: 0...0.3), [0.1...0.3])
+        let correction = SubjectMotionAnalysis(sourceFile: "a.mov", samples: [
+            .init(time: 0.15, boxes: [a,b]), .init(time: 0.25, boxes: [a,b]), .init(time: 0.3, boxes: [a,b])
+        ], strength: 0.9, padding: 0.35, blur: false)
+        let revised = original.replacingTail(with: correction, from: 0.15)
+        XCTAssertEqual(revised.samples.count, 5)
+        XCTAssertEqual(revised.strength, 0.8)
+        XCTAssertEqual(revised.padding, 0.4)
+        XCTAssertNotNil(revised.privacyBoxes(at: 0.2))
+        XCTAssertTrue(revised.reviewGaps(in: 0...0.3).isEmpty)
+    }
+
+    func testP1OptionalRotationIsCompatibleWithOldProjects() throws {
+        let legacy = Data(#"{"time":1,"x":0.02,"y":0.01}"#.utf8)
+        let sample = try JSONDecoder().decode(CameraMotionSample.self, from: legacy)
+        XCTAssertNil(sample.rotation)
+        let analysis = CameraMotionAnalysis(sourceFile: "a.mov", samples: [
+            sample, .init(time: 1.1,x: 0.04,y: 0.03,rotation: 0.06)
+        ], strength: 1, zoom: 1.1)
+        XCTAssertEqual(analysis.rotation(at: 1.05), 0.03, accuracy: 0.00001)
+        XCTAssertEqual(analysis.rotation(at: 2), 0)
+    }
+
+    func testP1MulticamReferenceMetadataRoundTrip() throws {
+        let group = UUID()
+        let cue = AudioCue(file: "angle.mov",label: AppString.p1MulticamReference.rawValue,start: 1,
+                           sourceStart: 3,length: 2,multicamReferenceID: group,multicamReferenceAngle: 1,kind: "extracted")
+        let decoded = try JSONDecoder().decode(AudioCue.self, from: JSONEncoder().encode(cue))
+        XCTAssertEqual(decoded.multicamReferenceID, group)
+        XCTAssertEqual(decoded.multicamReferenceAngle, 1)
+        XCTAssertEqual(decoded, cue)
+    }
+}
+
+extension ProjectModelTests {
+    func testP1CommercialCompoundStyleContinuityUndoAndRender() throws {
+        let a=EditClip(fileName:"a.mov",sourceDuration:4,end:4)
+        let b=EditClip(fileName:"b.mov",sourceDuration:6,end:6)
+        var project=EditProject(name:"Group",clips:[a,b])
+        let group=try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        var style=CompoundAppearance()
+        style.addKey(at:0,value:VisualMotionValue(),easing:"linear")
+        style.addKey(at:1,value:VisualMotionValue(position:CGPoint(x:0.75,y:0.5),scale:2,rotation:20,opacity:0.5),easing:"linear")
+        XCTAssertTrue(project.setCompoundAppearance(group,appearance:style))
+        let encoded=try JSONEncoder().encode(project)
+        let decoded=try JSONDecoder().decode(EditProject.self,from:encoded)
+        XCTAssertEqual(decoded.clips,project.clips)
+        let span=try XCTUnwrap(CompoundRenderSpan.make(project.clips)[group])
+        XCTAssertEqual(span.duration,10,accuracy:0.00001)
+        XCTAssertEqual(span.appearance.value(at:span.progress(at:4)).scale,1.4,accuracy:0.00001)
+        let bounds=CGRect(x:0,y:0,width:64,height:64)
+        let source=CIImage(color:CIColor(red:1,green:0,blue:0)).cropped(to:bounds)
+        let out=FrameRenderPipeline.compoundImage(source,span:span,time:5,bounds:bounds)
+        XCTAssertEqual(out.extent,bounds)
+        XCTAssertTrue(project.trimCompoundGroup(group,keeping:4...10))
+        XCTAssertEqual(project.clips.count,1)
+        XCTAssertEqual(project.clips.first?.compoundAppearance,style)
+        XCTAssertEqual(project.clips.first?.compoundGroupID,group)
+        project.ungroupMainClips(group)
+        XCTAssertNil(project.clips.first?.compoundAppearance)
+    }
+
+    func testP1CommercialReframeKeysAreSourceTimedAndResettable() throws {
+        let rect=CGRect(x:0.2,y:0.2,width:0.2,height:0.2)
+        var analysis=SubjectMotionAnalysis(sourceFile:"a.mov",samples:[.init(time:2,boxes:[rect]),.init(time:2.1,boxes:[rect])],strength:0.9,padding:0.35,blur:false)
+        analysis.setCenterKey(at:2,point:CGPoint(x:0.1,y:0.5))
+        analysis.setCenterKey(at:4,point:CGPoint(x:0.9,y:0.5))
+        XCTAssertEqual(try XCTUnwrap(analysis.center(at:3)).x,0.5,accuracy:0.00001)
+        let restored=try JSONDecoder().decode(SubjectMotionAnalysis.self,from:JSONEncoder().encode(analysis))
+        XCTAssertEqual(restored,analysis)
+        analysis.centerKeys=nil
+        XCTAssertEqual(try XCTUnwrap(analysis.center(at:2.05)).x,0.3,accuracy:0.00001)
+    }
+
+    func testP1CommercialPerspectiveCoverageAndLegacyWarp() throws {
+        let shape=CameraWarp(corners:[.init(x:0.02,y:-0.01),.init(x:-0.01,y:0.03),.init(x:0.015,y:0.01),.init(x:-0.015,y:-0.01)],row:.init(x:0.01,y:0))
+        let corners=shape.targetCorners
+        XCTAssertLessThanOrEqual(corners[0].x,0); XCTAssertLessThanOrEqual(corners[0].y,0)
+        XCTAssertGreaterThanOrEqual(corners[2].x,1); XCTAssertGreaterThanOrEqual(corners[2].y,1)
+        let mapped=shape.mapped(CGPoint(x:0,y:0))
+        XCTAssertEqual(mapped.x,corners[0].x,accuracy:0.000001)
+        XCTAssertEqual(mapped.y,corners[0].y,accuracy:0.000001)
+        let identity=CameraWarp.zero.mapped(CGPoint(x:0.3,y:0.8))
+        XCTAssertEqual(identity.x,0.3,accuracy:0.000001)
+        XCTAssertEqual(identity.y,0.8,accuracy:0.000001)
+        var analysis=CameraMotionAnalysis(sourceFile:"a.mov",samples:[.init(time:0,x:0,y:0,shape:shape),.init(time:0.1,x:0,y:0,shape:shape)],strength:1,zoom:1)
+        XCTAssertNotNil(analysis.warp(at:0.05))
+        analysis.perspectiveEnabled=false; analysis.rollingShutterEnabled=false
+        XCTAssertNil(analysis.warp(at:0.05))
+    }
+
+    func testP1LegacyMulticamReferenceMigrationRequiresExactAlignment() throws {
+        var clip=EditClip(fileName:"a.mov",sourceDuration:12,start:2,end:7)
+        clip.originalAudioDetached=true
+        let settings=MulticamClipSettings(id:UUID(),angles:[
+            .init(file:"a.mov",start:2,end:7,sourceDuration:12),
+            .init(file:"b.mov",start:4,end:9,sourceDuration:12)],active:0)
+        clip.multicam=settings
+        let cue=AudioCue(file:"a.mov",label:AppString.p1MulticamReference.rawValue,
+                         start:0,sourceStart:2,length:5,kind:"extracted")
+        var project=EditProject(name:"legacy",clips:[clip],cues:[cue])
+        let reference=try XCTUnwrap(project.resolvedMulticamReferenceCues(for:settings.id).first)
+        XCTAssertEqual(reference.multicamReferenceID,settings.id)
+        XCTAssertEqual(reference.multicamReferenceAngle,0)
+        XCTAssertEqual(project.cues,[cue])
+        project.clips=[try XCTUnwrap(settings.switching(clip,to:1))]
+        XCTAssertEqual(project.resolvedMulticamReferenceCues(for:settings.id).count,1)
+        project.cues?[0].sourceStart=2.2
+        XCTAssertTrue(project.resolvedMulticamReferenceCues(for:settings.id).isEmpty)
+        project.cues=[cue]
+        project.cues?[0].label="Unrelated"
+        XCTAssertTrue(project.resolvedMulticamReferenceCues(for:settings.id).isEmpty)
+    }
+
+    func testP1CommercialPCMAndTimecodeSync() throws {
+        let rate=MulticamPCM.rate, lag=167
+        var seed:UInt64=42
+        let first=(0..<(rate*4)).map{ _ -> Float in
+            seed=seed &* 6364136223846793005 &+ 1
+            return Float(Int((seed>>32)&0xffff)-32768)/32768
+        }
+        let second=Array(repeating:Float(0),count:lag)+first
+        let found=try XCTUnwrap(MulticamPCM.refine(reference:.init(values:first),other:.init(values:second),coarse:0.02))
+        XCTAssertEqual(found,Double(lag)/Double(rate),accuracy:1/Double(rate))
+        XCTAssertEqual(MulticamTimecode.frameCount(bytes:Data([0,0,0,42]),subtype:kCMTimeCodeFormatType_TimeCode32),42)
+        XCTAssertEqual(MulticamTimecode.frameCount(bytes:Data([0,0,0,2,0,0,0,0]),subtype:kCMTimeCodeFormatType_TimeCode64),8589934592)
+        XCTAssertEqual(MulticamTimecode.frameCount(bytes:Data(repeating:255,count:8),subtype:kCMTimeCodeFormatType_TimeCode64),-1)
+        XCTAssertNil(MulticamTimecode.frameCount(bytes:Data([0,1]),subtype:kCMTimeCodeFormatType_TimeCode64))
+        let a=MulticamTimecode(clockAtSourceZero:100,frameDuration:1.0/30,flags:0)
+        let b=MulticamTimecode(clockAtSourceZero:98,frameDuration:1.0/30,flags:0)
+        XCTAssertEqual(a.offset(to:b,referenceStart:0,otherStart:0),2)
+        XCTAssertNil(a.offset(to:.init(clockAtSourceZero:98,frameDuration:1.0/25,flags:0),referenceStart:0,otherStart:0))
+    }
+
+    func testP1CommercialPQAndHLGReferenceMath() throws {
+        XCTAssertEqual(HDRSignalMath.pqNits(0),0,accuracy:0.00001)
+        XCTAssertEqual(HDRSignalMath.pqNits(1),10000,accuracy:0.01)
+        XCTAssertEqual(HDRSignalMath.pqNits(0.5080784215),100,accuracy:0.01)
+        XCTAssertEqual(HDRSignalMath.luminance(y:940,cb:512,cr:512,mode:.hdrPQ),10000,accuracy:0.01)
+        XCTAssertEqual(HDRSignalMath.luminance(y:940,cb:512,cr:512,mode:.hdrHLG),1000,accuracy:0.1)
+        XCTAssertFalse(ExportVideoSettings(codec:.h264,color:.hdrPQ).isValid)
+        XCTAssertTrue(ExportVideoSettings(codec:.hevc,color:.hdrPQ).isValid)
+    }
+}

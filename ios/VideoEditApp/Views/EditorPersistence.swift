@@ -33,25 +33,33 @@ extension EditorView {
         defer { resetClipDrag() }
         ensureTimelineReadCache()
         guard let source = timelineReadCache.mainIndices[id],
-              let plan = TimelineMainReorderPlan.make(segments: timelineReadCache.mainSegments, source: source, delta: delta) else { return }
+              let plan = TimelineMainReorderPlan.make(segments: timelineReadCache.mainSegments, source: source, delta: delta, internalGroup: compoundInternalGroup) else { return }
         let target = plan.target
-        guard target != source else { return }
+        guard target != plan.source else { return }
         // 연결 음성은 메인 클립에 저장되어 순서에서 자동으로 재배치됩니다.
         // 독립 음원·PIP·텍스트의 시간은 변경하지 않습니다.
-        let affected = min(source,target)...max(source,target)
+        let affected = min(plan.source,target)...max(plan.sourceEnd,target + plan.movingRange.count - 1)
         guard !affected.contains(where: { project.clips[$0].originalAudioDetached != true && project.clips[$0].originalAudioSettings?.locked == true }) else {
             showEditorSnackbar(AppString.cannotMoveBecauseLinkedAudioIsLocked.rawValue, icon: "lock")
             return
         }
         pushUndo()
-        let item = project.clips.remove(at: source)
-        project.clips.insert(item, at: target)
+        var next = project
+        let items = Array(next.clips[plan.movingRange])
+        next.clips.removeSubrange(plan.movingRange)
+        next.clips.insert(contentsOf: items, at: target)
+        project = next
         persist()
         refreshPreview()
     }
 
     @discardableResult
     func persist() -> Bool {
+        if project.clips.contains(where: { $0.compoundGroupID != nil }) {
+            var normalized = project
+            normalized.normalizeCompoundGroups()
+            if normalized.clips != project.clips { project = normalized }
+        }
         if stickerMode || overlayMotionFromSticker == true {
             var original = project
             original.overlays = stickerModeOriginal

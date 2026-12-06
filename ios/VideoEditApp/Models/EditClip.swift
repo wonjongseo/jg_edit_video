@@ -62,6 +62,15 @@ struct EditClip: Identifiable, Codable, Equatable {
     var advancedMask: AdvancedMask? = nil
     var advancedChroma: AdvancedChroma? = nil
     var automaticCutout: String? = nil
+    // Non-destructive contiguous timeline groups and source-time analysis.
+    var compoundGroupID: UUID? = nil
+    // 복합 클립 전체 합성에만 적용하는 설정. Undo/백업 구형 JSON과 호환되는 선택 필드.
+    var compoundAppearance: CompoundAppearance? = nil
+    var subjectMosaic: SubjectMotionAnalysis? = nil
+    var subjectReframe: SubjectMotionAnalysis? = nil
+    var stabilization: CameraMotionAnalysis? = nil
+    var interpolationOriginalFile: String? = nil
+    var multicam: MulticamClipSettings? = nil
     var derivedEditLabel: String? = nil
     // 이전 프로젝트의 한국어/구 표시 키와 신규 ASCII ID를 모두 읽습니다.
     var derivedEditType: AdvancedTimeAction? {
@@ -163,5 +172,431 @@ struct EditClip: Identifiable, Codable, Equatable {
         let upper = min(end, segment.upperBound)
         guard upper > lower else { return nil }
         return (lower - segment.lowerBound)...(upper - segment.lowerBound)
+    }
+}
+
+
+// All rectangles use normalized, unrotated, bottom-left source coordinates.
+// Source time (not timeline time) preserves alignment after trimming and speed changes.
+struct SubjectMotionSample: Codable, Equatable, Sendable {
+    var time: Double
+    var boxes: [CGRect]
+}
+
+struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
+    var sourceFile: String
+    var samples: [SubjectMotionSample]
+    var strength: Double
+    var padding: Double
+    var blur: Bool
+    // 수동 구도는 원본시간의 전체 키프레임 경로이며 자동 추적은 삭제하지 않는다.
+    var centerKeys: [MotionPoint]? = nil
+
+    // Binary search avoids scanning a long analysis on each playback/export frame.
+    func neighbors(at time: Double) -> (SubjectMotionSample, SubjectMotionSample)? {
+        guard let first = samples.first, let last = samples.last,
+              time.isFinite, time >= first.time - 0.025, time <= last.time + 0.025 else { return nil }
+        var low = 0, high = samples.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if samples[mid].time < time { low = mid + 1 } else { high = mid }
+        }
+        return (samples[max(0, low - 1)], samples[low])
+    }
+
+    // Fail closed outside the analyzed range, on a lost detection, or a gap.
+    // Cover both bounding boxes around the frame rather than assuming identity or order.
+    func privacyBoxes(at time: Double) -> [CGRect]? {
+        guard let (a, b) = neighbors(at: time), !a.boxes.isEmpty, !b.boxes.isEmpty,
+              b.time - a.time <= 0.2, a.boxes.count == b.boxes.count else { return nil }
+        if a.boxes.count == 1 { return [a.boxes[0].union(b.boxes[0])] }
+        guard a.boxes.allSatisfy({ box in b.boxes.contains { box.intersects($0) } }),
+              b.boxes.allSatisfy({ box in a.boxes.contains { box.intersects($0) } }) else { return nil }
+        return a.boxes.map { box in
+            let candidate = b.boxes.max { left, right in
+                box.intersection(left).area < box.intersection(right).area
+            }
+            // Conservative sweep for matched subjects; never drop unmatched detections.
+            return candidate.map { box.intersects($0) ? box.union($0) : box } ?? box
+        } + b.boxes
+    }
+
+    // 재분석 시작 전에는 확인된 이전 샘플을 보존하고 새 구간만 교체한다.
+    func replacingTail(with updated: Self, from time: Double) -> Self {
+        guard updated.sourceFile == sourceFile, time.isFinite else { return self }
+        var next = updated
+        next.samples = samples.filter { $0.time < time - 0.000001 } + updated.samples
+        next.strength = strength
+        next.padding = padding
+        next.centerKeys = centerKeys
+        return next
+    }
+
+    func reviewGaps(in range: ClosedRange<Double>) -> [ClosedRange<Double>] {
+        guard range.lowerBound.isFinite, range.upperBound.isFinite else { return [] }
+        var gaps: [ClosedRange<Double>] = []
+        func append(_ lower: Double, _ upper: Double) {
+            let a = max(range.lowerBound, lower), b = min(range.upperBound, upper)
+            guard a <= b else { return }
+            if let last = gaps.last, a <= last.upperBound + 0.001 {
+                gaps[gaps.count - 1] = last.lowerBound...max(b, last.upperBound)
+            } else { gaps.append(a...b) }
+        }
+        guard let first = samples.first, let last = samples.last else { return [range] }
+        if samples.count == 1 && first.boxes.isEmpty { return [range] }
+        if first.time > range.lowerBound { append(range.lowerBound, first.time) }
+        for (a,b) in zip(samples, samples.dropFirst()) {
+            let midpoint = (a.time + b.time) / 2
+            if privacyBoxes(at: midpoint) == nil { append(a.time,b.time) }
+        }
+        if last.time < range.upperBound { append(last.time,range.upperBound) }
+        return gaps
+    }
+
+    mutating func setCenterKey(at time: Double, point: CGPoint) {
+        guard time.isFinite, point.x.isFinite, point.y.isFinite else { return }
+        var keys = centerKeys ?? []
+        let easing=keys.first { abs($0.time-time)<0.000001 }?.easing ?? "linear"
+        keys.removeAll { abs($0.time-time) < 0.000001 }
+        keys.append(MotionPoint(time: time, x: min(1,max(0,point.x)), y: min(1,max(0,point.y)), easing: easing))
+        centerKeys = keys.sorted { $0.time < $1.time }
+    }
+
+    func center(at time: Double) -> CGPoint? {
+        if centerKeys?.isEmpty == false {
+            return MotionPoint.position(centerKeys, at: time, fallback: CGPoint(x:0.5,y:0.5))
+        }
+        guard let (a, b) = neighbors(at: time), let first = a.boxes.first, let second = b.boxes.first,
+              b.time - a.time <= 0.2 else { return nil }
+        let t = CGFloat(min(1, max(0, (time - a.time) / max(0.0001, b.time - a.time))))
+        return CGPoint(x: first.midX + (second.midX - first.midX) * t,
+                       y: first.midY + (second.midY - first.midY) * t)
+    }
+}
+
+private extension CGRect {
+    var area: CGFloat { isNull || isEmpty ? 0 : width * height }
+}
+
+// 좌하/우하/우상/좌상 순서의 원본 정규화 변위와 행별 곡률.
+// 원근/롤링셔터는 관측 가능한 영상 운동으로 추정하며 센서 readout을 가정하지 않는다.
+struct CameraWarp: Codable, Equatable, Sendable {
+    var corners: [CGPoint] = Array(repeating: .zero,count:4)
+    var row = CGPoint.zero
+    static let zero = CameraWarp()
+
+    private func corner(_ index: Int) -> CGPoint {
+        guard corners.indices.contains(index), corners[index].x.isFinite, corners[index].y.isFinite else { return .zero }
+        return corners[index]
+    }
+
+    func adding(_ other: Self, factor: Double = 1) -> Self {
+        let values = (0..<4).map { index in
+            let a = corner(index), b = other.corner(index)
+            return CGPoint(x:a.x+b.x*factor,y:a.y+b.y*factor)
+        }
+        return Self(corners: values,row: CGPoint(x:row.x+other.row.x*factor,y:row.y+other.row.y*factor))
+    }
+
+    func scaled(_ factor: Double) -> Self { Self.zero.adding(self,factor:factor) }
+
+    func limited(_ limit: Double = 0.045) -> Self {
+        func clamp(_ v: CGFloat) -> CGFloat { v.isFinite ? min(limit,max(-limit,v)) : 0 }
+        return Self(corners:(0..<4).map { CGPoint(x:clamp(corner($0).x),y:clamp(corner($0).y)) },
+                    row:CGPoint(x:clamp(row.x),y:clamp(row.y)))
+    }
+
+    var magnitude: Double {
+        max(abs(row.x),abs(row.y),(0..<4).reduce(0.0) { max($0,abs(corner($1).x),abs(corner($1).y)) })
+    }
+
+    // 모든 모서리가 원래 영역 바깥에 있도록 확대 후 투영한다.
+    var targetCorners: [CGPoint] {
+        let amount = magnitude
+        let scale = 1 + 4*amount
+        let base = [CGPoint(x:0,y:0),CGPoint(x:1,y:0),CGPoint(x:1,y:1),CGPoint(x:0,y:1)]
+        return base.enumerated().map { index,p in
+            let delta = corner(index)
+            return CGPoint(x:(p.x-0.5)*scale+0.5+delta.x,y:(p.y-0.5)*scale+0.5+delta.y)
+        }
+    }
+
+    func mapped(_ source: CGPoint) -> CGPoint {
+        let u = source.x, v = source.y
+        let factor = 1 - pow(2*min(1,max(0,v))-1,2)
+        let x = u + row.x*factor, y = v + row.y*factor
+        let p = targetCorners
+        let dx1 = p[1].x-p[2].x, dx2 = p[3].x-p[2].x
+        let dy1 = p[1].y-p[2].y, dy2 = p[3].y-p[2].y
+        let dx3 = p[0].x-p[1].x+p[2].x-p[3].x, dy3 = p[0].y-p[1].y+p[2].y-p[3].y
+        let det = dx1*dy2-dx2*dy1
+        guard abs(det) > 1e-9 else { return source }
+        let g = (dx3*dy2-dx2*dy3)/det, h = (dx1*dy3-dx3*dy1)/det
+        let denominator = g*x+h*y+1
+        guard denominator.isFinite, abs(denominator)>1e-6 else { return source }
+        let a = p[1].x-p[0].x+g*p[1].x, b = p[3].x-p[0].x+h*p[3].x
+        let d = p[1].y-p[0].y+g*p[1].y, e = p[3].y-p[0].y+h*p[3].y
+        return CGPoint(x:(a*x+b*y+p[0].x)/denominator,y:(d*x+e*y+p[0].y)/denominator)
+    }
+}
+
+struct CameraMotionSample: Codable, Equatable, Sendable {
+    var time: Double
+    // Normalized raw-source correction (bottom-left coordinates).
+    var x: Double
+    var y: Double
+    // Optional for older projects. Radians in raw source coordinates.
+    var rotation: Double? = nil
+    var shape: CameraWarp? = nil
+}
+
+struct CameraMotionAnalysis: Codable, Equatable, Sendable {
+    var sourceFile: String
+    var samples: [CameraMotionSample]
+    var strength: Double
+    var zoom: Double
+    var enabled: Bool? = nil
+    var perspectiveEnabled: Bool? = nil
+    var rollingShutterEnabled: Bool? = nil
+
+    private func interpolated(at time: Double) -> CameraMotionSample? {
+        guard let first = samples.first, let last = samples.last,
+              time.isFinite, time >= first.time - 0.025, time <= last.time + 0.025 else { return nil }
+        var low = 0, high = samples.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if samples[mid].time < time { low = mid + 1 } else { high = mid }
+        }
+        let a = samples[max(0, low - 1)], b = samples[low]
+        guard b.time - a.time <= 0.3 else { return nil }
+        let t = min(1, max(0, (time - a.time) / max(0.0001, b.time - a.time)))
+        return CameraMotionSample(time: time, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+                                  rotation: (a.rotation ?? 0) + ((b.rotation ?? 0) - (a.rotation ?? 0)) * t,
+                                  shape: (a.shape ?? .zero).scaled(1-t).adding(b.shape ?? .zero,factor:t))
+    }
+
+    func correction(at time: Double) -> CGPoint {
+        guard let sample = interpolated(at: time) else { return .zero }
+        return CGPoint(x: sample.x * strength, y: sample.y * strength)
+    }
+
+    func rotation(at time: Double) -> Double {
+        min(0.08, max(-0.08, (interpolated(at: time)?.rotation ?? 0) * strength))
+    }
+    func warp(at time: Double) -> CameraWarp? {
+        guard enabled != false, strength > 0, let sample = interpolated(at: time), var shape = sample.shape else { return nil }
+        shape = shape.scaled(strength).limited()
+        if perspectiveEnabled == false { shape.corners = CameraWarp.zero.corners }
+        if rollingShutterEnabled == false { shape.row = .zero }
+        return shape.magnitude > 0.00001 ? shape : nil
+    }
+}
+
+// 그룹 내 시간은 0...1의 정규화 좌표로 저장한다. 이동/복제/자르기 시
+// 내부 미디어 소스 시간에 종속되지 않고 그룹 전체의 애니메이션을 유지한다.
+struct CompoundAppearance: Codable, Equatable {
+    var effect: String? = nil
+    var intensity: Double = 1
+    var motion = VisualMotionTracks()
+
+    var isEmpty: Bool { effect == nil && motion.isEmpty }
+
+    func value(at progress: Double) -> VisualMotionValue {
+        motion.value(at: min(1,max(0,progress)), fallback: VisualMotionValue())
+    }
+
+    mutating func addKey(at progress: Double, value: VisualMotionValue, easing: String) {
+        guard progress.isFinite, (0...1).contains(progress) else { return }
+        motion.add(at: progress, value: value, anchor: 0, fallback: VisualMotionValue())
+        motion.setEasing(easing, at: progress)
+    }
+
+    mutating func removeKey(at progress: Double) {
+        for channel in VisualMotionChannel.allCases {
+            motion[channel] = motion[channel]?.filter { abs($0.time-progress) > 0.000001 }
+        }
+    }
+}
+
+struct CompoundRenderSpan {
+    let id: UUID
+    let start: Double
+    let duration: Double
+    let appearance: CompoundAppearance
+
+    func progress(at time: Double) -> Double { min(1,max(0,(time-start)/max(0.001,duration))) }
+
+    static func make(_ clips: [EditClip]) -> [UUID: Self] {
+        var spans: [UUID: Self] = [:], cursor = 0.0
+        for clip in clips {
+            if let id = clip.compoundGroupID, let style = clip.compoundAppearance, !style.isEmpty {
+                if let current = spans[id] {
+                    spans[id] = Self(id: id, start: current.start, duration: cursor + clip.duration - current.start, appearance: current.appearance)
+                } else {
+                    spans[id] = Self(id: id, start: cursor, duration: clip.duration, appearance: style)
+                }
+            }
+            cursor += clip.duration
+        }
+        return spans
+    }
+}
+
+extension EditProject {
+    func compoundMembers(for group: UUID) -> [EditClip] {
+        clips.filter { $0.compoundGroupID == group }
+    }
+
+    // Grouping cannot include intervening unselected clips or half of another group.
+    func compoundSelectionRange(_ ids: Set<UUID>) -> ClosedRange<Int>? {
+        let indices = clips.indices.filter { ids.contains(clips[$0].id) }
+        guard indices.count >= 2, indices.count == ids.count, let first = indices.first,
+              let last = indices.last, last - first + 1 == indices.count else { return nil }
+        for index in indices {
+            if let group = clips[index].compoundGroupID,
+               !compoundMembers(for: group).allSatisfy({ ids.contains($0.id) }) { return nil }
+            // 서로 다른 그룹의 합성 설정을 묵시적으로 없애지 않는다.
+            if clips[index].compoundAppearance?.isEmpty == false { return nil }
+        }
+        return first...last
+    }
+
+    mutating func groupMainClips(_ ids: Set<UUID>) -> UUID? {
+        guard let range = compoundSelectionRange(ids) else { return nil }
+        let group = UUID()
+        for index in range { clips[index].compoundGroupID = group; clips[index].compoundAppearance = nil }
+        return group
+    }
+
+    mutating func ungroupMainClips(_ group: UUID) {
+        for index in clips.indices where clips[index].compoundGroupID == group {
+            clips[index].compoundGroupID = nil; clips[index].compoundAppearance = nil
+        }
+    }
+
+    // Inserting or independently moving a member must not leave disconnected groups.
+    // Disband invalid runs rather than silently grouping unrelated footage.
+    mutating func normalizeCompoundGroups() {
+        let groups = Set(clips.compactMap(\.compoundGroupID))
+        for group in groups {
+            let members = clips.indices.filter { clips[$0].compoundGroupID == group }
+            if members.last! - members.first! + 1 != members.count ||
+               (members.count < 2 && clips[members[0]].compoundAppearance?.isEmpty != false) {
+                ungroupMainClips(group)
+            } else {
+                let style = members.compactMap { clips[$0].compoundAppearance }.first
+                for index in members { clips[index].compoundAppearance = style?.isEmpty == false ? style : nil }
+            }
+        }
+    }
+
+    mutating func setCompoundAppearance(_ group: UUID, appearance: CompoundAppearance) -> Bool {
+        let indices = clips.indices.filter { clips[$0].compoundGroupID == group }
+        guard let first = indices.first, let last = indices.last, last-first+1 == indices.count else { return false }
+        let style = appearance.isEmpty ? nil : appearance
+        guard indices.contains(where: { clips[$0].compoundAppearance != style }) else { return false }
+        for index in indices { clips[index].compoundAppearance = style }
+        normalizeCompoundGroups()
+        return true
+    }
+
+    // Trim the compound as one timeline interval while retaining child source/effect time.
+    mutating func trimCompoundGroup(_ group: UUID, keeping range: ClosedRange<Double>,
+                                    audioSourceEnds: [String: Double] = [:], audioSourceStarts: [String: Double] = [:]) -> Bool {
+        let indices = clips.indices.filter { clips[$0].compoundGroupID == group }
+        guard let first = indices.first, let last = indices.last,
+              last-first+1 == indices.count, range.lowerBound.isFinite, range.upperBound.isFinite,
+              !indices.contains(where: { clips[$0].originalAudioDetached != true && clips[$0].originalAudioSettings?.locked == true }) else { return false }
+        let members = Array(clips[first...last])
+        let total = members.reduce(0.0) { $0 + $1.duration }
+        let lower = max(0, range.lowerBound), upper = min(total, range.upperBound)
+        guard upper-lower >= 0.099, lower > 0.001 || upper < total-0.001 else { return false }
+        var next: [EditClip] = []
+        var cursor = 0.0
+        for clip in members {
+            let a = max(0, lower-cursor), b = min(clip.duration, upper-cursor)
+            if b>a {
+                guard b-a >= 0.04 else { return false }
+                next.append(DerivedClipEdit.slice(clip, from: a, to: b, id: clip.id))
+            }
+            cursor += clip.duration
+        }
+        guard !next.isEmpty else { return false }
+        let start = clips.prefix(first).reduce(0.0) { $0 + $1.duration }
+        // Tail then head retains original layer times for each ripple operation.
+        if upper < total { shiftLayers(afterRemoving: (start+upper)..<(start+total), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) }
+        if lower > 0 { shiftLayers(afterRemoving: start..<(start+lower), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) }
+        clips.replaceSubrange(first...last, with: next)
+        for index in clips.indices {
+            if let target = clips[index].transitionTarget,
+               index+1 >= clips.count || clips[index+1].id != target {
+                clips[index].transitionOut = nil; clips[index].transitionTarget = nil
+                clips[index].transitionDuration = nil; clips[index].transitionBefore = nil; clips[index].transitionAfter = nil
+            }
+        }
+        normalizeCompoundGroups()
+        return true
+    }
+
+    mutating func moveCompoundGroup(_ group: UUID, direction: Int) -> Bool {
+        let indices = clips.indices.filter { clips[$0].compoundGroupID == group }
+        guard let first = indices.first, let last = indices.last,
+              last - first + 1 == indices.count, direction != 0 else { return false }
+        let adjacent = direction < 0 ? first - 1 : last + 1
+        guard clips.indices.contains(adjacent) else { return false }
+        let otherGroup = clips[adjacent].compoundGroupID
+        let other = otherGroup.map { id in clips.indices.filter { clips[$0].compoundGroupID == id } } ?? [adjacent]
+        guard let otherFirst = other.first, let otherLast = other.last,
+              otherLast - otherFirst + 1 == other.count else { return false }
+        let affected = min(first, otherFirst)...max(last, otherLast)
+        guard !clips[affected].contains(where: { $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true }) else { return false }
+        let members = Array(clips[first...last]), others = Array(clips[otherFirst...otherLast])
+        clips.replaceSubrange(affected, with: direction < 0 ? members + others : others + members)
+        return true
+    }
+}
+
+// All angle starts correspond to the same synchronized instant. A clip keeps
+// the selected angle's source times so the ordinary timeline/render/export
+// pipeline can render camera cuts without a second project format.
+struct MulticamAngle: Codable, Equatable, Sendable {
+    let file: String
+    let start: Double
+    let end: Double
+    let sourceDuration: Double
+}
+
+struct MulticamClipSettings: Codable, Equatable, Sendable {
+    let id: UUID
+    let angles: [MulticamAngle]
+    var active: Int
+
+    func switching(_ clip: EditClip, to index: Int) -> EditClip? {
+        guard angles.indices.contains(active), angles.indices.contains(index),
+              index != active, clip.fileName == angles[active].file,
+              clip.subjectMosaic == nil, clip.subjectReframe == nil,
+              clip.stabilization == nil, clip.mainMotion?.isEmpty != false,
+              clip.interpolationOriginalFile == nil, clip.mainPanRange == nil else { return nil }
+        let old = angles[active], next = angles[index]
+        let start = next.start + clip.start - old.start
+        let end = next.start + clip.end - old.start
+        guard start >= next.start - 0.001, end <= next.end + 0.001, end > start else { return nil }
+        var result = clip
+        result.fileName = next.file
+        result.start = max(next.start, start); result.end = min(next.end, end)
+        result.sourceStart = next.start; result.sourceDuration = next.end
+        result.multicam?.active = index
+        return result
+    }
+}
+
+extension EditClip {
+    var canBecomeMulticamAngle: Bool {
+        guard !isStillImage, compoundGroupID == nil, multicam == nil, speed == 1,
+              duration > 0.3 else { return false }
+        var original = EditClip(id: id, fileName: fileName, sourceDuration: sourceDuration,
+                                start: start, end: end, speed: speed, stillImage: stillImage)
+        original.sourceStart = sourceStart
+        return original == self
     }
 }

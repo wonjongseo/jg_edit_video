@@ -2968,3 +2968,109 @@
 "ui.tutorial_text_detail" = "텍스트 추가 화면에서 SRT 자막 가져오기·내보내기, 자동 자막과 번역을 이용할 수 있습니다. 완성된 텍스트의 스타일과 애니메이션은 타임라인에서 텍스트를 선택한 뒤 수정합니다.";
 "ui.tutorial_audio_detail" = "오디오 추가에서 음악, 효과음, 녹음 또는 파일을 선택하세요. 텍스트를 이용한 음성 생성은 단말에서 사용 가능한 음성을 사용합니다. 원본 소리는 연결 상태를 확인한 뒤 분리할 수 있습니다.";
 "ui.tutorial_step_motion_value" = "키 편집을 열고 두 번째 키의 위치 또는 크기를 첫 번째 키와 다르게 설정한 뒤 확인하세요.";
+"editor.p1.multi_select" = "여러 클립 선택";
+"editor.p1.select_adjacent" = "타임라인에서 연속된 클립을 탭하세요. 원본과 내부 편집은 유지됩니다.";
+"editor.p1.merge" = "클립 병합";
+"editor.p1.compound" = "병합 클립";
+"editor.p1.edit_members" = "내부 클립 편집";
+"editor.p1.ungroup" = "병합 해제";
+"editor.p1.advanced_tools" = "고급 편집 도구";
+"editor.p1.auto_mosaic" = "얼굴 자동 모자이크";
+"editor.p1.mosaic_pixels" = "픽셀 모자이크";
+"editor.p1.mosaic_blur" = "얼굴 블러";
+"editor.p1.auto_reframe" = "자동 영상 비율 변환";
+"editor.p1.stabilization" = "손떨림 보정";
+"editor.p1.no_subject" = "분석 가능한 피사체를 발견하지 못했습니다.";
+"editor.p1.review_mosaic" = "자동 감지는 얼굴을 놓칠 수 있습니다. 내보내기 전 전체 영상을 확인하세요.";
+"editor.p1.luma_waveform" = "원본 휘도 파형 (SDR)";
+"editor.p1.vectorscope" = "원본 벡터스코프 (SDR)";
+"editor.p1.a_i_noise" = "AI 음성 소음 제거";
+"editor.p1.speech_residual" = "음성 제거 잔여음 (실험적)";
+"editor.p1.needs_clear_tracking" = "파생 영상 생성 전 자동 추적 및 손떨림 보정을 해제하세요.";
+"editor.p1.frame_interpolation" = "프레임 보간";
+"editor.p1.frame_blend" = "프레임 블렌드 (SDR/HLG/PQ)";
+"editor.p1.blend_unsupported" = "지원되는 SDR, HLG 또는 PQ 영상과 원본보다 높은 프레임 속도를 선택하세요.";
+"editor.p1.multicam" = "멀티캠 만들기";
+"editor.p1.multicam_description" = "선택한 2~4개 영상을 공통 촬영 구간 하나로 동기화합니다. 타임라인 길이가 줄어듭니다.";
+"editor.p1.sync_audio" = "오디오 자동 동기화";
+"editor.p1.sync_manual" = "현재 트림 시작점 기준 동기화";
+"editor.p1.sync_failed" = "동기화하지 못했습니다. 같은 장면의 시작점을 맞춘 후 수동 동기화를 사용하세요.";
+"editor.p1.multicam_reference" = "멀티캠 기준 음성";
+"editor.p1.camera" = "카메라 %lld";
+"editor.p1.switch_camera" = "재생 헤드에서 카메라 전환";
+"editor.p1.move_playhead" = "카메라를 전환할 구간으로 재생 헤드를 이동하세요.";
+"editor.p1.pick_target" = "피사체 직접 선택";
+"editor.p1.pick_target_hint" = "첫 프레임에서 숨길 피사체를 탭하거나 영역을 드래그하세요. 추적 실패 구간은 전체 화면을 가립니다.";
+"editor.p1.source_color_tags" = "원본 색 공간 및 전송 특성";
+
+"editor.p1.mosaic_settings" = "모자이크 설정";
+
+"editor.p1.mosaic_strength" = "모자이크 강도";
+
+"editor.p1.mosaic_padding" = "대상 여백";
+
+"editor.p1.review_gaps" = "추적 실패 구간 (전체 화면 보호)";
+
+"editor.p1.no_gaps" = "감지된 실패 구간 없음. 내보내기 전에 모든 대상을 확인하세요.";
+
+"editor.p1.reframe_target_hint" = "원본 시간을 선택하고 대상 하나를 지정하세요.";
+
+"editor.p1.multiple_targets_hint" = "원본 시간을 선택하고 최대 8개 대상을 지정하세요.";
+
+"editor.p1.hdr_code_scope" = "HDR 원본 Y′ 파형 (10비트 코드값)";
+
+"editor.p1.hdr_chroma_scope" = "HDR 원본 Cb/Cr 벡터스코프 (10비트)";
+
+"editor.p1.hdr_scope_unavailable" = "이 프레임의 원본 HDR 스코프를 읽을 수 없습니다.";
+
+"editor.p1.multicam_monitor" = "멀티캠 모니터";
+
+"editor.p1.trim_compound" = "복합 클립 범위 자르기";
+
+"editor.p1.speech_pair" = "음성 + 잔여음 분리 (근사)";
+
+"editor.p1.optical_flow" = "광류 보간 (실험적, 블렌드 대체)";
+
+"editor.p1.compound_appearance" = "복합 클립 효과 및 키프레임";
+
+"editor.p1.ungroup_style_warning" = "병합 해제하면 그룹 효과와 키프레임이 제거됩니다. 내부 클립 편집은 유지됩니다.";
+
+"editor.p1.interpolation_curve" = "보간 곡선";
+
+"editor.p1.reframe_key" = "구도 키프레임 지정";
+
+"editor.p1.reframe_key_list" = "구도 키프레임";
+
+"editor.p1.clear_reframe_keys" = "수동 구도 키프레임 초기화";
+
+"editor.p1.reframe_key_hint" = "시간과 구도 중심을 지정하세요. 수동 키는 초기화할 때까지 자동 구도를 대체합니다.";
+
+"editor.p1.alignment_hint" = "카메라 1 기준으로 각 카메라의 초 단위 오프셋을 조절하세요. 미세 버튼은 1ms씩 변경합니다.";
+
+"editor.p1.stabilization_settings" = "손떨림 보정 설정";
+
+"editor.p1.stabilization_crop" = "크롭 확대";
+
+"editor.p1.perspective" = "원근 보정";
+
+"editor.p1.rolling_shutter" = "롤링셔터 보정";
+
+"editor.p1.stabilization_hint" = "보정을 끄면 원본과 비교할 수 있습니다. 테두리 보호를 위해 확대량이 자동 증가할 수 있습니다.";
+
+"editor.p1.hdr_pq10" = "HDR PQ (10비트)";
+
+"editor.p1.hdr_pq_description" = "PQ 출력은 BT.2020 10비트 HEVC를 사용합니다. Dolby Vision 동적 메타데이터는 복사하지 않습니다.";
+
+"editor.p1.pq_nits_scope" = "PQ 신호 휘도 (nit, 로그)";
+
+"editor.p1.hlg_nits_scope" = "HLG 휘도 (1000nit 기준, 로그)";
+
+"editor.p1.peak_nits" = "표본 최대 (nit)";
+
+"editor.p1.average_nits" = "표본 평균 (nit)";
+
+"editor.p1.sync_timecode" = "내장 타임코드 동기화";
+
+"editor.p1.inspect_frame" = "미리보기에서 프레임 확인";
+
+"editor.p1.inspect_frame_hint" = "저장된 모자이크 미리보기를 엽니다. 적용하지 않은 설정은 폐기됩니다.";

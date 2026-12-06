@@ -187,6 +187,9 @@ struct ColorFrameHistogram: Sendable {
     let green: [Int]
     let blue: [Int]
     let luminance: [Int]
+    // 64x64 density grids for real decoded-source SDR scopes.
+    var lumaWaveform: [Int] = []
+    var vectorscope: [Int] = []
 
     static func measure(_ image: CGImage) -> ColorFrameHistogram? {
         let side = 64
@@ -200,13 +203,22 @@ struct ColorFrameHistogram: Sendable {
         }
         guard drawn else { return nil }
         var red = [Int](repeating: 0, count: 64), green = red, blue = red, luma = red
+        var waveform = [Int](repeating: 0, count: side * side)
+        var vector = waveform
         for i in stride(from: 0, to: pixels.count, by: 4) {
             let r = Int(pixels[i]), g = Int(pixels[i+1]), b = Int(pixels[i+2])
             red[r / 4] += 1; green[g / 4] += 1; blue[b / 4] += 1
             let y = Int(0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b))
             luma[min(63, max(0, y / 4))] += 1
+            let x = (i / 4) % side, level = min(63, max(0, y / 4))
+            waveform[level * side + x] += 1
+            let cb = (Double(b) - Double(y)) / (255 * 1.8556)
+            let cr = (Double(r) - Double(y)) / (255 * 1.5748)
+            let vx = min(63, max(0, Int((cb + 0.5) * 63)))
+            let vy = min(63, max(0, Int((cr + 0.5) * 63)))
+            vector[vy * side + vx] += 1
         }
-        return ColorFrameHistogram(red: red, green: green, blue: blue, luminance: luma)
+        return ColorFrameHistogram(red: red, green: green, blue: blue, luminance: luma, lumaWaveform: waveform, vectorscope: vector)
     }
 
     func percentile(_ q: Double) -> Double {
@@ -225,10 +237,92 @@ struct ColorFrameHistogram: Sendable {
     var automaticContrast: Double { min(1.18, max(0.96, 1 + (0.75 - (percentile(0.95) - percentile(0.05))) * 0.25)) }
 }
 
+// ST 2084 EOTF와 BT.2100 HLG 기준 디스플레이(1000 nit) 계산.
+// Y′ 자체에 EOTF를 적용하지 않고 BT.2020 비상수 휘도 Y′CbCr을 RGB′로 복원한다.
+enum HDRSignalMath {
+    static func pqNits(_ signal:Double)->Double {
+        let m1=2610.0/16384,m2=2523.0/32,c1=3424.0/4096,c2=2413.0/128,c3=2392.0/128
+        let p=pow(min(1,max(0,signal)),1/m2)
+        return 10000*pow(max(0,p-c1)/max(1e-12,c2-c3*p),1/m1)
+    }
+    static func inverseHLG(_ signal:Double)->Double {
+        let x=min(1,max(0,signal)), a=0.17883277,b=0.28466892,c=0.55991073
+        return x<=0.5 ? x*x/3 : (exp((x-c)/a)+b)/12
+    }
+    static func luminance(y:Int,cb:Int,cr:Int,mode:ExportColorMode)->Double {
+        let l=Double(y-64)/876, u=Double(cb-512)/896,v=Double(cr-512)/896
+        let r=l+1.4746*v,g=l-0.164553*u-0.571353*v,b=l+1.8814*u
+        if mode == .hdrPQ { return 0.2627*pqNits(r)+0.6780*pqNits(g)+0.0593*pqNits(b) }
+        if mode == .hdrHLG {
+            let scene=0.2627*inverseHLG(r)+0.6780*inverseHLG(g)+0.0593*inverseHLG(b)
+            return 1000*pow(max(0,scene),1.2)
+        }
+        return 0
+    }
+}
+
+// 실제 10비트 코드값과 BT.2020 PQ/HLG 신호 기반 휘도 스코프.
+struct HDRSourceScopes: Sendable {
+    let waveform: [Int]
+    let vectorscope: [Int]
+    var nitsWaveform:[Int]? = nil
+    var peakNits:Double? = nil
+    var averageNits:Double? = nil
+    var mode:ExportColorMode? = nil
+
+    static func measure(_ buffer: CVPixelBuffer, mode:ExportColorMode? = nil) -> Self? {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+              CVPixelBufferGetPlaneCount(buffer) == 2,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let yBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+              let uvBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
+        let width = CVPixelBufferGetWidthOfPlane(buffer, 0), height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let uvWidth = CVPixelBufferGetWidthOfPlane(buffer, 1), uvHeight = CVPixelBufferGetHeightOfPlane(buffer, 1)
+        guard width > 0, height > 0, uvWidth > 0, uvHeight > 0 else { return nil }
+        let yStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let uvStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        var wave = [Int](repeating: 0, count: 4096), vector = wave, nits = wave
+        var peak = 0.0,total = 0.0
+        // Bound the cost to 128x128 sampling regardless of source resolution.
+        for row in 0..<128 {
+            let y = min(height-1, row * height / 128)
+            let yLine = yBase.advanced(by: y * yStride).assumingMemoryBound(to: UInt16.self)
+            let uvLine = uvBase.advanced(by: min(uvHeight-1,y/2) * uvStride).assumingMemoryBound(to: UInt16.self)
+            for column in 0..<128 {
+                let x = min(width-1, column * width / 128)
+                let luma = Int(yLine[x] >> 6)
+                let uv = min(uvWidth-1, x/2) * 2
+                let cb = Int(uvLine[uv] >> 6), cr = Int(uvLine[uv+1] >> 6)
+                wave[(luma / 16) * 64 + column/2] += 1
+                vector[(cr / 16) * 64 + cb/16] += 1
+                if let mode, mode.isHDR {
+                    let value = HDRSignalMath.luminance(y:luma,cb:cb,cr:cr,mode:mode)
+                    let level = min(63,max(0,Int(log10(1+value)/log10(10001)*63)))
+                    nits[level*64+column/2] += 1
+                    peak=max(peak,value);total+=value
+                }
+            }
+        }
+        return Self(waveform:wave,vectorscope:vector,nitsWaveform:mode?.isHDR == true ? nits : nil,
+                    peakNits:mode?.isHDR == true ? peak : nil,averageNits:mode?.isHDR == true ? total/16384 : nil,mode:mode)
+    }
+}
+
 struct ColorThumbnailSource: @unchecked Sendable {
     let key: String
     let frame: CGImage
     let histogram: ColorFrameHistogram?
+    var sourceColorTags: [String] = []
+    var hdrScopes: HDRSourceScopes?
+    var hdrSignalMode: ExportColorMode? {
+        guard sourceColorTags.contains(kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String),
+              sourceColorTags.contains(kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String) else { return nil }
+        if sourceColorTags.contains(kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) { return .hdrPQ }
+        if sourceColorTags.contains(kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) { return .hdrHLG }
+        return nil
+    }
+    var isHDR: Bool { sourceColorTags.contains(kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) || sourceColorTags.contains(kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) }
 
     init(key: String, frame: CGImage) {
         self.key = key; self.frame = frame
@@ -265,11 +359,56 @@ actor ColorFilterThumbnailCache {
         return cache
     }()
 
+    private var colorTags: [URL: [String]] = [:]
+    private var hdrScopes: [String: HDRSourceScopes] = [:]
+
+    private func withScopes(_ input: ColorThumbnailSource, asset: AVURLAsset, time: CMTime) async -> ColorThumbnailSource {
+        var source = input
+        guard source.isHDR else { return source }
+        if let cached = hdrScopes[source.key] { source.hdrScopes = cached; return source }
+        guard !Task.isCancelled, let track = (try? await asset.loadTracks(withMediaType: .video))?.first,
+              let range = try? await track.load(.timeRange), let reader = try? AVAssetReader(asset: asset) else { return source }
+        let start = CMTimeMaximum(range.start, CMTimeMinimum(time, range.end - CMTime(value: 1, timescale: 120)))
+        reader.timeRange = CMTimeRange(start: start, duration: CMTimeMinimum(range.end - start, CMTime(value: 1, timescale: 5)))
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        ])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return source }
+        reader.add(output)
+        guard reader.startReading() else { return source }
+        defer { reader.cancelReading() }
+        if let sample = output.copyNextSampleBuffer(), let buffer = CMSampleBufferGetImageBuffer(sample),
+           let scopes = HDRSourceScopes.measure(buffer,mode: source.hdrSignalMode), !Task.isCancelled {
+            if hdrScopes.count >= 6 { hdrScopes.removeAll() }
+            hdrScopes[source.key] = scopes
+            source.hdrScopes = scopes
+        }
+        return source
+    }
+
     func sourceFrame(url: URL, seconds: Double) async throws -> ColorThumbnailSource {
         let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         let key = "\(url.path)|\(time.value)"
-        if let cached = rawCache.object(forKey: key as NSString) { return ColorThumbnailSource(key: key, frame: cached) }
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        let asset = AVURLAsset(url: url)
+        let tags: [String]
+        if let cached = colorTags[url] { tags = cached } else {
+            let track = (try? await asset.loadTracks(withMediaType: .video))?.first
+            var formats: [CMFormatDescription] = []
+            if let track { formats = (try? await track.load(.formatDescriptions)) ?? [] }
+            tags = formats.first.map { description in
+                [kCMFormatDescriptionExtension_ColorPrimaries, kCMFormatDescriptionExtension_TransferFunction,
+                 kCMFormatDescriptionExtension_YCbCrMatrix].compactMap { key in
+                    CMFormatDescriptionGetExtension(description, extensionKey: key) as? String
+                }
+            } ?? []
+            if colorTags.count >= 32 { colorTags.removeAll() }
+            colorTags[url] = tags
+        }
+        if let cached = rawCache.object(forKey: key as NSString) {
+            var source = ColorThumbnailSource(key: key, frame: cached); source.sourceColorTags = tags; return await withScopes(source, asset: asset, time: time)
+        }
+        let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 300, height: 300)
         generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 15)
@@ -281,7 +420,7 @@ actor ColorFilterThumbnailCache {
         }, onCancel: { generator.cancelAllCGImageGeneration() })
         try Task.checkCancellation()
         rawCache.setObject(image, forKey: key as NSString)
-        return ColorThumbnailSource(key: key, frame: image)
+        var source = ColorThumbnailSource(key: key, frame: image); source.sourceColorTags = tags; return await withScopes(source, asset: asset, time: time)
     }
 
     init() { cache.totalCostLimit = 18 * 1024 * 1024; cache.countLimit = 140 }

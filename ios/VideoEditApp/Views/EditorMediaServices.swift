@@ -1485,3 +1485,124 @@ final class SpeechFileWriter {
         }
     }
 }
+
+// RNNoise v0.1.1 runs its bundled trained RNN locally at 48 kHz.
+// One frame of overlap-add latency is removed; the last frame is flushed.
+actor NeuralSpeechRenderer {
+    static let shared = NeuralSpeechRenderer()
+
+    func render(source: URL, destination: URL, residual: Bool,
+                progress: @Sendable (Double) async -> Void) async throws {
+        let temporary = destination.deletingLastPathComponent().appendingPathComponent("rnnoise_input_\(UUID()).caf")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
+        guard input.length > 0, input.processingFormat.channelCount <= 8,
+              let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                                         channels: input.processingFormat.channelCount, interleaved: false) else {
+            throw AudioPitchError.unsupported
+        }
+        // Normalize to the model's required sample rate using Apple's converter.
+        if input.processingFormat.sampleRate == format.sampleRate {
+            try await process(input, format: format, destination: destination, residual: residual, progress: progress)
+            return
+        }
+        guard let converter = AVAudioConverter(from: input.processingFormat, to: format),
+              let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096) else {
+            throw AudioPitchError.rendering
+        }
+        do {
+            let output = try AVAudioFile(forWriting: temporary, settings: format.settings,
+                                         commonFormat: .pcmFormatFloat32, interleaved: false)
+            var readError: Error?
+            var end = false
+            var idle = 0
+            while true {
+                try Task.checkCancellation()
+                var conversionError: NSError?
+                let status = converter.convert(to: converted, error: &conversionError) { packets, state in
+                    if end { state.pointee = .endOfStream; return nil }
+                    guard let data = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: max(1, packets)) else {
+                        readError = AudioPitchError.rendering; state.pointee = .endOfStream; return nil
+                    }
+                    do {
+                        try input.read(into: data)
+                        if data.frameLength == 0 {
+                            end = true; state.pointee = .endOfStream; return nil
+                        }
+                        state.pointee = .haveData; return data
+                    } catch {
+                        readError = error; state.pointee = .endOfStream; return nil
+                    }
+                }
+                if let readError { throw readError }
+                if let conversionError { throw conversionError }
+                if status == .error { throw AudioPitchError.rendering }
+                if converted.frameLength > 0 { try output.write(from: converted); idle = 0 }
+                else { idle += 1 }
+                if status == .endOfStream { break }
+                guard idle < 20 else { throw AudioPitchError.rendering }
+            }
+        }
+        let resampled = try AVAudioFile(forReading: temporary, commonFormat: .pcmFormatFloat32, interleaved: false)
+        try await process(resampled, format: format, destination: destination, residual: residual, progress: progress)
+    }
+
+    private func process(_ input: AVAudioFile, format: AVAudioFormat, destination: URL, residual: Bool,
+                         progress: @Sendable (Double) async -> Void) async throws {
+        let frameSize = Int(rnnoise_get_frame_size())
+        let channels = Int(format.channelCount)
+        guard frameSize == 480, input.length > 0,
+              let inputBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frameSize)),
+              let outputBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frameSize))
+        else { throw AudioPitchError.rendering }
+        var states: [OpaquePointer] = []
+        defer { for state in states { rnnoise_destroy(state) } }
+        for _ in 0..<channels {
+            guard let state = rnnoise_create(nil) else { throw AudioPitchError.rendering }
+            states.append(state)
+        }
+        let output = try AVAudioFile(forWriting: destination, settings: format.settings,
+                                     commonFormat: .pcmFormatFloat32, interleaved: false)
+        var previous = Array(repeating: [Float](repeating: 0, count: frameSize), count: channels)
+        var previousCount = 0
+        var written: AVAudioFramePosition = 0
+        while written < input.length {
+            try Task.checkCancellation()
+            inputBuffer.frameLength = 0
+            let remaining = max(0, input.length - input.framePosition)
+            if remaining > 0 {
+                try input.read(into: inputBuffer, frameCount: AVAudioFrameCount(min(AVAudioFramePosition(frameSize), remaining)))
+            }
+            let count = Int(inputBuffer.frameLength)
+            guard let source = inputBuffer.floatChannelData, let destination = outputBuffer.floatChannelData else {
+                throw AudioPitchError.rendering
+            }
+            outputBuffer.frameLength = AVAudioFrameCount(previousCount)
+            for channel in 0..<channels {
+                var scaled = [Float](repeating: 0, count: frameSize)
+                var filtered = scaled
+                for index in 0..<count { scaled[index] = max(-1, min(1, source[channel][index])) * 32768 }
+                _ = filtered.withUnsafeMutableBufferPointer { destination in
+                    scaled.withUnsafeBufferPointer { source in
+                        rnnoise_process_frame(states[channel], destination.baseAddress!, source.baseAddress!)
+                    }
+                }
+                for index in 0..<previousCount {
+                    let speech = filtered[index] / 32768
+                    let value = residual ? previous[channel][index] - speech : speech
+                    destination[channel][index] = value.isFinite ? max(-1, min(1, value)) : 0
+                }
+                for index in 0..<count { previous[channel][index] = source[channel][index] }
+            }
+            if previousCount > 0 {
+                try output.write(from: outputBuffer)
+                written += AVAudioFramePosition(previousCount)
+            }
+            previousCount = count
+            if written % 48000 < 480 || written == input.length {
+                await progress(Double(written) / Double(input.length))
+            }
+            if count == 0 && previousCount == 0 && written < input.length { throw AudioPitchError.rendering }
+        }
+    }
+}

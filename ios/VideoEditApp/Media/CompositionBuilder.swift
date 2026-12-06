@@ -257,6 +257,7 @@ enum CompositionBuilder {
             let range: CMTimeRange
             let size: CGSize
             let transform: CGAffineTransform
+            let hdr: Bool
         }
         var sourceCache: [URL: SourceMetadata] = [:]
         func metadata(_ url: URL, file: String) async throws -> SourceMetadata {
@@ -270,8 +271,9 @@ enum CompositionBuilder {
             let range = try await video.load(.timeRange)
             let size = try await video.load(.naturalSize)
             let transform = try await video.load(.preferredTransform)
+            let hdr = (try? await video.load(.mediaCharacteristics))?.contains(.containsHDRVideo) == true
             try Task.checkCancellation()
-            let value = SourceMetadata(asset: asset, tracks: tracks, video: video, range: range, size: size, transform: transform)
+            let value = SourceMetadata(asset: asset, tracks: tracks, video: video, range: range, size: size, transform: transform, hdr:hdr)
             sourceCache[url] = value
             return value
         }
@@ -532,9 +534,9 @@ enum CompositionBuilder {
         videoComposition.frameDuration = outputPlan?.frameDuration ?? CMTime(value: 1, timescale: Int32(frameRate))
         // HDR/SDR는 프리뷰에 영향을 주지 않는 명시적 출력 옵션입니다.
         if let exportColor {
-            let hdr = exportColor == .hdrHLG
+            let hdr = exportColor.isHDR
             videoComposition.colorPrimaries = hdr ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2
-            videoComposition.colorTransferFunction = hdr ? AVVideoTransferFunction_ITU_R_2100_HLG : AVVideoTransferFunction_ITU_R_709_2
+            videoComposition.colorTransferFunction = exportColor.transferFunction
             videoComposition.colorYCbCrMatrix = hdr ? AVVideoYCbCrMatrix_ITU_R_2020 : AVVideoYCbCrMatrix_ITU_R_709_2
         }
         // 내보내기에서는 미리보기와 동일한 텍스트/스티커 이미지를 합성합니다.
@@ -547,7 +549,9 @@ enum CompositionBuilder {
         let hasMainMotion = usableClips.contains { $0.mainMotion?.isEmpty == false }
         let hasClipEffects = usableClips.contains(where: requiresCustomClipRendering)
         let hasPIP = !pipLayers.isEmpty
-        let needsEffects = !transitionSpans.isEmpty || hasMainMotion || forceCustomVideoComposition
+        let compoundSpans = CompoundRenderSpan.make(usableClips)
+        let needsToneMap = exportColor?.isHDR != true && sourceCache.values.contains { $0.hdr }
+        let needsEffects = needsToneMap || exportColor?.isHDR == true || !compoundSpans.isEmpty || !transitionSpans.isEmpty || hasMainMotion || forceCustomVideoComposition
             || !artwork.isEmpty || hasPIP || hasClipEffects
         if needsEffects {
             let artworkIndex = FrameIntervalIndex(artwork) { art in
@@ -565,7 +569,11 @@ enum CompositionBuilder {
                 }
                 return lo > 0 ? values[lo-1] : nil
             }
-            videoComposition.customVideoCompositorClass = exportColor == .hdrHLG ? HDRFrameCompositor.self : FrameCompositor.self
+            switch exportColor {
+            case .hdrPQ?: videoComposition.customVideoCompositorClass = PQFrameCompositor.self
+            case .hdrHLG?: videoComposition.customVideoCompositorClass = HDRFrameCompositor.self
+            default: videoComposition.customVideoCompositorClass = needsToneMap ? ToneMappedSDRFrameCompositor.self : FrameCompositor.self
+            }
             var expanded: [FrameInstruction] = []
             for part in instructions {
                 try await cadence.checkpoint()
@@ -584,7 +592,7 @@ enum CompositionBuilder {
                     }
                     let transition = transitionIndex.at(start).first
                     expanded.append(FrameInstruction(range: CMTimeRange(start: from, end: to), planes: active,
-                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition, exportTelemetry: exportTelemetry))
+                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition, exportTelemetry: exportTelemetry, compounds: compoundSpans))
                 }
             }
             videoComposition.instructions = expanded
@@ -671,6 +679,7 @@ enum CompositionBuilder {
 
     // 큰 옵셔널 비교식을 작은 판정으로 나눠 Swift 컴파일러의 타입 추론 부담을 줄입니다.
     static func requiresCustomClipRendering(_ clip: EditClip) -> Bool {
+        if clip.subjectMosaic != nil || clip.subjectReframe != nil || clip.stabilization != nil || clip.compoundAppearance?.isEmpty == false { return true }
         if clip.advancedMask != nil || clip.advancedChroma != nil || clip.automaticCutout != nil {
             return true
         }

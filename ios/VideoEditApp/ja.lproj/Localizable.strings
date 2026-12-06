@@ -2968,3 +2968,109 @@
 "ui.tutorial_text_detail" = "テキスト追加画面でSRTの読み込み・書き出し、自動字幕や翻訳を利用できます。タイムラインでテキストを選び、スタイルやアニメーションを変更します。";
 "ui.tutorial_audio_detail" = "オーディオ追加で音楽・効果音・録音・ファイルを選びます。音声生成は端末で利用可能な音声を使用します。元の音声はリンク状態を確認して分離できます。";
 "ui.tutorial_step_motion_value" = "キー編集を開き、2つ目のキーの位置やサイズを1つ目と異なる値にして確定します。";
+"editor.p1.multi_select" = "複数クリップを選択";
+"editor.p1.select_adjacent" = "タイムラインの連続したクリップをタップしてください。元の素材と内部編集は保持されます。";
+"editor.p1.merge" = "クリップを結合";
+"editor.p1.compound" = "結合クリップ";
+"editor.p1.edit_members" = "内部クリップを編集";
+"editor.p1.ungroup" = "結合を解除";
+"editor.p1.advanced_tools" = "高度な編集ツール";
+"editor.p1.auto_mosaic" = "顔の自動モザイク";
+"editor.p1.mosaic_pixels" = "ピクセルモザイク";
+"editor.p1.mosaic_blur" = "顔ぼかし";
+"editor.p1.auto_reframe" = "自動リフレーム";
+"editor.p1.stabilization" = "手ぶれ補正";
+"editor.p1.no_subject" = "解析可能な被写体が見つかりませんでした。";
+"editor.p1.review_mosaic" = "自動検出で顔を見落とすことがあります。書き出す前に全編を確認してください。";
+"editor.p1.luma_waveform" = "元映像の輝度波形（SDR）";
+"editor.p1.vectorscope" = "元映像のベクトルスコープ（SDR）";
+"editor.p1.a_i_noise" = "AI 音声ノイズ除去";
+"editor.p1.speech_residual" = "音声低減の残差信号（実験的）";
+"editor.p1.needs_clear_tracking" = "派生メディアを作成する前に自動追跡と手ぶれ補正を解除してください。";
+"editor.p1.frame_interpolation" = "フレーム補間";
+"editor.p1.frame_blend" = "フレームブレンド (SDR/HLG/PQ)";
+"editor.p1.blend_unsupported" = "対応するSDR、HLG、PQ動画と元より高いフレームレートを選択してください。";
+"editor.p1.multicam" = "マルチカムを作成";
+"editor.p1.multicam_description" = "選択した2〜4本の動画を共通の撮影区間に同期します。タイムラインは短くなります。";
+"editor.p1.sync_audio" = "音声で自動同期";
+"editor.p1.sync_manual" = "現在のトリム開始点で同期";
+"editor.p1.sync_failed" = "同期できませんでした。同じ場面の開始点を合わせて手動同期してください。";
+"editor.p1.multicam_reference" = "マルチカム基準音声";
+"editor.p1.camera" = "カメラ %lld";
+"editor.p1.switch_camera" = "再生ヘッドでカメラ切替";
+"editor.p1.move_playhead" = "カメラを切り替える区間に再生ヘッドを移動してください。";
+"editor.p1.pick_target" = "被写体を手動選択";
+"editor.p1.pick_target_hint" = "最初のフレームで被写体をタップするか領域をドラッグします。追跡失敗区間は画面全体を覆います。";
+"editor.p1.source_color_tags" = "元の色空間と伝達特性";
+
+"editor.p1.mosaic_settings" = "モザイク設定";
+
+"editor.p1.mosaic_strength" = "モザイクの強さ";
+
+"editor.p1.mosaic_padding" = "対象の余白";
+
+"editor.p1.review_gaps" = "追跡失敗区間（全画面保護）";
+
+"editor.p1.no_gaps" = "検出された失敗区間なし。書き出し前にすべての対象を確認してください。";
+
+"editor.p1.reframe_target_hint" = "元の時刻を選び、対象を1つ囲んでください。";
+
+"editor.p1.multiple_targets_hint" = "元の時刻を選び、最大8個の対象を囲んでください。";
+
+"editor.p1.hdr_code_scope" = "HDRソースY′波形（10ビットコード値）";
+
+"editor.p1.hdr_chroma_scope" = "HDRソースCb/Crベクトルスコープ（10ビット）";
+
+"editor.p1.hdr_scope_unavailable" = "このフレームのHDRソーススコープは利用できません。";
+
+"editor.p1.multicam_monitor" = "マルチカムモニター";
+
+"editor.p1.trim_compound" = "複合クリップ範囲をトリム";
+
+"editor.p1.speech_pair" = "音声＋残差信号を分離（近似）";
+
+"editor.p1.optical_flow" = "オプティカルフロー（試験的・ブレンド代替）";
+
+"editor.p1.compound_appearance" = "複合クリップの効果とキーフレーム";
+
+"editor.p1.ungroup_style_warning" = "グループ解除で全体の効果とキーフレームが消去されます。個々の編集は維持されます。";
+
+"editor.p1.interpolation_curve" = "補間曲線";
+
+"editor.p1.reframe_key" = "構図キーフレーム設定";
+
+"editor.p1.reframe_key_list" = "構図キーフレーム";
+
+"editor.p1.clear_reframe_keys" = "手動構図キーをリセット";
+
+"editor.p1.reframe_key_hint" = "時刻と構図の中心を選択してください。手動キーは解除まで自動構図を上書きします。";
+
+"editor.p1.alignment_hint" = "カメラ1を基準に各カメラの秒単位のずれを調整します。微調整は1msずつです。";
+
+"editor.p1.stabilization_settings" = "手ぶれ補正設定";
+
+"editor.p1.stabilization_crop" = "クロップ拡大";
+
+"editor.p1.perspective" = "遠近補正";
+
+"editor.p1.rolling_shutter" = "ローリングシャッター補正";
+
+"editor.p1.stabilization_hint" = "補正をオフにすると元と比較できます。境界保護のため自動で拡大する場合があります。";
+
+"editor.p1.hdr_pq10" = "HDR PQ (10ビット)";
+
+"editor.p1.hdr_pq_description" = "PQ出力はBT.2020 10ビットHEVCです。Dolby Visionの動的メタデータはコピーされません。";
+
+"editor.p1.pq_nits_scope" = "PQ信号輝度（nit、対数）";
+
+"editor.p1.hlg_nits_scope" = "HLG輝度（1000nit基準、対数）";
+
+"editor.p1.peak_nits" = "サンプル最大 (nit)";
+
+"editor.p1.average_nits" = "サンプル平均 (nit)";
+
+"editor.p1.sync_timecode" = "埋め込みタイムコード同期";
+
+"editor.p1.inspect_frame" = "プレビューでフレームを確認";
+
+"editor.p1.inspect_frame_hint" = "保存済みモザイクを表示します。未適用の設定は破棄されます。";

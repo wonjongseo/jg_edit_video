@@ -2968,3 +2968,109 @@
 "ui.tutorial_text_detail" = "在文字添加界面使用 SRT 导入导出、自动字幕及翻译。在时间轴选择已创建文字后调整样式与动画。";
 "ui.tutorial_audio_detail" = "在添加音频中选择音乐、音效、录音或文件。语音生成使用设备可用音色。检查原音频连接后可分离。";
 "ui.tutorial_step_motion_value" = "打开关键帧编辑，将第二帧的位置或大小设为与第一帧不同并确认。";
+"editor.p1.multi_select" = "选择多个片段";
+"editor.p1.select_adjacent" = "点击时间线上的连续片段。保留原始素材和内部编辑。";
+"editor.p1.merge" = "合并片段";
+"editor.p1.compound" = "合并片段组";
+"editor.p1.edit_members" = "编辑内部片段";
+"editor.p1.ungroup" = "解除合并";
+"editor.p1.advanced_tools" = "高级编辑工具";
+"editor.p1.auto_mosaic" = "自动人脸马赛克";
+"editor.p1.mosaic_pixels" = "像素马赛克";
+"editor.p1.mosaic_blur" = "人脸模糊";
+"editor.p1.auto_reframe" = "自动重新构图";
+"editor.p1.stabilization" = "视频防抖";
+"editor.p1.no_subject" = "未找到可分析的主体。";
+"editor.p1.review_mosaic" = "自动检测可能漏掉人脸。导出前请检查整个视频。";
+"editor.p1.luma_waveform" = "原始亮度波形（SDR）";
+"editor.p1.vectorscope" = "原始矢量示波器（SDR）";
+"editor.p1.a_i_noise" = "AI 语音降噪";
+"editor.p1.speech_residual" = "减弱语音后的残余音频（实验性）";
+"editor.p1.needs_clear_tracking" = "创建衍生媒体前请关闭自动跟踪和防抖。";
+"editor.p1.frame_interpolation" = "帧插值";
+"editor.p1.frame_blend" = "帧混合 (SDR/HLG/PQ)";
+"editor.p1.blend_unsupported" = "请选择受支持的 SDR、HLG 或 PQ 视频及高于源帧率的帧率。";
+"editor.p1.multicam" = "创建多机位";
+"editor.p1.multicam_description" = "将所选2至4段视频同步至共同拍摄区间。时间线将缩短。";
+"editor.p1.sync_audio" = "自动音频同步";
+"editor.p1.sync_manual" = "按当前裁剪起点同步";
+"editor.p1.sync_failed" = "无法同步。请对齐同一事件的裁剪起点并使用手动同步。";
+"editor.p1.multicam_reference" = "多机位参考音频";
+"editor.p1.camera" = "机位 %lld";
+"editor.p1.switch_camera" = "在播放头切换机位";
+"editor.p1.move_playhead" = "将播放头移动到要切换机位的位置。";
+"editor.p1.pick_target" = "手动选择主体";
+"editor.p1.pick_target_hint" = "在首帧点击主体或拖动区域。跟踪丢失时遮挡整帧。";
+"editor.p1.source_color_tags" = "原始色彩空间与传输特性";
+
+"editor.p1.mosaic_settings" = "马赛克设置";
+
+"editor.p1.mosaic_strength" = "马赛克强度";
+
+"editor.p1.mosaic_padding" = "目标边距";
+
+"editor.p1.review_gaps" = "跟踪失败区间（全画面保护）";
+
+"editor.p1.no_gaps" = "未检测到失败区间。导出前请检查所有目标。";
+
+"editor.p1.reframe_target_hint" = "选择源时间并框选一个目标。";
+
+"editor.p1.multiple_targets_hint" = "选择源时间并框选最多八个目标。";
+
+"editor.p1.hdr_code_scope" = "HDR 源 Y′ 波形（10 位码值）";
+
+"editor.p1.hdr_chroma_scope" = "HDR 源 Cb/Cr 矢量示波器（10 位）";
+
+"editor.p1.hdr_scope_unavailable" = "此帧的原生 HDR 示波器不可用。";
+
+"editor.p1.multicam_monitor" = "多机位监视器";
+
+"editor.p1.trim_compound" = "修剪复合片段范围";
+
+"editor.p1.speech_pair" = "分离语音与残余信号（近似）";
+
+"editor.p1.optical_flow" = "光流插帧（实验性，混合作为回退）";
+
+"editor.p1.compound_appearance" = "复合片段效果与关键帧";
+
+"editor.p1.ungroup_style_warning" = "取消编组将移除组级效果与关键帧，保留成员编辑。";
+
+"editor.p1.interpolation_curve" = "插值曲线";
+
+"editor.p1.reframe_key" = "设置构图关键帧";
+
+"editor.p1.reframe_key_list" = "构图关键帧";
+
+"editor.p1.clear_reframe_keys" = "清除手动构图关键帧";
+
+"editor.p1.reframe_key_hint" = "选择时间并框选构图中心；清除前手动关键帧覆盖自动构图。";
+
+"editor.p1.alignment_hint" = "以机位1为基准调整各机位偏移（秒），微调按钮每次1毫秒。";
+
+"editor.p1.stabilization_settings" = "防抖设置";
+
+"editor.p1.stabilization_crop" = "裁剪缩放";
+
+"editor.p1.perspective" = "透视校正";
+
+"editor.p1.rolling_shutter" = "滚动快门校正";
+
+"editor.p1.stabilization_hint" = "关闭校正可与原片比较。为保护边缘，裁剪缩放可能自动增大。";
+
+"editor.p1.hdr_pq10" = "HDR PQ（10位）";
+
+"editor.p1.hdr_pq_description" = "PQ输出使用BT.2020 10位HEVC，不复制Dolby Vision动态元数据。";
+
+"editor.p1.pq_nits_scope" = "PQ 信号亮度（nit，对数）";
+
+"editor.p1.hlg_nits_scope" = "HLG 亮度（1000 nit 参考，对数）";
+
+"editor.p1.peak_nits" = "采样峰值 (nit)";
+
+"editor.p1.average_nits" = "采样平均 (nit)";
+
+"editor.p1.sync_timecode" = "嵌入时间码同步";
+
+"editor.p1.inspect_frame" = "在预览中检查帧";
+
+"editor.p1.inspect_frame_hint" = "打开已保存的马赛克预览，放弃未应用的设置。";

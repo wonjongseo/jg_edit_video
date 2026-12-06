@@ -576,31 +576,61 @@ struct TimelineMainSegment: Identifiable {
 }
 
 // 프로젝트는 놓는 순간에만 변경하고, 이동 중에는 순서 및 연결 음성의 표시 좌표만 계산합니다.
+struct TimelineMainLaneEntry: Identifiable {
+    let id: UUID
+    let members: [TimelineMainSegment]
+    let collapsed: Bool
+}
+
 struct TimelineMainReorderPlan {
     let source: Int
+    let sourceEnd: Int
     let target: Int
     let duration: Double
     let delta: Double
 
-    static func make(segments: [TimelineMainSegment], source: Int, delta: Double) -> Self? {
+    var movingRange: ClosedRange<Int> { source...sourceEnd }
+
+    // 연결된 복합 클립은 단일 이동 단위로 취급한다. 일반 탐색은 이진 검색 유지.
+    static func make(segments: [TimelineMainSegment], source: Int, delta: Double, internalGroup: UUID? = nil) -> Self? {
         guard segments.indices.contains(source), delta.isFinite else { return nil }
-        let item = segments[source]
-        let center = item.start + item.clip.duration / 2 + delta
+        func groupRange(_ index: Int) -> ClosedRange<Int> {
+            guard let group = segments[index].clip.compoundGroupID else { return index...index }
+            var lower = index, upper = index
+            while lower > 0 && segments[lower - 1].clip.compoundGroupID == group { lower -= 1 }
+            while upper + 1 < segments.count && segments[upper + 1].clip.compoundGroupID == group { upper += 1 }
+            return lower...upper
+        }
+        func unit(_ index: Int) -> ClosedRange<Int> {
+            if let internalGroup, segments[index].clip.compoundGroupID == internalGroup { return index...index }
+            return groupRange(index)
+        }
+        let range = unit(source)
+        let first = segments[range.lowerBound], last = segments[range.upperBound]
+        let length = last.start + last.clip.duration - first.start
+        let center = first.start + length / 2 + delta
         var low = 0, high = segments.count
         while low < high {
             let mid = (low + high) / 2
-            let other = segments[mid]
-            if other.start + other.clip.duration / 2 < center { low = mid + 1 } else { high = mid }
+            let other = unit(mid)
+            let start = segments[other.lowerBound].start
+            let end = segments[other.upperBound].start + segments[other.upperBound].clip.duration
+            if (start + end) / 2 < center { low = other.upperBound + 1 }
+            else { high = other.lowerBound }
         }
-        // 원래 배열에서 드래그 대상 자신을 제외한 삽입 인덱스입니다.
-        let target = min(segments.count - 1, max(0, low - (low > source ? 1 : 0)))
-        return Self(source: source, target: target, duration: item.clip.duration, delta: delta)
+        let count = range.count
+        var target = min(segments.count - count, max(0, low - (low > range.upperBound ? count : 0)))
+        if let internalGroup, segments[source].clip.compoundGroupID == internalGroup {
+            let bounds = groupRange(source)
+            target = min(bounds.upperBound,max(bounds.lowerBound,target))
+        }
+        return Self(source: range.lowerBound, sourceEnd: range.upperBound, target: target, duration: length, delta: delta)
     }
 
     func offset(index: Int) -> Double {
-        if index == source { return delta }
+        if movingRange.contains(index) { return delta }
         if target < source, (target..<source).contains(index) { return duration }
-        if target > source, (source+1...target).contains(index) { return -duration }
+        if target > source, (sourceEnd+1...target+movingRange.count-1).contains(index) { return -duration }
         return 0
     }
 

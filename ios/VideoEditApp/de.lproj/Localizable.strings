@@ -2968,3 +2968,109 @@
 "ui.tutorial_text_detail" = "Nutze SRT-Import/Export, automatische Untertitel und Übersetzung in der Texterstellung. Wähle Text in der Zeitleiste, um Stil und Animation zu ändern.";
 "ui.tutorial_audio_detail" = "Wähle Musik, Effekte, Aufnahme oder Dateien. Sprachgenerierung nutzt verfügbare Gerätestimmen. Prüfe die Verknüpfung, bevor du Originalton trennst.";
 "ui.tutorial_step_motion_value" = "Öffne den Keyframe-Editor, ändere Position oder Größe des zweiten gegenüber dem ersten Key und bestätige.";
+"editor.p1.multi_select" = "Mehrere Clips auswählen";
+"editor.p1.select_adjacent" = "Benachbarte Timeline-Clips antippen. Originale und interne Bearbeitungen bleiben erhalten.";
+"editor.p1.merge" = "Clips verbinden";
+"editor.p1.compound" = "Verbundclips";
+"editor.p1.edit_members" = "Interne Clips bearbeiten";
+"editor.p1.ungroup" = "Verbund auflösen";
+"editor.p1.advanced_tools" = "Erweiterte Bearbeitung";
+"editor.p1.auto_mosaic" = "Automatisches Gesichtsmosaik";
+"editor.p1.mosaic_pixels" = "Pixelmosaik";
+"editor.p1.mosaic_blur" = "Gesichtsunschärfe";
+"editor.p1.auto_reframe" = "Automatische Bildanpassung";
+"editor.p1.stabilization" = "Videostabilisierung";
+"editor.p1.no_subject" = "Kein analysierbares Motiv gefunden.";
+"editor.p1.review_mosaic" = "Die automatische Erkennung kann Gesichter übersehen. Prüfen Sie das gesamte Video vor dem Export.";
+"editor.p1.luma_waveform" = "Quell-Luminanz-Wellenform (SDR)";
+"editor.p1.vectorscope" = "Quell-Vektorskop (SDR)";
+"editor.p1.a_i_noise" = "KI-Sprachentrauschung";
+"editor.p1.speech_residual" = "Sprachreduziertes Restsignal (experimentell)";
+"editor.p1.needs_clear_tracking" = "Automatische Verfolgung und Stabilisierung vor dem Erzeugen abgeleiteter Medien entfernen.";
+"editor.p1.frame_interpolation" = "Frame-Interpolation";
+"editor.p1.frame_blend" = "Frame-Überblendung (SDR/HLG/PQ)";
+"editor.p1.blend_unsupported" = "Unterstütztes SDR-, HLG- oder PQ-Video und höhere Bildrate als die Quelle wählen.";
+"editor.p1.multicam" = "Multicam erstellen";
+"editor.p1.multicam_description" = "2–4 ausgewählte Videos zu einem gemeinsamen Abschnitt synchronisieren. Die Timeline wird kürzer.";
+"editor.p1.sync_audio" = "Automatische Audiosynchronisierung";
+"editor.p1.sync_manual" = "An aktuellen Trimmanfängen synchronisieren";
+"editor.p1.sync_failed" = "Synchronisierung fehlgeschlagen. Dasselbe Ereignis trimmen und manuell synchronisieren.";
+"editor.p1.multicam_reference" = "Multicam-Referenzton";
+"editor.p1.camera" = "Kamera %lld";
+"editor.p1.switch_camera" = "Kamera am Abspielkopf wechseln";
+"editor.p1.move_playhead" = "Abspielkopf zum gewünschten Kamerawechsel verschieben.";
+"editor.p1.pick_target" = "Motiv manuell auswählen";
+"editor.p1.pick_target_hint" = "Motiv im ersten Frame antippen oder Bereich ziehen. Bei verlorenem Tracking wird das ganze Bild verdeckt.";
+"editor.p1.source_color_tags" = "Quellfarbraum und Transferkennungen";
+
+"editor.p1.mosaic_settings" = "Mosaik-Einstellungen";
+
+"editor.p1.mosaic_strength" = "Mosaikstärke";
+
+"editor.p1.mosaic_padding" = "Zielrand";
+
+"editor.p1.review_gaps" = "Trackinglücken (Vollbildschutz)";
+
+"editor.p1.no_gaps" = "Keine erkannten Lücken. Vor dem Export alle Ziele prüfen.";
+
+"editor.p1.reframe_target_hint" = "Quellzeit wählen und ein Ziel markieren.";
+
+"editor.p1.multiple_targets_hint" = "Quellzeit wählen und bis zu acht Ziele markieren.";
+
+"editor.p1.hdr_code_scope" = "HDR-Y′-Waveform (10-Bit-Codewerte)";
+
+"editor.p1.hdr_chroma_scope" = "HDR-Cb/Cr-Vektorskop (10 Bit)";
+
+"editor.p1.hdr_scope_unavailable" = "Native HDR-Scopes für dieses Bild nicht verfügbar.";
+
+"editor.p1.multicam_monitor" = "Multicam-Monitor";
+
+"editor.p1.trim_compound" = "Verbundclip-Bereich trimmen";
+
+"editor.p1.speech_pair" = "Sprache und Restsignal trennen (Näherung)";
+
+"editor.p1.optical_flow" = "Optischer Fluss (experimentell, Überblendung als Ersatz)";
+
+"editor.p1.compound_appearance" = "Verbundeffekte und Keyframes";
+
+"editor.p1.ungroup_style_warning" = "Aufheben entfernt Gruppeneffekte und Keyframes; Einzelbearbeitungen bleiben erhalten.";
+
+"editor.p1.interpolation_curve" = "Interpolationskurve";
+
+"editor.p1.reframe_key" = "Bildausschnitt-Keyframe setzen";
+
+"editor.p1.reframe_key_list" = "Bildausschnitt-Keyframes";
+
+"editor.p1.clear_reframe_keys" = "Manuelle Bildausschnitt-Keys zurücksetzen";
+
+"editor.p1.reframe_key_hint" = "Zeit und Bildmitte wählen; manuelle Keys ersetzen die Automatik bis zum Zurücksetzen.";
+
+"editor.p1.alignment_hint" = "Kameras relativ zu Kamera 1 in Sekunden einstellen; Feinjustierung je 1 ms.";
+
+"editor.p1.stabilization_settings" = "Stabilisierungseinstellungen";
+
+"editor.p1.stabilization_crop" = "Zuschnitt-Zoom";
+
+"editor.p1.perspective" = "Perspektivkorrektur";
+
+"editor.p1.rolling_shutter" = "Rolling-Shutter-Korrektur";
+
+"editor.p1.stabilization_hint" = "Korrektur zum Vergleich ausschalten; der Sicherheitszuschnitt kann automatisch steigen.";
+
+"editor.p1.hdr_pq10" = "HDR PQ (10 Bit)";
+
+"editor.p1.hdr_pq_description" = "PQ-Ausgabe nutzt BT.2020 HEVC 10 Bit; dynamische Dolby-Vision-Metadaten werden nicht kopiert.";
+
+"editor.p1.pq_nits_scope" = "PQ-Signalleuchtdichte (Nit, log)";
+
+"editor.p1.hlg_nits_scope" = "HLG-Leuchtdichte (1000-Nit-Referenz, log)";
+
+"editor.p1.peak_nits" = "Stichprobenmaximum (Nit)";
+
+"editor.p1.average_nits" = "Stichprobenmittel (Nit)";
+
+"editor.p1.sync_timecode" = "Per eingebettetem Timecode synchronisieren";
+
+"editor.p1.inspect_frame" = "Frame in Vorschau prüfen";
+
+"editor.p1.inspect_frame_hint" = "Öffnet die gespeicherte Mosaikvorschau; ungespeicherte Einstellungen verfallen.";

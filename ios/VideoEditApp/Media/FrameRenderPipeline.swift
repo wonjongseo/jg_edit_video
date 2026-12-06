@@ -108,6 +108,15 @@ enum FrameRenderPipeline {
                                               intensity: intensity, timelineTime: time)
         }
         image = image.cropped(to: sourceBounds)
+        let sourceTime = clip.start + local * min(10, max(0.25, clip.speed))
+        if let analysis = clip.subjectMosaic {
+            image = trackedMosaic(image, analysis: analysis, file: clip.fileName, time: sourceTime)
+        }
+        var rawWarp: CameraWarp?
+        if plane.pip == nil, let motion = clip.stabilization, motion.sourceFile == clip.fileName, let warp = motion.warp(at:sourceTime) {
+            rawWarp = warp
+            image = cameraWarp(image, warp:warp, bounds:sourceBounds)
+        }
         let flipSource = CGAffineTransform(translationX: 0, y: sourceBounds.height).scaledBy(x: 1, y: -1)
         let flipCanvas = CGAffineTransform(translationX: 0, y: bounds.height).scaledBy(x: 1, y: -1)
         let canvasClip = canvasOverrides[plane.clip.id] ?? plane.clip
@@ -128,17 +137,111 @@ enum FrameRenderPipeline {
                 if cropPlacement != nil { cropPlacement = rect }
             }
         }
-        image = image.transformed(by: flipSource.concatenating(transform).concatenating(flipCanvas))
+        let sourceToCanvas = flipSource.concatenating(transform).concatenating(flipCanvas)
+        var subjectTransform = sourceToCanvas
+        image = image.transformed(by: sourceToCanvas)
         if let placement = cropPlacement {
             // 키프레임/전환이 적용되기 전에 물리적으로 잘라내므로 잘린 픽셀이 다시 보이지 않습니다.
             let cropBounds = CGRect(x: placement.minX, y: bounds.height - placement.maxY,
                                     width: placement.width, height: placement.height)
             image = image.cropped(to: cropBounds)
         }
+        if plane.pip == nil {
+            if let motion = clip.stabilization, motion.enabled != false, motion.strength > 0, motion.sourceFile == clip.fileName {
+                let correction = motion.correction(at: sourceTime)
+                let a = CGPoint.zero.applying(sourceToCanvas)
+                let b = CGPoint(x: correction.x * sourceBounds.width,
+                                y: correction.y * sourceBounds.height).applying(sourceToCanvas)
+                let extent = image.extent
+                let factor = CGFloat(max(1, motion.zoom))
+                if extent.width > 0, extent.height > 0 {
+                    let dx = min(extent.width * (factor - 1) / 2, max(-extent.width * (factor - 1) / 2, b.x - a.x))
+                    let dy = min(extent.height * (factor - 1) / 2, max(-extent.height * (factor - 1) / 2, b.y - a.y))
+                    let sign: Double = sourceToCanvas.a * sourceToCanvas.d - sourceToCanvas.b * sourceToCanvas.c < 0 ? -1 : 1
+                    let angle = CGFloat(motion.rotation(at: sourceTime) * sign)
+                    let c = abs(cos(angle)), s = abs(sin(angle))
+                    // Fit the inverse-rotated viewport, including translation, inside the crop.
+                    let fitX = (c * extent.width + s * extent.height + 2 * (c * abs(dx) + s * abs(dy))) / extent.width
+                    let fitY = (s * extent.width + c * extent.height + 2 * (s * abs(dx) + c * abs(dy))) / extent.height
+                    let zoom = max(factor, max(fitX, fitY))
+                    let adjust = CGAffineTransform(translationX: -extent.midX, y: -extent.midY)
+                        .concatenating(CGAffineTransform(rotationAngle: angle))
+                        .concatenating(CGAffineTransform(scaleX: zoom, y: zoom))
+                        .concatenating(CGAffineTransform(translationX: extent.midX + dx, y: extent.midY + dy))
+                    image = image.transformed(by: adjust).cropped(to: extent)
+                    subjectTransform = subjectTransform.concatenating(adjust)
+                }
+            }
+            if let analysis = clip.subjectReframe, analysis.sourceFile == clip.fileName {
+                let subject = analysis.center(at: sourceTime).map {
+                    let point = rawWarp?.mapped($0) ?? $0
+                    return CGPoint(x: point.x * sourceBounds.width, y: point.y * sourceBounds.height).applying(subjectTransform)
+                } ?? CGPoint(x: image.extent.midX, y: image.extent.midY)
+                image = subjectFill(image, subject: subject, bounds: bounds)
+            }
+        }
         if let mode = plane.clip.automaticCutout {
             image = cutout?(image, mode, cutoutQuality) ?? AutomaticCutoutRenderer.apply(image, mode: mode, quality: cutoutQuality)
         }
         return image
+    }
+
+    private static let rowCorrectionKernel = CIWarpKernel(source: """
+    kernel vec2 rowCorrection(float width, float height, float dx, float dy) {
+        vec2 p = destCoord();
+        float t = clamp(p.y / height,0.0,1.0);
+        float shape = 1.0-(2.0*t-1.0)*(2.0*t-1.0);
+        return p - vec2(dx*width,dy*height)*shape;
+    }
+    """)
+
+    static func cameraWarp(_ input: CIImage, warp: CameraWarp, bounds: CGRect) -> CIImage {
+        guard bounds.width>0,bounds.height>0 else { return input }
+        var output = input
+        if warp.row != .zero, let kernel = rowCorrectionKernel {
+            let margin = max(abs(warp.row.x*bounds.width),abs(warp.row.y*bounds.height)) + 2
+            if let corrected = kernel.apply(extent:bounds,roiCallback:{ _, rect in rect.insetBy(dx:-margin,dy:-margin) },
+                image:output.clampedToExtent(),arguments:[bounds.width,bounds.height,warp.row.x,warp.row.y]) {
+                output = corrected.cropped(to:bounds)
+            }
+        }
+        let p = warp.targetCorners.map { CIVector(x:bounds.minX+$0.x*bounds.width,y:bounds.minY+$0.y*bounds.height) }
+        return output.applyingFilter("CIPerspectiveTransform",parameters:[
+            "inputBottomLeft":p[0],"inputBottomRight":p[1],"inputTopRight":p[2],"inputTopLeft":p[3]
+        ]).cropped(to:bounds)
+    }
+
+    private static func trackedMosaic(_ image: CIImage, analysis: SubjectMotionAnalysis, file: String, time: Double) -> CIImage {
+        let extent = image.extent
+        let boxes = analysis.sourceFile == file ? analysis.privacyBoxes(at: time) : nil
+        let padding = CGFloat(max(0.2, analysis.padding))
+        let regions = boxes?.map { box in
+            CGRect(x: extent.minX + box.minX * extent.width, y: extent.minY + box.minY * extent.height,
+                   width: box.width * extent.width, height: box.height * extent.height)
+                .insetBy(dx: -box.width * extent.width * padding, dy: -box.height * extent.height * padding)
+                .intersection(extent)
+        } ?? [extent]
+        let valid = regions.filter { !$0.isNull && !$0.isEmpty }
+        var result = image
+        for region in valid.isEmpty ? [extent] : valid {
+            let size = max(16, min(region.width, region.height) * CGFloat(max(0.3, analysis.strength)) / 3)
+            let obscured = analysis.blur
+                ? image.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: size * 1.6])
+                : image.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: size])
+            result = obscured.cropped(to: region).composited(over: result)
+        }
+        return result.cropped(to: extent)
+    }
+
+    private static func subjectFill(_ image: CIImage, subject: CGPoint, bounds: CGRect) -> CIImage {
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0, bounds.width > 0, bounds.height > 0 else { return image }
+        let factor = max(bounds.width / extent.width, bounds.height / extent.height)
+        let scaled = extent.applying(CGAffineTransform(scaleX: factor, y: factor))
+        let x = min(bounds.minX - scaled.minX, max(bounds.maxX - scaled.maxX, bounds.midX - subject.x * factor))
+        let y = min(bounds.minY - scaled.minY, max(bounds.maxY - scaled.maxY, bounds.midY - subject.y * factor))
+        return image.transformed(by: CGAffineTransform(scaleX: factor, y: factor)
+            .concatenating(CGAffineTransform(translationX: x, y: y))).cropped(to: bounds)
     }
 
     static func coverImage(_ source: CIImage, plane: FramePlane, bounds: CGRect, time: Double? = nil,
@@ -194,6 +297,32 @@ enum FrameRenderPipeline {
             .composited(over: CIImage(color: .black).cropped(to: bounds)).cropped(to: bounds)
     }
 
+    // 그룹 내부 전환이 끝난 합성 영상에 전체 효과와 그룹 좌표 모션을 적용한다.
+    // 자막/PIP는 독립 타임라인이므로 그룹 스타일의 영향을 받지 않는다.
+    static func compoundImage(_ source: CIImage, span: CompoundRenderSpan, time: Double, bounds: CGRect) -> CIImage {
+        let progress = span.progress(at: time)
+        let style = span.appearance
+        var output = source
+        if let effect = style.effect {
+            output = VideoEffectRenderer.apply(effect, image: output, bounds: bounds,
+                time: progress*span.duration, duration: span.duration, intensity: style.intensity,
+                timelineTime: progress*span.duration)
+        }
+        if !style.motion.isEmpty {
+            var pose = style.value(at: progress)
+            pose.scale = min(8,max(0.05,pose.scale))
+            pose.opacity = min(1,max(0,pose.opacity))
+            output = output.transformed(by: MainVisualMotion.objectTransform(pose, box: bounds,
+                center: CGPoint(x: bounds.minX + pose.position.x*bounds.width,
+                                y: bounds.minY + (1-pose.position.y)*bounds.height), baseScale: 1))
+            if pose.opacity < 1 {
+                output = output.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0,y: 0,z: 0,w: pose.opacity)])
+            }
+            output = output.composited(over: CIImage(color: .black).cropped(to: bounds))
+        }
+        return output.cropped(to: bounds)
+    }
+
     static func render(scene: FrameInstruction, time: Double, bounds: CGRect,
                        colorOverrides: [UUID: ResolvedPreviewColor] = [:], canvasOverrides: [UUID: EditClip] = [:], pipOverrides: [UUID: VideoLayer] = [:], motionPreviewTime: Double? = nil, sourceImage: (FramePlane) -> CIImage?) throws -> CIImage {
         guard let main = scene.mainPlane,
@@ -208,12 +337,20 @@ enum FrameRenderPipeline {
                                colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime:motionPreviewTime)
         }
         if let transition = scene.transition {
-            let other = mainImage(CIImage(cgImage: try transition.heldFrame.image()), plane: transition.other, time: time, bounds: bounds,
+            var other = mainImage(CIImage(cgImage: try transition.heldFrame.image()), plane: transition.other, time: time, bounds: bounds,
                                   colorOverrides: colorOverrides, canvasOverrides: canvasOverrides)
+            let shared = scene.mainCompound != nil && scene.mainCompound?.id == scene.otherCompound?.id
+            if !shared {
+                if let span = scene.mainCompound { output = compoundImage(output, span: span, time: time, bounds: bounds) }
+                if let span = scene.otherCompound { other = compoundImage(other, span: span, time: time, bounds: bounds) }
+            }
             output = TransitionRenderer.render(transition.kind,
                 from: transition.primaryIsIncoming ? other : output,
                 to: transition.primaryIsIncoming ? output : other,
                 bounds: bounds, progress: transition.progress(at: time))
+            if shared, let span = scene.mainCompound { output = compoundImage(output, span: span, time: time, bounds: bounds) }
+        } else if let span = scene.mainCompound {
+            output = compoundImage(output, span: span, time: time, bounds: bounds)
         }
         // PIP/자막/스티커는 전환된 메인 영상 위에 그대로 합성합니다.
         for plane in scene.pipPlanes {
