@@ -539,3 +539,7 @@
 ## 2026-12-06 — QA-55 Apple P1 컴파일 회귀 (v1.1.120)
 - 사용자 Xcode 14개 오류 보고. CoreMedia 인자명 누락은 SDK 시그니처와 불일치 확인; 나머지는 튜토리얼 멤버 및 연쇄 키 입력 타입 추론 오류. 원격 main의 FrameTutorial 파일 등록은 존재하며 Xcode 캐시 원인은 미확정. 기존 EditorView/Theme 컴파일 단위로 접근 선언을 이동하고 KeyPress 타입을 명시.
 - Linux 정적 전체 회귀 및 실제 RNNoise C 추론 재검증. Apple SDK/Xcode 실행 환경 없음. 실제 iPhone/iPad/Mac Catalyst Full/Lite clean build 및 튜토리얼 실습/키보드 동작 확인 필요.
+
+### 병합 클립 공통 편집 추가 회귀 (2026-12-06)
+- 분할 내부/경계·그룹 애니메이션 연속성·JSON 왕복, 서로 다른 자식 배속·후속 커서/레이어 리플·그룹 게인과 원본 음량 키·공통 합성 오디오 입력·잠금·단일 멤버 유지/해제에 대한 XCTest 및 연결 검사 추가.
+- 정적 회귀 로컬 실행 및 Apple Development Lite SDK 빌드/시뮬레이터 XCTest를 작업 브랜치에서 실행하도록 CI 구성. 정적 결과와 XCTest 결과는 해당 커밋의 GitHub Actions에서 각각 확인한다. 실제 iPhone/iPad/Mac 외곽 조작, 렌더 프레임/음량 청취 및 성능은 이 환경에서 실기기 검증할 수 없다.

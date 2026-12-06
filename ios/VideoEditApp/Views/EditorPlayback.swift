@@ -355,6 +355,10 @@ extension EditorView {
     // 나머지 상세 도구의 선택 구간 및 페이드 미리 듣기 제한은 유지합니다.
     var detailPlaybackRange: ClosedRange<Double>? {
         if let range = fadeAuditionRange { return range }
+        if let draft = compoundAdjustment, let first = draft.original.first {
+            let start = clipStart(first)
+            return start...(start + draft.original.reduce(0.0) { $0+$1.duration })
+        }
         if let draft = advancedVisualDraft {
             if advancedVisualTab == .animation {
                 return draft.animationPreviewRange(in: editorProject.mainClipIndex)
@@ -631,6 +635,9 @@ extension EditorView {
         let buildingCanvasRevision = canvasDraft == nil ? nil : canvasRevision
         let soloID = audioTimelineTool == .fade ? audioSoloPreviewCueID : nil
         var snapshot = project
+        if let draft = compoundAdjustment, !draft.isSpeed {
+            _ = snapshot.setCompoundGain(draft.group, gain: draft.value)
+        }
         if compoundInternalGroup != nil {
             snapshot.overlays = []; snapshot.videoLayers = []; snapshot.cues = []
             snapshot.titleOverlay = nil; snapshot.sparkleOverlay = nil; snapshot.musicFile = nil
@@ -652,7 +659,10 @@ extension EditorView {
         if let draft = advancedVisualDraft { snapshot = draft.applying(to:snapshot) }
         if let group = compoundInternalGroup {
             for index in snapshot.clips.indices {
-                if snapshot.clips[index].compoundGroupID == group { snapshot.clips[index].compoundAppearance = nil }
+                if snapshot.clips[index].compoundGroupID == group {
+                    snapshot.clips[index].compoundAppearance = nil
+                    snapshot.clips[index].compoundAudioGain = nil
+                }
                 if index + 1 < snapshot.clips.count,
                    (snapshot.clips[index].compoundGroupID == group) != (snapshot.clips[index + 1].compoundGroupID == group) {
                     snapshot.clips[index].transitionOut = nil; snapshot.clips[index].transitionTarget = nil

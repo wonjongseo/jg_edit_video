@@ -222,7 +222,7 @@ extension EditorView {
     func returnToGeneralToolsKeepingSelection() {
         guard !audioBusy else { return }
         discardMainClipRotationDraft()
-        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; discardCompoundAdjustment(); globalToolReturn = nil
         contextualMoreTrack = nil; contextualOption = nil
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
         audioRevealTrackID = nil
@@ -251,6 +251,10 @@ extension EditorView {
             if showLayerManagementPanel || contextualOption == .timing { return 0...max(0,project.duration) }
             if let track = selectedTrack, let row = studioTracks.first(where: { $0.id == track }) {
                 return row.start...max(row.start,row.end)
+            }
+            if let draft = compoundAdjustment, let first = draft.original.first {
+                let start = clipStart(first)
+                return start...(start + draft.original.reduce(0.0) { $0+$1.duration })
             }
             if let clip = selectedClip, let segment = timelineMainSegments.first(where: { $0.clip.id == clip.id }) {
                 return segment.start...max(segment.start,segment.start + clip.duration)
@@ -282,7 +286,9 @@ extension EditorView {
             if compoundSelecting {
                 ScrollView { compoundSelectionPanel }
             } else if let group = activeCompoundGroup {
-                if mainClipTool == .more { ScrollView { compoundGroupMore(group) } } else { compoundGroupPanel(group) }
+                if let draft = compoundAdjustment, draft.group == group {
+                    compoundAdjustmentPanel(draft)
+                } else if mainClipTool == .more { ScrollView { compoundGroupMore(group) } } else { compoundGroupPanel(group) }
             } else if textMode {
                 textModePanel(scrollOptions: true)
             } else if let draft = advancedVisualDraft {
@@ -1143,7 +1149,7 @@ extension EditorView {
 
     func returnToMainClipMenu(clipID: UUID, menu: MainClipTool = .actions) {
         globalToolReturn = nil
-        mainClipSpeedDraft = nil
+        mainClipSpeedDraft = nil; discardCompoundAdjustment()
         activeTool = .trim
         guard project.clips.contains(where: { $0.id == clipID }) else {
             mainClipTool = nil; inspectorOpen = false
@@ -1170,7 +1176,7 @@ extension EditorView {
         if let parent = tool.parent {
             returnToMainClipMenu(clipID: clipID, menu: parent)
         } else {
-            mainClipSpeedDraft = nil
+            mainClipSpeedDraft = nil; discardCompoundAdjustment()
             globalToolReturn = nil
             mainClipTool = nil
             inspectorOpen = false
@@ -1188,7 +1194,7 @@ extension EditorView {
     }
 
     func discardMainClipSpeedDraft() {
-        mainClipSpeedDraft = nil
+        mainClipSpeedDraft = nil; discardCompoundAdjustment()
         if mainClipTool == .speed { mainClipTool = .actions }
     }
 
@@ -1248,7 +1254,7 @@ extension EditorView {
     func beginMainClipCrop(_ clip: EditClip) {
         guard !audioBusy, clip.duration > 0, selectedClip == clip else { return }
         pausePlayback()
-        mainClipSpeedDraft = nil
+        mainClipSpeedDraft = nil; discardCompoundAdjustment()
         let elapsed = playhead - clipStart(clip)
         let sourceTime = elapsed >= 0 && elapsed < clip.duration
             ? clip.start + elapsed * min(10, max(0.25, clip.speed)) : clip.start
@@ -1515,6 +1521,17 @@ extension EditorView {
                             })
                     case .video(let tool):
                         switch tool {
+                        case .split:
+                            mainClipAction(tool.displayKey, icon: tool.icon) { splitCompound(group) }
+                                .disabled(!canSplitCompound(group))
+                        case .speed:
+                            mainClipAction(tool.displayKey, icon: tool.icon, applied: (members.first?.groupRate ?? 1) != 1) {
+                                beginCompoundAdjustment(group, speed: true)
+                            }.disabled(!project.canAdjustCompound(group) || project.compoundRateRange(group).map { $0.lowerBound == $0.upperBound } != false)
+                        case .volume:
+                            mainClipAction(tool.displayKey, icon: tool.icon, applied: (members.first?.groupGain ?? 1) != 1) {
+                                beginCompoundAdjustment(group, speed: false)
+                            }.disabled(!project.canAdjustCompound(group) || !members.contains { $0.originalAudioDetached != true && videoHasOriginalAudio($0) })
                         case .rotation, .scale, .position, .opacity:
                             mainClipAction(tool.displayKey, icon: tool.icon) {
                                 if let first = members.first { beginMotionEditor(target: .main(first.id)) }
@@ -1543,6 +1560,105 @@ extension EditorView {
             }
         }.frame(height: EditorToolbarMetrics.rowHeight)
             .disabled(audioBusy || importing).accessibilityIdentifier("editor.compound.actions")
+    }
+
+    func canSplitCompound(_ group: UUID) -> Bool {
+        guard let first = project.compoundMembers(for: group).first, project.canAdjustCompound(group) else { return false }
+        let time = playhead - clipStart(first)
+        let members = project.compoundMembers(for: group)
+        let total = members.reduce(0.0) { $0+$1.duration }
+        guard time >= 0.1, total-time >= 0.1 else { return false }
+        var cursor = 0.0
+        for member in members {
+            let local = time-cursor
+            if local > 0.000001 && local < member.duration-0.000001 {
+                return local >= 0.04 && member.duration-local >= 0.04
+            }
+            cursor += member.duration
+        }
+        return true
+    }
+
+    func splitCompound(_ group: UUID) {
+        guard canSplitCompound(group), let first = project.compoundMembers(for: group).first else { return }
+        var next = project
+        guard let right = next.splitCompoundGroup(group, at: playhead-clipStart(first)) else { return }
+        pausePlayback(); pushUndo(); project = next
+        selectedClipID = right; mainClipTool = .actions
+        persist(); refreshPreview()
+    }
+
+    func beginCompoundAdjustment(_ group: UUID, speed: Bool) {
+        let members = project.compoundMembers(for: group)
+        guard let first = members.first, project.canAdjustCompound(group) else { return }
+        let range: ClosedRange<Double>? = speed ? project.compoundRateRange(group) : (0...1)
+        guard let range, range.lowerBound < range.upperBound else { return }
+        pausePlayback()
+        compoundAdjustment = CompoundAdjustmentDraft(group: group, isSpeed: speed, original: members,
+            range: range, value: speed ? first.groupRate : first.groupGain)
+        mainClipTool = .speed
+    }
+
+    func updateCompoundAdjustment(_ value: Double) {
+        guard var draft = compoundAdjustment, value.isFinite else { return }
+        draft.value = min(draft.range.upperBound, max(draft.range.lowerBound, value))
+        let changed = compoundAdjustment?.value != draft.value
+        compoundAdjustment = draft
+        if changed && !draft.isSpeed { refreshPreview() }
+    }
+
+    func discardCompoundAdjustment() {
+        guard let draft = compoundAdjustment else { return }
+        compoundAdjustment = nil
+        if !draft.isSpeed { refreshPreview() }
+    }
+
+    func finishCompoundAdjustment(save: Bool) {
+        guard let draft = compoundAdjustment else { return }
+        compoundAdjustment = nil; mainClipTool = .actions
+        guard save, !audioBusy, project.compoundMembers(for: draft.group) == draft.original,
+              let first = draft.original.first else {
+            if !draft.isSpeed { refreshPreview() }
+            return
+        }
+        var next = project
+        let changed = draft.isSpeed ? next.setCompoundRate(draft.group, rate: draft.value) : next.setCompoundGain(draft.group, gain: draft.value)
+        guard changed else { return }
+        let start = clipStart(first)
+        let old = draft.original.reduce(0.0) { $0+$1.duration }
+        let new = next.compoundMembers(for: draft.group).reduce(0.0) { $0+$1.duration }
+        pausePlayback(); pushUndo(); project = next
+        if draft.isSpeed {
+            playhead = VideoSpeedCursorMapping.time(playhead, start: start, oldDuration: old,
+                newDuration: new, projectDuration: next.duration, ripple: true)
+        }
+        checkpointEditorCursor(force: true); persist(); refreshPreview()
+    }
+
+    func compoundAdjustmentPanel(_ draft: CompoundAdjustmentDraft) -> some View {
+        VStack(spacing: 0) {
+            inlineDraftHeader(title: (draft.isSpeed ? AppString.speed : AppString.volume).rawValue,
+                cancel: { finishCompoundAdjustment(save: false) },
+                confirm: { finishCompoundAdjustment(save: true) })
+            EditorResetRow { updateCompoundAdjustment(1) }
+            ScrollView {
+                VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
+                    if draft.isSpeed {
+                        EditorRateControls(rate: draft.value, range: draft.range,
+                            presets: [0.25, 0.5, 1, 2, 3, 5, 10].filter { draft.range.contains($0) },
+                            nonlinear: draft.range == (0.25...10), change: updateCompoundAdjustment)
+                        let old = draft.original.reduce(0.0) { $0+$1.duration }
+                        Text(AppString.valueSValueS.format(old, old*(draft.original.first?.groupRate ?? 1)/draft.value))
+                            .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                    } else {
+                        EditorLayerValueSlider(title: AppString.volume.rawValue, value: draft.value, range: 0...1,
+                            step: 0.01, format: "%.0f%%", multiplier: 100, resetValue: 1, change: updateCompoundAdjustment)
+                    }
+                }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+                    .padding(.top, EditorInlinePanelMetrics.contentTop)
+                    .padding(.bottom, EditorInlinePanelMetrics.buttonSpacing)
+            }.scrollIndicators(.visible)
+        }.disabled(audioBusy).accessibilityIdentifier(draft.isSpeed ? "editor.compound.speed" : "editor.compound.volume")
     }
 
     func compoundGroupMore(_ group: UUID) -> some View {
@@ -1608,19 +1724,6 @@ extension EditorView {
         project.clips[index].transitionDuration = nil; project.clips[index].transitionBefore = nil; project.clips[index].transitionAfter = nil
         project.clips.insert(contentsOf: copies, at: index + 1)
         selectedClipID = copies.first?.id; playhead = boundary
-        persist(); refreshPreview()
-    }
-
-    func trimCompound(_ group: UUID, keeping range: ClosedRange<Double>) {
-        guard !audioBusy, !importing, advancedTask == nil else { return }
-        let members = Set(project.compoundMembers(for: group).map(\.id))
-        var next = project
-        guard next.trimCompoundGroup(group, keeping: range, audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) else { return }
-        pausePlayback(); pushUndo(); project = next
-        compoundInternalGroup = nil
-        if let selected = project.clips.first(where: { members.contains($0.id) }) {
-            selectedClipID = selected.id; playhead = clipStart(selected)
-        } else { selectedClipID = project.clips.first?.id; playhead = min(playhead, project.duration) }
         persist(); refreshPreview()
     }
 
@@ -2361,42 +2464,6 @@ struct MulticamPreviewPanel: View {
                 }
             }
             .onDisappear { pause() }
-        }
-    }
-}
-
-struct CompoundTrimPanel: View {
-    let duration: Double
-    let onApply: (ClosedRange<Double>) -> Void
-    let onCancel: () -> Void
-    @State private var start = 0.0
-    @State private var end: Double
-
-    init(duration: Double, onApply: @escaping (ClosedRange<Double>) -> Void, onCancel: @escaping () -> Void) {
-        self.duration = duration; self.onApply = onApply; self.onCancel = onCancel
-        _end = State(initialValue: duration)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section(AppString.startTimeS.localized) {
-                    Slider(value: Binding(get: { start }, set: { start = min($0, end-0.1) }), in: 0...max(0.001, duration-0.1))
-                    Text(verbatim: start.timeLabel).monospacedDigit()
-                }
-                Section(AppString.endTimeS.localized) {
-                    Slider(value: Binding(get: { end }, set: { end = max(start+0.1, $0) }), in: min(0.1,duration)...max(0.101,duration))
-                    Text(verbatim: end.timeLabel).monospacedDigit()
-                }
-            }
-            .navigationTitle(AppString.p1TrimCompound.localized)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized, action: onCancel) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(AppString.apply.localized) { onApply(start...end) }
-                        .disabled(end-start < 0.099 || (start < 0.001 && duration-end < 0.001))
-                }
-            }
         }
     }
 }

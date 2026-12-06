@@ -29,7 +29,7 @@ assert "guard timelineZoomDirty else { return }" in persistence
 assert "library.saveEditorTimelineZoom" in persistence
 assert "local / oldDuration * newDuration" in mapping
 assert "cursor + newDuration - oldDuration" in mapping
-assert speed.count("VideoSpeedCursorMapping.time(") == 3
+assert speed.count("VideoSpeedCursorMapping.time(") == 4
 assert "SpeedCurve.outputTime(sourceTime, segments: segments)" in speed
 assert "old.clip.speed != new.clip.speed" in speed and "ripple: false" in speed
 assert "playhead = mapped" in speed and "checkpointEditorCursor(force: true)" in speed

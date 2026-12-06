@@ -44,6 +44,7 @@ extension EditorView {
     func redo() { cancelCompoundSelection(); guard let state = redoHistory.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; reconcileCompoundWorkspace(); persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: current, after: state, undo: false), icon: "arrow.uturn.forward") }
 
     func splitSelected() {
+        if let group = selectedCompoundGroup { splitCompound(group); return }
         guard let clip = selectedClip else { return }
         guard let local = localTime(global: playhead, clipID: clip.id), canCut(clip, margin: 0.12),
               let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }

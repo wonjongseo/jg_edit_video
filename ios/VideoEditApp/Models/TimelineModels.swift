@@ -24,6 +24,7 @@ enum PreviewClipOptimizer {
                previous.subjectMosaic == clip.subjectMosaic, previous.subjectReframe == clip.subjectReframe,
                previous.stabilization == clip.stabilization, previous.multicam == clip.multicam,
                previous.compoundGroupID == clip.compoundGroupID, previous.compoundAppearance == clip.compoundAppearance,
+               previous.groupGain == clip.groupGain, previous.groupRate == clip.groupRate,
                previous.interpolationOriginalFile == clip.interpolationOriginalFile,
                previous.canvasScale == clip.canvasScale, previous.canvasFill == clip.canvasFill, previous.canvasX == clip.canvasX,
                previous.canvasY == clip.canvasY, previous.canvasCenterX == clip.canvasCenterX,

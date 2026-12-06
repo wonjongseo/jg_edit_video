@@ -8671,3 +8671,85 @@ extension ProjectModelTests {
         XCTAssertTrue(ExportVideoSettings(codec:.hevc,color:.hdrPQ).isValid)
     }
 }
+
+extension ProjectModelTests {
+    func testP1CompoundSplitPreservesAnimationAndSources() throws {
+        let a = EditClip(fileName: "a.mov", sourceDuration: 8, start: 2, end: 8, speed: 2)
+        let b = EditClip(fileName: "b.mov", sourceDuration: 5, end: 5)
+        var project = EditProject(name: "Group", clips: [a,b])
+        let group = try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        var style = CompoundAppearance()
+        style.effect = "blur"
+        style.addKey(at: 0, value: VisualMotionValue(), easing: "linear")
+        style.addKey(at: 1, value: VisualMotionValue(scale: 2), easing: "easeInOut")
+        XCTAssertTrue(project.setCompoundAppearance(group, appearance: style))
+        XCTAssertTrue(project.setCompoundGain(group, gain: 0.5))
+        let before = project.clips
+        let right = try XCTUnwrap(project.splitCompoundGroup(group, at: 1.5))
+        XCTAssertEqual(project.duration, 8, accuracy: 0.000001)
+        XCTAssertEqual(project.clips.count, 3)
+        XCTAssertEqual(project.clips[0].id, a.id)
+        XCTAssertEqual(project.clips[1].id, right)
+        XCTAssertEqual(project.clips[0].end, 5, accuracy: 0.000001)
+        XCTAssertEqual(project.clips[1].start, 5, accuracy: 0.000001)
+        XCTAssertNotEqual(project.clips[0].compoundGroupID, project.clips[1].compoundGroupID)
+        XCTAssertEqual(project.clips[1].compoundGroupID, project.clips[2].compoundGroupID)
+        let leftStyle = try XCTUnwrap(project.clips[0].compoundAppearance)
+        let rightStyle = try XCTUnwrap(project.clips[1].compoundAppearance)
+        XCTAssertEqual(leftStyle.value(at: 0.5).scale, style.value(at: 0.75/8).scale, accuracy: 0.00001)
+        XCTAssertEqual(rightStyle.value(at: 0).scale, leftStyle.value(at: 1).scale, accuracy: 0.00001)
+        XCTAssertEqual(rightStyle.value(at: 0.5).scale, style.value(at: 4.75/8).scale, accuracy: 0.00001)
+        XCTAssertEqual(leftStyle.effectWindow.upperBound, rightStyle.effectWindow.lowerBound)
+        XCTAssertTrue(project.clips.allSatisfy { $0.groupGain == 0.5 })
+        let decoded = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(decoded.clips, project.clips)
+        project.clips = before
+        XCTAssertEqual(project.compoundMembers(for: group).count, 2)
+        XCTAssertNotNil(project.splitCompoundGroup(group, at: 3))
+        XCTAssertEqual(project.clips.count, 2)
+    }
+
+    func testP1CompoundRateGainRippleAndLock() throws {
+        var a = EditClip(fileName: "a.mov", sourceDuration: 6, end: 6, speed: 2)
+        a.volume = 0.8
+        var cue = try XCTUnwrap(a.linkedOriginalCue(at: 0, laneID: UUID()))
+        cue.setVolumePoint(at: 1, value: 0.7)
+        a.originalAudioSettings = LinkedOriginalAudioSettings(cue: cue)
+        let b = EditClip(fileName: "b.mov", sourceDuration: 5, end: 5)
+        let c = EditClip(fileName: "c.mov", sourceDuration: 3, end: 3)
+        var project = EditProject(name: "Group", clips: [a,b,c])
+        project.musicStart = 8
+        let group = try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        XCTAssertTrue(project.setCompoundRate(group, rate: 2))
+        XCTAssertEqual(project.clips.map(\.speed), [4,2,1])
+        XCTAssertEqual(project.duration, 7, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(project.musicStart), 4, accuracy: 0.00001)
+        XCTAssertFalse(project.setCompoundRate(group, rate: 10))
+        XCTAssertTrue(project.setCompoundGain(group, gain: 0.5))
+        let member = project.clips[0]
+        let linked = try XCTUnwrap(member.linkedOriginalCue(at: 0, laneID: project.id))
+        let rendered = member.applyingCompoundGain(to: linked)
+        XCTAssertEqual(linked.volume, 0.8, accuracy: 0.00001)
+        XCTAssertEqual(rendered.volume, 0.4, accuracy: 0.00001)
+        XCTAssertEqual(rendered.volumePoints, linked.volumePoints)
+        let timing = try CompositionClipTiming.main(member, available: CMTimeRange(start: .zero, duration: CMTime(seconds: 6, preferredTimescale: 600)))
+        let input = try XCTUnwrap(timing.mainAudio(member, cursor: .zero, projectID: project.id, hasAudio: true))
+        XCTAssertEqual(input.cue.volume, 0.4, accuracy: 0.00001)
+        XCTAssertEqual(input.cue.volumePoints, linked.volumePoints)
+        XCTAssertTrue(project.setCompoundRate(group, rate: 1))
+        XCTAssertEqual(project.clips.map(\.speed), [2,1,1])
+        XCTAssertEqual(try XCTUnwrap(project.musicStart), 8, accuracy: 0.00001)
+        project.clips[0].originalAudioSettings?.locked = true
+        XCTAssertFalse(project.setCompoundRate(group, rate: 2))
+        XCTAssertFalse(project.setCompoundGain(group, gain: 0))
+        XCTAssertNil(project.splitCompoundGroup(group, at: 2))
+        XCTAssertFalse(project.trimCompoundGroup(group, keeping: 1...7))
+        project.clips[0].originalAudioSettings?.locked = nil
+        XCTAssertTrue(project.trimCompoundGroup(group, keeping: 3...7))
+        XCTAssertEqual(project.compoundMembers(for: group).count, 1)
+        XCTAssertEqual(project.clips[0].groupGain, 0.5)
+        project.ungroupMainClips(group)
+        XCTAssertEqual(try XCTUnwrap(project.clips[0].volume), 0.5, accuracy: 0.00001)
+        XCTAssertNil(project.clips[0].compoundAudioGain)
+    }
+}

@@ -66,6 +66,29 @@ struct EditClip: Identifiable, Codable, Equatable {
     var compoundGroupID: UUID? = nil
     // 복합 클립 전체 합성에만 적용하는 설정. Undo/백업 구형 JSON과 호환되는 선택 필드.
     var compoundAppearance: CompoundAppearance? = nil
+    var compoundPlaybackRate: Double? = nil
+    var compoundAudioGain: Double? = nil
+
+    var groupRate: Double { compoundPlaybackRate ?? 1 }
+    var groupGain: Double { compoundAudioGain ?? 1 }
+    var hasCompoundAdjustments: Bool { compoundAppearance?.isEmpty == false || groupRate != 1 || groupGain != 1 }
+
+    // Keep the editor's source-volume values independent from the group fader.
+    func applyingCompoundGain(to original: AudioCue) -> AudioCue {
+        var cue = original
+        let gain = min(1, max(0, groupGain))
+        cue.volume *= Float(gain)
+        return cue
+    }
+
+    mutating func bakeCompoundGain() {
+        if originalAudioDetached != true, !isStillImage, groupGain != 1 {
+            let gain = groupGain
+            volume = (volume ?? 1) * Float(gain)
+        }
+        compoundAudioGain = nil
+        compoundPlaybackRate = nil
+    }
     var subjectMosaic: SubjectMotionAnalysis? = nil
     var subjectReframe: SubjectMotionAnalysis? = nil
     var stabilization: CameraMotionAnalysis? = nil
@@ -398,11 +421,34 @@ struct CompoundAppearance: Codable, Equatable {
     var effect: String? = nil
     var intensity: Double = 1
     var motion = VisualMotionTracks()
+    var motionWindowStart: Double? = nil
+    var motionWindowEnd: Double? = nil
+    var effectWindowStart: Double? = nil
+    var effectWindowEnd: Double? = nil
+
+    private func window(_ start: Double?, _ end: Double?) -> ClosedRange<Double> {
+        guard let start, let end, start.isFinite, end.isFinite,
+              start >= 0, end <= 1, start < end else { return 0...1 }
+        return start...end
+    }
+    var motionWindow: ClosedRange<Double> { window(motionWindowStart, motionWindowEnd) }
+    var effectWindow: ClosedRange<Double> { window(effectWindowStart, effectWindowEnd) }
+
+    func portion(_ from: Double, _ to: Double) -> Self {
+        var result = self
+        let m = motionWindow, e = effectWindow
+        result.motionWindowStart = m.lowerBound + (m.upperBound-m.lowerBound)*from
+        result.motionWindowEnd = m.lowerBound + (m.upperBound-m.lowerBound)*to
+        result.effectWindowStart = e.lowerBound + (e.upperBound-e.lowerBound)*from
+        result.effectWindowEnd = e.lowerBound + (e.upperBound-e.lowerBound)*to
+        return result
+    }
 
     var isEmpty: Bool { effect == nil && motion.isEmpty }
 
     func value(at progress: Double) -> VisualMotionValue {
-        motion.value(at: min(1,max(0,progress)), fallback: VisualMotionValue())
+        let window = motionWindow
+        return motion.value(at: window.lowerBound + (window.upperBound-window.lowerBound)*min(1,max(0,progress)), fallback: VisualMotionValue())
     }
 
     mutating func addKey(at progress: Double, value: VisualMotionValue, easing: String) {
@@ -465,12 +511,16 @@ extension EditProject {
     mutating func groupMainClips(_ ids: Set<UUID>) -> UUID? {
         guard let range = compoundSelectionRange(ids) else { return nil }
         let group = UUID()
-        for index in range { clips[index].compoundGroupID = group; clips[index].compoundAppearance = nil }
+        for index in range {
+            clips[index].bakeCompoundGain()
+            clips[index].compoundGroupID = group; clips[index].compoundAppearance = nil
+        }
         return group
     }
 
     mutating func ungroupMainClips(_ group: UUID) {
         for index in clips.indices where clips[index].compoundGroupID == group {
+            clips[index].bakeCompoundGain()
             clips[index].compoundGroupID = nil; clips[index].compoundAppearance = nil
         }
     }
@@ -482,11 +532,17 @@ extension EditProject {
         for group in groups {
             let members = clips.indices.filter { clips[$0].compoundGroupID == group }
             if members.last! - members.first! + 1 != members.count ||
-               (members.count < 2 && clips[members[0]].compoundAppearance?.isEmpty != false) {
+               (members.count < 2 && !clips[members[0]].hasCompoundAdjustments) {
                 ungroupMainClips(group)
             } else {
                 let style = members.compactMap { clips[$0].compoundAppearance }.first
-                for index in members { clips[index].compoundAppearance = style?.isEmpty == false ? style : nil }
+                let rate = clips[members[0]].compoundPlaybackRate
+                let gain = clips[members[0]].compoundAudioGain
+                for index in members {
+                    clips[index].compoundAppearance = style?.isEmpty == false ? style : nil
+                    clips[index].compoundPlaybackRate = rate
+                    clips[index].compoundAudioGain = gain
+                }
             }
         }
     }
@@ -499,6 +555,84 @@ extension EditProject {
         for index in indices { clips[index].compoundAppearance = style }
         normalizeCompoundGroups()
         return true
+    }
+
+    func compoundRateRange(_ group: UUID) -> ClosedRange<Double>? {
+        let members = compoundMembers(for: group)
+        guard let first = members.first, first.groupRate.isFinite, first.groupRate > 0 else { return nil }
+        let rates = members.map { min(10, max(0.25, $0.speed)) / first.groupRate }
+        guard let fastest = rates.max(), let slowest = rates.min() else { return nil }
+        let lower = max(0.25, 0.25 / slowest), upper = min(10, 10 / fastest)
+        return lower <= upper ? lower...upper : nil
+    }
+
+    func canAdjustCompound(_ group: UUID) -> Bool {
+        let members = compoundMembers(for: group)
+        return !members.isEmpty && !members.contains {
+            $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true
+        }
+    }
+
+    mutating func setCompoundRate(_ group: UUID, rate: Double) -> Bool {
+        guard canAdjustCompound(group), rate.isFinite, let range = compoundRateRange(group),
+              range.contains(rate) else { return false }
+        let indices = clips.indices.filter { clips[$0].compoundGroupID == group }
+        guard let last = indices.last, let first = indices.first,
+              last-first+1 == indices.count else { return false }
+        let original = clips[first].groupRate
+        guard abs(rate-original) > 0.000001 else { return false }
+        let boundary = clips.prefix(last+1).reduce(0.0) { $0+$1.duration }
+        let duration = indices.reduce(0.0) { $0+clips[$1].duration }
+        for index in indices {
+            var draft = MainClipSpeedDraft(clip: clips[index])
+            draft.selectRate(clips[index].speed * rate / original)
+            clips[index] = draft.renderedClip()
+            clips[index].compoundPlaybackRate = rate == 1 ? nil : rate
+        }
+        let updated = indices.reduce(0.0) { $0+clips[$1].duration }
+        shiftLayers(startingAt: boundary, by: updated-duration)
+        return true
+    }
+
+    mutating func setCompoundGain(_ group: UUID, gain: Double) -> Bool {
+        guard canAdjustCompound(group), gain.isFinite, (0...1).contains(gain) else { return false }
+        let indices = clips.indices.filter { clips[$0].compoundGroupID == group }
+        guard indices.contains(where: { abs(clips[$0].groupGain-gain) > 0.000001 }) else { return false }
+        for index in indices { clips[index].compoundAudioGain = gain == 1 ? nil : gain }
+        return true
+    }
+
+    // Split at a member boundary or inside a source without resetting the group animation.
+    mutating func splitCompoundGroup(_ group: UUID, at time: Double) -> UUID? {
+        guard canAdjustCompound(group), time.isFinite else { return nil }
+        let indices = clips.indices.filter { clips[$0].compoundGroupID == group }
+        guard let first = indices.first, let last = indices.last, last-first+1 == indices.count else { return nil }
+        let total = indices.reduce(0.0) { $0 + clips[$1].duration }
+        guard time >= 0.1, total-time >= 0.1 else { return nil }
+        let rightGroup = UUID(), fraction = time/total
+        var pieces: [EditClip] = [], rightID: UUID?, cursor = 0.0
+        for index in indices {
+            let clip = clips[index], local = time-cursor
+            func append(_ source: EditClip, right: Bool) {
+                var piece = source
+                piece.compoundGroupID = right ? rightGroup : group
+                piece.compoundAppearance = clip.compoundAppearance?.portion(right ? fraction : 0, right ? 1 : fraction)
+                pieces.append(piece)
+                if right && rightID == nil { rightID = piece.id }
+            }
+            if local <= 0.000001 { append(clip, right: true) }
+            else if local >= clip.duration-0.000001 { append(clip, right: false) }
+            else {
+                guard local >= 0.04, clip.duration-local >= 0.04 else { return nil }
+                append(DerivedClipEdit.slice(clip, from: 0, to: local, id: clip.id), right: false)
+                append(DerivedClipEdit.slice(clip, from: local, to: clip.duration, id: UUID()), right: true)
+            }
+            cursor += clip.duration
+        }
+        guard let rightID else { return nil }
+        clips.replaceSubrange(first...last, with: pieces)
+        normalizeCompoundGroups()
+        return rightID
     }
 
     // Trim the compound as one timeline interval while retaining child source/effect time.
@@ -517,8 +651,12 @@ extension EditProject {
         for clip in members {
             let a = max(0, lower-cursor), b = min(clip.duration, upper-cursor)
             if b>a {
-                guard b-a >= 0.04 else { return false }
-                next.append(DerivedClipEdit.slice(clip, from: a, to: b, id: clip.id))
+                if a <= 0.000001, b >= clip.duration-0.000001 {
+                    next.append(clip)
+                } else {
+                    guard b-a >= 0.04 else { return false }
+                    next.append(DerivedClipEdit.slice(clip, from: a, to: b, id: clip.id))
+                }
             }
             cursor += clip.duration
         }

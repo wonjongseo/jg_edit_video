@@ -234,7 +234,6 @@ struct EditorView: View {
     @State var multicamPreviewClip: EditClip?
     @State var multicamAlignment: MulticamAlignmentDraft?
     @State var stabilizationSettingsClip: EditClip?
-    @State var compoundTrimClip: EditClip?
     @State var p1Options: P1EditorOption?
     @State var p1PendingAction: (() -> Void)?
     @State var confirmStyledUngroup = false
@@ -474,6 +473,8 @@ struct EditorView: View {
     @State var activeTool: EditorPrimaryTool = .trim
     @State var mainClipTool: MainClipTool?
     @State var mainClipSpeedDraft: MainClipSpeedDraft?
+    @State var compoundAdjustment: CompoundAdjustmentDraft?
+    @State var compoundTrimDraft: CompoundTimelineTrimDraft?
     @State var mainClipRotationDraft: ClipRotationDraft?
     // 영상 편집 메뉴에서 연 하위 편집기의 복귀 대상입니다.
     @State var globalToolReturn: EditorToolReturnRoute?
@@ -621,9 +622,17 @@ struct EditorView: View {
             .onChange(of: toolOrderData, initial: true) { _, data in toolOrder = EditorToolOrder(data: data) }
             .onChange(of: mainClipTool) { _, tool in
                 if tool != .rotation { discardMainClipRotationDraft() }
+                if tool != .speed, let draft = compoundAdjustment {
+                    compoundAdjustment = nil
+                    if !draft.isSpeed { refreshPreview() }
+                }
             }
             .onChange(of: selectedClipID) { _, id in
                 if let draft = mainClipRotationDraft, draft.original.id != id { discardMainClipRotationDraft() }
+                if let draft = compoundAdjustment, !draft.original.contains(where: { $0.id == id }) {
+                    compoundAdjustment = nil
+                    if !draft.isSpeed { refreshPreview() }
+                }
             }
             .onChange(of: project.clips) { _, clips in
                 if let draft = mainClipRotationDraft, !clips.contains(draft.original) { discardMainClipRotationDraft() }
@@ -1034,16 +1043,6 @@ struct EditorView: View {
             let action = p1PendingAction; p1PendingAction = nil; action?()
         }) { option in
             p1Settings(option)
-        }
-        .sheet(item: $compoundTrimClip) { clip in
-            if let group = clip.compoundGroupID {
-                let members = project.compoundMembers(for: group)
-                CompoundTrimPanel(duration: members.reduce(0) { $0 + $1.duration }) { range in
-                    compoundTrimClip = nil
-                    guard project.compoundMembers(for: group) == members else { return }
-                    trimCompound(group, keeping: range)
-                } onCancel: { compoundTrimClip = nil }
-            }
         }
         .sheet(item: $multicamAlignment) { draft in
             MulticamAlignmentPanel(clips:draft.clips) { offsets in

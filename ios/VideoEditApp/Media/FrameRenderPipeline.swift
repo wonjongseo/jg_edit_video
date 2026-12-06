@@ -305,9 +305,11 @@ enum FrameRenderPipeline {
         guard !style.isEmpty else { return source }
         var output = source
         if let effect = style.effect {
+            let window = style.effectWindow
+            let duration = span.duration / max(0.000001, window.upperBound-window.lowerBound)
+            let time = (window.lowerBound + progress*(window.upperBound-window.lowerBound))*duration
             output = VideoEffectRenderer.apply(effect, image: output, bounds: bounds,
-                time: progress*span.duration, duration: span.duration, intensity: style.intensity,
-                timelineTime: progress*span.duration)
+                time: time, duration: duration, intensity: style.intensity, timelineTime: time)
         }
         if !style.motion.isEmpty {
             var pose = style.value(at: progress)

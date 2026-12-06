@@ -565,6 +565,8 @@ extension EditorView {
                         switch target {
                         case .main(let clip, let leading):
                             finishMainTrim(clip: clip, leading: leading)
+                        case .compound(_, let leading):
+                            finishCompoundTimelineTrim(leading: leading)
                         case .track(let row, let leading):
                             finishTrackTrim(row, leading: leading, translation: effective, pps: session.pps)
                         }
@@ -584,6 +586,8 @@ extension EditorView {
         switch target {
         case .main(let clip, let leading):
             updateMainTrim(clip: clip, leading: leading, timelineWidth: width, translation: translation)
+        case .compound(let group, let leading):
+            updateCompoundTimelineTrim(group, leading: leading, translation: translation, width: width, pps: pps)
         case .track(let row, let leading):
             updateTrackTrim(row, leading: leading, translation: translation, pps: pps, width: width)
         }
@@ -595,6 +599,9 @@ extension EditorView {
         case .main(let clip, let leading):
             guard trimDragClipID == clip.id, let live = project.clips.first(where: { $0.id == clip.id }) else { return nil }
             return (leading ? live.start : live.end) / min(10, max(0.25, live.speed))
+        case .compound(_, let leading):
+            guard let draft = compoundTrimDraft else { return nil }
+            return leading ? draft.retained.lowerBound : draft.retained.upperBound
         case .track(let row, let leading):
             guard trackDrag?.id == row.id, trackDrag?.leading == leading else { return nil }
             let range = displayRange(row)
@@ -617,7 +624,7 @@ extension EditorView {
         timelineTrimScroll = nil
         timelinePanTrim = nil
         let hadMainTrim = trimDragClipID != nil
-        cancelMainTrim()
+        if compoundTrimDraft != nil { cancelCompoundTimelineTrim() } else { cancelMainTrim() }
         cancelTrackTrim()
         if hadMainTrim, !previewLoading { seekPreview(immediateStill: true) }
     }
@@ -1273,7 +1280,7 @@ extension EditorView {
         overlaySelection = nil; pipSelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil
         audioFadeDraft = nil; audioRevealTrackID = nil
-        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; discardCompoundAdjustment(); globalToolReturn = nil
         activeTool = .trim; inspectorOpen = false
     }
 
@@ -1289,7 +1296,7 @@ extension EditorView {
         if !clipTapOpensTools || selectedClipID != clip.id || selectedTrack != nil || activeTool != .trim || mainClipTool == nil {
             discardMainClipRotationDraft()
             mainClipTool = (clipTapOpensTools || compoundInternalGroup != nil) ? .actions : nil
-            mainClipSpeedDraft = nil
+            mainClipSpeedDraft = nil; discardCompoundAdjustment()
         }
         if wantsPlayback { pausePlayback() }
         contextualMoreTrack = nil
@@ -1306,7 +1313,7 @@ extension EditorView {
         if motionDraft != nil && selectedTrack == row.id { return }
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
-        mainClipTool = nil; mainClipSpeedDraft = nil; globalToolReturn = nil
+        mainClipTool = nil; mainClipSpeedDraft = nil; discardCompoundAdjustment(); globalToolReturn = nil
         if selectedTrack != row.id {
             contextualMoreTrack = nil
             audioTimelineTool = nil
@@ -1757,9 +1764,11 @@ extension EditorView {
         if point.y >= 0, point.y <= mainTimelineLaneHeight, let group = selectedCompoundGroup,
            let first = project.compoundMembers(for: group).first,
            let last = project.compoundMembers(for: group).last {
-            let a = position(clipStart(first)) - max(0, (44 - CGFloat(first.duration)*pps)/2)
-            let b = position(clipStart(last)+last.duration) + max(0, (44 - CGFloat(last.duration)*pps)/2)
-            if min(abs(x-a), abs(x-b)) <= 22 { return abs(x-a) <= abs(x-b) ? .main(first, true) : .main(last, false) }
+            guard project.canAdjustCompound(group), compoundAdjustment == nil else { return nil }
+            let start = clipStart(first), end = clipStart(last)+last.duration
+            let extra = max(0, (44 - CGFloat(end-start)*pps)/2)
+            let a = position(start) - extra, b = position(end) + extra
+            if min(abs(x-a), abs(x-b)) <= 22 { return .compound(group, abs(x-a) <= abs(x-b)) }
             return nil
         }
         if point.y >= 0, point.y <= mainTimelineLaneHeight, selectedTrack == nil,
@@ -2336,7 +2345,8 @@ extension EditorView {
                 let start = first.start + mainDragShift(first.id)
                 let range = start...(start + duration)
                 let tracks = motionDraft?.compoundGroup == entry.id ? motionDraft?.tracks : first.clip.compoundAppearance?.motion
-                let times = (tracks?.times(in: 0...1) ?? []).map { start + $0 * duration }
+                let window = first.clip.compoundAppearance?.motionWindow ?? 0...1
+                let times = (tracks?.times(in: window) ?? []).map { start + ($0-window.lowerBound) / max(0.000001, window.upperBound-window.lowerBound) * duration }
                 if !times.isEmpty {
                     motionTimelineMarkers(times: times, range: range, pps: pps,
                         active: selected && (motionDraft == nil || motionDraft?.compoundGroup == entry.id),
@@ -2361,13 +2371,13 @@ extension EditorView {
             selectable
                 .overlay(alignment: .leading) {
                     clipTileTrimHandle(first.clip, leading: true, timelineWidth: width,
-                                       visible: selected && !compoundSelecting && slice.showsStart && motionDraft == nil,
-                                       offset: -22-max(0,(44-CGFloat(first.clip.duration)*pps)/2))
+                                       visible: selected && !compoundSelecting && slice.showsStart && motionDraft == nil && compoundAdjustment == nil && project.canAdjustCompound(entry.id),
+                                       offset: -22-max(0,(44-CGFloat(duration)*pps)/2))
                 }
                 .overlay(alignment: .trailing) {
                     clipTileTrimHandle(last.clip, leading: false, timelineWidth: width,
-                                       visible: selected && !compoundSelecting && slice.showsEnd && motionDraft == nil,
-                                       offset: 22+max(0,(44-CGFloat(last.clip.duration)*pps)/2))
+                                       visible: selected && !compoundSelecting && slice.showsEnd && motionDraft == nil && compoundAdjustment == nil && project.canAdjustCompound(entry.id),
+                                       offset: 22+max(0,(44-CGFloat(duration)*pps)/2))
                 }
         }
     }
@@ -2573,7 +2583,95 @@ extension EditorView {
         pipTrimID = nil; trimActiveLeading = nil; trimLimitReached = false
     }
 
+    func updateCompoundTimelineTrim(_ group: UUID, leading: Bool, translation: CGFloat, width: CGFloat, pps: CGFloat) {
+        guard !audioBusy, !importing, compoundAdjustment == nil else { return }
+        if compoundTrimDraft == nil {
+            let members = project.compoundMembers(for: group)
+            guard let first = members.first, project.canAdjustCompound(group) else { return }
+            let total = members.reduce(0.0) { $0+$1.duration }
+            guard total > 0.1 else { return }
+            pausePlayback()
+            compoundTrimDraft = CompoundTimelineTrimDraft(group: group, original: project, undo: snapshot(),
+                selection: selectedClipID, start: clipStart(first), total: total, cursor: playhead,
+                offset: timelineViewportOffset, retained: 0...total)
+            trimDragClipID = first.id; trimActiveLeading = leading
+            trimPreviewImage = previewStillImage
+            cancelPreviewStill(clear: false)
+            if !previewLoading, let item = player.currentItem {
+                let generator = AVAssetImageGenerator(asset: item.asset)
+                generator.videoComposition = item.videoComposition
+                generator.maximumSize = CGSize(width: 720, height: 720)
+                generator.requestedTimeToleranceBefore = CMTime(seconds: 0.025, preferredTimescale: 600)
+                generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+                trimCompositionGenerator = generator
+                trimPreviewTask = Task { @MainActor in
+                    var last: Double?
+                    while !Task.isCancelled {
+                        if let time = trimPreviewRequestedTime, time != last {
+                            last = time
+                            if let (frame, _) = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)), !Task.isCancelled,
+                               trimPreviewRequestedTime == time, compoundTrimDraft != nil {
+                                trimPreviewImage = UIImage(cgImage: frame); trimOverlayTime = playhead
+                            }
+                        }
+                        try? await Task.sleep(for: .milliseconds(24))
+                    }
+                }
+            }
+        }
+        guard var draft = compoundTrimDraft, draft.group == group else { return }
+        let delta = Double(translation/pps)
+        var boundary = leading ? min(draft.total-0.1, max(0, delta)) : max(0.1, min(draft.total, draft.total+delta))
+        // Snap sub-frame remnants to the original member boundary.
+        var cursor = 0.0
+        for member in draft.original.compoundMembers(for: group) {
+            cursor += member.duration
+            if abs(boundary-cursor) < 0.04,
+               (leading ? cursor <= draft.total-0.1 : cursor >= 0.1) { boundary = cursor; break }
+        }
+        let retained = leading ? boundary...draft.total : 0...boundary
+        if retained != draft.retained {
+            var next = draft.original
+            if retained == 0...draft.total || next.trimCompoundGroup(group, keeping: retained,
+                audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) {
+                let ids = Set(draft.original.compoundMembers(for: group).map(\.id))
+                project = next
+                selectedClipID = next.clips.first(where: { ids.contains($0.id) })?.id
+                draft.retained = retained; compoundTrimDraft = draft
+            }
+        }
+        if leading { timelineViewportOffset = draft.cursor + draft.offset - playhead - draft.retained.lowerBound }
+        let end = draft.start + draft.retained.upperBound-draft.retained.lowerBound
+        followTrimEdge(start: draft.start, end: end, leading: leading, width: width, pps: pps)
+        trimPreviewRequestedTime = draft.start + (leading ? draft.retained.lowerBound : max(draft.retained.lowerBound, draft.retained.upperBound-1/30.0))
+    }
+
+    func finishCompoundTimelineTrim(leading: Bool) {
+        guard let draft = compoundTrimDraft else { return }
+        compoundTrimDraft = nil; trimDragClipID = nil
+        clearTrimFrameSession()
+        let changed = draft.retained != 0...draft.total
+        if changed {
+            pushUndo(draft.undo)
+            placeTrimPlayhead(start: draft.start, end: draft.start+draft.retained.upperBound-draft.retained.lowerBound, leading: leading)
+            checkpointEditorCursor(force: true); persist(); refreshPreview()
+        } else {
+            selectedClipID = draft.selection
+            playhead = draft.cursor; timelineViewportOffset = draft.offset
+            seekPreview(immediateStill: true)
+        }
+    }
+
+    func cancelCompoundTimelineTrim() {
+        guard let draft = compoundTrimDraft else { return }
+        compoundTrimDraft = nil; trimDragClipID = nil
+        project = draft.original; selectedClipID = draft.selection
+        playhead = draft.cursor; timelineViewportOffset = draft.offset
+        clearTrimFrameSession(); trimPausedBoundary = nil
+    }
+
     func cancelMainTrim() {
+        if compoundTrimDraft != nil { cancelCompoundTimelineTrim(); timelinePanTrim = nil; timelineTrimScroll = nil; return }
         guard trimDragClipID != nil else { return }
         if let original = trimUndoSnapshot { project.clips = original.clips }
         trimUndoSnapshot = nil; trimDragClipID = nil
@@ -2609,7 +2707,7 @@ extension EditorView {
         ZStack {
             Color.clear
             RoundedRectangle(cornerRadius: 6)
-                .fill(trimDragClipID == clip.id && trimActiveLeading == leading ? Color.red : AppTheme.accent)
+                .fill((trimDragClipID == clip.id || compoundTrimDraft != nil) && trimActiveLeading == leading ? Color.red : AppTheme.accent)
                 .frame(width: 14, height: 48)
                 .overlay {
                     Capsule().fill(.white).frame(width: 3, height: 18)

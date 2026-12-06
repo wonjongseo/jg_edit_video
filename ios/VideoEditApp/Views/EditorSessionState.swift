@@ -196,6 +196,7 @@ struct TrackRowDrag {
 
 enum TimelinePanTrim {
     case main(EditClip, Bool)
+    case compound(UUID, Bool)
     case track(StudioTrack, Bool)
 }
 
@@ -544,4 +545,24 @@ final class TimelineReadCache {
     var laneIndexes: [TrackKind: FrameIntervalIndex<StudioTrack>] = [:]
     var lanePositions: [TrackKind: Int] = [:]
     var duration: Double = 0
+}
+
+struct CompoundAdjustmentDraft {
+    let group: UUID
+    let isSpeed: Bool
+    let original: [EditClip]
+    let range: ClosedRange<Double>
+    var value: Double
+}
+
+struct CompoundTimelineTrimDraft {
+    let group: UUID
+    let original: EditProject
+    let undo: EditorSnapshot
+    let selection: UUID?
+    let start: Double
+    let total: Double
+    let cursor: Double
+    let offset: Double
+    var retained: ClosedRange<Double>
 }

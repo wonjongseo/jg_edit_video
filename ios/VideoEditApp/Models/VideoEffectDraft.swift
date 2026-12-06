@@ -94,6 +94,9 @@ struct VideoEffectDraft: Equatable {
                 guard clip.compoundGroupID == group else { return clip }
                 var result = clip
                 var style = clip.compoundAppearance ?? CompoundAppearance()
+                if style.effect != effects.first?.kind {
+                    style.effectWindowStart = nil; style.effectWindowEnd = nil
+                }
                 style.effect = effects.first?.kind
                 style.intensity = effects.first?.intensity ?? 1
                 result.compoundAppearance = style.isEmpty ? nil : style

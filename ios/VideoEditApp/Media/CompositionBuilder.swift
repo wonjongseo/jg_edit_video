@@ -56,7 +56,7 @@ struct CompositionClipTiming {
     func mainAudio(_ clip: EditClip, cursor: CMTime, projectID: UUID, hasAudio: Bool) -> AudioCompositionInput? {
         guard hasAudio, let cue = clip.linkedOriginalCue(at: cursor.seconds, laneID: projectID,
             sourceStart: sourceRange.start.seconds, sourceEnd: sourceRange.end.seconds) else { return nil }
-        return AudioCompositionInput(cue: cue, destination: cursor, limit: cursor + outputDuration, requestedSource: sourceRange)
+        return AudioCompositionInput(cue: clip.applyingCompoundGain(to: cue), destination: cursor, limit: cursor + outputDuration, requestedSource: sourceRange)
     }
 
     func pipAudio(_ clip: EditClip, start: CMTime, hasAudio: Bool) -> AudioCompositionInput? {

@@ -89,3 +89,15 @@ with tempfile.TemporaryDirectory() as tmp:
     finally: noise.rnnoise_destroy(state)
     assert total_out>0 and total_change>0
 print('P1 static source contracts and real bundled RNNoise native inference passed; Swift/Xcode and device media QA remain required.')
+
+# 병합 그룹의 공통 도구/타임라인/저장/렌더 연결: 새 경로가 개별 클립으로 퇴행하지 않는다.
+group_model = (app/'Models/EditClip.swift').read_text()
+group_ui = (app/'Views/EditorVideoEditing.swift').read_text()
+group_timeline = (app/'Views/EditorTimeline.swift').read_text()
+group_audio = (app/'Media/CompositionBuilder.swift').read_text()
+assert all(x in group_model for x in ('splitCompoundGroup', 'setCompoundRate', 'setCompoundGain', 'motionWindow', 'effectWindow'))
+assert all(x in group_ui for x in ('splitCompound(group)', 'beginCompoundAdjustment(group, speed: true)', 'beginCompoundAdjustment(group, speed: false)', 'EditorRateControls', 'EditorLayerValueSlider'))
+assert 'return .compound(group, abs(x-a) <= abs(x-b))' in group_timeline
+assert all(x in group_timeline for x in ('updateCompoundTimelineTrim', 'finishCompoundTimelineTrim', 'cancelCompoundTimelineTrim', 'pushUndo(draft.undo)'))
+assert 'clip.applyingCompoundGain(to: cue)' in group_audio
+assert 'CompoundTrimPanel' not in group_ui

@@ -372,10 +372,16 @@ struct EditProject: Identifiable, Codable, Hashable {
         let boundary = clips.prefix(index).reduce(0.0) { $0 + $1.duration }
         var newClips = imported
         if let internalGroup {
-            let style = compoundMembers(for: internalGroup).first?.compoundAppearance
+            let member = compoundMembers(for: internalGroup).first
+            let style = member?.compoundAppearance
             for i in newClips.indices {
                 newClips[i].compoundGroupID = internalGroup
                 newClips[i].compoundAppearance = style
+                newClips[i].compoundAudioGain = member?.compoundAudioGain
+                newClips[i].compoundPlaybackRate = member?.compoundPlaybackRate
+                var draft = MainClipSpeedDraft(clip: newClips[i])
+                draft.selectRate(newClips[i].speed * (member?.groupRate ?? 1))
+                newClips[i] = draft.renderedClip()
             }
         }
         if index > 0, index < clips.count {

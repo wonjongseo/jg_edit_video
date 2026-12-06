@@ -30,10 +30,16 @@ jobs:
       - name: Build Full and Lite for simulator and Catalyst, run XCTest
         run: bash ios/scripts/run_apple_regression.sh
   compound-editor-sdk:
-    if: github.ref_name == 'fix/compound-unified-editor'
+    if: github.ref_name == 'fix/compound-unified-editor' || github.ref_name == 'fix/compound-complete-editing'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Compile Development Lite against Apple SDK
         run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build
+
+      - name: Execute compound model regression on iOS simulator
+        if: github.ref_name == 'fix/compound-complete-editing'
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("iPhone")))')"
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/ProjectModelTests/testP1CompoundSplitPreservesAnimationAndSources -only-testing:VideoEditAppTests/ProjectModelTests/testP1CompoundRateGainRippleAndLock -only-testing:VideoEditAppTests/ProjectModelTests/testP1CompoundIntervalTrimAndGroupedDrag -only-testing:VideoEditAppTests/ProjectModelTests/testP1CommercialCompoundStyleContinuityUndoAndRender -quiet test
