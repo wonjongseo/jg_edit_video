@@ -507,3 +507,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-57 (1.1.123)
 - iPhone/iPad/Mac 공통 코드 반영: 병합 정적 속성, 저장 journal, P1 공통 조절 및 튜토리얼. Apple SDK/실기기 검증 별도, Android 보류 유지.
+
+## QA-58 — 타임라인 런타임 경계
+- Apple 공유 편집기 `fix/apple-timeline-runtime-stack`: iPad Development Lite EXC_BAD_ACCESS 보고 대응, iPhone/iPad/Mac 공통 타입 경계·선택 및 네이티브 스크롤·제스처 의미 유지. 정적 소스 검사와 iPad 최적화 시뮬레이터/실기기 검증을 분리한다. Android 변경 없음(사용자 보류).

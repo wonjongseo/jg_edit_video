@@ -508,6 +508,35 @@ final class EditorPerformanceTests: XCTestCase {
         project.clips = [EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration)]
         project.overlays = [CanvasOverlay(text: "오디오 추가", x: 0.5, y: 0.5)]
         XCTAssertTrue(library.save(project))
+        // QA-58: 동일 원본으로 접힌 그룹과 일반 클립, 보조 트랙을 함께 구성합니다.
+        // 원본을 수정하지 않고 복수의 편집 프로젝트 상태를 실제 창에서 평가합니다.
+        var mixed = project
+        mixed.id = UUID()
+        mixed.name = "Mixed timeline runtime QA"
+        let mixedMedia = library.projectFile("fixture.mp4", projectID: mixed.id)
+        try FileManager.default.createDirectory(at: mixedMedia.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sample, to: mixedMedia)
+        let additional = EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration)
+        mixed.clips.append(additional)
+        XCTAssertNotNil(mixed.groupMainClips(Set(mixed.clips.map(\.id))))
+        mixed.clips.append(EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration))
+        mixed.videoLayers = [VideoLayer(clip: EditClip(fileName: "fixture.mp4", sourceDuration: duration, end: duration), start: 0)]
+        mixed.overlays = [
+            CanvasOverlay(text: "타임라인 A", x: 0.4, y: 0.4, textTrackID: UUID()),
+            CanvasOverlay(text: "타임라인 B", x: 0.6, y: 0.6, textTrackID: UUID())
+        ]
+        let audioURL = library.projectFile("fixture.caf", projectID: mixed.id)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+        for index in 0..<Int(buffer.frameLength) { samples[index] = 0 }
+        do {
+            let audio = try AVAudioFile(forWriting: audioURL, settings: format.settings)
+            try audio.write(from: buffer)
+        }
+        mixed.cues = [AudioCue(file: "fixture.caf", label: "QA audio", start: 0, length: min(1, duration), kind: "import")]
+        XCTAssertTrue(library.save(mixed))
         let originalMedia = try Data(contentsOf: destination)
         let languageKey = FrameLocalization.preferenceKey
         let oldLanguage = UserDefaults.standard.object(forKey: languageKey)
@@ -526,14 +555,26 @@ final class EditorPerformanceTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
             previousWindow?.makeKeyAndVisible()
-            UserDefaults.standard.removeObject(forKey: "frame.editor.cursor." + project.id.uuidString)
+            for id in [project.id, mixed.id] {
+                UserDefaults.standard.removeObject(forKey: "frame.editor.cursor." + id.uuidString)
+            }
         }
-        for language in FrameLocalization.supportedLanguages + ["ko"] {
+        func bridgeProbe(in view: UIView) -> TimelineTrackHeaderHoldBridge.Probe? {
+            if let probe = view as? TimelineTrackHeaderHoldBridge.Probe, probe.window === window { return probe }
+            for child in view.subviews {
+                if let probe = bridgeProbe(in: child) { return probe }
+            }
+            return nil
+        }
+        for (index, language) in (FrameLocalization.supportedLanguages + ["ko"]).enumerated() {
+            let expected = index.isMultiple(of: 2) ? project : mixed
+            let expectedMedia = expected.id == project.id ? destination : mixedMedia
             UserDefaults.standard.set(language, forKey: languageKey)
-            let reopened = try XCTUnwrap(ProjectLibrary(documentsDirectory: folder).projects.first)
-            XCTAssertEqual(reopened.name, project.name)
-            XCTAssertEqual(reopened.overlays?.first?.text, project.overlays?.first?.text)
-            XCTAssertEqual(try Data(contentsOf: destination), originalMedia)
+            let reopened = try XCTUnwrap(ProjectLibrary(documentsDirectory: folder).projects.first(where: { $0.id == expected.id }))
+            XCTAssertEqual(reopened.name, expected.name)
+            XCTAssertEqual(reopened.clips, expected.clips)
+            XCTAssertEqual(reopened.overlays, expected.overlays)
+            XCTAssertEqual(try Data(contentsOf: expectedMedia), originalMedia)
             var appeared = false
             host.rootView = AnyView(NavigationStack {
                 EditorView(project: reopened)
@@ -544,7 +585,7 @@ final class EditorPerformanceTests: XCTestCase {
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
             for _ in 0..<30 {
-                if appeared { break }
+                if appeared && bridgeProbe(in: host.view) != nil { break }
                 try await Task.sleep(for: .milliseconds(100))
             }
             XCTAssertTrue(appeared, "편집기 실제 View 생성 및 진입에 성공해야 합니다.")
@@ -556,11 +597,24 @@ final class EditorPerformanceTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(100))
             }
             XCTAssertTrue(host.view.window === window)
-            XCTAssertEqual(try Data(contentsOf: destination), originalMedia)
+            // 진입 콜백만으로 통과하지 않습니다. 실제 네이티브 타임라인 probe와
+            // 정확한 ScrollView에 홀드/팬 인식기가 한 번씩 붙었음을 확인합니다.
+            let probe = try XCTUnwrap(bridgeProbe(in: host.view))
+            var scrollAncestor = probe.superview
+            while let ancestor = scrollAncestor, !(ancestor is UIScrollView) {
+                scrollAncestor = ancestor.superview
+            }
+            let scroll = try XCTUnwrap(scrollAncestor as? UIScrollView)
+            XCTAssertTrue(scroll.isDirectionalLockEnabled)
+            let recognizers = (scroll.gestureRecognizers ?? []).filter { $0.delegate is TimelineTrackHeaderHoldBridge.Coordinator }
+            XCTAssertEqual(recognizers.filter { $0 is UILongPressGestureRecognizer }.count, 1)
+            XCTAssertEqual(recognizers.filter { $0 is UIPanGestureRecognizer }.count, 1)
+            XCTAssertEqual(try Data(contentsOf: expectedMedia), originalMedia)
             host.rootView = AnyView(Color.clear)
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(200))
+            XCTAssertNil(bridgeProbe(in: host.view))
         }
     }
 

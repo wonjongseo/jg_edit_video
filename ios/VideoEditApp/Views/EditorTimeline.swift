@@ -276,7 +276,20 @@ extension EditorView {
         return clips
     }
 
-    func timelineContent(compact: Bool, streamlined: Bool = false) -> some View {
+    @inline(never)
+    func timelineContent(compact: Bool, streamlined: Bool = false) -> AnyView {
+        var content = timelineContentBase(compact: compact, streamlined: streamlined)
+        content = timelineKeyboardContent(content)
+        content = timelineSettingsContent(content)
+        content = timelineMoveTask(content)
+        content = timelineTrimTask(content)
+        content = timelineScrubLifecycle(content)
+        return content
+    }
+
+    @inline(never)
+    private func timelineContentBase(compact: Bool, streamlined: Bool) -> AnyView {
+        AnyView(
         VStack(spacing: 0) {
             if !streamlined {
             HStack(spacing: 4) {
@@ -333,6 +346,22 @@ extension EditorView {
             }.padding(.horizontal, 8).foregroundStyle(AppTheme.primaryText)
                 .frame(height: compact ? EditorAdaptiveLayout.compactTimelineHeaderHeight : 44)
             }
+            timelineContentGeometry(compact: compact, streamlined: streamlined)
+            if !compact && !streamlined {
+                HStack {
+                    Text("\((playhead - timelineScopeStart).timeLabel) / \(timelineScopeDuration.timeLabel)").monospacedDigit()
+                    Spacer()
+                    Button { zoomTimeline(by: 1, fit: true) } label: { Label(AppString.fitTimeline.localized, systemImage: "arrow.left.and.right").frame(minHeight: 30) }
+                }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
+            }
+        }.padding(.top, compact ? EditorAdaptiveLayout.compactTimelineTopPadding : 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
+            .tutorialHighlight(tutorialHighlightEnabled && (tutorialStep == .scrub || tutorialStep == .zoom || tutorialStep == .reorder || tutorialTip == .timeline || (compoundSelecting && (tutorialStep == .merge || tutorialStep == .multicam))))
+        )
+    }
+
+    @inline(never)
+    private func timelineContentGeometry(compact: Bool, streamlined: Bool) -> AnyView {
+        AnyView(
             GeometryReader { proxy in
                 let rulerHeight: CGFloat = compact || streamlined ? EditorAdaptiveLayout.compactTimelineRulerHeight : 26
                 let labelWidth: CGFloat = compact ? 78 : 94
@@ -348,7 +377,7 @@ extension EditorView {
                         studioRuler(width: width, pps: pps)
                     }.frame(height: rulerHeight)
                     ZStack(alignment: .topLeading) {
-                        AnyView(timelineLanes(width: width, labelWidth: labelWidth, pps: pps))
+                        timelineLanes(width: width, labelWidth: labelWidth, pps: pps)
                             .frame(height: max(0, proxy.size.height - rulerHeight))
                             .background(GeometryReader { geometry in
                                 Color.clear
@@ -381,15 +410,12 @@ extension EditorView {
                     advanceTutorialGesture(.zoom, changed: changed)
                 })
             }
-            if !compact && !streamlined {
-                HStack {
-                    Text("\((playhead - timelineScopeStart).timeLabel) / \(timelineScopeDuration.timeLabel)").monospacedDigit()
-                    Spacer()
-                    Button { zoomTimeline(by: 1, fit: true) } label: { Label(AppString.fitTimeline.localized, systemImage: "arrow.left.and.right").frame(minHeight: 30) }
-                }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
-            }
-        }.padding(.top, compact ? EditorAdaptiveLayout.compactTimelineTopPadding : 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
-            .tutorialHighlight(tutorialHighlightEnabled && (tutorialStep == .scrub || tutorialStep == .zoom || tutorialStep == .reorder || tutorialTip == .timeline || (compoundSelecting && (tutorialStep == .merge || tutorialStep == .multicam))))
+        )
+    }
+
+    @inline(never)
+    private func timelineKeyboardContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         // Keyboard transport is scoped to the focused timeline, not global shortcuts that
         // would steal Space or arrows from title, caption, numeric and other text inputs.
         .focusable(!textMode && !textFocused)
@@ -408,6 +434,12 @@ extension EditorView {
             advanceTutorialAfterScrub(target)
             return .handled
         }
+        )
+    }
+
+    @inline(never)
+    private func timelineSettingsContent(_ content: AnyView) -> AnyView {
+        AnyView(content
         .alert(AppString.renameTrack.localized, isPresented: Binding(get: { timelineRenameID != nil && !showTimelineManager },
             set: { if !$0 && !showTimelineManager { timelineRenameID = nil } })) {
             TextField(AppString.trackName.localized, text: $timelineRenameDraft)
@@ -425,6 +457,12 @@ extension EditorView {
             timelineZoom = TimelineZoomLayout.fit(duration: duration, width: timelineViewportFrame.width)
             lastScale = timelineZoom
         }
+        )
+    }
+
+    @inline(never)
+    private func timelineMoveTask(_ content: AnyView) -> AnyView {
+        AnyView(content
         .task(id: timelineMovingID) {
             guard let id = timelineMovingID else { return }
             var previousTick = ProcessInfo.processInfo.systemUptime
@@ -460,6 +498,12 @@ extension EditorView {
                 }
             }
         }
+        )
+    }
+
+    @inline(never)
+    private func timelineTrimTask(_ content: AnyView) -> AnyView {
+        AnyView(content
         .task(id: timelineTrimScroll?.id) {
             guard let id = timelineTrimScroll?.id else { return }
             var previousTick = ProcessInfo.processInfo.systemUptime
@@ -472,6 +516,12 @@ extension EditorView {
                 advanceTimelineTrimEdge(elapsed: elapsed)
             }
         }
+        )
+    }
+
+    @inline(never)
+    private func timelineScrubLifecycle(_ content: AnyView) -> AnyView {
+        AnyView(content
         .onChange(of: timelineScrubActive) { _, active in
             guard !active else { return }
             timelineScrubDirectionRejected = false
@@ -480,9 +530,11 @@ extension EditorView {
                 if !timelineScrubActive, scrubStart != nil, trackDrag?.leading == nil { finishTimelineScrub(at: playhead) }
             }
         }
+        )
     }
 
-    func timelineInteractionBridge(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
+    @inline(never)
+    func timelineInteractionBridge(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> TimelineTrackHeaderHoldBridge {
         TimelineTrackHeaderHoldBridge(labelWidth: labelWidth,
             canBegin: { point in
                 (canBeginTrackHeaderReorder && trackHeaderRow(at: point, labelWidth: labelWidth) != nil) ||
@@ -673,173 +725,255 @@ extension EditorView {
         }.buttonStyle(.plain).accessibilityLabel(AppString.timelineAndTrackSettings.localized)
     }
 
-    func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> some View {
-        let center = timelineRenderCenter(width: width, pps: pps)
-        return ScrollViewReader { scrollProxy in
-            ScrollView(.vertical) {
-                LazyVStack(spacing: trackLaneSpacing) {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 0) {
-                            mainTrackHeader(width: labelWidth)
-                            ZStack(alignment: .leading) {
-                                AppTheme.elevated.opacity(0.6)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { clearTimelineSelection() }
-                                // Keep the original clip coordinate system; only cull offscreen content.
-                                ForEach(visibleMainLaneEntries(width: width, pps: pps)) { entry in
-                                    if entry.collapsed, let first = entry.members.first, let last = entry.members.last {
-                                        let start = first.start + mainDragShift(first.id)
-                                        let duration = last.start + last.clip.duration - first.start
-                                        if let slice = TimelineMainClipSlice.make(start: start, duration: duration, center: center, pps: pps, viewport: width) {
-                                            compoundTimelineTile(entry, width: width, slice: slice, center: center, pps: pps)
-                                                .frame(width: slice.width).offset(x: slice.x).transition(.identity)
-                                                .zIndex(selectedCompoundGroup == entry.id ? 3 : 0)
-                                        }
-                                    } else if let segment = entry.members.first {
-                                        let clip = segment.clip
-                                        let displayStart = segment.start + mainDragShift(clip.id)
-                                        if let slice = TimelineMainClipSlice.make(start: displayStart, duration: clip.duration,
-                                                                                   center: center, pps: pps, viewport: width) {
-                                            clipTile(clip, timelineWidth: width, slice: slice, segmentStart: displayStart, pps: pps)
-                                                .frame(width: slice.width)
-                                                .offset(x: slice.x)
-                                                .transition(.identity)
-                                                .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
-                                        }
-                                    }
-                                }
-                                if !compoundSelecting && motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
-                                    trackDrag == nil && trackRowDrag == nil && timelineHeldClip == nil && timelinePanTrim == nil {
-                                    mediaBoundaryOverlay(width: width, pps: pps)
-                                        .zIndex(10)
-                                }
-                            }.frame(width: width, height: mainTimelineLaneHeight, alignment: .leading).clipped()
-                                // 탐색/메타데이터 변경에 따른 클립의 삽입·이동을 애니메이션하지 않습니다.
-                                .transaction { $0.animation = nil; $0.disablesAnimations = true }
-                                .contentShape(Rectangle())
-                        }
-                    }.id("motion-main-lane")
-                    let allRows = compoundInternalGroup == nil ? studioLanes : []
-                    let rows = allRows.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
-                    let rowIndices = timelineReadCache.lanePositions
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        HStack(spacing: 0) {
-                            trackOrderHandle(row, index: rowIndices[row.id] ?? index, count: allRows.count, width: labelWidth)
-                                .allowsHitTesting(motionDraft == nil)
-                            timelineRow(row, width: width, pps: pps)
-                        }
-                        .id(row.id)
-                        .background(trackRowDrag?.id == row.id || timelineTextDropTarget == .existing(row.id) ? AppTheme.accent.opacity(0.16) : .clear)
-                        .overlay(alignment: .top) {
-                            if timelineTextDropTarget == .new(before: row.id) {
-                                timelineNewTextRowIndicator
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .overlay {
-                            if let drag = trackRowDrag, drag.targetIndex == index, drag.startIndex != index {
-                                Rectangle().fill(AppTheme.accent).frame(height: 2)
-                                    .frame(maxHeight: .infinity, alignment: index < drag.startIndex ? .top : .bottom)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                    }
-                    if isDraggingTextBetweenRows {
-                        HStack(spacing: 0) {
-                            Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
-                                .frame(width: labelWidth)
-                            Text(AppString.newTextTrack.localized).font(.system(size: 10, weight: .medium))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .foregroundStyle(timelineTextDropTarget == .new(before: nil) ? AppTheme.accent : AppTheme.secondaryText)
-                        .frame(height: TimelineTextDropLayout.footerHeight)
-                        .background(AppTheme.elevated.opacity(0.4))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 5)
-                                .strokeBorder(timelineTextDropTarget == .new(before: nil) ? AppTheme.accent : AppTheme.secondaryText.opacity(0.4),
-                                              style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                        }
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                }.padding(.bottom, 4)
-                    .coordinateSpace(name: "timeline.trackContent")
-                    .onPreferenceChange(TimelineTrackHeaderFramesKey.self) { frames in
-                        if timelineHeaderFrames != frames { timelineHeaderFrames = frames }
-                    }
-                    .onPreferenceChange(TimelineTextClipFramesKey.self) { frames in
-                        if timelineHeldClip == nil && timelinePanTrim == nil && timelineTextClipFrames != frames {
-                            timelineTextClipFrames = frames
-                        }
-                    }
-                    .background(alignment: .topLeading) {
-                        timelineInteractionBridge(width: width, labelWidth: labelWidth, pps: pps)
-                            .frame(width: 1, height: 1)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-            }.scrollIndicators(.visible)
-            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+    // 실제 반환 타입과 호출 스택을 모두 제한합니다. LazyVStack의 ID/레이아웃,
+    // preference, 네이티브 제스처 및 자동 스크롤 task의 등록 순서를 유지합니다.
+    @inline(never)
+    func timelineLanes(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> AnyView {
+        AnyView(ScrollViewReader { scrollProxy in
+            var content = timelineLaneScrollView(width: width, labelWidth: labelWidth, pps: pps)
+            content = timelineLaneKnownRows(content, scrollProxy: scrollProxy)
+            content = timelineLaneSelection(content, scrollProxy: scrollProxy)
+            content = timelineLaneMotion(content, scrollProxy: scrollProxy)
+            content = timelineLaneAudioReveal(content, scrollProxy: scrollProxy)
+            return content
+        })
+    }
 
-            .frame(maxHeight: .infinity)
-            .onChange(of: studioLanes.map(\.id), initial: true) { _, next in
-                let old = timelineKnownLaneIDs
-                timelineKnownLaneIDs = Set(next)
-                // 메타데이터가 늦게 도착해 원본 소리 행이 나타나는 경우에는 사용자의 스크롤을 빼앗지 않습니다.
-                guard let old, let selectedTrack, let lane = studioLanes.first(where: {
-                    !old.contains($0.id) && $0.clips.contains(where: { $0.id == selectedTrack })
-                }) else { return }
-                timelineCollapsedGroups.remove(timelineGroup(lane))
-                Task { @MainActor in
-                    await Task.yield()
-                    guard self.selectedTrack == selectedTrack else { return }
-                    scrollProxy.scrollTo(lane.id)
-                }
+    @inline(never)
+    private func timelineLaneScrollView(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> AnyView {
+        AnyView(ScrollView(.vertical) {
+            var content = timelineLaneStack(width: width, labelWidth: labelWidth, pps: pps)
+            content = timelineLanePreferences(content)
+            let bridge = timelineLaneBridgeView(width: width, labelWidth: labelWidth, pps: pps)
+            content = timelineLaneBackground(content, bridge: bridge)
+            return content
+        }.scrollIndicators(.visible)
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            .frame(maxHeight: .infinity))
+    }
+
+    @inline(never)
+    private func timelineLaneStack(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> AnyView {
+        let center = timelineRenderCenter(width: width, pps: pps)
+        let allRows = compoundInternalGroup == nil ? studioLanes : []
+        let rows = allRows.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
+        let rowIndices = timelineReadCache.lanePositions
+        return AnyView(LazyVStack(spacing: trackLaneSpacing) {
+            timelineMainLane(width: width, labelWidth: labelWidth, pps: pps, center: center)
+                .id("motion-main-lane")
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                timelineAuxiliaryLane(row, index: index, headerIndex: rowIndices[row.id] ?? index,
+                                      count: allRows.count, width: width, labelWidth: labelWidth, pps: pps)
+                    .id(row.id)
             }
-            .task(id: selectedTrack?.storageID ?? selectedClipID?.uuidString) {
-                guard motionDraft == nil, trackDrag == nil, trimDragClipID == nil, trackRowDrag == nil, timelineHeldClip == nil else { return }
-                let target = selectedTrack
-                if let target, let lane = studioLanes.first(where: { $0.clips.contains(where: { $0.id == target }) }) {
-                    timelineCollapsedGroups.remove(timelineGroup(lane))
-                    await Task.yield()
-                    guard !Task.isCancelled, selectedTrack == target else { return }
-                    // 앵커를 강제하지 않아 이미 보이는 행은 그대로 둡니다.
-                    scrollProxy.scrollTo(lane.id)
-                } else if target == nil, let clipID = selectedClipID {
-                    await Task.yield()
-                    guard !Task.isCancelled, selectedTrack == nil, selectedClipID == clipID else { return }
-                    scrollProxy.scrollTo("motion-main-lane")
-                }
+            if isDraggingTextBetweenRows {
+                timelineNewLaneFooter(labelWidth: labelWidth)
             }
-            .task(id: motionDraft?.target) {
-                guard let target = motionDraft?.target else { return }
-                await Task.yield()
-                guard !Task.isCancelled, motionDraft?.target == target else { return }
-                switch target {
-                case .main: scrollProxy.scrollTo("motion-main-lane", anchor: .top)
-                case .overlay(let id):
-                    if let lane = studioLanes.first(where: { $0.clips.contains(where: { $0.id == .overlay(id) }) }) {
-                        timelineCollapsedGroups.remove(timelineGroup(lane))
-                        await Task.yield()
-                        scrollProxy.scrollTo(lane.id, anchor: .center)
+        }.padding(.bottom, 4)
+            .coordinateSpace(name: "timeline.trackContent"))
+    }
+
+    @inline(never)
+    private func timelineMainLane(width: CGFloat, labelWidth: CGFloat, pps: CGFloat, center: Double) -> AnyView {
+        AnyView(
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                AnyView(mainTrackHeader(width: labelWidth))
+                ZStack(alignment: .leading) {
+                    AppTheme.elevated.opacity(0.6)
+                        .contentShape(Rectangle())
+                        .onTapGesture { clearTimelineSelection() }
+                    // Keep the original clip coordinate system; only cull offscreen content.
+                    ForEach(visibleMainLaneEntries(width: width, pps: pps)) { entry in
+                        if entry.collapsed, let first = entry.members.first, let last = entry.members.last {
+                            let start = first.start + mainDragShift(first.id)
+                            let duration = last.start + last.clip.duration - first.start
+                            if let slice = TimelineMainClipSlice.make(start: start, duration: duration, center: center, pps: pps, viewport: width) {
+                                AnyView(compoundTimelineTile(entry, width: width, slice: slice, center: center, pps: pps))
+                                    .frame(width: slice.width).offset(x: slice.x).transition(.identity)
+                                    .zIndex(selectedCompoundGroup == entry.id ? 3 : 0)
+                            }
+                        } else if let segment = entry.members.first {
+                            let clip = segment.clip
+                            let displayStart = segment.start + mainDragShift(clip.id)
+                            if let slice = TimelineMainClipSlice.make(start: displayStart, duration: clip.duration,
+                                                                       center: center, pps: pps, viewport: width) {
+                                AnyView(clipTile(clip, timelineWidth: width, slice: slice, segmentStart: displayStart, pps: pps))
+                                    .frame(width: slice.width)
+                                    .offset(x: slice.x)
+                                    .transition(.identity)
+                                    .zIndex((selectedClipID == clip.id && selectedTrack == nil) ? 3 : 0)
+                            }
+                        }
                     }
-                case .pip(let id):
-                    timelineCollapsedGroups.remove(.video)
-                    await Task.yield()
-                    scrollProxy.scrollTo(TrackKind.pip(id), anchor: .center)
-                }
-            }
-            .task(id: audioRevealTrackID) {
-                guard let id = audioRevealTrackID else { return }
-                await Task.yield()
-                guard !Task.isCancelled, audioRevealTrackID == id, selectedTrack == .cue(id) else { return }
-                if trackDrag == nil, let cue = audioCue(id: id) {
-                    timelineCollapsedGroups.remove(.audio)
-                    await Task.yield()
-                    scrollProxy.scrollTo(TrackKind.cue(cue.laneID), anchor: .bottom)
-                }
-                audioRevealTrackID = nil
+                    if !compoundSelecting && motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
+                        trackDrag == nil && trackRowDrag == nil && timelineHeldClip == nil && timelinePanTrim == nil {
+                        AnyView(mediaBoundaryOverlay(width: width, pps: pps))
+                            .zIndex(10)
+                    }
+                }.frame(width: width, height: mainTimelineLaneHeight, alignment: .leading).clipped()
+                    // 탐색/메타데이터 변경에 따른 클립의 삽입·이동을 애니메이션하지 않습니다.
+                    .transaction { $0.animation = nil; $0.disablesAnimations = true }
+                    .contentShape(Rectangle())
             }
         }
+        )
+    }
+
+    @inline(never)
+    private func timelineAuxiliaryLane(_ row: StudioLane, index: Int, headerIndex: Int, count: Int,
+                                       width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> AnyView {
+        AnyView(
+        HStack(spacing: 0) {
+            AnyView(trackOrderHandle(row, index: headerIndex, count: count, width: labelWidth))
+                .allowsHitTesting(motionDraft == nil)
+            AnyView(timelineRow(row, width: width, pps: pps))
+        }
+        .background(trackRowDrag?.id == row.id || timelineTextDropTarget == .existing(row.id) ? AppTheme.accent.opacity(0.16) : .clear)
+        .overlay(alignment: .top) {
+            if timelineTextDropTarget == .new(before: row.id) {
+                timelineNewTextRowIndicator
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            if let drag = trackRowDrag, drag.targetIndex == index, drag.startIndex != index {
+                Rectangle().fill(AppTheme.accent).frame(height: 2)
+                    .frame(maxHeight: .infinity, alignment: index < drag.startIndex ? .top : .bottom)
+                    .allowsHitTesting(false)
+            }
+        }
+        )
+    }
+
+    @inline(never)
+    private func timelineNewLaneFooter(labelWidth: CGFloat) -> AnyView {
+        AnyView(
+        HStack(spacing: 0) {
+            Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
+                .frame(width: labelWidth)
+            Text(AppString.newTextTrack.localized).font(.system(size: 10, weight: .medium))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .foregroundStyle(timelineTextDropTarget == .new(before: nil) ? AppTheme.accent : AppTheme.secondaryText)
+        .frame(height: TimelineTextDropLayout.footerHeight)
+        .background(AppTheme.elevated.opacity(0.4))
+        .overlay {
+            RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(timelineTextDropTarget == .new(before: nil) ? AppTheme.accent : AppTheme.secondaryText.opacity(0.4),
+                              style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+        )
+    }
+
+    @inline(never)
+    private func timelineLanePreferences(_ content: AnyView) -> AnyView {
+        AnyView(content
+        .onPreferenceChange(TimelineTrackHeaderFramesKey.self) { frames in
+            if timelineHeaderFrames != frames { timelineHeaderFrames = frames }
+        }
+        .onPreferenceChange(TimelineTextClipFramesKey.self) { frames in
+            if timelineHeldClip == nil && timelinePanTrim == nil && timelineTextClipFrames != frames {
+                timelineTextClipFrames = frames
+            }
+        }
+        )
+    }
+
+    @inline(never)
+    private func timelineLaneBridgeView(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> AnyView {
+        let bridge = timelineInteractionBridge(width: width, labelWidth: labelWidth, pps: pps)
+        return AnyView(bridge.frame(width: 1, height: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true))
+    }
+
+    @inline(never)
+    private func timelineLaneBackground(_ content: AnyView, bridge: AnyView) -> AnyView {
+        AnyView(content.background(alignment: .topLeading) { bridge })
+    }
+
+    @inline(never)
+    private func timelineLaneKnownRows(_ content: AnyView, scrollProxy: ScrollViewProxy) -> AnyView {
+        AnyView(content
+        .onChange(of: studioLanes.map(\.id), initial: true) { _, next in
+            let old = timelineKnownLaneIDs
+            timelineKnownLaneIDs = Set(next)
+            // 메타데이터가 늦게 도착해 원본 소리 행이 나타나는 경우에는 사용자의 스크롤을 빼앗지 않습니다.
+            guard let old, let selectedTrack, let lane = studioLanes.first(where: {
+                !old.contains($0.id) && $0.clips.contains(where: { $0.id == selectedTrack })
+            }) else { return }
+            timelineCollapsedGroups.remove(timelineGroup(lane))
+            Task { @MainActor in
+                await Task.yield()
+                guard self.selectedTrack == selectedTrack else { return }
+                scrollProxy.scrollTo(lane.id)
+            }
+        }
+        )
+    }
+
+    @inline(never)
+    private func timelineLaneSelection(_ content: AnyView, scrollProxy: ScrollViewProxy) -> AnyView {
+        AnyView(content
+        .task(id: selectedTrack?.storageID ?? selectedClipID?.uuidString) {
+            guard motionDraft == nil, trackDrag == nil, trimDragClipID == nil, trackRowDrag == nil, timelineHeldClip == nil else { return }
+            let target = selectedTrack
+            if let target, let lane = studioLanes.first(where: { $0.clips.contains(where: { $0.id == target }) }) {
+                timelineCollapsedGroups.remove(timelineGroup(lane))
+                await Task.yield()
+                guard !Task.isCancelled, selectedTrack == target else { return }
+                // 앵커를 강제하지 않아 이미 보이는 행은 그대로 둡니다.
+                scrollProxy.scrollTo(lane.id)
+            } else if target == nil, let clipID = selectedClipID {
+                await Task.yield()
+                guard !Task.isCancelled, selectedTrack == nil, selectedClipID == clipID else { return }
+                scrollProxy.scrollTo("motion-main-lane")
+            }
+        }
+        )
+    }
+
+    @inline(never)
+    private func timelineLaneMotion(_ content: AnyView, scrollProxy: ScrollViewProxy) -> AnyView {
+        AnyView(content
+        .task(id: motionDraft?.target) {
+            guard let target = motionDraft?.target else { return }
+            await Task.yield()
+            guard !Task.isCancelled, motionDraft?.target == target else { return }
+            switch target {
+            case .main: scrollProxy.scrollTo("motion-main-lane", anchor: .top)
+            case .overlay(let id):
+                if let lane = studioLanes.first(where: { $0.clips.contains(where: { $0.id == .overlay(id) }) }) {
+                    timelineCollapsedGroups.remove(timelineGroup(lane))
+                    await Task.yield()
+                    scrollProxy.scrollTo(lane.id, anchor: .center)
+                }
+            case .pip(let id):
+                timelineCollapsedGroups.remove(.video)
+                await Task.yield()
+                scrollProxy.scrollTo(TrackKind.pip(id), anchor: .center)
+            }
+        }
+        )
+    }
+
+    @inline(never)
+    private func timelineLaneAudioReveal(_ content: AnyView, scrollProxy: ScrollViewProxy) -> AnyView {
+        AnyView(content
+        .task(id: audioRevealTrackID) {
+            guard let id = audioRevealTrackID else { return }
+            await Task.yield()
+            guard !Task.isCancelled, audioRevealTrackID == id, selectedTrack == .cue(id) else { return }
+            if trackDrag == nil, let cue = audioCue(id: id) {
+                timelineCollapsedGroups.remove(.audio)
+                await Task.yield()
+                scrollProxy.scrollTo(TrackKind.cue(cue.laneID), anchor: .bottom)
+            }
+            audioRevealTrackID = nil
+        }
+        )
     }
 
     // 실제 메인 클립 경계의 세로 중앙에 표시합니다. 시간축 간격을 추가하지 않습니다.
@@ -873,6 +1007,7 @@ extension EditorView {
         }
     }
 
+    @inline(never)
     func mediaBoundaryOverlay(width: CGFloat, pps: CGFloat) -> some View {
         let groups = TimelineMediaBoundary.groups(in: project.clips, center: timelineRenderCenter(width: width, pps: pps),
                                                   width: width, pixelsPerSecond: pps, internalGroup: compoundInternalGroup)
@@ -923,6 +1058,7 @@ extension EditorView {
         }
     }
 
+    @inline(never)
     func trackOrderHandle(_ row: StudioLane, index: Int, count: Int, width: CGFloat) -> some View {
         let height = laneHeight(row)
         return VStack(spacing: 0) {
@@ -1107,6 +1243,7 @@ extension EditorView {
         }
     }
 
+    @inline(never)
     func mainTrackHeader(width: CGFloat) -> some View {
         HStack(spacing: 0) {
             laneLabel(timelineTrackName("main", fallback: AppString.mainVideo.localized), icon: "film.fill", color: AppTheme.video, width: width - 28)
@@ -1203,9 +1340,10 @@ extension EditorView {
             .background(AppTheme.background.opacity(0.55))
     }
 
-    func studioRuler(width: CGFloat, pps: CGFloat) -> some View {
+    @inline(never)
+    func studioRuler(width: CGFloat, pps: CGFloat) -> AnyView {
         let center = timelineRenderCenter(width: width, pps: pps)
-        return ZStack {
+        return AnyView(ZStack {
             Canvas { context, size in
                 let interval = TimelineZoomLayout.tickInterval(pps: pps)
                 let low = max(0, center - timelineScopeStart - Double(width / 2 / pps))
@@ -1234,7 +1372,7 @@ extension EditorView {
                 seek(to: target)
                 advanceTutorialAfterScrub(target)
                 offerTutorialTip(.timeline)
-            })
+            }))
     }
 
     // 시간 눈금과 달리 행 영역의 가로 탐색은 네이티브 방향 판정 팬 하나가 담당합니다.
@@ -1378,6 +1516,7 @@ extension EditorView {
         return drag.displayRange(duration: editorDuration)
     }
 
+    @inline(never)
     func timelineRow(_ lane: StudioLane, width: CGFloat, pps: CGFloat) -> some View {
         let height = laneHeight(lane)
         return ZStack(alignment: .leading) {
@@ -1385,7 +1524,7 @@ extension EditorView {
                 .contentShape(Rectangle())
                 .simultaneousGesture(TapGesture().onEnded { _ in clearTimelineSelection() })
             ForEach(visibleLaneClips(lane, width: width, pps: pps)) { clip in
-                timelineClip(clip, width: width, pps: pps, laneHeight: height)
+                AnyView(timelineClip(clip, width: width, pps: pps, laneHeight: height))
                     .transition(.identity)
                     .zIndex(trackDrag?.id == clip.id || (clipDragID.map { clip.id == .cue($0) } == true && isLinkedOriginalTrack(clip.id)) ? 2 : selectedTrack == clip.id ? 1 : 0)
             }
@@ -2273,6 +2412,7 @@ extension EditorView {
     }
 
     // SwiftUI의 큰 제네릭 표현식을 독립적인 타입 검사 경계로 분리합니다.
+    @inline(never)
     func clipTile(_ clip: EditClip, timelineWidth: CGFloat, slice: TimelineMainClipSlice, segmentStart: Double, pps: CGFloat) -> some View {
         let selected: Bool = compoundSelecting ? compoundSelection.contains(clip.id) :
             (selectedCompoundGroup != nil && clip.compoundGroupID == selectedCompoundGroup) ||
@@ -2319,6 +2459,7 @@ extension EditorView {
 
     // 접힌 복합 클립은 한 타일/접근성 요소이며 내부 썸네일은 실제 미디어를 사용한다.
     @ViewBuilder
+    @inline(never)
     func compoundTimelineTile(_ entry: TimelineMainLaneEntry, width: CGFloat, slice: TimelineMainClipSlice,
                               center: Double, pps: CGFloat) -> some View {
         if let first = entry.members.first, let last = entry.members.last {

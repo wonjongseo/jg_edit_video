@@ -563,3 +563,9 @@
 
 ## QA-57 — Apple 편집 일관성
 - 신규 정적 계약 및 전체 정적 회귀 실행, XCTest 저장 실패/중간 종료 및 그룹 정적 스타일 추가. 이전 튜토리얼 CI의 MainActor/타입 추론/enum 비교 컴파일 오류 수정. 최신 SDK/실기기 결과 미확정. Google 검수 시트 8개 신규 행 및 기존 병합 경로 수정, 값·검증 규칙 API 재조회 일치, 실제 화면 렌더 미검증.
+
+## QA-58 — iPad 타임라인 EXC_BAD_ACCESS (2026-12-06)
+- 사용자 Xcode 스크린샷: Development Lite iPad, Thread 1 `swift_getTypeByMangledNameImpl` → SwiftUI background, EditorTimeline.swift:774, EXC_BAD_ACCESS(code=2). main ab0bf97의 코드 위치와 일치; 정확한 보고 빌드 SHA, 전체 백트레이스 및 기기 재현은 미확인. 가설에 대응하는 소스 구조 수정.
+- 정적 계약 `verify_timeline_runtime_stack.py`: 비인라인 실제 AnyView 경계, 순차 modifier, 행 ID, bridge 1×1, 기존 task·네이티브 제스처 유지 확인; 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh` exit 0 (7개 언어 3,059 키, RNNoise C 및 Python 계약 포함).
+- iPad 최적화 시뮬레이터 CI 등록. 기존 앱 호스트 XCTest의 단독/복합 프로젝트 반복 진입 및 probe/인식기 연결 해제, 원본 검사를 강화. 현재 Linux에는 Xcode/실기기 없음; 실제 SDK·재현 해결·제스처 검증 미실시.
+- 기능별 Google Sheets 03 편집 UI·재생 A10:I10, 04 타임라인·트랙 A8:I8 추가. 9열 데이터/드롭다운/줄바꿈 API 재조회 일치; 실제 화면 렌더 미검증. 성공여부는 미검증. 과거 결과 보존.

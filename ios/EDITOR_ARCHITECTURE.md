@@ -60,3 +60,8 @@ xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentL
 - `___chkstk_darwin` → `editorScreen.getter [inlined]` → `editorPlayerLifecycleContent.getter`부터 14개의 연쇄 getter가 iPhone Development Lite에서 EXC_BAD_ACCESS(code=2). 기존 v1.1.70 AnyView는 제네릭 깊이를 줄이나 getter 호출의 동시 스택 점유를 줄이지 않는다.
 - `makeEditorContent()`에서 화면을 생성하고 player/text/tool/lifecycle/picker/document/audio/media/caption/subtitle/settings/keyboard 및 전체화면 단계 순서 유지, 각 함수는 AnyView 인자만 받으며 `@inline(never)`. GeometryReader 레이아웃 분리. 단일 EditorView 상태 소유권, 원래 task/handler/환경 및 화면/편집 기능 보존.
 - QA-38 정적 호출 순서/경계 검사, 기존 `testEditorRuntimeMountAndReopenWithMedia` 반복 레이아웃/원본 확인 강화. 스택 소진 가능성에 대한 대응이며 Apple 최적화 빌드와 기기에서 재현·검증 전 해결 확정 금지.
+
+## v1.1.124 — 타임라인 스크롤 타입 메타데이터 안정화 (QA-58)
+- 타임라인 루트도 `makeEditorContent`의 순차 비인라인 AnyView 구성 원칙을 적용. 눈금·기하·메인 행·보조 행·텍스트 드롭 footer 및 좌표 preference를 분리. ScrollViewReader 안에서 스크롤 바디 생성 후 행 변경/선택/모션/오디오 task를 원래 순서대로 붙인다.
+- `timelineInteractionBridge`는 실제 UIKit representable을 반환하며 1×1 view를 소거한 뒤 별도 background 단계에 전달. 네이티브 probe 좌표와 등록/해제, 기존 stable row ID와 LazyVStack 유지. 실기기 스택 소진 원인은 전체 로그 없이 확정하지 않음.
+- 기존 `testEditorRuntimeMountAndReopenWithMedia`의 실제 호스트/원본 검사에 복합 프로젝트 및 probe/제스처 단일 부착·해제 추가, 전용 원격 CI에서 iPad simulator `-configuration 'Development Lite'` 사용. 다른 Apple 구성 및 실제 기기/제스처는 별도 검증.

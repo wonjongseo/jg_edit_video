@@ -1,9 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
-- 제품 코드 기준: 원격 main `1c4c1ce` 기반 `fix/apple-editor-consistency` (2026-12-06 JST). 사양서 v1.1.123 및 최신 병합 클립/모자이크/QA-56 코치마크 튜토리얼 포함.
+- 제품 코드 기준: 원격 main `ab0bf97` 기반 `fix/apple-timeline-runtime-stack` (2026-12-06 JST). 사양서 v1.1.124 및 최신 병합 클립/모자이크/QA-56 코치마크 튜토리얼 포함.
 - [실제 기능별 검수 시트](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit?gid=238778201#gid=238778201) — **실제 실행 여부·결과·비고는 Google Sheets에서 관리한다.**
 - 이 문서는 테스트 정의와 작성 당시 상태의 Git 스냅샷이다. 실제 검수 이력을 덮어쓰지 않는다.
-- 총 29개 탭, 202건. 미검증 195 / 성공(정적 검사) 1 / 미구현 4 / 보류 2. iPhone/iPad/Mac Catalyst 중심, Android 보류는 별도 표기.
+- 총 29개 탭, 204건. 미검증 197 / 성공(정적 검사) 1 / 미구현 4 / 보류 2. iPhone/iPad/Mac Catalyst 중심, Android 보류는 별도 표기.
 
 ## 유지 규칙
 
@@ -19,8 +19,8 @@
 | --- | ---: |
 | [01 홈·프로젝트](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=238778201) | 7 |
 | [02 미디어 가져오기](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=12060001) | 7 |
-| [03 편집 UI·재생](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=12060002) | 8 |
-| [04 타임라인·트랙](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=12060003) | 6 |
+| [03 편집 UI·재생](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=12060002) | 9 |
+| [04 타임라인·트랙](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=12060003) | 7 |
 | [05 기본 영상 편집](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=12060004) | 9 |
 | [06 병합 클립](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=12060005) | 10 |
 | [07 텍스트](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit#gid=12060006) | 7 |
@@ -83,6 +83,7 @@
 | 6 | 편집기 | 직접 조작 | 선택·잠금·핸들 | 텍스트/스티커/PIP가 겹치는 영상 | ① 미리보기 객체 단순 탭과 타임라인 탭 비교.<br>② 네 모서리 드래그/내부 이동/핀치/회전.<br>③ 비율 잠금 ON/OFF, 객체 잠금, 재생 중 조작.<br>④ Undo 후 출력 검수. | 선택만으로 상세 화면 강제 진입 없음. L자 가이드와 크기 반영, 잠금 존중·한 번 Undo, 가이드 미출력. | 미검증 | QA-17u |
 | 7 | 편집기 | 피드백·기록 | 확정/취소·Undo | 1개 영상과 텍스트 | ① 효과/속도 상세 조절 후 X로 취소.<br>② 다시 조절 후 확인.<br>③ Undo/Redo 반복하고 Undo 후 새 작업.<br>④ 저장 후 재개. | 취소는 초안만 폐기, 확인 한 번 저장/Undo. 새 작업 후 오래된 Redo 없음. 스낵바·저장 결과와 일치. | 미검증 | HISTORY-001, QA-20 |
 | 8 | 편집기 | 공통 UI | 터치·헤더 | iPhone/iPad/Mac 및 일반·고급 편집 | ① 일반 영상과 병합 클립 속성 조절 화면 진입.<br>② 모자이크·리프레임·안정화·멀티캠 설정의 X/체크/초기화 비교.<br>③ 필터/효과 검색·즐겨찾기와 키 편집 버튼 터치, 가로/세로 전환. | 공통 헤더·수치 직접 입력 및 초기화, 접근성 터치 영역 44pt; 기존 도구 순서 유지. | 미검증 | QA-57 |
+| 9 | 편집기 | 런타임 안정성 | 최초 진입·재진입 | iPad Development Lite(-O), 신규 1클립 및 기존 병합·PIP·텍스트·오디오 프로젝트; iPhone/Mac 회귀 | ① 수정 브랜치 병합 후 Xcode에서 Development Lite로 동일 iPad에 설치·실행한다.<br>② 신규 영상 1개로 편집기 진입, 타임라인이 완전히 표시될 때까지 기다린다.<br>③ 홈으로 나갔다 기존 복합 프로젝트를 열고 재생/정지, 상세 도구 진입·복귀한다.<br>④ 세로/가로 회전·분할 창 변경 후 홈 복귀/재진입을 5회 반복한다.<br>⑤ Debug/Release 계열과 iPhone/Mac에서도 동일 동작을 확인하고 Xcode 콘솔 및 크래시 기록을 남긴다. | EXC_BAD_ACCESS 및 타입 조회/스택 오류 없이 편집기와 모든 트랙이 표시된다. 재진입·회전 후 프로젝트·원본·선택/커서의 기존 복원 정책 유지. | 미검증 | QA-58; 사용자 iPad Development Lite에서 EditorTimeline.swift:774 background / swift_getTypeByMangledNameImpl EXC_BAD_ACCESS(code=2) 보고. 수정본 실기기 재검증 필요. |
 
 
 ## 04 타임라인·트랙
@@ -95,6 +96,8 @@
 | 4 | 타임라인 | 다중 트랙 | 세로·가로 제스처 | 8/20/50개 행 테스트 프로젝트 | ① 클립 본문·파형·빈 영역·헤더에서 세로, 가로, 대각선 스와이프.<br>② 마지막 트랙까지 탐색.<br>③ 가로 탐색, 홀드 이동, 트림, 핀치 연속 실행. | 가로/세로 첫 방향 분리, 헤더·눈금 고정, 세로 탐색 시 재생 헤드/클립 불변. 모든 트랙 접근. | 미검증 | QA-04a/b |
 | 5 | 타임라인 | 행 관리 | 높이·집중·접기 | 여러 영상/텍스트/오디오 그룹 | ① 높이 작게/기본/크게, 집중 모드 진입/복귀.<br>② 그룹 접기/펼치기.<br>③ 새 텍스트 추가 및 기존 행/행 사이 드롭.<br>④ 트랙 관리에서 이름·순서, 잠금/숨김 변경 후 재생. | 선택 행만 최소 자동 스크롤, 이름 저장, 접기/행 표시 순서는 합성/Undo 무변경. 잠금/숨김은 실제 효과 반영. | 미검증 | TL-005 |
 | 6 | 타임라인 | 보호 | 잠금·리플 | 메인과 교차하는 PIP/텍스트 및 잠긴 오디오 | ① 잠긴 대상 트림·이동·삭제를 시도.<br>② 잠금 해제된 메인 중간 삭제/리플 편집.<br>③ 교차 레이어·독립/잠긴 레이어 시간 확인.<br>④ Undo/Redo. | 잠긴 대상 보호, 리플 명령에 맞는 후속 구간 이동, 독립/잠금 시간 정책 유지. 한 번 Undo. | 미검증 | EDIT-003, SMART-001 |
+| 7 | 타임라인 | 런타임 안정성 | 브리지·스크롤·행 ID | 병합/일반 메인 클립 및 PIP·텍스트·오디오가 포함된 프로젝트; 여러 행이 스크롤 영역 밖에 위치 | ① 편집기에 진입하여 메인·보조 타임라인 및 원본 오디오 행이 표시될 때까지 기다린다.<br>② 헤더/클립/빈 영역에서 세로 스크롤, 가로 스크럽, 핀치 줌, 홀드 이동, 좌우 트림을 차례로 수행한다.<br>③ 텍스트를 다른 행/새 행으로 이동하고 선택 행 표시·헤더 순서 이동을 확인한다.<br>④ 키프레임/오디오 트랙 선택 후 해당 행 자동 표시, 병합 내부 진입·복귀, 홈 재진입을 반복한다.<br>⑤ 시뮬레이터 XCTest에서 네이티브 probe·홀드/팬 각 1개 연결 및 제거를 확인한다. | 세로/가로 제스처 분리, 스크롤 대상 ID·행 위치, 시간/스냅/트림·자동 스크롤 불변. 중복 인식기·유령 probe·강제 종료 없음. 미디어 및 편집 저장 의미 유지. | 미검증 | QA-58; 타입 경계/제스처 연결 회귀 확인. 최적화 iPad XCTest 및 실기기 조작 별도. |
+
 
 ## 05 기본 영상 편집
 
