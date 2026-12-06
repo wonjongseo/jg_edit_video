@@ -302,6 +302,7 @@ enum FrameRenderPipeline {
     static func compoundImage(_ source: CIImage, span: CompoundRenderSpan, time: Double, bounds: CGRect) -> CIImage {
         let progress = span.progress(at: time)
         let style = span.appearance
+        guard !style.isEmpty else { return source }
         var output = source
         if let effect = style.effect {
             output = VideoEffectRenderer.apply(effect, image: output, bounds: bounds,
@@ -336,21 +337,30 @@ enum FrameRenderPipeline {
             output = mainImage(mainFrame, plane: main, time: time, bounds: bounds,
                                colorOverrides: colorOverrides, canvasOverrides: canvasOverrides, motionPreviewTime:motionPreviewTime)
         }
+        func overriddenSpan(_ span: CompoundRenderSpan?, clip: EditClip) -> CompoundRenderSpan? {
+            guard let span else { return nil }
+            guard let override = canvasOverrides[clip.id] else { return span }
+            return CompoundRenderSpan(id: span.id, start: span.start, duration: span.duration,
+                appearance: override.compoundAppearance ?? CompoundAppearance())
+        }
+        let mainCompound = overriddenSpan(scene.mainCompound, clip: main.clip)
+        let compoundTime = motionPreviewTime ?? time
         if let transition = scene.transition {
+            let otherCompound = overriddenSpan(scene.otherCompound, clip: transition.other.clip)
             var other = mainImage(CIImage(cgImage: try transition.heldFrame.image()), plane: transition.other, time: time, bounds: bounds,
                                   colorOverrides: colorOverrides, canvasOverrides: canvasOverrides)
-            let shared = scene.mainCompound != nil && scene.mainCompound?.id == scene.otherCompound?.id
+            let shared = mainCompound != nil && mainCompound?.id == otherCompound?.id
             if !shared {
-                if let span = scene.mainCompound { output = compoundImage(output, span: span, time: time, bounds: bounds) }
-                if let span = scene.otherCompound { other = compoundImage(other, span: span, time: time, bounds: bounds) }
+                if let span = mainCompound { output = compoundImage(output, span: span, time: compoundTime, bounds: bounds) }
+                if let span = otherCompound { other = compoundImage(other, span: span, time: compoundTime, bounds: bounds) }
             }
             output = TransitionRenderer.render(transition.kind,
                 from: transition.primaryIsIncoming ? other : output,
                 to: transition.primaryIsIncoming ? output : other,
                 bounds: bounds, progress: transition.progress(at: time))
-            if shared, let span = scene.mainCompound { output = compoundImage(output, span: span, time: time, bounds: bounds) }
-        } else if let span = scene.mainCompound {
-            output = compoundImage(output, span: span, time: time, bounds: bounds)
+            if shared, let span = mainCompound { output = compoundImage(output, span: span, time: compoundTime, bounds: bounds) }
+        } else if let span = mainCompound {
+            output = compoundImage(output, span: span, time: compoundTime, bounds: bounds)
         }
         // PIP/자막/스티커는 전환된 메인 영상 위에 그대로 합성합니다.
         for plane in scene.pipPlanes {

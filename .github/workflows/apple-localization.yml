@@ -29,3 +29,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build Full and Lite for simulator and Catalyst, run XCTest
         run: bash ios/scripts/run_apple_regression.sh
+  compound-editor-sdk:
+    if: github.ref_name == 'fix/compound-unified-editor'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Development Lite against Apple SDK
+        run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build

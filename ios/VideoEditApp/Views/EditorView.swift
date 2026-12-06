@@ -235,11 +235,13 @@ struct EditorView: View {
     @State var multicamAlignment: MulticamAlignmentDraft?
     @State var stabilizationSettingsClip: EditClip?
     @State var compoundTrimClip: EditClip?
-    @State var compoundAppearanceClip: EditClip?
+    @State var p1Options: P1EditorOption?
+    @State var p1PendingAction: (() -> Void)?
     @State var confirmStyledUngroup = false
     @State var compoundSelecting = false
     @State var compoundSelection: Set<UUID> = []
     @State var compoundInternalGroup: UUID?
+    @State var compoundReturnViewport: CompoundReturnViewport?
     @State var selectedClipID: UUID?
     @State var previewTask: Task<Void, Never>?
     @State var previewLoading = false
@@ -525,8 +527,8 @@ struct EditorView: View {
     @State var trimInitialPlayhead: Double = 0
     @State var trimInitialCenterTime: Double = 0
     var timelineCenterTime: Double {
-        TimelineZoomLayout.center(playhead: playhead, offset: timelineViewportOffset,
-            duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom,
+        timelineScopeStart + TimelineZoomLayout.center(playhead: playhead - timelineScopeStart, offset: timelineViewportOffset,
+            duration: timelineScopeDuration, width: timelineViewportFrame.width, zoom: timelineZoom,
             overviewPinned: timelineOverviewPinned)
     }
     @State var lastScale: CGFloat = 1
@@ -1028,19 +1030,10 @@ struct EditorView: View {
                 }
             }
         }
-        .sheet(item: $compoundAppearanceClip) { clip in
-            if let group = clip.compoundGroupID {
-                let members = project.compoundMembers(for: group)
-                let duration = members.reduce(0) { $0 + $1.duration }
-                CompoundAppearancePanel(appearance: members.first?.compoundAppearance ?? CompoundAppearance(),
-                    duration: duration, initialTime: playhead - clipStart(members.first ?? clip)) { style in
-                    compoundAppearanceClip = nil
-                    guard project.compoundMembers(for: group) == members else { return }
-                    var next = project
-                    guard next.setCompoundAppearance(group, appearance: style) else { return }
-                    pushUndo(); project = next; persist(); refreshPreview()
-                } onCancel: { compoundAppearanceClip = nil }
-            }
+        .sheet(item: $p1Options, onDismiss: {
+            let action = p1PendingAction; p1PendingAction = nil; action?()
+        }) { option in
+            p1Settings(option)
         }
         .sheet(item: $compoundTrimClip) { clip in
             if let group = clip.compoundGroupID {
@@ -1564,6 +1557,7 @@ struct EditorView: View {
     var topBar: some View {
         HStack(spacing: 4) {
             Button {
+                if compoundInternalGroup != nil { leaveCompoundWorkspace(); return }
                 checkpointEditorCursor(force: true)
                 checkpointTimelineZoom()
                 finishMotionEditor(save:true,rebuild:false)
@@ -1572,7 +1566,7 @@ struct EditorView: View {
                 else { showEditorSnackbar(AppString.couldNotSaveProjectChangesCheckStorageAndRetry.rawValue, icon: "exclamationmark.triangle") }
             } label: {
                 Image(systemName: "chevron.left").font(.system(size: EditorPlatformUI.label(17), weight: .semibold)).frame(width: 44, height: 44)
-            }.disabled(importing).accessibilityLabel(AppString.backToProjects.localized)
+            }.disabled(importing).accessibilityLabel(compoundInternalGroup == nil ? AppString.backToProjects.localized : AppString.back_2df068.localized)
             VStack(alignment: .leading, spacing: 3) {
                 projectNameButton
                 Button(motionDraft?.hasChanges == true ? AppString.editingKeyframes.localized : (library.indexSaveFailed || library.historySaveFailed ? AppString.saveFailedRetry.localized : AppString.autosaved.localized)) {

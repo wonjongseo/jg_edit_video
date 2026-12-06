@@ -40,8 +40,8 @@ extension EditorView {
 
     func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, timelineTrackNames: project.timelineTrackNames, recentTemplateID: project.recentTemplateID, name: project.name) }
     func pushUndo(_ state: EditorSnapshot? = nil) { history.append(state ?? snapshot()); if history.count > 50 { history.removeFirst() }; redoHistory.removeAll() }
-    func undo() { cancelCompoundSelection(); compoundInternalGroup = nil; guard let state = history.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: state, after: current, undo: true), icon: "arrow.uturn.backward") }
-    func redo() { cancelCompoundSelection(); compoundInternalGroup = nil; guard let state = redoHistory.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: current, after: state, undo: false), icon: "arrow.uturn.forward") }
+    func undo() { cancelCompoundSelection(); guard let state = history.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; reconcileCompoundWorkspace(); persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: state, after: current, undo: true), icon: "arrow.uturn.backward") }
+    func redo() { cancelCompoundSelection(); guard let state = redoHistory.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; reconcileCompoundWorkspace(); persist(); refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: current, after: state, undo: false), icon: "arrow.uturn.forward") }
 
     func splitSelected() {
         guard let clip = selectedClip else { return }
@@ -93,12 +93,21 @@ extension EditorView {
         pausePlayback()
         addingVideoLayer = false
         pendingVideoLayout = .free; videoLayoutInsertionTime = nil
-        mainInsertionBeforeID = rightID
+        if let group = compoundInternalGroup, rightID == nil,
+           let last = project.clips.lastIndex(where: { $0.compoundGroupID == group }), last + 1 < project.clips.count {
+            mainInsertionBeforeID = project.clips[last + 1].id
+        } else {
+            mainInsertionBeforeID = rightID
+        }
         presentAddMediaSource()
     }
 
     func openMainMediaPickerAtPlayhead() {
-        let index = project.mainMediaInsertionIndex(at: playhead)
+        var index = project.mainMediaInsertionIndex(at: playhead)
+        if compoundInternalGroup == nil, index > 0, index < project.clips.count,
+           let group = project.clips[index - 1].compoundGroupID, project.clips[index].compoundGroupID == group {
+            while index < project.clips.count && project.clips[index].compoundGroupID == group { index += 1 }
+        }
         openMainMediaPicker(before: index < project.clips.count ? project.clips[index].id : nil)
     }
 
@@ -147,7 +156,7 @@ extension EditorView {
                 guard insertVideoLayers(imported) else { return }
             } else {
                 var updated = project
-                guard let time = updated.insertMainMedia(imported, before: mainInsertionBeforeID) else {
+                guard let time = updated.insertMainMedia(imported, before: mainInsertionBeforeID, internalGroup: compoundInternalGroup) else {
                     importError = AppString.theInsertionPositionChangedPleaseSelectItAgain.rawValue
                     return
                 }
@@ -186,7 +195,7 @@ extension EditorView {
                 guard insertVideoLayers(clips) else { return }
             } else {
                 var updated = project
-                guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID) else {
+                guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID, internalGroup: compoundInternalGroup) else {
                     importError = AppString.theInsertionPositionChangedPleaseSelectItAgain.rawValue; return
                 }
                 pushUndo(); project = updated
@@ -212,7 +221,7 @@ extension EditorView {
                 return
             }
             var updated = project
-            guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID) else {
+            guard let insertionTime = updated.insertMainMedia(clips, before: mainInsertionBeforeID, internalGroup: compoundInternalGroup) else {
                 importError = AppString.theInsertionPositionChangedPleaseSelectItAgain.rawValue; return
             }
             pushUndo(); project = updated
@@ -248,13 +257,14 @@ extension EditorView {
 
     func removeClip(_ clip: EditClip) {
         guard project.clips.count > 1 else { return }
+        if let group = compoundInternalGroup, project.compoundMembers(for: group).count <= 2 { return }
         guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
         pushUndo()
         let removedStart = clipStart(clip)
         project.shiftLayers(afterRemoving: removedStart..<(removedStart + clip.duration), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
         project.clips.remove(at: index)
         let nextIndex = min(index, project.clips.count - 1)
-        let nextClip = project.clips[nextIndex]
+        let nextClip = compoundInternalGroup.flatMap { group in project.compoundMembers(for: group).first } ?? project.clips[nextIndex]
         browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: clip.id))
         browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: nextClip.id))
         selectedClipID = nextClip.id

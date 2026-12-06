@@ -29,7 +29,7 @@ enum ContextualLayerOption: String {
 extension EditorView {
     func chooseTool(_ title: EditorPrimaryTool) {
         cancelCompoundSelection()
-        compoundInternalGroup = nil
+        if compoundInternalGroup != nil { leaveCompoundWorkspace() }
         if title == .guides { showCanvasBoundary.toggle(); return }
         switch title {
         case .trim: offerTutorialTip(.basic)

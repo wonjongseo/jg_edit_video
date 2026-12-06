@@ -352,7 +352,7 @@ extension EditorView {
             }
             timelineViewportFrame = value
             if widthChanged, value.width > 0, timelineHeldClip == nil, timelinePanTrim == nil {
-                timelineZoom = TimelineZoomLayout.resolvedZoom(duration: project.duration, width: value.width,
+                timelineZoom = TimelineZoomLayout.resolvedZoom(duration: timelineScopeDuration, width: value.width,
                                                              requested: timelineZoom, fitActive: timelineFitActive)
                 lastScale = timelineZoom
             }

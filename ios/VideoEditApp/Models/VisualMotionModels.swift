@@ -562,6 +562,7 @@ struct VisualMotionDraft: Equatable {
     let exactStorageEnd: Double?
     var panRange: VisualPanRange?
     // 초안의 완료에서만 프리셋을 제거합니다(취소 시 기존 프로젝트 유지).
+    var compoundGroup: UUID? = nil
     var convertsOverlayAnimation = false
     var extendsOverlayScale = false
     var generatedOverlayBaseline: VisualMotionTracks? = nil
@@ -665,6 +666,12 @@ struct VisualMotionDraft: Equatable {
     func applying(to project: EditProject) -> EditProject {
         guard hasChanges else { return project }
         var result = project
+        if let group = compoundGroup {
+            var style = result.compoundMembers(for: group).first?.compoundAppearance ?? CompoundAppearance()
+            style.motion = tracks
+            _ = result.setCompoundAppearance(group, appearance: style)
+            return result
+        }
         switch target {
         case .main(let id):
             if let i = result.clips.firstIndex(where:{$0.id == id}) {

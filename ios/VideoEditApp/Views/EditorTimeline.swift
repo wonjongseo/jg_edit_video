@@ -200,8 +200,8 @@ extension EditorView {
 
     // 렌더링은 비동기로 전달되는 global frame이 아니라 현재 GeometryReader의 폭을 사용합니다.
     func timelineRenderCenter(width: CGFloat, pps: CGFloat) -> Double {
-        TimelineZoomLayout.center(playhead: playhead, offset: timelineViewportOffset,
-            duration: editorDuration, width: width, zoom: pps / 60,
+        timelineScopeStart + TimelineZoomLayout.center(playhead: playhead - timelineScopeStart, offset: timelineViewportOffset,
+            duration: timelineScopeDuration, width: width, zoom: pps / 60,
             overviewPinned: timelineOverviewPinned)
     }
 
@@ -227,7 +227,7 @@ extension EditorView {
     }
 
     func visibleMainLaneEntries(width: CGFloat, pps: CGFloat) -> [TimelineMainLaneEntry] {
-        let segments = visibleMainSegments(width: width, pps: pps)
+        let segments = visibleMainSegments(width: width, pps: pps).filter { compoundInternalGroup == nil || $0.clip.compoundGroupID == compoundInternalGroup }
         var groups: Set<UUID> = []
         return segments.compactMap { segment in
             guard let group = segment.clip.compoundGroupID, compoundInternalGroup != group else {
@@ -338,7 +338,7 @@ extension EditorView {
                 let labelWidth: CGFloat = compact ? 78 : 94
                 let width = max(1, proxy.size.width - labelWidth)
                 let zoom = (timelineHeldClip != nil || timelinePanTrim != nil) ? timelineZoom :
-                    TimelineZoomLayout.resolvedZoom(duration: editorDuration, width: width,
+                    TimelineZoomLayout.resolvedZoom(duration: timelineScopeDuration, width: width,
                                                     requested: timelineZoom, fitActive: timelineFitActive)
                 let pps = timelineScrubPPS ?? (60 * zoom)
                 let center = timelineRenderCenter(width: width, pps: pps)
@@ -372,7 +372,7 @@ extension EditorView {
                     guard timelineHeldClip == nil, timelinePanTrim == nil, trackRowDrag == nil, scrubStart == nil else { return }
                     guard scale.isFinite, scale > 0 else { return }
                     timelineFitActive = false
-                    timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: editorDuration, width: width), lastScale * scale))
+                    timelineZoom = min(TimelineZoomLayout.maximum, max(TimelineZoomLayout.minimum(duration: timelineScopeDuration, width: width), lastScale * scale))
                     timelineZoomDirty = true
                 }.onEnded { _ in
                     lastScale = timelineZoom
@@ -381,7 +381,7 @@ extension EditorView {
             }
             if !compact && !streamlined {
                 HStack {
-                    Text("\(playhead.timeLabel) / \(editorDuration.timeLabel)").monospacedDigit()
+                    Text("\((playhead - timelineScopeStart).timeLabel) / \(timelineScopeDuration.timeLabel)").monospacedDigit()
                     Spacer()
                     Button { zoomTimeline(by: 1, fit: true) } label: { Label(AppString.fitTimeline.localized, systemImage: "arrow.left.and.right").frame(minHeight: 30) }
                 }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
@@ -447,7 +447,7 @@ extension EditorView {
                 let step = TimelineWorkspaceMath.edgeScrollSeconds(direction: timelineEdgeDirection, pps: pps, elapsed: elapsed)
                 let next = min(editorDuration, max(0, center + step))
                 let delta = next - center
-                guard !timelineOverviewPinned || !TimelineZoomLayout.fits(duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
+                guard !timelineOverviewPinned || !TimelineZoomLayout.fits(duration: timelineScopeDuration, width: timelineViewportFrame.width, zoom: timelineZoom) else { continue }
                 guard abs(delta) > 0.0000001 else { continue }
                 timelineViewportOffset = next - playhead
                 timelineEdgeOffset += delta
@@ -604,7 +604,7 @@ extension EditorView {
 
     func advanceTimelineTrimEdge(elapsed: Double) {
         guard let target = timelinePanTrim, var session = timelineTrimScroll,
-              (!timelineOverviewPinned || !TimelineZoomLayout.fits(duration: editorDuration, width: session.width, zoom: session.pps / 60)),
+              (!timelineOverviewPinned || !TimelineZoomLayout.fits(duration: timelineScopeDuration, width: session.width, zoom: session.pps / 60)),
               let step = session.nextStep(elapsed: elapsed),
               let before = activeTrimBoundary(target) else { return }
         updateTimelineTrim(target, translation: session.effectiveTranslation + step, width: session.width, pps: session.pps)
@@ -684,7 +684,7 @@ extension EditorView {
                                         if let slice = TimelineMainClipSlice.make(start: start, duration: duration, center: center, pps: pps, viewport: width) {
                                             compoundTimelineTile(entry, width: width, slice: slice, center: center, pps: pps)
                                                 .frame(width: slice.width).offset(x: slice.x).transition(.identity)
-                                                .zIndex(activeCompoundGroup == entry.id ? 3 : 0)
+                                                .zIndex(selectedCompoundGroup == entry.id ? 3 : 0)
                                         }
                                     } else if let segment = entry.members.first {
                                         let clip = segment.clip
@@ -699,7 +699,7 @@ extension EditorView {
                                         }
                                     }
                                 }
-                                if !compoundSelecting && activeCompoundGroup == nil && motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
+                                if !compoundSelecting && motionDraft == nil && trimDragClipID == nil && clipDragID == nil &&
                                     trackDrag == nil && trackRowDrag == nil && timelineHeldClip == nil && timelinePanTrim == nil {
                                     mediaBoundaryOverlay(width: width, pps: pps)
                                         .zIndex(10)
@@ -710,7 +710,7 @@ extension EditorView {
                                 .contentShape(Rectangle())
                         }
                     }.id("motion-main-lane")
-                    let allRows = studioLanes
+                    let allRows = compoundInternalGroup == nil ? studioLanes : []
                     let rows = allRows.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
                     let rowIndices = timelineReadCache.lanePositions
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -866,7 +866,7 @@ extension EditorView {
 
     func mediaBoundaryOverlay(width: CGFloat, pps: CGFloat) -> some View {
         let groups = TimelineMediaBoundary.groups(in: project.clips, center: timelineRenderCenter(width: width, pps: pps),
-                                                  width: width, pixelsPerSecond: pps)
+                                                  width: width, pixelsPerSecond: pps, internalGroup: compoundInternalGroup)
         return ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
             ForEach(groups) { group in
@@ -1102,7 +1102,7 @@ extension EditorView {
                 Button { openMainMediaPickerAtPlayhead() } label: { Label(AppString.addMediaAtTheCurrentClipBoundary.localized, systemImage: "plus.rectangle") }
                 Button { openMainMediaPicker() } label: { Label(AppString.addMediaAtEnd.localized, systemImage: "plus") }
                 Button { renameTimelineTrack("main", fallback: AppString.mainVideo.localized) } label: { Label(AppString.rename.localized, systemImage: "pencil") }
-                if selectedTrack == nil, let clip = selectedClip,
+                if compoundInternalGroup == nil, selectedCompoundGroup == nil, selectedTrack == nil, let clip = selectedClip,
                    let index = project.clips.firstIndex(where: { $0.id == clip.id }) {
                     Section(AppString.selectedVideoOrder.localized) {
                         Button { moveSelectedClip(direction: -1) } label: { Label(AppString.moveLeft.localized, systemImage: "arrow.left") }
@@ -1168,8 +1168,8 @@ extension EditorView {
 
     func zoomTimeline(by factor: CGFloat, fit: Bool = false) {
         let width = timelineViewportFrame.width
-        let minimum = TimelineZoomLayout.minimum(duration: editorDuration, width: width)
-        timelineZoom = fit ? TimelineZoomLayout.fit(duration: editorDuration, width: width) :
+        let minimum = TimelineZoomLayout.minimum(duration: timelineScopeDuration, width: width)
+        timelineZoom = fit ? TimelineZoomLayout.fit(duration: timelineScopeDuration, width: width) :
             min(TimelineZoomLayout.maximum, max(minimum, timelineZoom * factor))
         timelineFitActive = fit
         if fit {
@@ -1194,13 +1194,13 @@ extension EditorView {
         return ZStack {
             Canvas { context, size in
                 let interval = TimelineZoomLayout.tickInterval(pps: pps)
-                let low = max(0, center - Double(width / 2 / pps))
-                let high = min(editorDuration, center + Double(width / 2 / pps))
+                let low = max(0, center - timelineScopeStart - Double(width / 2 / pps))
+                let high = min(timelineScopeDuration, center - timelineScopeStart + Double(width / 2 / pps))
                 let first = Int(ceil(low / interval)), last = Int(floor(high / interval))
                 guard first <= last else { return }
                 for tick in first...last {
                     let time = Double(tick) * interval
-                    let x = width / 2 + CGFloat(time - center) * pps
+                    let x = width / 2 + CGFloat(time + timelineScopeStart - center) * pps
                     context.fill(Path(CGRect(x: x, y: 16, width: 1, height: 8)), with: .color(AppTheme.secondaryText))
                     context.draw(Text(verbatim: interval < 1 ? String(format: interval < 0.1 ? "%.2fs" : "%.1fs", time) : time.timeLabel)
                         .font(.system(size: 9, design: .monospaced)).foregroundStyle(AppTheme.secondaryText),
@@ -1261,7 +1261,7 @@ extension EditorView {
 
     func clearTimelineSelection() {
         guard !compoundSelecting else { return }
-        compoundInternalGroup = nil
+        if compoundInternalGroup != nil { return }
         guard canSelectTimelineClipByTap, !audioBusy, audioTimelineTool != .keyframe else { return }
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
@@ -1279,13 +1279,13 @@ extension EditorView {
             toggleCompoundSelection(clip)
             return
         }
-        if compoundInternalGroup != clip.compoundGroupID { compoundInternalGroup = nil }
+        if let group = compoundInternalGroup, clip.compoundGroupID != group { return }
         if audioTimelineTool == .keyframe, audioKeyframeDraft != nil { return }
         if motionDraft?.target == .main(clip.id) { return }
         finishMotionEditor(save:true)
         if !clipTapOpensTools || selectedClipID != clip.id || selectedTrack != nil || activeTool != .trim || mainClipTool == nil {
             discardMainClipRotationDraft()
-            mainClipTool = clipTapOpensTools ? .actions : nil
+            mainClipTool = (clipTapOpensTools || compoundInternalGroup != nil) ? .actions : nil
             mainClipSpeedDraft = nil
         }
         if wantsPlayback { pausePlayback() }
@@ -1298,8 +1298,7 @@ extension EditorView {
     }
 
     func selectTrack(_ row: StudioTrack) {
-        guard !compoundSelecting else { return }
-        compoundInternalGroup = nil
+        guard !compoundSelecting, compoundInternalGroup == nil else { return }
         if audioTimelineTool == .keyframe, audioKeyframeDraft != nil, selectedTrack != row.id { return }
         if motionDraft != nil && selectedTrack == row.id { return }
         discardMainClipRotationDraft()
@@ -1752,7 +1751,7 @@ extension EditorView {
         func position(_ time: Double) -> CGFloat {
             TimelineWorkspaceMath.clipStartX(time: time, center: center, width: width, pps: pps)
         }
-        if point.y >= 0, point.y <= mainTimelineLaneHeight, let group = activeCompoundGroup,
+        if point.y >= 0, point.y <= mainTimelineLaneHeight, let group = selectedCompoundGroup,
            let first = project.compoundMembers(for: group).first,
            let last = project.compoundMembers(for: group).last {
             let a = position(clipStart(first)) - max(0, (44 - CGFloat(first.duration)*pps)/2)
@@ -1813,9 +1812,10 @@ extension EditorView {
         let time = center + Double((point.x - labelWidth - width / 2) / pps)
         if point.y >= 0, point.y <= mainTimelineLaneHeight {
             ensureTimelineReadCache()
-            return timelineReadCache.mainIndex.at(time).first
+            return timelineReadCache.mainIndex.at(time).first(where: { compoundInternalGroup == nil || $0.clip.compoundGroupID == compoundInternalGroup })
                 .map { segment in .main(segment.clip.id) }
         }
+        guard compoundInternalGroup == nil else { return nil }
         let lanes = visibleStudioLanes
         // 텍스트는 실제로 표시된 막대의 프레임을 우선 사용합니다. 회전/분할 창에서
         // 프레임 갱신 전에도 렌더링과 동일한 현재 폭/중심/픽셀 폭으로 보정합니다.
@@ -2259,13 +2259,13 @@ extension EditorView {
     // SwiftUI의 큰 제네릭 표현식을 독립적인 타입 검사 경계로 분리합니다.
     func clipTile(_ clip: EditClip, timelineWidth: CGFloat, slice: TimelineMainClipSlice, segmentStart: Double, pps: CGFloat) -> some View {
         let selected: Bool = compoundSelecting ? compoundSelection.contains(clip.id) :
-            (activeCompoundGroup != nil && clip.compoundGroupID == activeCompoundGroup) ||
+            (selectedCompoundGroup != nil && clip.compoundGroupID == selectedCompoundGroup) ||
             (selectedClipID == clip.id && selectedTrack == nil)
         let hasOriginalAudio: Bool = videoHasOriginalAudio(clip)
         let linked: Bool = hasOriginalAudio && clip.originalAudioDetached != true
         let paired: Bool = linked && selectedTrack == .cue(clip.id)
         let showTrim: Bool = !compoundSelecting && motionDraft == nil && (selected || trimDragClipID == clip.id)
-        let groupMembers = activeCompoundGroup.map { project.compoundMembers(for: $0) } ?? []
+        let groupMembers = selectedCompoundGroup.map { project.compoundMembers(for: $0) } ?? []
         let showLeadingTrim = showTrim && (groupMembers.isEmpty || groupMembers.first?.id == clip.id)
         let showTrailingTrim = showTrim && (groupMembers.isEmpty || groupMembers.last?.id == clip.id)
         let handleInset: CGFloat = max(0, (44 - slice.fullWidth) / 2)
@@ -2281,7 +2281,7 @@ extension EditorView {
                     .font(.system(size: 15, weight: .bold)).foregroundStyle(AppTheme.accent)
                     .padding(3).background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 5))
                     .allowsHitTesting(false)
-            } else if slice.showsStart && clip.compoundGroupID != nil {
+            } else if slice.showsStart && clip.compoundGroupID != nil && compoundInternalGroup == nil {
                 Image(systemName: "link").font(.system(size: 11, weight: .bold))
                     .foregroundStyle(AppTheme.accent).padding(3)
                     .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
@@ -2306,7 +2306,7 @@ extension EditorView {
     func compoundTimelineTile(_ entry: TimelineMainLaneEntry, width: CGFloat, slice: TimelineMainClipSlice,
                               center: Double, pps: CGFloat) -> some View {
         if let first = entry.members.first, let last = entry.members.last {
-            let selected = compoundSelecting ? entry.members.allSatisfy { compoundSelection.contains($0.id) } : activeCompoundGroup == entry.id
+            let selected = compoundSelecting ? entry.members.allSatisfy { compoundSelection.contains($0.id) } : selectedCompoundGroup == entry.id
             let duration = last.start + last.clip.duration - first.start
             let selectable = ZStack(alignment: .leading) {
                 AppTheme.elevated
@@ -2330,17 +2330,15 @@ extension EditorView {
                     .lineLimit(1).allowsHitTesting(false)
             }
             .overlay(alignment: .topLeading) {
-                if let style = first.clip.compoundAppearance, !style.motion.isEmpty {
-                    Canvas { context, size in
-                        let start = first.start + mainDragShift(first.id)
-                        for key in style.motion.times(in: 0...1) {
-                            let x = TimelineWorkspaceMath.clipStartX(time: start+key*duration, center: center, width: width, pps: pps) - slice.x
-                            guard x >= 0, x <= size.width else { continue }
-                            var path = Path(); path.move(to: CGPoint(x:x,y:1)); path.addLine(to: CGPoint(x:x+5,y:6))
-                            path.addLine(to: CGPoint(x:x,y:11)); path.addLine(to: CGPoint(x:x-5,y:6)); path.closeSubpath()
-                            context.fill(path, with: .color(AppTheme.accent))
-                        }
-                    }.allowsHitTesting(false)
+                let start = first.start + mainDragShift(first.id)
+                let range = start...(start + duration)
+                let tracks = motionDraft?.compoundGroup == entry.id ? motionDraft?.tracks : first.clip.compoundAppearance?.motion
+                let times = (tracks?.times(in: 0...1) ?? []).map { start + $0 * duration }
+                if !times.isEmpty {
+                    motionTimelineMarkers(times: times, range: range, pps: pps,
+                        active: selected && (motionDraft == nil || motionDraft?.compoundGroup == entry.id),
+                        markerY: 7, mainClipID: motionDraft?.compoundGroup == entry.id ? selectedClipID : first.id,
+                        viewportRange: slice.visibleTime(start: start, duration: duration))
                 }
             }
             .overlay(alignment: .bottomLeading) {

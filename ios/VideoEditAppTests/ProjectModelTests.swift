@@ -8460,6 +8460,40 @@ extension ProjectModelTests {
 }
 
 extension ProjectModelTests {
+    func testP1CompoundScopeBoundariesAndCommonDrafts() throws {
+        let outside = EditClip(fileName: "outside.mov", sourceDuration: 2, end: 2)
+        var a = EditClip(fileName: "a.mov", sourceDuration: 2, end: 2)
+        let b = EditClip(fileName: "b.mov", sourceDuration: 2, end: 2)
+        a.transitionOut = "dissolve"; a.transitionTarget = b.id
+        a.transitionBefore = 0.2; a.transitionAfter = 0.2
+        var project = EditProject(name: "Group", clips: [outside, a, b])
+        let group = try XCTUnwrap(project.groupMainClips([a.id, b.id]))
+        let exterior = TimelineMediaBoundary.groups(in: project.clips, center: 3, width: 600, pixelsPerSecond: 60)
+        XCTAssertEqual(exterior.flatMap(\.boundaries).map(\.id), [0, 1, 3])
+        let interior = TimelineMediaBoundary.groups(in: project.clips, center: 4, width: 600, pixelsPerSecond: 60, internalGroup: group)
+        XCTAssertEqual(interior.flatMap(\.boundaries).map(\.id), [2])
+        XCTAssertTrue(interior.flatMap(\.boundaries)[0].hasTransition)
+        let inserted = EditClip(fileName: "insert.mov", sourceDuration: 1, end: 1)
+        XCTAssertNil(project.insertMainMedia([inserted], before: b.id))
+        XCTAssertNotNil(project.insertMainMedia([inserted], before: b.id, internalGroup: group))
+        XCTAssertEqual(project.compoundMembers(for: group).count, 3)
+        let first = try XCTUnwrap(project.compoundMembers(for: group).first)
+        var effect = VideoEffectDraft(clip: first, compoundGroup: group, compoundDuration: 5)
+        let id = effect.choose("blur")
+        effect.set(.intensity, value: 0.5, id: id)
+        project.clips = effect.applying(to: project.clips)
+        XCTAssertNil(project.clips.first?.compoundAppearance)
+        XCTAssertTrue(project.compoundMembers(for: group).allSatisfy { $0.compoundAppearance?.effect == "blur" })
+        var motion = VisualMotionDraft(target: .main(first.id), label: "Group", timelineStart: 2, duration: 5,
+            origin: 0, rate: 0.2, fallback: VisualMotionValue(), tracks: VisualMotionTracks(), storageEnd: 1)
+        motion.compoundGroup = group
+        XCTAssertTrue(motion.addKeyIfMissing(at: 4.5))
+        project = motion.applying(to: project)
+        XCTAssertTrue(project.compoundMembers(for: group).allSatisfy { $0.compoundAppearance?.motion.isEmpty == false })
+        XCTAssertTrue(project.compoundMembers(for: group).allSatisfy { $0.mainMotion == nil })
+        XCTAssertNil(project.clips.first?.compoundAppearance)
+    }
+
     func testP1CompoundIntervalTrimAndGroupedDrag() throws {
         var a = EditClip(fileName: "a.mov", sourceDuration: 6, start: 1, end: 5, speed: 2)
         var b = EditClip(fileName: "b.mov", sourceDuration: 6, end: 4)

@@ -55,15 +55,20 @@ extension EditorView {
         effectReturnPosition = (playhead, timelineViewportOffset)
         selectMainTimelineClip(clip)
         activeTool = .effects
-        let draft = VideoEffectDraft(clip: clip)
+        let group = clip.compoundGroupID.flatMap { compoundInternalGroup == $0 ? nil : $0 }
+        let members = group.map { project.compoundMembers(for: $0) } ?? []
+        let original = members.first ?? clip
+        if group != nil { selectedClipID = original.id }
+        let draft = VideoEffectDraft(clip: original, compoundGroup: group,
+            compoundDuration: group == nil ? nil : members.reduce(0) { $0 + $1.duration })
         effectDraft = draft
         effectSelectedID = browseMemory.appliedEffectSelection[clip.id].flatMap { id in draft.effect(id) == nil ? nil : id } ?? draft.effects.first?.id
         effectSearchFocused = false
         effectAppliedTab = !draft.effects.isEmpty && (browseMemory.effectAppliedTabs[clip.id] ?? true)
         effectBrowseID = effectAppliedTab ? nil : effectSelectedID
-        let start = clipStart(clip)
-        if playhead < start || playhead >= start + clip.duration {
-            playhead = start + min(0.1, clip.duration / 2)
+        let start = clipStart(original)
+        if playhead < start || playhead >= start + draft.duration {
+            playhead = start + min(0.1, draft.duration / 2)
         }
         moveEffectPreviewIntoRange()
         seek(to: playhead)
@@ -313,14 +318,16 @@ extension EditorView {
             }
             Divider()
             HStack(spacing: 8) {
-                Text(verbatim: effectDraft?.allClips == true ? AppString.allClips.localized : AppString.currentClip.localized)
+                Text(verbatim: effectDraft?.compoundGroup != nil ? AppString.p1Compound.localized : (effectDraft?.allClips == true ? AppString.allClips.localized : AppString.currentClip.localized))
                     .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
                 Spacer(minLength: 0)
+                if effectDraft?.compoundGroup == nil {
                 AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
                     guard var draft = effectDraft else { return }
                     draft.allClips.toggle(); effectDraft = draft
                     scheduleEffectPreview(immediate: true)
                 }.disabled(project.clips.count <= 1)
+                }
             }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -462,10 +469,12 @@ extension EditorView {
                     Spacer(minLength: 0)
                     Button(AppString.adjust_bdb0be.localized, systemImage: "slider.horizontal.3") { showAppliedEffects() }
                         .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
+                    if effectDraft?.compoundGroup == nil {
                     Button { beginAdditionalEffect() } label: {
                         Image(systemName: "plus").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 34)
                             .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
                     }.buttonStyle(.plain).accessibilityLabel(AppString.addAnotherEffect.localized)
+                    }
                 }
                 Text(AppString.tappingAnotherEffectChangesOnlyTheSelectedEffect.localized)
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
@@ -485,9 +494,11 @@ extension EditorView {
                     Text(AppString.compositedInOrderFromTopToBottom.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
+                if draft.compoundGroup == nil || draft.effects.isEmpty {
                 Button { beginAdditionalEffect() } label: {
                     Label(AppString.addEffect.localized, systemImage: "plus").font(.system(size: 12, weight: .semibold))
                 }.buttonStyle(.bordered).tint(AppTheme.accent)
+                }
             }
             if draft.effects.isEmpty {
                 VStack(spacing: 9) {
@@ -505,7 +516,7 @@ extension EditorView {
                     }.id(effect.id)
                 }
             }
-            fxFadeInToggle
+            if draft.compoundGroup == nil { fxFadeInToggle }
             if !draft.effects.isEmpty {
                 Button(role: .destructive) { clearEffects() } label: {
                     Label(AppString.removeAllEffects.localized, systemImage: "trash").font(.system(size: 12, weight: .medium))
@@ -553,6 +564,7 @@ extension EditorView {
                 }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             }
             fxSlider(AppString.intensity.rawValue, id: effect.id, parameter: .intensity, value: effect.intensity, range: 0...1)
+            if effectDraft?.compoundGroup == nil {
             Divider()
             HStack {
                 Text(AppString.applyRange.localized).font(.system(size: 12, weight: .semibold))
@@ -579,6 +591,7 @@ extension EditorView {
             fxSlider(AppString.end.rawValue, id: effect.id, parameter: .end, value: effect.end, range: 0...max(0.001, duration))
             Text(AppString.timeIsRelativeToTheSelectedVideoClipsStart.localized)
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+            }
         }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 11))
     }
 

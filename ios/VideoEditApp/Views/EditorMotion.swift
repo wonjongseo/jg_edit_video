@@ -78,6 +78,17 @@ extension EditorView {
     func makeMotionDraft(_ target: VisualMotionTarget) -> VisualMotionDraft? {
         switch target {
         case .main(let id):
+            if let clip = project.clips.first(where: { $0.id == id }),
+               let group = clip.compoundGroupID, compoundInternalGroup != group,
+               let first = project.compoundMembers(for: group).first {
+                let duration = project.compoundMembers(for: group).reduce(0) { $0 + $1.duration }
+                guard duration > 0.02 else { return nil }
+                var draft = VisualMotionDraft(target: target, label: AppString.p1Compound.localized,
+                    timelineStart: clipStart(first), duration: duration, origin: 0, rate: 1 / duration,
+                    fallback: VisualMotionValue(), tracks: first.compoundAppearance?.motion ?? VisualMotionTracks(), storageEnd: 1)
+                draft.compoundGroup = group
+                return draft
+            }
             guard let clip = editorProject.mainClipIndex.clip(id: id), clip.duration > 0.02,
                   let index = editorProject.mainClipIndex.index(of: id) else { return nil }
             return VisualMotionDraft(target:target,label:AppString.videoValue_423d48.format( String(describing: index+1)),timelineStart:clipStart(clip),duration:clip.duration,
@@ -293,6 +304,7 @@ extension EditorView {
         var channels: [VisualMotionChannel] = draft.tracks.hasIndependentPosition
             ? [.positionX,.positionY,.scale,.rotation,.opacity] : VisualMotionChannel.transformChannels
         channels += VisualMotionChannel.extraTransformChannels
+        if draft.compoundGroup != nil { return channels }
         let clip: EditClip?
         switch draft.target {
         case .main(let id): clip = project.clips.first { $0.id == id }
@@ -352,6 +364,9 @@ extension EditorView {
     var motionCanvasOverrides: [UUID: EditClip] {
         if advancedVisualUsesFastPreview, let draft = advancedVisualDraft, draft.layer == nil {
             return [draft.clip.id: draft.clip]
+        }
+        if let group = motionDraft?.compoundGroup {
+            return Dictionary(uniqueKeysWithValues: motionPreviewProject.compoundMembers(for: group).map { ($0.id, $0) })
         }
         guard let draft = motionDraft, case .main(let id) = draft.target,
               let clip = motionPreviewProject.clips.first(where:{$0.id == id}) else { return [:] }

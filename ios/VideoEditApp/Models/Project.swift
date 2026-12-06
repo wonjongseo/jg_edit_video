@@ -357,15 +357,27 @@ struct EditProject: Identifiable, Codable, Hashable {
     // 삽입 경계 뒤의 연결 레이어를 기존 리플 정책에 따라 이동합니다.
     // 기존 전환은 기존 오른쪽 클립 앞 경계로 옮기고 새 미디어 사이에 임의로 적용하지 않습니다.
     @discardableResult
-    mutating func insertMainMedia(_ imported: [EditClip], before rightID: UUID?) -> Double? {
+    mutating func insertMainMedia(_ imported: [EditClip], before rightID: UUID?, internalGroup: UUID? = nil) -> Double? {
         guard !imported.isEmpty, imported.allSatisfy({ $0.duration.isFinite && $0.duration > 0 }) else { return nil }
         let index: Int
         if let rightID {
             guard let found = clips.firstIndex(where: { $0.id == rightID }) else { return nil }
             index = found
         } else { index = clips.count }
+        let leftGroup = index > 0 ? clips[index - 1].compoundGroupID : nil
+        let rightGroup = index < clips.count ? clips[index].compoundGroupID : nil
+        if let internalGroup {
+            guard leftGroup == internalGroup || rightGroup == internalGroup else { return nil }
+        } else if let leftGroup, leftGroup == rightGroup { return nil }
         let boundary = clips.prefix(index).reduce(0.0) { $0 + $1.duration }
         var newClips = imported
+        if let internalGroup {
+            let style = compoundMembers(for: internalGroup).first?.compoundAppearance
+            for i in newClips.indices {
+                newClips[i].compoundGroupID = internalGroup
+                newClips[i].compoundAppearance = style
+            }
+        }
         if index > 0, index < clips.count {
             let left = clips[index - 1]
             let right = clips[index]

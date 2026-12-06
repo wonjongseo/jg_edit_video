@@ -14,7 +14,7 @@ import Vision
 extension EditorView {
     // 재생 위치는 프로젝트 내용/Undo와 별도이며, 재생 중 매 프레임 저장하지 않습니다.
     func checkpointEditorCursor(force: Bool = false) {
-        guard editorCursorRestored, trimDragClipID == nil, trackDrag == nil,
+        guard compoundInternalGroup == nil, editorCursorRestored, trimDragClipID == nil, trackDrag == nil,
               force || Date().timeIntervalSince(lastCursorCheckpoint) >= 1 else { return }
         // 임시 효과 샘플 위치는 일반 편집 위치로 덮어쓰지 않습니다.
         let current = panZoomReturnPosition?.time ?? effectReturnPosition?.time ?? colorReturnPosition?.time ?? transitionReturnPosition?.time ?? advancedVisualReturn?.time ?? playhead
@@ -23,7 +23,7 @@ extension EditorView {
     }
     // 실제 확대/축소 조작만 저장하고 화면 크기에 따른 임시 보정은 저장하지 않습니다.
     func checkpointTimelineZoom() {
-        guard timelineZoomDirty else { return }
+        guard compoundInternalGroup == nil, timelineZoomDirty else { return }
         library.saveEditorTimelineZoom(EditorTimelineZoomPreference(zoom: Double(timelineZoom), fitActive: timelineFitActive), for: project)
         timelineZoomDirty = false
     }

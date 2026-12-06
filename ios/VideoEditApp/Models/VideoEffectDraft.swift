@@ -13,17 +13,27 @@ struct VideoEffectDraft: Equatable {
     private(set) var effects: [ClipEffect]
     var fadeIn: Bool
     var allClips = false
+    let compoundGroup: UUID?
+    private let compoundDuration: Double?
 
-    init(clip: EditClip) {
+    init(clip: EditClip, compoundGroup: UUID? = nil, compoundDuration: Double? = nil) {
+        self.compoundGroup = compoundGroup; self.compoundDuration = compoundDuration
         original = clip
-        let entries = clip.allEffects
+        let entries: [ClipEffect]
+        if compoundGroup != nil {
+            if let style = clip.compoundAppearance, let kind = style.effect {
+                var effect = ClipEffect(kind: kind, end: compoundDuration ?? clip.duration)
+                effect.intensity = style.intensity
+                entries = [effect]
+            } else { entries = [] }
+        } else { entries = clip.allEffects }
         initialEffects = entries
         effects = entries
         legacyPrimaryID = clip.visualEffect == nil ? nil : entries.first?.id
         fadeIn = clip.fadeIn == true
     }
 
-    var duration: Double { original.duration }
+    var duration: Double { compoundDuration ?? original.duration }
     var hasChanges: Bool { effects != initialEffects || fadeIn != (original.fadeIn == true) }
 
     func effect(_ id: UUID) -> ClipEffect? {
@@ -37,6 +47,7 @@ struct VideoEffectDraft: Equatable {
     // 새 카드를 탐색할 때는 같은 후보의 종류만 바꿉니다.
     @discardableResult
     mutating func choose(_ kind: String, replacing id: UUID? = nil) -> UUID {
+        let id = compoundGroup == nil ? id : effects.first?.id
         if let id, let index = effects.firstIndex(where: { $0.id == id }) {
             effects[index].kind = kind
             return id
@@ -78,6 +89,17 @@ struct VideoEffectDraft: Equatable {
     // 서로 다른 길이의 클립에서도 같은 상대 구간에 적용하고, 기존의 다른 효과는 보존합니다.
     func applying(to clips: [EditClip]) -> [EditClip] {
         guard clips.contains(original), hasChanges else { return clips }
+        if let group = compoundGroup {
+            return clips.map { clip in
+                guard clip.compoundGroupID == group else { return clip }
+                var result = clip
+                var style = clip.compoundAppearance ?? CompoundAppearance()
+                style.effect = effects.first?.kind
+                style.intensity = effects.first?.intensity ?? 1
+                result.compoundAppearance = style.isEmpty ? nil : style
+                return result
+            }
+        }
         let changed = effects.filter { effect in
             initialEffects.first(where: { $0.id == effect.id }) != effect
         }

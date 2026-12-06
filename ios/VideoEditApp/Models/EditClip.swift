@@ -429,7 +429,8 @@ struct CompoundRenderSpan {
     static func make(_ clips: [EditClip]) -> [UUID: Self] {
         var spans: [UUID: Self] = [:], cursor = 0.0
         for clip in clips {
-            if let id = clip.compoundGroupID, let style = clip.compoundAppearance, !style.isEmpty {
+            if let id = clip.compoundGroupID {
+                let style = clip.compoundAppearance ?? CompoundAppearance()
                 if let current = spans[id] {
                     spans[id] = Self(id: id, start: current.start, duration: cursor + clip.duration - current.start, appearance: current.appearance)
                 } else {

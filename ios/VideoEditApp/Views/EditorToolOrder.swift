@@ -20,7 +20,7 @@ enum EditorToolOrderGroup: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum EditorToolbarExtra: String, Hashable {
-    case selectedVideoDelete, photoDuration, addText, splitText, duplicate, delete, more
+    case selectedVideoDelete, photoDuration, multiSelect, editCompoundMembers, compoundDelete, addText, splitText, duplicate, delete, more
     case autoCaptions, translateCaptions, manageTranslationGroups, importSrt, exportSrt, autoCaptionsAndTranslation
     case changeSticker, transformSticker, animateSticker, bringToFront
     case splitAudio, speedAudio, volumeAudio, fadeAudio, unlink, relink, voiceNoise, alignAudio
@@ -70,7 +70,7 @@ enum EditorToolOrderCatalog {
         .global: EditorVideoMenuCatalog.globalTools.map { icon, tool in
             EditorToolbarItem(command: .primary(tool), title: tool == .trim ? .edit : tool.titleKey, icon: icon)
         } + [extra(.selectedVideoDelete, .deleteMainClip, "trash")],
-        .mainVideo: [photoDuration] + video.filter { $0.command != .video(.delete) },
+        .mainVideo: [photoDuration, extra(.editCompoundMembers, .p1EditMembers, "square.stack")] + video.filter { $0.command != .video(.delete) } + [extra(.multiSelect, .p1MultiSelect, "checkmark.circle"), extra(.compoundDelete, .delete, "trash")],
         .pipVideo: [photoDuration] + video,
         .textCreation: [addText, extra(.autoCaptions, .autoCaptions, "captions.bubble"),
                         extra(.translateCaptions, .translateCaptions, "character.bubble"),

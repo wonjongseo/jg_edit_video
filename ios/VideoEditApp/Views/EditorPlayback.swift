@@ -167,7 +167,7 @@ extension EditorView {
         timelineScrubInitialCenter = nil
         if let width, let pps {
             let center = timelineRenderCenter(width: width, pps: pps)
-            if TimelineZoomLayout.fits(duration: editorDuration, width: width, zoom: pps / 60) {
+            if TimelineZoomLayout.fits(duration: timelineScopeDuration, width: width, zoom: pps / 60) {
                 scrubStart = playhead
                 timelineScrubInitialCenter = center
                 timelineViewportOffset = center - playhead
@@ -176,7 +176,7 @@ extension EditorView {
                 scrubStart = center
             }
         } else {
-            scrubStart = TimelineZoomLayout.fits(duration: editorDuration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
+            scrubStart = TimelineZoomLayout.fits(duration: timelineScopeDuration, width: timelineViewportFrame.width, zoom: timelineZoom) ? playhead : timelineCenterTime
         }
         pausePlayback()
         cancelMotionFastFrame()
@@ -211,9 +211,9 @@ extension EditorView {
     func updateTimelineContentScrub(_ target: Double, translation: CGFloat, pps: CGFloat) {
         updateSeekPosition(target)
         if let initialCenter = timelineScrubInitialCenter, let start = scrubStart {
-            let center = TimelineZoomLayout.fittedDragCenter(initialCenter: initialCenter, initialPlayhead: start,
-                target: playhead, translation: translation, pps: timelineScrubPPS ?? pps, duration: editorDuration)
-            timelineViewportOffset = center - playhead
+            let center = TimelineZoomLayout.fittedDragCenter(initialCenter: initialCenter - timelineScopeStart, initialPlayhead: start - timelineScopeStart,
+                target: playhead - timelineScopeStart, translation: translation, pps: timelineScrubPPS ?? pps, duration: timelineScopeDuration)
+            timelineViewportOffset = center + timelineScopeStart - playhead
         }
     }
 
@@ -356,7 +356,7 @@ extension EditorView {
         }
         if let draft = effectDraft {
             let start = clipStart(draft.original)
-            return start...min(editorDuration, start + draft.original.duration)
+            return start...min(editorDuration, start + draft.duration)
         }
         if let draft = colorDraft {
             let start = clipStart(draft.original)
@@ -367,8 +367,9 @@ extension EditorView {
         if animationDraftPreview, let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
             return item.interval(duration: editorDuration)
         }
+        if let draft = motionDraft, draft.compoundGroup != nil { return draft.timelineRange }
         if let draft = motionDraft, case .overlay = draft.target { return draft.timelineRange }
-        return nil
+        return compoundWorkspaceRange
     }
 
     func togglePlayback() {
@@ -621,6 +622,10 @@ extension EditorView {
         let buildingCanvasRevision = canvasDraft == nil ? nil : canvasRevision
         let soloID = audioTimelineTool == .fade ? audioSoloPreviewCueID : nil
         var snapshot = project
+        if compoundInternalGroup != nil {
+            snapshot.overlays = []; snapshot.videoLayers = []; snapshot.cues = []
+            snapshot.titleOverlay = nil; snapshot.sparkleOverlay = nil; snapshot.musicFile = nil
+        }
         // 편집 경계는 유지하되 연속된 원본 구간은 디코더에서 하나로 읽습니다.
         if let draft = effectDraft { snapshot.clips = draft.applying(to: snapshot.clips) }
         if let draft = colorDraft {
@@ -636,6 +641,16 @@ extension EditorView {
             snapshot.storeAudioCueSettings(draft)
         }
         if let draft = advancedVisualDraft { snapshot = draft.applying(to:snapshot) }
+        if let group = compoundInternalGroup {
+            for index in snapshot.clips.indices {
+                if snapshot.clips[index].compoundGroupID == group { snapshot.clips[index].compoundAppearance = nil }
+                if index + 1 < snapshot.clips.count,
+                   (snapshot.clips[index].compoundGroupID == group) != (snapshot.clips[index + 1].compoundGroupID == group) {
+                    snapshot.clips[index].transitionOut = nil; snapshot.clips[index].transitionTarget = nil
+                    snapshot.clips[index].transitionDuration = nil; snapshot.clips[index].transitionBefore = nil; snapshot.clips[index].transitionAfter = nil
+                }
+            }
+        }
         if mainClipTool == .rotation, selectedTrack == nil, let draft = mainClipRotationDraft {
             snapshot.clips = draft.applying(to: snapshot.clips)
         }

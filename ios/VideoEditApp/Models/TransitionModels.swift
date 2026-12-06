@@ -106,16 +106,18 @@ struct TimelineMediaBoundary: Identifiable {
     }
 
     static func groups(in clips: [EditClip], center: Double, width: CGFloat,
-                       pixelsPerSecond: CGFloat) -> [Group] {
+                       pixelsPerSecond: CGFloat, internalGroup: UUID? = nil) -> [Group] {
         guard !clips.isEmpty, center.isFinite, width.isFinite, width >= 40,
               pixelsPerSecond.isFinite, pixelsPerSecond > 0 else { return [] }
         var time = 0.0
         var groups: [Group] = []
         for index in 0...clips.count {
             let rawX = width / 2 + CGFloat(time - center) * pixelsPerSecond
-            if rawX >= 0 && rawX <= width {
-                let left = index > 0 ? clips[index - 1] : nil
-                let right = index < clips.count ? clips[index] : nil
+            let left = index > 0 ? clips[index - 1] : nil
+            let right = index < clips.count ? clips[index] : nil
+            let sameGroup = left?.compoundGroupID != nil && left?.compoundGroupID == right?.compoundGroupID
+            let visible = internalGroup.map { left?.compoundGroupID == $0 && right?.compoundGroupID == $0 } ?? !sameGroup
+            if visible && rawX >= 0 && rawX <= width {
                 let transition = left.flatMap { l in right.flatMap { r in TransitionTiming.raw(left: l, right: r) } } != nil
                 let x = min(width - 20, max(20, rawX))
                 let boundary = Self(id: index, leftID: left?.id, rightID: right?.id, x: rawX, hasTransition: transition)

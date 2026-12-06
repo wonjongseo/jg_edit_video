@@ -27,7 +27,10 @@ assert re.findall(r"\bcase\s+([^\n]+)", groups)[0].split(", ") == [
     "global", "mainVideo", "textCreation", "text", "sticker", "audio", "videoLayer", "pipVideo"]
 catalog = between(order, "static let groups:", "static func items")
 assert ".global: EditorVideoMenuCatalog.globalTools.map" in catalog
-assert '.mainVideo: [photoDuration] + video.filter { $0.command != .video(.delete) }' in catalog
+assert '.mainVideo: [photoDuration, extra(.editCompoundMembers' in catalog
+assert 'extra(.multiSelect, .p1MultiSelect' in catalog
+assert 'ForEach(toolOrder.items(.mainVideo))' in video
+assert 'tool != .delete || compoundInternalGroup != nil' in video
 assert ".pipVideo: [photoDuration] + video" in catalog
 assert ".text: [addText, extra(.splitText, .split," in catalog and "+ textTools + [duplicate, delete, more]" in catalog
 expected = {
