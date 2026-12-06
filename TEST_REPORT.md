@@ -553,3 +553,10 @@
 - 정적 회귀 및 현지화 검사, 실제 성공 이벤트 및 레이아웃 XCTest 등록. Apple SDK 테스트는 원격 CI에서 실행하도록 설정.
 - 수동 QA: iPhone 세로/가로, iPad 분할 창, Mac 창에서 대상 재정렬/스크롤/회전 후 강조 위치·카드 접기·원래 제스처 전달 확인. VoiceOver/Reduce Motion, 7개 언어, 첫 사용 확인/설정 초기화, 실습 건너뛰기·실패·재설정 후 완료 상태 확인. 각 고급 실습에서 실제 저장 후 다음 단계, 모자이크 검토 이동, 멀티캠 수동 정렬, 음성 파일 가져오기, 임시 프로젝트만 변경되는지 검증.
 - 실기기 및 SDK 실행 결과가 확보되기 전 상품 완료로 표시하지 않는다.
+
+## 2026-12-06 — 기능별 QA 매트릭스 (v1.1.122)
+
+- 원격 main `b73ce65e7feb6ee21b79a41800cfa0feae80c8c3` 기준. 로컬 정적 회귀 실행 exit 0, 7개 언어 3,059 UI 키 및 P1/RNNoise C 추론, QA-56 튜토리얼, BGM/Python 계약 테스트 통과. Apple SDK 및 실기기와 별개.
+- 기능별 29개 탭 194건과 동일 내용 `QA_TEST_CASES.md` 작성; 스프레드시트 전체 9열 readback 대조 불일치 0. 초기 상태 미검증 187, 정적 검사 성공 1, 미구현 4, 보류 2. 실기기 테스트 성공을 임의 기록하지 않음.
+- 시트: https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit?gid=238778201#gid=238778201
+- 현재 환경 Apple SDK/실기기 없음. Android 동등성·전문 스템/고급 HDR/Dolby Vision/클록 드리프트 등은 미구현 또는 사용자 보류 상태 명시.
