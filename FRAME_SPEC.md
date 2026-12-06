@@ -7,12 +7,12 @@
 | 항목 | 내용 |
 |---|---|
 | 제품명 | **FRAME** (변경하지 않는다) |
-| 문서 버전 | 1.1.125 |
+| 문서 버전 | 1.1.126 |
 | 최초 작성 / 최종 갱신 | 2026-12-06 (JST) |
 | 저장소 | https://github.com/wonjongseo/jg_edit_video.git |
 | 저장 위치 | 저장소 루트 `FRAME_SPEC.md` |
-| 구현 확인 기준 | 원격 main `753f029` (2026-12-06 JST) |
-| 추가 작업 기준 | `fix/apple-editor-usability-runtime` / QA-59, SDK 및 실기기 검증 별도 |
+| 구현 확인 기준 | 원격 main `a3683b1` (2026-12-06 JST) |
+| 추가 작업 기준 | `fix/apple-audio-pcm-scope` / QA-60, SDK 및 실기기 검증 별도 |
 | 작성 원칙 | 초기 요구사항 + 사용자와 합의한 변경 + 저장소 확인 결과. 후속 제안과 확정 사양을 구분 |
 | 기준 플랫폼 | 현재 iPhone 중심 iOS 코드; iPad·Mac·Android는 동일 기능·UX 의미로 확장 |
 | 배포 목표 | 글로벌 앱스토어/플레이스토어 상용 제품, Mac은 별도 배포 방식 검토 |
@@ -2022,3 +2022,11 @@ P1-52 v1.1.119: 상용 완료 규칙을 적용해 위 구현/잔여 기준을 �
 
 - QA-59: [기능별 Google Sheets](https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit?gid=238778201#gid=238778201), QA_TEST_CASES.md 12개 탭·기존 28개 행의 동작/결과/비고 수정 후 재조회 확인. 기존 성공여부 및 데이터 유효성 보존. 동작이 바뀌어 이전 수용 기준을 사용하지 않는다.
 - 정적 회귀 및 네이티브 RNNoise 추론 검증과 Apple SDK/XCTest/실기기 결과를 분리. 사용자가 보고한 실제 크래시·오디오 오류의 최종 해결 확인은 동일 빌드/입력으로 재현 후 판정한다. 모든 앱 크래시가 제거되었다고 보증하지 않는다.
+
+
+## QA-60 — 자동 자막·RNNoise 공통 PCM 컴파일 회귀 (v1.1.126, 2026-12-06 JST)
+
+- QA-59 병합 main a3683b1에서 사용자가 보고한 `EditorMediaServices.swift:824 Cannot find 'pcmDiskSettings' in scope`를 동일 커밋 계열의 Apple Actions job 146123813582 로그에서 확인. 기존 함수는 NeuralSpeechRenderer의 private 인스턴스 메서드여서 CaptionAudioConditioner에서 접근 불가했다.
+- 파일 범위 private `PCMFileSettings.interleavedFloat32` 정적 함수로 단일화하고 자막 전처리 1곳, RNNoise 디코드/리샘플/출력 3곳 모두 사용. interleaved CAF 32-bit float 파일 설정과 planar 처리 버퍼/샘플레이트/채널 유지. 사용자 기능 의미, UI, 원본 및 프로젝트 데이터와 Android 보류 변경 없음.
+- QA-60 정적 scope/호출부 계약 및 44.1/48kHz 모노·스테레오 전처리 CAF 생성·재읽기/유한 샘플/길이/원본 보존 XCTest 추가. 기존 RNNoise MOV/CAF를 포함한 최적화 iPad 회귀 CI 등록. SDK 빌드·실제 인식 및 실기기 테스트 성공 여부는 해당 커밋의 실행 결과로만 판정.
+- Google 검수 시트 08 자막·번역·TTS 2번, 19 AI 소음·음성 분리 4번, 28 광고·빌드·출시 5번 및 QA_TEST_CASES.md 갱신. 기존 상태·드롭다운 보존.
