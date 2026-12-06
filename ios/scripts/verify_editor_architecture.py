@@ -189,7 +189,7 @@ preview = (views / "EditorPreview.swift").read_text()
 preview_components = (views / "EditorPreviewComponents.swift").read_text()
 assert 'cornersOnly:editingTab != .textBox' in preview
 assert "cornersOnly: Bool = false" in preview
-assert "directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas)" in timeline
+assert "directPreviewResizeHandles(target:target,geometry:geometry,pose:pose,canvas:canvas,cornersOnly:true)" in timeline
 assert "cornersOnly ? PreviewResizeEdge.corners : PreviewResizeEdge.sides" in preview_components
 assert "edge.isCorner ? geometry.cornerTouchSize : geometry.handleTouchSize" in preview_components
 assert ".position(geometry.guidePoint(edge))" in preview_components and "selectionInset(size:" in preview_components
@@ -328,7 +328,7 @@ assert "normalUIInterval = 1.0 / 30.0" in session
 preview_views = (views / "EditorPreview.swift").read_text()
 media_views = (views / "EditorPreviewComponents.swift").read_text()
 assert "content(playing ? clock.time : fallback)" in preview_views
-assert "previewOverlayObject(item,canvas:canvas,time:time)" in preview_views
+assert "previewOverlayObject(item, canvas: canvas, time: time)" in preview_views
 assert "TimelineMainClipSlice.make(" in timeline and ".frame(width: slice.width)" in timeline
 assert "viewportStart: Double(slice.localOffset)" in timeline and "fullClipWidth: slice.fullWidth" in timeline
 clip_tile = between(timeline, "func clipTile(_ clip:", "private func clipTileThumbnails(")
@@ -530,7 +530,7 @@ assert "slice.showsStart" in standard and "slice.showsEnd" in standard and ".off
 assert "slice.visibleMarkerTime(" in standard and "viewportRange: viewportRange" in standard
 assert "let expectedX = labelWidth + slice.x" in timeline and "let expectedWidth = slice.width" in timeline
 assert "timelineReadCache.mainIndex.at(time).first" in timeline and "laneIndexes[lane.id]?.at(time).first" in timeline
-assert "editorProject.overlays(at: time)" in preview_views and "editorProject.pipIndex.at(time)" in timeline
+assert "editorProject.overlays(at: time)" in preview_views and "editorProject.pipIndex.at(time)" in preview_views
 assert "duration.nextDown" in history and "overlayIndex.at(sample)" in history
 assert "editorProject.mainKeyTimes" in timeline and "editorProject.overlayKeyTimes" in timeline and "editorProject.pipKeyTimes" in timeline
 assert "TimelineVisualKeyTimes.markers(in: times" in timeline

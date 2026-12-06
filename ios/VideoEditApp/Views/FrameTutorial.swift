@@ -484,7 +484,7 @@ struct TutorialGuideOverlay: View {
             }.min { $0.width * $0.height < $1.width * $1.height }
             let layout = TutorialGuideLayout(size: proxy.size, target: target, collapsed: collapsed)
             ZStack {
-                if let target, !collapsed, !completed {
+                if let target, !collapsed, !completed, practicing || !layout.frame.intersects(target) {
                     Path { path in
                         path.addRect(bounds)
                         path.addRoundedRect(in: target, cornerSize: CGSize(width: 9, height: 9))
@@ -506,11 +506,13 @@ struct TutorialGuideOverlay: View {
                                   y: above ? layout.frame.maxY + 4 : layout.frame.minY - 4)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                card
+                if practicing || (target.map { !layout.frame.intersects($0) } ?? false) {
+                    card
                     .frame(width: layout.frame.width, height: layout.frame.height)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(AppTheme.accent.opacity(0.75), lineWidth: 1).allowsHitTesting(false) }
                     .position(x: layout.frame.midX, y: layout.frame.midY)
+                }
             }
         }
     }

@@ -3107,3 +3107,5 @@
 "ui.tutorial_guide_noise" = "Add an audio file containing speech to the practice project. Select the audio clip, open Voice/Noise and run AI noise reduction.";
 
 "ui.tutorial_guide_color" = "Open Filters > Adjust, change an advanced color value such as vibrance and confirm.";
+
+"ui.tracking_selection_guide" = "1. Move the text, sticker or PIP in the preview to the center of the subject.\n2. Choose Small, Medium or Large so the subject fits inside the dashed box.\n3. Tap Apply to track from the current playhead.";

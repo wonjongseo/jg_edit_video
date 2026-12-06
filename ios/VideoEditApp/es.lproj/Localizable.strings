@@ -3107,3 +3107,5 @@
 "ui.tutorial_guide_noise" = "Añade un archivo de audio con voz. Selecciona el clip, abre Voz/Ruido y aplica la reducción de ruido con IA.";
 
 "ui.tutorial_guide_color" = "Abre Filtros > Ajustar, cambia un valor avanzado como intensidad y confirma.";
+
+"ui.tracking_selection_guide" = "1. Mueve el texto, el adhesivo o la imagen en imagen al centro del sujeto en la vista previa.\n2. Elige Pequeño, Mediano o Grande para encajar el sujeto en el recuadro punteado.\n3. Pulsa Aplicar para seguir desde la posición actual.";

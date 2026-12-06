@@ -19,6 +19,22 @@ private struct EditorPlaybackOverlayHost: View {
     var body: some View { content(playing ? clock.time : fallback) }
 }
 
+// The same interaction identity stays mounted when selection changes during a drag.
+enum PreviewInteractionEntry: Identifiable {
+    case pip(Int, VideoLayer)
+    case overlay(CanvasOverlay)
+    var id: TrackKind {
+        switch self {
+        case .pip(_, let layer): return .pip(layer.id)
+        case .overlay(let item): return .overlay(item.id)
+        }
+    }
+    func hitPriority(selected: TrackKind?) -> Double {
+        if case .pip = self { return id == selected ? 2 : 0 }
+        return 1
+    }
+}
+
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     var preview: some View {
@@ -195,16 +211,23 @@ extension EditorView {
                     let canvas = CGSize(width:previewCanvas.width*scale,height:previewCanvas.height*scale)
                     ZStack(alignment: .topLeading) {
                         Color.clear
-                        if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil {
-                            pipHandles(canvas:canvas, time: time)
-                        }
                         let visible = draftOverlays?.filter {
                             $0.hidden != true && ($0.isVisible(at: time, duration: editorDuration) ||
                                 (!wantsPlayback && overlayDraftMode && editingOverlay == $0.id))
                         } ?? editorProject.overlays(at: time)
-                        ForEach(visible) { item in
-                            previewOverlayObject(item,canvas:canvas,time:time)
-                                .modifier(EditorCanvasViewport(size: canvas))
+                        let entries = previewInteractionEntries(overlays: visible, time: time)
+                        ForEach(entries) { entry in
+                            previewInteractionItem(entry, canvas: canvas, time: time)
+                                .zIndex(entry.hitPriority(selected: selectedTrack))
+                                .allowsHitTesting(contextualOption != .tracking || entry.id == selectedTrack)
+                        }
+                        if contextualOption == .tracking && !wantsPlayback,
+                           let center = trackingPreviewCenter(canvas: canvas, time: time) {
+                            let region = ObjectTracker.normalizedRegion(center: center, boxSize: trackingBoxSize)
+                            Rectangle().strokeBorder(AppTheme.accent, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                                .frame(width: region.width * canvas.width, height: region.height * canvas.height)
+                                .position(x: region.midX * canvas.width, y: region.midY * canvas.height)
+                                .allowsHitTesting(false).accessibilityHidden(true)
                         }
                         overlayCenterGuides(width:canvas.width,height:canvas.height)
                     }.frame(width:canvas.width,height:canvas.height)
@@ -212,7 +235,7 @@ extension EditorView {
                 }
             })
         }.allowsHitTesting(!previewLoading && previewError == nil && !showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
-                           !usesDedicatedTrackWorkspace && !(activeTool == .audio && selectedAudioCue != nil && audioTimelineTool != nil))
+                           (!usesDedicatedTrackWorkspace || contextualOption == .tracking) && !(activeTool == .audio && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of:previewObjectMoveActive) { _,active in
             if !active { DispatchQueue.main.async {
                 if !previewObjectMoveActive, previewObjectDraft?.operation == .move { cancelDirectPreviewTransform() }
@@ -222,6 +245,46 @@ extension EditorView {
             if !active { DispatchQueue.main.async {
                 if !previewObjectTransformActive, previewObjectDraft?.operation == .transform { cancelDirectPreviewTransform() }
             } }
+        }
+    }
+
+    func trackingPreviewCenter(canvas: CGSize, time: Double) -> CGPoint? {
+        guard let selectedTrack else { return nil }
+        switch selectedTrack {
+        case .overlay(let id):
+            let item = previewObjectDraft?.overlay ?? project.canvasOverlays.first(where: { $0.id == id })
+            guard let item, item.isVisible(at: time, duration: editorDuration) else { return nil }
+            return item.motionValue(at: time).position
+        case .pip(let id):
+            let layers = project.videoLayers ?? []
+            guard let index = layers.firstIndex(where: { $0.id == id }),
+                  let source = pipSizes[id] else { return nil }
+            let layer = previewObjectDraft?.pip ?? layers[index]
+            guard time >= layer.start, time < layer.start + layer.clip.duration else { return nil }
+            let size = layer.fittedSize(in: canvas, source: source)
+            return layer.motionValue(at: time, position: layer.defaultPosition(index: index, in: canvas, size: size)).position
+        default: return nil
+        }
+    }
+
+    func previewInteractionEntries(overlays: [CanvasOverlay], time: Double) -> [PreviewInteractionEntry] {
+        var entries: [PreviewInteractionEntry] = []
+        if advancedVisualDraft == nil && motionDraft == nil && !overlayDraftMode && !showFullPreview && trimDragClipID == nil {
+            let layers = project.videoLayers ?? []
+            let indices = previewObjectDraft?.pip != nil ? Array(layers.indices) : editorProject.pipIndex.at(time)
+            entries = indices.filter { layers.indices.contains($0) }.map { .pip($0, layers[$0]) }
+        }
+        return entries + overlays.map { .overlay($0) }
+    }
+
+    @inline(never)
+    func previewInteractionItem(_ entry: PreviewInteractionEntry, canvas: CGSize, time: Double) -> AnyView {
+        switch entry {
+        case .pip(let index, let layer):
+            return AnyView(pipHandles(index: index, original: layer, canvas: canvas, time: time))
+        case .overlay(let item):
+            return AnyView(previewOverlayObject(item, canvas: canvas, time: time)
+                .modifier(EditorCanvasViewport(size: canvas)))
         }
     }
 
@@ -289,7 +352,7 @@ extension EditorView {
     }
 
     func selectPreviewObject(_ target: TrackKind) {
-        guard !overlayDraftMode, previewObjectDraft == nil,
+        guard !overlayDraftMode, previewObjectDraft == nil, contextualOption != .tracking,
               let row = studioTracks.first(where:{$0.id == target}) else { return }
         selectTrack(row)
     }
@@ -306,7 +369,9 @@ extension EditorView {
             cancelDirectPreviewTransform(restoreFrame:false)
         }
         guard scenePhase == .active, !audioBusy, !importing, !previewLoading, previewError == nil, scrubStart == nil,
-              motionDraft == nil, advancedVisualDraft == nil, !showFullPreview, !usesDedicatedTrackWorkspace,
+              motionDraft == nil, advancedVisualDraft == nil, !showFullPreview,
+              (!usesDedicatedTrackWorkspace || contextualOption == .tracking),
+              (contextualOption != .tracking || (target == selectedTrack && operation == .move)),
               trackDrag == nil, trimDragClipID == nil, canvas.width > 0, canvas.height > 0,
               geometry.size.width > 0, geometry.size.height > 0 else { return false }
         let pip: VideoLayer?

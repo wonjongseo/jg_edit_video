@@ -2696,6 +2696,7 @@ extension AppString {
     static let track = AppString("ui.track")
     static let trackName = AppString("ui.track_name")
     static let tracking = AppString("ui.tracking")
+    static let trackingSelectionGuide = AppString("ui.tracking_selection_guide")
     static let tracksValueValue = AppString("ui.tracks_value_value")
     static let trafficLight = AppString("ui.traffic_light")
     static let train = AppString("ui.train")

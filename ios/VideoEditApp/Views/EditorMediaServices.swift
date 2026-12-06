@@ -818,7 +818,10 @@ enum CaptionAudioConditioner {
         guard settings.usable else { return false }
         input.framePosition = 0
         filter = filters()
-        let output = try AVAudioFile(forWriting: destination, settings: format.settings,
+        guard input.length < Int64.max / Int64(max(1, channels * 4)) - 64 * 1024 * 1024 else { throw AudioPitchError.unsupported }
+        try VideoExporter.checkAvailableSpace(destination.deletingLastPathComponent(),
+            minimum: input.length * Int64(channels * 4) + 64 * 1024 * 1024)
+        let output = try AVAudioFile(forWriting: destination, settings: pcmDiskSettings(format),
                                      commonFormat: .pcmFormatFloat32, interleaved: false)
         var index = 0
         var previousGate: Float = 1
@@ -1348,6 +1351,14 @@ enum ObjectTrackingError: LocalizedError {
 }
 
 enum ObjectTracker {
+    static func normalizedRegion(center: CGPoint, boxSize: Double) -> CGRect {
+        let width = min(0.8, max(0.05, boxSize.isFinite ? boxSize : 0.2))
+        let x = center.x.isFinite ? center.x : 0.5
+        let y = center.y.isFinite ? center.y : 0.5
+        return CGRect(x: min(1 - width, max(0, x - width / 2)),
+                      y: min(1 - width, max(0, y - width / 2)), width: width, height: width)
+    }
+
     static func positions(asset: AVAsset, videoComposition: AVVideoComposition,
                           from: Double, to: Double, center: CGPoint, boxSize: Double) throws -> [MotionPoint] {
         guard to > from + 0.05 else { throw ObjectTrackingError.unavailable }
@@ -1356,9 +1367,8 @@ enum ObjectTracker {
         generator.appliesPreferredTrackTransform = false
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        let width = min(0.8, max(0.05, boxSize)), height = width
-        let rect = CGRect(x: min(1 - width, max(0, center.x - width / 2)),
-                          y: min(1 - height, max(0, 1 - center.y - height / 2)), width: width, height: height)
+        let region = normalizedRegion(center: center, boxSize: boxSize)
+        let rect = CGRect(x: region.minX, y: 1 - region.maxY, width: region.width, height: region.height)
         let request = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: rect))
         request.trackingLevel = .accurate
         let handler = VNSequenceRequestHandler()
@@ -1491,19 +1501,136 @@ final class SpeechFileWriter {
 actor NeuralSpeechRenderer {
     static let shared = NeuralSpeechRenderer()
 
+    private func pcmDiskSettings(_ format: AVAudioFormat) -> [String: Any] {
+        // CAF storage is interleaved; AVAudioFile converts it to planar Float32 for RNNoise.
+        [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.sampleRate,
+         AVNumberOfChannelsKey: Int(format.channelCount), AVLinearPCMBitDepthKey: 32,
+         AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
+         AVLinearPCMIsNonInterleaved: false]
+    }
+
+    private func decodeSource(_ source: URL, to destination: URL) async throws {
+        let asset = AVURLAsset(url: source)
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+            throw AudioPitchError.unsupported
+        }
+        let range = try await track.load(.timeRange)
+        let end = range.end.seconds
+        guard end.isFinite, end > 0 else { throw AudioPitchError.unsupported }
+        let reader = try AVAssetReader(asset: asset)
+        let input = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false])
+        input.alwaysCopiesSampleData = false
+        guard reader.canAdd(input) else { throw AudioPitchError.unsupported }
+        reader.add(input)
+        guard reader.startReading() else { throw reader.error ?? AudioPitchError.rendering }
+        defer { reader.cancelReading() }
+        var file: AVAudioFile?
+        var format: AVAudioFormat?
+        var written: Int64 = 0
+        var target: Int64 = 0
+        func writeSilence(_ frames: Int64) throws {
+            guard let file, let format else { throw AudioPitchError.rendering }
+            var remaining = frames
+            while remaining > 0 {
+                try Task.checkCancellation()
+                let count = AVAudioFrameCount(min(4096, remaining))
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count),
+                      let data = buffer.floatChannelData else { throw AudioPitchError.rendering }
+                buffer.frameLength = count
+                for ch in 0..<Int(format.channelCount) {
+                    for i in 0..<Int(count) { data[ch][i] = 0 }
+                }
+                try file.write(from: buffer)
+                written += Int64(count); remaining -= Int64(count)
+            }
+        }
+        while let sample = input.copyNextSampleBuffer() {
+            try Task.checkCancellation()
+            guard let description = CMSampleBufferGetFormatDescription(sample),
+                  let stream = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
+                  stream.mSampleRate.isFinite, stream.mSampleRate > 0,
+                  (1...8).contains(stream.mChannelsPerFrame),
+                  let block = CMSampleBufferGetDataBuffer(sample) else { throw AudioPitchError.unsupported }
+            let rate = stream.mSampleRate, channels = Int(stream.mChannelsPerFrame)
+            if format == nil {
+                guard end * rate < Double(Int64.max / 64),
+                      let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
+                                             channels: stream.mChannelsPerFrame, interleaved: false) else {
+                    throw AudioPitchError.unsupported
+                }
+                target = Int64((end * rate).rounded())
+                let required = target * Int64(channels) * 4
+                try VideoExporter.checkAvailableSpace(destination.deletingLastPathComponent(), minimum: required + 64 * 1024 * 1024)
+                format = pcm
+                file = try AVAudioFile(forWriting: destination, settings: pcmDiskSettings(pcm),
+                                       commonFormat: .pcmFormatFloat32, interleaved: false)
+            }
+            guard let file, let format, abs(format.sampleRate - rate) < 0.01,
+                  Int(format.channelCount) == channels else { throw AudioPitchError.unsupported }
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds * rate
+            guard pts.isFinite, abs(pts) < Double(Int64.max / 64) else { throw AudioPitchError.rendering }
+            let position = Int64(pts.rounded())
+            if position > written { try writeSilence(min(target - written, position - written)) }
+            if written >= target { break }
+            let frames = CMSampleBufferGetNumSamples(sample)
+            guard frames > 0, frames <= 1_048_576, frames <= Int.max / (channels * 4) else { throw AudioPitchError.rendering }
+            let skip = Int(min(Int64(frames), max(0, written - position)))
+            let count = Int(min(Int64(frames - skip), target - written))
+            if count <= 0 { continue }
+            var bytes = [Float](repeating: 0, count: count * channels)
+            let status = bytes.withUnsafeMutableBytes { raw in
+                CMBlockBufferCopyDataBytes(block, atOffset: skip * channels * 4, dataLength: raw.count,
+                                           destination: raw.baseAddress!)
+            }
+            guard status == noErr,
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
+                  let data = buffer.floatChannelData else { throw AudioPitchError.rendering }
+            buffer.frameLength = AVAudioFrameCount(count)
+            for ch in 0..<channels {
+                for i in 0..<count { let value = bytes[i * channels + ch]; data[ch][i] = value.isFinite ? value : 0 }
+            }
+            try file.write(from: buffer); written += Int64(count)
+        }
+        try Task.checkCancellation()
+        guard file != nil, written > 0, reader.status == .completed || written >= target else {
+            throw reader.error ?? AudioPitchError.rendering
+        }
+        if written < target { try writeSilence(target - written) }
+        file = nil
+    }
+
     func render(source: URL, destination: URL, residual: Bool,
                 progress: @Sendable (Double) async -> Void) async throws {
         let temporary = destination.deletingLastPathComponent().appendingPathComponent("rnnoise_input_\(UUID()).caf")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
-        guard input.length > 0, input.processingFormat.channelCount <= 8,
+        let decoded = destination.deletingLastPathComponent().appendingPathComponent("rnnoise_decode_\(UUID()).caf")
+        defer {
+            try? FileManager.default.removeItem(at: temporary)
+            try? FileManager.default.removeItem(at: decoded)
+        }
+        let asset = AVURLAsset(url: source)
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw AudioPitchError.unsupported }
+        let trackRange = try await track.load(.timeRange)
+        let hasVideo = !(try await asset.loadTracks(withMediaType: .video)).isEmpty
+        let input: AVAudioFile
+        if !hasVideo, abs(trackRange.start.seconds) < 0.000001,
+           let direct = try? AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false),
+           direct.length > 0 {
+            input = direct
+        } else {
+            try await decodeSource(source, to: decoded)
+            input = try AVAudioFile(forReading: decoded, commonFormat: .pcmFormatFloat32, interleaved: false)
+        }
+        guard input.length > 0, (1...8).contains(input.processingFormat.channelCount),
               let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
                                          channels: input.processingFormat.channelCount, interleaved: false) else {
             throw AudioPitchError.unsupported
         }
         // Normalize to the model's required sample rate using Apple's converter.
         if input.processingFormat.sampleRate == format.sampleRate {
-            try await process(input, format: format, destination: destination, residual: residual, progress: progress)
+            try await process(input, format: input.processingFormat, destination: destination, residual: residual, progress: progress)
             return
         }
         guard let converter = AVAudioConverter(from: input.processingFormat, to: format),
@@ -1511,7 +1638,7 @@ actor NeuralSpeechRenderer {
             throw AudioPitchError.rendering
         }
         do {
-            let output = try AVAudioFile(forWriting: temporary, settings: format.settings,
+            let output = try AVAudioFile(forWriting: temporary, settings: pcmDiskSettings(format),
                                          commonFormat: .pcmFormatFloat32, interleaved: false)
             var readError: Error?
             var end = false
@@ -1525,7 +1652,7 @@ actor NeuralSpeechRenderer {
                         readError = AudioPitchError.rendering; state.pointee = .endOfStream; return nil
                     }
                     do {
-                        try input.read(into: data)
+                        try input.read(into: data, frameCount: max(1, packets))
                         if data.frameLength == 0 {
                             end = true; state.pointee = .endOfStream; return nil
                         }
@@ -1544,7 +1671,7 @@ actor NeuralSpeechRenderer {
             }
         }
         let resampled = try AVAudioFile(forReading: temporary, commonFormat: .pcmFormatFloat32, interleaved: false)
-        try await process(resampled, format: format, destination: destination, residual: residual, progress: progress)
+        try await process(resampled, format: resampled.processingFormat, destination: destination, residual: residual, progress: progress)
     }
 
     private func process(_ input: AVAudioFile, format: AVAudioFormat, destination: URL, residual: Bool,
@@ -1561,7 +1688,7 @@ actor NeuralSpeechRenderer {
             guard let state = rnnoise_create(nil) else { throw AudioPitchError.rendering }
             states.append(state)
         }
-        let output = try AVAudioFile(forWriting: destination, settings: format.settings,
+        let output = try AVAudioFile(forWriting: destination, settings: pcmDiskSettings(format),
                                      commonFormat: .pcmFormatFloat32, interleaved: false)
         var previous = Array(repeating: [Float](repeating: 0, count: frameSize), count: channels)
         var previousCount = 0
@@ -1581,7 +1708,10 @@ actor NeuralSpeechRenderer {
             for channel in 0..<channels {
                 var scaled = [Float](repeating: 0, count: frameSize)
                 var filtered = scaled
-                for index in 0..<count { scaled[index] = max(-1, min(1, source[channel][index])) * 32768 }
+                for index in 0..<count {
+                    let value = source[channel][index]
+                    scaled[index] = value.isFinite ? max(-1, min(1, value)) * 32768 : 0
+                }
                 _ = filtered.withUnsafeMutableBufferPointer { destination in
                     scaled.withUnsafeBufferPointer { source in
                         rnnoise_process_frame(states[channel], destination.baseAddress!, source.baseAddress!)

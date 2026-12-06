@@ -171,6 +171,7 @@ extension EditorView {
     }
 
     func beginTimelineScrub(width: CGFloat? = nil, pps: CGFloat? = nil, includeOtherTracks: Bool = false) {
+        if !isTutorialPractice { tutorialTip = nil }
         timelineKeyframeSnap = makeTimelineKeyframeSnap(includeOtherTracks: includeOtherTracks, width: width)
         timelineScrubPPS = pps
         timelineScrubInitialCenter = nil
@@ -232,7 +233,6 @@ extension EditorView {
         // 손을 뗄 때는 원래의 정밀 seek/합성 렌더러로 최종 프레임을 요청합니다.
         seek(to: target, immediateStill: true)
         advanceTutorialAfterScrub(target)
-        offerTutorialTip(.timeline)
         if let fittedOffset { timelineViewportOffset = fittedOffset }
     }
 

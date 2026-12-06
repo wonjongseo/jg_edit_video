@@ -19,6 +19,8 @@ struct EditorView: View {
     // 편집 상태마다 새로운 revision을 부여해 SwiftUI가 즉시 화면을 갱신하도록 합니다.
     @State var editorProject: EditorProjectState
     @State var tutorialPractice: TutorialPracticeProgress?
+    @State private var initialKeyframeOverlayID: UUID?
+    private let motionRuntimeAppearance: (() -> Void)?
     @State var tutorialTip: TutorialTopic?
     @State var tutorialGuideCollapsed = false
     @AppStorage(TutorialPreferences.highlights) var tutorialHighlightEnabled = true
@@ -33,7 +35,10 @@ struct EditorView: View {
         nonmutating set { editorProject = EditorProjectState(project: newValue, previous: editorProject) }
     }
 
-    init(project: EditProject, initialCursor: Double? = nil, initialTimelineZoom: EditorTimelineZoomPreference? = nil, tutorialLesson: TutorialLesson? = nil) {
+    init(project: EditProject, initialCursor: Double? = nil, initialTimelineZoom: EditorTimelineZoomPreference? = nil, tutorialLesson: TutorialLesson? = nil,
+         initialKeyframeOverlayID: UUID? = nil, motionRuntimeAppearance: (() -> Void)? = nil) {
+        _initialKeyframeOverlayID = State(initialValue: initialKeyframeOverlayID)
+        self.motionRuntimeAppearance = motionRuntimeAppearance
         _tutorialPractice = State(initialValue: tutorialLesson.map { TutorialPracticeProgress(lesson: $0) })
         let state = EditorProjectState(project: project)
         _editorProject = State(initialValue: state)
@@ -113,6 +118,7 @@ struct EditorView: View {
     @State var inspectorOpen = true
     @State var contextualMoreTrack: TrackKind?
     @State var contextualOption: ContextualLayerOption?
+    @State var trackingBoxSize = 0.2
     @State var showLayerManagementPanel = false
     @State var hslBand = 0
     @State var curveChannel = "red"
@@ -598,6 +604,7 @@ struct EditorView: View {
             .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
             .onChange(of: wantsPlayback) { _, playing in
                 interactionMetrics.observePlaybackState(playing: playing, at: ProcessInfo.processInfo.systemUptime)
+                if playing && !isTutorialPractice { tutorialTip = nil }
             })
     }
 
@@ -615,6 +622,9 @@ struct EditorView: View {
     @inline(never)
     private func editorToolLifecycleContent(_ content: AnyView) -> AnyView {
         AnyView(content
+            .onChange(of: timelineThumbnailWorkBusy) { _, busy in
+                if busy && !isTutorialPractice { tutorialTip = nil }
+            }
             .onChange(of: audioTimelineTool) { _, tool in
                 if tool != .fade, audioSoloPreviewCueID != nil {
                     audioSoloPreviewCueID = nil; fadeAuditionRange = nil
@@ -705,6 +715,7 @@ struct EditorView: View {
     }
 
     private func handleEditorScenePhase(_ phase: ScenePhase) {
+        if phase != .active && !isTutorialPractice { tutorialTip = nil }
         if phase == .background || (phase == .inactive && textDictation.phase == .listening) {
             textDictation.cancel()
         }
@@ -769,6 +780,18 @@ struct EditorView: View {
         if project.overlays == nil { project.overlays = project.canvasOverlays }
         restoreEditorFonts()
         refreshPreview()
+        if let id = initialKeyframeOverlayID {
+            initialKeyframeOverlayID = nil
+            if let item = project.canvasOverlays.first(where: { $0.id == id }) {
+                if item.text == nil { beginStickerMode(item, tab: .animation) }
+                else { beginTextMode(item, tab: .animation) }
+                // 실제 부모 애니메이션 화면이 한 번 평가된 뒤 버튼과 동일한 동작을 실행합니다.
+                DispatchQueue.main.async {
+                    guard editingOverlay == id else { return }
+                    openOverlayMotionEditor(item, sticker: item.text == nil)
+                }
+            }
+        }
     }
 
     private func restoreEditorFonts() {
@@ -1219,7 +1242,7 @@ struct EditorView: View {
                 generateCaptions(locale: locale, translateAfter: captionLanguageTranslateAfter, range: range)
             }
         }) {
-            CaptionLanguagePicker(translateAfter: captionLanguageTranslateAfter,
+            CaptionLanguagePicker(translateAfter: $captionLanguageTranslateAfter,
                                   useMixedAudio: $captionUseMixedAudio, shortSegments: $captionShortSegments,
                                   duration: project.duration, selectedRange: selectedClip.map {
                                       clipStart($0)..<(clipStart($0) + $0.duration)
@@ -1425,7 +1448,8 @@ struct EditorView: View {
                 } else if activeTool == .audio, let cue = selectedAudioCue, let tool = audioTimelineTool {
                     AnyView(audioDetailEditorLayout(size: modeSize, cue: cue, tool: tool))
                 } else if motionDraft != nil {
-                    AnyView(motionDetailLayout(size: modeSize))
+                    AnyView(motionDetailLayout(size: modeSize)
+                        .onAppear { motionRuntimeAppearance?() })
                 } else if usesDedicatedTrackWorkspace {
                     AnyView(dedicatedTrackWorkspace(size: modeSize))
                 } else {
@@ -1438,6 +1462,7 @@ struct EditorView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             })
             .onChange(of: selectedTrack) { _, value in
+                if !isTutorialPractice { tutorialTip = nil }
                 contextualOption = nil
                 if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }
             }
@@ -1640,7 +1665,7 @@ struct EditorView: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(AppString.moreProjectOptions.localized)
                 .accessibilityIdentifier("editor.projectMenu")
-            Button { finishMotionEditor(save:true, rebuild:false); guard motionDraft == nil else { return }; offerTutorialTip(.export); showExport = true; suspendPreviewForExport() } label: {
+            Button { finishMotionEditor(save:true, rebuild:false); guard motionDraft == nil else { return }; tutorialTip = nil; showExport = true; suspendPreviewForExport() } label: {
                 Group {
                     if horizontalSizeClass == .compact && !EditorPlatformUI.isDesktop {
                         Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .bold)).frame(width: 44)
@@ -1774,7 +1799,8 @@ extension EditorView {
     }
 
     func offerTutorialTip(_ topic: TutorialTopic) {
-        guard !isTutorialPractice, tutorialTip != topic,
+        guard !isTutorialPractice, !wantsPlayback, !timelineScrubActive, scrubStart == nil,
+              trackDrag == nil, timelineHeldClip == nil, timelinePanTrim == nil, tutorialTip != topic,
               TutorialPreferences.enabled(TutorialPreferences.tips),
               !TutorialPreferences.contains(topic.id, in: UserDefaults.standard.string(forKey: TutorialPreferences.seenTips) ?? "") else { return }
         tutorialGuideCollapsed = false
@@ -1799,6 +1825,9 @@ extension EditorView {
 
     @ViewBuilder func tutorialGuideOverlay(_ anchors: [Anchor<CGRect>]) -> some View {
         if !importing && advancedTask == nil && !audioBusy && !generatingCaptions && !textSoftwareKeyboardVisible && !showExport,
+           !wantsPlayback && !timelineScrubActive && scrubStart == nil && trackDrag == nil &&
+           timelineHeldClip == nil && timelinePanTrim == nil && !previewObjectMoveActive && !previewObjectTransformActive,
+           scenePhase == .active,
            let title = tutorialPractice?.lesson.title ?? tutorialTip?.title {
             let practice = tutorialPractice
             let instruction = practice.map { $0.current?.instruction ?? .tutorialPracticeComplete } ?? tutorialTip?.detail ?? title

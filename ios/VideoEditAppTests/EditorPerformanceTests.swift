@@ -618,6 +618,93 @@ final class EditorPerformanceTests: XCTestCase {
         }
     }
 
+    // 실제 최적화 SwiftUI 창에서 텍스트 애니메이션 -> 키 편집 전환을 평가합니다.
+    @MainActor
+    func testOverlayKeyframeRuntimeMount() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let duration = try await AVURLAsset(url: sample).load(.duration).seconds
+        XCTAssertTrue(duration.isFinite && duration > 0.1)
+        var project = EditProject(name: "Keyframe runtime QA", clips: [EditClip(fileName: "qa.mp4", sourceDuration: duration, end: duration)])
+        let item = CanvasOverlay(text: "키프레임", x: 0.5, y: 0.5)
+        project.overlays = [item]
+        let destination = library.projectFile("qa.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sample, to: destination)
+        XCTAssertTrue(library.save(project))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AnyView(Color.clear))
+        window.rootViewController = host; window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        for _ in 0..<2 {
+            var mounted = false
+            host.rootView = AnyView(NavigationStack {
+                EditorView(project: project, initialCursor: 0.1, initialKeyframeOverlayID: item.id,
+                           motionRuntimeAppearance: { mounted = true })
+                    .environmentObject(library)
+            })
+            for _ in 0..<50 {
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                if mounted { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertTrue(mounted, "텍스트 키프레임 상세 화면의 onAppear에 도달해야 합니다.")
+            for _ in 0..<5 { host.view.layoutIfNeeded(); try await Task.sleep(for: .milliseconds(100)) }
+            host.rootView = AnyView(Color.clear)
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.canvasOverlays, [item])
+    }
+
+    @MainActor
+    func testNeuralSpeechPCMAndVideoContainer() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let audioURL = folder.appendingPathComponent("source.caf")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
+        buffer.frameLength = 44_100
+        let channels = try XCTUnwrap(buffer.floatChannelData)
+        for c in 0..<2 { for i in 0..<44_100 { channels[c][i] = 0.15 * Float(sin(Double(i) * 0.03)) } }
+        do { let file = try AVAudioFile(forWriting: audioURL, settings: format.settings); try file.write(from: buffer) }
+        let sourceData = try Data(contentsOf: audioURL)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let video = AVURLAsset(url: sample), audio = AVURLAsset(url: audioURL)
+        let videoTracks = try await video.loadTracks(withMediaType: .video)
+        let audioTracks = try await audio.loadTracks(withMediaType: .audio)
+        let videoTrack = try XCTUnwrap(videoTracks.first)
+        let audioTrack = try XCTUnwrap(audioTracks.first)
+        let composition = AVMutableComposition()
+        let videoOut = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        let audioOut = try XCTUnwrap(composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        let second = CMTime(seconds: 1, preferredTimescale: 600)
+        try videoOut.insertTimeRange(CMTimeRange(start: .zero, duration: second), of: videoTrack, at: .zero)
+        try audioOut.insertTimeRange(CMTimeRange(start: .zero, duration: second), of: audioTrack, at: .zero)
+        let movie = folder.appendingPathComponent("source.mov")
+        let exporter = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
+        exporter.outputURL = movie; exporter.outputFileType = .mov
+        await withCheckedContinuation { continuation in exporter.exportAsynchronously { continuation.resume() } }
+        XCTAssertEqual(exporter.status, .completed, exporter.error?.localizedDescription ?? "")
+        let movieData = try Data(contentsOf: movie)
+        for (i, source) in [audioURL, movie].enumerated() {
+            for residual in [false, true] {
+                let output = folder.appendingPathComponent("out-\(i)-\(residual).caf")
+                try await NeuralSpeechRenderer.shared.render(source: source, destination: output, residual: residual, progress: { _ in })
+                let rendered = try AVAudioFile(forReading: output)
+                XCTAssertEqual(rendered.processingFormat.sampleRate, 48_000)
+                XCTAssertEqual(rendered.processingFormat.channelCount, 2)
+                XCTAssertEqual(Double(rendered.length) / 48_000, 1, accuracy: 0.02)
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: audioURL), sourceData)
+        XCTAssertEqual(try Data(contentsOf: movie), movieData)
+    }
+
     func testBoundedLatencyHistogramForLongExports() {
         var histogram = PerformanceLatencyHistogram()
         for _ in 0..<950 { histogram.record(seconds: 0.012) }

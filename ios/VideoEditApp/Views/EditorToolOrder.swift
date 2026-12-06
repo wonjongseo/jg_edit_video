@@ -62,7 +62,7 @@ enum EditorToolOrderCatalog {
     private static let video = SharedVideoTool.allCases.map {
         EditorToolbarItem(command: .video($0), title: $0.titleKey, icon: $0.icon)
     }
-    private static let textTools = SharedTextTool.allCases.map {
+    private static let textTools = SharedTextTool.allCases.filter { [.input, .style, .font, .color, .background, .animation].contains($0) }.map {
         EditorToolbarItem(command: .text($0), title: $0 == .input ? .edit_3537f0 : $0.titleKey,
                           icon: $0.displayIcon(editingExisting: true))
     }
@@ -73,20 +73,16 @@ enum EditorToolOrderCatalog {
         .mainVideo: [photoDuration, extra(.editCompoundMembers, .p1EditMembers, "square.stack")] + video.filter { $0.command != .video(.delete) } + [extra(.multiSelect, .p1MultiSelect, "checkmark.circle"), extra(.compoundDelete, .delete, "trash")],
         .pipVideo: [photoDuration] + video,
         .textCreation: [addText, extra(.autoCaptions, .autoCaptions, "captions.bubble"),
-                        extra(.translateCaptions, .translateCaptions, "character.bubble"),
-                        extra(.manageTranslationGroups, .manageTranslationGroups, "rectangle.stack"),
-                        extra(.importSrt, .importSrt, "square.and.arrow.down"),
-                        extra(.exportSrt, .exportSrt, "square.and.arrow.up"),
-                        extra(.autoCaptionsAndTranslation, .autoCaptionsAndTranslation, "captions.bubble.fill")],
-        .text: [addText, extra(.splitText, .split, "scissors")] + textTools + [duplicate, delete, more],
+                        extra(.translateCaptions, .autoTranslation, "character.bubble"), more],
+        .text: Array(textTools.prefix(1)) + [extra(.splitText, .split, "scissors")] + Array(textTools.dropFirst()) + [duplicate, delete, more],
         .sticker: [extra(.changeSticker, .change, "face.smiling"),
                    extra(.transformSticker, .transform, "arrow.up.left.and.arrow.down.right"),
                    extra(.animateSticker, .animation, "sparkles"), duplicate,
-                   extra(.bringToFront, .bringToFront, "square.3.layers.3d.top.filled"), delete, more],
+                   delete, more],
         .audio: [extra(.splitAudio, .split, "scissors"), extra(.speedAudio, .speed, "speedometer"),
                  extra(.volumeAudio, .volume, "speaker.wave.2"), extra(.fadeAudio, .fade, "waveform.path"),
                  duplicate, extra(.unlink, .unlink, "link"), extra(.relink, .relink, "link.badge.plus"),
-                 extra(.voiceNoise, .voiceNoise, "mic"), extra(.alignAudio, .alignToPlayhead_fd50cb, "arrow.left.arrow.right"), delete],
+                 extra(.voiceNoise, .voiceNoise, "mic"), delete],
         .videoLayer: [extra(.addPip, .addPip, "plus.rectangle.on.rectangle"),
                       extra(.layout, .layout, "square.grid.2x2"), extra(.manageLayers, .manageLayers, "square.3.layers.3d")]
     ]

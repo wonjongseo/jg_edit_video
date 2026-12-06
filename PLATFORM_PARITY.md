@@ -510,3 +510,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-58 — 타임라인 런타임 경계
 - Apple 공유 편집기 `fix/apple-timeline-runtime-stack`: iPad Development Lite EXC_BAD_ACCESS 보고 대응, iPhone/iPad/Mac 공통 타입 경계·선택 및 네이티브 스크롤·제스처 의미 유지. 정적 소스 검사와 iPad 최적화 시뮬레이터/실기기 검증을 분리한다. Android 변경 없음(사용자 보류).
+
+## QA-59 — 편집 사용성·미디어 오류 및 키프레임 런타임
+- `fix/apple-editor-usability-runtime` (main `753f029` 기반): 공통 Apple 14개 사용자 승인 항목, 세부 동작 FRAME_SPEC v1.1.125. iPhone/iPad/Mac Catalyst에 동일 Swift 코드, Android 보류. 플랫폼별 실제 제스처, 음원/영상 컨테이너·오디오 싱크, 키 상세 화면의 Apple SDK와 실기기 검증 대기.

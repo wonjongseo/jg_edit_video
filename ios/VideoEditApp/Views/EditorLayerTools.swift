@@ -443,33 +443,26 @@ extension EditorView {
             }.disabled(generatingCaptions || project.duration <= 0)
         case .extra(.translateCaptions):
             if SubtitleTranslationSupport.isAvailable {
-                mainClipAction(.translateCaptions, icon: "character.bubble") { openSubtitleTranslation() }
+                mainClipAction(.autoTranslation, icon: "character.bubble") { openSubtitleTranslation() }
                     .disabled(!project.canvasOverlays.contains { $0.text != nil && $0.hidden != true && $0.locked != true })
             } else {
                 #if targetEnvironment(macCatalyst)
-                mainClipAction(.translateCaptions, icon: "character.bubble") { openSubtitleTranslation() }
+                mainClipAction(.autoTranslation, icon: "character.bubble") { openSubtitleTranslation() }
                     .accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
                 #else
-                mainClipAction(.translateCaptions, icon: "character.bubble") {}
+                mainClipAction(.autoTranslation, icon: "character.bubble") {}
                     .disabled(true).accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
                 #endif
             }
-        case .extra(.manageTranslationGroups):
-            mainClipAction(.manageTranslationGroups, icon: "rectangle.stack") { openSubtitleGroups() }
-        case .extra(.importSrt):
-            mainClipAction(.importSrt, icon: "square.and.arrow.down") { showSubtitleImporter = true }
-                .disabled(project.duration <= 0)
-        case .extra(.exportSrt):
-            mainClipAction(.exportSrt, icon: "square.and.arrow.up") { saveTextSRT() }
-                .disabled(!project.canvasOverlays.contains { $0.text != nil })
-        case .extra(.autoCaptionsAndTranslation):
-            if SubtitleTranslationSupport.isAvailable {
-                mainClipAction(.autoCaptionsAndTranslation, icon: "captions.bubble.fill") {
-                    pendingCaptionLocale = nil; pendingCaptionRange = nil
-                    captionLanguageTranslateAfter = true
-                    showCaptionLanguagePicker = true
-                }.disabled(generatingCaptions || project.duration <= 0)
-            }
+        case .extra(.more):
+            Menu {
+                Button(AppString.importSrt.localized, systemImage: "square.and.arrow.down") { showSubtitleImporter = true }
+                    .disabled(project.duration <= 0)
+                Button(AppString.exportSrt.localized, systemImage: "square.and.arrow.up") { saveTextSRT() }
+                    .disabled(!project.canvasOverlays.contains { $0.text != nil })
+            } label: {
+                EditorActionTile(title: AppString.more_6e50be.rawValue, icon: "ellipsis")
+            }.buttonStyle(.plain).accessibilityLabel(AppString.more_6e50be.localized)
         default: EmptyView()
         }
     }
@@ -547,9 +540,6 @@ extension EditorView {
     @ViewBuilder
     private func orderedOverlayAction(_ command: EditorToolbarCommand, item: CanvasOverlay, editable: Bool) -> some View {
         switch command {
-        case .extra(.addText):
-            mainClipAction(.addText, icon: "text.badge.plus", emphasized: true) { beginTextMode(nil) }
-                .disabled(project.duration <= 0)
         case .extra(.splitText):
             mainClipAction(.split, icon: "scissors") { splitContextualText(item) }
                 .disabled(!editable || !item.canSplitText(at: playhead, duration: project.duration) ||
@@ -570,7 +560,6 @@ extension EditorView {
             mainClipAction(.transform, icon: "arrow.up.left.and.arrow.down.right") { beginStickerMode(item, tab: .stickerAdjust) }.disabled(!editable)
         case .extra(.animateSticker):
             mainClipAction(.animation, icon: "sparkles", applied: item.hasAppliedOverlayAnimation) { beginStickerMode(item, tab: .animation) }.disabled(!editable)
-        case .extra(.bringToFront): overlayOrderButton(item)
         default: EmptyView()
         }
     }
@@ -581,15 +570,30 @@ extension EditorView {
     }
 
     func overlayOrderButton(_ item: CanvasOverlay) -> some View {
-        mainClipAction(.bringToFront, icon: "square.3.layers.3d.top.filled") {
-            guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
-            pushUndo(); project.overlays = project.canvasOverlays.filter { $0.id != item.id } + [current]; persist()
-        }.disabled(item.locked == true)
+        Menu {
+            Button(AppString.bringToFront.localized, systemImage: "square.3.layers.3d.top.filled") {
+                moveOverlayOrder(item, front: true)
+            }
+            Button(AppString.sendToBack.localized, systemImage: "square.3.layers.3d.bottom.filled") {
+                moveOverlayOrder(item, front: false)
+            }
+        } label: {
+            EditorActionTile(title: AppString.compositingOrder.rawValue, icon: "square.3.layers.3d")
+        }.buttonStyle(.plain).disabled(item.locked == true)
+    }
+
+    private func moveOverlayOrder(_ item: CanvasOverlay, front: Bool) {
+        guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
+        let rest = project.canvasOverlays.filter { $0.id != item.id }
+        var next = project
+        next.overlays = front ? rest + [current] : [current] + rest
+        guard next.canvasOverlays != project.canvasOverlays else { return }
+        _ = commitEditorChange(next)
     }
 
     func contextualOptionButton(_ option: ContextualLayerOption, icon: String, title: String? = nil, applied: Bool = false) -> some View {
         mainClipAction(title ?? option.displayKey, icon: icon, applied: applied) {
-            pausePlayback(); contextualOption = option
+            pausePlayback(); if option == .tracking { trackingBoxSize = 0.2 }; contextualOption = option
         }
     }
 
@@ -599,6 +603,11 @@ extension EditorView {
                 EditorBackButton(label: AppString.back_2df068.rawValue) { contextualOption = nil }
             } trailing: { EmptyView() }
             ScrollView {
+                if option == .tracking {
+                    Text(AppString.trackingSelectionGuide.localized)
+                        .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                }
                 EditorActionGrid {
                     if let item {
                         switch option {
@@ -618,7 +627,10 @@ extension EditorView {
                                     contextualOption = nil
                                 }
                             }
-                            trackingChoices { size in contextualOption = nil; trackOverlay(item, boxSize: size) }
+                            trackingChoices { size in
+                                guard let current = project.canvasOverlays.first(where: { $0.id == item.id }) else { return }
+                                contextualOption = nil; trackOverlay(current, boxSize: size)
+                            }
                                 .disabled(trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
                         case .timing:
                             mainClipAction(.showFromPlayhead, icon: "arrow.right.to.line") { editOverlay(item) { $0.visibleFrom = playhead; $0.animationReference = nil } }
@@ -627,7 +639,10 @@ extension EditorView {
                                 .disabled(playhead <= (item.visibleFrom ?? 0))
                         }
                     } else if let layer, option == .tracking {
-                        trackingChoices { size in contextualOption = nil; trackVideoLayer(layer, boxSize: size) }
+                        trackingChoices { size in
+                            guard let current = project.videoLayers?.first(where: { $0.id == layer.id }) else { return }
+                            contextualOption = nil; trackVideoLayer(current, boxSize: size)
+                        }
                             .disabled(trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
                     }
                 }.disabled(item?.locked == true || layer?.locked == true)
@@ -638,9 +653,11 @@ extension EditorView {
 
     @ViewBuilder
     func trackingChoices(_ action: @escaping (Double) -> Void) -> some View {
-        mainClipAction(.smallSubject, icon: "viewfinder") { action(0.1) }
-        mainClipAction(.mediumSubject, icon: "viewfinder") { action(0.2) }
-        mainClipAction(.largeSubject, icon: "viewfinder") { action(0.4) }
+        mainClipAction(.smallSubject, icon: "viewfinder", applied: trackingBoxSize == 0.1) { trackingBoxSize = 0.1 }
+        mainClipAction(.mediumSubject, icon: "viewfinder", applied: trackingBoxSize == 0.2) { trackingBoxSize = 0.2 }
+        mainClipAction(.largeSubject, icon: "viewfinder", applied: trackingBoxSize == 0.4) { trackingBoxSize = 0.4 }
+        mainClipAction(.apply, icon: "checkmark.circle", emphasized: true) { action(trackingBoxSize) }
+            .disabled(previewObjectDraft != nil || trackingOverlay || wantsPlayback)
     }
 
     func overlayMoreGrid(_ item: CanvasOverlay) -> some View {
@@ -679,8 +696,14 @@ extension EditorView {
                 overlayTransformMenu(item)
             }
             }.id("motion")
-            if item.text != nil { EditorActionGrid { overlayOrderButton(item) }.id("placement") }
-            else { EditorActionGrid { contextualOptionButton(.timing, icon: "clock").disabled(item.locked == true) }.id("placement") }
+            if item.text != nil {
+                EditorActionSection(title: AppString.advanced.rawValue) {
+                    ForEach([SharedTextTool.outline, .shadow, .spacing, .placement, .advanced]) { tool in
+                        orderedOverlayAction(.text(tool), item: item, editable: item.locked != true && item.hidden != true)
+                    }
+                }.id("format")
+            }
+            EditorActionGrid { overlayOrderButton(item) }.id("placement")
         }.scrollTargetLayout().padding(.bottom, 2)
     }
 

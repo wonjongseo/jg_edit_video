@@ -3107,3 +3107,5 @@
 "ui.tutorial_guide_noise" = "Füge eine Audiodatei mit Sprache hinzu. Wähle den Audioclip, öffne Stimme/Rauschen und starte KI-Rauschminderung.";
 
 "ui.tutorial_guide_color" = "Öffne Filter > Anpassen, ändere einen erweiterten Farbwert wie Dynamik und bestätige.";
+
+"ui.tracking_selection_guide" = "1. Verschiebe Text, Sticker oder Bild-in-Bild in der Vorschau zur Mitte des Motivs.\n2. Wähle Klein, Mittel oder Groß, damit das Motiv in den gestrichelten Rahmen passt.\n3. Tippe auf Anwenden, um ab der aktuellen Wiedergabeposition zu verfolgen.";

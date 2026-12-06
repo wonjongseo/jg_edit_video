@@ -4624,6 +4624,38 @@ final class ProjectModelTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerHorizontalMirrorSwapsAsymmetricPixels() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1; format.opaque = true
+        let size = CGSize(width: 80, height: 40)
+        let source = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+            UIColor.blue.setFill(); ctx.fill(CGRect(x: 40, y: 0, width: 40, height: 40))
+        }
+        let pixels = try XCTUnwrap(source.cgImage)
+        func color(_ image: CGImage, x: Int) throws -> [UInt8] {
+            let crop = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: 20, width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            let valid = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1)); return true
+            }
+            XCTAssertTrue(valid); return rgba
+        }
+        var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, gifFile: "asymmetric.png")
+        let before = try XCTUnwrap(OverlayArtwork.image(for: item, size: size, importedFrame: pixels).cgImage)
+        item.stickerFlipX = true
+        let after = try XCTUnwrap(OverlayArtwork.image(for: item, size: size, importedFrame: pixels).cgImage)
+        let left = try color(before, x: 10), mirrored = try color(after, x: 10)
+        XCTAssertGreaterThan(left[0], left[2])
+        XCTAssertGreaterThan(mirrored[2], mirrored[0])
+        XCTAssertEqual(try color(before, x: 10), try color(after, x: 70))
+        XCTAssertEqual(try color(before, x: 70), try color(after, x: 10))
+    }
+
+    @MainActor
     func testImportedStickerPNGAndGIFUseSharedRenderer() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let directory = root.appendingPathComponent("project", isDirectory: true)
@@ -7324,6 +7356,47 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(CompositionBuilder.requiresCustomClipRendering(emptyEffects))
     }
 
+    func testCurrentClipFrontBoundaryForLongVideo() {
+        let a = EditClip(fileName: "a.mp4", sourceDuration: 18, end: 18)
+        let b = EditClip(fileName: "b.mp4", sourceDuration: 320, end: 320)
+        let project = EditProject(name: "insert", clips: [a, b])
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 22), 1)
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 18), 1)
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 17.9), 0)
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 338), 2)
+    }
+
+    func testWaveformGainMatchesClipVolumeKeysFadesAndMute() {
+        var cue = AudioCue(file: "test.caf", label: "QA", start: 3, sourceStart: 7, length: 8, speed: 2, volume: 0.5, kind: "import")
+        cue.fadeInDuration = 1; cue.fadeOutDuration = 1
+        cue.setVolumePoint(at: 7, value: 0)
+        cue.setVolumePoint(at: 15, value: 1)
+        let range = AudioEditorRange(start: 3, duration: 4, sourceStart: 7, sourceLength: 8)
+        let gain = AudioWaveformGain(cue: cue, range: range, muted: false)
+        XCTAssertEqual(gain.level(at: 0), 0)
+        XCTAssertEqual(gain.level(at: 0.125), 0.03125, accuracy: 0.00001)
+        XCTAssertEqual(gain.level(at: 0.5), 0.25, accuracy: 0.00001)
+        XCTAssertEqual(gain.level(at: 1), 0)
+        XCTAssertEqual(AudioWaveformGain(cue: cue, range: range, muted: true).level(at: 0.5), 0)
+        cue.volume = 0
+        XCTAssertEqual(AudioWaveformGain(cue: cue, range: range, muted: false).level(at: 0.5), 0)
+    }
+
+    func testSelectedPIPInteractionPriorityAndTrackingRegion() {
+        let layer = VideoLayer(clip: EditClip(fileName: "a.mp4", sourceDuration: 5, end: 5), start: 0)
+        let sticker = CanvasOverlay(text: nil, x: 0.5, y: 0.5, shape: "arrow")
+        let pip = PreviewInteractionEntry.pip(0, layer)
+        let overlay = PreviewInteractionEntry.overlay(sticker)
+        XCTAssertEqual(pip.hitPriority(selected: nil), 0)
+        XCTAssertEqual(overlay.hitPriority(selected: pip.id), 1)
+        XCTAssertEqual(pip.hitPriority(selected: pip.id), 2)
+        XCTAssertEqual(pip.id, .pip(layer.id))
+        let region = ObjectTracker.normalizedRegion(center: CGPoint(x: 0.99, y: 0.02), boxSize: 0.4)
+        XCTAssertEqual(region.minX, 0.6, accuracy: 0.00001)
+        XCTAssertEqual(region.minY, 0, accuracy: 0.00001)
+        XCTAssertEqual(region.width, 0.4, accuracy: 0.00001)
+    }
+
     func testMainMediaInsertionKeepsOrderAndMovesFollowingLayers() throws {
         var first = EditClip(fileName: "a.mp4", sourceDuration: 3, end: 3)
         let second = EditClip(fileName: "b.mp4", sourceDuration: 4, end: 4)
@@ -7334,7 +7407,8 @@ final class ProjectModelTests: XCTestCase {
         var project = EditProject(name: "insert", clips: [first, second])
         project.cues = [AudioCue(file: "music.m4a", label: "music", start: 3)]
         XCTAssertEqual(project.mainMediaInsertionIndex(at: 0), 0)
-        XCTAssertEqual(project.mainMediaInsertionIndex(at: 1), 1)
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 1), 0)
+        XCTAssertEqual(project.mainMediaInsertionIndex(at: 5), 1)
         XCTAssertEqual(project.mainMediaInsertionIndex(at: 3), 1)
         XCTAssertEqual(project.mainMediaInsertionIndex(at: 7), 2)
         XCTAssertNil(project.insertMainMedia([inserted], before: UUID()))
