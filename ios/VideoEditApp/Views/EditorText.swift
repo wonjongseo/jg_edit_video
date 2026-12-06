@@ -150,25 +150,20 @@ extension EditorView {
         } else {
             updateTextDraft { $0.text = value }
             let final = project.canvasOverlays
-            project.overlays = textModeOriginal
-            history = textModeHistory; redoHistory = textModeRedo
-            if final != textModeOriginal {
-                pushUndo()
-                if let item = final.first(where: { $0.id == editingOverlay }) {
-                    let original = textModeOriginal.first { $0.id == item.id }
-                    if original?.fontName != item.fontName || original?.fontFile != item.fontFile {
-                        let font = TextFontChoice(title: item.fontName ?? AppString.system.rawValue, name: item.fontName, file: item.fontFile)
-                        rememberRecent(font.id, scope: .font)
-                    }
-                    rememberOverlayAnimations(item, original: original, sticker: false)
+            guard commitOverlayWorkspace(original: textModeOriginal, final: final,
+                originalUndo: textModeHistory, originalRedo: textModeRedo) else { return }
+            if final != textModeOriginal, let item = final.first(where: { $0.id == editingOverlay }) {
+                let original = textModeOriginal.first { $0.id == item.id }
+                if original?.fontName != item.fontName || original?.fontFile != item.fontFile {
+                    let font = TextFontChoice(title: item.fontName ?? AppString.system.rawValue, name: item.fontName, file: item.fontFile)
+                    rememberRecent(font.id, scope: .font)
                 }
+                rememberOverlayAnimations(item, original: original, sticker: false)
             }
-            project.overlays = final
         }
         let returnToMore = textTab == .transform
         textMode = false; editingOverlay = nil; textPreviousSelection = nil
         contextualMoreTrack = returnToMore ? selectedTrack : nil
-        persist()
     }
 
     var textDictationButton: some View {

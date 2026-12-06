@@ -63,7 +63,8 @@ extension EditorView {
             guard draft.index(in: project.clips) != nil else { return }
             let updated = draft.applying(to: project.clips)
             if updated != project.clips {
-                pushUndo(); project.clips = updated; persist()
+                var next = project; next.clips = updated
+                guard commitEditorChange(next) else { return }
                 if let kind = draft.kind { rememberRecent(kind, scope: .transition) }
             }
         }

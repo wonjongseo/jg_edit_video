@@ -29,6 +29,7 @@ final class ProjectLibrary: ObservableObject {
             }
         }
         loadIndex()
+        recoverHistoryTransactions()
         recoverSyncUpdates()
         if documentsDirectory == nil {
             let auditionDirectory = Self.audioAuditionDirectory()
@@ -315,15 +316,55 @@ final class ProjectLibrary: ObservableObject {
         return EditorHistory(undo: Array(history.undo.suffix(50)), redo: Array(history.redo.suffix(50)), revision: history.revision)
     }
 
-    private func saveHistory(_ history: EditorHistory, projectID: UUID) {
-        do {
-            let data = try JSONEncoder.projectEncoder.encode(EditorHistory(undo: Array(history.undo.suffix(50)), redo: Array(history.redo.suffix(50)), revision: history.revision))
-            try data.write(to: historyURL(for: projectID), options: .atomic)
-            historySaveFailed = false
-        } catch {
-            historySaveFailed = true
-            print("실행 취소 기록 저장 실패: \(error)") // l10n-ignore: 내부 개발 로그
+    // 인덱스가 게시되기 전에 이전 이력을 보존합니다. 종료 시 인덱스 revision으로
+    // 완료/원복을 판정하므로 신규 인덱스와 이전 Undo 기록이 섞이지 않습니다.
+    private func historyJournal(for id: UUID) -> URL {
+        root.appendingPathComponent(".history-journal-" + id.uuidString, isDirectory: true)
+    }
+
+    private func recoverHistoryTransaction(_ id: UUID) throws {
+        guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
+        let manager = FileManager.default
+        let journal = historyJournal(for: id)
+        guard manager.fileExists(atPath: journal.path) else { return }
+        let marker = journal.appendingPathComponent("revision")
+        if manager.fileExists(atPath: marker.path) {
+            let revision = try JSONDecoder().decode(UUID.self, from: Data(contentsOf: marker))
+            if projects.first(where: { $0.id == id })?.historyRevision != revision {
+                let previous = journal.appendingPathComponent("previous")
+                let destination = historyURL(for: id)
+                if manager.fileExists(atPath: previous.path) {
+                    try Data(contentsOf: previous).write(to: destination, options: .atomic)
+                } else if manager.fileExists(atPath: destination.path) {
+                    try manager.removeItem(at: destination)
+                }
+            }
         }
+        try manager.removeItem(at: journal)
+    }
+
+    private func recoverHistoryTransactions() {
+        guard !indexLoadFailed,
+              let items = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for item in items where item.lastPathComponent.hasPrefix(".history-journal-") {
+            guard let id = UUID(uuidString: String(item.lastPathComponent.dropFirst(".history-journal-".count))) else { continue }
+            do { try recoverHistoryTransaction(id) }
+            catch { historySaveFailed = true; indexSaveFailed = true }
+        }
+    }
+
+    private func stageHistory(_ history: EditorHistory, projectID: UUID, revision: UUID) throws {
+        try recoverHistoryTransaction(projectID)
+        let manager = FileManager.default
+        let journal = historyJournal(for: projectID)
+        let destination = historyURL(for: projectID)
+        try manager.createDirectory(at: journal, withIntermediateDirectories: false)
+        if manager.fileExists(atPath: destination.path) {
+            try manager.copyItem(at: destination, to: journal.appendingPathComponent("previous"))
+        }
+        let data = try JSONEncoder.projectEncoder.encode(EditorHistory(undo: Array(history.undo.suffix(50)), redo: Array(history.redo.suffix(50)), revision: revision))
+        try JSONEncoder().encode(revision).write(to: journal.appendingPathComponent("revision"), options: .atomic)
+        try data.write(to: destination, options: .atomic)
     }
 
     private func historyURL(for projectID: UUID) -> URL {
@@ -514,19 +555,38 @@ final class ProjectLibrary: ObservableObject {
 
     @discardableResult
     func save(_ project: EditProject, history: EditorHistory? = nil) -> Bool {
+        guard !indexLoadFailed else { indexSaveFailed = true; return false }
+        do { try recoverHistoryTransaction(project.id) }
+        catch { historySaveFailed = true; indexSaveFailed = true; return false }
         var updated = project
         updated.modifiedAt = .now
-        if history != nil { updated.historyRevision = UUID() }
-        // 저장에 실패한 초안이 홈/동기화 목록에 성공한 편집본처럼 게시되지 않도록 합니다.
+        if let history {
+            let revision = UUID()
+            updated.historyRevision = revision
+            do { try stageHistory(history, projectID: updated.id, revision: revision) }
+            catch {
+                historySaveFailed = true; indexSaveFailed = true
+                print("실행 취소 기록 저장 실패: \(error)") // l10n-ignore: 내부 개발 로그
+                // 이전 revision으로 복구할 수 없으면 journal을 남겨 재시도합니다.
+                try? recoverHistoryTransaction(updated.id)
+                return false
+            }
+        }
         var candidate = projects
         candidate.removeAll { $0.id == updated.id }
         candidate.insert(updated, at: 0)
-        guard persistIndex(candidate) else { return false }
+        guard persistIndex(candidate) else {
+            if history != nil {
+                do { try recoverHistoryTransaction(updated.id) }
+                catch { historySaveFailed = true }
+            }
+            return false
+        }
         projects = candidate
-        if var history {
-            history.revision = updated.historyRevision
-            saveHistory(history, projectID: updated.id)
-            return !historySaveFailed
+        if history != nil {
+            historySaveFailed = false
+            // index와 이력이 이미 확정되었으므로 journal 제거 실패는 다음 실행에서 정리합니다.
+            try? recoverHistoryTransaction(updated.id)
         }
         return true
     }
@@ -571,6 +631,8 @@ final class ProjectLibrary: ObservableObject {
     }
 
     func delete(_ project: EditProject) {
+        do { try recoverHistoryTransaction(project.id) }
+        catch { historySaveFailed = true; indexSaveFailed = true; return }
         guard !indexLoadFailed else { indexSaveFailed = true; return }
         let candidate = projects.filter { $0.id != project.id }
         guard persistIndex(candidate) else { return }
@@ -584,6 +646,7 @@ final class ProjectLibrary: ObservableObject {
     // DATA-003: 동기화 코디네이터의 최신 원격 검증 이후에만 호출한다.
     // 로컬 목록에서 빠지는 작업도 기존 sync journal의 원복 규칙을 사용한다.
     func removeSyncedLocalCopy(_ project: EditProject) throws {
+        try recoverHistoryTransaction(project.id)
         guard !indexLoadFailed, !indexSaveFailed,
               projects.contains(where: { $0.id == project.id }) else { throw ProjectBackupError.changed }
         let manager = FileManager.default
@@ -617,6 +680,7 @@ final class ProjectLibrary: ObservableObject {
     }
 
     func backupInputRequest(for projectID: UUID) throws -> ProjectBackupInputRequest {
+        try recoverHistoryTransaction(projectID)
         guard !indexLoadFailed, !indexSaveFailed,
               let project = projects.first(where: { $0.id == projectID }) else { throw ProjectError.projectIndexUnavailable }
         return ProjectBackupInputRequest(project: project, cursor: editorCursor(for: project),
@@ -683,6 +747,7 @@ final class ProjectLibrary: ObservableObject {
         try restored.manifest.validate()
         try requireSupportedSyncAssets(restored.manifest)
         let updated = restored.manifest.project
+        try recoverHistoryTransaction(updated.id)
         guard !indexLoadFailed, !indexSaveFailed,
               let index = projects.firstIndex(where: { $0.id == updated.id }),
               restored.directory.standardizedFileURL.deletingLastPathComponent() == root.standardizedFileURL,

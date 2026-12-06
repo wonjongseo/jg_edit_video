@@ -504,3 +504,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 ### QA-56 / UX-013
 - iPhone/iPad/Mac Catalyst: 공통 SwiftUI 앵커 기반 가이드와 12개 실습 코드 반영. SDK·창 크기 및 터치/마우스 실기기 검증 별도.
 - Android: 기존 튜토리얼 유지, 사용자 보류 범위에 따라 코치마크/고급 실습 변경 미적용.
+
+## QA-57 (1.1.123)
+- iPhone/iPad/Mac 공통 코드 반영: 병합 정적 속성, 저장 journal, P1 공통 조절 및 튜토리얼. Apple SDK/실기기 검증 별도, Android 보류 유지.

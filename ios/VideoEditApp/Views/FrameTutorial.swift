@@ -481,7 +481,7 @@ struct TutorialGuideOverlay: View {
                 let rect = proxy[anchor].intersection(bounds)
                 guard !rect.isNull, rect.width >= 18, rect.height >= 18 else { return nil }
                 return rect.insetBy(dx: -3, dy: -3).intersection(bounds)
-            }.first
+            }.min { $0.width * $0.height < $1.width * $1.height }
             let layout = TutorialGuideLayout(size: proxy.size, target: target, collapsed: collapsed)
             ZStack {
                 if let target, !collapsed, !completed {
@@ -495,7 +495,8 @@ struct TutorialGuideOverlay: View {
                         .position(x: target.midX, y: target.midY)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                if let target, !collapsed, !completed, !layout.frame.intersects(target) {
+                if let target, !collapsed, !completed, !layout.frame.intersects(target),
+                   layout.frame.maxY <= target.minY || layout.frame.minY >= target.maxY {
                     let above = layout.frame.maxY <= target.minY
                     Image(systemName: "triangle.fill")
                         .font(.system(size: 12))
@@ -559,6 +560,19 @@ struct TutorialGuideLayout {
         let bottom = target.map { max(0, size.height - $0.maxY - margin * 2) } ?? 0
         let above = top >= bottom
         let available = max(top, bottom)
+        if let target, available < 120, size.width > 360 {
+            let left = max(0, target.minX - margin * 2)
+            let right = max(0, size.width - target.maxX - margin * 2)
+            let side = max(left, right)
+            if side >= 210 {
+                let sideWidth = min(width, side)
+                let sideHeight = max(1, min(collapsed ? 44 : 160, size.height - margin * 2))
+                let x = left >= right ? target.minX - margin - sideWidth : target.maxX + margin
+                let y = min(max(margin, target.midY - sideHeight / 2), max(margin, size.height - margin - sideHeight))
+                frame = CGRect(x: x, y: y, width: sideWidth, height: sideHeight)
+                return
+            }
+        }
         let height = max(1, min(collapsed ? 44 : 160, max(44, available), max(1, size.height - margin * 2)))
         let x = min(max(target.map { $0.midX - width / 2 } ?? margin, margin), max(margin, size.width - margin - width))
         let preferredY = target.map { above ? $0.minY - margin - height : $0.maxY + margin } ?? margin

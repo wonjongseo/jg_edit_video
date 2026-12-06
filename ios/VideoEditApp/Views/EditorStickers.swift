@@ -99,19 +99,20 @@ extension EditorView {
         let keep = save && stickerDraft != nil
         let selected = stickerDraft
         let committed = keep ? final : stickerModeOriginal
-        let usedFiles = Set(committed.compactMap(\.gifFile))
-        // 이 세션에서 새로 복사한 사용하지 않는 파일만 제거합니다. 기존 프로젝트/실행 취소 파일은 보존합니다.
-        for file in stickerDraftFiles where !usedFiles.contains(file) {
-            try? FileManager.default.removeItem(at: library.projectFile(file, projectID: project.id))
-        }
-        project.overlays = stickerModeOriginal
-        history = stickerModeHistory
-        redoHistory = stickerModeRedo
-        if keep && final != stickerModeOriginal {
-            pushUndo(); project.overlays = final
-            if let selected {
+        if keep {
+            guard commitOverlayWorkspace(original: stickerModeOriginal, final: final,
+                originalUndo: stickerModeHistory, originalRedo: stickerModeRedo) else { return }
+            if final != stickerModeOriginal, let selected {
                 rememberOverlayAnimations(selected, original: stickerModeOriginal.first { $0.id == selected.id }, sticker: true)
             }
+        } else {
+            project.overlays = stickerModeOriginal
+            history = stickerModeHistory; redoHistory = stickerModeRedo
+        }
+        let usedFiles = Set(committed.compactMap(\.gifFile))
+        // 저장 실패 시 초안 파일을 지우지 않고, 성공/취소 후 미사용 신규 파일만 정리합니다.
+        for file in stickerDraftFiles where !usedFiles.contains(file) {
+            try? FileManager.default.removeItem(at: library.projectFile(file, projectID: project.id))
         }
         if keep, let selected {
             overlaySelection = selected.id
@@ -136,7 +137,6 @@ extension EditorView {
         editingOverlay = nil
         resetOverlayMove()
         inspectorOpen = true
-        persist()
     }
 
     func importSticker(_ source: URL) {
@@ -356,7 +356,7 @@ extension EditorView {
             Button { toggleStickerFavorite(entry.id) } label: {
                 Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText)
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(FrameLocalization.format(favorite ? AppString.removeValueFromFavorites.rawValue : AppString.addValueToFavorites.rawValue, FrameLocalization.catalogText(entry.title)))
         }
     }

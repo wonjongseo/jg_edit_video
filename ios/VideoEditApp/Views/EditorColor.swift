@@ -46,7 +46,10 @@ extension EditorView {
                 return
             }
             let updated = draft.applying(to: project.clips)
-            if updated != project.clips { pushUndo(); project.clips = updated; persist() }
+            if updated != project.clips {
+                var next = project; next.clips = updated
+                guard commitEditorChange(next) else { return }
+            }
             if let id = draft.grade.tintFilter {
                 colorRecentIDs = ColorFilterHistory.adding(id, to: recentColorFilters).joined(separator: ",")
             }
@@ -422,15 +425,15 @@ extension EditorView {
                         .onSubmit { colorSearchFocused = false }
                     if !browseMemory.color.query.isEmpty {
                         Button { browseMemory.color.query = "" } label: {
-                            Image(systemName: "xmark.circle.fill").frame(width: 30, height: 34)
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
                     }
-                }.padding(.horizontal, 8).frame(height: 34)
+                }.padding(.horizontal, 8).frame(minHeight: 44)
                     .foregroundStyle(AppTheme.secondaryText)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
                 Button(AppString.close.localized) { resetColorSearch() }
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
-                    .buttonStyle(.plain).frame(minWidth: 38, minHeight: 36)
+                    .buttonStyle(.plain).frame(minWidth: 44, minHeight: 44)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
@@ -450,7 +453,7 @@ extension EditorView {
                 } else if colorSourceError {
                     Button { loadColorThumbnailFrame() } label: {
                         Image(systemName: "arrow.clockwise.circle").font(.system(size: 17))
-                            .frame(width: 32, height: 36)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
                         .accessibilityLabel(AppString.reloadVideoFrame.localized)
                 }
@@ -458,7 +461,7 @@ extension EditorView {
                     browseMemory.color.searchVisible = true; colorSearchFocused = true
                 } label: {
                     Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 36, height: 34)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).accessibilityLabel(AppString.searchFilters.localized)
             }

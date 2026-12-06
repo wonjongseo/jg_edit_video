@@ -86,7 +86,7 @@ extension EditorView {
                 let window = first.compoundAppearance?.motionWindow ?? 0...1
                 var draft = VisualMotionDraft(target: target, label: AppString.p1Compound.localized,
                     timelineStart: clipStart(first), duration: duration, origin: window.lowerBound, rate: (window.upperBound-window.lowerBound) / duration,
-                    fallback: VisualMotionValue(), tracks: first.compoundAppearance?.motion ?? VisualMotionTracks(), storageEnd: window.upperBound)
+                    fallback: first.compoundAppearance?.baseMotion ?? VisualMotionValue(), tracks: first.compoundAppearance?.motion ?? VisualMotionTracks(), storageEnd: window.upperBound)
                 draft.compoundGroup = group
                 return draft
             }
@@ -217,6 +217,7 @@ extension EditorView {
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
         motionSelectedTime = nil; motionCopiedValue = nil; motionAnchorVisible = false; motionEditingBezier = false; motionTab = .properties
+        compoundStaticChannel = nil
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionGraphExpanded = false; motionGraphSpeed = false
         motionLoopSelection = false; motionTimeScale = 1
@@ -254,13 +255,11 @@ extension EditorView {
         let edited = draft.generatedOverlayBaseline.map { $0 != draft.tracks } ?? draft.hasChanges
         if save, edited {
             let updated = draft.applying(to:project)
-            if handoff == nil { pushUndo() }
-            switch draft.target {
-            case .main(_): project.clips = updated.clips
-            case .pip(_): project.videoLayers = updated.videoLayers
-            case .overlay(_): project.overlays = updated.overlays
+            if handoff == nil {
+                guard commitEditorChange(updated) else { return }
+            } else {
+                project.overlays = updated.overlays
             }
-            if handoff == nil { persist() }
             for application in motionRecentApplications {
                 let kept = application.scope == .panZoom
                     || application.draft.tracks == draft.tracks
@@ -271,6 +270,7 @@ extension EditorView {
         motionRecentApplications = []
         cancelMotionFastFrame()
         cancelMotionWarmup()
+        compoundStaticChannel = nil
         motionDraft = nil; motionDraftHistory = .init(); motionBuiltDraft = nil
         motionSelectedTime = nil; motionPresetConfirm = false; motionPendingPreset = nil
         panZoomSettings = nil; panZoomEndSelected = false; panZoomReturnPosition = nil
@@ -547,6 +547,12 @@ extension EditorView {
 
     func changeMotion(_ channel: VisualMotionChannel, point: CGPoint) {
         guard motionCanEdit,var draft = motionDraft else { return }
+        if compoundStaticChannel != nil {
+            draft.setCompoundStatic(channel, point: point, at: playhead)
+            replaceMotionDraft(draft, group: "compound.static:" + channel.rawValue)
+            updateMotionStill()
+            return
+        }
         if channel == .anchorX || channel == .anchorY { motionAnchorVisible = true }
         if var settings = panZoomSettings {
             var pose = panZoomEndSelected ? settings.last : settings.first
@@ -1008,7 +1014,7 @@ extension EditorView {
         return EditorResizableSplit(size: size,
             storedFraction: sharedDetailFraction(landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.keyframeDetailEditingArea.rawValue,
-            save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(motionDetailPreview), panel: panZoomSettings == nil ? AnyView(motionDetailPanel) : AnyView(panZoomPanel))
+            save: { saveSharedDetailFraction($0, landscape: landscape) }, preview: AnyView(motionDetailPreview), panel: compoundStaticChannel != nil ? AnyView(compoundStaticPanel) : (panZoomSettings == nil ? AnyView(motionDetailPanel) : AnyView(panZoomPanel)))
             .modifier(MotionTemplateConfirmation(show: $motionPresetConfirm,
                 cancel: { motionPendingPreset = nil },
                 apply: {
@@ -1053,8 +1059,47 @@ extension EditorView {
             Button { motionSeek(playhead+motionFrameDuration) } label: {
                 Image(systemName: "forward.frame.fill").frame(width: 36,height: 40)
             }.disabled(motionPlayAfterBuild || wantsPlayback)
-            if panZoomSettings == nil, let draft = motionDraft { contextualMotionButton(draft) }
+            if compoundStaticChannel == nil, panZoomSettings == nil, let draft = motionDraft { contextualMotionButton(draft) }
         }.padding(.horizontal,8).padding(.top, 8).buttonStyle(.plain).background(AppTheme.surface)
+    }
+
+    var compoundStaticPanel: some View {
+        VStack(spacing: 0) {
+            EditorWorkspaceHeader(title: compoundStaticChannel?.title ?? AppString.p1Compound.rawValue) {
+                EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { finishMotionEditor(save: false) }
+            } trailing: {
+                EditorHeaderActionButton(.confirm, label: AppString.apply.rawValue) { finishMotionEditor(save: true) }
+            }
+            if let channel = compoundStaticChannel, let draft = motionDraft {
+                let pose = draft.value(at: playhead)
+                ScrollView {
+                    VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
+                        EditorResetRow {
+                            let reset = channel.point(VisualMotionValue())
+                            changeMotion(channel, point: reset)
+                        }
+                        if channel == .position {
+                            EditorLayerValueSlider(title: AppString.horizontalPosition.rawValue, value: EditorPositionCoordinates.offset(pose.position.x),
+                                range: EditorPositionCoordinates.offsetRange, step: 0.005, format: "%+.0f%%", multiplier: 100, resetValue: 0) {
+                                changeMotion(.position, point: CGPoint(x: EditorPositionCoordinates.stored($0), y: pose.position.y))
+                            }
+                            EditorLayerValueSlider(title: AppString.verticalPosition.rawValue, value: EditorPositionCoordinates.offset(pose.position.y),
+                                range: EditorPositionCoordinates.offsetRange, step: 0.005, format: "%+.0f%%", multiplier: 100, resetValue: 0) {
+                                changeMotion(.position, point: CGPoint(x: pose.position.x, y: EditorPositionCoordinates.stored($0)))
+                            }
+                        } else {
+                            let rotation = channel == .rotation
+                            EditorLayerValueSlider(title: channel.title, value: channel.point(pose).x,
+                                range: channel.scalarRange, step: rotation ? 1 : 0.01,
+                                format: rotation ? "%.0f°" : "%.0f%%", multiplier: rotation ? 1 : 100,
+                                resetValue: channel.point(VisualMotionValue()).x) {
+                                changeMotion(channel, point: CGPoint(x: $0, y: 0))
+                            }
+                        }
+                    }.padding(.horizontal, EditorInlinePanelMetrics.horizontal).padding(.vertical, 12)
+                }.disabled(!motionCanEdit)
+            }
+        }.background(AppTheme.surface)
     }
 
     var motionDetailPanel: some View {

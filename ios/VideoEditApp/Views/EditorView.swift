@@ -168,6 +168,7 @@ struct EditorView: View {
     @State var motionSelectedTime: Double?
     @State var motionCopiedValue: VisualMotionValue?
     @State var motionAnchorVisible = false
+    @State var compoundStaticChannel: VisualMotionChannel?
     @State var motionChannel: VisualMotionChannel?
     @State var motionMultiSelect = false
     @State var motionAutoKeyEnabled = true
@@ -1046,6 +1047,7 @@ struct EditorView: View {
             let action = p1PendingAction; p1PendingAction = nil; action?()
         }) { option in
             p1Settings(option)
+                .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in tutorialGuideOverlay(anchors) }
         }
         .sheet(item: $multicamAlignment) { draft in
             MulticamAlignmentPanel(clips:draft.clips) { offsets in
@@ -1301,8 +1303,22 @@ struct EditorView: View {
             }
         }
         .sheet(isPresented: $showExport, onDismiss: {
+            if tutorialTip == .export { tutorialTip = nil }
             if editorViewVisible { refreshPreview() }
-        }) { ExportSheet(project: project, library: library, adsEnabled: !isTutorialPractice) })
+        }) {
+            ExportSheet(project: project, library: library, adsEnabled: !isTutorialPractice,
+                        tutorialHighlightStart: tutorialTip == .export && tutorialHighlightEnabled)
+                .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in
+                    if tutorialTip == .export && !isTutorialPractice {
+                        TutorialGuideOverlay(anchors: tutorialHighlightEnabled ? anchors : [], title: TutorialTopic.export.title,
+                            instruction: TutorialTopic.export.detail, progress: nil, gesture: .tap, completed: false,
+                            practicing: false, collapsed: $tutorialGuideCollapsed) {
+                            TutorialPreferences.mark(TutorialTopic.export.id, key: TutorialPreferences.seenTips)
+                            tutorialTip = nil
+                        }
+                    }
+                }
+        })
     }
 
     @inline(never)
@@ -1624,7 +1640,7 @@ struct EditorView: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(AppString.moreProjectOptions.localized)
                 .accessibilityIdentifier("editor.projectMenu")
-            Button { offerTutorialTip(.export); finishMotionEditor(save:true, rebuild:false); showExport = true; suspendPreviewForExport() } label: {
+            Button { finishMotionEditor(save:true, rebuild:false); guard motionDraft == nil else { return }; offerTutorialTip(.export); showExport = true; suspendPreviewForExport() } label: {
                 Group {
                     if horizontalSizeClass == .compact && !EditorPlatformUI.isDesktop {
                         Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .bold)).frame(width: 44)
@@ -1704,6 +1720,7 @@ extension EditorView {
     }
 
     func rememberRecent(_ id: String, scope: EditorRecentUsage.Scope) {
+        guard !isTutorialPractice else { return }
         EditorRecentUsage.remember(id, scope: scope)
     }
 }
@@ -1721,6 +1738,10 @@ extension EditorView {
         case .text: return command == .extra(.addText)
         case .smart: return command == .extra(.autoCaptions)
         case .layers: return command == .extra(.addPip)
+        case .stickers: return command == .extra(.changeSticker)
+        case .effects: return command == .primary(.effects)
+        case .canvas: return command == .primary(.canvas)
+        case .audio: return command == .primary(.audio)
         default: return false
         }
     }
@@ -1753,7 +1774,7 @@ extension EditorView {
     }
 
     func offerTutorialTip(_ topic: TutorialTopic) {
-        guard !isTutorialPractice, tutorialTip == nil,
+        guard !isTutorialPractice, tutorialTip != topic,
               TutorialPreferences.enabled(TutorialPreferences.tips),
               !TutorialPreferences.contains(topic.id, in: UserDefaults.standard.string(forKey: TutorialPreferences.seenTips) ?? "") else { return }
         tutorialGuideCollapsed = false
@@ -1777,7 +1798,7 @@ extension EditorView {
     }
 
     @ViewBuilder func tutorialGuideOverlay(_ anchors: [Anchor<CGRect>]) -> some View {
-        if !importing && advancedTask == nil && !audioBusy && !generatingCaptions && !textSoftwareKeyboardVisible,
+        if !importing && advancedTask == nil && !audioBusy && !generatingCaptions && !textSoftwareKeyboardVisible && !showExport,
            let title = tutorialPractice?.lesson.title ?? tutorialTip?.title {
             let practice = tutorialPractice
             let instruction = practice.map { $0.current?.instruction ?? .tutorialPracticeComplete } ?? tutorialTip?.detail ?? title

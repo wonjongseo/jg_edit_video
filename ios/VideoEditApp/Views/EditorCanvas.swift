@@ -94,12 +94,12 @@ extension EditorView {
             guard !canvasImporting, project.clips.contains(where: { $0 == draft.original }) else { return }
             let clips = draft.applying(to: project.clips)
             if clips != project.clips || draft.ratio != project.canvas {
-                pushUndo()
-                project.clips = clips; project.canvas = draft.ratio
+                var next = project
+                next.clips = clips; next.canvas = draft.ratio
+                guard commitEditorChange(next) else { return }
             }
         }
         discardCanvasDraft(keeping: Set(project.clips.compactMap(\.backgroundFile)))
-        if save { persist() }
         returnFromMainClipGlobalTool()
         refreshPreview()
     }

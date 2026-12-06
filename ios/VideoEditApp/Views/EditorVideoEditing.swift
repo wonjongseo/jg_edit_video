@@ -1133,7 +1133,7 @@ extension EditorView {
                     returnTime = VideoSpeedCursorMapping.time(returnTime, start: old.start,
                         oldDuration: old.clip.duration, newDuration: new.clip.duration, projectDuration: updated.duration, ripple: false)
                 }
-                pushUndo(); project = updated; persist()
+                guard commitEditorChange(updated) else { return }
                 if let preset = draft.animationPreset, preset != .none {
                     rememberRecent(preset.rawValue, scope: .clipAnimation)
                 }
@@ -1237,11 +1237,10 @@ extension EditorView {
             let mapped = VideoSpeedCursorMapping.time(playhead, start: clipStart(draft.original),
                 oldDuration: draft.originalDuration, newDuration: draft.proposedDuration,
                 projectDuration: updated.duration, ripple: true)
-            pushUndo()
-            project = updated
+            guard commitEditorChange(updated) else { return }
             playhead = mapped
             checkpointEditorCursor(force: true)
-            persist(); refreshPreview()
+            refreshPreview()
         }
         returnToMainClipMenu(clipID: draft.original.id)
     }
@@ -1258,10 +1257,11 @@ extension EditorView {
         guard let draft = mainClipRotationDraft, selectedClip == draft.original else { return }
         pausePlayback()
         let updated = draft.applying(to: project.clips)
-        mainClipRotationDraft = nil
         if updated != project.clips {
-            pushUndo(); project.clips = updated; persist()
+            var next = project; next.clips = updated
+            guard commitEditorChange(next) else { return }
         }
+        mainClipRotationDraft = nil
         returnToMainClipMenu(clipID: draft.original.id)
         refreshPreview()
     }
@@ -1557,15 +1557,15 @@ extension EditorView {
                                 beginCompoundAdjustment(group, speed: false)
                             }.disabled(!project.canAdjustCompound(group) || !members.contains { $0.originalAudioDetached != true && videoHasOriginalAudio($0) })
                         case .rotation, .scale, .position, .opacity:
-                            mainClipAction(tool.displayKey, icon: tool.icon) {
-                                if let first = members.first { beginMotionEditor(target: .main(first.id)) }
-                                switch tool {
-                                case .rotation: motionChannel = .rotation
-                                case .scale: motionChannel = .scale
-                                case .position: motionChannel = .position
-                                case .opacity: motionChannel = .opacity
-                                default: break
-                                }
+                            let channel: VisualMotionChannel = tool == .rotation ? .rotation : tool == .scale ? .scale : tool == .position ? .position : .opacity
+                            let style = members.first?.compoundAppearance ?? CompoundAppearance()
+                            let hasKeys = style.motion[channel]?.isEmpty == false ||
+                                (channel == .position && style.motion.hasIndependentPosition)
+                            let applied = hasKeys || channel.point(style.baseMotion ?? VisualMotionValue()) != channel.point(VisualMotionValue())
+                            mainClipAction(tool.displayKey, icon: tool.icon, applied: applied) {
+                                guard let first = members.first else { return }
+                                beginMotionEditor(target: .main(first.id))
+                                if motionDraft?.compoundGroup == group { compoundStaticChannel = channel }
                             }
                         case .duplicate:
                             mainClipAction(.duplicate, icon: item.icon) { duplicateCompound(group) }
@@ -1639,24 +1639,23 @@ extension EditorView {
 
     func finishCompoundAdjustment(save: Bool) {
         guard let draft = compoundAdjustment else { return }
-        compoundAdjustment = nil; mainClipTool = .actions
-        guard save, !audioBusy, project.compoundMembers(for: draft.group) == draft.original,
-              let first = draft.original.first else {
-            if !draft.isSpeed { refreshPreview() }
-            return
-        }
+        guard save else { discardCompoundAdjustment(); mainClipTool = .actions; return }
+        guard !audioBusy, project.compoundMembers(for: draft.group) == draft.original,
+              let first = draft.original.first else { return }
         var next = project
         let changed = draft.isSpeed ? next.setCompoundRate(draft.group, rate: draft.value) : next.setCompoundGain(draft.group, gain: draft.value)
-        guard changed else { return }
+        guard changed else { discardCompoundAdjustment(); mainClipTool = .actions; return }
         let start = clipStart(first)
         let old = draft.original.reduce(0.0) { $0+$1.duration }
         let new = next.compoundMembers(for: draft.group).reduce(0.0) { $0+$1.duration }
-        pausePlayback(); pushUndo(); project = next
+        pausePlayback()
+        guard commitEditorChange(next) else { return }
+        compoundAdjustment = nil; mainClipTool = .actions
         if draft.isSpeed {
             playhead = VideoSpeedCursorMapping.time(playhead, start: start, oldDuration: old,
                 newDuration: new, projectDuration: next.duration, ripple: true)
         }
-        checkpointEditorCursor(force: true); persist(); refreshPreview()
+        checkpointEditorCursor(force: true); refreshPreview()
     }
 
     func compoundAdjustmentPanel(_ draft: CompoundAdjustmentDraft) -> some View {
@@ -1690,12 +1689,6 @@ extension EditorView {
         return VStack(spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMenuHeader(title: AppString.p1Compound.rawValue,
                 detail: AppString.selectedClipsValue.format(Int64(members.count)), more: true) { mainClipTool = .actions }
-            EditorActionSection(title: AppString.advancedVideoAdjustments.rawValue) {
-                mainClipAction(.effects, icon: "wand.and.stars", applied: members.first?.compoundAppearance?.effect != nil) {
-                    globalToolReturn = captureToolReturnRoute()
-                    beginEffectMode()
-                }
-            }
             EditorActionSection(title: AppString.p1Compound.rawValue) {
                 mainClipAction(.p1Ungroup, icon: "link.badge.minus") {
                     if members.first?.compoundAppearance?.isEmpty == false { confirmStyledUngroup = true }
@@ -1867,10 +1860,7 @@ extension EditorView {
     }
 
     func startAutoReframe(_ ratio: String, all: Bool) {
-        if canvasMode {
-            finishCanvasMode(save: true)
-            guard !canvasMode else { return }
-        }
+        guard !canvasImporting else { return }
         analyzeP1(.reframe(ratio: ratio, all: all))
     }
 
@@ -1917,6 +1907,10 @@ extension EditorView {
         else { targets = [clip] }
         let revisionState = editorProject
         let revision = revisionState.project
+        let pendingCanvas: CanvasEditDraft? = {
+            if case .reframe = action, canvasMode { return canvasDraft }
+            return nil
+        }()
         let sources = targets.map { ($0, library.mediaURL(for: $0, projectID: revision.id)) }
         pausePlayback()
         advancedProcessing = action.title.localized; advancedProgress = 0
@@ -1925,6 +1919,10 @@ extension EditorView {
             defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil; advancedFaceProgress = nil }
             do {
                 var next = revision
+                if let pendingCanvas {
+                    next.clips = pendingCanvas.applying(to: next.clips)
+                    next.canvas = pendingCanvas.ratio
+                }
                 for (offset, item) in sources.enumerated() {
                     let (original, url) = item
                     guard let index = next.clips.firstIndex(where: { $0.id == original.id }) else { continue }
@@ -1964,7 +1962,7 @@ extension EditorView {
                     }
                 }
                 try Task.checkCancellation()
-                guard editorProject == revisionState else {
+                guard editorProject == revisionState, pendingCanvas == nil || pendingCanvas == canvasDraft else {
                     advancedError = AppString.projectChangedDuringAnalysisAnalyzeAgain.rawValue; return
                 }
                 let undoBefore = history, redoBefore = redoHistory
@@ -1973,6 +1971,10 @@ extension EditorView {
                     project = revision; history = undoBefore; redoHistory = redoBefore
                     advancedError = AppString.couldNotSaveProjectChangesCheckStorageAndRetry.localized
                     return
+                }
+                if pendingCanvas != nil {
+                    discardCanvasDraft(keeping: Set(project.clips.compactMap(\.backgroundFile)))
+                    returnFromMainClipGlobalTool()
                 }
                 if advancedFaceProgress != nil { advancedProgress = 1 }
                 refreshPreview()
@@ -2215,6 +2217,34 @@ extension EditorView {
 
 // Source-oriented target picker: tap a subject for a starting box, or drag
 // a custom rectangle. The same coordinate system is passed into Vision.
+// P1 전용 화면도 기존 편집기 헤더/수치 입력/여백의 규약을 공유합니다.
+struct P1DetailWorkspace<Content: View>: View {
+    let title: String
+    let onCancel: () -> Void
+    var canApply = true
+    var onApply: (() -> Void)? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            EditorWorkspaceHeader(title: title) {
+                EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue, action: onCancel)
+            } trailing: {
+                if let onApply {
+                    EditorHeaderActionButton(.confirm, label: AppString.apply.rawValue, action: onApply)
+                        .disabled(!canApply)
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+                    content()
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(EditorInlinePanelMetrics.horizontal)
+            }
+        }.background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
+    }
+}
+
 struct MosaicTargetPanel: View {
     let clip: EditClip
     let url: URL
@@ -2239,23 +2269,17 @@ struct MosaicTargetPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button(AppString.cancel.localized, action: onCancel)
-                Spacer()
-                Text(AppString.p1PickTarget.localized).font(.headline)
-                Spacer()
-                Button(AppString.apply.localized) { onApply(boxes, blur, sourceTime) }
+            EditorWorkspaceHeader(title: AppString.p1PickTarget.rawValue) {
+                EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue, action: onCancel)
+            } trailing: {
+                EditorHeaderActionButton(.confirm, label: AppString.apply.rawValue) { onApply(boxes, blur, sourceTime) }
                     .disabled(boxes.isEmpty || frame == nil || loadedSourceTime != sourceTime)
             }
             Text((manualKey ? AppString.p1ReframeKeyHint : reframe ? AppString.p1ReframeTargetHint : AppString.p1MultipleTargetsHint).localized)
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
-            HStack {
-                Text(AppString.startTimeS.localized)
-                Spacer()
-                Text(verbatim: (sourceTime - clip.start).timeLabel).monospacedDigit()
-            }.font(.caption)
-            Slider(value: $sourceTime, in: clip.start...max(clip.start + 0.001, clip.end - 0.002))
-                .accessibilityLabel(AppString.startTimeS.localized)
+            EditorLayerValueSlider(title: AppString.startTimeS.rawValue, value: sourceTime - clip.start,
+                range: 0...max(0.001, clip.end - clip.start - 0.002), step: 0.001,
+                format: "%.3f", resetValue: 0) { sourceTime = clip.start + $0 }
             if let frame {
                 GeometryReader { geometry in
                     let ratio = min(geometry.size.width / CGFloat(frame.width), geometry.size.height / CGFloat(frame.height))
@@ -2272,7 +2296,7 @@ struct MosaicTargetPanel: View {
                     }.frame(width: size.width, height: size.height)
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                            guard size.width > 0, size.height > 0, reframe || boxes.count < 8 else { return }
+                            guard loadedSourceTime == sourceTime, size.width > 0, size.height > 0, reframe || boxes.count < 8 else { return }
                             func point(_ p: CGPoint) -> CGPoint {
                                 CGPoint(x: min(1, max(0, p.x / size.width)), y: min(1, max(0, 1-p.y/size.height)))
                             }
@@ -2308,7 +2332,7 @@ struct MosaicTargetPanel: View {
             }
         }.padding().background(AppTheme.background)
             .task(id: sourceTime) {
-                frame = nil; loadedSourceTime = nil; boxes = []; box = nil; failed = false
+                loadedSourceTime = nil; boxes = []; box = nil; failed = false
                 do {
                     try await Task.sleep(for: .milliseconds(150))
                     let requestedTime = sourceTime
@@ -2321,7 +2345,7 @@ struct MosaicTargetPanel: View {
                     try Task.checkCancellation()
                     guard requestedTime == sourceTime else { return }
                     frame = image; loadedSourceTime = requestedTime
-                } catch { if !Task.isCancelled { failed = true } }
+                } catch { if !Task.isCancelled { failed = true; frame = nil } }
             }
     }
 }
@@ -2350,12 +2374,16 @@ struct MosaicReviewPanel: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Slider(value: $strength, in: 0.3...1) { Text(AppString.p1MosaicStrength.localized) }
-                    Slider(value: $padding, in: 0.2...1) { Text(AppString.p1MosaicPadding.localized) }
-                }
+        P1DetailWorkspace(title: AppString.p1MosaicSettings.rawValue, onCancel: onCancel, onApply: {
+            var result = analysis
+            result.strength = strength; result.padding = padding
+            onApply(result)
+        }) {
+            EditorResetRow { strength = 0.9; padding = 0.35 }
+            EditorLayerValueSlider(title: AppString.p1MosaicStrength.rawValue, value: strength, range: 0.3...1,
+                step: 0.01, format: "%.0f%%", multiplier: 100, resetValue: 0.9) { strength = $0 }
+            EditorLayerValueSlider(title: AppString.p1MosaicPadding.rawValue, value: padding, range: 0.2...1,
+                step: 0.01, format: "%.0f%%", multiplier: 100, resetValue: 0.35) { padding = $0 }
                 Section(AppString.p1ReviewGaps.localized) {
                     Text(AppString.p1ReviewMosaic.localized).font(.footnote)
                     Canvas { context,size in
@@ -2368,7 +2396,10 @@ struct MosaicReviewPanel: View {
                         let cursor=(reviewTime-range.lowerBound)/length*size.width
                         context.fill(Path(CGRect(x:cursor,y:0,width:2,height:size.height)),with:.color(AppTheme.accent))
                     }.frame(height:18).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:4))
-                    Slider(value:$reviewTime,in:range)
+                    EditorLayerValueSlider(title: AppString.startTimeS.rawValue, value: reviewTime - range.lowerBound,
+                        range: 0...max(0.001, range.upperBound - range.lowerBound), step: 0.001, format: "%.3f", resetValue: 0) {
+                        reviewTime = min(range.upperBound, range.lowerBound + $0)
+                    }
                     Button(AppString.p1InspectFrame.localized) { onInspect(reviewTime) }
                     Text(AppString.p1InspectFrameHint.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
                     if gaps.isEmpty { Text(AppString.p1NoGaps.localized) }
@@ -2379,18 +2410,6 @@ struct MosaicReviewPanel: View {
                         }
                     }
                 }
-            }
-            .navigationTitle(AppString.p1MosaicSettings.localized)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized, action: onCancel) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(AppString.apply.localized) {
-                        var result = analysis
-                        result.strength = strength; result.padding = padding
-                        onApply(result)
-                    }
-                }
-            }
         }
     }
 }
@@ -2439,7 +2458,10 @@ struct MulticamPreviewPanel: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            EditorWorkspaceHeader(title: AppString.p1MulticamMonitor.rawValue) {
+                EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { pause(); onCancel() }
+            } trailing: { EmptyView() }
             VStack(spacing: 12) {
                 if failed {
                     Text(AppString.cannotReadOriginalVideoTrack.localized).foregroundStyle(AppTheme.secondaryText)
@@ -2467,8 +2489,6 @@ struct MulticamPreviewPanel: View {
                 .disabled(!ready)
                 Spacer(minLength: 0)
             }.padding()
-            .navigationTitle(AppString.p1MulticamMonitor.localized)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { pause(); onCancel() } } }
             .task {
                 guard settings.angles.indices.contains(settings.active), urls.count == settings.angles.count else { failed = true; return }
                 var monitorURLs = urls
@@ -2525,8 +2545,7 @@ struct ReframeKeyListPanel: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        P1DetailWorkspace(title: AppString.p1ReframeKeyList.rawValue, onCancel: onCancel, onApply: { onApply(keys) }) {
                 ForEach($keys, id: \.time) { $key in
                     VStack(alignment: .leading) {
                         HStack {
@@ -2534,14 +2553,10 @@ struct ReframeKeyListPanel: View {
                             Spacer()
                             Button(role: .destructive) { let time = key.time; keys.removeAll { $0.time == time } } label: { Image(systemName: "trash") }
                         }
-                        HStack {
-                            Text(AppString.positionX.localized)
-                            Slider(value: $key.x, in: 0...1)
-                        }
-                        HStack {
-                            Text(AppString.positionY.localized)
-                            Slider(value: $key.y, in: 0...1)
-                        }
+                        EditorLayerValueSlider(title: AppString.positionX.rawValue, value: key.x, range: 0...1,
+                            step: 0.005, format: "%.0f%%", multiplier: 100, resetValue: 0.5) { key.x = $0 }
+                        EditorLayerValueSlider(title: AppString.positionY.rawValue, value: key.y, range: 0...1,
+                            step: 0.005, format: "%.0f%%", multiplier: 100, resetValue: 0.5) { key.y = $0 }
                         Picker(AppString.p1InterpolationCurve.localized, selection: Binding(
                             get: { key.easing ?? "linear" }, set: { key.easing = $0 })) {
                             Text(AppString.linear.localized).tag("linear")
@@ -2551,12 +2566,6 @@ struct ReframeKeyListPanel: View {
                         }
                     }
                 }
-            }
-            .navigationTitle(AppString.p1ReframeKeyList.localized)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized,action:onCancel) }
-                ToolbarItem(placement: .confirmationAction) { Button(AppString.apply.localized) { onApply(keys) } }
-            }
         }
     }
 }
@@ -2581,27 +2590,25 @@ struct MulticamAlignmentPanel: View {
         return zip(clips,offsets).map{$0.0.duration-start-$0.1}.min() ?? 0
     }
     var body:some View {
-        NavigationStack {
-            Form {
-                Text(AppString.p1AlignmentHint.localized).font(.footnote)
-                ForEach(Array(clips.indices.dropFirst()),id:\.self) { index in
-                    Section(AppString.p1Camera.format(Int64(index+1))) {
-                        HStack {
-                            Text(verbatim:offsets[index].formatted(.number.precision(.fractionLength(3)))).monospacedDigit()
-                            Spacer()
-                            Button { offsets[index]=max(-30,offsets[index]-0.001) } label:{Image(systemName:"minus.circle")}
-                            Button { offsets[index]=min(30,offsets[index]+0.001) } label:{Image(systemName:"plus.circle")}
-                        }
-                        Slider(value:$offsets[index],in:-30...30,step:0.01)
-                    }
-                }
-                Section(AppString.duration.localized) { Text(verbatim:max(0,overlap).timeLabel).monospacedDigit() }
+        P1DetailWorkspace(title: AppString.p1SyncManual.rawValue, onCancel: onCancel,
+            canApply: overlap >= 0.3, onApply: { onApply(offsets) }) {
+            Text(AppString.p1AlignmentHint.localized).font(.footnote)
+            EditorResetRow { offsets = Array(repeating: 0, count: clips.count) }
+            ForEach(Array(clips.indices.dropFirst()), id: \.self) { index in
+                let title = AppString.p1Camera.format(Int64(index + 1))
+                EditorLayerValueSlider(title: title, value: offsets[index], range: -30...30,
+                    step: 0.001, format: "%+.3f", resetValue: 0) { offsets[index] = $0 }
+                HStack {
+                    Spacer()
+                    Button { offsets[index] = max(-30, offsets[index] - 0.001) } label: {
+                        Image(systemName: "minus.circle").frame(width: 44, height: 44)
+                    }.accessibilityLabel(AppString.p1SyncManual.localized + " −0.001")
+                    Button { offsets[index] = min(30, offsets[index] + 0.001) } label: {
+                        Image(systemName: "plus.circle").frame(width: 44, height: 44)
+                    }.accessibilityLabel(AppString.p1SyncManual.localized + " +0.001")
+                }.buttonStyle(.plain)
             }
-            .navigationTitle(AppString.p1SyncManual.localized)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction){Button(AppString.cancel.localized,action:onCancel)}
-                ToolbarItem(placement:.confirmationAction){Button(AppString.apply.localized){onApply(offsets)}.disabled(overlap<0.3)}
-            }
+            Text(AppString.duration.localized + " " + max(0, overlap).timeLabel).monospacedDigit()
         }
     }
 }
@@ -2614,20 +2621,15 @@ struct StabilizationSettingsPanel: View {
         _draft=State(initialValue:analysis);self.onApply=onApply;self.onCancel=onCancel
     }
     var body:some View {
-        NavigationStack {
-            Form {
-                Toggle(AppString.p1Stabilization.localized,isOn:Binding(get:{draft.enabled != false},set:{draft.enabled=$0}))
-                Section(AppString.intensity.localized) { Slider(value:$draft.strength,in:0...1) }
-                Section(AppString.p1StabilizationCrop.localized) { Slider(value:$draft.zoom,in:1...1.5) }
-                Toggle(AppString.p1Perspective.localized,isOn:Binding(get:{draft.perspectiveEnabled != false},set:{draft.perspectiveEnabled=$0}))
-                Toggle(AppString.p1RollingShutter.localized,isOn:Binding(get:{draft.rollingShutterEnabled != false},set:{draft.rollingShutterEnabled=$0}))
-                Text(AppString.p1StabilizationHint.localized).font(.footnote)
-            }
-            .navigationTitle(AppString.p1StabilizationSettings.localized)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction){Button(AppString.cancel.localized,action:onCancel)}
-                ToolbarItem(placement:.confirmationAction){Button(AppString.apply.localized){onApply(draft)}}
-            }
+        P1DetailWorkspace(title: AppString.p1StabilizationSettings.rawValue, onCancel: onCancel, onApply: { onApply(draft) }) {
+            Toggle(AppString.p1Stabilization.localized,isOn:Binding(get:{draft.enabled != false},set:{draft.enabled=$0}))
+            EditorLayerValueSlider(title: AppString.intensity.rawValue, value: draft.strength, range: 0...1,
+                step: 0.01, format: "%.0f%%", multiplier: 100, resetValue: 0.85) { draft.strength = $0 }
+            EditorLayerValueSlider(title: AppString.p1StabilizationCrop.rawValue, value: draft.zoom, range: 1...1.5,
+                step: 0.01, format: "%.0f%%", multiplier: 100, resetValue: 1) { draft.zoom = $0 }
+            Toggle(AppString.p1Perspective.localized,isOn:Binding(get:{draft.perspectiveEnabled != false},set:{draft.perspectiveEnabled=$0}))
+            Toggle(AppString.p1RollingShutter.localized,isOn:Binding(get:{draft.rollingShutterEnabled != false},set:{draft.rollingShutterEnabled=$0}))
+            Text(AppString.p1StabilizationHint.localized).font(.footnote)
         }
     }
 }
@@ -2714,7 +2716,7 @@ struct P1EditorOptionsPanel<Actions: View>: View {
                             .onAppear { sync = multicam.active }
                         }
                     }
-                    EditorActionSection(title: option.title.rawValue) { actions() }
+                    if option != .multicam { EditorActionGrid { actions() } }
                 }.padding(12)
             }
         }.background(AppTheme.background).foregroundStyle(AppTheme.primaryText)

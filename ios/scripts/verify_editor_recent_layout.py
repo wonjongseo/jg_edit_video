@@ -18,7 +18,7 @@ for name, marker in [
     ("EditorTransitions.swift", "rememberRecent(kind, scope: .transition)"),
     ("EditorEffects.swift", "rememberRecent(effect.kind, scope: .effect)"),
     ("EditorText.swift", "if final != textModeOriginal"),
-    ("EditorStickers.swift", "if keep && final != stickerModeOriginal"),
+    ("EditorStickers.swift", "if final != stickerModeOriginal, let selected"),
     ("EditorVideoEditing.swift", "rememberRecent(preset.rawValue, scope: .clipAnimation)"),
     ("EditorMotion.swift", "if save, edited"),
     ("HomeView.swift", "rememberCreatedTemplate(project)"),

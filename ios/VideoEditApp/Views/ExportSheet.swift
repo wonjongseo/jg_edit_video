@@ -10,6 +10,7 @@ struct ExportSheet: View {
     let project: EditProject
     let library: ProjectLibrary
     let adsEnabled: Bool
+    let tutorialHighlightStart: Bool
     @State private var outputURL: URL?
     @State private var error: String?
     @State private var showShare = false
@@ -29,8 +30,8 @@ struct ExportSheet: View {
     @State private var finishingResult = false
     private enum ScrollAnchor: Hashable { case exportActions }
 
-    init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true) {
-        self.project = project; self.library = library; self.adsEnabled = adsEnabled
+    init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true, tutorialHighlightStart: Bool = false) {
+        self.project = project; self.library = library; self.adsEnabled = adsEnabled; self.tutorialHighlightStart = tutorialHighlightStart
         _selectedQuality = State(initialValue: ExportQuality(rawValue: UserDefaults.standard.string(forKey: "defaultExportQuality") ?? ""))
     }
 
@@ -199,6 +200,7 @@ struct ExportSheet: View {
                 Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? AppString.savedToPhotos.localized : (saving ? AppString.savingToPhotos.localized : AppString.saveToPhotos.localized), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos || finishingResult)
             } else {
                 Button { exportTask = Task { await render(); exportTask = nil } } label: { Text(AppString.startExport.localized).font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
+                    .tutorialHighlight(tutorialHighlightStart)
             }
         }
     }

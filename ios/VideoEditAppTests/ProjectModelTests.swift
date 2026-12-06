@@ -3147,6 +3147,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(try red(draft),try red(final))
     }
 
+    @MainActor
     func testMainMotionPreviewOverridesMatchCommittedRendering() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer { try? FileManager.default.removeItem(at:directory) }
@@ -3275,7 +3276,10 @@ final class ProjectModelTests: XCTestCase {
                 let opaque = stride(from:3,to:data.count,by:4).filter { data[$0] >= 250 }.count
                 XCTAssertGreaterThan(opaque,Int(64*36*0.98),entry.id)
                 if entry.id != "fade_black" {
-                    let nonBlack = stride(from:0,to:data.count,by:4).filter { max(data[$0],max(data[$0+1],data[$0+2])) > 20 }.count
+                    let nonBlack = stride(from: 0, to: data.count, by: 4).filter { index in
+                        let red = data[index], green = data[index + 1], blue = data[index + 2]
+                        return red > 20 || green > 20 || blue > 20
+                    }.count
                     XCTAssertGreaterThan(nonBlack,Int(64*36*0.98),entry.id)
                 }
             }
@@ -5705,7 +5709,7 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertNotEqual(after, changed)
         XCTAssertEqual(changed.duration, 9)
         XCTAssertEqual(changed.clipCount, 2)
-        XCTAssertEqual(changed.syncStatus, "pending")
+        XCTAssertEqual(changed.syncStatus, .waiting)
         XCTAssertTrue(changed.hasRemoteUpdate)
     }
 
@@ -8562,6 +8566,82 @@ extension ProjectModelTests {
 }
 
 extension ProjectModelTests {
+    func testCompoundStaticStylePreservesExistingKeysAndRendersWithoutKeys() throws {
+        let a = EditClip(fileName: "a.mov", sourceDuration: 4, end: 4)
+        let b = EditClip(fileName: "b.mov", sourceDuration: 4, end: 4)
+        var project = EditProject(name: "Group", clips: [a, b])
+        let group = try XCTUnwrap(project.groupMainClips([a.id, b.id]))
+        var draft = VisualMotionDraft(target: .main(a.id), label: "Group", timelineStart: 0,
+            duration: 8, origin: 0, rate: 0.125, fallback: VisualMotionValue(), tracks: VisualMotionTracks())
+        draft.compoundGroup = group
+        draft.setCompoundStatic(.opacity, point: CGPoint(x: 0.5, y: 0), at: 3)
+        XCTAssertTrue(draft.hasChanges)
+        XCTAssertTrue(draft.tracks.isEmpty)
+        project = draft.applying(to: project)
+        let span = try XCTUnwrap(CompoundRenderSpan.make(project.clips)[group])
+        XCTAssertEqual(span.appearance.value(at: 0.8).opacity, 0.5)
+        let bounds = CGRect(x: 0, y: 0, width: 32, height: 32)
+        let input = CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: bounds)
+        let output = FrameRenderPipeline.compoundImage(input, span: span, time: 4, bounds: bounds)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes { bytes in
+            if let address = bytes.baseAddress {
+                CIContext().render(output, toBitmap: address, rowBytes: 4, bounds: CGRect(x: 16, y: 16, width: 1, height: 1),
+                    format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            }
+        }
+        XCTAssertGreaterThan(pixel[0], 0)
+        XCTAssertLessThan(pixel[0], 255)
+        var tracks = VisualMotionTracks()
+        tracks.scale = [MotionPoint(time: 0, x: 1, y: 0, easing: "linear"), MotionPoint(time: 1, x: 2, y: 0, easing: "linear")]
+        var animated = VisualMotionDraft(target: .main(a.id), label: "Group", timelineStart: 0,
+            duration: 8, origin: 0, rate: 0.125, fallback: VisualMotionValue(), tracks: tracks)
+        animated.compoundGroup = group
+        animated.setCompoundStatic(.scale, point: CGPoint(x: 2, y: 0), at: 4)
+        XCTAssertEqual(animated.tracks.scale?.map(\.time), tracks.scale?.map(\.time))
+        XCTAssertEqual(animated.tracks.scale?.map(\.easing), tracks.scale?.map(\.easing))
+        XCTAssertEqual(animated.value(at: 4).scale, 2, accuracy: 0.00001)
+        let encoded = try JSONEncoder().encode(project)
+        XCTAssertEqual(try JSONDecoder().decode(EditProject.self, from: encoded).clips, project.clips)
+    }
+
+    @MainActor
+    func testEditorSaveHistoryTransactionRollsBackIndexFailureAndRecoversInterruptedCommit() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let initial = EditProject(name: "Old", clips: [])
+        let first = EditorHistory(undo: [EditorSnapshot(clips: [], name: "Before")])
+        XCTAssertTrue(library.save(initial, history: first))
+        let oldHistory = library.loadHistory(projectID: initial.id)
+        let index = directory.appendingPathComponent("projects.json")
+        let indexBytes = try Data(contentsOf: index)
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+        var updated = initial; updated.name = "New"
+        let second = EditorHistory(undo: [EditorSnapshot(clips: [], name: "Old")])
+        XCTAssertFalse(library.save(updated, history: second))
+        XCTAssertEqual(library.projects.first?.name, "Old")
+        XCTAssertEqual(library.loadHistory(projectID: initial.id), oldHistory)
+        try FileManager.default.removeItem(at: index)
+        try indexBytes.write(to: index)
+        let root = directory.appendingPathComponent("Projects")
+        let history = root.appendingPathComponent("history_" + initial.id.uuidString + ".json")
+        let journal = root.appendingPathComponent(".history-journal-" + initial.id.uuidString)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+        try FileManager.default.copyItem(at: history, to: journal.appendingPathComponent("previous"))
+        let pending = UUID()
+        try JSONEncoder().encode(pending).write(to: journal.appendingPathComponent("revision"))
+        try JSONEncoder().encode(EditorHistory(undo: second.undo, revision: pending)).write(to: history)
+        let reopened = ProjectLibrary(documentsDirectory: directory)
+        XCTAssertEqual(reopened.loadHistory(projectID: initial.id), oldHistory)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: journal.path))
+        XCTAssertTrue(reopened.save(updated, history: second))
+        XCTAssertEqual(reopened.projects.first?.name, "New")
+        XCTAssertEqual(reopened.loadHistory(projectID: initial.id).undo, second.undo)
+    }
+
     func testP1CommercialCompoundStyleContinuityUndoAndRender() throws {
         let a=EditClip(fileName:"a.mov",sourceDuration:4,end:4)
         let b=EditClip(fileName:"b.mov",sourceDuration:6,end:6)

@@ -313,7 +313,7 @@ enum FrameRenderPipeline {
             output = VideoEffectRenderer.apply(effect, image: output, bounds: bounds,
                 time: time, duration: duration, intensity: style.intensity, timelineTime: time)
         }
-        if !style.motion.isEmpty {
+        if !style.motion.isEmpty || style.baseMotion != nil {
             var pose = style.value(at: progress)
             pose.scale = min(8,max(0.05,pose.scale))
             pose.opacity = min(1,max(0,pose.opacity))

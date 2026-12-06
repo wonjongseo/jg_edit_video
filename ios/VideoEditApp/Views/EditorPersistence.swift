@@ -55,6 +55,38 @@ extension EditorView {
         refreshPreview()
     }
 
+    // 초안 확인은 프로젝트와 Undo/Redo를 함께 확정하고, 실패 시 화면과 초안을 유지합니다.
+    @discardableResult
+    func commitEditorChange(_ next: EditProject) -> Bool {
+        let before = project, beforeUndo = history, beforeRedo = redoHistory
+        pushUndo()
+        project = next
+        guard persist() else {
+            project = before; history = beforeUndo; redoHistory = beforeRedo
+            showEditorSnackbar(AppString.saveFailedRetry.rawValue, icon: "exclamationmark.triangle")
+            return false
+        }
+        return true
+    }
+
+    // 오버레이 초안은 일반 persist가 원본을 저장하므로, 확인 시 명시적으로 최종 상태를 확정합니다.
+    func commitOverlayWorkspace(original: [CanvasOverlay], final: [CanvasOverlay],
+                                originalUndo: [EditorSnapshot], originalRedo: [EditorSnapshot]) -> Bool {
+        guard original != final else { history = originalUndo; redoHistory = originalRedo; return true }
+        let before = project, beforeUndo = history, beforeRedo = redoHistory
+        project.overlays = original; history = originalUndo; redoHistory = originalRedo
+        pushUndo()
+        project.overlays = final
+        let saved = library.save(project, history: EditorHistory(undo: history, redo: redoHistory))
+        guard saved else {
+            project = before; history = beforeUndo; redoHistory = beforeRedo
+            showEditorSnackbar(AppString.saveFailedRetry.rawValue, icon: "exclamationmark.triangle")
+            return false
+        }
+        advanceTutorialAfterSave(true)
+        return true
+    }
+
     @discardableResult
     func persist() -> Bool {
         if project.clips.contains(where: { $0.compoundGroupID != nil }) {

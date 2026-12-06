@@ -165,8 +165,8 @@ extension EditorView {
             Button(action: open) {
                 VStack(spacing: 1) {
                     Image(systemName: "slider.horizontal.below.rectangle")
-                        .font(.system(size: 16, weight: .semibold))
-                    Text(AppString.editKeys.localized).font(.system(size: 8, weight: .medium)).lineLimit(1)
+                        .font(.system(size: EditorPlatformUI.label(16), weight: .semibold))
+                    Text(AppString.editKeys.localized).font(.system(size: EditorPlatformUI.label(9), weight: .medium)).lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }.frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(!canOpen).opacity(canOpen ? 1 : 0.35)

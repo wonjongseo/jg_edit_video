@@ -560,3 +560,6 @@
 - 기능별 29개 탭 194건과 동일 내용 `QA_TEST_CASES.md` 작성; 스프레드시트 전체 9열 readback 대조 불일치 0. 초기 상태 미검증 187, 정적 검사 성공 1, 미구현 4, 보류 2. 실기기 테스트 성공을 임의 기록하지 않음.
 - 시트: https://docs.google.com/spreadsheets/d/1bBBK3z3XEuPg6B7MLBi17V6tpesgRN9jC19t_lwQ080/edit?gid=238778201#gid=238778201
 - 현재 환경 Apple SDK/실기기 없음. Android 동등성·전문 스템/고급 HDR/Dolby Vision/클록 드리프트 등은 미구현 또는 사용자 보류 상태 명시.
+
+## QA-57 — Apple 편집 일관성
+- 신규 정적 계약 및 전체 정적 회귀 실행, XCTest 저장 실패/중간 종료 및 그룹 정적 스타일 추가. 이전 튜토리얼 CI의 MainActor/타입 추론/enum 비교 컴파일 오류 수정. 최신 SDK/실기기 결과 미확정. Google 검수 시트 8개 신규 행 및 기존 병합 경로 수정, 값·검증 규칙 API 재조회 일치, 실제 화면 렌더 미검증.

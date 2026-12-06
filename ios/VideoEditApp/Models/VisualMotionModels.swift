@@ -99,7 +99,7 @@ enum VisualMotionChannel: String, CaseIterable {
     }
 }
 
-struct VisualMotionValue: Equatable {
+struct VisualMotionValue: Codable, Equatable {
     var position: CGPoint = CGPoint(x: 0.5, y: 0.5)
     var scale: Double = 1
     var rotation: Double = 0
@@ -555,7 +555,8 @@ struct VisualMotionDraft: Equatable {
     let duration: Double
     let origin: Double
     let rate: Double
-    let fallback: VisualMotionValue
+    var fallback: VisualMotionValue
+    let originalFallback: VisualMotionValue
     let original: VisualMotionTracks
     var tracks: VisualMotionTracks
     let originalPan: VisualPanRange?
@@ -571,7 +572,7 @@ struct VisualMotionDraft: Equatable {
          origin: Double,rate: Double,fallback: VisualMotionValue,tracks: VisualMotionTracks,panRange: VisualPanRange? = nil,storageEnd: Double? = nil) {
         self.target = target; self.label = label; self.timelineStart = timelineStart
         self.duration = duration; self.origin = origin; self.rate = rate
-        self.fallback = fallback; self.original = tracks; self.tracks = tracks
+        self.fallback = fallback; self.originalFallback = fallback; self.original = tracks; self.tracks = tracks
         self.originalPan = panRange; self.panRange = panRange
         self.exactStorageEnd = storageEnd
     }
@@ -644,7 +645,7 @@ struct VisualMotionDraft: Equatable {
         return true
     }
 
-    var hasChanges: Bool { convertsOverlayAnimation || tracks != original || panRange != originalPan }
+    var hasChanges: Bool { convertsOverlayAnimation || tracks != original || panRange != originalPan || fallback != originalFallback }
 
     var hasPositionScaleKeys: Bool {
         [VisualMotionChannel.position,.positionX,.positionY,.scale].contains { channel in
@@ -663,12 +664,36 @@ struct VisualMotionDraft: Equatable {
         return true
     }
 
+    // 일반 속성 조절은 키를 생성하지 않고 기존 곡선을 이동합니다.
+    mutating func setCompoundStatic(_ channel: VisualMotionChannel, point: CGPoint, at global: Double) {
+        guard compoundGroup != nil, point.x.isFinite, point.y.isFinite else { return }
+        let time = storageTime(global)
+        if channel == .position {
+            let range = VisualMotionChannel.position.scalarRange
+            tracks.offsetPosition(at: time, to: point, fallback: fallback.position, range: range)
+            fallback.position = point
+        } else {
+            guard [.scale, .rotation, .opacity].contains(channel) else { return }
+            let range = channel.scalarRange
+            let value = min(range.upperBound, max(range.lowerBound, point.x))
+            tracks[channel] = MotionPoint.offsetting(tracks[channel], at: time, to: CGPoint(x: value, y: 0),
+                fallback: channel.point(fallback), xRange: range)
+            switch channel {
+            case .scale: fallback.scale = value
+            case .rotation: fallback.rotation = value
+            case .opacity: fallback.opacity = value
+            default: break
+            }
+        }
+    }
+
     func applying(to project: EditProject) -> EditProject {
         guard hasChanges else { return project }
         var result = project
         if let group = compoundGroup {
             var style = result.compoundMembers(for: group).first?.compoundAppearance ?? CompoundAppearance()
             style.motion = tracks
+            style.baseMotion = fallback == VisualMotionValue() ? nil : fallback
             _ = result.setCompoundAppearance(group, appearance: style)
             return result
         }

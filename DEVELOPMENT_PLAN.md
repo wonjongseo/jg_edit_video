@@ -268,3 +268,6 @@ Phase 2에서 오디오/텍스트/이미지/필터, Phase 3에서 멀티트랙/�
 - [x] iOS/iPadOS AdMob SDK 설정·공식 테스트/실광고 ID 격리, 홈 네이티브/일반 편집 배너/전달 성공 후 전면 광고, 정적 계약 검사와 XCTest 3개 등록.
 - [ ] Development Lite 실제 SDK 해석/빌드, iPhone/iPad QA-43, Catalyst 빌드 회귀, 서명·UMP·스토어 정책 및 실광고 출시 검증. [AdMob 사양](ios/ADMOB.md).
 - [ ] Android 동등 SDK/UI (ID 기록 완료), 광고 제거/구매 정책.
+
+## QA-57 현재 우선순위 (v1.1.123)
+- 공통 저장, 병합/고급 편집 UI, 튜토리얼 및 접근성 개선 코드 반영. Apple SDK/XCTest 및 실제 기기 재검증은 미완료. 기존 전문 AI/고급 HDR/클록 보정 잔여 및 Android 보류 유지.

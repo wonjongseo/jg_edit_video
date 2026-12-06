@@ -88,7 +88,8 @@ extension EditorView {
             let updated = draft.applying(to: project.clips)
             if updated != project.clips {
                 let feedback = EditorOperationFeedback.effectChange(before: project.clips, after: updated)
-                pushUndo(); project.clips = updated; persist()
+                var next = project; next.clips = updated
+                guard commitEditorChange(next) else { return }
                 for effect in draft.effects where !draft.original.allEffects.contains(effect) {
                     rememberRecent(effect.kind, scope: .effect)
                 }
@@ -380,7 +381,7 @@ extension EditorView {
                     effectSearchFocused = true
                 } label: {
                     Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 36, height: 34)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                         .foregroundStyle(AppTheme.primaryText)
                         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
                 }.buttonStyle(.plain).accessibilityLabel(AppString.searchEffects.localized)
@@ -471,7 +472,7 @@ extension EditorView {
                         .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
                     if effectDraft?.compoundGroup == nil {
                     Button { beginAdditionalEffect() } label: {
-                        Image(systemName: "plus").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 34)
+                        Image(systemName: "plus").font(.system(size: 14, weight: .bold)).frame(width: 44, height: 44).contentShape(Rectangle())
                             .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
                     }.buttonStyle(.plain).accessibilityLabel(AppString.addAnotherEffect.localized)
                     }
@@ -532,7 +533,7 @@ extension EditorView {
             Button { selectAppliedEffect(effect.id) } label: {
                 HStack(spacing: 9) {
                     Image(systemName: fxIcon(effect.kind)).foregroundStyle(fxTint(effect.kind))
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                         .background(fxTint(effect.kind).opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: effectTitle(effect.kind)).font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.primaryText)

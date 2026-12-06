@@ -430,6 +430,7 @@ struct CompoundAppearance: Codable, Equatable {
     var effect: String? = nil
     var intensity: Double = 1
     var motion = VisualMotionTracks()
+    var baseMotion: VisualMotionValue? = nil
     var motionWindowStart: Double? = nil
     var motionWindowEnd: Double? = nil
     var effectWindowStart: Double? = nil
@@ -453,16 +454,16 @@ struct CompoundAppearance: Codable, Equatable {
         return result
     }
 
-    var isEmpty: Bool { effect == nil && motion.isEmpty }
+    var isEmpty: Bool { effect == nil && motion.isEmpty && (baseMotion ?? VisualMotionValue()) == VisualMotionValue() }
 
     func value(at progress: Double) -> VisualMotionValue {
         let window = motionWindow
-        return motion.value(at: window.lowerBound + (window.upperBound-window.lowerBound)*min(1,max(0,progress)), fallback: VisualMotionValue())
+        return motion.value(at: window.lowerBound + (window.upperBound-window.lowerBound)*min(1,max(0,progress)), fallback: baseMotion ?? VisualMotionValue())
     }
 
     mutating func addKey(at progress: Double, value: VisualMotionValue, easing: String) {
         guard progress.isFinite, (0...1).contains(progress) else { return }
-        motion.add(at: progress, value: value, anchor: 0, fallback: VisualMotionValue())
+        motion.add(at: progress, value: value, anchor: 0, fallback: baseMotion ?? VisualMotionValue())
         motion.setEasing(easing, at: progress)
     }
 

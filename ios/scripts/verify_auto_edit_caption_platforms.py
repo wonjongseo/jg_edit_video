@@ -16,7 +16,7 @@ layer = read("Views/EditorLayerTools.swift")
 gen = layer.split("func generateCaptions(", 1)[1].split("func applyCaptionReview(", 1)[0]
 assert "range: scope" in gen and "captionReviewBase = revision" in gen and "pushUndo()" not in gen
 apply = layer.split("func applyCaptionReview(", 1)[1].split("// MARK:", 1)[0]
-assert apply.index("captionReviewBase == editorProject") < apply.index("CaptionReviewRow.approved") < apply.index("pushUndo()")
+assert apply.index("captionReviewBase == editorProject") < apply.index("CaptionReviewRow.approved") < apply.index("commitEditorChange(next)")
 assert "project.canvasOverlays + captions" in apply and "Set(captions.map" in apply
 service = read("Views/EditorMediaServices.swift")
 assert "func recognitionWindows(" in service and "maximumChunkDuration - 2 * overlap" in service and "CaptionRecognitionPolicy.sourceSlice" in service

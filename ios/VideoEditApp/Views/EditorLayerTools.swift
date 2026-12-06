@@ -31,6 +31,7 @@ extension EditorView {
         cancelCompoundSelection()
         if compoundInternalGroup != nil { leaveCompoundWorkspace() }
         if title == .guides { showCanvasBoundary.toggle(); return }
+        if !isTutorialPractice { tutorialTip = nil }
         switch title {
         case .trim: offerTutorialTip(.basic)
         case .text: offerTutorialTip(.text)
@@ -113,9 +114,10 @@ extension EditorView {
                 guard project.id == snapshot.id, project.clips == snapshot.clips, project.canvas == snapshot.canvas,
                       let index = project.overlays?.firstIndex(where: { $0.id == item.id }), project.overlays?[index] == item else { throw ObjectTrackingError.changed }
                 guard !positions.isEmpty else { return }
-                pushUndo()
-                project.overlays?[index].applySubjectTracking(positions, range: start...interval.upperBound, duration: snapshot.duration)
-                persist(); refreshPreview()
+                var next = project
+                next.overlays?[index].applySubjectTracking(positions, range: start...interval.upperBound, duration: snapshot.duration)
+                guard commitEditorChange(next) else { return }
+                refreshPreview()
                 showEditorSnackbar(AppString.subjectTrackingApplied.rawValue, icon: "checkmark.circle.fill")
             } catch { importError = error.localizedDescription }
         }
@@ -360,7 +362,7 @@ extension EditorView {
         }
         let approved = CaptionReviewRow.approved(rows, scope: review.scope)
         guard !approved.isEmpty else { return }
-        pausePlayback(); pushUndo()
+        pausePlayback()
         let lane = UUID()
         let captions = approved.map { cue -> CanvasOverlay in
             var item = CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
@@ -369,8 +371,9 @@ extension EditorView {
             if review.shortSegments { item.textColor = "FFDF5D" }
             return initializeTextBox(item)
         }
-        project.overlays = project.canvasOverlays + captions
-        persist(); refreshPreview()
+        var next = project; next.overlays = project.canvasOverlays + captions
+        guard commitEditorChange(next) else { return }
+        refreshPreview()
         rememberRecent(CaptionLanguageCatalog.canonicalIdentifier(review.locale), scope: .caption)
         showEditorSnackbar(AppString.addedValueAutoCaptions.format( captions.count), icon: "captions.bubble")
         if review.translateAfter && SubtitleTranslationSupport.isAvailable {
