@@ -3109,3 +3109,23 @@
 "ui.tutorial_guide_color" = "Öffne Filter > Anpassen, ändere einen erweiterten Farbwert wie Dynamik und bestätige.";
 
 "ui.tracking_selection_guide" = "1. Verschiebe Text, Sticker oder Bild-in-Bild in der Vorschau zur Mitte des Motivs.\n2. Wähle Klein, Mittel oder Groß, damit das Motiv in den gestrichelten Rahmen passt.\n3. Tippe auf Anwenden, um ab der aktuellen Wiedergabeposition zu verfolgen.";
+
+"ui.settings_data_management" = "Datenverwaltung";
+
+"ui.settings_support" = "Support";
+
+"ui.settings_editing_tools" = "Bearbeitungswerkzeuge";
+
+"ui.settings_all" = "Alle Einstellungen";
+
+"ui.settings_reset_category" = "Einstellungen zurücksetzen";
+
+"ui.settings_tutorial_practice" = "Übungen";
+
+"ui.settings_cursor_select_clip" = "Clip am Abspielkopf automatisch auswählen";
+
+"ui.settings_auto_open_clip_tools" = "Werkzeuge beim Antippen eines Clips öffnen";
+
+"ui.settings_cursor_select_hint" = "Wählt beim Verschieben des Abspielkopfs oder Pausieren den Hauptclip aus. Bei Detailbearbeitung oder Auswahl einer anderen Ebene bleibt die Auswahl erhalten.";
+
+"ui.settings_reset_category_hint" = "Setzt nur die Einstellungen dieser Kategorie zurück. Projekte und gespeicherte Inhalte bleiben erhalten.";

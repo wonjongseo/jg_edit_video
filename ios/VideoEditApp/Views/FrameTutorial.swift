@@ -269,6 +269,7 @@ struct TutorialPracticeProgress: Equatable {
 }
 
 struct TutorialSettingsView: View {
+    var includeLessonCenter = false
     @AppStorage(TutorialPreferences.autoIntro) private var autoIntro = true
     @AppStorage(TutorialPreferences.home) private var showHome = true
     @AppStorage(TutorialPreferences.tips) private var tips = true
@@ -279,6 +280,13 @@ struct TutorialSettingsView: View {
     var body: some View {
         let _ = locale
         Form {
+            if includeLessonCenter {
+                Section {
+                    NavigationLink { TutorialLessonCenter() } label: {
+                        FrameSettingsLabel(.settingsTutorialPractice, icon: "graduationcap")
+                    }
+                }
+            }
             Section {
                 Toggle(AppString.tutorialAutoIntro.localized, isOn: $autoIntro)
                 Toggle(AppString.tutorialHome.localized, isOn: $showHome)
@@ -286,11 +294,15 @@ struct TutorialSettingsView: View {
                 Toggle(AppString.tutorialHighlight.localized, isOn: $highlights)
             }
             Section {
+                FramePreferenceResetRow {
+                    autoIntro = true; showHome = true; tips = true; highlights = true
+                }
+            }
+            Section {
                 Button(AppString.tutorialReset.localized, role: .destructive) { confirmReset = true }
             } footer: { Text(AppString.tutorialResetNote.localized) }
         }
-        .navigationTitle(AppString.tutorialSettings.localized)
-        .navigationBarTitleDisplayMode(.inline)
+        .frameSettingsPage(includeLessonCenter ? .tutorialTitle : .tutorialSettings)
         .confirmationDialog(AppString.tutorialReset.localized, isPresented: $confirmReset) {
             Button(AppString.tutorialReset.localized, role: .destructive) { TutorialPreferences.resetProgress() }
             Button(AppString.cancel.localized, role: .cancel) {}

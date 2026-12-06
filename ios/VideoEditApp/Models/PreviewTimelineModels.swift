@@ -8,6 +8,7 @@ struct MainClipTimeIndex {
     private let ends: [Double]
     private let offsets: [UUID: Double]
     private let indexes: [UUID: Int]
+    private let compoundRepresentatives: [UUID: UUID]
     private let repeatBoundaries: [(time: Double, nextDuration: Double)]
     let duration: Double
 
@@ -18,6 +19,7 @@ struct MainClipTimeIndex {
         var offsets: [UUID: Double] = [:]
         var indexes: [UUID: Int] = [:]
         var boundaries: [(Double, Double)] = []
+        var representatives: [UUID: UUID] = [:]
         for (index, clip) in clips.enumerated() {
             if offsets[clip.id] == nil { offsets[clip.id] = cursor; indexes[clip.id] = index }
             if index > 0 {
@@ -26,10 +28,12 @@ struct MainClipTimeIndex {
                     boundaries.append((cursor, clip.duration))
                 }
             }
+            if let group = clip.compoundGroupID, representatives[group] == nil { representatives[group] = clip.id }
             cursor += clip.duration
             ends.append(cursor)
         }
         self.ends = ends; self.offsets = offsets; self.indexes = indexes
+        compoundRepresentatives = representatives
         repeatBoundaries = boundaries; duration = cursor
     }
 
@@ -49,6 +53,15 @@ struct MainClipTimeIndex {
             if ends[mid] <= time { lo = mid + 1 } else { hi = mid }
         }
         return clips.indices.contains(lo) ? clips[lo] : nil
+    }
+
+    // 사용자 탐색에서만 호출합니다. 접힌 그룹은 대표 클립으로 선택하며 끝점은 마지막 유효 클립입니다.
+    func cursorSelectionID(at time: Double, preserving current: UUID?) -> UUID? {
+        guard time.isFinite, duration.isFinite, duration > 0, time >= 0, time <= duration,
+              let target = clip(at: min(time, duration.nextDown)) else { return nil }
+        guard let group = target.compoundGroupID else { return target.id }
+        if clip(id: current)?.compoundGroupID == group { return current }
+        return compoundRepresentatives[group] ?? target.id
     }
 
     func decodeBoundary(_ time: Double, frameDuration: Double) -> Double {
@@ -124,4 +137,11 @@ struct PreviewScrubQueue: Equatable {
         if rendered { lastRendered = inFlight }
         inFlight = nil
     }
+}
+
+
+// 새 설정의 저장 키와 기본값을 홈·편집기에서 반드시 공유합니다.
+enum CursorClipSelectionPreference {
+    static let key = "editor.clip.followsCursor"
+    static let defaultEnabled = true
 }

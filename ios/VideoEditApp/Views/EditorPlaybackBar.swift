@@ -67,7 +67,7 @@ extension EditorView {
     func playbackTransportButtons(precision: Bool, extraDisabled: Bool, buttonWidth: CGFloat = 44) -> some View {
         HStack(spacing: 0) {
             if precision {
-                Button { seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - 1.0 / 30.0)) } label: {
+                Button { seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - 1.0 / 30.0), followCursorSelection: true) } label: {
                     Image(systemName: "backward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel(AppString.previousFrame.localized).editorPointerHelp(AppString.previousFrame.rawValue)
             }
@@ -78,7 +78,7 @@ extension EditorView {
             }.accessibilityLabel(wantsPlayback ? AppString.pause_4f51c0.localized : AppString.play.localized).accessibilityIdentifier("editor.playPause")
                 .editorPointerHelp(wantsPlayback ? AppString.pause_4f51c0.rawValue : AppString.play.rawValue)
             if precision {
-                Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0 / 30.0)) } label: {
+                Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0 / 30.0), followCursorSelection: true) } label: {
                     Image(systemName: "forward.frame.fill").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel(AppString.nextFrame.localized).editorPointerHelp(AppString.nextFrame.rawValue)
             }

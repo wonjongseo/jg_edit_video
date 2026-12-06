@@ -3109,3 +3109,23 @@
 "ui.tutorial_guide_color" = "Ouvrez Filtres > Ajuster, modifiez un paramètre avancé comme la vibrance et confirmez.";
 
 "ui.tracking_selection_guide" = "1. Déplacez le texte, le sticker ou l’incrustation au centre du sujet dans l’aperçu.\n2. Choisissez Petit, Moyen ou Grand pour cadrer le sujet dans le rectangle pointillé.\n3. Touchez Appliquer pour suivre à partir de la tête de lecture.";
+
+"ui.settings_data_management" = "Gestion des données";
+
+"ui.settings_support" = "Assistance";
+
+"ui.settings_editing_tools" = "Outils de montage";
+
+"ui.settings_all" = "Tous les réglages";
+
+"ui.settings_reset_category" = "Réinitialiser les réglages";
+
+"ui.settings_tutorial_practice" = "Exercices";
+
+"ui.settings_cursor_select_clip" = "Sélection automatique du clip au curseur";
+
+"ui.settings_auto_open_clip_tools" = "Ouvrir les outils en touchant un clip";
+
+"ui.settings_cursor_select_hint" = "Sélectionne le clip principal au déplacement du curseur ou à la pause. Conserve la sélection en édition détaillée ou lorsqu’un autre calque est sélectionné.";
+
+"ui.settings_reset_category_hint" = "Réinitialise uniquement les réglages de cette catégorie. Les projets et contenus enregistrés sont conservés.";

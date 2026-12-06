@@ -3109,3 +3109,23 @@
 "ui.tutorial_guide_color" = "Open Filters > Adjust, change an advanced color value such as vibrance and confirm.";
 
 "ui.tracking_selection_guide" = "1. Move the text, sticker or PIP in the preview to the center of the subject.\n2. Choose Small, Medium or Large so the subject fits inside the dashed box.\n3. Tap Apply to track from the current playhead.";
+
+"ui.settings_data_management" = "Data management";
+
+"ui.settings_support" = "Support";
+
+"ui.settings_editing_tools" = "Editing tools";
+
+"ui.settings_all" = "All settings";
+
+"ui.settings_reset_category" = "Reset settings";
+
+"ui.settings_tutorial_practice" = "Practice";
+
+"ui.settings_cursor_select_clip" = "Select clip at playhead";
+
+"ui.settings_auto_open_clip_tools" = "Open tools when tapping a clip";
+
+"ui.settings_cursor_select_hint" = "Selects the main clip when moving the playhead or pausing playback. Keeps the current selection in detailed editing or when another layer is selected.";
+
+"ui.settings_reset_category_hint" = "Only resets settings in this category. Projects and saved content are retained.";

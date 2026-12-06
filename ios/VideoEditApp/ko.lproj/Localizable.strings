@@ -3109,3 +3109,23 @@
 "ui.tutorial_guide_color" = "필터 > 조정에서 생동감 등 고급 색상 값을 변경하고 확인하세요.";
 
 "ui.tracking_selection_guide" = "1. 미리보기의 텍스트, 스티커 또는 PIP를 추적할 피사체 중앙으로 이동하세요.\n2. 작은·중간·큰 피사체 중 하나를 선택하여 점선 영역에 피사체가 들어오도록 맞추세요.\n3. 적용을 누르면 현재 커서부터 객체를 추적합니다.";
+
+"ui.settings_data_management" = "데이터 관리";
+
+"ui.settings_support" = "지원";
+
+"ui.settings_editing_tools" = "편집 도구";
+
+"ui.settings_all" = "전체 설정";
+
+"ui.settings_reset_category" = "설정 초기화";
+
+"ui.settings_tutorial_practice" = "실습";
+
+"ui.settings_cursor_select_clip" = "커서 위치에 따른 영상 자동 선택";
+
+"ui.settings_auto_open_clip_tools" = "영상 선택 시 편집 도구 자동 열기";
+
+"ui.settings_cursor_select_hint" = "타임라인 이동 또는 재생 정지 시 메인 영상을 자동 선택합니다. 상세 편집 및 다른 레이어 선택 중에는 선택을 유지합니다.";
+
+"ui.settings_reset_category_hint" = "이 카테고리의 설정만 기본값으로 되돌립니다. 프로젝트와 저장된 자료는 유지합니다.";

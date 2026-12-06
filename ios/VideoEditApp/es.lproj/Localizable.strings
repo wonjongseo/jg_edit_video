@@ -3109,3 +3109,23 @@
 "ui.tutorial_guide_color" = "Abre Filtros > Ajustar, cambia un valor avanzado como intensidad y confirma.";
 
 "ui.tracking_selection_guide" = "1. Mueve el texto, el adhesivo o la imagen en imagen al centro del sujeto en la vista previa.\n2. Elige Pequeño, Mediano o Grande para encajar el sujeto en el recuadro punteado.\n3. Pulsa Aplicar para seguir desde la posición actual.";
+
+"ui.settings_data_management" = "Gestión de datos";
+
+"ui.settings_support" = "Soporte";
+
+"ui.settings_editing_tools" = "Herramientas de edición";
+
+"ui.settings_all" = "Todos los ajustes";
+
+"ui.settings_reset_category" = "Restablecer ajustes";
+
+"ui.settings_tutorial_practice" = "Práctica";
+
+"ui.settings_cursor_select_clip" = "Seleccionar clip en el cursor";
+
+"ui.settings_auto_open_clip_tools" = "Abrir herramientas al tocar un clip";
+
+"ui.settings_cursor_select_hint" = "Selecciona el clip principal al mover el cursor o pausar. Mantiene la selección durante la edición detallada o al seleccionar otra capa.";
+
+"ui.settings_reset_category_hint" = "Solo restablece los ajustes de esta categoría. Se conservan los proyectos y el contenido guardado.";
