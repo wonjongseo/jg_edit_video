@@ -3197,7 +3197,7 @@
 "editor.mosaic.show_original" = "元の映像を表示";
 "editor.mosaic.protected" = "追跡が不確実：画面全体を保護中";
 "editor.mosaic.preview_uncertain" = "追跡未確認：確認済みの領域のみプレビュー";
-"editor.mosaic.analysis_needs_review" = "一部の区間で追跡対象を確認できませんでした。位置の修正や元映像の区間確認後に上部のチェックを押してください。";
+"editor.mosaic.analysis_needs_review" = "自動復旧後も未確認の区間が残っています。区間の再解析、位置修正、または元映像の区間全体を確認して承認してください。";
 "editor.mosaic.actual_boundary" = "自動検出の枠と手動指定のオレンジ色の破線は実際の適用範囲です。新規対象の初期余白は0%です。";
 "editor.mosaic.reset_hint" = "すべての対象と設定を初期化します。確定するまでプロジェクトは変わりません。";
 "editor.mosaic.auto_replace" = "自動検出結果で現在の下書きの対象を置き換えます。解析成功まで既存の対象を保持します。";
@@ -3248,3 +3248,10 @@
 "ui.pan_zoom_preset_limit" = "最大50件まで保存できます。";
 "ui.pan_zoom_custom_curve_hint" = "カスタム曲線です。保存または変更するには曲線を選んでください。";
 "ui.pan_zoom_custom_intensity_hint" = "手動調整した構図です。強度は標準プリセットのみに適用されます。";
+
+"editor.mosaic.approve_review" = "確認済みとして承認";
+"editor.mosaic.approve_review_hint" = "元映像とモザイク結果の区間全体を確認した場合のみ承認してください。追跡成功にはならず、未確認の対象が映る可能性があります。不明な場合はキャンセルし、再解析または位置修正をしてください。";
+"editor.mosaic.gap_summary" = "未確認 %lld 区間 · 合計 %@";
+"editor.mosaic.approved_summary" = "承認済み %lld 区間";
+"editor.mosaic.revoke_reviews" = "承認を取り消す";
+"editor.mosaic.retry_gap" = "区間を再解析";

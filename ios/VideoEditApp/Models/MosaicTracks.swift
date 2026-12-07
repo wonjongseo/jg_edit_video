@@ -55,6 +55,9 @@ struct MosaicTrackSample: Codable, Equatable, Sendable {
     var box: CGRect?
     // 기존 nil은 미확인 상태입니다. 이탈 근거를 얻은 관측만 명시적으로 화면 밖으로 기록합니다.
     var offscreen: Bool? = nil
+    // 실제 디코딩·연속 장면의 단기 추적 실패만 보수적 복구 후보로 기록합니다.
+    var recoverable: Bool? = nil
+    var estimated: Bool? = nil
 
     var observation: MosaicTrackObservation {
         if let box, let valid = MosaicGeometry.valid(box), offscreen != true { return .visible(valid) }
@@ -120,6 +123,67 @@ struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
         anchors.append(MosaicAnchor(time: time, box: box))
         anchors.sort { $0.time < $1.time }
         automatic = false
+    }
+
+    // 앞뒤 실제 동일 대상 영역이 충분히 일치하는 짧은 실패만 가림 범위를 추정합니다.
+    // 디코딩 오류·장면 전환·모호한 후보·이탈은 복구 대상으로 만들지 않습니다.
+    mutating func recoverShortMisses() {
+        guard samples.count>=3 else{return}
+        var i=1
+        while i<samples.count-1 {
+            guard samples[i].observation == .uncertain,samples[i].recoverable==true else{i+=1;continue}
+            let start=i
+            while i<samples.count,samples[i].observation == .uncertain,samples[i].recoverable==true {i+=1}
+            guard i<samples.count,samples[start-1].estimated != true,samples[i].estimated != true,
+                  case .visible(let a)=samples[start-1].observation,case .visible(let b)=samples[i].observation,
+                  samples[i].time-samples[start-1].time<=0.201,
+                  let envelope=MosaicGeometry.recoveryEnvelope(a,b) else{continue}
+            for n in start..<i {
+                samples[n].box=envelope;samples[n].estimated=true;samples[n].recoverable=nil
+            }
+        }
+    }
+
+    // 미확인 구간 직전 실제 관측으로 시드하고 그 구간까지만 재추적합니다.
+    func retryWindow(for gap:MosaicTimeSpan)->MosaicTrack? {
+        let lower=max(start,gap.start),upper=min(end,gap.end)
+        guard lower<=upper,upper>start else{return nil}
+        let before=samples.last{ $0.time<=lower && $0.time>=start && $0.estimated != true && $0.box != nil }
+        let seed=before.flatMap{ sample in sample.box.map{MosaicAnchor(time:sample.time,box:$0)} }
+            ?? anchors.last(where:{$0.time<=lower})
+        guard let seed,seed.time<=lower,seed.time<upper else{return nil}
+        var retry=self
+        retry.start=seed.time
+        // 다음 실제 확인 좌표까지 포함하여 재등장 근거 및 끝 경계가 연결되도록 합니다.
+        let after=samples.first{$0.time>=upper && $0.time<=end && $0.estimated != true && $0.box != nil}
+        retry.end=min(end,max(upper,(after?.time ?? upper)+0.001))
+        retry.anchors=[seed]+anchors.filter{$0.time>seed.time && $0.time<=retry.end}
+        if let after,let box=after.box,!retry.anchors.contains(where:{abs($0.time-after.time)<0.001}) {
+            retry.anchors.append(.init(time:after.time,box:box));retry.anchors.sort{$0.time<$1.time}
+        }
+        retry.samples=[]
+        return retry.end>retry.start ? retry:nil
+    }
+
+    // 기존 확인 관측과 구간 밖은 그대로 보존하고 실제 재검출 결과만 추가합니다.
+    mutating func mergeRetry(_ retry:MosaicTrack,in gap:MosaicTimeSpan) {
+        guard id==retry.id else{return}
+        let new=retry.samples.filter{gap.contains($0.time) && $0.observation != .uncertain}
+        guard !new.isEmpty else{return}
+        // 정렬 병합: 동일 PTS의 실제 확인 관측은 우선, 미확인/추정만 실제 새 관측으로 대체.
+        var merged:[MosaicTrackSample]=[],i=0,j=0
+        while i<samples.count || j<new.count {
+            if i==samples.count {merged.append(new[j]);j+=1;continue}
+            if j==new.count {merged.append(samples[i]);i+=1;continue}
+            let a=samples[i],b=new[j]
+            if abs(a.time-b.time)<0.000001 {
+                merged.append(a.observation == .uncertain || (a.estimated==true && b.estimated != true) ? b:a)
+                i+=1;j+=1
+            }else if a.time<b.time {merged.append(a);i+=1}
+            else{merged.append(b);j+=1}
+        }
+        samples=merged
+        recoverShortMisses()
     }
 
     // 사용자가 원본에서 부재를 확인한 관측만 변경합니다. 누락 PTS나 분석 범위를 늘리지 않습니다.
@@ -209,6 +273,9 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
     // 자동 얼굴 분석의 불확실 구간만 따로 보존합니다. 삭제된 트랙의 상자는 다시 그리지 않습니다.
     var automaticGaps: [MosaicTimeSpan] = []
     var automatic = false
+    // 사용자가 원본 전체 구간을 검토하고 현재 확인된 영역만 적용하기로 명시적으로 승인한 범위.
+    // 관측 자체는 바꾸지 않으며, 구형 데이터에는 승인값이 없습니다.
+    var reviewedGaps: [MosaicTimeSpan]? = nil
 
     func coverage(at time: Double, pendingAnchors: Set<UUID> = []) -> MosaicCoverage {
         let active = tracks.filter { $0.active(at: time) }
@@ -230,7 +297,8 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
             case .uncertain: uncertain = true
             }
         }
-        return MosaicCoverage(regions: regions, uncertain: uncertain)
+        let reviewed=pendingAnchors.isEmpty && (reviewedGaps?.contains{$0.contains(time)} ?? false)
+        return MosaicCoverage(regions: regions, uncertain: uncertain && !reviewed)
     }
 
     var gaps: [MosaicTimeSpan] {
@@ -243,6 +311,60 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
             } else { merged.append(span) }
         }
         return merged
+    }
+
+    var unreviewedGaps:[MosaicTimeSpan] {
+        gaps.filter{gap in !(reviewedGaps?.contains{$0.covers(gap)} ?? false)}
+    }
+
+    // 미확인 관측을 정상/화면 밖으로 조작하지 않습니다. 실제 구간과 일치하는 승인만 기록.
+    @discardableResult mutating func approveReview(_ gap:MosaicTimeSpan)->Bool {
+        guard unreviewedGaps.contains(where:{$0.covers(gap) && gap.covers($0)}) else{return false}
+        reviewedGaps=(reviewedGaps ?? [])+[gap]
+        return true
+    }
+
+    // 선택한 자동 감지 구간만 대체합니다. 모든 실제 검출이 확인된 경우에 한하며
+    // 이미 확인된 다른 원본 위치 및 수동 대상/설정은 그대로 유지합니다.
+    @discardableResult mutating func replaceAutomaticGap(_ gap:MosaicTimeSpan,with detected:Self)->Bool {
+        guard gap.start.isFinite,gap.end.isFinite,gap.start<=gap.end else{return false}
+        let replacement=detected.clipped(to:gap.start...gap.end)
+        guard replacement.gaps.isEmpty else{return false}
+        let existing=tracks.filter{$0.automatic && $0.start<=gap.end && $0.end>=gap.start}
+        guard !existing.isEmpty || automaticGaps.contains(where:{$0.intersects(gap)}) else{return false}
+        // 새 분석이 기존의 실제 양성 관측을 놓친 경우는 성공으로 대체하지 않습니다.
+        for track in existing {
+            for sample in track.samples where gap.contains(sample.time) && track.active(at:sample.time) && sample.estimated != true {
+                guard let old=sample.box else{continue}
+                guard replacement.coverage(at:sample.time).regions.contains(where:{MosaicGeometry.overlap($0.box,old)>=0.3})
+                else{return false}
+            }
+        }
+        var retained:[MosaicTrack]=[]
+        for track in tracks {
+            guard track.automatic,track.start<=gap.end,track.end>=gap.start else{retained.append(track);continue}
+            if track.start<gap.start-0.000001 {
+                retained += Self(tracks:[track]).clipped(to:track.start...(gap.start-0.000001)).tracks
+            }
+            if track.end>gap.end+0.000001 {
+                var tail=Self(tracks:[track]).clipped(to:(gap.end+0.000001)...track.end).tracks
+                if track.start<gap.start-0.000001 {for i in tail.indices{tail[i].id=UUID()}}
+                retained += tail
+            }
+        }
+        for var track in replacement.tracks {
+            if let sample=track.samples.first(where:{$0.box != nil && gap.contains($0.time)}),let box=sample.box,
+               let previous=existing.filter({$0.active(at:sample.time)}).max(by:{
+                   MosaicGeometry.overlap($0.box(at:sample.time) ?? .zero,box)<MosaicGeometry.overlap($1.box(at:sample.time) ?? .zero,box)
+               }),let old=previous.box(at:sample.time),MosaicGeometry.overlap(old,box)>=0.3 {
+                track.appearance=previous.appearance
+            }
+            retained.append(track)
+        }
+        // 선택된 합집합 구간의 자동 미확인만 지웁니다.
+        automaticGaps.removeAll{gap.covers($0)}
+        tracks=retained
+        return true
     }
 
     static func forClip(_ clip: EditClip) -> Self {
@@ -351,11 +473,11 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
                 }
                 if let i=match {
                     used.insert(i);next.append(i)
-                    result.tracks[i].samples.append(.init(time:t,box:box));result.tracks[i].end=t
+                    result.tracks[i].samples.append(.init(time:t,box:box,estimated:sample.estimated));result.tracks[i].end=t
                 }else{
                     var observations:[MosaicTrackSample]=[]
                     if bridge,let prior=previous {observations.append(.init(time:prior,box:nil,offscreen:true))}
-                    observations.append(.init(time:t,box:box))
+                    observations.append(.init(time:t,box:box,estimated:sample.estimated))
                     let start=observations[0].time
                     result.tracks.append(.init(start:max(range.lowerBound,previous==nil && t-range.lowerBound<=0.025 ? range.lowerBound:start),
                                                end:max(range.lowerBound,t),samples:observations,automatic:true))
@@ -400,6 +522,10 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
             let start = max(span.start, range.lowerBound), end = min(span.end, range.upperBound)
             return start <= end ? .init(start: start, end: end) : nil
         }
+        result.reviewedGaps=reviewedGaps?.compactMap{ span in
+            let start=max(span.start,range.lowerBound),end=min(span.end,range.upperBound)
+            return start<=end ? .init(start:start,end:end):nil
+        }
         return result
     }
 
@@ -413,6 +539,8 @@ struct MosaicTimeSpan: Codable, Equatable, Sendable {
     var start: Double
     var end: Double
     func contains(_ time: Double) -> Bool { time >= start && time <= end }
+    func covers(_ other:Self)->Bool {start<=other.start+0.000001 && end>=other.end-0.000001}
+    func intersects(_ other:Self)->Bool {start<=other.end && other.start<=end}
 }
 
 enum MosaicGeometry {
@@ -424,6 +552,15 @@ enum MosaicGeometry {
         let clipped = unit.contains(normalized) ? normalized : normalized.intersection(unit)
         return clipped.width > 0.0001 && clipped.height > 0.0001 ? clipped : nil
     }
+    // 동작이 매우 작고 두 실제 상자가 충분히 겹칠 때만 짧은 보호용 가림을 추정합니다.
+    static func recoveryEnvelope(_ a:CGRect,_ b:CGRect)->CGRect? {
+        guard let a=valid(a),let b=valid(b),overlap(a,b)>=0.5,
+              hypot(a.midX-b.midX,a.midY-b.midY)<=min(0.04,max(a.width,a.height)*0.3),
+              min(a.width*a.height,b.width*b.height)/max(a.width*a.height,b.width*b.height)>=0.65 else{return nil}
+        let bounds=a.union(b)
+        return valid(bounds.insetBy(dx:-bounds.width*0.05,dy:-bounds.height*0.05))
+    }
+
     static func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
         let i = a.intersection(b)
         guard !i.isNull else { return 0 }

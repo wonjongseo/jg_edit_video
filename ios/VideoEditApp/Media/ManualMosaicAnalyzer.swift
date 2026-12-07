@@ -60,7 +60,9 @@ struct MosaicExitMotion: Codable, Equatable, Sendable {
         return candidates.compactMap { edge,contact,step,remaining -> Self? in
             guard step>=0.002,contact<=min(0.08,max(0.018,step*1.5)) else{return nil}
             let speed=Double(step)/dt,clear=Double(remaining)/speed
-            guard speed>=0.045,clear<=0.60 else{return nil}
+            // 화면에 실제로 닿은 느린 이탈은 조금 더 긴 경계 보호를 허용합니다.
+            let touching=contact<=0.015
+            guard speed>=(touching ? 0.025:0.045),clear<=(touching ? 0.9:0.60) else{return nil}
             return Self(edge:edge,box:b,time:time,speed:speed,clearAfter:clear)
         }.min{$0.clearAfter<$1.clearAfter}
     }
@@ -101,7 +103,7 @@ struct MosaicExitMotion: Codable, Equatable, Sendable {
                   input[i].time-input[j].time<=arrival.clearAfter+0.05,
                   input[j+1].time-input[j].time<=0.2 {
                 if let box=arrival.transitionRegion(elapsed:input[i].time-input[j].time){
-                    result[j].box=box;result[j].offscreen=nil
+                    result[j].box=box;result[j].offscreen=nil;result[j].estimated=true
                 }
                 if j==0{break}
                 j-=1
@@ -111,8 +113,8 @@ struct MosaicExitMotion: Codable, Equatable, Sendable {
     }
 
     var valid:Bool{
-        MosaicGeometry.valid(box) != nil && time.isFinite && speed.isFinite && speed>=0.045 &&
-        clearAfter.isFinite && clearAfter>=0 && clearAfter<=0.60 && negatives>=0
+        MosaicGeometry.valid(box) != nil && time.isFinite && speed.isFinite && speed>=0.025 &&
+        clearAfter.isFinite && clearAfter>=0 && clearAfter<=0.9 && negatives>=0
     }
 }
 
@@ -288,7 +290,7 @@ private struct ManualMosaicChunk: Codable, Equatable, Sendable {
 
 private enum ManualMosaicSequentialDecoder {
     static func read(url:URL,range:Range<Double>,final:Bool,tracks:[MosaicTrack],prior:[MosaicTrackerState],
-                     pixelFormat:OSType,job:MosaicChunkJob<ManualMosaicChunk>,context:CIContext,cpuVision:Bool) async throws -> ManualMosaicChunk {
+                     pixelFormat:OSType,job:MosaicChunkJob<ManualMosaicChunk>,context:CIContext,cpuVision:Bool,dense:Bool=false) async throws -> ManualMosaicChunk {
         let asset=AVURLAsset(url:url)
         guard let video=try await asset.loadTracks(withMediaType:.video).first else {throw AdvancedMediaError.unavailable}
         let size=try await video.load(.naturalSize), transform=try await video.load(.preferredTransform)
@@ -352,6 +354,7 @@ private enum ManualMosaicSequentialDecoder {
             }
             let scene=patch.descriptor(MosaicGeometry.unit)
             let cut = scene.flatMap{value in previousScene.map{value.distance(to:$0)>0.26}} ?? false
+            let continuousScene=scene != nil && previousScene != nil && !cut
             if cut {
                 // 컷에서 이전 Vision 상태를 그대로 연결하지 않습니다. 외형 템플릿은 재탐색용으로 유지.
                 requests=tracks.map{_ in nil}
@@ -366,6 +369,7 @@ private enum ManualMosaicSequentialDecoder {
                 while state.anchorIndex<anchors.count, anchors[state.anchorIndex].time<=time+0.025 {
                     anchor=anchors[state.anchorIndex];state.anchorIndex+=1
                 }
+                let continuousTime=state.lastFrame.map{time-$0<=0.2} ?? false
                 if let lastFrame=state.lastFrame,time-lastFrame>0.2{
                     state.invalidateMotion();requests[i]=nil;unresolvedFrames[i].removeAll()
                 }
@@ -373,6 +377,7 @@ private enum ManualMosaicSequentialDecoder {
                 var found:CGRect?
                 var observation:MosaicTrackObservation = .uncertain
                 var fullMatch:CGRect?
+                var shortMiss=false
                 if let anchor,let box=MosaicGeometry.display(anchor.box,size:size,transform:transform) {
                     state.invalidateMotion();state.template=patch.descriptor(box);state.recentTemplate=state.template;state.referenceSize=box.size
                     state.lastSearch=time
@@ -418,6 +423,7 @@ private enum ManualMosaicSequentialDecoder {
                                 found=box;fullMatch=candidate
                             }else{state.invalidateMotion();unresolvedFrames[i].removeAll()}
                         case .none:
+                            shortMiss=continuousScene && continuousTime && state.exit==nil
                             if var exit=state.exit,global{
                                 observation=exit.noMatch(at:time);state.exit=exit
                             }
@@ -476,11 +482,11 @@ private enum ManualMosaicSequentialDecoder {
                 states[i]=state
                 switch observation {
                 case .visible(let box):
-                    samples[i].append(.init(time:time,box:MosaicGeometry.raw(box,size:size,transform:transform)))
+                    samples[i].append(.init(time:time,box:MosaicGeometry.raw(box,size:size,transform:transform),estimated:found==nil ? true:nil))
                 case .offscreen:
                     samples[i].append(.init(time:time,box:nil,offscreen:true))
                 case .uncertain:
-                    samples[i].append(.init(time:time,box:nil))
+                    samples[i].append(.init(time:time,box:nil,recoverable:shortMiss ? true:nil))
                 }
             }
             job.heartbeat(time)
@@ -502,7 +508,7 @@ private enum ManualMosaicSequentialDecoder {
                     let n=states[i].anchorIndex
                     return tracks[i].anchors.indices.contains(n) && tracks[i].active(at:time) && tracks[i].anchors[n].time<=time+0.025
                 }
-                guard time>=nextTime-0.000001 || due else {
+                guard dense || time>=nextTime-0.000001 || due else {
                     if time>pendingPTS{pending=buffer;pendingPTS=time}
                     return true
                 }
@@ -521,7 +527,7 @@ private enum ManualMosaicSequentialDecoder {
             let end=tracks[i].end
             if let last=samples[i].last,last.time<end {
                 let valid=lastDecodeEnd>=end-0.005 && end-last.time<=0.12
-                samples[i].append(.init(time:end,box:valid ? last.box:nil,offscreen:valid ? last.offscreen:nil))
+                samples[i].append(.init(time:end,box:valid ? last.box:nil,offscreen:valid ? last.offscreen:nil,estimated:valid ? last.estimated:nil))
             }
         }
         return ManualMosaicChunk(start:range.lowerBound,end:range.upperBound,states:states,samples:samples)
@@ -534,7 +540,7 @@ actor ManualMosaicAnalyzer {
     private var active:MosaicChunkJob<ManualMosaicChunk>?
     private let context=CIContext(options:[.cacheIntermediates:false])
 
-    func analyze(url:URL,clip:EditClip,tracks:[MosaicTrack],retryUnresolved:Bool=false,
+    func analyze(url:URL,clip:EditClip,tracks:[MosaicTrack],retryUnresolved:Bool=false,dense:Bool=false,
                  detail:@Sendable (FaceMosaicAnalysisProgress) async -> Void) async throws -> [MosaicTrack] {
         guard !working,active == nil || active?.snapshot().0 != nil,
               !tracks.isEmpty,tracks.count<=8,tracks.allSatisfy({ t in
@@ -550,14 +556,14 @@ actor ManualMosaicAnalyzer {
         for i in keyTracks.indices {keyTracks[i].appearance=nil;keyTracks[i].samples=[]}
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
         var hash=SHA256()
-        hash.update(data:Data("manual-mosaic-v3|\(url.standardizedFileURL.path)|\(bytes)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)".utf8))
+        hash.update(data:Data("manual-mosaic-v4|\(dense)|\(url.standardizedFileURL.path)|\(bytes)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)".utf8))
         hash.update(data:try encoder.encode(keyTracks))
         let handle=try FileHandle(forReadingFrom:url);defer{try? handle.close()}
         hash.update(data:try handle.read(upToCount:65536) ?? Data());try handle.seek(toOffset:UInt64(max(0,bytes-65536)))
         hash.update(data:try handle.read(upToCount:65536) ?? Data())
         let name=hash.finalize().map{String(format:"%02x",$0)}.joined()
         let root=try FileManager.default.url(for:.cachesDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
-            .appendingPathComponent("FRAME-ManualMosaic-v3",isDirectory:true)
+            .appendingPathComponent("FRAME-ManualMosaic-v4",isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         let directory=root.appendingPathComponent(name,isDirectory:true)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
@@ -634,7 +640,7 @@ actor ManualMosaicAnalyzer {
                     do{
                         job.noteStage("context")
                         let context=cpuVision ? CIContext(options:[.cacheIntermediates:false,.useSoftwareRenderer:true]):hardwareContext
-                        job.finish(.success(try await ManualMosaicSequentialDecoder.read(url:url,range:range,final:final,tracks:tracks,prior:prior,pixelFormat:format,job:job,context:context,cpuVision:cpuVision)))}
+                        job.finish(.success(try await ManualMosaicSequentialDecoder.read(url:url,range:range,final:final,tracks:tracks,prior:prior,pixelFormat:format,job:job,context:context,cpuVision:cpuVision,dense:dense)))}
                     catch{job.finish(.failure(error))}
                 }
                 do {
@@ -669,6 +675,7 @@ actor ManualMosaicAnalyzer {
               result.allSatisfy({$0.samples.contains{$0.box != nil}}) else{throw AdvancedMediaError.noSubject}
         for i in result.indices {
             result[i].samples=MosaicExitMotion.coveringReentries(result[i].samples)
+            result[i].recoverShortMisses()
         }
         await report(.finishing,upper)
         return result

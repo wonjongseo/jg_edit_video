@@ -3197,7 +3197,7 @@
 "editor.mosaic.show_original" = "Afficher l’original";
 "editor.mosaic.protected" = "Suivi incertain : protection de toute l’image";
 "editor.mosaic.preview_uncertain" = "Suivi incertain : aperçu des zones confirmées uniquement";
-"editor.mosaic.analysis_needs_review" = "Certains intervalles restent non vérifiés. Corrigez la zone ou vérifiez la vidéo originale, puis touchez la coche en haut.";
+"editor.mosaic.analysis_needs_review" = "Des intervalles restent non vérifiés après récupération. Relancez l’analyse, corrigez la zone ou approuvez après avoir vérifié tout l’intervalle original.";
 "editor.mosaic.actual_boundary" = "Les contours automatiques et les pointillés orange manuels indiquent la zone réelle. La marge initiale des nouveaux sujets est de 0 %.";
 "editor.mosaic.reset_hint" = "Efface tous les sujets et réglages. Le projet ne change qu’à la validation.";
 "editor.mosaic.auto_replace" = "Remplace les sujets du brouillon par les résultats automatiques. Les sujets actuels sont conservés jusqu’au succès.";
@@ -3248,3 +3248,10 @@
 "ui.pan_zoom_preset_limit" = "Vous pouvez enregistrer jusqu’à 50 préréglages.";
 "ui.pan_zoom_custom_curve_hint" = "Courbe personnalisée. Choisissez une courbe pour enregistrer ou modifier.";
 "ui.pan_zoom_custom_intensity_hint" = "Cadrage personnalisé. L’intensité concerne uniquement les préréglages intégrés.";
+
+"editor.mosaic.approve_review" = "Approuver la zone vérifiée";
+"editor.mosaic.approve_review_hint" = "Approuvez uniquement après avoir vérifié tout l’intervalle dans l’original et l’aperçu de la mosaïque. Le suivi ne devient pas confirmé : les sujets non vérifiés peuvent être visibles. En cas de doute, annulez puis relancez l’analyse ou corrigez la zone.";
+"editor.mosaic.gap_summary" = "%lld intervalles non vérifiés · %@ au total";
+"editor.mosaic.approved_summary" = "%lld intervalles approuvés";
+"editor.mosaic.revoke_reviews" = "Révoquer les approbations";
+"editor.mosaic.retry_gap" = "Réanalyser l’intervalle";

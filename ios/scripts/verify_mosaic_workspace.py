@@ -68,7 +68,7 @@ assert '!scrubbing && answer?.exact == true && answer?.requested==time' in works
 assert 'previewGeneration==token,original==raw' in workspace
 assert 'protectUncertain:false' in workspace and 'protectUncertain: Bool = true' in render
 assert 'coverage.uncertain && protectUncertain' in render
-assert workspace.count('applyChanges()') == 3 # 정의, 확인 버튼, 분석 완료
+assert workspace.count('applyChanges()') == 4 # 정의, 확인 버튼, 분석 완료, 구간 재분석
 assert 'guard generation==token,state==snapshot else{return}' in workspace
 assert 'hasTargets && !dirty && gaps.isEmpty' in model
 assert 'start < first.time-0.025' in model and 'end > last.time+0.025' in model
@@ -82,14 +82,14 @@ for token in ['var offscreen: Bool? = nil','case .offscreen','case .uncertain','
     assert token in model,token
 assert 'offscreen:$0.offscreen' in workspace
 assert 'case .offscreen: break' in model and 'case .uncertain: uncertain = true' in model
-for token in ['struct MosaicExitMotion','MosaicExitMotion.infer','case .ambiguous:', 'exit.noMatch(at:time)','offscreen:true','state.invalidateMotion()', 'manual-mosaic-v3','FRAME-ManualMosaic-v3','referenceSize','conflictingCandidate']:
+for token in ['struct MosaicExitMotion','MosaicExitMotion.infer','case .ambiguous:', 'exit.noMatch(at:time)','offscreen:true','state.invalidateMotion()', 'manual-mosaic-v4','FRAME-ManualMosaic-v4','referenceSize','conflictingCandidate']:
     assert token in engine,token
 assert 'markReviewedOffscreen(in:gap.start...gap.end)' in workspace
 assert 'cachedManualGaps[target]?.contains(gap)==true' in workspace
 for name in ['testMosaicOffscreenTrackCoverageAndReviewRoundTrip','testMosaicExitMotionRequiresObservedOutwardBoundaryMovement','testMosaicSequentialOffscreenExitAndReentry']:
     assert name in workflow,name
     assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift')),name
-print('QA-73 explicit offscreen observation, boundary evidence, re-entry/ambiguity, v3 cache, reviewed absence and SDK test registration: static OK; SDK/device separate.')
+print('QA-73 explicit offscreen observation, boundary evidence, re-entry/ambiguity, v4 cache, reviewed absence and SDK test registration: static OK; SDK/device separate.')
 
 # QA-77: separate semantic identity from face coverage and use one confirmation path.
 assert 'func fromDetectedFaces' in model and 'previousConfirmed && confirmed' in model
@@ -98,9 +98,20 @@ assert 'case .automatic:' in workspace and 'case .manual:analyze(automatic:false
 assert 'Button{analyze(automatic:false)}' not in workspace and 'Button{if state.set.tracks.isEmpty{analyze(automatic:true)}' not in workspace
 assert 'applied(track)?.footprint' in workspace and 'detectedFaceSelection()' in workspace
 assert r'observations.map(\.boundingBox)' in auto and 'confirmNegativeRuns' in auto
-assert 'face-mosaic-v5' in auto and 'retryUnresolved' in auto and 'retryUnresolved' in engine
+assert 'face-mosaic-v6' in auto and 'retryUnresolved' in auto and 'retryUnresolved' in engine
 assert 'recentTemplate' in engine and 'unresolvedFrames[i].reversed()' in engine
 assert 'testMosaicAutomaticObservationCoverageAndConfirmAction' in workflow
 assert 'testMosaicAutomaticObservationCoverageAndConfirmAction' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
 assert 'fix/mosaic-confirm-and-coverage' in workflow
 print('QA-77 confirm routing, automatic coverage, exact footprint, unresolved retry and real-frame recovery: static OK; SDK/device separate.')
+
+# QA-80: 제한적 보수적 복구, 구간별 재분석 및 명시적 검토 승인.
+for token in ['recoverShortMisses','recoveryEnvelope','retryWindow(for','mergeRetry','reviewedGaps','unreviewedGaps','approveReview','replaceAutomaticGap']:
+    assert token in model,token
+for token in ['func recoverGaps','retryGaps([gap])','retryUnresolved:true,detailed:true','dense:window.end-window.start<=2','mosaicApproveReviewHint','invalidateReviews:false']:
+    assert token in workspace,token
+assert 'sceneCut==false' in auto and 'recoverShortMisses' in auto
+assert 'recoverable:' in engine and 'dense:Bool=false' in engine
+assert 'testMosaicTargetedRetryRecoveryAndReviewedApproval' in workflow
+assert 'testMosaicTargetedRetryRecoveryAndReviewedApproval' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
+print('QA-80 targeted recovery, interval reanalysis, distinct review approvals: static OK; SDK/device separate.')

@@ -354,6 +354,35 @@ enum FaceMosaicSampling {
         return output
     }
 
+    // 실제 디코딩/검출은 성공했으나 1~2회만 얼굴을 놓친 경우의 좁은 보수적 가림.
+    // 장면 전환, 불완전 검출, 얼굴 수/대응 불일치, 장시간 공백은 건드리지 않습니다.
+    static func recoverShortMisses(_ input:[SubjectMotionSample])->[SubjectMotionSample] {
+        var output=input,i=1
+        while i<output.count-1 {
+            guard output[i].boxes.isEmpty,output[i].verifiedEmpty==false,output[i].sceneCut==false,
+                  output[i].incomplete != true else{i+=1;continue}
+            let start=i
+            while i<output.count,output[i].boxes.isEmpty,output[i].verifiedEmpty==false,
+                  output[i].sceneCut==false,output[i].incomplete != true {i+=1}
+            guard i<output.count,i-start<=2,output[i].sceneCut==false,
+                  output[i].time-output[start-1].time<=0.201 else{continue}
+            let a=output[start-1],b=output[i]
+            guard a.estimated != true,b.estimated != true,a.incomplete != true,b.incomplete != true,
+                  !a.boxes.isEmpty,a.boxes.count==b.boxes.count else{continue}
+            var used=Set<Int>(),boxes:[CGRect]=[]
+            for old in a.boxes {
+                let matches=b.boxes.enumerated().compactMap{ j,box in
+                    MosaicGeometry.recoveryEnvelope(old,box).map{(j,$0)}
+                }
+                guard matches.count==1,let match=matches.first,!used.contains(match.0) else{break}
+                used.insert(match.0);boxes.append(match.1)
+            }
+            guard boxes.count==a.boxes.count else{continue}
+            for n in start..<i {output[n].boxes=boxes;output[n].verifiedEmpty=nil;output[n].estimated=true}
+        }
+        return output
+    }
+
     static func isStalled(lastActivity: Double, now: Double) -> Bool {
         now-lastActivity > stallSeconds
     }
@@ -485,7 +514,7 @@ struct FaceMosaicCheckpoint: Codable {
 
 private enum FaceMosaicSequentialDecoder {
     static func read(url: URL, range: Range<Double>, final: Bool, pixelFormat: OSType,
-                     job: FaceMosaicChunkJob, context: CIContext, cpuVision: Bool) async throws -> [SubjectMotionSample] {
+                     job: FaceMosaicChunkJob, context: CIContext, cpuVision: Bool,detailed:Bool=false) async throws -> [SubjectMotionSample] {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw AdvancedMediaError.unavailable }
         let size = try await track.load(.naturalSize)
@@ -566,7 +595,7 @@ private enum FaceMosaicSequentialDecoder {
             defer { lastSampleTime = time }
             var tracked: [CGRect] = []
             var reliable = !tracks.isEmpty
-            if reliable && !FaceMosaicSampling.mustDetect(elapsed: time-lastDetection, motion: motion, hasTracks: true, reliable: true) {
+            if !detailed && reliable && !FaceMosaicSampling.mustDetect(elapsed: time-lastDetection, motion: motion, hasTracks: true, reliable: true) {
                 do {
                     try job.performVision(tracks, at: time) { try sequence.perform(tracks, on: frame) }
                     for request in tracks {
@@ -582,7 +611,7 @@ private enum FaceMosaicSequentialDecoder {
                     negativeCount = 0
                     let boxes = tracked.map(rawBox).filter { !$0.isNull && !$0.isEmpty }
                     if boxes.count == tracked.count {
-                        return SubjectMotionSample(time: time, boxes: boxes)
+                        return SubjectMotionSample(time: time, boxes: boxes,sceneCut:cut)
                     }
                     reliable = false
                 }
@@ -598,7 +627,7 @@ private enum FaceMosaicSequentialDecoder {
                 let validDetections=detected.filter{MosaicGeometry.valid(rawBox($0)) != nil}
                 let boxes=validDetections.compactMap{MosaicGeometry.valid(rawBox($0))}
                 let hadTracks = !tracks.isEmpty
-                resetTracking(validDetections)
+                resetTracking(detailed ? []:validDetections)
                 if !tracks.isEmpty {
                     do {
                         try job.performVision(tracks, at: time) { try sequence.perform(tracks, on: frame) }
@@ -611,16 +640,16 @@ private enum FaceMosaicSequentialDecoder {
                 }
                 if boxes.count != detected.count {
                     negativeCount = 0
-                    return SubjectMotionSample(time: time, boxes: boxes, discontinuity: true,incomplete:true)
+                    return SubjectMotionSample(time: time, boxes: boxes, discontinuity: true,incomplete:true,sceneCut:cut)
                 }
                 if !boxes.isEmpty {
                     negativeCount = 0
-                    return SubjectMotionSample(time: time, boxes: boxes, discontinuity: cut ? true : nil)
+                    return SubjectMotionSample(time: time, boxes: boxes, discontinuity: cut ? true : nil,sceneCut:cut)
                 }
                 // 추적이 끊긴 직후에는 음성(얼굴 없음) 검출을 신뢰하지 않는다.
                 negativeCount = (hadTracks || cut) ? 1 : negativeCount+1
                 return SubjectMotionSample(time: time, boxes: [], verifiedEmpty: negativeCount >= 3,
-                    discontinuity: (cut || hadTracks) ? true : nil)
+                    discontinuity: (cut || hadTracks) ? true : nil,sceneCut:cut)
             } catch {
                 resetTracking([]); negativeCount = 0
                 return SubjectMotionSample(time: time, boxes: [], discontinuity: true)
@@ -636,7 +665,7 @@ private enum FaceMosaicSequentialDecoder {
             }
             job.noteStage("frame.render")
             let image = CIImage(cvPixelBuffer: buffer).oriented(orientation)
-            let scale = min(1, 960/max(image.extent.width,image.extent.height))
+            let scale = min(1, (detailed ? 1440:960)/max(image.extent.width,image.extent.height))
             let resized = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             let rect = resized.extent.integral
             guard rect.width > 0, rect.height > 0,
@@ -669,7 +698,8 @@ private enum FaceMosaicSequentialDecoder {
                 }
                 pending = nil; pendingPTS = -Double.infinity
                 // 목표 격자는 누적 프레임 반올림 드리프트를 피하고 실제 검출은 PTS로 저장한다.
-                nextTime = range.lowerBound + (floor((time-range.lowerBound)/FaceMosaicSampling.sampleInterval)+1)*FaceMosaicSampling.sampleInterval
+                let interval=detailed ? 1.0/30.0:FaceMosaicSampling.sampleInterval
+                nextTime = range.lowerBound + (floor((time-range.lowerBound)/interval)+1)*interval
                 process(sample, time: time)
                 return true
             }
@@ -705,7 +735,7 @@ actor AdvancedSubjectAnalyzer {
     private let faceRenderContext = CIContext(options: [.cacheIntermediates: false])
 
     // 원본 경로/크기/수정 시각/앞뒤 콘텐츠와 분석 구간/엔진 버전으로 캐시를 격리한다.
-    private func faceCheckpointDirectory(url: URL, clip: EditClip) throws -> URL {
+    private func faceCheckpointDirectory(url: URL, clip: EditClip,detailed:Bool) throws -> URL {
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         guard let size = values.fileSize, size > 0 else { throw AdvancedMediaError.unavailable }
         let handle = try FileHandle(forReadingFrom: url)
@@ -714,11 +744,11 @@ actor AdvancedSubjectAnalyzer {
         try handle.seek(toOffset: UInt64(max(0, size-65536)))
         let last = try handle.read(upToCount: 65536) ?? Data()
         var hash = SHA256()
-        hash.update(data: Data("face-mosaic-v5|\(url.standardizedFileURL.path)|\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(clip.start)|\(clip.end)".utf8))
+        hash.update(data: Data("face-mosaic-v6|\(detailed)|\(url.standardizedFileURL.path)|\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(clip.start)|\(clip.end)".utf8))
         hash.update(data: first); hash.update(data: last)
         let name = hash.finalize().map { String(format: "%02x", $0) }.joined()
         let root = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("FRAME-FaceMosaic-v5", isDirectory: true)
+            .appendingPathComponent("FRAME-FaceMosaic-v6", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let directory = root.appendingPathComponent(name, isDirectory: true)
         // 오래된 분석을 제거하고 가장 최근 분석을 우선 보존한다. 원본/프로젝트 파일에는 접근하지 않는다.
@@ -744,7 +774,7 @@ actor AdvancedSubjectAnalyzer {
         return directory
     }
 
-    private func automaticFaces(url: URL, clip: EditClip, blur: Bool,retryUnresolved:Bool,
+    private func automaticFaces(url: URL, clip: EditClip, blur: Bool,retryUnresolved:Bool,detailed:Bool,
                                 progress: @Sendable (Double) async -> Void,
                                 detail: (@Sendable (FaceMosaicAnalysisProgress) async -> Void)?) async throws -> SubjectMotionAnalysis {
         guard !faceAnalysisRunning, activeFaceJob?.snapshot().0 != nil || activeFaceJob == nil else {
@@ -755,7 +785,7 @@ actor AdvancedSubjectAnalyzer {
         faceAnalysisRunning = true
         defer { faceAnalysisRunning = false }
         let started = ProcessInfo.processInfo.systemUptime
-        let directory = try faceCheckpointDirectory(url: url, clip: clip)
+        let directory = try faceCheckpointDirectory(url: url, clip: clip,detailed:detailed)
         let duration = clip.end-clip.start
         var samples: [SubjectMotionSample] = []
         var index = 0
@@ -818,7 +848,7 @@ actor AdvancedSubjectAnalyzer {
                         job.noteStage("context")
                         let context = cpuVision ? CIContext(options: [.cacheIntermediates: false, .useSoftwareRenderer: true]) : hardwareContext
                         let result = try await FaceMosaicSequentialDecoder.read(url: url, range: range,
-                            final: final, pixelFormat: format, job: job, context: context, cpuVision: cpuVision)
+                            final: final, pixelFormat: format, job: job, context: context, cpuVision: cpuVision,detailed:detailed)
                         job.finish(.success(result))
                     } catch { job.finish(.failure(error)) }
                 }
@@ -865,11 +895,11 @@ actor AdvancedSubjectAnalyzer {
             await report(.analyzing, position: range.upperBound)
         }
         try Task.checkCancellation()
-        samples=FaceMosaicSampling.confirmNegativeRuns(samples,rangeEnd:clip.end)
+        samples=FaceMosaicSampling.recoverShortMisses(FaceMosaicSampling.confirmNegativeRuns(samples,rangeEnd:clip.end))
         // 실제 검출 실패만 존재해도 무얼굴 성공과 섞지 않고 미확인 구간을 반환합니다.
         guard !samples.isEmpty else {throw AdvancedMediaError.unavailable}
         await report(.finishing, position: clip.end)
-        guard try faceCheckpointDirectory(url: url, clip: clip) == directory else { throw AdvancedMediaError.unavailable }
+        guard try faceCheckpointDirectory(url: url, clip: clip,detailed:detailed) == directory else { throw AdvancedMediaError.unavailable }
         // 전체 시간 범위가 확정된 이후에만 프로젝트에 적용된다.
         return SubjectMotionAnalysis(sourceFile: clip.fileName, samples: samples, strength: 0.9, padding: 0.35, blur: blur)
     }
@@ -898,9 +928,9 @@ actor AdvancedSubjectAnalyzer {
 
     func subjects(url: URL, clip: EditClip, facesOnly: Bool, blur: Bool, seed: CGRect? = nil, seeds: [CGRect] = [],
                   progress: @Sendable (Double) async -> Void,
-                  detail: (@Sendable (FaceMosaicAnalysisProgress) async -> Void)? = nil,retryUnresolved:Bool=false) async throws -> SubjectMotionAnalysis {
+                  detail: (@Sendable (FaceMosaicAnalysisProgress) async -> Void)? = nil,retryUnresolved:Bool=false,detailed:Bool=false) async throws -> SubjectMotionAnalysis {
         if facesOnly, seed == nil, seeds.isEmpty {
-            return try await automaticFaces(url: url, clip: clip, blur: blur,retryUnresolved:retryUnresolved, progress: progress, detail: detail)
+            return try await automaticFaces(url: url, clip: clip, blur: blur,retryUnresolved:retryUnresolved,detailed:detailed, progress: progress, detail: detail)
         }
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first,

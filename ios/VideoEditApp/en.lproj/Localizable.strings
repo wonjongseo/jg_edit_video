@@ -3197,7 +3197,7 @@
 "editor.mosaic.show_original" = "Show original";
 "editor.mosaic.protected" = "Tracking uncertain: full-frame protection";
 "editor.mosaic.preview_uncertain" = "Tracking uncertain: preview shows confirmed regions only";
-"editor.mosaic.analysis_needs_review" = "Some intervals could not be verified. Correct the region or review the original interval, then tap the top checkmark.";
+"editor.mosaic.analysis_needs_review" = "Some intervals remain unverified after recovery. Retry an interval, correct the region, or approve after reviewing the entire original interval.";
 "editor.mosaic.actual_boundary" = "Automatic outlines and manual orange dashed lines show the actual mosaic area. New subjects default to 0% margin.";
 "editor.mosaic.reset_hint" = "Clear all subjects and mosaic settings. The project stays unchanged until you apply.";
 "editor.mosaic.auto_replace" = "Replace draft subjects with auto-detection results. Current subjects are kept until analysis succeeds.";
@@ -3248,3 +3248,10 @@
 "ui.pan_zoom_preset_limit" = "You can save up to 50 presets.";
 "ui.pan_zoom_custom_curve_hint" = "Custom curve. Select a curve to save or change it.";
 "ui.pan_zoom_custom_intensity_hint" = "Custom framing. Intensity applies to built-in presets only.";
+
+"editor.mosaic.approve_review" = "Approve reviewed interval";
+"editor.mosaic.approve_review_hint" = "Approve only after reviewing the entire interval in both the original and mosaic preview. This does not mark tracking as successful; unverified subjects may be exposed. If unsure, cancel and retry or correct the region.";
+"editor.mosaic.gap_summary" = "%lld unverified intervals · %@ total";
+"editor.mosaic.approved_summary" = "%lld approved intervals";
+"editor.mosaic.revoke_reviews" = "Revoke review approvals";
+"editor.mosaic.retry_gap" = "Retry interval";

@@ -32,7 +32,7 @@ struct MosaicWorkspaceDraft: Identifiable {
         var result=original
         result.start=map(original.start);result.end=map(original.end)
         result.anchors=original.anchors.map{.init(time:map($0.time),box:$0.box)}
-        result.samples=original.samples.map{.init(time:map($0.time),box:$0.box,offscreen:$0.offscreen)}
+        result.samples=original.samples.map{.init(time:map($0.time),box:$0.box,offscreen:$0.offscreen,recoverable:$0.recoverable,estimated:$0.estimated)}
         return result
     }
     func sourceSet(_ set:MosaicTrackSet,owners:[UUID:UUID],segment:CompoundEditScope.Segment)->MosaicTrackSet {
@@ -40,6 +40,11 @@ struct MosaicWorkspaceDraft: Identifiable {
         var result=set
         result.tracks=set.tracks.filter{owners[$0.id]==segment.clip.id}.map{track($0,segment:segment,toSource:true)}
         result.automaticGaps=set.automaticGaps.compactMap{span in
+            let a=max(span.start,segment.offset),b=min(span.end,segment.end)
+            guard b>a else{return nil}
+            return .init(start:sourceTime(a,segment:segment),end:sourceTime(b,segment:segment))
+        }
+        result.reviewedGaps=set.reviewedGaps?.compactMap{ span in
             let a=max(span.start,segment.offset),b=min(span.end,segment.end)
             guard b>a else{return nil}
             return .init(start:sourceTime(a,segment:segment),end:sourceTime(b,segment:segment))
@@ -57,6 +62,9 @@ struct MosaicWorkspaceDraft: Identifiable {
             owners[next.id]=segment.clip.id;result.tracks.append(next)
         }
         result.automaticGaps += source.automaticGaps.map{.init(start:localTime($0.start,segment:segment),end:localTime($0.end,segment:segment))}
+        if let reviewed=source.reviewedGaps,!reviewed.isEmpty {
+            result.reviewedGaps=(result.reviewedGaps ?? [])+reviewed.map{.init(start:localTime($0.start,segment:segment),end:localTime($0.end,segment:segment))}
+        }
     }
 }
 
@@ -150,7 +158,7 @@ private struct MosaicDraftSnapshot:Equatable {
 
 private struct MosaicGapReview {
     let span:MosaicTimeSpan
-    let target:UUID? // nil: 자동 얼굴 검토, 값 있음: 특정 수동 대상의 부재 확인
+    let target:UUID? // nil: 현재 결과로 명시적 승인, 값 있음: 특정 수동 대상의 실제 부재 확인
 }
 
 struct MosaicWorkspace:View {
@@ -243,9 +251,9 @@ struct MosaicWorkspace:View {
         return state.set.tracks.filter{!$0.automatic && (draft.compound==nil || state.owners[$0.id]==owner)}.count
     }
     private static func reviewGaps(_ draft:MosaicWorkspaceDraft,set:MosaicTrackSet,owners:[UUID:UUID])->[MosaicTimeSpan] {
-        guard draft.compound != nil else{return set.gaps}
+        guard draft.compound != nil else{return set.unreviewedGaps}
         return draft.segments.flatMap{ segment in
-            draft.sourceSet(set,owners:owners,segment:segment).gaps.map{
+            draft.sourceSet(set,owners:owners,segment:segment).unreviewedGaps.map{
                 .init(start:draft.localTime($0.start,segment:segment),end:draft.localTime($0.end,segment:segment))
             }
         }
@@ -265,7 +273,7 @@ struct MosaicWorkspace:View {
     }
     private var analysisTargets:Set<UUID> {
         // 예전에 저장된 미확인 수동 추적도 불필요한 영역 수정 없이 재분석할 수 있습니다.
-        state.dirty.union(cachedManualGaps.keys)
+        state.dirty.union(cachedManualGaps.filter{_,gaps in gaps.contains{gap in cachedGaps.contains{$0.intersects(gap)}}}.keys)
     }
     private var canAnalyze:Bool {
         let ids=analysisTargets
@@ -298,10 +306,10 @@ struct MosaicWorkspace:View {
             Button(AppString.cancel.localized,role:.cancel){}
             Button(AppString.apply.localized){analyze(automatic:true)}
         } message:{Text(AppString.mosaicAutoReplace.localized)}
-        .alert((gapToClear?.target == nil ? AppString.mosaicReviewed:AppString.mosaicMarkOffscreen).localized,
+        .alert((gapToClear?.target == nil ? AppString.mosaicApproveReview:AppString.mosaicMarkOffscreen).localized,
                isPresented:Binding(get:{gapToClear != nil},set:{if !$0{gapToClear=nil}}),presenting:gapToClear){review in
             Button(AppString.cancel.localized,role:.cancel){}
-            Button((review.target == nil ? AppString.mosaicReviewed:AppString.mosaicMarkOffscreen).localized,role:.destructive){
+            Button((review.target == nil ? AppString.mosaicApproveReview:AppString.mosaicMarkOffscreen).localized,role:.destructive){
                 let gap=review.span
                 guard frameValid,original,answer?.original == true,gap.contains(actualTime),!playing,!busy else {gapToClear=nil;return}
                 if let target=review.target {
@@ -310,10 +318,17 @@ struct MosaicWorkspace:View {
                           draft.compound==nil || state.owners[target]==draft.segment(at:actualTime)?.clip.id else{gapToClear=nil;return}
                     modify{_ = $0.set.tracks[index].markReviewedOffscreen(in:gap.start...gap.end)}
                     error=cachedGaps.isEmpty ? nil:AppString.mosaicAnalysisNeedsReview.localized
-                }else{modify{$0.set.automaticGaps.removeAll{$0==gap}}}
+                }else{
+                    guard state.dirty.isEmpty,cachedGaps.contains(gap) else{gapToClear=nil;return}
+                    modify(invalidateReviews:false){value in
+                        if draft.compound==nil {_ = value.set.approveReview(gap)}
+                        else {value.set.reviewedGaps=(value.set.reviewedGaps ?? [])+[gap]}
+                    }
+                    error=cachedGaps.isEmpty ? nil:AppString.mosaicAnalysisNeedsReview.localized
+                }
                 gapToClear=nil;onReview()
             }
-        } message:{review in Text((review.target == nil ? AppString.mosaicReviewedHint:AppString.mosaicMarkOffscreenHint).localized)}
+        } message:{review in Text((review.target == nil ? AppString.mosaicApproveReviewHint:AppString.mosaicMarkOffscreenHint).localized)}
 
     }
 
@@ -555,6 +570,15 @@ struct MosaicWorkspace:View {
         return AnyView(VStack(alignment:.leading,spacing:6){
             Text(AppString.p1ReviewGaps.localized).font(.subheadline.weight(.semibold))
             Text(AppString.p1ReviewMosaic.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            if !gaps.isEmpty {
+                Text(AppString.mosaicGapSummary.format(Int64(gaps.count),gaps.reduce(0.0){$0+max(0,$1.end-$1.start)}.timeLabel))
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if let reviewed=state.set.reviewedGaps,!reviewed.isEmpty {
+                Text(AppString.mosaicApprovedSummary.format(Int64(reviewed.count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                Button(AppString.mosaicRevokeReviews.localized){modify(invalidateReviews:false){$0.set.reviewedGaps=nil}}
+                    .font(.caption)
+            }
             Canvas{ctx,size in
                 let length=max(0.001,draft.clip.end-draft.clip.start)
                 for gap in gaps{
@@ -568,15 +592,26 @@ struct MosaicWorkspace:View {
             if gaps.isEmpty{Text(AppString.p1NoGaps.localized).font(.caption)}
             LazyVStack(alignment:.leading){
                 ForEach(Array(gaps.enumerated()),id:\.offset){_,gap in
-                    Button{
-                        time=min(draft.clip.end-0.002,max(draft.clip.start,gap.start));playing=false;original=false
-                        selected=state.set.tracks.first(where:{$0.active(at:time) && $0.observation(at:time) == .uncertain})?.id ?? selected
-                        onReview()
-                    }label:{Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel).frame(minHeight:44)}
+                    VStack(alignment:.leading,spacing:4){
+                        Button{
+                            time=min(draft.clip.end-0.002,max(draft.clip.start,gap.start));playing=false;original=true
+                            selected=state.set.tracks.first(where:{$0.active(at:time) && $0.observation(at:time) == .uncertain})?.id ?? selected
+                            onReview()
+                        }label:{Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel).frame(minHeight:44)}
+                        HStack{
+                            Button{retryGaps([gap])}label:{Label(AppString.mosaicRetryGap.localized,systemImage:"arrow.clockwise")}
+                            Button{
+                                let target=min(draft.clip.end-0.002,max(draft.clip.start,(gap.start+gap.end)/2))
+                                if frameValid && original && answer?.original==true && gap.contains(actualTime) && !playing {
+                                    gapToClear = .init(span:gap,target:nil)
+                                }else{time=target;original=true;playing=false}
+                            }label:{Label(AppString.mosaicApproveReview.localized,systemImage:"checkmark.shield")}
+                        }.font(.caption).buttonStyle(.bordered).disabled(!state.dirty.isEmpty)
+                    }.padding(.vertical,4)
                 }
                 // 선택한 수동 대상에 대해서만 명시적인 부재 검토를 제공합니다.
                 if let selected,!state.dirty.contains(selected),let ownGaps=cachedManualGaps[selected] {
-                    ForEach(Array(ownGaps.enumerated()),id:\.offset){_,gap in
+                    ForEach(Array(ownGaps.filter{gap in cachedGaps.contains{$0.intersects(gap)}}.enumerated()),id:\.offset){_,gap in
                         Button{
                             let target=min(draft.clip.end-0.002,max(draft.clip.start,(gap.start+gap.end)/2))
                             if frameValid && gap.contains(actualTime) && original && answer?.original == true && !playing {
@@ -589,21 +624,16 @@ struct MosaicWorkspace:View {
                         .accessibilityIdentifier("editor.mosaic.markOffscreen")
                     }
                 }
-                ForEach(Array(state.set.automaticGaps.enumerated()),id:\.offset){_,gap in
-                    Button{
-                        let target=min(draft.clip.end-0.002,max(draft.clip.start,gap.start))
-                        // Verification is never allowed on a stale or unprepared source frame.
-                        if frameValid && gap.contains(actualTime) && original && answer?.original == true && !playing { gapToClear = .init(span:gap,target:nil) }
-                        else { time=target;original=true;playing=false }
-                    }label:{Label(AppString.mosaicReviewed.localized+" · "+(gap.start-draft.clip.start).timeLabel,systemImage:"checkmark.shield")}
-                        .font(.caption)
-                }
             }
         })
     }
 
-    private func modify(recomputeGaps:Bool=true,_ change:(inout MosaicDraftSnapshot)->Void){
+    private func modify(recomputeGaps:Bool=true,invalidateReviews:Bool=true,_ change:(inout MosaicDraftSnapshot)->Void){
         var next=state;change(&next)
+        if invalidateReviews && recomputeGaps &&
+            (next.set.tracks != state.set.tracks || next.set.automaticGaps != state.set.automaticGaps || next.dirty != state.dirty) {
+            next.set.reviewedGaps=nil
+        }
         guard next != state else{return}
         if sliderStart==nil{undo.append(state);if undo.count>30{undo.removeFirst()}}
         redo=[];state=next
@@ -706,6 +736,11 @@ struct MosaicWorkspace:View {
 
     private func confirmChanges(){
         error=nil
+        // 기존 분석에서 실패한 부분만 다시 시도합니다. 수동→자동 모드 교체는 기존 확인을 유지합니다.
+        if state.dirty.isEmpty,!cachedGaps.isEmpty,
+           !autoMode || (state.set.automatic && state.set.tracks.allSatisfy{$0.automatic}) {
+            retryGaps(cachedGaps);return
+        }
         switch confirmation {
         case .apply:applyChanges()
         case .manual:analyze(automatic:false)
@@ -728,6 +763,89 @@ struct MosaicWorkspace:View {
             applied=onApplyGroup(sets)
         }else{applied=onApply(clear ? nil:state.set)}
         if !applied{error=AppString.projectChangedDuringAnalysisAnalyzeAgain.localized}
+    }
+
+    // 각 선택 구간을 원본 PTS로 변환하고 해당 대상만 재분석합니다.
+    // 실패/취소 시에는 원래 확인 좌표·다른 구간·프로젝트를 건드리지 않습니다.
+    private func recoverGaps(_ snapshot:MosaicDraftSnapshot,requested:[MosaicTimeSpan],
+                             token:UUID) async throws -> MosaicDraftSnapshot {
+        var aggregate=MosaicTrackSet(appearance:snapshot.set.appearance)
+        var owners:[UUID:UUID]=draft.compound==nil ? snapshot.owners:[:]
+        let segments=draft.segments
+        for (segmentIndex,segment) in segments.enumerated() {
+            try Task.checkCancellation()
+            var set=draft.sourceSet(snapshot.set,owners:snapshot.owners,segment:segment)
+            let sourceRequested=requested.compactMap{ span -> MosaicTimeSpan? in
+                let lower=draft.compound==nil ? segment.clip.start:segment.offset
+                let upper=draft.compound==nil ? segment.clip.end:segment.end
+                let a=max(span.start,lower),b=min(span.end,upper)
+                guard a<=b else{return nil}
+                return .init(start:draft.sourceTime(a,segment:segment),end:draft.sourceTime(b,segment:segment))
+            }
+            let clip=segment.clip,url=draft.sourceURL(segment)
+            let detail:@Sendable (FaceMosaicAnalysisProgress) async -> Void={status in
+                let fraction=(Double(segmentIndex)+status.fraction)/Double(segments.count)
+                await MainActor.run{if generation==token {
+                    progress = .init(phase:.retrying,fraction:fraction,elapsed:status.elapsed,remaining:status.remaining)
+                }}
+            }
+            // 실제 자동 검출 미확인만 다시 전체 얼굴을 감지합니다. 수동 영역은 별도로 추적합니다.
+            let autoOnly=MosaicTrackSet(tracks:set.tracks.filter{$0.automatic},appearance:set.appearance,
+                                        automaticGaps:set.automaticGaps,automatic:set.automatic,reviewedGaps:set.reviewedGaps)
+            for gap in autoOnly.unreviewedGaps where sourceRequested.contains(where:{$0.intersects(gap)}) {
+                try Task.checkCancellation()
+                var window=clip
+                window.start=max(0,gap.start-0.3)
+                window.end=min(max(clip.end,clip.sourceDuration),gap.end+0.3)
+                guard window.end>window.start else{continue}
+                do {
+                    let raw=try await AdvancedSubjectAnalyzer.shared.subjects(url:url,clip:window,facesOnly:true,
+                        blur:set.appearance.blur,progress:{_ in},detail:detail,retryUnresolved:true,detailed:true)
+                    let detected=MosaicTrackSet.fromDetectedFaces(raw,range:window.start...window.end,appearance:set.appearance)
+                    _=set.replaceAutomaticGap(gap,with:detected)
+                }catch is CancellationError{throw CancellationError()}
+                catch{/* 실패 구간은 보존하고 다음 구간을 검사합니다. */}
+            }
+            for i in set.tracks.indices where !set.tracks[i].automatic {
+                let originalTrack=set.tracks[i]
+                let localGaps=originalTrack.gaps.map{MosaicTimeSpan(start:$0.lowerBound,end:$0.upperBound)}
+                for gap in localGaps where sourceRequested.contains(where:{$0.intersects(gap)}) {
+                    try Task.checkCancellation()
+                    guard !(set.reviewedGaps?.contains{$0.covers(gap)} ?? false),
+                          let window=set.tracks[i].retryWindow(for:gap) else{continue}
+                    do {
+                        let output=try await ManualMosaicAnalyzer.shared.analyze(url:url,clip:clip,tracks:[window],
+                            retryUnresolved:true,dense:window.end-window.start<=2){status in await detail(status)}
+                        if let recovered=output.first {set.tracks[i].mergeRetry(recovered,in:gap)}
+                    }catch is CancellationError{throw CancellationError()}
+                    catch{/* 실제 분석 실패는 미확인 그대로 둡니다. */}
+                }
+            }
+            draft.append(set,segment:segment,to:&aggregate,owners:&owners)
+        }
+        return MosaicDraftSnapshot(set:aggregate,dirty:snapshot.dirty,owners:owners)
+    }
+
+    private func retryGaps(_ gaps:[MosaicTimeSpan]){
+        guard !busy,state.dirty.isEmpty,!gaps.isEmpty,gaps.allSatisfy({cachedGaps.contains($0)}) else{return}
+        playing=false;correcting=nil;error=nil;progress=nil
+        let token=UUID();generation=token
+        let snapshot=state
+        task=Task{@MainActor in
+            defer{if generation==token{task=nil;progress=nil}}
+            do {
+                let next=try await recoverGaps(snapshot,requested:gaps,token:token)
+                try Task.checkCancellation()
+                guard generation==token,state==snapshot else{return}
+                modify(invalidateReviews:false){$0=next};original=false
+                if selectedIndex==nil{selected=state.set.tracks.first?.id}
+                if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:!next.set.tracks.isEmpty,dirty:false,gaps:cachedGaps){
+                    task=nil;progress=nil;applyChanges()
+                } else if cachedGaps.isEmpty {error=AppString.p1NoSubject.localized}
+                else{error=AppString.mosaicAnalysisNeedsReview.localized}
+            }catch is CancellationError{}
+            catch{if generation==token{self.error=error.localizedDescription}}
+        }
     }
 
     private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;progress=nil}
@@ -775,6 +893,18 @@ struct MosaicWorkspace:View {
                         next.set.tracks=next.set.tracks.map{replacements[$0.id] ?? $0}
                         next.dirty.subtract(replacements.keys)
                     }
+                }
+                try Task.checkCancellation()
+                // 일반 분석 후 짧고 제한된 실패만 자동으로 한 번 더 실제 프레임 검출.
+                // 긴 미확인 구간은 구간별 재시도 버튼으로 선택할 수 있습니다.
+                let firstGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners)
+                var budget=12.0,short:[MosaicTimeSpan]=[]
+                for gap in firstGaps where gap.end-gap.start<=0.5 && short.count<16 {
+                    let cost=gap.end-gap.start+0.6
+                    if cost<=budget {short.append(gap);budget-=cost}
+                }
+                if !short.isEmpty,next.dirty.isEmpty {
+                    next=try await recoverGaps(next,requested:short,token:token)
                 }
                 try Task.checkCancellation()
                 guard generation==token,state==snapshot else{return}

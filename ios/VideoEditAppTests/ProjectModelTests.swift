@@ -9726,6 +9726,76 @@ extension ProjectModelTests {
         XCTAssertEqual(ambiguous.samples[3].observation,.uncertain)
     }
 
+    func testMosaicTargetedRetryRecoveryAndReviewedApproval() throws {
+        let a=CGRect(x:0.2,y:0.3,width:0.15,height:0.2),b=a.offsetBy(dx:0.01,dy:0)
+        let style=MosaicAppearance(blur:true,ellipse:false,strength:0.7,padding:0,boundedSelection:true)
+        var track=MosaicTrack(start:0,end:0.4,anchors:[.init(time:0,box:a)],
+            samples:[.init(time:0,box:a),.init(time:0.1,box:nil,recoverable:true),
+                     .init(time:0.2,box:b),.init(time:0.3,box:nil),.init(time:0.4,box:b)],appearance:style)
+        track.recoverShortMisses()
+        XCTAssertEqual(track.samples[1].estimated,true)
+        XCTAssertTrue(try XCTUnwrap(track.samples[1].box).contains(a.union(b)))
+        XCTAssertEqual(track.samples[3].observation,.uncertain)
+        var set=MosaicTrackSet(tracks:[track],appearance:.manualDefaults)
+        let gap=try XCTUnwrap(set.unreviewedGaps.first)
+        XCTAssertEqual(gap.start,0.2,accuracy:0.000001)
+        XCTAssertEqual(gap.end,0.4,accuracy:0.000001)
+        XCTAssertFalse(set.approveReview(.init(start:0,end:0.4)))
+        XCTAssertTrue(set.coverage(at:0.3).uncertain)
+        XCTAssertTrue(set.approveReview(gap))
+        XCTAssertFalse(set.gaps.isEmpty)
+        XCTAssertTrue(set.unreviewedGaps.isEmpty)
+        XCTAssertFalse(set.coverage(at:0.3).uncertain)
+        XCTAssertTrue(set.coverage(at:0.3,pendingAnchors:[track.id]).uncertain)
+        XCTAssertEqual(set.tracks[0].samples[3].observation,.uncertain)
+        let restored=try JSONDecoder().decode(MosaicTrackSet.self,from:JSONEncoder().encode(set))
+        XCTAssertEqual(restored,set)
+        XCTAssertEqual(restored.clipped(to:0.25...0.35).reviewedGaps,[.init(start:0.25,end:0.35)])
+        var other=MosaicTrackSet(tracks:[track],appearance:.manualDefaults,
+            automaticGaps:[.init(start:0.7,end:0.9)])
+        XCTAssertTrue(other.approveReview(gap))
+        XCTAssertTrue(other.coverage(at:0.8).uncertain)
+        XCTAssertEqual(other.unreviewedGaps.count,1)
+        var retry=try XCTUnwrap(track.retryWindow(for:gap))
+        XCTAssertEqual(retry.start,0.2,accuracy:0.000001)
+        XCTAssertEqual(retry.end,0.4,accuracy:0.000001)
+        retry.samples=[.init(time:0.2,box:a),.init(time:0.3,box:b),.init(time:0.4,box:a)]
+        let original=track
+        track.mergeRetry(retry,in:gap)
+        XCTAssertTrue(track.gaps.isEmpty)
+        XCTAssertEqual(track.id,original.id)
+        XCTAssertEqual(track.appearance,style)
+        XCTAssertEqual(track.samples[0],original.samples[0])
+        XCTAssertEqual(track.samples[2],original.samples[2])
+        XCTAssertEqual(track.samples[4],original.samples[4])
+        let observed:[SubjectMotionSample]=[
+            .init(time:0,boxes:[a],sceneCut:false),
+            .init(time:0.07,boxes:[],verifiedEmpty:false,sceneCut:false),
+            .init(time:0.14,boxes:[b],sceneCut:false)]
+        XCTAssertEqual(FaceMosaicSampling.recoverShortMisses(observed)[1].estimated,true)
+        var cut=observed;cut[1].sceneCut=true
+        XCTAssertTrue(FaceMosaicSampling.recoverShortMisses(cut)[1].boxes.isEmpty)
+        var failure=observed;failure[1].incomplete=true
+        XCTAssertTrue(FaceMosaicSampling.recoverShortMisses(failure)[1].boxes.isEmpty)
+        var distant=observed;distant[2].time=0.5
+        XCTAssertTrue(FaceMosaicSampling.recoverShortMisses(distant)[1].boxes.isEmpty)
+        var automatic=original
+        automatic.automatic=true;automatic.samples=[.init(time:0,box:a),.init(time:0.1,box:a),
+            .init(time:0.2,box:nil),.init(time:0.3,box:b),.init(time:0.4,box:b)]
+        let untouched=MosaicTrack(start:0,end:0.4,samples:track.samples,appearance:style)
+        var autoSet=MosaicTrackSet(tracks:[automatic,untouched],appearance:style,automatic:true)
+        let autoGap=try XCTUnwrap(autoSet.gaps.first)
+        let newTrack=MosaicTrack(start:0.1,end:0.3,samples:[.init(time:0.1,box:a),
+            .init(time:0.2,box:b),.init(time:0.3,box:b)],automatic:true)
+        XCTAssertTrue(autoSet.replaceAutomaticGap(autoGap,with:MosaicTrackSet(tracks:[newTrack],appearance:style,automatic:true)))
+        XCTAssertTrue(autoSet.gaps.isEmpty)
+        XCTAssertEqual(autoSet.tracks.first(where:{$0.id==untouched.id}),untouched)
+        XCTAssertEqual(autoSet.coverage(at:0.05).regions.count,2)
+        XCTAssertEqual(autoSet.coverage(at:0.35).regions.count,2)
+        XCTAssertNotNil(MosaicExitMotion.infer(previous:CGRect(x:0.9765,y:0.3,width:0.021,height:0.2),
+            current:CGRect(x:0.979,y:0.3,width:0.021,height:0.2),previousTime:0,time:0.066))
+    }
+
     func testMosaicExitMotionRequiresObservedOutwardBoundaryMovement() throws {
         let previous=CGRect(x:0.80,y:0.3,width:0.17,height:0.24)
         let edge=CGRect(x:0.91,y:0.3,width:0.09,height:0.24)

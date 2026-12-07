@@ -3197,7 +3197,7 @@
 "editor.mosaic.show_original" = "Ver original";
 "editor.mosaic.protected" = "Seguimiento incierto: protección de toda la imagen";
 "editor.mosaic.preview_uncertain" = "Seguimiento incierto: vista previa solo de zonas confirmadas";
-"editor.mosaic.analysis_needs_review" = "No se pudieron verificar algunos intervalos. Corrige la región o revisa el vídeo original y toca la marca superior.";
+"editor.mosaic.analysis_needs_review" = "Quedan intervalos sin verificar tras la recuperación. Reanaliza un intervalo, corrige la zona o aprueba después de revisar todo el intervalo original.";
 "editor.mosaic.actual_boundary" = "Los contornos automáticos y las líneas naranjas discontinuas manuales muestran el área real. Los nuevos objetos tienen un margen inicial del 0 %.";
 "editor.mosaic.reset_hint" = "Borra todos los sujetos y ajustes. El proyecto no cambia hasta aplicar.";
 "editor.mosaic.auto_replace" = "Sustituye los sujetos del borrador con resultados automáticos. Se conservan hasta que el análisis termine correctamente.";
@@ -3248,3 +3248,10 @@
 "ui.pan_zoom_preset_limit" = "Puedes guardar hasta 50 ajustes.";
 "ui.pan_zoom_custom_curve_hint" = "Curva personalizada. Selecciona una curva para guardar o cambiar.";
 "ui.pan_zoom_custom_intensity_hint" = "Encuadre personalizado. La intensidad solo se aplica a los ajustes integrados.";
+
+"editor.mosaic.approve_review" = "Aprobar intervalo revisado";
+"editor.mosaic.approve_review_hint" = "Aprueba solo tras revisar todo el intervalo en el original y la vista de mosaico. No confirma el éxito del seguimiento; los sujetos no verificados pueden quedar expuestos. En caso de duda, cancela y reintenta o corrige la zona.";
+"editor.mosaic.gap_summary" = "%lld intervalos sin verificar · %@ en total";
+"editor.mosaic.approved_summary" = "%lld intervalos aprobados";
+"editor.mosaic.revoke_reviews" = "Revocar aprobaciones";
+"editor.mosaic.retry_gap" = "Reanalizar intervalo";

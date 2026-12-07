@@ -12654,5 +12654,29 @@
   "ui.pan_zoom_custom_intensity_hint": {
     "key": "ui.pan_zoom_custom_intensity_hint",
     "member": "panZoomCustomIntensityHint"
+  },
+  "editor.mosaic.approve_review": {
+    "key": "editor.mosaic.approve_review",
+    "member": "mosaicApproveReview"
+  },
+  "editor.mosaic.approve_review_hint": {
+    "key": "editor.mosaic.approve_review_hint",
+    "member": "mosaicApproveReviewHint"
+  },
+  "editor.mosaic.gap_summary": {
+    "key": "editor.mosaic.gap_summary",
+    "member": "mosaicGapSummary"
+  },
+  "editor.mosaic.approved_summary": {
+    "key": "editor.mosaic.approved_summary",
+    "member": "mosaicApprovedSummary"
+  },
+  "editor.mosaic.revoke_reviews": {
+    "key": "editor.mosaic.revoke_reviews",
+    "member": "mosaicRevokeReviews"
+  },
+  "editor.mosaic.retry_gap": {
+    "key": "editor.mosaic.retry_gap",
+    "member": "mosaicRetryGap"
   }
 }

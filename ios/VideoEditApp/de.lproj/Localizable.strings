@@ -3197,7 +3197,7 @@
 "editor.mosaic.show_original" = "Original anzeigen";
 "editor.mosaic.protected" = "Tracking unsicher: Vollbildschutz";
 "editor.mosaic.preview_uncertain" = "Tracking unbestätigt: Vorschau nur bestätigter Bereiche";
-"editor.mosaic.analysis_needs_review" = "Einige Abschnitte konnten nicht bestätigt werden. Korrigieren Sie den Bereich oder prüfen Sie das Original und tippen Sie oben auf das Häkchen.";
+"editor.mosaic.analysis_needs_review" = "Nach der Wiederherstellung bleiben ungeprüfte Abschnitte. Analysieren Sie den Abschnitt erneut, korrigieren Sie den Bereich oder geben Sie ihn nach vollständiger Prüfung des Originals frei.";
 "editor.mosaic.actual_boundary" = "Automatische Umrisse und manuelle orange gestrichelte Linien zeigen den tatsächlichen Bereich. Neue Motive haben standardmäßig 0 % Rand.";
 "editor.mosaic.reset_hint" = "Alle Motive und Einstellungen löschen. Das Projekt bleibt bis zur Bestätigung unverändert.";
 "editor.mosaic.auto_replace" = "Ersetzt Entwurfsmotive durch automatische Ergebnisse. Bestehende Motive bleiben bis zum erfolgreichen Abschluss erhalten.";
@@ -3248,3 +3248,10 @@
 "ui.pan_zoom_preset_limit" = "Bis zu 50 Vorgaben können gespeichert werden.";
 "ui.pan_zoom_custom_curve_hint" = "Benutzerkurve. Wähle eine Kurve zum Speichern oder Ändern.";
 "ui.pan_zoom_custom_intensity_hint" = "Eigener Ausschnitt. Stärke gilt nur für integrierte Vorgaben.";
+
+"editor.mosaic.approve_review" = "Geprüften Abschnitt freigeben";
+"editor.mosaic.approve_review_hint" = "Geben Sie nur frei, nachdem Sie den gesamten Abschnitt im Original und in der Mosaikvorschau geprüft haben. Das Tracking gilt dadurch nicht als erfolgreich; ungeprüfte Motive können sichtbar sein. Im Zweifel abbrechen und erneut analysieren oder den Bereich korrigieren.";
+"editor.mosaic.gap_summary" = "%lld ungeprüfte Abschnitte · insgesamt %@";
+"editor.mosaic.approved_summary" = "%lld freigegebene Abschnitte";
+"editor.mosaic.revoke_reviews" = "Freigaben widerrufen";
+"editor.mosaic.retry_gap" = "Abschnitt erneut analysieren";

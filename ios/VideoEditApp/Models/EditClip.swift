@@ -218,6 +218,8 @@ struct SubjectMotionSample: Codable, Equatable, Sendable {
     var discontinuity: Bool? = nil
     // 유효 얼굴 일부와 불완전한 관측을 동시에 보존합니다.
     var incomplete: Bool? = nil
+    var estimated: Bool? = nil
+    var sceneCut: Bool? = nil
 }
 
 struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
@@ -284,7 +286,7 @@ struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
 
     func reviewGaps(in range: ClosedRange<Double>) -> [ClosedRange<Double>] {
         guard range.lowerBound.isFinite, range.upperBound.isFinite else { return [] }
-        if let mosaicTracks { return mosaicTracks.gaps.compactMap { span in
+        if let mosaicTracks { return mosaicTracks.unreviewedGaps.compactMap { span in
             let a = max(range.lowerBound,span.start), b = min(range.upperBound,span.end)
             return a <= b ? a...b : nil
         } }
