@@ -26,8 +26,11 @@ for required in ("let selectedPreset = settings.selectedPreset",
                  "PanZoomPresetButton(preset:preset,selected:selectedPreset == preset)",
                  "EditorRecentUsage.prioritized"):
     assert required in panel, required
-assert "next.choose(preset,intensity:intensity); updatePanZoom(next)" in callbacks
-assert "next.exchangeEndpoints(); updatePanZoom(next)" in callbacks
+actions = view.split("enum PanZoomBrowserAction {",1)[1].split("private struct PanZoomPresetButton",1)[0]
+assert "next.choose(preset,intensity:intensity)" in actions
+assert "next.exchangeEndpoints()" in actions
+assert "action.applying(to:settings,in:draft)" in callbacks
+assert "updatePanZoom(next)" in callbacks
 assert "panZoomSettings = settings" in view.split("func updatePanZoom", 1)[1].split("var panZoomPanel", 1)[0]
 assert "func testPanZoomPresetSelectionMatchesFramingAndRoundTrip" in tests
 assert "fix/pan-zoom-preset-selection" in workflow

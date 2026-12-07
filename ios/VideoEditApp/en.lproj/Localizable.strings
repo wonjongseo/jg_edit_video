@@ -3241,8 +3241,9 @@
 "ui.pan_zoom_gentle" = "Gentle";
 "ui.pan_zoom_normal" = "Normal";
 "ui.pan_zoom_strong" = "Strong";
+"ui.pan_zoom_exchange_endpoints" = "Swap start and end";
 "ui.pan_zoom_remove" = "Remove Pan & Zoom";
-"ui.pan_zoom_removed_hint" = "Pan & Zoom removed. Choose a preset to apply it again.";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom reset. Choose a preset to apply it again.";
 "ui.pan_zoom_save_current" = "Save current A/B framing";
 "ui.pan_zoom_empty_presets" = "No saved framings.";
 "ui.pan_zoom_preset_limit" = "You can save up to 50 presets.";

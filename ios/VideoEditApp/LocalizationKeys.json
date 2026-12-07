@@ -12627,6 +12627,10 @@
     "key": "ui.pan_zoom_strong",
     "member": "panZoomStrong"
   },
+  "ui.pan_zoom_exchange_endpoints": {
+    "key": "ui.pan_zoom_exchange_endpoints",
+    "member": "panZoomExchangeEndpoints"
+  },
   "ui.pan_zoom_remove": {
     "key": "ui.pan_zoom_remove",
     "member": "panZoomRemove"

@@ -1879,6 +1879,7 @@ extension AppString {
     static let panZoomDownLeft = AppString("ui.pan_zoom_down_left")
     static let panZoomDownRight = AppString("ui.pan_zoom_down_right")
     static let panZoomEmptyPresets = AppString("ui.pan_zoom_empty_presets")
+    static let panZoomExchangeEndpoints = AppString("ui.pan_zoom_exchange_endpoints")
     static let panZoomGentle = AppString("ui.pan_zoom_gentle")
     static let panZoomNormal = AppString("ui.pan_zoom_normal")
     static let panZoomPresetLimit = AppString("ui.pan_zoom_preset_limit")

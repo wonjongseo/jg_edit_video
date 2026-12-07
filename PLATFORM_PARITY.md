@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## QA-82 — Pan & Zoom 조작 명칭 및 최근 사용 (v1.1.148)
+
+- Apple 공통(iPhone/iPad/Mac Catalyst) 코드와 7개 언어 반영, 기존 18종 및 구도 기반 선택·저장/Undo 보호. 정적 회귀 통과, iPhone/iPad SDK CI 등록 및 기기 검수 별도. Android 기존 보류.
+
 ## QA-81 — 녹음 기반 효과음 전량 교체 (v1.1.147)
 
 - Apple iPhone/iPad/Mac Catalyst 공통 번들 카탈로그·검색·미리 듣기/삽입·기존 파일 보존 코드 적용. Full 200/Lite 30, 11개 카테고리, 7개 언어. 레거시 효과음은 신규 추가/탐색 불가.

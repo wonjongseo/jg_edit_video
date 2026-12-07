@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-08 — QA-82 Pan & Zoom 조작 명칭 및 최근 사용
+
+- 기준 main `12cd521`(QA-81 녹음 효과음 포함). Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3,172 키 및 QA-76/78/82 계약 통과. 신규 모델 XCTest `testQA82PanZoomExchangeDoesNotRecordRecentPreset` 및 기존 좁은/넓은 화면 호스트 테스트 iPhone/iPad CI 등록. Apple SDK/실기기 및 영상 출력 미실행.
+- Google 검수 시트 15 #8 F:I 갱신, A:E·5개 상태 드롭다운·WRAP 및 신규 값 API 재조회 일치. 기존 상태 미검증 보존, 실제 Google 화면 렌더 미확인.
+
 ## 2026-12-07 — QA-81 녹음 효과음 전량 교체
 
 - 원격 main `8fb8c88` (QA-80 모자이크 구간 복구 및 검토 승인 포함) 기반. 공식 FSD50K 메타데이터와 원본 아카이브 해시 대조, CC0 원본 200개, 독립 ID·파일명·SHA-256, 11개 카테고리·7개 언어, Lite 30개 동일 바이트 및 제외 파일 미포함 확인. Full 음원 13.96 MiB, Lite 1.58 MiB.

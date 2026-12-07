@@ -3241,8 +3241,9 @@
 "ui.pan_zoom_gentle" = "약하게";
 "ui.pan_zoom_normal" = "보통";
 "ui.pan_zoom_strong" = "강하게";
+"ui.pan_zoom_exchange_endpoints" = "시작·종료점 교환";
 "ui.pan_zoom_remove" = "Pan & Zoom 제거";
-"ui.pan_zoom_removed_hint" = "Pan & Zoom을 제거했습니다. 새 프리셋을 선택하면 다시 적용됩니다.";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom을 초기화했습니다. 프리셋을 선택하면 다시 적용됩니다.";
 "ui.pan_zoom_save_current" = "현재 A/B 구도 저장";
 "ui.pan_zoom_empty_presets" = "저장된 구도가 없습니다.";
 "ui.pan_zoom_preset_limit" = "최대 50개까지 저장할 수 있습니다.";

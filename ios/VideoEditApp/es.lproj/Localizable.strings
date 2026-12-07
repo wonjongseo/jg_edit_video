@@ -3241,8 +3241,9 @@
 "ui.pan_zoom_gentle" = "Suave";
 "ui.pan_zoom_normal" = "Normal";
 "ui.pan_zoom_strong" = "Fuerte";
+"ui.pan_zoom_exchange_endpoints" = "Intercambiar inicio y fin";
 "ui.pan_zoom_remove" = "Quitar Pan & Zoom";
-"ui.pan_zoom_removed_hint" = "Pan & Zoom eliminado. Elige un ajuste para volver a aplicarlo.";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom restablecido. Elige un ajuste para volver a aplicarlo.";
 "ui.pan_zoom_save_current" = "Guardar encuadre A/B actual";
 "ui.pan_zoom_empty_presets" = "No hay encuadres guardados.";
 "ui.pan_zoom_preset_limit" = "Puedes guardar hasta 50 ajustes.";
