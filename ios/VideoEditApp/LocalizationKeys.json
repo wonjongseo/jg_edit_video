@@ -12471,6 +12471,14 @@
     "key": "editor.mosaic.auto_replace",
     "member": "mosaicAutoReplace"
   },
+  "editor.mosaic.mark_offscreen": {
+    "key": "editor.mosaic.mark_offscreen",
+    "member": "mosaicMarkOffscreen"
+  },
+  "editor.mosaic.mark_offscreen_hint": {
+    "key": "editor.mosaic.mark_offscreen_hint",
+    "member": "mosaicMarkOffscreenHint"
+  },
   "editor.mosaic.reviewed": {
     "key": "editor.mosaic.reviewed",
     "member": "mosaicReviewed"

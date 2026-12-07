@@ -3201,6 +3201,8 @@
 "editor.mosaic.actual_boundary" = "La ligne orange en pointillés indique la zone réelle de mosaïque. Les nouvelles sélections manuelles ont une marge initiale de 0 %.";
 "editor.mosaic.reset_hint" = "Efface tous les sujets et réglages. Le projet ne change qu’à la validation.";
 "editor.mosaic.auto_replace" = "Remplace les sujets du brouillon par les résultats automatiques. Les sujets actuels sont conservés jusqu’au succès.";
+"editor.mosaic.mark_offscreen" = "Marquer le sujet hors champ";
+"editor.mosaic.mark_offscreen_hint" = "Marquez uniquement après avoir vérifié dans la vidéo originale que le sujet est absent de tout l’intervalle non vérifié. Les zones confirmées restent inchangées. Un marquage incorrect peut exposer le sujet.";
 "editor.mosaic.reviewed" = "Marquer la zone automatique vérifiée";
 "editor.mosaic.reviewed_hint" = "Retirez la protection globale seulement après vérification de tout l’intervalle avec l’original et confirmation que tous les sujets sont couverts ou absents. Des visages non vérifiés peuvent apparaître.";
 "editor.mosaic.target_limit" = "Jusqu’à 8 sujets manuels. Vers la fin, choisissez une image précédente.";

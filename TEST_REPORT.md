@@ -1,5 +1,12 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-73
+
+- 기준 main f203afd(QA-72 포함). 사용자 보고: 대상이 화면 밖에 나간 뒤 재등장하는 수동 분석에서 미확인 구간 경고로 자동 적용 차단. 이탈 관측 별도 모델, 경계 방향 근거 및 부분 재탐색, 재등장 직전 보정, 원본 확인 기반 선택 대상 부재 표시, 기존 v1 캐시 격리 구현. 모델·픽셀·4방향·실제 영상 fixture·저장 복원 XCTest 등록. 합성 외형 검색의 독립 Python 산술 확인으로 촘촘한 후보 격자 개선(AVFoundation·Vision 실제 실행 아님). Linux 정적 검사와 SDK/사용자 영상 실기기 실행·재인식 품질/시간 측정은 구분.
+
+- Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3140개 UI 키, QA-73 정적 계약 통과. Apple SDK 없음: 등록한 XCTest/실기기 미실행.
+- Sheets 17 #2/#3/#4/#6/#8/#12/#13 F:I 갱신, 값과 A:E 불변·5개 상태 드롭다운·WRAP 재조회 검증; 화면 렌더링 검수 별도.
+
 ## 2026-12-07 — QA-72
 
 - 기준 main 02b0640 및 승인된 QA-71 d9afa3a. 일반 재생바 디자인 변경·중앙 정렬 및 시간 상시 표시, 아이콘/줌 fallback·키프레임 및 접근성 기존 동작 유지. Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3138 UI 키, QA-72 폭 산술 6404개 조합 통과.

@@ -3201,6 +3201,8 @@
 "editor.mosaic.actual_boundary" = "Die orange gestrichelte Linie zeigt den tatsächlichen Mosaikbereich. Neue manuelle Auswahlen haben standardmäßig 0 % Rand.";
 "editor.mosaic.reset_hint" = "Alle Motive und Einstellungen löschen. Das Projekt bleibt bis zur Bestätigung unverändert.";
 "editor.mosaic.auto_replace" = "Ersetzt Entwurfsmotive durch automatische Ergebnisse. Bestehende Motive bleiben bis zum erfolgreichen Abschluss erhalten.";
+"editor.mosaic.mark_offscreen" = "Motiv außerhalb des Bildes markieren";
+"editor.mosaic.mark_offscreen_hint" = "Nur markieren, wenn Sie im Original geprüft haben, dass das Motiv im gesamten ungeprüften Abschnitt fehlt. Bestätigte Mosaikbereiche bleiben unverändert. Falsches Markieren kann das Motiv offenlegen.";
 "editor.mosaic.reviewed" = "Automatische Lücke als geprüft markieren";
 "editor.mosaic.reviewed_hint" = "Vollbildschutz erst nach Prüfung des gesamten Intervalls am Original entfernen, wenn alle Motive abgedeckt oder nicht vorhanden sind. Ungeprüfte Gesichter könnten sichtbar sein.";
 "editor.mosaic.target_limit" = "Bis zu 8 manuelle Motive. Am Ende ein früheres Bild wählen.";

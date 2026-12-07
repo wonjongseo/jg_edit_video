@@ -3201,6 +3201,8 @@
 "editor.mosaic.actual_boundary" = "橙色虚线表示实际马赛克范围。新建手动选区的默认边距为 0%。";
 "editor.mosaic.reset_hint" = "清除所有目标和设置。应用前不会更改项目。";
 "editor.mosaic.auto_replace" = "用自动检测结果替换草稿目标。分析成功前保留现有目标。";
+"editor.mosaic.mark_offscreen" = "标记为目标在画面外";
+"editor.mosaic.mark_offscreen_hint" = "仅在检查原始视频并确认该目标在整个未确认区间都不在画面中时标记。已确认的马赛克区域保持不变。错误标记可能导致目标暴露。";
 "editor.mosaic.reviewed" = "标记自动检测失败区间已检查";
 "editor.mosaic.reviewed_hint" = "仅在与原始视频比较并检查整个区间，确认无需遮挡或目标均已遮挡后解除全画面保护。未检查的人脸可能暴露。";
 "editor.mosaic.target_limit" = "最多手动指定 8 个目标。视频末尾请选择更早的帧。";

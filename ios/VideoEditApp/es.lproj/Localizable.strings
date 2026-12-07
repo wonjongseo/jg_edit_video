@@ -3201,6 +3201,8 @@
 "editor.mosaic.actual_boundary" = "La línea naranja discontinua muestra el área real del mosaico. Las nuevas selecciones manuales tienen un margen inicial del 0 %.";
 "editor.mosaic.reset_hint" = "Borra todos los sujetos y ajustes. El proyecto no cambia hasta aplicar.";
 "editor.mosaic.auto_replace" = "Sustituye los sujetos del borrador con resultados automáticos. Se conservan hasta que el análisis termine correctamente.";
+"editor.mosaic.mark_offscreen" = "Marcar sujeto fuera de cuadro";
+"editor.mosaic.mark_offscreen_hint" = "Marca solo tras revisar el original y confirmar que el sujeto no aparece durante todo el intervalo sin verificar. Las zonas confirmadas se conservan. Una marca incorrecta puede dejar el sujeto visible.";
 "editor.mosaic.reviewed" = "Marcar intervalo automático revisado";
 "editor.mosaic.reviewed_hint" = "Retira la protección global solo tras revisar todo el intervalo con el original y confirmar que no hay sujetos sin cubrir. Podrían quedar rostros expuestos.";
 "editor.mosaic.target_limit" = "Hasta 8 sujetos manuales. Cerca del final, elige un fotograma anterior.";

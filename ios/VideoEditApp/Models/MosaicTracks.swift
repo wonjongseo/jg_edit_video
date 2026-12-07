@@ -36,10 +36,23 @@ struct MosaicAnchor: Codable, Equatable, Sendable {
     var box: CGRect
 }
 
+enum MosaicTrackObservation: Equatable, Sendable {
+    case visible(CGRect)
+    case offscreen
+    case uncertain
+}
+
 struct MosaicTrackSample: Codable, Equatable, Sendable {
     var time: Double
-    // nil: 추적 불확실. 삭제/적용하지 않는 시간과는 다른 상태입니다.
     var box: CGRect?
+    // 기존 nil은 미확인 상태입니다. 이탈 근거를 얻은 관측만 명시적으로 화면 밖으로 기록합니다.
+    var offscreen: Bool? = nil
+
+    var observation: MosaicTrackObservation {
+        if let box, let valid = MosaicGeometry.valid(box), offscreen != true { return .visible(valid) }
+        if box == nil && offscreen == true { return .offscreen }
+        return .uncertain
+    }
 }
 
 struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
@@ -55,25 +68,37 @@ struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
         time.isFinite && time >= start - 0.000001 && time <= end + 0.000001
     }
 
-    func box(at time: Double, conservative: Bool = true) -> CGRect? {
+    func observation(at time: Double, conservative: Bool = true) -> MosaicTrackObservation {
         guard active(at: time), let first = samples.first, let last = samples.last,
-              time >= first.time - 0.025, time <= last.time + 0.025 else { return nil }
-        if time <= first.time { return first.box }
-        if time >= last.time { return last.box }
+              time >= first.time - 0.025, time <= last.time + 0.025 else { return .uncertain }
+        if time <= first.time { return first.observation }
+        if time >= last.time { return last.observation }
         var low = 0, high = samples.count-1
         while low < high {
             let mid = (low+high)/2
             if samples[mid].time < time { low = mid+1 } else { high = mid }
         }
         let b = samples[low], a = samples[max(0,low-1)]
-        if abs(b.time-time) < 0.000001 { return b.box }
-        guard b.time-a.time <= 0.2, let x = a.box, let y = b.box else { return nil }
-        // 같은 관측은 합집합 재계산의 반올림 오차 없이 그대로 보존합니다.
-        if x == y { return x }
-        if conservative { return x.union(y) }
-        let t = CGFloat(min(1,max(0,(time-a.time)/max(0.000001,b.time-a.time))))
-        return CGRect(x: x.minX+(y.minX-x.minX)*t, y: x.minY+(y.minY-x.minY)*t,
-                      width: x.width+(y.width-x.width)*t, height: x.height+(y.height-x.height)*t)
+        if abs(b.time-time) < 0.000001 { return b.observation }
+        guard b.time-a.time <= 0.2 else { return .uncertain }
+        switch (a.observation,b.observation) {
+        case (.offscreen,.offscreen): return .offscreen
+        // 실제 이탈/재등장 샘플 사이만 인접 경계 상자를 적용합니다. 긴 공백은 보간하지 않습니다.
+        case (.visible(let box),.offscreen),(.offscreen,.visible(let box)):
+            return .visible(box)
+        case (.visible(let x),.visible(let y)):
+            if x == y { return .visible(x) }
+            if conservative { return .visible(x.union(y)) }
+            let t = CGFloat(min(1,max(0,(time-a.time)/max(0.000001,b.time-a.time))))
+            return .visible(CGRect(x: x.minX+(y.minX-x.minX)*t, y: x.minY+(y.minY-x.minY)*t,
+                          width: x.width+(y.width-x.width)*t, height: x.height+(y.height-x.height)*t))
+        default: return .uncertain
+        }
+    }
+
+    func box(at time: Double, conservative: Bool = true) -> CGRect? {
+        if case .visible(let box) = observation(at:time,conservative:conservative) { return box }
+        return nil
     }
 
     func editableBox(at time: Double) -> CGRect? {
@@ -89,6 +114,17 @@ struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
         automatic = false
     }
 
+    // 사용자가 원본에서 부재를 확인한 관측만 변경합니다. 누락 PTS나 분석 범위를 늘리지 않습니다.
+    mutating func markReviewedOffscreen(in range:ClosedRange<Double>)->Bool {
+        var changed=false
+        for i in samples.indices where range.contains(samples[i].time) &&
+            samples[i].box==nil && samples[i].observation == .uncertain {
+            samples[i].offscreen=true
+            changed=true
+        }
+        return changed
+    }
+
     var gaps: [ClosedRange<Double>] {
         guard start.isFinite,end.isFinite,end >= start else { return [] }
         if samples.isEmpty { return [start...end] }
@@ -101,7 +137,7 @@ struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
             } else { result.append(l...r) }
         }
         func confirmed(_ sample:MosaicTrackSample)->Bool {
-            sample.box.flatMap(MosaicGeometry.valid) != nil
+            sample.observation != .uncertain
         }
         if let first = samples.first, !confirmed(first) || start < first.time-0.025 { append(start,first.time) }
         for (a,b) in zip(samples,samples.dropFirst()) where !confirmed(a) || !confirmed(b) || b.time-a.time > 0.2 {
@@ -164,12 +200,18 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
         for track in active {
             // Preview only: a dirty target can be shown at its actual decoded anchor, not at an unrelated
             // requested frame. All other unknown observations retain fail-closed protection.
-            let box = pendingAnchors.contains(track.id)
-                ? track.anchors.first(where: { abs($0.time - time) < 0.001 })?.box
-                : track.box(at: time)
-            if let box, let valid = MosaicGeometry.valid(box) {
-                regions.append(MosaicRenderRegion(box: valid, appearance: track.appearance ?? appearance, trackID: track.id))
-            } else { uncertain = true }
+            let observation: MosaicTrackObservation
+            if pendingAnchors.contains(track.id) {
+                if let box=track.anchors.first(where:{abs($0.time-time)<0.001})?.box,
+                   let valid=MosaicGeometry.valid(box) { observation = .visible(valid) }
+                else { observation = .uncertain }
+            } else { observation=track.observation(at:time) }
+            switch observation {
+            case .visible(let box):
+                regions.append(MosaicRenderRegion(box:box,appearance:track.appearance ?? appearance,trackID:track.id))
+            case .offscreen: break
+            case .uncertain: uncertain = true
+            }
         }
         return MosaicCoverage(regions: regions, uncertain: uncertain)
     }

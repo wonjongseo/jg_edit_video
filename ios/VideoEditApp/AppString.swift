@@ -1529,6 +1529,8 @@ extension AppString {
     static let mosaicEllipse = AppString("editor.mosaic.ellipse")
     static let mosaicManual = AppString("editor.mosaic.manual")
     static let mosaicManualHint = AppString("editor.mosaic.manual_hint")
+    static let mosaicMarkOffscreen = AppString("editor.mosaic.mark_offscreen")
+    static let mosaicMarkOffscreenHint = AppString("editor.mosaic.mark_offscreen_hint")
     static let mosaicPending = AppString("editor.mosaic.pending")
     static let mosaicProtected = AppString("editor.mosaic.protected")
     static let mosaicRangeEnd = AppString("editor.mosaic.range_end")

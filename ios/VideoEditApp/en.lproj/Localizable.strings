@@ -3201,6 +3201,8 @@
 "editor.mosaic.actual_boundary" = "The orange dashed line shows the actual mosaic area. New manual selections default to 0% margin.";
 "editor.mosaic.reset_hint" = "Clear all subjects and mosaic settings. The project stays unchanged until you apply.";
 "editor.mosaic.auto_replace" = "Replace draft subjects with auto-detection results. Current subjects are kept until analysis succeeds.";
+"editor.mosaic.mark_offscreen" = "Mark subject offscreen";
+"editor.mosaic.mark_offscreen_hint" = "Mark only after checking the original and confirming this subject is absent throughout the unverified interval. Confirmed mosaic regions stay unchanged. Incorrect marking may expose the subject.";
 "editor.mosaic.reviewed" = "Mark automatic gap reviewed";
 "editor.mosaic.reviewed_hint" = "Remove full-frame protection only after reviewing the entire interval against the original and confirming no subject needs hiding or all are covered. Unreviewed faces may be exposed.";
 "editor.mosaic.target_limit" = "Up to 8 manually selected subjects. Near the end, choose an earlier frame.";

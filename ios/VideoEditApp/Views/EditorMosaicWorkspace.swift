@@ -32,7 +32,7 @@ struct MosaicWorkspaceDraft: Identifiable {
         var result=original
         result.start=map(original.start);result.end=map(original.end)
         result.anchors=original.anchors.map{.init(time:map($0.time),box:$0.box)}
-        result.samples=original.samples.map{.init(time:map($0.time),box:$0.box)}
+        result.samples=original.samples.map{.init(time:map($0.time),box:$0.box,offscreen:$0.offscreen)}
         return result
     }
     func sourceSet(_ set:MosaicTrackSet,owners:[UUID:UUID],segment:CompoundEditScope.Segment)->MosaicTrackSet {
@@ -148,6 +148,11 @@ private struct MosaicDraftSnapshot:Equatable {
     var owners:[UUID:UUID]=[:]
 }
 
+private struct MosaicGapReview {
+    let span:MosaicTimeSpan
+    let target:UUID? // nil: 자동 얼굴 검토, 값 있음: 특정 수동 대상의 부재 확인
+}
+
 struct MosaicWorkspace:View {
     let draft:MosaicWorkspaceDraft
     let onCancel:()->Void
@@ -162,7 +167,7 @@ struct MosaicWorkspace:View {
     @State private var redo:[MosaicDraftSnapshot]=[]
     @State private var sliderStart:MosaicDraftSnapshot?
     @State private var cachedGaps:[MosaicTimeSpan]
-    @State private var cachedReviewTargets:Set<UUID>
+    @State private var cachedManualGaps:[UUID:[MosaicTimeSpan]]
     @State private var selected:UUID?
     @State private var correcting:UUID?
     @State private var time:Double
@@ -183,7 +188,7 @@ struct MosaicWorkspace:View {
     @State private var error:String?
     @State private var confirmReset=false
     @State private var confirmAuto=false
-    @State private var gapToClear:MosaicTimeSpan?
+    @State private var gapToClear:MosaicGapReview?
     @State private var loader:MosaicFramePreview
 
     init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void,onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?=nil,tutorialStep:TutorialStep?=nil) {
@@ -200,7 +205,7 @@ struct MosaicWorkspace:View {
         _initialState=State(initialValue:initial)
         _state=State(initialValue:initial)
         _cachedGaps=State(initialValue:Self.reviewGaps(draft,set:set,owners:owners))
-        _cachedReviewTargets=State(initialValue:Self.reviewTargets(set))
+        _cachedManualGaps=State(initialValue:Self.manualReviewGaps(draft,set:set,owners:owners))
         _time=State(initialValue:min(draft.clip.end-0.002,max(draft.clip.start,draft.time)))
         _original=State(initialValue:draft.segments.allSatisfy{$0.clip.subjectMosaic==nil})
         _selected=State(initialValue:set.tracks.first?.id)
@@ -238,12 +243,22 @@ struct MosaicWorkspace:View {
             }
         }
     }
-    private static func reviewTargets(_ set:MosaicTrackSet)->Set<UUID> {
-        Set(set.tracks.filter{!$0.automatic && !$0.anchors.isEmpty && !$0.gaps.isEmpty}.map(\.id))
+    private static func manualReviewGaps(_ draft:MosaicWorkspaceDraft,set:MosaicTrackSet,owners:[UUID:UUID])->[UUID:[MosaicTimeSpan]] {
+        var result:[UUID:[MosaicTimeSpan]]=[:]
+        for track in set.tracks where !track.automatic && !track.anchors.isEmpty {
+            let gaps:[MosaicTimeSpan]
+            if draft.compound != nil,let segment=draft.segments.first(where:{$0.clip.id==owners[track.id]}){
+                gaps=draft.track(track,segment:segment,toSource:true).gaps.map{
+                    .init(start:draft.localTime($0.lowerBound,segment:segment),end:draft.localTime($0.upperBound,segment:segment))
+                }
+            }else{gaps=track.gaps.map{.init(start:$0.lowerBound,end:$0.upperBound)}}
+            if !gaps.isEmpty{result[track.id]=gaps}
+        }
+        return result
     }
     private var analysisTargets:Set<UUID> {
         // 예전에 저장된 미확인 수동 추적도 불필요한 영역 수정 없이 재분석할 수 있습니다.
-        state.dirty.union(cachedReviewTargets)
+        state.dirty.union(cachedManualGaps.keys)
     }
     private var canAnalyze:Bool {
         let ids=analysisTargets
@@ -276,14 +291,23 @@ struct MosaicWorkspace:View {
             Button(AppString.cancel.localized,role:.cancel){}
             Button(AppString.mosaicAnalyze.localized){analyze(automatic:true)}
         } message:{Text(AppString.mosaicAutoReplace.localized)}
-        .alert(AppString.mosaicReviewed.localized,isPresented:Binding(get:{gapToClear != nil},set:{if !$0{gapToClear=nil}}),presenting:gapToClear){gap in
+        .alert((gapToClear?.target == nil ? AppString.mosaicReviewed:AppString.mosaicMarkOffscreen).localized,
+               isPresented:Binding(get:{gapToClear != nil},set:{if !$0{gapToClear=nil}}),presenting:gapToClear){review in
             Button(AppString.cancel.localized,role:.cancel){}
-            Button(AppString.mosaicReviewed.localized,role:.destructive){
-                guard frameValid,original,answer?.original == true,gap.contains(actualTime) else {gapToClear=nil;return}
-                modify{$0.set.automaticGaps.removeAll{$0==gap}}
+            Button((review.target == nil ? AppString.mosaicReviewed:AppString.mosaicMarkOffscreen).localized,role:.destructive){
+                let gap=review.span
+                guard frameValid,original,answer?.original == true,gap.contains(actualTime),!playing,!busy else {gapToClear=nil;return}
+                if let target=review.target {
+                    guard let index=state.set.tracks.firstIndex(where:{$0.id==target}),
+                          !state.dirty.contains(target),cachedManualGaps[target]?.contains(gap)==true,
+                          draft.compound==nil || state.owners[target]==draft.segment(at:actualTime)?.clip.id else{gapToClear=nil;return}
+                    modify{_ = $0.set.tracks[index].markReviewedOffscreen(in:gap.start...gap.end)}
+                    error=cachedGaps.isEmpty ? nil:AppString.mosaicAnalysisNeedsReview.localized
+                }else{modify{$0.set.automaticGaps.removeAll{$0==gap}}}
                 gapToClear=nil;onReview()
             }
-        } message:{_ in Text(AppString.mosaicReviewedHint.localized)}
+        } message:{review in Text((review.target == nil ? AppString.mosaicReviewedHint:AppString.mosaicMarkOffscreenHint).localized)}
+
     }
 
     @inline(never) private func header()->some View {
@@ -552,15 +576,30 @@ struct MosaicWorkspace:View {
                 ForEach(Array(gaps.enumerated()),id:\.offset){_,gap in
                     Button{
                         time=min(draft.clip.end-0.002,max(draft.clip.start,gap.start));playing=false;original=false
-                        selected=state.set.tracks.first(where:{$0.active(at:time) && $0.box(at:time)==nil})?.id ?? selected
+                        selected=state.set.tracks.first(where:{$0.active(at:time) && $0.observation(at:time) == .uncertain})?.id ?? selected
                         onReview()
                     }label:{Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel).frame(minHeight:44)}
+                }
+                // 선택한 수동 대상에 대해서만 명시적인 부재 검토를 제공합니다.
+                if let selected,!state.dirty.contains(selected),let ownGaps=cachedManualGaps[selected] {
+                    ForEach(Array(ownGaps.enumerated()),id:\.offset){_,gap in
+                        Button{
+                            let target=min(draft.clip.end-0.002,max(draft.clip.start,(gap.start+gap.end)/2))
+                            if frameValid && gap.contains(actualTime) && original && answer?.original == true && !playing {
+                                gapToClear = .init(span:gap,target:selected)
+                            }else{time=target;original=true;playing=false}
+                        }label:{
+                            Label(AppString.mosaicMarkOffscreen.localized+" · "+(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel,systemImage:"person.crop.rectangle.badge.minus")
+                                .font(.caption).frame(minHeight:44)
+                        }
+                        .accessibilityIdentifier("editor.mosaic.markOffscreen")
+                    }
                 }
                 ForEach(Array(state.set.automaticGaps.enumerated()),id:\.offset){_,gap in
                     Button{
                         let target=min(draft.clip.end-0.002,max(draft.clip.start,gap.start))
                         // Verification is never allowed on a stale or unprepared source frame.
-                        if frameValid && gap.contains(actualTime) && original && answer?.original == true && !playing { gapToClear=gap }
+                        if frameValid && gap.contains(actualTime) && original && answer?.original == true && !playing { gapToClear = .init(span:gap,target:nil) }
                         else { time=target;original=true;playing=false }
                     }label:{Label(AppString.mosaicReviewed.localized+" · "+(gap.start-draft.clip.start).timeLabel,systemImage:"checkmark.shield")}
                         .font(.caption)
@@ -574,7 +613,7 @@ struct MosaicWorkspace:View {
         guard next != state else{return}
         if sliderStart==nil{undo.append(state);if undo.count>30{undo.removeFirst()}}
         redo=[];state=next
-        if recomputeGaps{cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners);cachedReviewTargets=Self.reviewTargets(next.set)}
+        if recomputeGaps{cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners);cachedManualGaps=Self.manualReviewGaps(draft,set:next.set,owners:next.owners)}
         version+=1
     }
     private func sliderEditing(_ editing:Bool){
@@ -589,7 +628,7 @@ struct MosaicWorkspace:View {
         else if !undoing,let next=redo.popLast(){undo.append(state);state=next}
         else{return}
         if selectedIndex==nil{selected=state.set.tracks.first?.id}
-        correcting=nil;cachedGaps=Self.reviewGaps(draft,set:state.set,owners:state.owners);cachedReviewTargets=Self.reviewTargets(state.set);version+=1
+        correcting=nil;cachedGaps=Self.reviewGaps(draft,set:state.set,owners:state.owners);cachedManualGaps=Self.manualReviewGaps(draft,set:state.set,owners:state.owners);version+=1
     }
     private func remove(_ id:UUID){
         modify{$0.set.tracks.removeAll{$0.id==id};$0.dirty.remove(id);$0.owners.removeValue(forKey:id)}

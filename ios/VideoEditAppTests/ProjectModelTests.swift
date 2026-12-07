@@ -9354,6 +9354,92 @@ extension ProjectModelTests {
         XCTAssertTrue(MosaicTrackSet(tracks:[invalid]).coverage(at:1.01).uncertain)
     }
 
+    func testMosaicOffscreenTrackCoverageAndReviewRoundTrip() throws {
+        let edge=CGRect(x:0.88,y:0.3,width:0.12,height:0.24)
+        let reentry=CGRect(x:0,y:0.3,width:0.13,height:0.24)
+        let style=MosaicAppearance(blur:true,ellipse:true,strength:0.65,padding:0,boundedSelection:true)
+        let track=MosaicTrack(start:0,end:0.6,anchors:[.init(time:0,box:edge)],
+            samples:[.init(time:0,box:edge),.init(time:0.1,box:edge),.init(time:0.2,box:nil,offscreen:true),
+                     .init(time:0.3,box:nil,offscreen:true),.init(time:0.4,box:nil,offscreen:true),
+                     .init(time:0.5,box:reentry),.init(time:0.6,box:reentry)],appearance:style)
+        let set=MosaicTrackSet(tracks:[track],appearance:.manualDefaults)
+        XCTAssertTrue(set.gaps.isEmpty)
+        XCTAssertEqual(track.observation(at:0.25),.offscreen)
+        XCTAssertNil(track.box(at:0.3))
+        XCTAssertFalse(set.coverage(at:0.25).uncertain)
+        XCTAssertTrue(set.coverage(at:0.25).regions.isEmpty)
+        XCTAssertEqual(set.coverage(at:0.15).regions.first?.box,edge)
+        XCTAssertEqual(set.coverage(at:0.45).regions.first?.box,reentry)
+        XCTAssertEqual(set.coverage(at:0.55).regions.first?.trackID,track.id)
+        XCTAssertEqual(set.coverage(at:0.55).regions.first?.appearance,style)
+        XCTAssertTrue(MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:true,dirty:false,gaps:set.gaps))
+        let data=try JSONEncoder().encode(set)
+        let restored=try JSONDecoder().decode(MosaicTrackSet.self,from:data)
+        XCTAssertEqual(restored,set)
+        XCTAssertFalse(restored.coverage(at:0.3).uncertain)
+        XCTAssertTrue(restored.clipped(to:0.24...0.38).gaps.isEmpty)
+        XCTAssertTrue(restored.clipped(to:0.24...0.38).coverage(at:0.3).regions.isEmpty)
+        let pattern=try XCTUnwrap(CIFilter(name:"CICheckerboardGenerator",parameters:["inputWidth":2,"inputSharpness":1])?.outputImage).cropped(to:CGRect(x:0,y:0,width:160,height:100))
+        let context=CIContext(options:[.useSoftwareRenderer:true])
+        let expected=try XCTUnwrap(context.createCGImage(pattern,from:pattern.extent)?.dataProvider?.data) as Data
+        let actual=try XCTUnwrap(context.createCGImage(FrameRenderPipeline.renderMosaic(pattern,coverage:set.coverage(at:0.3)),from:pattern.extent)?.dataProvider?.data) as Data
+        XCTAssertEqual(expected,actual)
+        // A missing legacy sample is unknown, never implicitly absent.
+        let old=try JSONDecoder().decode(MosaicTrackSample.self,from:Data("{\"time\":0.3}".utf8))
+        XCTAssertEqual(old.observation,.uncertain)
+        var unresolved=track;unresolved.samples[3]=old
+        XCTAssertTrue(MosaicTrackSet(tracks:[unresolved]).coverage(at:0.3).uncertain)
+        XCTAssertFalse(MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:true,dirty:false,gaps:MosaicTrackSet(tracks:[unresolved]).gaps))
+        XCTAssertTrue(unresolved.markReviewedOffscreen(in:0.2...0.4))
+        XCTAssertEqual(unresolved,track)
+        XCTAssertFalse(unresolved.markReviewedOffscreen(in:0...0.1))
+        var missing=track;missing.samples.removeSubrange(2...4)
+        XCTAssertFalse(missing.markReviewedOffscreen(in:0.2...0.4))
+        XCTAssertFalse(missing.gaps.isEmpty)
+        XCTAssertEqual(missing.observation(at:0.3),.uncertain)
+        var ambiguous=track;ambiguous.samples[3].box=edge
+        XCTAssertEqual(ambiguous.samples[3].observation,.uncertain)
+    }
+
+    func testMosaicExitMotionRequiresObservedOutwardBoundaryMovement() throws {
+        let previous=CGRect(x:0.80,y:0.3,width:0.17,height:0.24)
+        let edge=CGRect(x:0.91,y:0.3,width:0.09,height:0.24)
+        var exit=try XCTUnwrap(MosaicExitMotion.infer(previous:previous,current:edge,previousTime:0,time:0.066))
+        XCTAssertEqual(exit.edge,.right)
+        XCTAssertTrue(exit.valid)
+        if case .visible(let region)=exit.noMatch(at:0.133) {
+            XCTAssertEqual(region.maxX,1,accuracy:0.000001)
+            XCTAssertLessThan(region.width,edge.width)
+        }else{XCTFail("The first negative observation cannot confirm departure")}
+        XCTAssertEqual(exit.noMatch(at:0.2),.offscreen)
+        let resumed=try JSONDecoder().decode(MosaicExitMotion.self,from:JSONEncoder().encode(exit))
+        XCTAssertEqual(resumed,exit)
+        XCTAssertNil(MosaicExitMotion.infer(previous:edge,current:previous,previousTime:0,time:0.066))
+        XCTAssertNil(MosaicExitMotion.infer(previous:edge,current:edge,previousTime:0,time:0.066))
+        XCTAssertNil(MosaicExitMotion.infer(previous:previous,current:edge,previousTime:0,time:0.3))
+        XCTAssertNil(MosaicExitMotion.infer(previous:previous.offsetBy(dx:-0.5,dy:0),current:edge.offsetBy(dx:-0.5,dy:0),previousTime:0,time:0.066))
+        let left=try XCTUnwrap(MosaicExitMotion.infer(previous:CGRect(x:0.03,y:0.3,width:0.17,height:0.24),
+            current:CGRect(x:0,y:0.3,width:0.09,height:0.24),previousTime:0,time:0.066))
+        XCTAssertEqual(left.edge,.left)
+        let top=try XCTUnwrap(MosaicExitMotion.infer(previous:CGRect(x:0.3,y:0.80,width:0.24,height:0.17),
+            current:CGRect(x:0.3,y:0.91,width:0.24,height:0.09),previousTime:0,time:0.066))
+        XCTAssertEqual(top.edge,.top)
+        let bottom=try XCTUnwrap(MosaicExitMotion.infer(previous:CGRect(x:0.3,y:0.03,width:0.24,height:0.17),
+            current:CGRect(x:0.3,y:0,width:0.24,height:0.09),previousTime:0,time:0.066))
+        XCTAssertEqual(bottom.edge,.bottom)
+        // 첫 재등장 직전 짧은 부분 노출은 경계에서만 역방향 보수 마스크를 적용합니다.
+        let first=CGRect(x:0,y:0.3,width:0.05,height:0.24)
+        let second=CGRect(x:0,y:0.3,width:0.08,height:0.24)
+        let samples:[MosaicTrackSample]=[.init(time:0,box:nil,offscreen:true),.init(time:0.1,box:nil,offscreen:true),
+            .init(time:0.2,box:nil,offscreen:true),.init(time:0.25,box:first),.init(time:0.30,box:second)]
+        let covered=MosaicExitMotion.coveringReentries(samples)
+        XCTAssertEqual(covered[0].observation,.offscreen)
+        XCTAssertEqual(covered[1].observation,.offscreen)
+        XCTAssertNotNil(covered[2].box)
+        XCTAssertNil(covered[2].offscreen)
+        XCTAssertEqual(covered[3],samples[3])
+    }
+
     func testManualMosaicExactBoundsAndPendingAnchor() throws {
         // A real checker image: compare pixels on every side of a user selection, not just far away.
         let bounds=CGRect(x:0,y:0,width:200,height:120)
@@ -9418,6 +9504,89 @@ extension ProjectModelTests {
             XCTAssertEqual(clipped.width,intersection.width,accuracy:0.000001)
             XCTAssertEqual(clipped.height,intersection.height,accuracy:0.000001)
         }
+    }
+
+    @MainActor
+    func testMosaicSequentialOffscreenExitAndReentry() async throws {
+        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:dir)}
+        let url=dir.appendingPathComponent("exit-reentry.mp4")
+        let width=320,height=192,frames=108
+        let writer=try AVAssetWriter(outputURL:url,fileType:.mp4)
+        let input=AVAssetWriterInput(mediaType:.video,outputSettings:[AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height])
+        let adaptor=AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[
+            kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
+            kCVPixelBufferIOSurfacePropertiesKey as String:[:] as [String:Any]])
+        guard writer.canAdd(input) else{throw AdvancedMediaError.encoding}
+        writer.add(input);guard writer.startWriting() else{throw writer.error ?? AdvancedMediaError.encoding}
+        defer{if writer.status == .writing{writer.cancelWriting()}}
+        writer.startSession(atSourceTime:.zero)
+        let context=CIContext(options:[.useSoftwareRenderer:true,.cacheIntermediates:false])
+        // 비대칭 색상 패치는 내부 가림이 아닌 화면 오른쪽 이탈/왼쪽 재등장입니다.
+        let palette:[UIColor]=[.yellow,.red,.cyan,.white,.green,.magenta,.orange,.blue]
+        func rect(_ n:Int)->CGRect{
+            let x=n<58 ? 100+5*n : -72+5*(n-70)
+            return CGRect(x:x,y:64,width:72,height:72)
+        }
+        func raw(_ r:CGRect)->CGRect{CGRect(x:r.minX/CGFloat(width),y:1-r.maxY/CGFloat(height),width:r.width/CGFloat(width),height:r.height/CGFloat(height))}
+        func image(_ n:Int)->CGImage?{
+            UIGraphicsImageRenderer(size:CGSize(width:width,height:height),format:{
+                let f=UIGraphicsImageRendererFormat();f.scale=1;f.opaque=true;return f
+            }()).image{ctx in
+                UIColor.black.setFill();ctx.fill(CGRect(x:0,y:0,width:width,height:height))
+                let r=rect(n)
+                for y in 0..<6{for x in 0..<6{
+                    let i=(x*3+y*5+x*y*7+(x+y)%3)%palette.count
+                    palette[i].setFill()
+                    ctx.fill(CGRect(x:r.minX+CGFloat(x)*12,y:r.minY+CGFloat(y)*12,width:12,height:12))
+                }}
+            }.cgImage
+        }
+        let seedFrame=try XCTUnwrap(MosaicPatchFrame(try XCTUnwrap(image(0))))
+        let seed=try XCTUnwrap(seedFrame.descriptor(raw(rect(0))))
+        let emptyFrame=try XCTUnwrap(MosaicPatchFrame(try XCTUnwrap(image(55))))
+        XCTAssertEqual(emptyFrame.reacquire(template:seed,last:raw(rect(40)),referenceSize:raw(rect(0)).size,global:true,excluding:[]),.none)
+        let later=try XCTUnwrap(MosaicPatchFrame(try XCTUnwrap(image(88))))
+        if case .match(let candidate)=later.reacquire(template:seed,last:raw(rect(40)),referenceSize:raw(rect(0)).size,global:true,excluding:[]){
+            XCTAssertGreaterThan(MosaicGeometry.overlap(candidate,raw(rect(88))),0.5)
+        }else{XCTFail("The separate re-entry frame should match the same appearance")}
+        for n in 0..<frames {
+            let cg=try XCTUnwrap(image(n))
+            let pool=try XCTUnwrap(adaptor.pixelBufferPool)
+            var buffer:CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault,pool,&buffer),kCVReturnSuccess)
+            let pixel=try XCTUnwrap(buffer)
+            context.render(CIImage(cgImage:cg),to:pixel)
+            let deadline=ProcessInfo.processInfo.systemUptime+30
+            while !input.isReadyForMoreMediaData{
+                try Task.checkCancellation()
+                guard writer.status == .writing,ProcessInfo.processInfo.systemUptime<deadline else{throw writer.error ?? AdvancedMediaError.encoding}
+                try await Task.sleep(for:.milliseconds(10))
+            }
+            guard adaptor.append(pixel,withPresentationTime:CMTime(value:Int64(n),timescale:30)) else{throw writer.error ?? AdvancedMediaError.encoding}
+        }
+        input.markAsFinished();writer.endSession(atSourceTime:CMTime(value:Int64(frames),timescale:30))
+        await writer.finishWriting()
+        guard writer.status == .completed else{throw writer.error ?? AdvancedMediaError.encoding}
+        let duration=try await AVURLAsset(url:url).load(.duration).seconds
+        let clip=EditClip(fileName:url.lastPathComponent,sourceDuration:duration,end:duration)
+        let appearance=MosaicAppearance(blur:true,ellipse:true,strength:0.65,padding:0,boundedSelection:true)
+        let first=MosaicTrack(start:0,end:duration,anchors:[.init(time:0,box:raw(rect(0)))],appearance:appearance)
+        let analyzer=ManualMosaicAnalyzer()
+        let analyzed=try await analyzer.analyze(url:url,clip:clip,tracks:[first],detail:{_ in})
+        let result=try XCTUnwrap(analyzed.first)
+        XCTAssertEqual(result.id,first.id);XCTAssertEqual(result.appearance,appearance)
+        XCTAssertTrue(result.samples.contains{$0.time>1.75 && $0.time<2.25 && $0.offscreen==true})
+        XCTAssertTrue(result.samples.contains{$0.time>2.9 && $0.box != nil})
+        // 자동 확정의 실제 gate도 이탈 구간 때문에 막히지 않아야 합니다.
+        let set=MosaicTrackSet(tracks:[result],appearance:.manualDefaults)
+        XCTAssertTrue(MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:true,dirty:false,gaps:set.gaps),"Confirmed exit/reentry should not require manual review on the clean fixture")
+        XCTAssertFalse(set.coverage(at:2.0).uncertain)
+        XCTAssertTrue(set.coverage(at:2.0).regions.isEmpty)
+        let reloaded=try await analyzer.analyze(url:url,clip:clip,tracks:[first],detail:{_ in})
+        XCTAssertEqual(reloaded,analyzed)
     }
 
     @MainActor

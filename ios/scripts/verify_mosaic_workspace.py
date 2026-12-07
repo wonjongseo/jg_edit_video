@@ -15,7 +15,7 @@ for token in ['frameValid && !busy && !playing','state.dirty.isEmpty','mosaicTar
     assert token in workspace,token
 for token in ['var id = UUID()', 'var anchors:', 'var samples:', 'var appearance: MosaicAppearance?', 'func clipped(to range:', 'guard analysis.sourceFile == clip.fileName', 'x.union(y)', 'uncertain = true','mosaicTracks:self']:
     assert token in model,token
-for token in ['AVAssetReaderTrackOutput','CMSampleBufferGetPresentationTimeStamp','VNTrackObjectRequest','template.distance','reacquire','Task.checkCancellation()','FaceMosaicSampling.isStalled','kCVPixelFormatType_32BGRA','.atomic','SHA256()']:
+for token in ['AVAssetReaderTrackOutput','CMSampleBufferGetPresentationTimeStamp','VNTrackObjectRequest','reference.distance','reacquire','Task.checkCancellation()','FaceMosaicSampling.isStalled','kCVPixelFormatType_32BGRA','.atomic','SHA256()']:
     assert token in engine,token
 assert 'func renderMosaic' in render and 'mosaicTracks' in render
 project=(root/'VideoEditApp.xcodeproj/project.pbxproj').read_text()
@@ -28,7 +28,7 @@ for name in ['testMosaicTrackIdentityRangesSettingsAndLegacyRoundTrip','testMosa
 print('QA-64 mosaic workspace, independent tracks, range/geometry, renderer, sequential checkpoint and XCTest registration: OK; SDK/device separate.')
 
 # QA-65: preserve exact in-bounds boxes and cancellation-safe Vision fallback.
-assert "if x == y { return x }" in model
+assert "if x == y { return .visible(x) }" in model
 assert "unit.contains(normalized) ? normalized" in model
 auto=src("Media/AdvancedMedia.swift")
 for token in ["func performVision", "requests.forEach { $0.cancel() }", "current?.cancelReading()", "func facePixelFormat", "detector.usesCPUOnly = cpuVision", "job.currentStage()", "FaceMosaicSampling.isStalled"]:
@@ -76,3 +76,17 @@ for name in ['testMosaicRegionalPreviewAndAutoApplyPolicy','testMosaicPreviewScr
     assert name in workflow
     assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift'))
 print('QA-71 bottom transport, coalesced frame decode, regional-only workspace preview, verified auto apply: static OK; SDK/device separate.')
+
+# QA-73: 화면 밖 상태는 nil(미확인)과 별도 저장하고, 진짜 이탈/재등장 근거만 허용.
+for token in ['var offscreen: Bool? = nil','case .offscreen','case .uncertain','sample.observation != .uncertain','markReviewedOffscreen','case (.offscreen,.offscreen)']:
+    assert token in model,token
+assert 'offscreen:$0.offscreen' in workspace
+assert 'case .offscreen: break' in model and 'case .uncertain: uncertain = true' in model
+for token in ['struct MosaicExitMotion','MosaicExitMotion.infer','case .ambiguous:', 'exit.noMatch(at:time)','offscreen:true','state.invalidateMotion()', 'manual-mosaic-v2','FRAME-ManualMosaic-v2','referenceSize','conflictingCandidate']:
+    assert token in engine,token
+assert 'markReviewedOffscreen(in:gap.start...gap.end)' in workspace
+assert 'cachedManualGaps[target]?.contains(gap)==true' in workspace
+for name in ['testMosaicOffscreenTrackCoverageAndReviewRoundTrip','testMosaicExitMotionRequiresObservedOutwardBoundaryMovement','testMosaicSequentialOffscreenExitAndReentry']:
+    assert name in workflow,name
+    assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift')),name
+print('QA-73 explicit offscreen observation, boundary evidence, re-entry/ambiguity, v2 cache, reviewed absence and SDK test registration: static OK; SDK/device separate.')
