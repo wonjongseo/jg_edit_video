@@ -789,7 +789,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame;
 				CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = VideoEditApp/MacCatalyst.entitlements;
 				"ENABLE_RESOURCE_ACCESS_AUDIO_INPUT[sdk=macosx*]" = YES;
@@ -822,7 +822,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wonjongseo.frame;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame;
 				CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = VideoEditApp/MacCatalyst.entitlements;
 				"ENABLE_RESOURCE_ACCESS_AUDIO_INPUT[sdk=macosx*]" = YES;
@@ -845,7 +845,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.tests;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor.tests;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -863,7 +863,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.tests;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor.tests;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -920,7 +920,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor.lite;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.lite;
 				CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = VideoEditApp/MacCatalyst.entitlements;
 				"ENABLE_RESOURCE_ACCESS_AUDIO_INPUT[sdk=macosx*]" = YES;
@@ -953,7 +953,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor.lite;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.lite;
 				CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = VideoEditApp/MacCatalyst.entitlements;
 				"ENABLE_RESOURCE_ACCESS_AUDIO_INPUT[sdk=macosx*]" = YES;
@@ -976,7 +976,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite.tests;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor.lite.tests;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.lite.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -994,7 +994,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite.tests;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor.lite.tests;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.lite.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -1037,7 +1037,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor.lite;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.lite;
 				CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = VideoEditApp/MacCatalyst.entitlements;
 				"ENABLE_RESOURCE_ACCESS_AUDIO_INPUT[sdk=macosx*]" = YES;
@@ -1060,7 +1060,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite.tests;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = maccatalyst.com.jongseowon.frameeditor.lite.tests;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.lite.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
