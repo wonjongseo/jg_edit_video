@@ -100,8 +100,8 @@ def main():
             "package_full_music.py" in pbx and
             pbx.count("FRAME_BGM_MODE = full;") == 2 and pbx.count("FRAME_BGM_MODE = lite;") == 3,
             "선택 BGM 리소스 빌드 단계/모드 등록 오류")
-    require(pbx.count('EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, );') == 3,
-            "Lite 3개 빌드의 Full 음악 제외 누락")
+    require(pbx.count('EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, BuiltInSounds, );') == 3,
+            "Lite 3개 빌드의 Full 음악·효과음 제외 누락")
     require(pbx.count('EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );') == 2,
             "Full 2개 빌드의 Lite 제외 누락")
 
@@ -138,13 +138,24 @@ def main():
         resource_root = bundle / "ResourcesLite" if is_lite else bundle
         require(info["CFBundleIdentifier"].endswith(".lite") == is_lite, "앱 Bundle ID 모드 불일치")
         if is_lite:
-            require(not (bundle / "StickerPack.json").exists() and not (bundle / "BuiltInGIFs").exists() and not (bundle / "BuiltInMusic").exists(),
+            require(not (bundle / "StickerPack.json").exists() and not (bundle / "BuiltInGIFs").exists() and not (bundle / "BuiltInMusic").exists() and not (bundle / "BuiltInSounds").exists(),
                     "Lite 앱에 Full 리소스가 들어 있습니다.")
         else:
             require(not (bundle / "ResourcesLite").exists(), "Full 앱에 Lite 리소스가 들어 있습니다.")
         require(catalog(resource_root, "StickerPack.json") == expected_stickers, "앱 스티커 카탈로그 불일치")
         verify_gifs(resource_root / "BuiltInGIFs", expected_gifs)
         verify_music(resource_root / "BuiltInMusic", lite_music if is_lite else selected_music)
+        expected_sfx_root = (lite if is_lite else source) / "BuiltInSounds"
+        actual_sfx_root = resource_root / "BuiltInSounds"
+        require((actual_sfx_root / "catalog.json").read_bytes() == (expected_sfx_root / "catalog.json").read_bytes(),
+                "앱 효과음 카탈로그 불일치")
+        require((actual_sfx_root / "SOURCES.md").read_bytes() == (expected_sfx_root / "SOURCES.md").read_bytes(),
+                "앱 효과음 출처 불일치")
+        expected_files = {f.name: f for f in (expected_sfx_root / "full_m4a").iterdir()}
+        actual_files = {f.name: f for f in (actual_sfx_root / "full_m4a").iterdir()}
+        require(expected_files.keys() == actual_files.keys(), "앱 효과음 포함 파일 불일치")
+        for name, actual in actual_files.items():
+            require(actual.read_bytes() == expected_files[name].read_bytes(), f"앱 효과음 바이트 불일치: {name}")
         print(f"{args.mode.upper()} 앱 번들 검사 통과: {bundle}")
     print("리소스 검사 통과")
 

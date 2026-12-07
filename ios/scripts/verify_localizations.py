@@ -223,7 +223,7 @@ def catalog_display_keys():
     for match in re.findall(r'\.init\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",', entries):
         keys.update(match[1:4])
     source = (models / 'AudioCatalog.swift').read_text(encoding='utf-8')
-    source = source.split('static let fullSoundCategories:', 1)[1].split('static let effects:', 1)[0]
+    source = source.split('static let legacySoundCategories:', 1)[1].split('static let legacyEffects:', 1)[0]
     keys.update(re.findall(r'"([^"]+)"', source))
     source = (models / 'StickerCatalogModels.swift').read_text(encoding='utf-8')
     keys.update(re.findall(r'emojis\("([^"]+)"', source))

@@ -3255,3 +3255,4 @@
 "editor.mosaic.approved_summary" = "已批准 %lld 个区间";
 "editor.mosaic.revoke_reviews" = "撤销检查批准";
 "editor.mosaic.retry_gap" = "重新分析区间";
+"ui.built_in_offline_audio" = "应用内置 · 离线";

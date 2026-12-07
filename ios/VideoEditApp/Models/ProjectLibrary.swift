@@ -34,7 +34,7 @@ final class ProjectLibrary: ObservableObject {
         if documentsDirectory == nil {
             let auditionDirectory = Self.audioAuditionDirectory()
             Task.detached(priority: .utility) {
-                Self.removeRetiredMusicAuditions(in: auditionDirectory)
+                Self.removeRetiredAudioAuditions(in: auditionDirectory)
             }
         }
     }
@@ -72,67 +72,25 @@ final class ProjectLibrary: ObservableObject {
         UserDefaults.standard.set(Self.boundedEditorCursor(value, duration: project.duration), forKey: cursorKey(project.id))
     }
 
-    func soundEffect(_ name: String, projectID: UUID) throws -> String {
-        let entry = AudioCatalog.effects.first { $0.title == name } ?? AudioCatalog.effects[0]
-        try Self.writeBuiltInAudio(entry, to: projectFile(entry.fileName, projectID: projectID))
-        return entry.fileName
-    }
-
-    // 음악은 번들에서 직접 미리 듣고, 효과음은 필요할 때 캐시에 생성합니다.
+    // 음악 및 실제 녹음 효과음은 번들 파일을 직접 미리 듣습니다. 프로젝트는 변경하지 않습니다.
     func prepareAudioAudition(_ entry: AudioCatalogEntry, projectID: UUID) async throws -> URL {
-        // 내장 음악은 변환/캐시 복제 없이 선택한 번들 M4A를 바로 재생합니다.
-        if entry.kind == .music {
-            guard let url = AudioCatalog.musicResourceURL(for: entry) else { throw ProjectError.cannotReadSelectedMedia }
-            return url
-        }
-        guard AudioCatalog.effects.contains(entry) else { throw ProjectError.cannotReadSelectedMedia }
-        let projectURL = projectFile(entry.fileName, projectID: projectID)
-        if FileManager.default.fileExists(atPath: projectURL.path) { return projectURL }
-        let cache = Self.audioAuditionCacheURL(entry)
-        try await Task.detached(priority: .userInitiated) {
-            try FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Self.writeBuiltInAudio(entry, to: cache)
-        }.value
-        return cache
+        guard let url = AudioCatalog.resourceURL(for: entry) else { throw ProjectError.cannotReadSelectedMedia }
+        return url
     }
 
-    // 요청한 음원만 백그라운드에서 준비합니다. 이전 프로젝트와 같은 파일명을 유지합니다.
+    // 요청한 파일만 원자적으로 프로젝트에 복사합니다. 기존 프로젝트/백업 파일은 덮어쓰지 않습니다.
     func prepareBuiltInAudio(_ entry: AudioCatalogEntry, projectID: UUID) async throws -> String {
-        if entry.kind == .music {
-            guard let source = AudioCatalog.musicResourceURL(for: entry) else { throw ProjectError.cannotReadSelectedMedia }
-            let destination = projectFile(entry.fileName, projectID: projectID)
-            try await Task.detached(priority: .userInitiated) {
-                // 프로젝트/백업/다른 기기에서 번들 없이도 재생되도록 실제 음원만 복사합니다.
-                // 기존 파일은 덮어쓰지 않고 임시 파일을 통한 원자적 이동을 사용합니다.
-                if FileManager.default.fileExists(atPath: destination.path) { return }
-                let temp = destination.deletingLastPathComponent().appendingPathComponent("audio_tmp_\(UUID().uuidString).m4a")
-                defer { try? FileManager.default.removeItem(at: temp) }
-                try FileManager.default.copyItem(at: source, to: temp)
-                do { try FileManager.default.moveItem(at: temp, to: destination) }
-                catch {
-                    guard FileManager.default.fileExists(atPath: destination.path) else { throw error }
-                }
-            }.value
-            return entry.fileName
-        }
-        guard AudioCatalog.effects.contains(entry) else { throw ProjectError.cannotReadSelectedMedia }
-        let url = projectFile(entry.fileName, projectID: projectID)
-        let cached = Self.audioAuditionCacheURL(entry)
+        guard let source = AudioCatalog.resourceURL(for: entry) else { throw ProjectError.cannotReadSelectedMedia }
+        let destination = projectFile(entry.fileName, projectID: projectID)
         try await Task.detached(priority: .userInitiated) {
-            if FileManager.default.fileExists(atPath: url.path) { return }
-            if FileManager.default.fileExists(atPath: cached.path) {
-                let temp = url.deletingLastPathComponent().appendingPathComponent("audio_tmp_\(UUID().uuidString).caf")
-                defer { try? FileManager.default.removeItem(at: temp) }
-                do {
-                    try FileManager.default.copyItem(at: cached, to: temp)
-                    try FileManager.default.moveItem(at: temp, to: url)
-                    return
-                } catch {
-                    if FileManager.default.fileExists(atPath: url.path) { return }
-                    // 캐시 삭제 등 실패 시 원본 합성 함수로 복구합니다.
-                }
+            if FileManager.default.fileExists(atPath: destination.path) { return }
+            let temp = destination.deletingLastPathComponent().appendingPathComponent("audio_tmp_\(UUID().uuidString).m4a")
+            defer { try? FileManager.default.removeItem(at: temp) }
+            try FileManager.default.copyItem(at: source, to: temp)
+            do { try FileManager.default.moveItem(at: temp, to: destination) }
+            catch {
+                guard FileManager.default.fileExists(atPath: destination.path) else { throw error }
             }
-            try Self.writeBuiltInAudio(entry, to: url)
         }.value
         return entry.fileName
     }
@@ -142,57 +100,14 @@ final class ProjectLibrary: ObservableObject {
             .appendingPathComponent("FrameAudioAuditions", isDirectory: true)
     }
 
-    nonisolated private static func audioAuditionCacheURL(_ entry: AudioCatalogEntry) -> URL {
-        audioAuditionDirectory().appendingPathComponent(entry.fileName)
-    }
-
-    // 캐시의 종전 미리 듣기 파일만 삭제합니다. Projects 폴더에 복사된 음원은 삭제하지 않습니다.
-    nonisolated static func removeRetiredMusicAuditions(in directory: URL) {
-        for index in 0..<50 {
-            let url = directory.appendingPathComponent("frame_bgm_v2_\(index).caf")
+    // 과거 합성 미리 듣기 캐시만 제거합니다. 프로젝트 미디어 또는 다른 파일에 접근하지 않습니다.
+    nonisolated static func removeRetiredAudioAuditions(in directory: URL) {
+        let names = (0..<50).map { "frame_bgm_v2_\($0).caf" } + (0..<58).map { "frame_sfx_\($0).caf" }
+        for name in names {
+            let url = directory.appendingPathComponent(name)
             guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
                   values.isRegularFile == true, values.isSymbolicLink != true else { continue }
             try? FileManager.default.removeItem(at: url)
-        }
-    }
-
-    nonisolated private static func writeBuiltInAudio(_ entry: AudioCatalogEntry, to url: URL) throws {
-        guard entry.kind == .effect else { throw ProjectError.cannotReadSelectedMedia }
-        if FileManager.default.fileExists(atPath: url.path) { return }
-        try renderSound(entry, to: url)
-    }
-
-    nonisolated private static func renderSound(_ entry: AudioCatalogEntry, to url: URL) throws {
-        let index = entry.index
-        let rate = 44100.0
-        let duration = entry.duration
-        let count = AVAudioFrameCount(rate * duration)
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count),
-              let samples = buffer.floatChannelData?[0] else { throw ProjectError.cannotReadSelectedMedia }
-        buffer.frameLength = count
-        let frequency = index < 8 ? [520.0,880,1800,220,1046,330,660,440][index] : 250.0 + Double((index * 137) % 1150)
-        for frame in 0..<Int(count) {
-            let t = Double(frame) / rate
-            let envelope = min(1,t * 400) * exp(-5 * t / duration)
-            let sweep = (index == 3 || (18...22).contains(index)) ? Double(400 + index * 30) * t * t : 0
-            let tone = sin(2 * .pi * (frequency*t + sweep)) + 0.3*sin(2 * .pi * frequency*1.5*t)
-            samples[frame] = Float(0.55 * envelope * tone)
-        }
-        try writeAudioBuffer(buffer, format: format, to: url)
-    }
-
-    // 쓰기 중 취소/실패 시 불완전한 파일을 재사용하지 않습니다.
-    nonisolated private static func writeAudioBuffer(_ buffer: AVAudioPCMBuffer, format: AVAudioFormat, to url: URL) throws {
-        let temporary = url.deletingLastPathComponent().appendingPathComponent("audio_tmp_\(UUID().uuidString).caf")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        do {
-            let file = try AVAudioFile(forWriting: temporary, settings: format.settings)
-            try file.write(from: buffer)
-        }
-        do { try FileManager.default.moveItem(at: temporary, to: url) }
-        catch {
-            guard FileManager.default.fileExists(atPath: url.path) else { throw error }
         }
     }
 

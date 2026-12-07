@@ -3255,3 +3255,4 @@
 "editor.mosaic.approved_summary" = "承認済み %lld 区間";
 "editor.mosaic.revoke_reviews" = "承認を取り消す";
 "editor.mosaic.retry_gap" = "区間を再解析";
+"ui.built_in_offline_audio" = "アプリ内蔵・オフライン";

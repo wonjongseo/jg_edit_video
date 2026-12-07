@@ -3255,3 +3255,4 @@
 "editor.mosaic.approved_summary" = "%lld freigegebene Abschnitte";
 "editor.mosaic.revoke_reviews" = "Freigaben widerrufen";
 "editor.mosaic.retry_gap" = "Abschnitt erneut analysieren";
+"ui.built_in_offline_audio" = "Integriert · offline";

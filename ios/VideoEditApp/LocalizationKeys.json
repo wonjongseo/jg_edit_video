@@ -12678,5 +12678,9 @@
   "editor.mosaic.retry_gap": {
     "key": "editor.mosaic.retry_gap",
     "member": "mosaicRetryGap"
+  },
+  "앱 내장 · 오프라인": {
+    "key": "ui.built_in_offline_audio",
+    "member": "builtInOfflineAudio"
   }
 }

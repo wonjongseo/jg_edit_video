@@ -1,5 +1,11 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-81 녹음 효과음 전량 교체
+
+- 원격 main `8fb8c88` (QA-80 모자이크 구간 복구 및 검토 승인 포함) 기반. 공식 FSD50K 메타데이터와 원본 아카이브 해시 대조, CC0 원본 200개, 독립 ID·파일명·SHA-256, 11개 카테고리·7개 언어, Lite 30개 동일 바이트 및 제외 파일 미포함 확인. Full 음원 13.96 MiB, Lite 1.58 MiB.
+- `python3 ios/scripts/verify_recorded_sfx.py --require-decode` 통과: FFprobe AAC-LC 44.1kHz·채널·길이, FFmpeg 200개 모두 디코딩 및 서로 다른 비무음 PCM 해시 확인. 전체 정적 회귀 및 diff 검사 통과(Apple SDK와 구분). Full/Lite XCTest 추가 및 CI 등록, 실제 Apple SDK 컴파일·기기별 재생/편집/출력·청취 품질 미검증.
+- Sheets 10 오디오·음악 #1 F:I, #8 D:I 갱신 및 9열 재조회 일치, 나머지 값/5종 드롭다운/WRAP 동일, 미검증 상태 유지. 실제 시트 렌더는 별도. Android 변경 없음.
+
 ## 2026-12-07 — QA-80 모자이크 단기 복구·구간별 재분석
 
 - 기준 main `273d521` (QA-79 통합). QA-80 모델 XCTest: 단기 누락/컷/불완전 결과, 실제 관측 보존, 선택 구간 재분석, 승인/미승인 보호·JSON·트림, 느린 경계 이탈. Apple 모델 및 최적화 iPhone/iPad CI 등록. Apple SDK/실기기 및 동일 원본 미제공으로 재현·추적 정확도/성능 미검증. Android 변경 없음.

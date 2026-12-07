@@ -24,9 +24,9 @@ extension EditorView {
         guard project.duration > 0, !overlayDraftMode, !canvasMode, !importing, !audioBusy else { return }
         pausePlayback()
         stopAudioAudition()
-        // 이전 합성 음악의 저장된 탐색 ID만 정리합니다.
-        let retainedFavorites = AudioCatalog.removingRetiredMusicIDs(from: audioFavorites)
-        let retainedRecent = AudioCatalog.removingRetiredMusicIDs(from: audioRecent)
+        // 이전 합성 음악·효과음의 저장된 탐색 ID만 정리합니다.
+        let retainedFavorites = AudioCatalog.removingRetiredAudioIDs(from: audioFavorites)
+        let retainedRecent = AudioCatalog.removingRetiredAudioIDs(from: audioRecent)
         if retainedFavorites != audioFavorites { audioFavorites = retainedFavorites }
         if retainedRecent != audioRecent { audioRecent = retainedRecent }
         switch selectedTrack {
@@ -39,10 +39,19 @@ extension EditorView {
         }
         audioSearchFocused = false
         audioTab = tab
+        validateAudioCategory()
         audioTimelineTool = nil
         audioSpeedDraft = nil
         audioFadeDraft = nil
         activeTool = .audio; inspectorOpen = true; audioMode = true
+    }
+
+    private func validateAudioCategory() {
+        let categories = audioTab == .effects ? AudioCatalog.soundCategories : AudioCatalog.musicCategories
+        if (audioTab == .effects || audioTab == .music),
+           audioCategory != AppString.all.rawValue, !categories.contains(where: { $0.0 == audioCategory }) {
+            audioCategory = AppString.all.rawValue
+        }
     }
 
     func closeAudioMode() {
@@ -61,6 +70,7 @@ extension EditorView {
         stopAudioAudition()
         audioSearchFocused = false
         audioTab = tab
+        validateAudioCategory()
     }
 
     func audioBack() {
@@ -305,7 +315,7 @@ extension EditorView {
                     HStack {
                         Text(AppString.valueItems_9d715b.format( Int64(entries.count))).font(.system(size: 11, weight: .medium))
                         Spacer()
-                        Text(AppString.builtInSynthesizedAudio.localized).font(.system(size: 10))
+                        Text(AppString.builtInOfflineAudio.localized).font(.system(size: 10))
                     }.foregroundStyle(AppTheme.secondaryText)
                 }.id("audio.header")
                 if entries.isEmpty {
@@ -544,7 +554,7 @@ extension EditorView {
                 guard audioMode, project.id == projectID, scenePhase == .active else { return }
                 // 원본 길이는 기존 음원과 동일합니다. 실제 소스 범위는 로드한 메타데이터를 따릅니다.
                 recordAudioRecent(entry.id)
-                let label = entry.kind == .music ? entry.displayTitle(language: editorLocale.identifier) : entry.title
+                let label = entry.displayTitle(language: editorLocale.identifier)
                 addCue(AudioCue(file: file, label: label, start: start,
                                 volume: entry.kind == .music ? 0.25 : 1,
                                 kind: entry.kind == .music ? "music" : "effect"))

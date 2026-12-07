@@ -380,6 +380,7 @@ extension AppString {
     static let bubbleParty = AppString("ui.bubble_party")
     static let bubblePop = AppString("ui.bubble_pop")
     static let bubbleTea = AppString("ui.bubble_tea")
+    static let builtInOfflineAudio = AppString("ui.built_in_offline_audio")
     static let builtInSynthesizedAudio = AppString("ui.built_in_synthesized_audio")
     static let builtInTemplates = AppString("ui.built_in_templates")
     static let bulgesTheCenterLikeAFisheyeLens = AppString("ui.bulges_the_center_like_a_fisheye_lens")

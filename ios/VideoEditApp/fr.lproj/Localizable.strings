@@ -3255,3 +3255,4 @@
 "editor.mosaic.approved_summary" = "%lld intervalles approuvés";
 "editor.mosaic.revoke_reviews" = "Révoquer les approbations";
 "editor.mosaic.retry_gap" = "Réanalyser l’intervalle";
+"ui.built_in_offline_audio" = "Intégré · hors ligne";

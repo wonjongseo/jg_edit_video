@@ -21,6 +21,12 @@ jobs:
           else
             bash ios/scripts/run_static_regression.sh
           fi
+      - name: Decode every recorded sound effect
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          python3 ios/scripts/verify_recorded_sfx.py --require-decode
   apple-sdk-regression:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
@@ -100,3 +106,18 @@ jobs:
           xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -configuration 'Development Lite' -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/EditorPerformanceTests/testTutorialTipRouteAndVisibleTargetRegression -only-testing:VideoEditAppTests/EditorPerformanceTests/testEditorRuntimeMountAndReopenWithMedia -only-testing:VideoEditAppTests/EditorPerformanceTests/testOverlayKeyframeRuntimeMount -only-testing:VideoEditAppTests/EditorPerformanceTests/testKeyframeWorkspaceAllTabsRuntimeMount -only-testing:VideoEditAppTests/EditorPerformanceTests/testCursorSelectionResolvesRightBoundaryEndAndCompound -only-testing:VideoEditAppTests/EditorPerformanceTests/testMosaicWorkspaceRuntimeMount -only-testing:VideoEditAppTests/EditorPerformanceTests/testMosaicPreviewScrubThenExactFrame -only-testing:VideoEditAppTests/EditorPerformanceTests/testMulticamCreationWorkspaceRuntimeMount -only-testing:VideoEditAppTests/ProjectModelTests/testMulticamCreationRejectsSplitSourceAndKeepsAnalysisNonDestructive -only-testing:VideoEditAppTests/ProjectModelTests/testCompoundAudioGroupMuteAndExtractionReconnectPreserveSources -only-testing:VideoEditAppTests/ProjectModelTests/testQA72PlaybackToolbarWidthAndZoomFallback -only-testing:VideoEditAppTests/ProjectModelTests/testQA75PropertySliderCreatesOnlyCursorKeyAcrossTargets -only-testing:VideoEditAppTests/ProjectModelTests/testQA75PropertySliderPreservesExistingAndHiddenKeysAndIndependentAxes -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA72PlaybackToolbarRuntimeLayout -only-testing:VideoEditAppTests/ProjectModelTests/testQA68TrackHeaderLayoutKeepsTimeAxisAndHitTargets -only-testing:VideoEditAppTests/ProjectModelTests/testQA68ManagedTrackAtomicScopeAndProtection -only-testing:VideoEditAppTests/ProjectModelTests/testQA68LinkedAndCompoundTrackMutePreservesIndependentAudio -only-testing:VideoEditAppTests/EditorPerformanceTests/testNeuralSpeechPCMAndVideoContainer -only-testing:VideoEditAppTests/EditorPerformanceTests/testMosaicLayoutAndCompoundSelectionBarRuntime -only-testing:VideoEditAppTests/ProjectModelTests/testManualMosaicExactBoundsAndPendingAnchor -only-testing:VideoEditAppTests/ProjectModelTests/testMosaicAutomaticObservationCoverageAndConfirmAction -only-testing:VideoEditAppTests/ProjectModelTests/testMosaicRegionalPreviewAndAutoApplyPolicy -only-testing:VideoEditAppTests/ProjectModelTests/testMosaicOffscreenTrackCoverageAndReviewRoundTrip -only-testing:VideoEditAppTests/ProjectModelTests/testMosaicTargetedRetryRecoveryAndReviewedApproval -only-testing:VideoEditAppTests/ProjectModelTests/testMosaicExitMotionRequiresObservedOutwardBoundaryMovement -only-testing:VideoEditAppTests/ProjectModelTests/testPanZoomPresetSelectionMatchesFramingAndRoundTrip -only-testing:VideoEditAppTests/ProjectModelTests/testPanZoomDraftStoresSourceTimesAndKeepsOtherKeys -only-testing:VideoEditAppTests/ProjectModelTests/testPanZoomSlidersMoveOnlyTwoEndpoints -only-testing:VideoEditAppTests/ProjectModelTests/testPanZoomAppliedRangeDoesNotConstrainOriginalProjectCursor -only-testing:VideoEditAppTests/ProjectModelTests/testQA78PanZoomExpandedPresetsCurvesIntensityAndCoverage -only-testing:VideoEditAppTests/ProjectModelTests/testQA78PanZoomCustomPresetAndRemovalPreserveOtherKeys -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA78PanZoomPresetBrowserRuntimeMount -only-testing:VideoEditAppTests/ProjectModelTests/testTrackingRemovalPreservesManualKeys -only-testing:VideoEditAppTests/ProjectModelTests/testQA79StickerTrackingUsesSharedPipelineAndRestoresKeys -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA79StickerTrackingOrderMigration test
       - name: Compile optimized physical iPhone target (arm64, unsigned)
         run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -configuration 'Development Lite' -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet build
+
+  recorded-sfx-sdk:
+    if: github.ref_name == 'feat/recorded-sfx-library' || github.ref_name == 'main'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [VideoEditApp, VideoEditApp-DebugLite]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify recorded SFX on iPhone simulator
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("iPhone")))')"
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme "${{ matrix.scheme }}" -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/ProjectModelTests/testRecordedEffectsCatalogLocalizesAndContainsPlayableFiles -only-testing:VideoEditAppTests/ProjectModelTests/testAudioCatalogOriginalMusicAndPreservesEffectsAndSearch -only-testing:VideoEditAppTests/ProjectModelTests/testTypedAudioAndAnimationPreferencesPreserveLegacyIDs -only-testing:VideoEditAppTests/ProjectModelTests/testRetiredMusicCannotBeAddedAndExistingProjectAudioIsPreserved -only-testing:VideoEditAppTests/ProjectModelTests/testPrepareBuiltInAudioKeepsStableFilenameAndReusesValidFile -only-testing:VideoEditAppTests/ProjectModelTests/testWaveformReadsRealAudioSamples -only-testing:VideoEditAppTests/ProjectModelTests/testCompositionUsesOneOriginalAudioPathBeforeAndAfterDetach test

@@ -919,7 +919,7 @@ final class ProjectModelTests: XCTestCase {
 
     func testTypedAudioAndAnimationPreferencesPreserveLegacyIDs() throws {
         XCTAssertEqual(AudioCatalog.canonicalID("sfx-팝"), "sfx-0")
-        XCTAssertEqual(AudioCatalog.removingRetiredMusicIDs(from: "sfx-팝|sfx-0|music-0"), "sfx-0")
+        XCTAssertEqual(AudioCatalog.removingRetiredAudioIDs(from: "sfx-팝|sfx-0|music-0"), "")
         let data = try JSONEncoder().encode(["clipAnimation": ["페이드 인", "fade", "줌 인"]])
         XCTAssertEqual(EditorRecentUsage.ids(.clipAnimation, in: data), ["fade", "zoomIn"])
         let label = AudioCue.detachedLabel(AudioCue.originalLabel(index: 2))
@@ -1074,7 +1074,7 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testEveryBuiltInCatalogDisplayKeyExistsInEveryLanguage() throws {
-        var keys = AudioCatalog.effects.flatMap { [$0.title, $0.category] }
+        var keys = AudioCatalog.byFileName.values.filter { $0.kind == .effect && $0.localizedTitles.isEmpty }.flatMap { [$0.title, $0.category] }
         keys += ColorFilterCatalog.entries.flatMap { [$0.title, $0.category.displayKey] }
         keys += TransitionCatalog.entries.flatMap { [$0.title, $0.detail, $0.category] }
         keys += VideoEffectCatalog.entries.flatMap { [$0.title, $0.detail, $0.category.displayKey] }
@@ -4062,7 +4062,7 @@ final class ProjectModelTests: XCTestCase {
         }
         let silent = folder.appendingPathComponent("silent.mp4")
         _ = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(image.pngData()), to: silent)
-        let sound = try library.soundEffect("팝", projectID: project.id)
+        let sound = try await library.prepareBuiltInAudio(try XCTUnwrap(AudioCatalog.effects.first { $0.id == "frame_recorded_sfx_v1_403570" }), projectID: project.id)
         let soundAsset = AVURLAsset(url: library.projectFile(sound, projectID: project.id))
         let videoAsset = AVURLAsset(url: silent)
         let videoTracks = try await videoAsset.loadTracks(withMediaType: .video)
@@ -4333,29 +4333,67 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(Set(AudioCatalog.musicCategories.map { $0.0 }), Set(categories))
         let grouped = Dictionary(grouping: categories, by: { $0 })
         XCTAssertTrue(AudioCatalog.musicCategories.allSatisfy { $0.1.count == grouped[$0.0]?.count })
-        XCTAssertEqual(AudioCatalog.effects.count, 58)
-        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, count + 58)
-        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, count + 58)
-        XCTAssertEqual(AudioCatalog.effects.first?.title, AppString.pop.rawValue)
-        XCTAssertEqual(AudioCatalog.effects[8].title, AppString.buttonTap.rawValue)
-        XCTAssertEqual(AudioCatalog.effects[8].fileName, "frame_sfx_8.caf")
-        XCTAssertEqual(AudioCatalog.effects.last?.fileName, "frame_sfx_57.caf")
         #if JG_LITE_RESOURCES
-        XCTAssertEqual(AudioCatalog.libraryEffects.count, 10)
+        let effectCount = 30
         #else
-        XCTAssertEqual(AudioCatalog.libraryEffects.count, 58)
+        let effectCount = 200
         #endif
+        XCTAssertEqual(AudioCatalog.effects.count, effectCount)
+        XCTAssertEqual(AudioCatalog.libraryEffects.count, effectCount)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.id)).count, count + effectCount)
+        XCTAssertEqual(Set(AudioCatalog.all.map(\.fileName)).count, count + effectCount)
+        XCTAssertEqual(AudioCatalog.byFileName["frame_sfx_0.caf"]?.title, AppString.pop.rawValue)
+        XCTAssertEqual(AudioCatalog.byFileName["frame_sfx_57.caf"]?.id, "sfx-57")
+        XCTAssertTrue(AudioCatalog.effects.allSatisfy { $0.fileName.hasPrefix("frame_sfx_recorded_") })
         XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "전체", search: "").count, count)
         let morning = ids.contains("frame_original_bgm_v1_01") ? ["frame_original_bgm_v1_01"] : []
         XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "vlog", search: "아침 Morning 朝").map(\.id),
                        morning)
         XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "travel", search: "햇살").isEmpty)
-        XCTAssertEqual(AudioCatalog.filtered(kind: .effect, category: "전체", search: "버튼 클릭").map(\.title), [AppString.buttonTap.rawValue])
-        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["frame_original_bgm_v1_01", "sfx-팝", "missing", "sfx-팝", "music-0"]).map(\.id),
-                       morning + ["sfx-0"])
-        XCTAssertEqual(AudioCatalog.removingRetiredMusicIDs(from: "music-0|sfx-팝|music-49|new-music-1"),
-                       "sfx-0|new-music-1")
-        XCTAssertEqual(AudioCatalog.effects[0].duration, 0.16, accuracy: 0.0001)
+        let balloon = "frame_recorded_sfx_v1_403570"
+        XCTAssertTrue(AudioCatalog.filtered(kind: .effect, category: "전체", search: "풍선 風船 Balloon").contains { $0.id == balloon })
+        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["frame_original_bgm_v1_01", "sfx-팝", balloon, balloon, "music-0"]).map(\.id),
+                       morning + [balloon])
+        XCTAssertEqual(AudioCatalog.removingRetiredAudioIDs(from: "music-0|sfx-팝|music-49|" + balloon), balloon)
+    }
+
+    func testRecordedEffectsCatalogLocalizesAndContainsPlayableFiles() throws {
+        let root = try XCTUnwrap(AudioCatalog.effectResourceDirectory)
+        let descriptors = AudioCatalog.loadRecordedEffects(from: root, language: "en", availableOnly: false)
+        XCTAssertEqual(descriptors.count, 200)
+        XCTAssertEqual(Set(descriptors.map(\.category)).count, 11)
+        #if JG_LITE_RESOURCES
+        XCTAssertEqual(AudioCatalog.effects.count, 30)
+        #else
+        XCTAssertEqual(AudioCatalog.effects.count, 200)
+        #endif
+        for language in FrameLocalization.supportedLanguages {
+            let entries = AudioCatalog.loadRecordedEffects(from: root, language: language)
+            XCTAssertEqual(entries.map(\.id), AudioCatalog.effects.map(\.id))
+            for entry in entries {
+                XCTAssertEqual(entry.title, entry.localizedTitles[language])
+                XCTAssertEqual(entry.displayTitle(language: language), entry.localizedTitles[language])
+                XCTAssertEqual(entry.displayCategory(language: language), entry.localizedCategories[language])
+                XCTAssertTrue(entry.matches(entry.id))
+            }
+        }
+        let disk = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("full_m4a").path)
+        XCTAssertEqual(Set(disk), Set(AudioCatalog.effects.map(\.fileName)))
+        for entry in AudioCatalog.effects {
+            let url = try XCTUnwrap(AudioCatalog.effectResourceURL(for: entry))
+            let player = try AVAudioPlayer(contentsOf: url)
+            XCTAssertTrue(player.prepareToPlay(), entry.id)
+            XCTAssertEqual(player.duration, entry.duration, accuracy: 0.1, entry.id)
+            let audio = try AVAudioFile(forReading: url)
+            XCTAssertGreaterThan(audio.length, 0, entry.id)
+        }
+        let retired = try XCTUnwrap(AudioCatalog.byFileName["frame_sfx_0.caf"])
+        XCTAssertNil(AudioCatalog.effectResourceURL(for: retired))
+        #if JG_LITE_RESOURCES
+        let excluded = try XCTUnwrap(descriptors.first { item in !AudioCatalog.effects.contains { $0.id == item.id } })
+        XCTAssertNotNil(AudioCatalog.byFileName[excluded.fileName])
+        XCTAssertNil(AudioCatalog.effectResourceURL(for: excluded))
+        #endif
     }
 
     func testBuiltInMusicCatalogLocalizesAndContainsPlayableFiles() throws {
@@ -4435,12 +4473,16 @@ final class ProjectModelTests: XCTestCase {
         let name = "frame_bgm_v2_0.caf"
         var project = EditProject(name: "기존 음악", clips: [])
         let cue = AudioCue(file: name, label: "기존 배경 음악", start: 0, kind: "music")
-        project.cues = [cue]
+        let legacyEffectName = "frame_sfx_0.caf"
+        let legacyCue = AudioCue(file: legacyEffectName, label: "팝", start: 0, kind: "effect")
+        project.cues = [cue, legacyCue]
         project.musicFile = name
         let file = library.projectFile(name, projectID: project.id)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let original = Data([1, 2, 3])
         try original.write(to: file)
+        let legacyFile = library.projectFile(legacyEffectName, projectID: project.id)
+        try original.write(to: legacyFile)
         XCTAssertTrue(library.save(project))
 
         let retired = AudioCatalogEntry(kind: .music, index: 0, title: "기존 배경 음악", category: "이전",
@@ -4454,18 +4496,31 @@ final class ProjectModelTests: XCTestCase {
             XCTFail("삭제한 음악은 새로 추가할 수 없습니다.")
         } catch {}
 
+        let legacy = try XCTUnwrap(AudioCatalog.byFileName[legacyEffectName])
+        do {
+            _ = try await library.prepareAudioAudition(legacy, projectID: project.id)
+            XCTFail("Retired effect must not be auditioned")
+        } catch {}
+        do {
+            _ = try await library.prepareBuiltInAudio(legacy, projectID: project.id)
+            XCTFail("Retired effect must not be added")
+        } catch {}
         let cache = directory.appendingPathComponent("FrameAudioAuditions", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let retiredCache = cache.appendingPathComponent(name)
         let effectCache = cache.appendingPathComponent("frame_sfx_0.caf")
         try original.write(to: retiredCache)
         try original.write(to: effectCache)
-        ProjectLibrary.removeRetiredMusicAuditions(in: cache)
+        let unrelated = cache.appendingPathComponent("unrelated.caf")
+        try original.write(to: unrelated)
+        ProjectLibrary.removeRetiredAudioAuditions(in: cache)
         XCTAssertFalse(FileManager.default.fileExists(atPath: retiredCache.path))
-        XCTAssertEqual(try Data(contentsOf: effectCache), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: effectCache.path))
+        XCTAssertEqual(try Data(contentsOf: unrelated), original)
+        XCTAssertEqual(try Data(contentsOf: legacyFile), original)
         XCTAssertEqual(try Data(contentsOf: file), original)
         let restored = try XCTUnwrap(ProjectLibrary(documentsDirectory: directory).projects.first)
-        XCTAssertEqual(restored.cues, [cue])
+        XCTAssertEqual(restored.cues, [cue, legacyCue])
         XCTAssertEqual(restored.musicFile, name)
     }
 
@@ -4492,14 +4547,19 @@ final class ProjectModelTests: XCTestCase {
         let id = UUID()
         let folder = library.projectFile("placeholder", projectID: id).deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let entry = AudioCatalog.effects[0]
+        let entry = try XCTUnwrap(AudioCatalog.effects.first)
+        let source = try XCTUnwrap(AudioCatalog.effectResourceURL(for: entry))
+        let audition = try await library.prepareAudioAudition(entry, projectID: id)
+        XCTAssertEqual(audition, source)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.projectFile(entry.fileName, projectID: id).path))
         let name = try await library.prepareBuiltInAudio(entry, projectID: id)
-        XCTAssertEqual(name, "frame_sfx_0.caf")
+        XCTAssertEqual(name, entry.fileName)
         let file = library.projectFile(name, projectID: id)
         let audio = try AVAudioFile(forReading: file)
         XCTAssertGreaterThan(audio.length, 0)
-        XCTAssertEqual(Double(audio.length) / audio.processingFormat.sampleRate, entry.duration, accuracy: 0.01)
+        XCTAssertEqual(Double(audio.length) / audio.processingFormat.sampleRate, entry.duration, accuracy: 0.1)
         let original = try Data(contentsOf: file)
+        XCTAssertEqual(original, try Data(contentsOf: source))
         let second = try await library.prepareBuiltInAudio(entry, projectID: id)
         XCTAssertEqual(name, second)
         XCTAssertEqual(original, try Data(contentsOf: file))
@@ -5266,7 +5326,7 @@ final class ProjectModelTests: XCTestCase {
         let library = ProjectLibrary(documentsDirectory: directory)
         let id = UUID()
         try FileManager.default.createDirectory(at: directory.appendingPathComponent("Projects").appendingPathComponent(id.uuidString), withIntermediateDirectories: true)
-        let name = try library.soundEffect("팝", projectID: id)
+        let name = try await library.prepareBuiltInAudio(try XCTUnwrap(AudioCatalog.effects.first { $0.id == "frame_recorded_sfx_v1_403570" }), projectID: id)
         let waveform = try await AudioWaveform.read(url: library.projectFile(name, projectID: id), bins: 32)
         XCTAssertEqual(waveform.peaks.count, 32)
         XCTAssertGreaterThan(waveform.duration, 0)
