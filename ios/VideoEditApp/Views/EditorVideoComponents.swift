@@ -77,7 +77,9 @@ struct MainClipCropEditor: View {
     let time: Double
     let finish: (EditClip?, Bool) -> Void
     let canApplyAll: Bool
+    let compound: Bool
     @State private var allClips = false
+    @State private var groupReset = false
     @AppStorage("editor.sharedDetailPortraitFraction") private var portraitPanelFraction = 0.65
     @AppStorage("editor.sharedDetailLandscapeFraction") private var landscapePanelFraction = 0.55
     @State private var draft: ClipCropDraft
@@ -90,8 +92,8 @@ struct MainClipCropEditor: View {
     @GestureState private var dragging = false
     @GestureState private var pinching = false
 
-    init(clip: EditClip, url: URL, time: Double, canApplyAll: Bool, finish: @escaping (EditClip?, Bool) -> Void) {
-        self.url = url; self.time = time; self.finish = finish; self.canApplyAll = canApplyAll
+    init(clip: EditClip, url: URL, time: Double, canApplyAll: Bool, compound: Bool = false, finish: @escaping (EditClip?, Bool) -> Void) {
+        self.url = url; self.time = time; self.finish = finish; self.canApplyAll = canApplyAll; self.compound = compound
         _draft = State(initialValue: ClipCropDraft(clip: clip))
     }
 
@@ -100,7 +102,7 @@ struct MainClipCropEditor: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 header
-                EditorResetRow { draft.reset() }.disabled(frame == nil)
+                EditorResetRow { draft.reset(); if compound { groupReset = true } }.disabled(frame == nil)
                 Divider()
                 GeometryReader { content in
                     let landscape = EditorAdaptiveLayout.isLandscape(content.size)
@@ -129,7 +131,7 @@ struct MainClipCropEditor: View {
         EditorWorkspaceHeader(title: AppString.videoCrop.rawValue, subtitle: AppString.cropSourceVideo.rawValue) {
             EditorHeaderActionButton(.cancel, label: AppString.cancelCropEditing.rawValue) { finish(nil, false) }.accessibilityIdentifier("editor.crop.cancel")
         } trailing: {
-            EditorHeaderActionButton(.confirm, label: AppString.finishCropEditing.rawValue) { finish(draft.renderedClip(), allClips) }
+            EditorHeaderActionButton(.confirm, label: AppString.finishCropEditing.rawValue) { finish(draft.renderedClip(), allClips || groupReset) }
                 .disabled(frame == nil)
                 .accessibilityIdentifier("editor.crop.done")
         }
@@ -137,11 +139,12 @@ struct MainClipCropEditor: View {
 
     private var scopeFooter: some View {
         HStack(spacing: 8) {
-            Text(verbatim: allClips ? AppString.allClipsRelativePosition.localized : AppString.currentClip.localized)
+            Text(verbatim: compound ? AppString.p1Compound.localized : (allClips ? AppString.allClipsRelativePosition.localized : AppString.currentClip.localized))
                 .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             Spacer(minLength: 0)
-            AllClipsScopeButton(isOn: allClips) { allClips.toggle() }
-                .disabled(!canApplyAll)
+            if !compound {
+                AllClipsScopeButton(isOn: allClips) { allClips.toggle() }.disabled(!canApplyAll)
+            }
         }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
     }
 

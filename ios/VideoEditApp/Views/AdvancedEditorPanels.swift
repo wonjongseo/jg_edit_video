@@ -338,8 +338,10 @@ struct AdvancedTimeRequest: Identifiable {
     let clip:EditClip
     let action:AdvancedTimeAction
     let localTime:Double
+    var compound: CompoundEditScope? = nil
     var reverseRetry: ReverseVideoSettings? = nil
     var reverseRetryMessage: String? = nil
+    var reverseTooLong: Bool { compound?.members.contains { $0.duration > 30.0001 } ?? (clip.duration > 30.0001) }
 }
 enum AdvancedTimeChoice {
     case curve(SpeedCurve), reverse(ReverseVideoSettings), freeze(Double)
@@ -383,7 +385,7 @@ struct AdvancedTimePanel: View {
                                 Text(verbatim: fps == 0 ? AppString.original.localized : "\(fps) fps").tag(fps)
                             }
                         }.pickerStyle(.menu)
-                        if request.clip.duration>30 { Text(AppString.splitIntoSectionsOfNoMoreThan30SecondsAndTryAgain.localized).foregroundStyle(.orange).font(.footnote) }
+                        if request.reverseTooLong { Text(AppString.splitIntoSectionsOfNoMoreThan30SecondsAndTryAgain.localized).foregroundStyle(.orange).font(.footnote) }
                     case .freeze:
                         info("snowflake",AppString.insertsTheCurrentPlaybackFrameAsAStillVideo.rawValue,
                              AppString.noOriginalAudioIsAddedToTheFreezeSegmentFollowingEditsMoveBy_1d3e6c.rawValue)
@@ -410,7 +412,7 @@ struct AdvancedTimePanel: View {
                             case .reverse: apply(.reverse(reverseSettings))
                             case .freeze: apply(.freeze(freezeDuration))
                             }
-                        }.disabled(request.action == .reverse && request.clip.duration > 30.0001)
+                        }.disabled(request.action == .reverse && request.reverseTooLong)
                     }
                 }
         }

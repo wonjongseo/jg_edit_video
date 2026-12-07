@@ -1083,8 +1083,14 @@ struct EditorView: View {
             if let analysis=clip.stabilization {
                 StabilizationSettingsPanel(analysis:analysis) { revised in
                     stabilizationSettingsClip=nil
-                    guard selectedClip==clip else {return}
-                    editClip(clip){$0.stabilization=revised}
+                    guard selectedVideoTargets.contains(clip) else {return}
+                    editSelectedVideoTargets { target in
+                        guard var value = target.stabilization else { return }
+                        value.strength = revised.strength; value.zoom = revised.zoom
+                        value.enabled = revised.enabled; value.perspectiveEnabled = revised.perspectiveEnabled
+                        value.rollingShutterEnabled = revised.rollingShutterEnabled
+                        target.stabilization = value
+                    }
                 } onCancel:{stabilizationSettingsClip=nil}
             }
         }
@@ -1434,7 +1440,7 @@ struct EditorView: View {
                     AnyView(advancedProcessingView)
                 } else if let clip = cropEditingClip {
                     AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
-                                               time: cropEditingTime, canApplyAll: cropEditingLayer == nil && compoundInternalGroup == nil && project.clips.count > 1, finish: finishMainClipCrop).id(clip.id))
+                                               time: cropEditingTime, canApplyAll: cropEditingLayer == nil && selectedCompoundGroup == nil && compoundInternalGroup == nil && project.clips.count > 1, compound: selectedCompoundGroup != nil, finish: finishMainClipCrop).id(clip.id))
                 } else if transitionDraft != nil {
                     AnyView(transitionEditorLayout(size: modeSize))
                 } else if canvasMode {

@@ -323,6 +323,10 @@ extension EditorView {
                 let start = clipStart(first)
                 return start...(start + draft.original.reduce(0.0) { $0+$1.duration })
             }
+            if let scope = selectedCompoundScope, let first = scope.members.first {
+                let start = clipStart(first)
+                return start...(start + scope.duration)
+            }
             if let clip = selectedClip, let segment = timelineMainSegments.first(where: { $0.clip.id == clip.id }) {
                 return segment.start...max(segment.start,segment.start + clip.duration)
             }
@@ -831,7 +835,7 @@ extension EditorView {
             if layer == nil {
                 p1MosaicAction(prepare: prepare)
                 p1StabilizationAction(prepare: prepare)
-                if selectedClip?.multicam != nil {
+                if selectedCompoundScope == nil, selectedClip?.multicam != nil {
                     mainClipAction(.p1SwitchCamera, icon: "video.and.waveform", applied: true) { prepare(); p1Options = .camera }
                 }
             }
@@ -839,9 +843,9 @@ extension EditorView {
     }
 
     func sharedVisualAction(_ tab: AdvancedVisualTab, icon: String, layer: VideoLayer?, prepare: @escaping () -> Void = {}) -> some View {
-        let clip = layer?.clip ?? selectedClip
-        let applied = tab == .chroma ? (clip?.advancedChroma != nil || layer?.greenScreen == true) :
-            (tab == .cutout && clip?.automaticCutout != nil)
+        let clips = layer.map { [$0.clip] } ?? selectedVideoTargets
+        let applied = tab == .chroma ? (clips.contains { $0.advancedChroma != nil } || layer?.greenScreen == true) :
+            (tab == .cutout && clips.contains { $0.automaticCutout != nil })
         return mainClipAction(tab.displayKey, icon: icon, applied: applied) { prepare(); beginAdvancedVisual(tab, layer: layer) }
             .disabled(audioBusy || layer?.locked == true || layer?.hidden == true)
     }
@@ -896,13 +900,13 @@ extension EditorView {
             sharedVideoMoreControls(prepare: prepare).id("visual")
             EditorActionSection(title: AppString.timeAndMotion.rawValue) {
                 p1InterpolationAction(prepare: prepare)
-                mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedClip?.mainPanRange != nil) {
+                mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedCompoundScope?.members.first?.compoundAppearance?.panRange != nil || selectedClip?.mainPanRange != nil) {
                     prepare(); if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
-                mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedClip?.derivedEditType == .curve) { prepare(); beginAdvancedTime(.curve) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedVideoTargets.contains { $0.derivedEditType == .curve }) { prepare(); beginAdvancedTime(.curve) }.disabled(!selectedVideoTargetsAllowAnalysis)
                     .tutorialHighlight(tutorialHighlightEnabled && tutorialStep == .curve)
-                mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditType == .reverse) { prepare(); beginAdvancedTime(.reverse) }.disabled(selectedClip?.isStillImage == true)
-                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedClip?.derivedEditType == .freeze) { prepare(); beginAdvancedTime(.freeze) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedVideoTargets.contains { $0.derivedEditType == .reverse }) { prepare(); beginAdvancedTime(.reverse) }.disabled(!selectedVideoTargetsAllowAnalysis)
+                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedVideoTargets.contains { $0.derivedEditType == .freeze }) { prepare(); beginAdvancedTime(.freeze) }.disabled(!selectedVideoTargetsAllowAnalysis)
             }.id("time")
             EditorActionSection(title: SmartClipEditMode.sectionTitle) {
                 mainClipAction(SmartClipEditMode.silence.displayKey, icon: "waveform.slash", multilineTitle: true) { prepare(); beginSmartClipEdit(.silence) }
@@ -916,7 +920,7 @@ extension EditorView {
             }.id("smart")
             // 연결/재연결은 오디오 행에서 실행합니다. 분리된 행까지 삭제된
             // 경우에만 메인 영상에서 원본 소리를 복원할 수 있습니다.
-            if let clip = selectedClip, videoHasOriginalAudio(clip),
+            if selectedCompoundScope == nil, let clip = selectedClip, videoHasOriginalAudio(clip),
                clip.originalAudioDetached == true, clip.multicam == nil, project.compoundAudioExtraction(for: clip.id) == nil,
                project.detachedOriginalAudio(for: clip.id).isEmpty {
                 EditorActionSection(title: AppString.originalAudio_dcb39d.rawValue) {
@@ -930,8 +934,10 @@ extension EditorView {
     }
 
     func beginSmartClipEdit(_ mode: SmartClipEditMode) {
-        guard !audioBusy, advancedTask == nil, selectedTrack == nil, let clip = selectedClip else { return }
-        if let issue = project.smartClipEditIssue(clip, mode: mode) {
+        guard !audioBusy, advancedTask == nil, selectedTrack == nil, let selected = selectedClip else { return }
+        let scope=selectedCompoundScope
+        let clip=scope?.displayClip ?? selected
+        if let issue = selectedVideoTargets.compactMap({ project.smartClipEditIssue($0,mode:mode) }).first {
             advancedError = issue
             return
         }
@@ -944,13 +950,16 @@ extension EditorView {
             return
         }
         pausePlayback()
-        smartEditRequest = SmartClipEditRequest(clip: clip, mode: mode)
+        smartEditRequest = SmartClipEditRequest(clip: clip, mode: mode, compound:scope)
     }
 
     func runSmartClipEdit(_ request: SmartClipEditRequest, options: SmartClipAnalysisOptions) {
         let clip = request.clip, mode = request.mode
-        guard !audioBusy, advancedTask == nil, selectedTrack == nil, selectedClip == clip else { return }
-        guard project.smartClipEditIssue(clip, mode: mode) == nil else { return }
+        guard !audioBusy, advancedTask == nil, selectedTrack == nil else {return}
+        if let scope=request.compound {
+            guard project.compoundEditScope(scope.group)==scope else{return}
+        }else{guard selectedClip==clip else{return}}
+        guard (request.compound?.members ?? [clip]).allSatisfy({project.smartClipEditIssue($0,mode:mode)==nil}) else{return}
         pausePlayback()
         smartEditPlan = nil; smartEditBase = nil
         advancedProcessing = mode.titleKey.localized
@@ -981,6 +990,43 @@ extension EditorView {
                         // AAC 끝 패딩/반올림 차이는 마지막 구간에만 흡수합니다.
                         ranges = parts.last.map { Array(parts.dropLast()) + [$0.lowerBound..<clip.duration] }
                     } else { ranges = nil }
+                } else if let scope=request.compound {
+                    var combined:[Range<Double>]=[]
+                    for (index,segment) in scope.segments.enumerated() {
+                        try Task.checkCancellation()
+                        let member=segment.clip
+                        let source=library.mediaURL(for:member,projectID:snapshot.id)
+                        let progress: @MainActor (Double)->Void = { value in
+                            advancedProgress=(Double(index)+value)/Double(scope.members.count)
+                        }
+                        let parts:[Range<Double>]?
+                        if mode == .highlights {
+                            let waveform=try? await AudioWaveform.read(url:source,sourceRange:member.start..<member.end)
+                            parts=try await AudioWaveform.activityHighlights(url:source,start:member.start,duration:member.duration,speed:segment.rate,waveform:waveform,options:options){progress($0)}
+                        }else{
+                            guard !(try await AVURLAsset(url:source).loadTracks(withMediaType:.audio)).isEmpty else {
+                                advancedError=AppString.selectedVideoHasNoOriginalAudioTrackThisFeatureRequiresAVide_5d4ea8.rawValue;return
+                            }
+                            parts=try await AudioWaveform.analyzeSelection(url:source,start:member.start,duration:member.duration,speed:segment.rate,mode:mode,options:options){progress($0)}
+                        }
+                        let local=parts ?? [0..<member.duration]
+                        if mode.removesTime {
+                            for part in local {
+                                let a=segment.offset+part.lowerBound,b=segment.offset+part.upperBound
+                                if let previous=combined.last,abs(previous.upperBound-a)<0.000001 {
+                                    combined[combined.count-1]=previous.lowerBound..<b
+                                }else{combined.append(a..<b)}
+                            }
+                        }else{
+                            // 기존 내부 경계는 이미 분할되어 있으므로 새 후보로 세지 않습니다.
+                            for part in local.dropLast() {
+                                let boundary=segment.offset+part.upperBound
+                                combined.append((combined.last?.upperBound ?? 0)..<boundary)
+                            }
+                        }
+                    }
+                    if !mode.removesTime {combined.append((combined.last?.upperBound ?? 0)..<scope.duration)}
+                    ranges=combined
                 } else if mode == .highlights {
                     let waveform = try? await AudioWaveform.read(url: url, sourceRange: clip.start..<clip.end)
                     try Task.checkCancellation()
@@ -1009,7 +1055,7 @@ extension EditorView {
                     advancedError = mode.noCandidateMessage
                     return
                 }
-                let plan = SmartClipEditPlan(original: clip, mode: mode, ranges: ranges)
+                let plan = SmartClipEditPlan(original: clip, mode: mode, ranges: ranges, compound:request.compound)
                 guard plan.hasEffectiveChange else {
                     advancedError = mode.noCandidateMessage
                     return
@@ -1033,7 +1079,8 @@ extension EditorView {
     }
 
     func confirmSmartClipEdit(_ reviewed: SmartClipEditPlan) {
-        guard let plan = smartEditPlan, reviewed.original == plan.original, reviewed.mode == plan.mode else { return }
+        guard let plan = smartEditPlan, reviewed.original == plan.original, reviewed.mode == plan.mode,
+              reviewed.compound == plan.compound else { return }
         smartEditPlan = nil
         let base = smartEditBase; smartEditBase = nil
         var updated = project
@@ -1046,9 +1093,9 @@ extension EditorView {
             return
         }
         pausePlayback()
-        pushUndo()
-        project = updated
-        returnToMainClipMenu(clipID: plan.original.id, menu: .more)
+        guard commitEditorChange(updated) else{return}
+        let selection=plan.compound.flatMap{updated.compoundMembers(for:$0.group).first?.id} ?? (updated.clips.contains(where:{$0.id==plan.original.id}) ? plan.original.id : updated.clips.first?.id)
+        if let selection{returnToMainClipMenu(clipID:selection,menu:.more)}
         if let clip = selectedClip { playhead = clipStart(clip) }
         timelineViewportOffset = 0
         persist(); refreshPreview()
@@ -1117,6 +1164,21 @@ extension EditorView {
     }
 
     func beginAdvancedTime(_ action: AdvancedTimeAction) {
+        if let scope = selectedCompoundScope {
+            guard !audioBusy, advancedTask == nil, project.canAdjustCompound(scope.group),
+                  scope.members.allSatisfy({ action == .freeze || !$0.isStillImage }) else { return }
+            guard scope.members.allSatisfy({ $0.subjectMosaic == nil && $0.subjectReframe == nil && $0.stabilization == nil && $0.interpolationOriginalFile == nil && $0.multicam == nil }) else {
+                advancedError = AppString.p1NeedsClearTracking.rawValue; return
+            }
+            let local = playhead - clipStart(scope.members[0])
+            if action == .freeze && (local < -0.001 || local > scope.duration + 0.001) {
+                advancedError = AppString.moveThePlayheadToTheVideoPositionWhereYouWantToInsertAFreezeFrame.rawValue; return
+            }
+            pausePlayback()
+            advancedTimeReturnMenu = mainClipTool == .more ? .more : .actions
+            advancedTimeRequest = AdvancedTimeRequest(clip: scope.displayClip, action: action, localTime: min(scope.duration,max(0,local)), compound: scope)
+            return
+        }
         guard !audioBusy, let clip = selectedClip, selectedTrack == nil, clip.duration > 0.04, !clip.isStillImage else { return }
         guard clip.subjectMosaic == nil, clip.subjectReframe == nil, clip.stabilization == nil, clip.interpolationOriginalFile == nil, clip.multicam == nil else {
             advancedError = AppString.p1NeedsClearTracking.rawValue; return
@@ -1131,7 +1193,100 @@ extension EditorView {
         advancedTimeRequest = AdvancedTimeRequest(clip:clip,action:action,localTime:min(clip.duration,max(0,local)))
     }
 
+    // All generated files are provisional until the entire collapsed clip can be saved.
+    func startCompoundTimeEdit(_ scope: CompoundEditScope, request: AdvancedTimeRequest, choice: AdvancedTimeChoice) {
+        guard !audioBusy, advancedTask == nil, project.compoundEditScope(scope.group) == scope,
+              project.canAdjustCompound(scope.group) else { return }
+        if case .curve(let curve) = choice, curve.rates.allSatisfy({ abs($0-1) < 0.000001 }) { return }
+        let revision = editorProject
+        pausePlayback()
+        advancedProcessing = request.action.titleKey.localized; advancedProgress = 0
+        advancedTask = Task { @MainActor in
+            var outputs: [URL] = []
+            var keep = false
+            defer {
+                if !keep { for output in outputs { try? FileManager.default.removeItem(at: output) } }
+                advancedProcessing = nil; advancedProgress = nil; advancedTask = nil
+            }
+            do {
+                var next = revision.project
+                let processor = AdvancedMediaProcessor.shared
+                func destination() -> (String, URL) {
+                    let file = "edited_\(UUID().uuidString).mp4"
+                    let output = library.projectFile(file, projectID: next.id)
+                    outputs.append(output)
+                    return (file, output)
+                }
+                var selection = scope.members[0].id
+                switch choice {
+                case .freeze(let seconds):
+                    guard let segment = scope.segment(at: request.localTime) else { throw AdvancedMediaError.invalidDuration }
+                    let original = segment.clip
+                    let local = min(original.duration,max(0,request.localTime-segment.offset))
+                    let (file, output) = destination()
+                    let length = try await processor.freeze(url: library.mediaURL(for: original,projectID: next.id),clip: original,at: local,duration: seconds,output: output)
+                    let frozen = DerivedClipEdit.freeze(original,file:file,seconds:local,duration:length)
+                    guard next.insertFreeze(original:original,frozen:frozen,at:local) else { throw AdvancedMediaError.invalidDuration }
+                    selection = frozen.id
+                case .curve(let curve):
+                    var replacements: [EditClip] = []
+                    for (index, segment) in scope.segments.enumerated() {
+                        try Task.checkCancellation()
+                        let original = segment.clip
+                        let (file, output) = destination()
+                        let segments = scope.curveSegments(curve, for: segment)
+                        let length = try await processor.speedCurve(url: library.mediaURL(for:original,projectID:next.id),clip:original,curve:curve,output:output,mappedSegments:segments)
+                        let expected = segments.reduce(0.0) { $0 + $1.length }
+                        var clip = DerivedClipEdit.retimed(original,file:file,duration:length,type:.curve,timeMap:{
+                            SpeedCurve.outputTime($0,segments:segments)*length/max(0.001,expected)
+                        })
+                        clip.compoundPlaybackRate = nil
+                        replacements.append(clip)
+                        advancedProgress = Double(index+1)/Double(scope.members.count)
+                    }
+                    guard next.replaceCompound(scope,with:replacements) else { throw AdvancedMediaError.invalidDuration }
+                case .reverse(let settings):
+                    guard !request.reverseTooLong else { throw AdvancedMediaError.invalidDuration }
+                    var replacements: [EditClip] = []
+                    for (index, original) in scope.members.reversed().enumerated() {
+                        try Task.checkCancellation()
+                        let (file, output) = destination()
+                        let length = try await processor.reverse(url:library.mediaURL(for:original,projectID:next.id),clip:original,settings:settings,output:output) {
+                            advancedProgress = (Double(index)+$0)/Double(scope.members.count)
+                        }
+                        var clip = DerivedClipEdit.retimed(original,file:file,duration:original.duration,type:.reverse,timeMap:{
+                            (original.end-$0)/min(10,max(0.25,original.speed))
+                        },silent:true)
+                        clip.sourceDuration = length; clip.compoundPlaybackRate = nil
+                        // Move each original outgoing transition to its reversed adjacent boundary.
+                        let boundary = index+1 < scope.members.count ? scope.members[scope.members.count-index-2] : scope.members.last!
+                        clip.transitionOut = boundary.transitionOut
+                        clip.transitionTarget = boundary.transitionOut == nil ? nil : (index+1 < scope.members.count ? boundary.id : boundary.transitionTarget)
+                        clip.transitionDuration = boundary.transitionDuration
+                        clip.transitionBefore = index+1 < scope.members.count ? boundary.transitionAfter : boundary.transitionBefore
+                        clip.transitionAfter = index+1 < scope.members.count ? boundary.transitionBefore : boundary.transitionAfter
+                        replacements.append(clip)
+                    }
+                    guard next.replaceCompound(scope,with:replacements) else { throw AdvancedMediaError.invalidDuration }
+                    selection = replacements[0].id
+                }
+                try Task.checkCancellation()
+                guard editorProject == revision else { throw AudioPitchError.changed }
+                guard commitEditorChange(next) else { return }
+                keep = true
+                returnToMainClipMenu(clipID:selection,menu:advancedTimeReturnMenu)
+                playhead = min(project.duration,max(0,playhead)); checkpointEditorCursor(force:true); refreshPreview()
+            } catch is CancellationError {} catch {
+                if !Task.isCancelled { advancedError = error.localizedDescription }
+            }
+        }
+    }
+
     func startAdvancedTimeEdit(_ request: AdvancedTimeRequest, choice: AdvancedTimeChoice) {
+        if let scope = request.compound {
+            startCompoundTimeEdit(scope, request: request, choice: choice)
+            return
+        }
         let original = request.clip
         guard !audioBusy, project.clips.contains(original) else { return }
         if case .curve(let curve) = choice,
@@ -1261,7 +1416,8 @@ extension EditorView {
 
     func beginAdvancedVisual(_ tab: AdvancedVisualTab, layer: VideoLayer? = nil) {
         guard advancedVisualDraft == nil, !audioBusy, layer?.locked != true, layer?.hidden != true,
-              let clip = layer?.clip ?? selectedClip else { return }
+              let clip = layer?.clip ?? selectedCompoundScope?.members.first ?? selectedClip else { return }
+        let scope = layer == nil ? selectedCompoundScope : nil
         pausePlayback()
         advancedVisualReturn = (playhead,timelineViewportOffset)
         advancedVisualReturnMenu = mainClipTool == .more ? .more : .actions
@@ -1273,12 +1429,13 @@ extension EditorView {
             let index = project.videoLayers?.firstIndex(where:{ $0.id == layer.id }) ?? 0
             base = layer.defaultPosition(index:index,in:canvas,size:size)
         }
-        advancedVisualDraft = AdvancedVisualDraft(clip:clip,layer:layer,layerBasePosition:base)
+        advancedVisualDraft = AdvancedVisualDraft(clip:clip,layer:layer,layerBasePosition:base,compoundScope:scope,compoundTab:tab)
         if let layer {
             selectedTrack = .pip(layer.id); pipSelection = layer.id; overlaySelection = nil; activeTool = .videoLayer
             if playhead < layer.start || playhead >= layer.start+layer.clip.duration { playhead = min(project.duration,layer.start+0.03) }
         } else {
-            if playhead < clipStart(clip) || playhead >= clipStart(clip)+clip.duration { playhead = clipStart(clip)+min(0.03,clip.duration/2) }
+            let duration = scope?.duration ?? clip.duration
+            if playhead < clipStart(clip) || playhead >= clipStart(clip)+duration { playhead = clipStart(clip)+min(0.03,duration/2) }
         }
         refreshPreview()
     }
@@ -1319,8 +1476,12 @@ extension EditorView {
         updateAdvancedVisualDraft(updated, replayAnimation: true)
     }
 
-    func updateAdvancedVisualDraft(_ updated: AdvancedVisualDraft, replayAnimation: Bool = false) {
+    func updateAdvancedVisualDraft(_ requested: AdvancedVisualDraft, replayAnimation: Bool = false) {
         guard let previous = advancedVisualDraft else { return }
+        var updated = requested
+        if updated.compoundScope != nil, [.mask,.chroma,.cutout].contains(advancedVisualTab) {
+            updated.compoundTouched = true
+        }
         let shouldPlay = advancedVisualTab == .animation &&
             updated.animationPreset.map { $0 != .none } == true &&
             (replayAnimation || previous.animationPreset != updated.animationPreset ||
@@ -1372,7 +1533,7 @@ extension EditorView {
 
     @ViewBuilder
     func advancedVisualScopeFooter(_ draft: AdvancedVisualDraft) -> some View {
-        if compoundInternalGroup == nil && draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
+        if draft.compoundScope == nil && compoundInternalGroup == nil && draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
             HStack(spacing: 8) {
                 Text(verbatim: draft.allClips ? AppString.allClips.localized : AppString.currentClip.localized)
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
@@ -1541,7 +1702,7 @@ extension EditorView {
     }
 
     func beginMainClipCrop(_ clip: EditClip) {
-        guard !audioBusy, clip.duration > 0, selectedClip == clip else { return }
+        guard !audioBusy, clip.duration > 0, selectedVideoTargets.contains(clip) else { return }
         pausePlayback()
         mainClipSpeedDraft = nil; discardCompoundAdjustment()
         let elapsed = playhead - clipStart(clip)
@@ -1578,10 +1739,21 @@ extension EditorView {
             return
         }
         returnToMainClipMenu(clipID: original.id)
-        guard let updated, updated != original else { return }
+        guard let updated, updated != original || (allClips && selectedCompoundScope != nil) else { return }
         guard let index = project.clips.firstIndex(where: { $0.id == original.id }),
               project.clips[index] == original else {
             importError = AppString.videoChangedDuringEditingReopenCropEditing.rawValue
+            return
+        }
+        if let scope = selectedCompoundScope {
+            let changed = ClipCropScope.applying(original: original, edited: updated, allClips: true, to: scope.members)
+            var next = project
+            _ = next.editCompound(scope) { clip in
+                if let replacement = changed.first(where: { $0.id == clip.id }) { clip = replacement }
+                // An explicit reset applies the reference crop even if it already was the default.
+                if allClips { clip.crop = updated.crop }
+            }
+            if next.clips != project.clips, commitEditorChange(next) { refreshPreview() }
             return
         }
         let clips = ClipCropScope.applying(original: original, edited: updated, allClips: allClips && compoundInternalGroup == nil, to: project.clips)
@@ -1710,6 +1882,30 @@ extension EditorView {
         guard !compoundSelecting, selectedTrack == nil, let group = selectedClip?.compoundGroupID,
               compoundInternalGroup != group else { return nil }
         return group
+    }
+
+    var selectedCompoundScope: CompoundEditScope? {
+        selectedCompoundGroup.flatMap { project.compoundEditScope($0) }
+    }
+
+    var selectedVideoTargets: [EditClip] {
+        selectedCompoundScope?.members ?? selectedClip.map { [$0] } ?? []
+    }
+
+    var selectedVideoTargetsAllowAnalysis: Bool {
+        !selectedVideoTargets.isEmpty && selectedVideoTargets.allSatisfy { !$0.isStillImage && $0.duration >= 0.04 }
+    }
+
+    func editSelectedVideoTargets(_ change: (inout EditClip) -> Void) {
+        guard !audioBusy, !importing, advancedTask == nil else { return }
+        var next = project
+        if let scope = selectedCompoundScope {
+            guard next.editCompound(scope, change: change) else { return }
+        } else if let clip = selectedClip, let index = next.clips.firstIndex(of: clip) {
+            change(&next.clips[index])
+        } else { return }
+        guard next.clips != project.clips, commitEditorChange(next) else { return }
+        refreshPreview()
     }
 
     var activeCompoundGroup: UUID? {
@@ -1859,6 +2055,16 @@ extension EditorView {
                                 beginMotionEditor(target: .main(first.id))
                                 if motionDraft?.compoundGroup == group { compoundStaticChannel = channel }
                             }
+                        case .crop:
+                            mainClipAction(tool.displayKey, icon: item.icon, applied: members.contains { $0.crop != nil }) {
+                                if let scope = project.compoundEditScope(group),
+                                   let first=scope.members.first,
+                                   let reference=scope.segment(at:min(scope.duration,max(0,playhead-clipStart(first))))?.clip {
+                                    beginMainClipCrop(reference)
+                                }
+                            }
+                        case .mask, .animation:
+                            mainClipAction(tool.displayKey, icon: item.icon) { beginAdvancedVisual(tool == .mask ? .mask : .animation) }
                         case .duplicate:
                             mainClipAction(.duplicate, icon: item.icon) { duplicateCompound(group) }
                         case .delete:
@@ -1980,20 +2186,8 @@ extension EditorView {
         let members = project.compoundMembers(for: group)
         return VStack(spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMenuHeader(title: AppString.p1Compound.rawValue,
-                detail: AppString.selectedClipsValue.format(Int64(members.count)), more: true) { mainClipTool = .actions }
-            Text(AppString.compoundMoreScope.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
-            Picker(AppString.p1EditMembers.localized, selection: Binding(get: {
-                selectedClipID ?? members.first?.id ?? group
-            }, set: { selectedClipID = $0 })) {
-                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
-                    Text(AppString.clipValueValue_352193.format(String(index + 1), member.duration.timeLabel)).tag(member.id)
-                }
-            }.pickerStyle(.menu)
-            mainClipMoreControls(prepare: {
-                let memberID = selectedClipID
-                beginCompoundWorkspace(group, memberID: memberID)
-                mainClipTool = .more
-            })
+                detail: members.reduce(0.0) { $0 + $1.duration }.timeLabel, more: true) { mainClipTool = .actions }
+            mainClipMoreControls(prepare: {})
             EditorActionSection(title: AppString.p1Compound.rawValue) {
                 mainClipAction(.p1Ungroup, icon: "link.badge.minus") {
                     if members.first?.compoundAppearance?.isEmpty == false { confirmStyledUngroup = true }
@@ -2069,52 +2263,70 @@ extension EditorView {
     }
 
     func p1MosaicAction(prepare: @escaping () -> Void) -> some View {
-        mainClipAction(.p1AutoMosaic, icon: "person.crop.rectangle", applied: selectedClip?.subjectMosaic != nil) {
+        mainClipAction(.p1AutoMosaic, icon: "person.crop.rectangle", applied: selectedVideoTargets.contains { $0.subjectMosaic != nil }) {
             prepare(); beginMosaicWorkspace()
-        }.disabled(selectedClip.map { $0.isStillImage || $0.end-$0.start<0.04 } ?? true).accessibilityIdentifier("editor.video.autoMosaic")
+        }.disabled(!selectedVideoTargetsAllowAnalysis).accessibilityIdentifier("editor.video.autoMosaic")
     }
 
     func beginMosaicWorkspace() {
         guard !audioBusy,!importing,advancedTask==nil,selectedTrack==nil,
-              let clip=selectedClip,!clip.isStillImage,clip.end-clip.start>=0.04 else{return}
+              selectedVideoTargetsAllowAnalysis, let clip=selectedClip else{return}
         pausePlayback()
-        let time=min(clip.end-0.002,max(clip.start,clip.start+(playhead-clipStart(clip))*clip.speed))
-        mosaicWorkspace=MosaicWorkspaceDraft(revision:editorProject,clip:clip,
-            url:library.mediaURL(for:clip,projectID:project.id),time:time)
+        if let scope=selectedCompoundScope {
+            let urls=Dictionary(uniqueKeysWithValues:scope.members.map{($0.id,library.mediaURL(for:$0,projectID:project.id))})
+            let time=min(scope.duration-0.002,max(0,playhead-clipStart(scope.members[0])))
+            mosaicWorkspace=MosaicWorkspaceDraft(revision:editorProject,clip:scope.displayClip,
+                url:urls[scope.members[0].id]!,time:time,compound:scope,sourceURLs:urls)
+        }else{
+            let time=min(clip.end-0.002,max(clip.start,clip.start+(playhead-clipStart(clip))*clip.speed))
+            mosaicWorkspace=MosaicWorkspaceDraft(revision:editorProject,clip:clip,
+                url:library.mediaURL(for:clip,projectID:project.id),time:time)
+        }
     }
 
     @inline(never)
     func mosaicWorkspaceContent(_ draft:MosaicWorkspaceDraft)->AnyView {
-        AnyView(MosaicWorkspace(draft:draft,onCancel:{mosaicWorkspace=nil},onApply:{set in
+        let applyGroup:(([UUID:MosaicTrackSet])->Bool)? = draft.compound == nil ? nil : { sets in
+            guard let scope=draft.compound, editorProject==draft.revision,
+                  project.compoundEditScope(scope.group)==scope, sets.count==scope.members.count else{return false}
+            var next=project
+            _=next.editCompound(scope){clip in
+                guard let set=sets[clip.id] else{return}
+                clip.subjectMosaic=(set.tracks.isEmpty && set.automaticGaps.isEmpty) ? nil:set.analysis(file:clip.fileName)
+            }
+            if next.clips != project.clips, !commitEditorChange(next){return false}
+            mosaicWorkspace=nil;refreshPreview();return true
+        }
+        return AnyView(MosaicWorkspace(draft:draft,onCancel:{mosaicWorkspace=nil},onApply:{set in
             guard editorProject==draft.revision,
                   let index=project.clips.firstIndex(where:{$0.id==draft.clip.id && $0==draft.clip}) else{return false}
             var next=project
             next.clips[index].subjectMosaic=set?.analysis(file:draft.clip.fileName)
-            if next != project {
+            if next.clips != project.clips {
                 guard commitEditorChange(next) else{return false}
                 showEditorSnackbar(AppString.p1ReviewMosaic.rawValue,icon:"eye")
             }
             mosaicWorkspace=nil;refreshPreview()
             return true
-        },onReview:{advanceTutorialGesture(.mosaicReview,changed:true)}).id(draft.id))
+        },onReview:{advanceTutorialGesture(.mosaicReview,changed:true)},onApplyGroup:applyGroup).id(draft.id))
     }
 
     func p1StabilizationAction(prepare: @escaping () -> Void) -> some View {
-        mainClipAction(.p1Stabilization, icon: "camera.shutter.button", applied: selectedClip?.stabilization != nil) {
+        mainClipAction(.p1Stabilization, icon: "camera.shutter.button", applied: selectedVideoTargets.contains { $0.stabilization != nil }) {
             prepare(); p1Options = .stabilization
-        }.disabled(selectedClip?.isStillImage != false).accessibilityIdentifier("editor.video.stabilization")
+        }.disabled(!selectedVideoTargetsAllowAnalysis).accessibilityIdentifier("editor.video.stabilization")
     }
 
     func p1InterpolationAction(prepare: @escaping () -> Void) -> some View {
-        mainClipAction(.p1FrameInterpolation, icon: "film.stack", applied: selectedClip?.interpolationOriginalFile != nil) {
+        mainClipAction(.p1FrameInterpolation, icon: "film.stack", applied: selectedVideoTargets.contains { $0.interpolationOriginalFile != nil }) {
             prepare(); p1Options = .interpolation
-        }.disabled(selectedClip?.isStillImage != false)
+        }.disabled(!selectedVideoTargetsAllowAnalysis)
     }
 
     var autoReframeMenu: some View {
-        mainClipAction(.p1AutoReframe, icon: "viewfinder", applied: selectedClip?.subjectReframe != nil) {
+        mainClipAction(.p1AutoReframe, icon: "viewfinder", applied: selectedVideoTargets.contains { $0.subjectReframe != nil }) {
             p1Options = .reframe
-        }.disabled(selectedClip?.isStillImage != false || canvasImporting)
+        }.disabled(!selectedVideoTargetsAllowAnalysis || canvasImporting)
             .accessibilityIdentifier("editor.video.autoReframe")
     }
 
@@ -2139,21 +2351,29 @@ extension EditorView {
             }) {
                 switch option {
                 case .stabilization:
-                    if let clip = selectedClip, clip.stabilization != nil {
+                    if let clip = selectedVideoTargets.first(where: { $0.stabilization != nil }) {
                         mainClipAction(.p1StabilizationSettings, icon: "slider.horizontal.3") { closeP1Options { stabilizationSettingsClip = clip } }
-                        mainClipAction(.reset, icon: "arrow.counterclockwise") { closeP1Options { editClip(clip) { $0.stabilization = nil } } }
+                        mainClipAction(.reset, icon: "arrow.counterclockwise") { closeP1Options { editSelectedVideoTargets { $0.stabilization = nil } } }
                     }
                 case .interpolation:
-                    if let clip = selectedClip, let original = clip.interpolationOriginalFile {
+                    if selectedVideoTargets.contains(where: { $0.interpolationOriginalFile != nil }) {
                         mainClipAction(.reset, icon: "arrow.counterclockwise") {
                             closeP1Options {
-                                guard clip.subjectMosaic == nil, clip.subjectReframe == nil, clip.stabilization == nil else { advancedError = AppString.p1NeedsClearTracking.rawValue; return }
-                                editClip(clip) { $0.fileName = original; $0.interpolationOriginalFile = nil }
+                                guard selectedVideoTargets.allSatisfy({ $0.subjectMosaic == nil && $0.subjectReframe == nil && $0.stabilization == nil }) else { advancedError = AppString.p1NeedsClearTracking.rawValue; return }
+                                editSelectedVideoTargets { clip in
+                                    if let original = clip.interpolationOriginalFile {
+                                        clip.fileName = original; clip.interpolationOriginalFile = nil
+                                    }
+                                }
                             }
                         }
                     }
                 case .reframe:
-                    if let clip = selectedClip {
+                    if selectedCompoundScope != nil {
+                        if selectedVideoTargets.contains(where: { $0.subjectReframe != nil }) {
+                            mainClipAction(.reset, icon: "arrow.counterclockwise") { closeP1Options { if canvasMode { finishCanvasMode(save: true) }; editSelectedVideoTargets { $0.subjectReframe = nil } } }
+                        }
+                    } else if let clip = selectedClip {
                         mainClipAction(.p1PickTarget, icon: "scope") { closeP1Options { if canvasMode { finishCanvasMode(save: true) }; subjectTargetReframe = true; subjectTargetKeyframe = false; mosaicTargetClip = clip } }
                         mainClipAction(.p1ReframeKey, icon: "diamond") { closeP1Options { if canvasMode { finishCanvasMode(save: true) }; subjectTargetReframe = true; subjectTargetKeyframe = true; mosaicTargetClip = clip } }
                         if clip.subjectReframe != nil {
@@ -2222,7 +2442,11 @@ extension EditorView {
               let clip = selectedClip, !clip.isStillImage else { return }
         let targets: [EditClip]
         if case .reframe(_, true) = action { targets = project.clips.filter { !$0.isStillImage } }
-        else { targets = [clip] }
+        else {
+            guard selectedVideoTargetsAllowAnalysis else { return }
+            if case .manualSubject = action, selectedCompoundScope != nil { return }
+            targets = selectedVideoTargets
+        }
         let revisionState = editorProject
         let revision = revisionState.project
         let pendingCanvas: CanvasEditDraft? = {
@@ -2303,35 +2527,42 @@ extension EditorView {
 extension EditorView {
     func applyFrameBlend(fps: Int = 60, opticalFlow: Bool = false) {
         guard !audioBusy, !importing, advancedTask == nil, selectedTrack == nil,
-              let clip = selectedClip, !clip.isStillImage, clip.interpolationOriginalFile == nil, clip.multicam == nil else { return }
-        guard clip.subjectMosaic == nil, clip.subjectReframe == nil, clip.stabilization == nil else {
+              selectedVideoTargetsAllowAnalysis else { return }
+        let targets = selectedVideoTargets
+        guard targets.allSatisfy({ $0.subjectMosaic == nil && $0.subjectReframe == nil && $0.stabilization == nil && $0.multicam == nil }) else {
             advancedError = AppString.p1NeedsClearTracking.rawValue; return
         }
-        let revisionState = editorProject
-        let revision = revisionState.project
-        let source = library.mediaURL(for: clip, projectID: revision.id)
-        let name = "blend_\(UUID().uuidString).mov"
-        let output = library.projectFile(name, projectID: revision.id)
+        let revision = editorProject
         pausePlayback()
         advancedProcessing = (opticalFlow ? AppString.p1OpticalFlow : AppString.p1FrameBlend).localized; advancedProgress = 0
         advancedTask = Task { @MainActor in
+            var outputs: [URL] = []
             var keep = false
             defer {
-                if !keep { try? FileManager.default.removeItem(at: output) }
+                if !keep { for output in outputs { try? FileManager.default.removeItem(at: output) } }
                 advancedTask = nil; advancedProcessing = nil; advancedProgress = nil
             }
             do {
-                try await AdvancedMediaProcessor.shared.blendFrames(url: source, output: output, targetFPS: fps, opticalFlow: opticalFlow) { progress in
-                    await MainActor.run { advancedProgress = progress }
+                var next = revision.project
+                for (offset, clip) in targets.enumerated() {
+                    try Task.checkCancellation()
+                    var sourceClip = clip
+                    sourceClip.fileName = clip.interpolationOriginalFile ?? clip.fileName
+                    let name = "blend_\(UUID().uuidString).mov"
+                    let output = library.projectFile(name, projectID: next.id)
+                    outputs.append(output)
+                    let source = library.mediaURL(for: sourceClip, projectID: next.id)
+                    try await AdvancedMediaProcessor.shared.blendFrames(url: source, output: output, targetFPS: fps, opticalFlow: opticalFlow) { progress in
+                        await MainActor.run { advancedProgress = (Double(offset) + progress) / Double(targets.count) }
+                    }
+                    guard let index = next.clips.firstIndex(of: clip) else { throw AudioPitchError.changed }
+                    next.clips[index].fileName = name
+                    next.clips[index].interpolationOriginalFile = sourceClip.fileName
                 }
                 try Task.checkCancellation()
-                guard editorProject == revisionState, let index = project.clips.firstIndex(where: { $0 == clip }) else {
-                    advancedError = AppString.projectChangedDuringAnalysisAnalyzeAgain.rawValue; return
-                }
-                pushUndo()
-                project.clips[index].fileName = name
-                project.clips[index].interpolationOriginalFile = clip.fileName
-                keep = true; persist(); refreshPreview()
+                guard editorProject == revision else { throw AudioPitchError.changed }
+                guard commitEditorChange(next) else { return }
+                keep = true; refreshPreview()
             } catch is CancellationError {
                 return
             } catch {

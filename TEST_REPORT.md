@@ -601,3 +601,9 @@
 - 수정 후 bash ios/scripts/run_static_regression.sh --baseline-ref origin/main exit 0 (7개 언어 3,060 키, 범위·호출 계약 및 RNNoise C 추론 포함).
 - testCaptionAudioConditionerPCMFile 및 기존 testNeuralSpeechPCMAndVideoContainer를 최적화 Development Lite iPad CI에 등록. 로컬 Linux에 Xcode/SDK 없음; 실제 Apple CI 결과·실기기 별도.
 - 기능별 시트 08 A3:I3, 19 A5:I5, 28 A6:I6 값/줄바꿈/상태 검증 규칙 API 재조회 일치. 실제 Google 화면 렌더 확인은 별도.
+
+
+## QA-66 — 병합 클립 전체 편집 (2026-12-07)
+- 원격 main `1a0d4e6`에서 분기. 기존 QA-63 원본 선택 승인 사양을 사용자 최신 명령으로 대체.
+- 정적 회귀 검사 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3,120 키 및 신규 라우팅 계약. 그룹 시간/곡선, 원자 속성·리비전, 모자이크 ID/원본 PTS, 스마트 편집 모델 XCTest 2종 및 기존 Apple CI 등록. Linux에는 Swift/Xcode 및 실기기 없음: SDK 컴파일·XCTest·실제 미디어 합성 및 실기기 검증 대기.
+- Google 검수 시트 06/16/17/18/20/21 관련 6행 업데이트, 정확한 값 및 WRAP 형식 재조회 일치. 성공 상태 미검증 유지. 실제 Google 화면 렌더 미확인.

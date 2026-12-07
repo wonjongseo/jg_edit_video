@@ -8538,6 +8538,71 @@ extension ProjectModelTests {
 }
 
 extension ProjectModelTests {
+    func testQA66WholeCompoundScopeAndAtomicEditing() throws {
+        let outside = EditClip(fileName: "outside.mov", sourceDuration: 2, end: 2)
+        var a = EditClip(fileName: "a.mov", sourceDuration: 12, end: 10)
+        a.start = 2; a.speed = 2
+        var b = EditClip(fileName: "b.mov", sourceDuration: 8, end: 6)
+        b.start = 2; b.speed = 0.5
+        var project = EditProject(name: "Whole", clips: [outside,a,b])
+        let group = try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        let scope = try XCTUnwrap(project.compoundEditScope(group))
+        XCTAssertEqual(scope.duration, 12, accuracy: 0.000001)
+        XCTAssertEqual(scope.segment(at: 4)?.clip.id, b.id)
+        XCTAssertEqual(try XCTUnwrap(scope.segment(at: 5)).sourceTime(5), 2.5, accuracy: 0.000001)
+        let curve = SpeedCurve(rates: [0.5,1,2,3,4])
+        let total = scope.segments.reduce(0.0) { value, segment in
+            value + scope.curveSegments(curve, for: segment).reduce(0.0) { $0+$1.length }
+        }
+        XCTAssertEqual(total,curve.duration(from:0,to:scope.duration),accuracy:0.000001)
+        var draft = AdvancedVisualDraft(clip:scope.members[0],compoundScope:scope,compoundTab:.chroma)
+        draft.clip.advancedChroma = AdvancedChroma()
+        let updated = draft.applying(to:project)
+        XCTAssertEqual(updated.clips[0],outside)
+        XCTAssertTrue(updated.compoundMembers(for:group).allSatisfy{$0.advancedChroma != nil})
+        XCTAssertEqual(updated.clips[1].fileName,a.fileName)
+        XCTAssertEqual(updated.clips[2].fileName,b.fileName)
+        // First member is already off; an explicit group reset must clear the other.
+        var mixed=project; mixed.clips[2].advancedChroma=AdvancedChroma()
+        let mixedScope=try XCTUnwrap(mixed.compoundEditScope(group))
+        var reset=AdvancedVisualDraft(clip:mixedScope.members[0],compoundScope:mixedScope,compoundTab:.chroma)
+        reset.compoundTouched=true
+        XCTAssertTrue(reset.applying(to:mixed).compoundMembers(for:group).allSatisfy{$0.advancedChroma==nil})
+        let before=project.clips
+        XCTAssertTrue(project.editCompound(scope){$0.automaticCutout="person"})
+        XCTAssertFalse(project.editCompound(scope){$0.automaticCutout=nil})
+        XCTAssertTrue(project.compoundMembers(for:group).allSatisfy{$0.automaticCutout=="person"})
+        XCTAssertEqual(project.clips[0],before[0])
+        let data=try JSONEncoder().encode(project)
+        XCTAssertEqual(try JSONDecoder().decode(EditProject.self,from:data).clips,project.clips)
+    }
+
+    func testQA66CompoundMosaicSourceMappingAndSmartReview() throws {
+        var a=EditClip(fileName:"a.mov",sourceDuration:10,end:8);a.start=2;a.speed=2
+        var b=EditClip(fileName:"b.mov",sourceDuration:10,end:6);b.start=2;b.speed=0.5
+        var project=EditProject(name:"Whole",clips:[a,b])
+        let id=try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        let scope=try XCTUnwrap(project.compoundEditScope(id))
+        let clip=scope.displayClip
+        let draft=MosaicWorkspaceDraft(revision:EditorProjectState(project:project),clip:clip,
+            url:URL(fileURLWithPath:"/tmp/a.mov"),time:0,compound:scope)
+        let sample=MosaicTrackSample(time:4,box:CGRect(x:0.1,y:0.2,width:0.3,height:0.4))
+        let track=MosaicTrack(start:3,end:5,samples:[sample])
+        let source=MosaicTrackSet(tracks:[track])
+        var aggregate=MosaicTrackSet(), owners:[UUID:UUID]=[:]
+        draft.append(source,segment:scope.segments[0],to:&aggregate,owners:&owners)
+        draft.append(source,segment:scope.segments[1],to:&aggregate,owners:&owners)
+        XCTAssertEqual(aggregate.tracks.count,2)
+        XCTAssertNotEqual(aggregate.tracks[0].id,aggregate.tracks[1].id)
+        XCTAssertEqual(draft.sourceSet(aggregate,owners:owners,segment:scope.segments[0]).tracks,[track])
+        XCTAssertEqual(draft.sourceSet(aggregate,owners:owners,segment:scope.segments[1]).tracks[0].samples,[sample])
+        let plan=SmartClipEditPlan(original:clip,mode:.transients,ranges:[0..<1,1..<5,5..<scope.duration],compound:scope)
+        XCTAssertTrue(project.applySmartClipEdit(plan))
+        XCTAssertEqual(project.duration,scope.duration,accuracy:0.000001)
+        XCTAssertEqual(project.compoundMembers(for:id).count,4)
+        XCTAssertEqual(Set(project.clips.map(\.fileName)),Set(["a.mov","b.mov"]))
+    }
+
     func testP1CompoundScopeBoundariesAndCommonDrafts() throws {
         let outside = EditClip(fileName: "outside.mov", sourceDuration: 2, end: 2)
         var a = EditClip(fileName: "a.mov", sourceDuration: 2, end: 2)

@@ -9,7 +9,7 @@ run = editor.split("func runSmartClipEdit(", 1)[1].split("func confirmSmartClipE
 assert "options: options" in run and "smartEditBase = revision" in run
 assert "pushUndo()" not in run and "project = updated" not in run
 commit = editor.split("func confirmSmartClipEdit(", 1)[1].split("func isLegacyPhotoCandidate(", 1)[0]
-assert commit.index("base == editorProject") < commit.index("updated.applySmartClipEdit(reviewed") < commit.index("pushUndo()") < commit.index("project = updated")
+assert commit.index("base == editorProject") < commit.index("updated.applySmartClipEdit(reviewed") < commit.index("commitEditorChange(updated)")
 model = read("Models/Project.swift")
 assert "func reviewed(including indices: Set<Int>)" in model and "kept.count <= 120" in model
 layer = read("Views/EditorLayerTools.swift")

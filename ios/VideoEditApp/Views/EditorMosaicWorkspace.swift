@@ -9,6 +9,55 @@ struct MosaicWorkspaceDraft: Identifiable {
     let clip:EditClip
     let url:URL
     let time:Double
+    var compound:CompoundEditScope? = nil
+    var sourceURLs:[UUID:URL] = [:]
+
+    // Single-source mode keeps its original PTS coordinates; the collapsed group
+    // uses elapsed playback time and maps to a source only at the decoder boundary.
+    var segments:[CompoundEditScope.Segment] {
+        compound?.segments ?? [.init(clip:clip,offset:clip.start)]
+    }
+    func segment(at time:Double)->CompoundEditScope.Segment? {
+        compound?.segment(at:time) ?? (compound == nil ? segments.first : nil)
+    }
+    func sourceTime(_ time:Double,segment:CompoundEditScope.Segment)->Double {
+        compound == nil ? time:segment.sourceTime(time)
+    }
+    func localTime(_ time:Double,segment:CompoundEditScope.Segment)->Double {
+        compound == nil ? time:segment.localTime(time)
+    }
+    func sourceURL(_ segment:CompoundEditScope.Segment)->URL { sourceURLs[segment.clip.id] ?? url }
+    func track(_ original:MosaicTrack,segment:CompoundEditScope.Segment,toSource:Bool)->MosaicTrack {
+        let map:(Double)->Double = { toSource ? sourceTime($0,segment:segment):localTime($0,segment:segment) }
+        var result=original
+        result.start=map(original.start);result.end=map(original.end)
+        result.anchors=original.anchors.map{.init(time:map($0.time),box:$0.box)}
+        result.samples=original.samples.map{.init(time:map($0.time),box:$0.box)}
+        return result
+    }
+    func sourceSet(_ set:MosaicTrackSet,owners:[UUID:UUID],segment:CompoundEditScope.Segment)->MosaicTrackSet {
+        guard compound != nil else{return set}
+        var result=set
+        result.tracks=set.tracks.filter{owners[$0.id]==segment.clip.id}.map{track($0,segment:segment,toSource:true)}
+        result.automaticGaps=set.automaticGaps.compactMap{span in
+            let a=max(span.start,segment.offset),b=min(span.end,segment.end)
+            guard b>a else{return nil}
+            return .init(start:sourceTime(a,segment:segment),end:sourceTime(b,segment:segment))
+        }
+        return result.clipped(to:segment.clip.start...segment.clip.end)
+    }
+    func append(_ source:MosaicTrackSet,segment:CompoundEditScope.Segment,to result:inout MosaicTrackSet,owners:inout [UUID:UUID]) {
+        if compound==nil{result=source;return}
+        result.automatic = result.automatic || source.automatic
+        for item in source.tracks {
+            var next=track(item,segment:segment,toSource:false)
+            if owners[next.id] != nil {next.id=UUID()}
+            // Preserve existing member-specific appearance until the user changes all styles.
+            if source.appearance != result.appearance, next.appearance==nil {next.appearance=source.appearance}
+            owners[next.id]=segment.clip.id;result.tracks.append(next)
+        }
+        result.automaticGaps += source.automaticGaps.map{.init(start:localTime($0.start,segment:segment),end:localTime($0.end,segment:segment))}
+    }
 }
 
 private struct MosaicFrameKey:Equatable {
@@ -28,7 +77,7 @@ private struct MosaicDisplayedFrame: @unchecked Sendable {
 
 // 같은 시간의 스타일 수정은 디코더를 다시 요청하지 않습니다.
 private actor MosaicFramePreview {
-    let url:URL
+    var url:URL
     let context=CIContext(options:[.cacheIntermediates:false])
     private var generator:AVAssetImageGenerator?
     private var raw:CGImage?
@@ -38,11 +87,15 @@ private actor MosaicFramePreview {
     private var transform=CGAffineTransform.identity
     init(url:URL){self.url=url}
 
-    func frame(time:Double,set:MosaicTrackSet,original:Bool) async throws -> MosaicDisplayedFrame {
+    func frame(time:Double,set:MosaicTrackSet,original:Bool,sourceURL:URL) async throws -> MosaicDisplayedFrame {
+        if url != sourceURL { url=sourceURL;generator=nil;raw=nil;lastRequested=nil }
         if generator==nil {
-            let asset=AVURLAsset(url:url)
+            let asset=AVURLAsset(url:sourceURL)
             guard let track=try await asset.loadTracks(withMediaType:.video).first else{throw AdvancedMediaError.unavailable}
-            size=try await track.load(.naturalSize);transform=try await track.load(.preferredTransform)
+            let loadedSize=try await track.load(.naturalSize),loadedTransform=try await track.load(.preferredTransform)
+            try Task.checkCancellation()
+            guard url==sourceURL else{throw CancellationError()}
+            size=loadedSize;transform=loadedTransform
             let g=AVAssetImageGenerator(asset:asset);g.appliesPreferredTrackTransform=false
             g.maximumSize=CGSize(width:960,height:960)
             g.requestedTimeToleranceBefore = .zero;g.requestedTimeToleranceAfter = .zero
@@ -54,6 +107,7 @@ private actor MosaicFramePreview {
         else {
             let result=try await generator.image(at:CMTime(seconds:time,preferredTimescale:60000))
             try Task.checkCancellation()
+            guard url==sourceURL else{throw CancellationError()}
             frame=result.0;pts=result.1.seconds.isFinite ? result.1.seconds:time
             raw=frame;lastRequested=time;actual=pts
         }
@@ -69,6 +123,7 @@ private actor MosaicFramePreview {
 private struct MosaicDraftSnapshot:Equatable {
     var set:MosaicTrackSet
     var dirty:Set<UUID>
+    var owners:[UUID:UUID]=[:]
 }
 
 struct MosaicWorkspace:View {
@@ -76,7 +131,9 @@ struct MosaicWorkspace:View {
     let onCancel:()->Void
     let onApply:(MosaicTrackSet?)->Bool
     let onReview:()->Void
+    let onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?
     @Environment(\.scenePhase) private var scenePhase
+    @State private var initialState:MosaicDraftSnapshot
     @State private var state:MosaicDraftSnapshot
     @State private var undo:[MosaicDraftSnapshot]=[]
     @State private var redo:[MosaicDraftSnapshot]=[]
@@ -101,22 +158,51 @@ struct MosaicWorkspace:View {
     @State private var gapToClear:MosaicTimeSpan?
     @State private var loader:MosaicFramePreview
 
-    init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void) {
-        self.draft=draft;self.onCancel=onCancel;self.onApply=onApply;self.onReview=onReview
+    init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void,onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?=nil) {
+        self.draft=draft;self.onCancel=onCancel;self.onApply=onApply;self.onReview=onReview;self.onApplyGroup=onApplyGroup
         _loader=State(initialValue:MosaicFramePreview(url:draft.url))
-        let set=MosaicTrackSet.forClip(draft.clip)
-        _state=State(initialValue:.init(set:set,dirty:[]))
-        _cachedGaps=State(initialValue:set.gaps)
+        var set=MosaicTrackSet(appearance:MosaicTrackSet.forClip(draft.clip).appearance)
+        var owners:[UUID:UUID]=[:]
+        for segment in draft.segments {
+            draft.append(.forClip(segment.clip),segment:segment,to:&set,owners:&owners)
+        }
+        let initial=MosaicDraftSnapshot(set:set,dirty:[],owners:owners)
+        _initialState=State(initialValue:initial)
+        _state=State(initialValue:initial)
+        _cachedGaps=State(initialValue:Self.reviewGaps(draft,set:set,owners:owners))
         _time=State(initialValue:min(draft.clip.end-0.002,max(draft.clip.start,draft.time)))
-        _original=State(initialValue:draft.clip.subjectMosaic==nil)
+        _original=State(initialValue:draft.segments.allSatisfy{$0.clip.subjectMosaic==nil})
         _selected=State(initialValue:set.tracks.first?.id)
     }
     private var selectedIndex:Int?{state.set.tracks.firstIndex{$0.id==selected}}
     private var current:MosaicTrack?{selectedIndex.map{state.set.tracks[$0]}}
+    private func range(for track:MosaicTrack)->ClosedRange<Double> {
+        if draft.compound != nil,let segment=draft.segments.first(where:{$0.clip.id==state.owners[track.id]}){
+            return segment.offset...segment.end
+        }
+        return draft.clip.start...draft.clip.end
+    }
+    private func editableBox(_ track:MosaicTrack,at time:Double)->CGRect? {
+        guard draft.compound != nil else{return track.editableBox(at:time)}
+        guard let segment=draft.segments.first(where:{$0.clip.id==state.owners[track.id]}),
+              time>=segment.offset,time<segment.end else{return nil}
+        return draft.track(track,segment:segment,toSource:true).editableBox(at:draft.sourceTime(time,segment:segment))
+    }
     private var frameValid:Bool{answer?.requested==time}
     private var actualTime:Double{min(draft.clip.end-0.002,max(draft.clip.start,(frameValid ? answer?.actual : nil) ?? time))}
     private var busy:Bool{task != nil}
-    private var manualCount:Int{state.set.tracks.filter{!$0.automatic}.count}
+    private var manualCount:Int{
+        let owner=draft.segment(at:actualTime)?.clip.id
+        return state.set.tracks.filter{!$0.automatic && (draft.compound==nil || state.owners[$0.id]==owner)}.count
+    }
+    private static func reviewGaps(_ draft:MosaicWorkspaceDraft,set:MosaicTrackSet,owners:[UUID:UUID])->[MosaicTimeSpan] {
+        guard draft.compound != nil else{return set.gaps}
+        return draft.segments.flatMap{ segment in
+            draft.sourceSet(set,owners:owners,segment:segment).gaps.map{
+                .init(start:draft.localTime($0.start,segment:segment),end:draft.localTime($0.end,segment:segment))
+            }
+        }
+    }
     private var canAnalyze:Bool {
         let pending=state.set.tracks.filter{state.dirty.contains($0.id)}
         return !pending.isEmpty && pending.allSatisfy{!$0.anchors.isEmpty && $0.end>$0.start}
@@ -155,7 +241,7 @@ struct MosaicWorkspace:View {
         .onChange(of:scenePhase){_,phase in if phase != .active{playing=false;cancelAnalysis()}}
         .alert(AppString.reset.localized,isPresented:$confirmReset){
             Button(AppString.cancel.localized,role:.cancel){}
-            Button(AppString.reset.localized,role:.destructive){modify{ $0.set=MosaicTrackSet();$0.dirty=[] };selected=nil}
+            Button(AppString.reset.localized,role:.destructive){modify{ $0.set=MosaicTrackSet();$0.dirty=[];$0.owners=[:] };selected=nil}
         } message:{Text(AppString.mosaicResetHint.localized)}
         .alert(AppString.mosaicAutoDetect.localized,isPresented:$confirmAuto){
             Button(AppString.cancel.localized,role:.cancel){}
@@ -177,8 +263,14 @@ struct MosaicWorkspace:View {
         } trailing:{
             EditorHeaderActionButton(.confirm,label:AppString.apply.rawValue){
                 playing=false
+                if state==initialState{onCancel();return}
                 let clear=state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty
-                if !onApply(clear ? nil:state.set){error=AppString.projectChangedDuringAnalysisAnalyzeAgain.localized}
+                let applied:Bool
+                if let onApplyGroup {
+                    let sets=Dictionary(uniqueKeysWithValues:draft.segments.map{($0.clip.id,draft.sourceSet(state.set,owners:state.owners,segment:$0))})
+                    applied=onApplyGroup(sets)
+                }else{applied=onApply(clear ? nil:state.set)}
+                if !applied{error=AppString.projectChangedDuringAnalysisAnalyzeAgain.localized}
             }.disabled(busy || !state.dirty.isEmpty)
         }
     }
@@ -192,9 +284,10 @@ struct MosaicWorkspace:View {
             Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized)
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth:.infinity,alignment:.leading)
-            if let answer {
-                MosaicSelectionSurface(frame:answer,tracks:state.set.tracks,selected:selected,correcting:correcting,
-                    time:actualTime,enabled:frameValid && !busy && !playing,showMarkers:!playing,
+            if let answer, let segment=draft.segment(at:actualTime) {
+                let local=draft.sourceSet(state.set,owners:state.owners,segment:segment)
+                MosaicSelectionSurface(frame:answer,tracks:local.tracks,selected:selected,correcting:correcting,
+                    time:draft.sourceTime(actualTime,segment:segment),enabled:frameValid && !busy && !playing,showMarkers:!playing,
                     onSelect:{selected=$0;correcting=nil},onPlace:{id,box in place(id:id,display:box)})
                     .frame(height:height)
                     .background(Color.black)
@@ -213,7 +306,8 @@ struct MosaicWorkspace:View {
             Slider(value:Binding(get:{time},set:{playing=false;time=$0;correcting=nil}),
                    in:draft.clip.start...max(draft.clip.start+0.001,draft.clip.end-0.002)).disabled(busy)
             Toggle(AppString.mosaicShowOriginal.localized,isOn:$original).disabled(busy)
-            if !original && previewSet.coverage(at:actualTime).uncertain {
+            if !original, let segment=draft.segment(at:actualTime),
+               draft.sourceSet(previewSet,owners:state.owners,segment:segment).coverage(at:draft.sourceTime(actualTime,segment:segment)).uncertain {
                 Text(AppString.mosaicProtected.localized).font(.caption).foregroundStyle(.orange)
             }
         })
@@ -277,7 +371,7 @@ struct MosaicWorkspace:View {
                     HStack{
                         Button{
                             selected=track.id;correcting=nil;playing=false
-                            if !track.active(at:time){time=min(draft.clip.end-0.002,track.start)}
+                            if !track.active(at:time) || (draft.compound != nil && state.owners[track.id] != draft.segment(at:time)?.clip.id){time=min(draft.clip.end-0.002,track.start)}
                         }label:{
                             HStack{
                                 Image(systemName:selected==track.id ? "checkmark.circle.fill":"circle")
@@ -297,12 +391,12 @@ struct MosaicWorkspace:View {
             if let current{
                 Button{
                     playing=false;original=true
-                    if !current.active(at:actualTime){time=min(draft.clip.end-0.002,current.start)}
+                    if !current.active(at:actualTime) || (draft.compound != nil && state.owners[current.id] != draft.segment(at:actualTime)?.clip.id){time=min(draft.clip.end-0.002,current.start)}
                     correcting=current.id
                 }label:{Label(AppString.mosaicCorrect.localized,systemImage:"scope").frame(minHeight:44)}
                 .buttonStyle(.bordered)
                 if correcting != nil {Text(AppString.mosaicCorrectionHint.localized).font(.caption)}
-                if let answer,frameValid,let raw=current.editableBox(at:actualTime),
+                if let answer,frameValid,let raw=editableBox(current,at:actualTime),
                    let box=MosaicGeometry.display(raw,size:answer.size,transform:answer.transform){
                     DisclosureGroup(AppString.scaleAndPosition.localized){
                         geometrySlider(.positionX,value:box.minX,range:0...max(0.001,1-box.width),id:current.id,box:box,field:0)
@@ -311,13 +405,15 @@ struct MosaicWorkspace:View {
                         geometrySlider(.height,value:box.height,range:0.025...max(0.025,box.maxY),id:current.id,box:box,field:3)
                     }
                 }
+                let bounds=range(for:current)
+                let lower=bounds.lowerBound-draft.clip.start,upper=bounds.upperBound-draft.clip.start
                 EditorLayerValueSlider(title:AppString.mosaicRangeStart.rawValue,value:current.start-draft.clip.start,
-                    range:0...max(0.001,current.end-draft.clip.start-0.001),step:0.001,format:"%.3f",resetValue:0,onEditingChanged:sliderEditing){
+                    range:lower...max(lower,current.end-draft.clip.start-0.001),step:0.001,format:"%.3f",resetValue:lower,onEditingChanged:sliderEditing){
                     changeRange(current.id,start:draft.clip.start+$0,end:current.end)
                 }
                 EditorLayerValueSlider(title:AppString.mosaicRangeEnd.rawValue,value:current.end-draft.clip.start,
-                    range:(current.start-draft.clip.start+0.001)...max(current.start-draft.clip.start+0.001,draft.clip.end-draft.clip.start),
-                    step:0.001,format:"%.3f",resetValue:draft.clip.end-draft.clip.start,onEditingChanged:sliderEditing){
+                    range:(current.start-draft.clip.start+0.001)...max(current.start-draft.clip.start+0.001,upper),
+                    step:0.001,format:"%.3f",resetValue:upper,onEditingChanged:sliderEditing){
                     changeRange(current.id,start:current.start,end:draft.clip.start+$0)
                 }
             }
@@ -398,7 +494,7 @@ struct MosaicWorkspace:View {
         var next=state;change(&next)
         guard next != state else{return}
         if sliderStart==nil{undo.append(state);if undo.count>30{undo.removeFirst()}}
-        redo=[];state=next;cachedGaps=next.set.gaps;version+=1
+        redo=[];state=next;cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners);version+=1
     }
     private func sliderEditing(_ editing:Bool){
         if editing{if sliderStart==nil{sliderStart=state}}
@@ -412,10 +508,10 @@ struct MosaicWorkspace:View {
         else if !undoing,let next=redo.popLast(){undo.append(state);state=next}
         else{return}
         if selectedIndex==nil{selected=state.set.tracks.first?.id}
-        correcting=nil;cachedGaps=state.set.gaps;version+=1
+        correcting=nil;cachedGaps=Self.reviewGaps(draft,set:state.set,owners:state.owners);version+=1
     }
     private func remove(_ id:UUID){
-        modify{$0.set.tracks.removeAll{$0.id==id};$0.dirty.remove(id)}
+        modify{$0.set.tracks.removeAll{$0.id==id};$0.dirty.remove(id);$0.owners.removeValue(forKey:id)}
         if selected==id{selected=state.set.tracks.first?.id};correcting=nil
     }
     private func place(id:UUID?,display:CGRect){
@@ -425,7 +521,7 @@ struct MosaicWorkspace:View {
         if let target,let index=state.set.tracks.firstIndex(where:{$0.id==target}){
             modify{value in
                 var track=value.set.tracks[index]
-                guard track.active(at:t) else{return}
+                guard track.active(at:t),draft.compound==nil || value.owners[target]==draft.segment(at:t)?.clip.id else{return}
                 if track.anchors.isEmpty,let first=track.samples.first(where:{$0.box != nil}),let box=first.box{
                     track.anchors=[.init(time:first.time,box:box)]
                 }
@@ -433,20 +529,25 @@ struct MosaicWorkspace:View {
             }
             selected=target
         }else{
-            guard manualCount<8,t<draft.clip.end-0.04 else{error=AppString.mosaicTargetLimit.localized;return}
-            let track=MosaicTrack(start:t,end:draft.clip.end,anchors:[.init(time:t,box:box)])
-            modify{$0.set.tracks.append(track);$0.dirty.insert(track.id)}
+            guard let segment=draft.segment(at:t) else{return}
+            let end=draft.compound==nil ? draft.clip.end:segment.end
+            guard manualCount<8,t<end-0.04 else{error=AppString.mosaicTargetLimit.localized;return}
+            let track=MosaicTrack(start:t,end:end,anchors:[.init(time:t,box:box)])
+            modify{$0.set.tracks.append(track);$0.dirty.insert(track.id);$0.owners[track.id]=segment.clip.id}
             selected=track.id
         }
         correcting=nil;error=nil
     }
     private func changeRange(_ id:UUID,start:Double,end:Double){
         guard let index=state.set.tracks.firstIndex(where:{$0.id==id}) else{return}
-        let a=max(draft.clip.start,min(start,draft.clip.end-0.001)),b=min(draft.clip.end,max(a+0.001,end))
+        let owner=draft.segments.first{$0.clip.id==state.owners[id]}
+        let lower=draft.compound==nil ? draft.clip.start:(owner?.offset ?? draft.clip.start)
+        let upper=draft.compound==nil ? draft.clip.end:(owner?.end ?? draft.clip.end)
+        let a=max(lower,min(start,upper-0.001)),b=min(upper,max(a+0.001,end))
         modify{value in
             var track=value.set.tracks[index]
             if a==track.start && b==track.end{return}
-            let seed=track.editableBox(at:a)
+            let seed=editableBox(track,at:a)
             track.start=a;track.end=b
             track.anchors.removeAll{$0.time<a || $0.time>b}
             if let seed{track.place(seed,at:a)}
@@ -471,32 +572,46 @@ struct MosaicWorkspace:View {
         guard !busy,automatic || canAnalyze else{return}
         playing=false;correcting=nil;error=nil;progress=nil
         let token=UUID();generation=token
-        let snapshot=state,clip=draft.clip,url=draft.url
+        let snapshot=state
         task=Task{@MainActor in
             defer{if generation==token{task=nil;progress=nil}}
             do {
-                let detail: @Sendable (FaceMosaicAnalysisProgress) async -> Void={status in
-                    await MainActor.run{if generation==token{progress=status}}
-                }
                 var next=snapshot
-                if automatic{
-                    let analysis=try await AdvancedSubjectAnalyzer.shared.subjects(url:url,clip:clip,facesOnly:true,
-                        blur:snapshot.set.appearance.blur,progress:{_ in},detail:detail)
-                    next.set=MosaicTrackSet.fromLegacy(analysis,range:clip.start...clip.end)
-                    next.set.appearance=snapshot.set.appearance;next.dirty=[]
-                }else{
-                    let dirty=snapshot.set.tracks.filter{snapshot.dirty.contains($0.id)}
-                    // 자동 감지 대상은 수가 많을 수 있으므로 한 번에 최대 여덟 개씩 처리.
-                    var replacements:[UUID:MosaicTrack]=[:]
-                    for start in stride(from:0,to:dirty.count,by:8){
-                        let batch=Array(dirty[start..<min(dirty.count,start+8)])
-                        let analyzed=try await ManualMosaicAnalyzer.shared.analyze(url:url,clip:clip,tracks:batch){status in
-                            let fraction=(Double(start)+status.fraction*Double(batch.count))/Double(dirty.count)
-                            await detail(.init(phase:status.phase,fraction:fraction,elapsed:status.elapsed,remaining:status.remaining))
-                        }
-                        for track in analyzed{replacements[track.id]=track}
+                if automatic {
+                    next.set=MosaicTrackSet(appearance:snapshot.set.appearance);next.owners=[:];next.dirty=[]
+                }
+                let segments=draft.segments
+                for (index,segment) in segments.enumerated() {
+                    try Task.checkCancellation()
+                    let clip=segment.clip,url=draft.sourceURL(segment)
+                    let detail: @Sendable (FaceMosaicAnalysisProgress) async -> Void={status in
+                        let fraction=(Double(index)+status.fraction)/Double(segments.count)
+                        await MainActor.run{if generation==token{
+                            progress = .init(phase:status.phase,fraction:fraction,elapsed:status.elapsed,remaining:status.remaining)
+                        }}
                     }
-                    next.set.tracks=next.set.tracks.map{replacements[$0.id] ?? $0};next.dirty=[]
+                    if automatic {
+                        let analysis=try await AdvancedSubjectAnalyzer.shared.subjects(url:url,clip:clip,facesOnly:true,
+                            blur:snapshot.set.appearance.blur,progress:{_ in},detail:detail)
+                        var set=MosaicTrackSet.fromLegacy(analysis,range:clip.start...clip.end)
+                        set.appearance=snapshot.set.appearance
+                        var aggregate=next.set,owners=next.owners
+                        draft.append(set,segment:segment,to:&aggregate,owners:&owners)
+                        next.set=aggregate;next.owners=owners
+                    }else{
+                        let dirty=snapshot.set.tracks.filter{snapshot.dirty.contains($0.id) && (draft.compound==nil || snapshot.owners[$0.id]==clip.id)}
+                        var replacements:[UUID:MosaicTrack]=[:]
+                        for start in stride(from:0,to:dirty.count,by:8){
+                            let batch=Array(dirty[start..<min(dirty.count,start+8)]).map{draft.track($0,segment:segment,toSource:true)}
+                            let analyzed=try await ManualMosaicAnalyzer.shared.analyze(url:url,clip:clip,tracks:batch){status in
+                                let fraction=(Double(start)+status.fraction*Double(batch.count))/Double(dirty.count)
+                                await detail(.init(phase:status.phase,fraction:fraction,elapsed:status.elapsed,remaining:status.remaining))
+                            }
+                            for track in analyzed{replacements[track.id]=draft.track(track,segment:segment,toSource:false)}
+                        }
+                        next.set.tracks=next.set.tracks.map{replacements[$0.id] ?? $0}
+                        next.dirty.subtract(replacements.keys)
+                    }
                 }
                 try Task.checkCancellation()
                 guard generation==token,state==snapshot else{return}
@@ -509,9 +624,13 @@ struct MosaicWorkspace:View {
     }
     private func loadFrame() async {
         let requested=time,stamp=version,raw=original
-        let set=previewSet
+        guard let segment=draft.segment(at:requested) else{return}
+        let set=draft.sourceSet(previewSet,owners:state.owners,segment:segment)
         do{
-            let image=try await loader.frame(time:requested,set:set,original:raw)
+            let source=min(segment.clip.end-0.002,max(segment.clip.start,draft.sourceTime(requested,segment:segment)))
+            let frame=try await loader.frame(time:source,set:set,original:raw,sourceURL:draft.sourceURL(segment))
+            let image=MosaicDisplayedFrame(image:frame.image,requested:requested,original:frame.original,
+                actual:draft.localTime(min(segment.clip.end-0.000001,max(segment.clip.start,frame.actual)),segment:segment),size:frame.size,transform:frame.transform)
             try Task.checkCancellation()
             guard time==requested,version==stamp,original==raw else{return}
             answer=image;previewError=false

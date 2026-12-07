@@ -38,7 +38,7 @@ actor AdvancedMediaProcessor {
     }
 
 
-    func speedCurve(url: URL, clip: EditClip, curve: SpeedCurve, output: URL) async throws -> Double {
+    func speedCurve(url: URL, clip: EditClip, curve: SpeedCurve, output: URL, mappedSegments: [SpeedCurve.Segment]? = nil) async throws -> Double {
         let asset = AVURLAsset(url:url)
         guard let source = try await asset.loadTracks(withMediaType:.video).first else { throw AdvancedMediaError.unavailable }
         let available = try await source.load(.timeRange)
@@ -51,7 +51,7 @@ actor AdvancedMediaProcessor {
         let audio = sourceAudio == nil ? nil : composition.addMutableTrack(withMediaType:.audio,preferredTrackID:kCMPersistentTrackID_Invalid)
         let audioRange: CMTimeRange?
         if let sourceAudio { audioRange = try await sourceAudio.load(.timeRange) } else { audioRange = nil }
-        let segments = curve.segments(from:clip.start,to:clip.end)
+        let segments = mappedSegments ?? curve.segments(from:clip.start,to:clip.end)
         var cursor = CMTime.zero
         for segment in segments {
             try Task.checkCancellation()

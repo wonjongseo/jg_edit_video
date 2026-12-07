@@ -47,7 +47,7 @@ for filename, marker in [
     ("EditorVideoEditing", "mainClipResetRow(tool)"),
     ("EditorVideoEditing", "advancedVisualControls(draft, resetOnly: true)"),
     ("EditorCanvas", 'if canvasTab == .scaleAndPosition { EditorResetRow'),
-    ("EditorVideoComponents", "EditorResetRow { draft.reset() }"),
+    ("EditorVideoComponents", "EditorResetRow { draft.reset(); if compound { groupReset = true } }"),
     ("EditorAudio", "audioDetailResetRow(cue, tool: tool)"),
     ("EditorText", "textDesignResetRow"),
     ("EditorColor", "colorPersonalResetMenu"),

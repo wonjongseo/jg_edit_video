@@ -86,7 +86,7 @@ extension EditorView {
                 let window = first.compoundAppearance?.motionWindow ?? 0...1
                 var draft = VisualMotionDraft(target: target, label: AppString.p1Compound.localized,
                     timelineStart: clipStart(first), duration: duration, origin: window.lowerBound, rate: (window.upperBound-window.lowerBound) / duration,
-                    fallback: first.compoundAppearance?.baseMotion ?? VisualMotionValue(), tracks: first.compoundAppearance?.motion ?? VisualMotionTracks(), storageEnd: window.upperBound)
+                    fallback: first.compoundAppearance?.baseMotion ?? VisualMotionValue(), tracks: first.compoundAppearance?.motion ?? VisualMotionTracks(), panRange: first.compoundAppearance?.panRange, storageEnd: window.upperBound)
                 draft.compoundGroup = group
                 return draft
             }

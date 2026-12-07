@@ -60,8 +60,8 @@ check("Models/EditClip.swift", [
     "set { derivedEditLabel = newValue?.rawValue }",
 ])
 check("Views/EditorVideoEditing.swift", [
-    "mainClipAction(.speedCurve,", "selectedClip?.derivedEditType == .curve",
-    "selectedClip?.derivedEditType == .reverse", "selectedClip?.derivedEditType == .freeze",
+    "mainClipAction(.speedCurve,", "selectedVideoTargets.contains { $0.derivedEditType == .curve }",
+    "selectedVideoTargets.contains { $0.derivedEditType == .reverse }", "selectedVideoTargets.contains { $0.derivedEditType == .freeze }",
     "func mainClipAction(_ title: AppString",
 ])
 check("Views/EditorView.swift", [

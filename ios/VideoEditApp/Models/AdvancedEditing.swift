@@ -367,15 +367,20 @@ enum AdvancedVisualTab: String, CaseIterable, Identifiable {
 struct AdvancedVisualDraft: Equatable {
     let original: EditClip
     let originalLayer: VideoLayer?
+    let compoundScope: CompoundEditScope?
+    let compoundTab: AdvancedVisualTab?
     var clip: EditClip
     var layer: VideoLayer?
     let layerBasePosition: CGPoint
     var allClips = false
     var allLayerVolumes = false
+    // 동일한 첫 원본 설정의 재선택/초기화도 다른 구성원에 적용합니다.
+    var compoundTouched = false
     private(set) var animationPreset: ClipAnimationPreset?
     private(set) var animationSeconds: Double = 0.8
-    init(clip: EditClip, layer: VideoLayer? = nil, layerBasePosition: CGPoint = CGPoint(x:0.5,y:0.5)) {
-        self.original = clip; self.clip = clip
+    init(clip: EditClip, layer: VideoLayer? = nil, layerBasePosition: CGPoint = CGPoint(x:0.5,y:0.5), compoundScope: CompoundEditScope? = nil, compoundTab: AdvancedVisualTab? = nil) {
+        self.compoundScope = compoundScope; self.compoundTab = compoundTab
+        self.original = clip; self.clip = compoundScope?.displayClip ?? clip
         originalLayer = layer; self.layer = layer; self.layerBasePosition = layerBasePosition
     }
 
@@ -525,6 +530,31 @@ struct AdvancedVisualDraft: Equatable {
 
     func applying(to project: EditProject) -> EditProject {
         var result = project
+        if let scope = compoundScope {
+            guard result.compoundEditScope(scope.group) == scope else { return project }
+            if compoundTab == .animation, let preset = animationPreset {
+                var style = scope.members.first?.compoundAppearance ?? CompoundAppearance()
+                var tracks = preset.tracks(start: 0, end: scope.duration, length: animationSeconds,
+                    base: style.baseMotion ?? VisualMotionValue()) ?? VisualMotionTracks()
+                for channel in VisualMotionChannel.allCases {
+                    tracks[channel] = tracks[channel]?.map { point in
+                        var point = point; point.time /= scope.duration; return point
+                    }
+                }
+                style.motion = tracks; style.motionWindowStart = nil; style.motionWindowEnd = nil; style.panRange = nil
+                _ = result.setCompoundAppearance(scope.group, appearance: style)
+            } else if compoundTouched || clip != scope.displayClip {
+                _ = result.editCompound(scope) { target in
+                    switch compoundTab {
+                    case .mask: target.advancedMask = clip.advancedMask
+                    case .chroma: target.advancedChroma = clip.advancedChroma
+                    case .cutout: target.automaticCutout = clip.automaticCutout
+                    default: break
+                    }
+                }
+            }
+            return result
+        }
         if let originalLayer, var layer,
            let index = project.videoLayers?.firstIndex(where:{ $0 == originalLayer }) {
             layer.clip = clip
@@ -556,7 +586,7 @@ struct AdvancedVisualDraft: Equatable {
         return result
     }
     var hasChanges: Bool {
-        clip != original || layer != originalLayer
+        clip != (compoundScope?.displayClip ?? original) || layer != originalLayer || compoundTouched || (compoundScope != nil && animationPreset != nil)
     }
 }
 

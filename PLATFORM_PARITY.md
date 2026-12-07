@@ -528,3 +528,7 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 ### QA-62 / PERF-001 / HOME-001 (2026-12-07)
 
 - Apple 공통 UI 스택 경계 수정 및 RNNoise 작업 파일 보강. 실제 iPhone 신고, 기존 iPad XCTest 진입 통과. 새 iPhone/iPad 최적화 CI 및 iPhone arm64 SDK 빌드 등록, Mac Catalyst 및 실제 기기 검증 별도. Android 변경 없음.
+
+
+## QA-66 — 접힌 병합 클립
+- Apple 공통 코드: 개별 원본 선택 제거, 전체 병합 시간축/일괄 처리 및 저장. 내부 편집에서만 개별 선택. Android 기존 보류. Apple SDK·실제 미디어·실기기 확인 별도.

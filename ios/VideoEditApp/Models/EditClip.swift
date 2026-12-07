@@ -450,6 +450,7 @@ struct CompoundAppearance: Codable, Equatable {
     var intensity: Double = 1
     var motion = VisualMotionTracks()
     var baseMotion: VisualMotionValue? = nil
+    var panRange: VisualPanRange? = nil
     var motionWindowStart: Double? = nil
     var motionWindowEnd: Double? = nil
     var effectWindowStart: Double? = nil
@@ -799,5 +800,101 @@ extension EditProject {
         guard Set(selected.map(\.fileName)).count == selected.count else { return .multicamSameSource }
         guard selected.allSatisfy(\.canBecomeMulticamAngle) else { return .multicamUneditedSources }
         return nil
+    }
+}
+
+// 접힌 병합 클립의 편집 범위. 외부 UI는 멤버를 선택하지 않고 이 시간축을 사용합니다.
+struct CompoundEditScope: Equatable {
+    let group: UUID
+    let members: [EditClip]
+
+    struct Segment: Equatable {
+        let clip: EditClip
+        let offset: Double
+        var end: Double { offset + clip.duration }
+        var rate: Double { min(10, max(0.25, clip.speed)) }
+        func sourceTime(_ local: Double) -> Double { clip.start + (local-offset)*rate }
+        func localTime(_ source: Double) -> Double { offset + (source-clip.start)/rate }
+    }
+
+    var segments: [Segment] {
+        var offset = 0.0
+        return members.map { clip in
+            defer { offset += clip.duration }
+            return Segment(clip: clip, offset: offset)
+        }
+    }
+    var duration: Double { members.reduce(0) { $0 + $1.duration } }
+    func segment(at time: Double) -> Segment? {
+        guard time.isFinite, time >= 0, time <= duration else { return nil }
+        return segments.first { time < $0.end } ?? segments.last
+    }
+    // 하나의 연속 곡선을 각 원본 PTS에 투영합니다. 멤버마다 곡선을 재시작하지 않습니다.
+    func curveSegments(_ curve: SpeedCurve, for segment: Segment) -> [SpeedCurve.Segment] {
+        var cursor = 0.0
+        return curve.segments(from: 0, to: duration).compactMap { part in
+            let a = max(part.sourceStart, segment.offset), b = min(part.sourceEnd, segment.end)
+            guard b > a else { return nil }
+            let value = SpeedCurve.Segment(sourceStart: segment.sourceTime(a), sourceEnd: segment.sourceTime(b),
+                rate: part.rate * segment.rate, outputStart: cursor)
+            cursor += value.length
+            return value
+        }
+    }
+
+    // 옵션/그래프는 실제 그룹 시간으로 표시하며 이 값은 파일을 읽는 데 사용하지 않습니다.
+    var displayClip: EditClip {
+        var clip = members[0]
+        clip.start = 0; clip.end = duration; clip.sourceStart = nil; clip.sourceDuration = duration
+        clip.speed = 1; clip.stillImage = false
+        return clip
+    }
+}
+
+extension EditProject {
+    func compoundEditScope(_ group: UUID) -> CompoundEditScope? {
+        let indices = clips.indices.filter { clips[$0].compoundGroupID == group }
+        guard let first = indices.first, let last = indices.last, last-first+1 == indices.count,
+              indices.allSatisfy({ clips[$0].duration.isFinite && clips[$0].duration > 0 }) else { return nil }
+        return CompoundEditScope(group: group, members: Array(clips[first...last]))
+    }
+
+    // 모든 원본이 그대로 존재하는 상태에서만 일괄 변경합니다. 한 멤버만 커밋하지 않습니다.
+    mutating func editCompound(_ scope: CompoundEditScope, change: (inout EditClip) -> Void) -> Bool {
+        guard compoundEditScope(scope.group) == scope else { return false }
+        var changed = false
+        for index in clips.indices where clips[index].compoundGroupID == scope.group {
+            let original = clips[index]
+            change(&clips[index])
+            changed = changed || clips[index] != original
+        }
+        return changed
+    }
+
+    // 파생 영상은 모든 구간 처리 후 한 번에 교체하고 뒤쪽 레이어만 리플합니다.
+    mutating func replaceCompound(_ scope: CompoundEditScope, with replacements: [EditClip]) -> Bool {
+        guard compoundEditScope(scope.group) == scope, canAdjustCompound(scope.group),
+              !replacements.isEmpty, Set(replacements.map(\.id)).count == replacements.count,
+              replacements.allSatisfy({ $0.duration.isFinite && $0.duration > 0.02 && $0.compoundGroupID == scope.group }),
+              let first = clips.firstIndex(of: scope.members[0]) else { return false }
+        let last = first + scope.members.count - 1
+        let outsideIDs = Set(clips.prefix(first).map(\.id) + clips.suffix(from:last+1).map(\.id))
+        guard replacements.allSatisfy({ !outsideIDs.contains($0.id) }) else { return false }
+        let boundary = clips.prefix(last+1).reduce(0.0) { $0 + $1.duration }
+        let newDuration = replacements.reduce(0.0) { $0 + $1.duration }
+        clips.replaceSubrange(first...last, with: replacements)
+        // 외부 인접 전환의 대상이 바뀌면 정확한 새 경계로 연결합니다.
+        if first > 0, clips[first-1].transitionTarget == scope.members.first?.id {
+            clips[first-1].transitionTarget = replacements.first?.id
+        }
+        for index in clips.indices where clips[index].transitionTarget != nil {
+            if index+1 >= clips.count || clips[index].transitionTarget != clips[index+1].id {
+                clips[index].transitionOut = nil; clips[index].transitionTarget = nil
+                clips[index].transitionDuration = nil; clips[index].transitionBefore = nil; clips[index].transitionAfter = nil
+            }
+        }
+        shiftLayers(startingAt: boundary, by: newDuration-scope.duration)
+        normalizeCompoundGroups()
+        return true
     }
 }

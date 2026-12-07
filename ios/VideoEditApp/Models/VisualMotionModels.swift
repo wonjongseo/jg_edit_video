@@ -693,6 +693,7 @@ struct VisualMotionDraft: Equatable {
         if let group = compoundGroup {
             var style = result.compoundMembers(for: group).first?.compoundAppearance ?? CompoundAppearance()
             style.motion = tracks
+            style.panRange = tracks.isEmpty ? nil : panRange
             style.baseMotion = fallback == VisualMotionValue() ? nil : fallback
             _ = result.setCompoundAppearance(group, appearance: style)
             return result

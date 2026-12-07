@@ -691,12 +691,14 @@ struct SmartClipEditRequest: Identifiable {
     let id = UUID()
     let clip: EditClip
     let mode: SmartClipEditMode
+    var compound: CompoundEditScope? = nil
 }
 
 struct SmartClipEditPlan: Identifiable {
     let original: EditClip
     let mode: SmartClipEditMode
     let ranges: [Range<Double>]
+    var compound: CompoundEditScope? = nil
     var id: UUID { original.id }
     var removedDuration: Double {
         max(0, original.duration - ranges.reduce(0) { $0 + $1.upperBound - $1.lowerBound })
@@ -731,7 +733,7 @@ struct SmartClipEditPlan: Identifiable {
         if original.duration > cursor + 0.000001 { kept.append(cursor..<original.duration) }
         // 분할 모드의 후보는 0폭 경계이므로 동일 알고리즘이 연속 구간을 만듭니다.
         guard !kept.isEmpty, kept.count <= 120, kept.allSatisfy({ $0.upperBound - $0.lowerBound >= 0.08 }) else { return nil }
-        let result = Self(original: original, mode: mode, ranges: kept)
+        let result = Self(original: original, mode: mode, ranges: kept, compound: compound)
         return result.hasEffectiveChange ? result : nil
     }
 
@@ -859,8 +861,79 @@ extension EditProject {
         return true
     }
 
+    // 병합 범위 전체의 검토 결과를 원본 구간으로 환산하고 삭제 리플은 한 번만 수행합니다.
+    mutating func applyCompoundSmartEdit(_ scope: CompoundEditScope, plan: SmartClipEditPlan,
+        audioSourceEnds: [String: Double], audioSourceStarts: [String: Double]) -> Bool {
+        guard compoundEditScope(scope.group) == scope, plan.hasEffectiveChange,
+              scope.members.allSatisfy({ supportsSmartClipEdit($0, mode: plan.mode) }),
+              let first = clips.firstIndex(of: scope.members[0]), !plan.ranges.isEmpty,
+              plan.ranges.count <= 120 else { return false }
+        var cursor = 0.0
+        for range in plan.ranges {
+            guard range.lowerBound.isFinite, range.upperBound.isFinite,
+                  range.lowerBound >= cursor - 0.000001, range.upperBound <= scope.duration + 0.000001,
+                  range.upperBound-range.lowerBound >= 0.08 else { return false }
+            if !plan.mode.removesTime && abs(range.lowerBound-cursor)>0.000001 { return false }
+            cursor=range.upperBound
+        }
+        if !plan.mode.removesTime && abs(cursor-scope.duration)>0.000001 { return false }
+        var next = self
+        let offset = clips.prefix(first).reduce(0.0) { $0+$1.duration }
+        if plan.mode.removesTime {
+            var oldDuration = duration
+            for removed in plan.reviewCandidates.reversed() {
+                let cut=(offset+removed.lowerBound)..<(offset+removed.upperBound)
+                guard next.rippleSmartLayers(removing:cut,oldDuration:oldDuration,
+                    audioSourceEnds:audioSourceEnds,audioSourceStarts:audioSourceStarts) else{return false}
+                oldDuration -= cut.upperBound-cut.lowerBound
+            }
+        }
+        var parts:[EditClip]=[]
+        for segment in scope.segments {
+            let original=segment.clip
+            var memberParts:[EditClip]=[]
+            for range in plan.ranges {
+                let a=max(range.lowerBound,segment.offset),b=min(range.upperBound,segment.end)
+                guard b>a+0.000001 else{continue}
+                guard b-a>=0.04 else{return false}
+                let piece = abs(a-segment.offset)<0.000001 && abs(b-segment.end)<0.000001
+                    ? original : DerivedClipEdit.slice(original,from:a-segment.offset,to:b-segment.offset,
+                    id:memberParts.isEmpty ? original.id:UUID())
+                memberParts.append(piece)
+            }
+            if !memberParts.isEmpty {
+                let last=memberParts.count-1
+                memberParts[last].transitionOut=original.transitionOut
+                memberParts[last].transitionTarget=original.transitionTarget
+                memberParts[last].transitionDuration=original.transitionDuration
+                memberParts[last].transitionBefore=original.transitionBefore
+                memberParts[last].transitionAfter=original.transitionAfter
+            }
+            parts += memberParts
+        }
+        guard !parts.isEmpty, parts != scope.members else{return false}
+        // 원래 다음 클립이 남아 있을 때만 전환을 유지합니다.
+        let last=first+scope.members.count-1
+        next.clips.replaceSubrange(first...last,with:parts)
+        if first>0 && next.clips[first-1].transitionTarget==scope.members.first?.id {
+            next.clips[first-1].transitionTarget=parts.first?.id
+        }
+        for i in next.clips.indices where next.clips[i].transitionTarget != nil {
+            if i+1>=next.clips.count || next.clips[i].transitionTarget != next.clips[i+1].id {
+                next.clips[i].transitionOut=nil;next.clips[i].transitionTarget=nil
+                next.clips[i].transitionDuration=nil;next.clips[i].transitionBefore=nil;next.clips[i].transitionAfter=nil
+            }
+        }
+        next.normalizeCompoundGroups()
+        self=next
+        return true
+    }
+
     mutating func applySmartClipEdit(_ plan: SmartClipEditPlan, audioSourceEnds: [String: Double] = [:],
                                      audioSourceStarts: [String: Double] = [:]) -> Bool {
+        if let scope=plan.compound {
+            return applyCompoundSmartEdit(scope,plan:plan,audioSourceEnds:audioSourceEnds,audioSourceStarts:audioSourceStarts)
+        }
         guard supportsSmartClipEdit(plan.original, mode: plan.mode),
               let index = clips.firstIndex(of: plan.original),
               !plan.ranges.isEmpty, plan.ranges.count <= 120 else { return false }
