@@ -3241,8 +3241,9 @@
 "ui.pan_zoom_gentle" = "Sanft";
 "ui.pan_zoom_normal" = "Normal";
 "ui.pan_zoom_strong" = "Stark";
+"ui.pan_zoom_exchange_endpoints" = "Start- und Endpunkt tauschen";
 "ui.pan_zoom_remove" = "Pan & Zoom entfernen";
-"ui.pan_zoom_removed_hint" = "Pan & Zoom entfernt. Wähle eine Vorgabe, um es erneut anzuwenden.";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom zurückgesetzt. Wähle eine Vorgabe, um es erneut anzuwenden.";
 "ui.pan_zoom_save_current" = "Aktuellen A/B-Ausschnitt speichern";
 "ui.pan_zoom_empty_presets" = "Keine gespeicherten Ausschnitte.";
 "ui.pan_zoom_preset_limit" = "Bis zu 50 Vorgaben können gespeichert werden.";

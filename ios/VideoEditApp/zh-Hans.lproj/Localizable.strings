@@ -3241,8 +3241,9 @@
 "ui.pan_zoom_gentle" = "较弱";
 "ui.pan_zoom_normal" = "普通";
 "ui.pan_zoom_strong" = "较强";
+"ui.pan_zoom_exchange_endpoints" = "交换起点和终点";
 "ui.pan_zoom_remove" = "移除 Pan & Zoom";
-"ui.pan_zoom_removed_hint" = "已移除 Pan & Zoom。选择预设即可重新应用。";
+"ui.pan_zoom_removed_hint" = "已重置 Pan & Zoom。选择预设即可重新应用。";
 "ui.pan_zoom_save_current" = "保存当前 A/B 构图";
 "ui.pan_zoom_empty_presets" = "没有已保存的构图。";
 "ui.pan_zoom_preset_limit" = "最多可保存50个预设。";

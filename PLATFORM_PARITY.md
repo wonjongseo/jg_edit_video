@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## QA-81 — Pan & Zoom 조작 명칭 및 최근 사용 (v1.1.147)
+
+- Apple 공통(iPhone/iPad/Mac Catalyst) 코드와 7개 언어 반영, 기존 18종 및 구도 기반 선택·저장/Undo 보호. 정적 회귀 통과, iPhone/iPad SDK CI 등록 및 기기 검수 별도. Android 기존 보류.
+
 ## QA-80 — 모자이크 단기 복구 및 원본 검토 승인 (v1.1.146)
 
 - iPhone/iPad/Mac Catalyst 공통. 실제 PTS 기반 재분석·승인 범위 저장 및 출력 규칙, 7개 언어. Android 보류, SDK/실기기 미검증.

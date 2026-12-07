@@ -3241,8 +3241,9 @@
 "ui.pan_zoom_gentle" = "弱め";
 "ui.pan_zoom_normal" = "標準";
 "ui.pan_zoom_strong" = "強め";
+"ui.pan_zoom_exchange_endpoints" = "開始点・終了点を入れ替え";
 "ui.pan_zoom_remove" = "Pan & Zoom を解除";
-"ui.pan_zoom_removed_hint" = "Pan & Zoom を解除しました。プリセットを選ぶと再適用できます。";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom をリセットしました。プリセットを選ぶと再適用できます。";
 "ui.pan_zoom_save_current" = "現在の A/B 構図を保存";
 "ui.pan_zoom_empty_presets" = "保存済みの構図はありません。";
 "ui.pan_zoom_preset_limit" = "最大50件まで保存できます。";

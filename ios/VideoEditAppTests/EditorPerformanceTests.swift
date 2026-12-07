@@ -110,8 +110,7 @@ final class EditorPerformanceTests: XCTestCase {
                 if category == .custom { settings.remove(in:draft) }
                 host.rootView = AnyView(ScrollView {
                     PanZoomPresetBrowser(category:.constant(category),settings:settings,canEdit:true,
-                        recentIDs:["panLeft","zoomInLeft"],select:{ _,_ in },applyCustom:{ _ in },
-                        changeCurve:{ _ in },exchange:{},remove:{})
+                        recentIDs:["panLeft","zoomInLeft"],perform:{ _ in })
                 }.frame(width:width,height:480))
                 for _ in 0..<3 {
                     host.view.setNeedsLayout(); host.view.layoutIfNeeded()

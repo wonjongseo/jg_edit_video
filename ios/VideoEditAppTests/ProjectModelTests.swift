@@ -1356,6 +1356,70 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testQA81PanZoomExchangeDoesNotRecordRecentPreset() throws {
+        let original = VisualMotionDraft(target:.main(UUID()),label:"Pan Zoom",timelineStart:0,duration:5,
+            origin:0,rate:1,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        var settings = PanZoomSettings(draft:original)
+        settings.choose(.zoomIn); settings.curve = .easeIn
+        var draft = settings.applying(to:original)
+        var pending: [MotionRecentApplication] = []
+        var history = Data()
+        for id in ["zoomIn","zoomOut","panLeft"] {
+            history = EditorRecentUsage.recording(id,scope:.panZoom,in:history)
+        }
+        let initialOrder = EditorRecentUsage.ids(.panZoom,in:history)
+
+        func perform(_ action: PanZoomBrowserAction) throws {
+            settings = try XCTUnwrap(action.applying(to:settings,in:draft))
+            draft = settings.applying(to:draft)
+            pending = action.recentApplications(pending,draft:draft)
+        }
+        func confirmedOrder() -> [String] {
+            let data = pending.reduce(history) { data, entry in
+                EditorRecentUsage.recording(entry.id,scope:entry.scope,in:data)
+            }
+            return EditorRecentUsage.ids(.panZoom,in:data)
+        }
+        // 기존 적용에서 교환만 수행해도 실제 체크와 곡선은 바뀌지만 최근 순서는 그대로입니다.
+        try perform(.exchange)
+        XCTAssertEqual(settings.selectedPreset,.zoomOut)
+        XCTAssertEqual(settings.curve,.easeOut)
+        XCTAssertEqual(confirmedOrder(),initialOrder)
+        try perform(.intensity(.strong))
+        XCTAssertEqual(settings.selectedPreset,.zoomOut)
+        XCTAssertEqual(settings.selectedIntensity,.strong)
+        XCTAssertEqual(confirmedOrder(),initialOrder)
+        try perform(.exchange)
+        XCTAssertEqual(settings.selectedPreset,.zoomIn)
+        XCTAssertEqual(settings.curve,.easeIn)
+        XCTAssertEqual(confirmedOrder(),initialOrder)
+        // 직접 누른 프리셋만 확정 후보가 되며 자동으로 일치한 반대 프리셋은 등록하지 않습니다.
+        try perform(.select(.panUp,.normal))
+        try perform(.exchange)
+        try perform(.curve(.linear))
+        XCTAssertEqual(settings.selectedPreset,.panDown)
+        XCTAssertEqual(pending.map(\.id),["panUp"])
+        XCTAssertEqual(confirmedOrder(),["panUp"] + initialOrder)
+        let userPreset = PanZoomUserPreset(name:"qa",settings:settings)
+        try perform(.custom(userPreset))
+        try perform(.exchange)
+        XCTAssertEqual(pending.map(\.id),[userPreset.id.uuidString])
+        // 초기화로 취소한 프리셋은 확정 기록에 추가되지 않습니다.
+        try perform(.reset)
+        XCTAssertTrue(settings.removed)
+        XCTAssertNil(settings.selectedPreset)
+        XCTAssertNil(PanZoomBrowserAction.exchange.applying(to:settings,in:draft))
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertEqual(confirmedOrder(),initialOrder)
+        XCTAssertNil(draft.panRange)
+        XCTAssertEqual(draft.tracks,original.tracks)
+        try perform(.select(.zoomOut,.normal))
+        XCTAssertEqual(pending.map(\.id),["zoomOut"])
+        XCTAssertEqual(confirmedOrder(),["zoomOut","panLeft","zoomIn"])
+        XCTAssertEqual(AppString.panZoomExchangeEndpoints.localized(language:"ko"),"시작·종료점 교환")
+        XCTAssertEqual(AppString.reset.localized(language:"ko"),"초기화")
+    }
+
     func testQA78PanZoomCustomPresetAndRemovalPreserveOtherKeys() throws {
         var tracks = VisualMotionTracks()
         let before = MotionPoint(time:9,x:0.43,y:0.41)

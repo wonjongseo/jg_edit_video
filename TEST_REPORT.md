@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-08 — QA-81 Pan & Zoom 조작 명칭 및 최근 사용
+
+- 기준 main `8fb8c88`(QA-80 포함). Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3,171 키 및 QA-76/78/81 계약 통과. 신규 모델 XCTest `testQA81PanZoomExchangeDoesNotRecordRecentPreset` 및 기존 좁은/넓은 화면 호스트 테스트 iPhone/iPad CI 등록. Apple SDK/실기기 및 영상 출력 미실행.
+- Google 검수 시트 15 #8 F:I 갱신, A:E·5개 상태 드롭다운·WRAP 및 신규 값 API 재조회 일치. 기존 상태 미검증 보존, 실제 Google 화면 렌더 미확인.
+
 ## 2026-12-07 — QA-80 모자이크 단기 복구·구간별 재분석
 
 - 기준 main `273d521` (QA-79 통합). QA-80 모델 XCTest: 단기 누락/컷/불완전 결과, 실제 관측 보존, 선택 구간 재분석, 승인/미승인 보호·JSON·트림, 느린 경계 이탈. Apple 모델 및 최적화 iPhone/iPad CI 등록. Apple SDK/실기기 및 동일 원본 미제공으로 재현·추적 정확도/성능 미검증. Android 변경 없음.

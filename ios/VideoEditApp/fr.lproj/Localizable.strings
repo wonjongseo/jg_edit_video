@@ -3241,8 +3241,9 @@
 "ui.pan_zoom_gentle" = "Léger";
 "ui.pan_zoom_normal" = "Normal";
 "ui.pan_zoom_strong" = "Fort";
+"ui.pan_zoom_exchange_endpoints" = "Échanger début et fin";
 "ui.pan_zoom_remove" = "Retirer Pan & Zoom";
-"ui.pan_zoom_removed_hint" = "Pan & Zoom retiré. Choisissez un préréglage pour le réappliquer.";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom réinitialisé. Choisissez un préréglage pour le réappliquer.";
 "ui.pan_zoom_save_current" = "Enregistrer le cadrage A/B actuel";
 "ui.pan_zoom_empty_presets" = "Aucun cadrage enregistré.";
 "ui.pan_zoom_preset_limit" = "Vous pouvez enregistrer jusqu’à 50 préréglages.";
