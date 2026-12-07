@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-70
+
+- 기준 main 6928415. 사용자 iPad Development Lite 키프레임 편집 진입 시 EXC_BAD_ACCESS(code=2), __chkstk_darwin, motionTransformControls 및 motionDetailPanel 스택 보고. 뷰 제네릭/인라인 스택 소진 의심으로 화면 및 탭·섹션·행 평가를 분리. 전체 정적 회귀 및 7개 언어 3136 UI 키 검사 통과. 실제 호스트 메인/텍스트 4회 진입, 각 3탭 반복 및 저장 키/이력/파일 불변 검사 등록; 이전 QA-59 테스트 유지. 로컬 Apple SDK 없음; 실제 SDK/시뮬레이터/실기기 재검증 미완료.
+- Sheets 15 #1/#4의 F/G/H/I 갱신 후 9열 값, 기존 미검증 상태, 상태 드롭다운 5개 및 WRAP 재조회 확인. 실제 화면 렌더 검증 별도.
+
 ## 2026-12-07 — QA-69
 
 - 이전 모자이크 브랜치 520f460 CI 47795250446: static-regression / face-mosaic-sdk 성공; iPhone 및 iPad 최적화 실행에서 `testMosaicLayoutAndCompoundSelectionBarRuntime` 재마운트 횟수 1/3 실패, unsigned arm64 빌드 단계 미실행. 실패를 보존하고 각 화면을 독립 UIHostingController에 부착해 3개 실화면 마운트 및 해제를 검증하도록 수정.

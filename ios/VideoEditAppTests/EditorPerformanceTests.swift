@@ -765,6 +765,82 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.canvasOverlays, [item])
     }
 
+    // QA-70: 최적화된 실제 호스트에서 메인 영상 및 텍스트의 3개 탭을 반복 평가합니다.
+    @MainActor
+    func testKeyframeWorkspaceAllTabsRuntimeMount() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let duration = try await AVURLAsset(url: sample).load(.duration).seconds
+        XCTAssertTrue(duration.isFinite && duration > 0.1)
+        let cursor = duration * 0.2
+        var clip = EditClip(fileName: "qa.mp4", sourceDuration: duration, end: duration)
+        clip.mainMotion = VisualMotionTracks(position: [
+            MotionPoint(time: cursor, x: 0.5, y: 0.5, easing: "linear"),
+            MotionPoint(time: duration * 0.75, x: 0.65, y: 0.55)
+        ])
+        var project = EditProject(name: "Keyframe tabs runtime QA", clips: [clip])
+        let item = CanvasOverlay(text: "Keyframe QA", x: 0.5, y: 0.5)
+        project.overlays = [item]
+        let destination = library.projectFile("qa.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sample, to: destination)
+        XCTAssertTrue(library.save(project))
+        let originals = try Data(contentsOf: destination)
+        let history = library.loadHistory(projectID: project.id)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+
+        for overlay in [false, true, false, true] {
+            let window = UIWindow(windowScene: scene)
+            let host = UIHostingController(rootView: AnyView(Color.clear))
+            window.rootViewController = host; window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+            var mountedTabs: [EditorPanelTab] = []
+            var tabBinding: Binding<EditorPanelTab>?
+            var appeared = false
+            host.rootView = AnyView(NavigationStack {
+                EditorView(project: project, initialCursor: cursor, initialKeyframeOverlayID: overlay ? item.id : nil,
+                           motionRuntimeAppearance: { appeared = true }, initialKeyframeMain: !overlay,
+                           motionRuntimeTabAppearance: { tab, binding in
+                               mountedTabs.append(tab); tabBinding = binding
+                           }).environmentObject(library)
+            })
+            for _ in 0..<60 {
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                if appeared && mountedTabs.contains(.properties) { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertTrue(appeared)
+            XCTAssertTrue(mountedTabs.contains(.properties))
+            XCTAssertTrue(host.view.window === window)
+            let binding = try XCTUnwrap(tabBinding)
+            let sequence: [EditorPanelTab] = [.keyframes, .curve, .properties, .curve, .keyframes, .properties]
+            for tab in sequence {
+                let previousCount = mountedTabs.count
+                binding.wrappedValue = tab
+                for _ in 0..<40 {
+                    host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                    if mountedTabs.dropFirst(previousCount).contains(tab) { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                XCTAssertTrue(mountedTabs.dropFirst(previousCount).contains(tab), "실제 탭 화면이 표시되어야 합니다: \(tab.rawValue)")
+                for _ in 0..<3 { host.view.layoutIfNeeded(); try await Task.sleep(for: .milliseconds(100)) }
+            }
+            host.rootView = AnyView(Color.clear)
+            try await Task.sleep(for: .milliseconds(200))
+            window.isHidden = true; window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let saved = try XCTUnwrap(library.projects.first(where: { $0.id == project.id }))
+        XCTAssertEqual(saved.clips.first?.mainMotion, clip.mainMotion)
+        XCTAssertEqual(saved.canvasOverlays, [item])
+        XCTAssertEqual(library.loadHistory(projectID: project.id).undo.count, history.undo.count)
+        XCTAssertEqual(library.loadHistory(projectID: project.id).redo.count, history.redo.count)
+        XCTAssertEqual(try Data(contentsOf: destination), originals)
+    }
+
     // 자막 전처리도 공통 CAF 설정으로 모노·스테레오 파일을 안전하게 다시 읽을 수 있어야 합니다.
     func testCaptionAudioConditionerPCMFile() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

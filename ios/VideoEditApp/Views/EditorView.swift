@@ -20,7 +20,9 @@ struct EditorView: View {
     @State var editorProject: EditorProjectState
     @State var tutorialPractice: TutorialPracticeProgress?
     @State private var initialKeyframeOverlayID: UUID?
+    @State private var initialKeyframeMain: Bool
     private let motionRuntimeAppearance: (() -> Void)?
+    let motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)?
     @State var tutorialTipRequest: TutorialTipRequest?
     @State var tutorialGuideCollapsed = false
     @AppStorage(TutorialPreferences.highlights) var tutorialHighlightEnabled = true
@@ -36,9 +38,12 @@ struct EditorView: View {
     }
 
     init(project: EditProject, initialCursor: Double? = nil, initialTimelineZoom: EditorTimelineZoomPreference? = nil, tutorialLesson: TutorialLesson? = nil,
-         initialKeyframeOverlayID: UUID? = nil, motionRuntimeAppearance: (() -> Void)? = nil) {
+         initialKeyframeOverlayID: UUID? = nil, motionRuntimeAppearance: (() -> Void)? = nil,
+         initialKeyframeMain: Bool = false, motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)? = nil) {
         _initialKeyframeOverlayID = State(initialValue: initialKeyframeOverlayID)
+        _initialKeyframeMain = State(initialValue: initialKeyframeMain)
         self.motionRuntimeAppearance = motionRuntimeAppearance
+        self.motionRuntimeTabAppearance = motionRuntimeTabAppearance
         _tutorialPractice = State(initialValue: tutorialLesson.map { TutorialPracticeProgress(lesson: $0) })
         let state = EditorProjectState(project: project)
         _editorProject = State(initialValue: state)
@@ -805,6 +810,14 @@ struct EditorView: View {
                 }
             }
         }
+        // 앱 호스트 테스트에서 실제 메인 클립 키 편집 진입 명령을 호출합니다.
+        if initialKeyframeMain {
+            initialKeyframeMain = false
+            DispatchQueue.main.async {
+                guard let clip = selectedClip, motionDraft == nil else { return }
+                beginMotionEditor(target: .main(clip.id))
+            }
+        }
     }
 
     private func restoreEditorFonts() {
@@ -1432,49 +1445,50 @@ struct EditorView: View {
         })
     }
 
+    // 현재 화면 하나만 생성합니다. 전용 화면 조립을 상위 조건부 ViewBuilder에 인라인하지 않습니다.
+    @inline(never)
+    private func editorWorkspaceRoute(size modeSize: CGSize) -> AnyView {
+        if advancedProcessing != nil {
+            return AnyView(advancedProcessingView)
+        } else if let clip = cropEditingClip {
+            return AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
+                                       time: cropEditingTime, canApplyAll: cropEditingLayer == nil && selectedCompoundGroup == nil && compoundInternalGroup == nil && project.clips.count > 1, compound: selectedCompoundGroup != nil, finish: finishMainClipCrop).id(clip.id))
+        } else if transitionDraft != nil {
+            return AnyView(transitionEditorLayout(size: modeSize))
+        } else if canvasMode {
+            return AnyView(canvasEditorLayout(size: modeSize))
+        } else if textMode {
+            return AnyView(textEditorLayout(size: modeSize))
+        } else if stickerMode {
+            return AnyView(stickerEditorLayout(size: modeSize))
+        } else if effectDraft != nil || colorDraft != nil {
+            return AnyView(effectEditorLayout(size: modeSize))
+        } else if audioMode {
+            return AnyView(audioEditorLayout(size: modeSize))
+        } else if activeTool == .audio, let cue = selectedAudioCue, let tool = audioTimelineTool {
+            return AnyView(audioDetailEditorLayout(size: modeSize, cue: cue, tool: tool))
+        } else if motionDraft != nil {
+            let content = motionDetailLayout(size: modeSize)
+            let appeared = motionRuntimeAppearance
+            return AnyView(content.onAppear { appeared?() })
+        } else if usesDedicatedTrackWorkspace {
+            return AnyView(dedicatedTrackWorkspace(size: modeSize))
+        } else {
+            return AnyView(FrameEditorBannerLayout(size: modeSize,
+                enabled: !isTutorialPractice && !showExport && !showFullPreview && !textSoftwareKeyboardVisible,
+                suspended: scenePhase != .active || !editorViewVisible) { available in
+                return AnyView(responsiveWorkspace(size: available))
+            })
+        }
+    }
+
     // GeometryReader의 실제 화면 구성도 각 렌더에서 별도 호출 프레임으로 평가합니다.
     @inline(never)
     private func editorScreenContent(size modeSize: CGSize) -> AnyView {
         if let draft = mosaicWorkspace { return mosaicWorkspaceContent(draft) }
         if let draft = multicamCreation { return multicamCreationContent(draft) }
-        return AnyView(AnyView(
-            // 일반 편집만 전체 타임라인을 소유합니다. 전용 조절 화면은
-            // 필요한 경우 자체 선택 구간 탐색만 제공하고 화면 폭과 무관하게 복제하지 않습니다.
-            VStack(spacing: 0) {
-                Group {
-                if advancedProcessing != nil {
-                    AnyView(advancedProcessingView)
-                } else if let clip = cropEditingClip {
-                    AnyView(MainClipCropEditor(clip: clip, url: library.mediaURL(for: clip, projectID: project.id),
-                                               time: cropEditingTime, canApplyAll: cropEditingLayer == nil && selectedCompoundGroup == nil && compoundInternalGroup == nil && project.clips.count > 1, compound: selectedCompoundGroup != nil, finish: finishMainClipCrop).id(clip.id))
-                } else if transitionDraft != nil {
-                    AnyView(transitionEditorLayout(size: modeSize))
-                } else if canvasMode {
-                    AnyView(canvasEditorLayout(size: modeSize))
-                } else if textMode {
-                    AnyView(textEditorLayout(size: modeSize))
-                } else if stickerMode {
-                    AnyView(stickerEditorLayout(size: modeSize))
-                } else if effectDraft != nil || colorDraft != nil {
-                    AnyView(effectEditorLayout(size: modeSize))
-                } else if audioMode {
-                    AnyView(audioEditorLayout(size: modeSize))
-                } else if activeTool == .audio, let cue = selectedAudioCue, let tool = audioTimelineTool {
-                    AnyView(audioDetailEditorLayout(size: modeSize, cue: cue, tool: tool))
-                } else if motionDraft != nil {
-                    AnyView(motionDetailLayout(size: modeSize)
-                        .onAppear { motionRuntimeAppearance?() })
-                } else if usesDedicatedTrackWorkspace {
-                    AnyView(dedicatedTrackWorkspace(size: modeSize))
-                } else {
-                    AnyView(FrameEditorBannerLayout(size: modeSize,
-                        enabled: !isTutorialPractice && !showExport && !showFullPreview && !textSoftwareKeyboardVisible,
-                        suspended: scenePhase != .active || !editorViewVisible) { available in
-                        AnyView(responsiveWorkspace(size: available))
-                    })
-                }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-            })
+        let workspace = editorWorkspaceRoute(size: modeSize)
+        return AnyView(AnyView(workspace.frame(maxWidth: .infinity, maxHeight: .infinity).clipped())
             .onChange(of: selectedTrack) { _, value in
                 if value != nil { cursorAutoSelectedClipID = nil }
                 contextualOption = nil
