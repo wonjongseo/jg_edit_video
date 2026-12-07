@@ -9,10 +9,10 @@ tests = (root / "VideoEditAppTests/ProjectModelTests.swift").read_text()
 workflow = (root.parent / ".github/workflows/apple-localization.yml").read_text()
 
 settings = model.split("struct PanZoomSettings: Equatable {", 1)[1].split("struct DraftEditHistory", 1)[0]
-selection = settings.split("var selectedPreset: VisualMotionPreset? {", 1)[1].split("init(draft:", 1)[0]
-for required in ("VisualMotionPreset.allCases.first", "preset.endpoints", "value.position.x - preset.position.x",
-                 "value.position.y - preset.position.y", "value.scale - preset.scale",
-                 "matches(first,a) && matches(last,b)"):
+selection = settings.split("static func matchesFraming", 1)[1].split("init(draft:", 1)[0]
+for required in ("VisualMotionPreset.allCases", "PanZoomIntensity.allCases", "preset.endpoints(intensity:",
+                 "value.position.x - position.x", "value.position.y - position.y", "value.scale - scale",
+                 "Self.matchesFraming(first", "Self.matchesFraming(last"):
     assert required in selection, required
 
 button = view.split("private struct PanZoomPresetButton: View {", 1)[1].split("private struct MotionSectionStack", 1)[0]
@@ -20,12 +20,14 @@ for required in ("selected ? AppTheme.accent", "strokeBorder(selected ?", 'Image
                  "if selected", ".accessibilityAddTraits(selected ? .isSelected : [])",
                  'accessibilityIdentifier("editor.panZoom.preset.'):
     assert required in button, required
-panel = view.split("var panZoomPanel: some View {", 1)[1].split("var motionEditorHeader", 1)[0]
+panel = view.split("struct PanZoomPresetBrowser: View",1)[1].split("private struct MotionSectionStack",1)[0]
+callbacks = view.split("private func makePanZoomPresetBrowser",1)[1].split("var panZoomPanel:",1)[0]
 for required in ("let selectedPreset = settings.selectedPreset",
-                 "PanZoomPresetButton(preset: preset, selected: selectedPreset == preset)",
-                 "next.choose(preset); updatePanZoom(next)", "next.first = next.last; next.last = a",
+                 "PanZoomPresetButton(preset:preset,selected:selectedPreset == preset)",
                  "EditorRecentUsage.prioritized"):
     assert required in panel, required
+assert "next.choose(preset,intensity:intensity); updatePanZoom(next)" in callbacks
+assert "next.exchangeEndpoints(); updatePanZoom(next)" in callbacks
 assert "panZoomSettings = settings" in view.split("func updatePanZoom", 1)[1].split("var panZoomPanel", 1)[0]
 assert "func testPanZoomPresetSelectionMatchesFramingAndRoundTrip" in tests
 assert "fix/pan-zoom-preset-selection" in workflow

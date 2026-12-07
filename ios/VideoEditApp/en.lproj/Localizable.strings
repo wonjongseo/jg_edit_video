@@ -3225,3 +3225,26 @@
 "ui.unmute_track" = "Unmute entire track";
 
 "ui.timeline_focus_mode" = "Timeline focus mode";
+"ui.pan_zoom_up_left" = "Move up-left";
+"ui.pan_zoom_up_right" = "Move up-right";
+"ui.pan_zoom_down_left" = "Move down-left";
+"ui.pan_zoom_down_right" = "Move down-right";
+"ui.pan_zoom_zoom_in_left" = "Zoom in + left";
+"ui.pan_zoom_zoom_in_right" = "Zoom in + right";
+"ui.pan_zoom_zoom_in_up" = "Zoom in + up";
+"ui.pan_zoom_zoom_in_down" = "Zoom in + down";
+"ui.pan_zoom_zoom_out_left" = "Zoom out + left";
+"ui.pan_zoom_zoom_out_right" = "Zoom out + right";
+"ui.pan_zoom_zoom_out_up" = "Zoom out + up";
+"ui.pan_zoom_zoom_out_down" = "Zoom out + down";
+"ui.pan_zoom_combined" = "Combined";
+"ui.pan_zoom_gentle" = "Gentle";
+"ui.pan_zoom_normal" = "Normal";
+"ui.pan_zoom_strong" = "Strong";
+"ui.pan_zoom_remove" = "Remove Pan & Zoom";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom removed. Choose a preset to apply it again.";
+"ui.pan_zoom_save_current" = "Save current A/B framing";
+"ui.pan_zoom_empty_presets" = "No saved framings.";
+"ui.pan_zoom_preset_limit" = "You can save up to 50 presets.";
+"ui.pan_zoom_custom_curve_hint" = "Custom curve. Select a curve to save or change it.";
+"ui.pan_zoom_custom_intensity_hint" = "Custom framing. Intensity applies to built-in presets only.";

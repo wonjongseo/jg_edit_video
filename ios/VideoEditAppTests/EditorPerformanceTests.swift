@@ -56,10 +56,9 @@ final class EditorPerformanceTests: XCTestCase {
             let lead = selected ? probe("keys", width: layout.historyButtonWidth * 2, height: target) : AnyView(Color.clear)
             let center = probe("play", width: layout.transportButtonWidth, height: target)
             let right = probe("settings", width: layout.showsQuickZoom ? target * 2 : min(target, layout.sideWidth), height: target)
-            let time = probe("time", width: 110, height: 16)
             host.rootView = AnyView(WorkspacePlaybackToolbarLayout(layout: layout, buttonHeight: target,
-                leading: lead, center: center, trailing: right, time: time)
-                .frame(width: width, height: target + 16 + EditorAdaptiveLayout.workspaceTimeBottomPadding)
+                leading: lead, center: center, trailing: right)
+                .frame(width: width, height: target)
                 .background(GeometryReader { geo in
                     Color.clear.preference(key: PlaybackToolbarFrames.self, value: ["toolbar": geo.frame(in: .named("playbackQA"))])
                 })
@@ -67,18 +66,18 @@ final class EditorPerformanceTests: XCTestCase {
                 .onPreferenceChange(PlaybackToolbarFrames.self) { frames = $0 })
             for _ in 0..<30 {
                 host.view.setNeedsLayout(); host.view.layoutIfNeeded()
-                if frames["play"] != nil && frames["time"] != nil && frames["settings"] != nil && frames["toolbar"] != nil && (!selected || frames["keys"] != nil) { break }
+                if frames["play"] != nil && frames["settings"] != nil && frames["toolbar"] != nil && (!selected || frames["keys"] != nil) { break }
                 try await Task.sleep(for: .milliseconds(100))
             }
             XCTAssertTrue(host.view.window === window)
             let play = try XCTUnwrap(frames["play"])
-            let readout = try XCTUnwrap(frames["time"])
             let settings = try XCTUnwrap(frames["settings"])
             let toolbar = try XCTUnwrap(frames["toolbar"])
             XCTAssertEqual(play.midX, width / 2, accuracy: 0.5)
-            XCTAssertEqual(readout.midX, play.midX, accuracy: 0.5)
-            XCTAssertEqual(readout.minY, play.maxY, accuracy: 0.5)
-            XCTAssertEqual(toolbar.maxY - readout.maxY, 6, accuracy: 0.5)
+            XCTAssertNil(frames["time"])
+            XCTAssertEqual(toolbar.height, target, accuracy: 0.5)
+            XCTAssertEqual(toolbar.minY, play.minY, accuracy: 0.5)
+            XCTAssertEqual(toolbar.maxY, play.maxY, accuracy: 0.5)
             XCTAssertEqual(settings.midY, play.midY, accuracy: 0.5)
             XCTAssertGreaterThanOrEqual(settings.minX + 0.5, play.maxX)
             if selected {
@@ -90,6 +89,38 @@ final class EditorPerformanceTests: XCTestCase {
             window.isHidden = true; window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
+    }
+
+    @MainActor
+    func testQA78PanZoomPresetBrowserRuntimeMount() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+        let window = UIWindow(windowScene:scene)
+        let host = UIHostingController(rootView:AnyView(Color.clear))
+        window.rootViewController = host; window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"Pan Zoom",timelineStart:0,duration:5,
+            origin:0,rate:1,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        for width in [CGFloat(240),CGFloat(700)] {
+            for category in PanZoomCategory.allCases {
+                var settings = PanZoomSettings(draft:draft)
+                if let preset = VisualMotionPreset.allCases.first(where:{$0.category == category}) {
+                    settings.choose(preset,intensity:.strong); settings.curve = .easeIn
+                }
+                if category == .custom { settings.remove(in:draft) }
+                host.rootView = AnyView(ScrollView {
+                    PanZoomPresetBrowser(category:.constant(category),settings:settings,canEdit:true,
+                        recentIDs:["panLeft","zoomInLeft"],select:{ _,_ in },applyCustom:{ _ in },
+                        changeCurve:{ _ in },exchange:{},remove:{})
+                }.frame(width:width,height:480))
+                for _ in 0..<3 {
+                    host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                    try await Task.sleep(for:.milliseconds(100))
+                }
+                XCTAssertTrue(host.view.window === window)
+            }
+        }
+        host.rootView = AnyView(Color.clear)
     }
 
     func testTutorialProgressRequiresActualEditsAndDistinctKeys() {

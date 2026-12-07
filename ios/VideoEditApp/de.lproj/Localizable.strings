@@ -3225,3 +3225,26 @@
 "ui.unmute_track" = "Stummschaltung der ganzen Spur aufheben";
 
 "ui.timeline_focus_mode" = "Zeitleisten-Fokusmodus";
+"ui.pan_zoom_up_left" = "Nach links oben";
+"ui.pan_zoom_up_right" = "Nach rechts oben";
+"ui.pan_zoom_down_left" = "Nach links unten";
+"ui.pan_zoom_down_right" = "Nach rechts unten";
+"ui.pan_zoom_zoom_in_left" = "Vergrößern + links";
+"ui.pan_zoom_zoom_in_right" = "Vergrößern + rechts";
+"ui.pan_zoom_zoom_in_up" = "Vergrößern + oben";
+"ui.pan_zoom_zoom_in_down" = "Vergrößern + unten";
+"ui.pan_zoom_zoom_out_left" = "Verkleinern + links";
+"ui.pan_zoom_zoom_out_right" = "Verkleinern + rechts";
+"ui.pan_zoom_zoom_out_up" = "Verkleinern + oben";
+"ui.pan_zoom_zoom_out_down" = "Verkleinern + unten";
+"ui.pan_zoom_combined" = "Kombiniert";
+"ui.pan_zoom_gentle" = "Sanft";
+"ui.pan_zoom_normal" = "Normal";
+"ui.pan_zoom_strong" = "Stark";
+"ui.pan_zoom_remove" = "Pan & Zoom entfernen";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom entfernt. Wähle eine Vorgabe, um es erneut anzuwenden.";
+"ui.pan_zoom_save_current" = "Aktuellen A/B-Ausschnitt speichern";
+"ui.pan_zoom_empty_presets" = "Keine gespeicherten Ausschnitte.";
+"ui.pan_zoom_preset_limit" = "Bis zu 50 Vorgaben können gespeichert werden.";
+"ui.pan_zoom_custom_curve_hint" = "Benutzerkurve. Wähle eine Kurve zum Speichern oder Ändern.";
+"ui.pan_zoom_custom_intensity_hint" = "Eigener Ausschnitt. Stärke gilt nur für integrierte Vorgaben.";

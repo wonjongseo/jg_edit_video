@@ -3225,3 +3225,26 @@
 "ui.unmute_track" = "取消整个轨道静音";
 
 "ui.timeline_focus_mode" = "时间线专注模式";
+"ui.pan_zoom_up_left" = "向左上移动";
+"ui.pan_zoom_up_right" = "向右上移动";
+"ui.pan_zoom_down_left" = "向左下移动";
+"ui.pan_zoom_down_right" = "向右下移动";
+"ui.pan_zoom_zoom_in_left" = "放大＋向左";
+"ui.pan_zoom_zoom_in_right" = "放大＋向右";
+"ui.pan_zoom_zoom_in_up" = "放大＋向上";
+"ui.pan_zoom_zoom_in_down" = "放大＋向下";
+"ui.pan_zoom_zoom_out_left" = "缩小＋向左";
+"ui.pan_zoom_zoom_out_right" = "缩小＋向右";
+"ui.pan_zoom_zoom_out_up" = "缩小＋向上";
+"ui.pan_zoom_zoom_out_down" = "缩小＋向下";
+"ui.pan_zoom_combined" = "组合移动";
+"ui.pan_zoom_gentle" = "较弱";
+"ui.pan_zoom_normal" = "普通";
+"ui.pan_zoom_strong" = "较强";
+"ui.pan_zoom_remove" = "移除 Pan & Zoom";
+"ui.pan_zoom_removed_hint" = "已移除 Pan & Zoom。选择预设即可重新应用。";
+"ui.pan_zoom_save_current" = "保存当前 A/B 构图";
+"ui.pan_zoom_empty_presets" = "没有已保存的构图。";
+"ui.pan_zoom_preset_limit" = "最多可保存50个预设。";
+"ui.pan_zoom_custom_curve_hint" = "自定义曲线。选择曲线后可保存或更改。";
+"ui.pan_zoom_custom_intensity_hint" = "自定义构图。强度仅适用于内置预设。";

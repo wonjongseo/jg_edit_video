@@ -3225,3 +3225,26 @@
 "ui.unmute_track" = "トラック全体のミュートを解除";
 
 "ui.timeline_focus_mode" = "タイムライン集中モード";
+"ui.pan_zoom_up_left" = "左上へ移動";
+"ui.pan_zoom_up_right" = "右上へ移動";
+"ui.pan_zoom_down_left" = "左下へ移動";
+"ui.pan_zoom_down_right" = "右下へ移動";
+"ui.pan_zoom_zoom_in_left" = "拡大＋左";
+"ui.pan_zoom_zoom_in_right" = "拡大＋右";
+"ui.pan_zoom_zoom_in_up" = "拡大＋上";
+"ui.pan_zoom_zoom_in_down" = "拡大＋下";
+"ui.pan_zoom_zoom_out_left" = "縮小＋左";
+"ui.pan_zoom_zoom_out_right" = "縮小＋右";
+"ui.pan_zoom_zoom_out_up" = "縮小＋上";
+"ui.pan_zoom_zoom_out_down" = "縮小＋下";
+"ui.pan_zoom_combined" = "複合移動";
+"ui.pan_zoom_gentle" = "弱め";
+"ui.pan_zoom_normal" = "標準";
+"ui.pan_zoom_strong" = "強め";
+"ui.pan_zoom_remove" = "Pan & Zoom を解除";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom を解除しました。プリセットを選ぶと再適用できます。";
+"ui.pan_zoom_save_current" = "現在の A/B 構図を保存";
+"ui.pan_zoom_empty_presets" = "保存済みの構図はありません。";
+"ui.pan_zoom_preset_limit" = "最大50件まで保存できます。";
+"ui.pan_zoom_custom_curve_hint" = "カスタム曲線です。保存または変更するには曲線を選んでください。";
+"ui.pan_zoom_custom_intensity_hint" = "手動調整した構図です。強度は標準プリセットのみに適用されます。";

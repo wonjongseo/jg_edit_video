@@ -28,14 +28,20 @@ private struct PanZoomPresetButton: View {
         let _ = frameDisplayLocale
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: preset.icon).font(.title3)
+                HStack(spacing: 3) {
+                    if preset.category == .compound {
+                        Image(systemName: preset.rawValue.hasPrefix("zoomIn") ? "plus.magnifyingglass" : "minus.magnifyingglass")
+                    }
+                    Image(systemName: preset.icon)
+                }.font(.title3)
                 Text(FrameLocalization.text(preset.title))
                     .font(.caption2.weight(selected ? .semibold : .regular))
                     .lineLimit(2).minimumScaleFactor(0.8)
                     .multilineTextAlignment(.center)
             }
             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-            .frame(width: 76, height: 54)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 66)
             .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay {
@@ -55,8 +61,203 @@ private struct PanZoomPresetButton: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(FrameLocalization.text(preset.title))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("editor.panZoom.preset.\(preset.rawValue)")
+    }
+}
+
+// 카테고리 탐색과 사용자 구도 라이브러리는 프로젝트 편집 초안과 분리합니다.
+struct PanZoomPresetBrowser: View {
+    @Binding var category: PanZoomCategory
+    let settings: PanZoomSettings
+    let canEdit: Bool
+    let recentIDs: [String]
+    let select: (VisualMotionPreset, PanZoomIntensity) -> Void
+    let applyCustom: (PanZoomUserPreset) -> Void
+    let changeCurve: (PanZoomCurve) -> Void
+    let exchange: () -> Void
+    let remove: () -> Void
+    @AppStorage(PanZoomUserPreset.storageKey) private var presetData = Data()
+    @State private var name = ""
+    @State private var pendingDelete: PanZoomUserPreset?
+    @State private var showError = false
+    @Environment(\.locale) private var frameDisplayLocale
+
+    init(category: Binding<PanZoomCategory>, settings: PanZoomSettings, canEdit: Bool, recentIDs: [String],
+         select: @escaping (VisualMotionPreset, PanZoomIntensity) -> Void,
+         applyCustom: @escaping (PanZoomUserPreset) -> Void, changeCurve: @escaping (PanZoomCurve) -> Void,
+         exchange: @escaping () -> Void, remove: @escaping () -> Void) {
+        _category = category; self.settings = settings; self.canEdit = canEdit; self.recentIDs = recentIDs
+        self.select = select; self.applyCustom = applyCustom; self.changeCurve = changeCurve
+        self.exchange = exchange; self.remove = remove
+    }
+
+    private var stored: [PanZoomUserPreset]? {
+        if presetData.isEmpty { return [] }
+        return try? JSONDecoder().decode([PanZoomUserPreset].self,from:presetData)
+    }
+
+    private func persist(_ presets: [PanZoomUserPreset]) {
+        guard let data = try? JSONEncoder().encode(presets) else { showError = true; return }
+        presetData = data
+    }
+
+    var body: some View {
+        let _ = frameDisplayLocale
+        VStack(alignment: .leading, spacing: 10) {
+            categoryTabs
+            if category == .custom { customPanel }
+            else { builtInPanel }
+            if !settings.removed {
+                intensityControls
+                curveControls
+            }
+            HStack(spacing: 8) {
+                Button("A ↔ B",action:exchange)
+                    .buttonStyle(.bordered).disabled(!canEdit || settings.removed || settings.curve == nil)
+                Spacer(minLength: 0)
+                Button(role: .destructive,action:remove) {
+                    Label(AppString.panZoomRemove.localized,systemImage:"arrow.counterclockwise")
+                }.buttonStyle(.bordered).disabled(!canEdit || settings.removed)
+            }
+            if settings.removed {
+                Text(AppString.panZoomRemovedHint.localized)
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+        }
+        .alert(AppString.deletePreset.localized,isPresented:Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
+                Button(AppString.cancel.localized,role:.cancel) { pendingDelete = nil }
+                Button(AppString.delete.localized,role:.destructive) {
+                    if let item = pendingDelete,let items = stored {
+                        persist(items.filter { $0.id != item.id })
+                    }
+                    pendingDelete = nil
+                }
+            } message: { Text(verbatim: pendingDelete?.name ?? "") }
+        .alert(AppString.saveFailedRetry.localized,isPresented:$showError) {
+            Button(AppString.ok.localized,role:.cancel) {}
+        }
+    }
+
+    private var categoryTabs: some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing: 6) {
+                ForEach(PanZoomCategory.allCases,id:\.self) { item in
+                    EditorControlTab(title:item.title.rawValue,selected:item == category) { category = item }
+                        .frame(minWidth: 72)
+                        .accessibilityIdentifier("editor.panZoom.category.\(item.rawValue)")
+                }
+            }
+        }
+    }
+
+    private var builtInPanel: some View {
+        let presets = VisualMotionPreset.allCases.filter { $0.category == category }
+        let recent = EditorRecentUsage.ordered(presets,ids:recentIDs,id:\.rawValue)
+        let ordered = EditorRecentUsage.prioritized(presets,ids:recentIDs,id:\.rawValue)
+        let selectedPreset = settings.selectedPreset
+        return VStack(alignment: .leading,spacing: 6) {
+            if !recent.isEmpty {
+                Text(AppString.recentlyUsed.localized).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                presetGrid(recent,selectedPreset:selectedPreset)
+            }
+            if ordered.count > recent.count {
+                if !recent.isEmpty {
+                    Text(AppString.all.localized).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                }
+                presetGrid(Array(ordered.dropFirst(recent.count)),selectedPreset:selectedPreset)
+            }
+        }.disabled(!canEdit)
+    }
+
+    private func presetGrid(_ presets: [VisualMotionPreset], selectedPreset: VisualMotionPreset?) -> some View {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum: 1),spacing: 6),count:3),spacing:6) {
+            ForEach(presets,id:\.self) { preset in
+                PanZoomPresetButton(preset:preset,selected:selectedPreset == preset) {
+                    select(preset,settings.selectedIntensity ?? .normal)
+                }
+            }
+        }
+    }
+
+    private var intensityControls: some View {
+        VStack(alignment:.leading,spacing:5) {
+            Text(AppString.intensity.localized).font(.subheadline.weight(.semibold))
+            HStack(spacing:6) {
+                ForEach(PanZoomIntensity.allCases,id:\.self) { strength in
+                    EditorControlTab(title:strength.title.rawValue,selected:settings.selectedIntensity == strength) {
+                        if let preset = settings.selectedPreset { select(preset,strength) }
+                    }
+                }
+            }.disabled(!canEdit || settings.selectedPreset == nil)
+            if settings.selectedPreset == nil {
+                Text(AppString.panZoomCustomIntensityHint.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+        }
+    }
+
+    private var curveControls: some View {
+        VStack(alignment:.leading,spacing:5) {
+            Text(AppString.curve.localized).font(.subheadline.weight(.semibold))
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:6) {
+                    ForEach(PanZoomCurve.allCases,id:\.self) { curve in
+                        EditorControlTab(title:curve.title.rawValue,selected:settings.curve == curve) { changeCurve(curve) }
+                            .frame(minWidth:72)
+                    }
+                }
+            }.disabled(!canEdit)
+            if settings.curve == nil {
+                Text(AppString.panZoomCustomCurveHint.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+        }
+    }
+
+    private var customPanel: some View {
+        VStack(alignment:.leading,spacing:8) {
+            if let presets = stored {
+                let valid = presets.filter(\.isValid)
+                let selectedCustomID = valid.first(where:{$0.matches(settings)})?.id
+                let ordered = EditorRecentUsage.prioritized(valid,ids:recentIDs,id: { $0.id.uuidString })
+                Text(AppString.panZoomSaveCurrent.localized).font(.subheadline.weight(.semibold))
+                HStack {
+                    TextField(AppString.presetName.localized,text:$name).textFieldStyle(.roundedBorder)
+                    Button(AppString.save.localized) {
+                        let preset = PanZoomUserPreset(name:name,settings:settings)
+                        guard let current = stored,current.count < 50,preset.isValid,!settings.removed,settings.curve != nil else { return }
+                        persist(current + [preset]); name = ""
+                    }.buttonStyle(.borderedProminent)
+                    .disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || presets.count >= 50 || !canEdit || settings.removed || settings.curve == nil)
+                }
+                if presets.count >= 50 {
+                    Text(AppString.panZoomPresetLimit.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
+                if valid.isEmpty {
+                    Text(AppString.panZoomEmptyPresets.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
+                ForEach(ordered) { item in
+                    HStack(spacing:6) {
+                        Button { applyCustom(item) } label: {
+                            HStack {
+                                Image(systemName: selectedCustomID == item.id ? "checkmark.circle.fill" : "viewfinder")
+                                Text(verbatim:item.name).lineLimit(2)
+                                Spacer(minLength:0)
+                            }.foregroundStyle(selectedCustomID == item.id ? AppTheme.accent : AppTheme.primaryText)
+                                .padding(8).frame(minHeight:44)
+                                .background(selectedCustomID == item.id ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+                        }.buttonStyle(.plain).disabled(!canEdit)
+                            .accessibilityAddTraits(selectedCustomID == item.id ? .isSelected : [])
+                        Button(role:.destructive) { pendingDelete = item } label: {
+                            Image(systemName:"trash").frame(width:44,height:44)
+                        }.accessibilityLabel(AppString.deletePreset.localized)
+                    }
+                }
+            } else {
+                Text(AppString.saveFailedRetry.localized).font(.caption).foregroundStyle(.orange)
+            }
+        }
     }
 }
 
@@ -663,6 +864,7 @@ extension EditorView {
         }
         if channel == .anchorX || channel == .anchorY { motionAnchorVisible = true }
         if var settings = panZoomSettings {
+            guard !settings.removed, settings.curve != nil else { return }
             var pose = panZoomEndSelected ? settings.last : settings.first
             if channel == .position { pose.position = point }
             else if channel == .scale { pose.scale = point.x }
@@ -948,6 +1150,9 @@ extension EditorView {
         panZoomReturnPosition = returnPosition
         let settings = PanZoomSettings(draft:draft)
         panZoomSettings = settings; panZoomEndSelected = false; panZoomPrecisionExpanded = false
+        let stored = UserDefaults.standard.data(forKey:PanZoomUserPreset.storageKey)
+            .flatMap { try? JSONDecoder().decode([PanZoomUserPreset].self,from:$0) } ?? []
+        panZoomCategory = settings.selectedPreset?.category ?? (stored.contains(where:{$0.isValid && $0.matches(settings)}) ? .custom : .basic)
         // 키가 없는 새 클립은 기본 확대를 제안합니다. 기존 키는 실제 수정 전까지 유지합니다.
         if !draft.hasPositionScaleKeys {
             motionDraft = settings.applying(to:draft)
@@ -959,7 +1164,7 @@ extension EditorView {
     }
 
     var panZoomCursorAtEndpoint: Bool {
-        guard let settings = panZoomSettings,let draft = motionDraft else { return false }
+        guard let settings = panZoomSettings, !settings.removed, let draft = motionDraft else { return false }
         let storage = settings.storageTime(end:panZoomEndSelected,draft:draft)
         return abs(draft.globalTime(storage)-playhead) <= max(0.000001,motionFrameDuration*0.51)
     }
@@ -973,16 +1178,44 @@ extension EditorView {
         updateMotionStill()
     }
 
-    func updatePanZoom(_ settings: PanZoomSettings) {
+    func updatePanZoom(_ proposed: PanZoomSettings) {
         guard let draft = motionDraft else { return }
+        var settings = proposed
+        if !settings.removed && settings.curve == nil { settings.curve = .easeInOut }
         panZoomSettings = settings
         let updated = settings.applying(to:draft)
         motionDraft = updated
         let storage = settings.storageTime(end:panZoomEndSelected,draft:updated)
         let target = updated.globalTime(storage)
-        if playhead != target { motionSeek(target,select:storage) }
-        else { motionSelectedTime = storage }
+        if playhead != target { motionSeek(target,select:settings.removed ? nil : storage) }
+        else { motionSelectedTime = settings.removed ? nil : storage }
         updateMotionStill()
+    }
+
+    @inline(never)
+    private func makePanZoomPresetBrowser(settings: PanZoomSettings,draft: VisualMotionDraft) -> AnyView {
+        AnyView(PanZoomPresetBrowser(category:$panZoomCategory,settings:settings,canEdit:motionCanEdit,
+                            recentIDs:recentIDs(.panZoom),select: { preset,intensity in
+                                var next = settings; next.choose(preset,intensity:intensity); updatePanZoom(next)
+                                if let updated = motionDraft {
+                                    motionRecentApplications = [.init(id:preset.rawValue,scope:.panZoom,draft:updated)]
+                                }
+                            }, applyCustom: { preset in
+                                var next = settings; next.choose(preset); updatePanZoom(next)
+                                if let updated = motionDraft {
+                                    motionRecentApplications = [.init(id:preset.id.uuidString,scope:.panZoom,draft:updated)]
+                                }
+                            }, changeCurve: { curve in
+                                var next = settings; next.curve = curve; updatePanZoom(next)
+                            }, exchange: {
+                                var next = settings; next.exchangeEndpoints(); updatePanZoom(next)
+                                if let selected = next.selectedPreset,let updated = motionDraft {
+                                    motionRecentApplications = [.init(id:selected.rawValue,scope:.panZoom,draft:updated)]
+                                } else { motionRecentApplications = [] }
+                            }, remove: {
+                                var next = settings; next.remove(in:draft); updatePanZoom(next)
+                                motionRecentApplications = []
+                            }))
     }
 
     var panZoomPanel: some View {
@@ -1000,33 +1233,9 @@ extension EditorView {
                             Text(AppString.adjustingReplacesOnlyPositionAndScaleKeysBetweenStartAndEndM_7fa4af.localized)
                                 .font(.caption).foregroundStyle(.orange)
                         }
-                        ScrollView(.horizontal,showsIndicators:false) {
-                            HStack(spacing:8) {
-                                let presets = VisualMotionPreset.allCases
-                                let selectedPreset = settings.selectedPreset
-                                let recent = EditorRecentUsage.ordered(presets, ids: recentIDs(.panZoom), id: \.rawValue)
-                                let ordered = EditorRecentUsage.prioritized(presets, ids: recentIDs(.panZoom), id: \.rawValue)
-                                if !recent.isEmpty {
-                                    Text(AppString.recentlyUsed.localized).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
-                                }
-                                ForEach(ordered,id:\.self) { preset in
-                                    if !recent.isEmpty, preset == ordered.dropFirst(recent.count).first {
-                                        Divider().frame(height: 44)
-                                        Text(AppString.all.localized).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
-                                    }
-                                    PanZoomPresetButton(preset: preset, selected: selectedPreset == preset) {
-                                        var next = settings; next.choose(preset); updatePanZoom(next)
-                                        if let updated = motionDraft {
-                                            motionRecentApplications = [.init(id: preset.rawValue, scope: .panZoom, draft: updated)]
-                                        }
-                                    }
-                                }
-                                Button("A ↔ B") {
-                                    var next = settings; let a = next.first; next.first = next.last; next.last = a
-                                    updatePanZoom(next)
-                                }.buttonStyle(.bordered)
-                            }
-                        }.disabled(!motionCanEdit)
+                        makePanZoomPresetBrowser(settings:settings,draft:draft)
+                        if !settings.removed {
+                            VStack(alignment:.leading,spacing:12) {
                         HStack(spacing:6) {
                             fxTabButton(AppString.aStart.rawValue,icon:"1.circle",active:!panZoomEndSelected) { selectPanZoomEndpoint(end:false) }
                             fxTabButton(AppString.bEnd.rawValue,icon:"2.circle",active:panZoomEndSelected) { selectPanZoomEndpoint(end:true) }
@@ -1068,6 +1277,8 @@ extension EditorView {
                             panZoomEndSelected = true; updatePanZoom(next)
                         }
                         Text(AppString.aBFramingIsRetainedBeforeAndAfterSectionsWithNoExistingKeys.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            }.disabled(settings.curve == nil)
+                        }
                     }.padding(12)
                 }
             }

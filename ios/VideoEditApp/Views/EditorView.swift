@@ -215,6 +215,7 @@ struct EditorView: View {
     @State var motionPendingPreset: VisualMotionPreset?
     @State var motionRecentApplications: [MotionRecentApplication] = []
     @State var panZoomSettings: PanZoomSettings?
+    @State var panZoomCategory: PanZoomCategory = .basic
     @State var panZoomReturnPosition: (time: Double, offset: Double)?
     @State var panZoomEndSelected = false
     @State var motionDragOrigin: CGPoint?

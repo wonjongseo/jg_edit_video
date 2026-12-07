@@ -41,7 +41,7 @@ extension EditorView {
             .background(AppTheme.surface)
     }
 
-    // 일반 편집의 세 영역은 별도 타입 경계에서 조립하고 시간은 중앙 버튼 아래에 항상 표시합니다.
+    // 일반 편집은 시간 텍스트 없이 세 영역의 단일 조작 행만 사용합니다.
     @inline(never) private func workspacePlaybackToolbar(precision: Bool, extraDisabled: Bool) -> AnyView {
         AnyView(GeometryReader { proxy in
             let layout = EditorCenteredTransportLayout(width: proxy.size.width, precision: precision,
@@ -59,7 +59,7 @@ extension EditorView {
             buttonWidth: layout.transportButtonWidth, buttonHeight: height, emphasized: true))
         let trailing = workspacePlaybackTrailing(layout: layout, height: height)
         return AnyView(WorkspacePlaybackToolbarLayout(layout: layout, buttonHeight: height,
-            leading: leading, center: center, trailing: trailing, time: AnyView(workspaceTimeDisplay)))
+            leading: leading, center: center, trailing: trailing))
     }
 
     @inline(never) private func workspacePlaybackLeading(layout: EditorCenteredTransportLayout, height: CGFloat) -> AnyView {
@@ -84,19 +84,6 @@ extension EditorView {
         })
     }
 
-    private var workspaceTimeDisplay: some View {
-        HStack(spacing: 3) {
-            Text(verbatim: (playhead - timelineScopeStart).timeLabel)
-                .font(.system(size: EditorPlatformUI.label(11), weight: .semibold, design: .monospaced))
-            Text(verbatim: "/ " + timelineScopeDuration.timeLabel)
-                .font(.system(size: EditorPlatformUI.label(11), design: .monospaced))
-                .foregroundStyle(AppTheme.secondaryText)
-        }.lineLimit(1).minimumScaleFactor(0.65)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(AppString.currentValueTotalValue_4b426b.format((playhead - timelineScopeStart).timeLabel, timelineScopeDuration.timeLabel))
-            .accessibilityIdentifier("editor.workspaceTimeDisplay")
-    }
-
     func playbackTransportButtons(precision: Bool, extraDisabled: Bool, buttonWidth: CGFloat = 44,
                                   buttonHeight: CGFloat = 44, emphasized: Bool = false) -> some View {
         let iconSize = min(emphasized ? (buttonHeight > 44 ? 17 : 15) : EditorPlatformUI.label(14), max(1, buttonWidth * 0.65))
@@ -118,6 +105,7 @@ extension EditorView {
                     .background(emphasized ? AppTheme.elevated : Color.clear, in: Circle())
                     .frame(width: buttonWidth, height: buttonHeight).contentShape(Rectangle())
             }.accessibilityLabel(wantsPlayback ? AppString.pause_4f51c0.localized : AppString.play.localized).accessibilityIdentifier("editor.playPause")
+                .accessibilityValue(emphasized ? AppString.currentValueTotalValue_4b426b.format((playhead - timelineScopeStart).timeLabel,timelineScopeDuration.timeLabel) : "")
                 .editorPointerHelp(wantsPlayback ? AppString.pause_4f51c0.rawValue : AppString.play.rawValue)
             if precision {
                 Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0 / 30.0), followCursorSelection: true) } label: {
@@ -274,18 +262,11 @@ struct WorkspacePlaybackToolbarLayout: View {
     let leading: AnyView
     let center: AnyView
     let trailing: AnyView
-    let time: AnyView
-
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                leading.frame(width: layout.sideWidth, height: buttonHeight, alignment: .leading)
-                center.frame(width: layout.centerWidth, height: buttonHeight)
-                trailing.frame(width: layout.sideWidth, height: buttonHeight, alignment: .trailing)
-            }
-            time.frame(maxWidth: .infinity, alignment: .center)
-                .frame(height: 16)
-                .padding(.bottom, EditorAdaptiveLayout.workspaceTimeBottomPadding)
+        HStack(spacing: 0) {
+            leading.frame(width: layout.sideWidth, height: buttonHeight, alignment: .leading)
+            center.frame(width: layout.centerWidth, height: buttonHeight)
+            trailing.frame(width: layout.sideWidth, height: buttonHeight, alignment: .trailing)
         }
     }
 }

@@ -777,9 +777,8 @@ enum EditorStandardPanelLayout {
 // In portrait the preview region includes the playback controls.
 enum EditorAdaptiveLayout {
     @MainActor static var workspaceTransportButtonHeight: CGFloat { EditorPlatformUI.isDesktop || EditorPlatformUI.isTablet ? 48 : 44 }
-    static let workspaceTimeBottomPadding: CGFloat = 6
-    @MainActor static var transportHeight: CGFloat { workspaceTransportButtonHeight + 18 + workspaceTimeBottomPadding }
-    @MainActor static var compactTransportHeight: CGFloat { workspaceTransportButtonHeight + 16 + workspaceTimeBottomPadding }
+    @MainActor static var transportHeight: CGFloat { workspaceTransportButtonHeight }
+    @MainActor static var compactTransportHeight: CGFloat { workspaceTransportButtonHeight }
     static let compactTimelineHeaderHeight: CGFloat = 44
     static let compactTimelineRulerHeight: CGFloat = 22
     static let compactTimelineTopPadding: CGFloat = 3

@@ -360,7 +360,7 @@ struct VisualMotionTracks: Codable, Equatable {
 
     mutating func replacePan(start: Double, end: Double, first: VisualMotionValue, last: VisualMotionValue,
                              in range: ClosedRange<Double>, preservingOutsideKeys: Bool = false,
-                             previousPan: VisualPanRange? = nil) {
+                             previousPan: VisualPanRange? = nil, easing: String = "easeInOut") {
         guard start.isFinite, end.isFinite, end > start, range.contains(start), range.contains(end) else { return }
         let channels: [VisualMotionChannel] = hasIndependentPosition ? [.positionX, .positionY, .scale] : [.position, .scale]
         // 저장된 Pan & Zoom의 A/B만 소유한 키로 취급합니다. 잘려 보이지 않는 키나
@@ -402,13 +402,22 @@ struct VisualMotionTracks: Codable, Equatable {
                 points.append(MotionPoint(time:range.lowerBound,x:a.x,y:a.y,easing:"hold",
                                           panZoomSupport: preservingOutsideKeys ? true : nil))
             }
-            points.append(MotionPoint(time:start,x:a.x,y:a.y,easing:"easeInOut"))
+            points.append(MotionPoint(time:start,x:a.x,y:a.y,easing:easing))
             points.append(MotionPoint(time:end,x:b.x,y:b.y,easing:hasAfter ? "linear" : "hold"))
             if end < range.upperBound, !hasAfter, hasHiddenAfter {
                 points.append(MotionPoint(time:range.upperBound,x:b.x,y:b.y,
                                           panZoomSupport: preservingOutsideKeys ? true : nil))
             }
             self[channel] = points
+        }
+    }
+    // 명시적인 제거에서도 저장된 A/B 및 식별 가능한 보조 키만 삭제합니다.
+    mutating func removePan(_ pan: VisualPanRange) {
+        guard pan.start.isFinite, pan.end.isFinite, pan.end > pan.start else { return }
+        for channel in [VisualMotionChannel.position,.positionX,.positionY,.scale] {
+            self[channel] = self[channel]?.filter {
+                $0.panZoomSupport != true && abs($0.time-pan.start) >= 0.000001 && abs($0.time-pan.end) >= 0.000001
+            }
         }
     }
 }
@@ -423,8 +432,60 @@ enum VisualMotionTarget: Equatable {
 }
 
 // 일반 키프레임으로 저장되는 빠른 팬 앤 줌 프리셋입니다.
+enum PanZoomCategory: String, CaseIterable {
+    case basic, diagonal, compound, custom
+    var title: AppString {
+        switch self {
+        case .basic: return .basic
+        case .diagonal: return .diagonal
+        case .compound: return .panZoomCombined
+        case .custom: return .custom
+        }
+    }
+}
+
+enum PanZoomIntensity: String, CaseIterable {
+    case gentle, normal, strong
+    var factor: Double {
+        switch self {
+        case .gentle: return 0.65
+        case .normal: return 1
+        case .strong: return 1.35
+        }
+    }
+    var title: AppString {
+        switch self {
+        case .gentle: return .panZoomGentle
+        case .normal: return .panZoomNormal
+        case .strong: return .panZoomStrong
+        }
+    }
+}
+
+enum PanZoomCurve: String, Codable, CaseIterable {
+    case linear, easeInOut, easeIn, easeOut
+    var title: AppString {
+        switch self {
+        case .linear: return .linear
+        case .easeInOut: return .smooth
+        case .easeIn: return .easeIn
+        case .easeOut: return .easeOut
+        }
+    }
+    var reversed: Self {
+        switch self {
+        case .easeIn: return .easeOut
+        case .easeOut: return .easeIn
+        default: return self
+        }
+    }
+}
+
 enum VisualMotionPreset: String, CaseIterable {
-    case zoomIn, zoomOut, panLeft, panRight
+    case zoomIn, zoomOut, panLeft, panRight, panUp, panDown
+    case panUpLeft, panUpRight, panDownLeft, panDownRight
+    case zoomInLeft, zoomInRight, zoomInUp, zoomInDown
+    case zoomOutLeft, zoomOutRight, zoomOutUp, zoomOutDown
 
     var title: String {
         switch self {
@@ -432,6 +493,20 @@ enum VisualMotionPreset: String, CaseIterable {
         case .zoomOut: return AppString.gradualZoomOut.rawValue
         case .panLeft: return AppString.moveLeft.rawValue
         case .panRight: return AppString.moveRight.rawValue
+        case .panUp: return AppString.moveUp.rawValue
+        case .panDown: return AppString.moveDown.rawValue
+        case .panUpLeft: return AppString.panZoomUpLeft.rawValue
+        case .panUpRight: return AppString.panZoomUpRight.rawValue
+        case .panDownLeft: return AppString.panZoomDownLeft.rawValue
+        case .panDownRight: return AppString.panZoomDownRight.rawValue
+        case .zoomInLeft: return AppString.panZoomZoomInLeft.rawValue
+        case .zoomInRight: return AppString.panZoomZoomInRight.rawValue
+        case .zoomInUp: return AppString.panZoomZoomInUp.rawValue
+        case .zoomInDown: return AppString.panZoomZoomInDown.rawValue
+        case .zoomOutLeft: return AppString.panZoomZoomOutLeft.rawValue
+        case .zoomOutRight: return AppString.panZoomZoomOutRight.rawValue
+        case .zoomOutUp: return AppString.panZoomZoomOutUp.rawValue
+        case .zoomOutDown: return AppString.panZoomZoomOutDown.rawValue
         }
     }
 
@@ -441,22 +516,109 @@ enum VisualMotionPreset: String, CaseIterable {
         case .zoomOut: return "minus.magnifyingglass"
         case .panLeft: return "arrow.left"
         case .panRight: return "arrow.right"
+        case .panUp: return "arrow.up"
+        case .panDown: return "arrow.down"
+        case .panUpLeft: return "arrow.up.left"
+        case .panUpRight: return "arrow.up.right"
+        case .panDownLeft: return "arrow.down.left"
+        case .panDownRight: return "arrow.down.right"
+        case .zoomInLeft: return "arrow.left"
+        case .zoomInRight: return "arrow.right"
+        case .zoomInUp: return "arrow.up"
+        case .zoomInDown: return "arrow.down"
+        case .zoomOutLeft: return "arrow.left"
+        case .zoomOutRight: return "arrow.right"
+        case .zoomOutUp: return "arrow.up"
+        case .zoomOutDown: return "arrow.down"
+        }
+    }
+    var category: PanZoomCategory {
+        switch self {
+        case .zoomIn, .zoomOut, .panLeft, .panRight, .panUp, .panDown: return .basic
+        case .panUpLeft, .panUpRight, .panDownLeft, .panDownRight: return .diagonal
+        default: return .compound
         }
     }
 
-    var endpoints: (VisualMotionValue, VisualMotionValue) {
-        var first = VisualMotionValue(), last = VisualMotionValue()
+    // 이동 방향은 영상 자체가 움직이는 방향입니다. 역방향은 A/B 교환과 일치합니다.
+    private var motion: (x: Double, y: Double, zoom: Int) {
         switch self {
-        case .zoomIn: last.scale = 1.8
-        case .zoomOut: first.scale = 1.8
-        case .panLeft:
-            first.scale = 1.5; last.scale = 1.5
-            first.position.x = 0.75; last.position.x = 0.25
-        case .panRight:
-            first.scale = 1.5; last.scale = 1.5
-            first.position.x = 0.25; last.position.x = 0.75
+        case .zoomIn: return (0, 0, 1)
+        case .zoomOut: return (0, 0, -1)
+        case .panLeft: return (-1, 0, 0)
+        case .panRight: return (1, 0, 0)
+        case .panUp: return (0, -1, 0)
+        case .panDown: return (0, 1, 0)
+        case .panUpLeft: return (-1, -1, 0)
+        case .panUpRight: return (1, -1, 0)
+        case .panDownLeft: return (-1, 1, 0)
+        case .panDownRight: return (1, 1, 0)
+        case .zoomInLeft: return (-1, 0, 1)
+        case .zoomInRight: return (1, 0, 1)
+        case .zoomInUp: return (0, -1, 1)
+        case .zoomInDown: return (0, 1, 1)
+        case .zoomOutLeft: return (-1, 0, -1)
+        case .zoomOutRight: return (1, 0, -1)
+        case .zoomOutUp: return (0, -1, -1)
+        case .zoomOutDown: return (0, 1, -1)
         }
+    }
+    var reversed: Self {
+        let m = motion
+        return Self.allCases.first { $0.motion.x == -m.x && $0.motion.y == -m.y && $0.motion.zoom == -m.zoom } ?? self
+    }
+
+    var endpoints: (VisualMotionValue, VisualMotionValue) { endpoints(intensity: .normal) }
+
+    func endpoints(intensity: PanZoomIntensity) -> (VisualMotionValue, VisualMotionValue) {
+        let m = motion, factor = intensity.factor
+        var first = VisualMotionValue(), last = VisualMotionValue()
+        let dx = m.x * 0.25 * factor, dy = m.y * 0.25 * factor
+        if m.zoom == 0 {
+            first.scale = 1 + 0.5 * factor; last.scale = first.scale
+            first.position = CGPoint(x: 0.5 - dx, y: 0.5 - dy)
+            last.position = CGPoint(x: 0.5 + dx, y: 0.5 + dy)
+        } else if m.zoom > 0 {
+            last.scale = 1 + 0.8 * factor
+            last.position = CGPoint(x: 0.5 + dx, y: 0.5 + dy)
+        } else {
+            first.scale = 1 + 0.8 * factor
+            first.position = CGPoint(x: 0.5 - dx, y: 0.5 - dy)
+        }
+        // 위치와 배율은 함께 보간되어 기본 구도의 바깥 영역을 추가 노출하지 않습니다.
         return (first,last)
+    }
+}
+
+// 사용자 프리셋은 다른 클립에 적용할 수 있는 구도/곡선만 저장합니다.
+struct PanZoomUserPreset: Codable, Identifiable, Equatable {
+    static let storageKey = "frame.panZoom.userPresets.v1"
+    var id = UUID()
+    let name: String
+    let firstPosition: CGPoint
+    let firstScale: Double
+    let lastPosition: CGPoint
+    let lastScale: Double
+    let curve: PanZoomCurve
+
+    init(name: String, settings: PanZoomSettings) {
+        self.name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(50))
+        firstPosition = settings.first.position; firstScale = settings.first.scale
+        lastPosition = settings.last.position; lastScale = settings.last.scale
+        curve = settings.curve ?? .easeInOut
+    }
+
+    var isValid: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        name.count <= 50 &&
+        [Double(firstPosition.x),Double(firstPosition.y),Double(lastPosition.x),Double(lastPosition.y)].allSatisfy { $0.isFinite && (-1...2).contains($0) } &&
+        [firstScale,lastScale].allSatisfy { $0.isFinite && (0.25...4).contains($0) }
+    }
+
+    func matches(_ settings: PanZoomSettings) -> Bool {
+        !settings.removed && settings.curve == curve &&
+        PanZoomSettings.matchesFraming(settings.first, position: firstPosition, scale: firstScale) &&
+        PanZoomSettings.matchesFraming(settings.last, position: lastPosition, scale: lastScale)
     }
 }
 
@@ -467,19 +629,28 @@ struct PanZoomSettings: Equatable {
     var first: VisualMotionValue
     var last: VisualMotionValue
 
-    // 최근 누른 버튼이 아니라 현재 A/B 구도에서 선택 상태를 계산합니다.
-    // 저장 시간의 반올림 오차만 허용하며, 회전·색상 등 독립 속성은 비교하지 않습니다.
-    var selectedPreset: VisualMotionPreset? {
-        func matches(_ value: VisualMotionValue, _ preset: VisualMotionValue) -> Bool {
-            abs(value.position.x - preset.position.x) < 0.000001 &&
-            abs(value.position.y - preset.position.y) < 0.000001 &&
-            abs(value.scale - preset.scale) < 0.000001
-        }
-        return VisualMotionPreset.allCases.first { preset in
-            let (a,b) = preset.endpoints
-            return matches(first,a) && matches(last,b)
-        }
+    var curve: PanZoomCurve? = .easeInOut
+    var removed = false
+
+    // 모든 강도의 실제 A/B 구도를 비교하므로 재진입과 직접 조절도 동기화됩니다.
+    static func matchesFraming(_ value: VisualMotionValue, position: CGPoint, scale: Double) -> Bool {
+        abs(value.position.x - position.x) < 0.000001 &&
+        abs(value.position.y - position.y) < 0.000001 &&
+        abs(value.scale - scale) < 0.000001
     }
+    private var selection: (VisualMotionPreset, PanZoomIntensity)? {
+        guard !removed else { return nil }
+        for preset in VisualMotionPreset.allCases {
+            for intensity in PanZoomIntensity.allCases {
+                let (a,b) = preset.endpoints(intensity: intensity)
+                if Self.matchesFraming(first,position:a.position,scale:a.scale) &&
+                    Self.matchesFraming(last,position:b.position,scale:b.scale) { return (preset,intensity) }
+            }
+        }
+        return nil
+    }
+    var selectedPreset: VisualMotionPreset? { selection?.0 }
+    var selectedIntensity: PanZoomIntensity? { selection?.1 }
 
     init(draft: VisualMotionDraft) {
         let range = draft.storageRange
@@ -495,6 +666,18 @@ struct PanZoomSettings: Equatable {
         first = draft.tracks.value(at:Self.storageTime(fraction:startFraction,in:range),fallback:draft.fallback)
         last = draft.tracks.value(at:Self.storageTime(fraction:endFraction,in:range),fallback:draft.fallback)
         if !draft.hasPositionScaleKeys { (first,last) = VisualMotionPreset.zoomIn.endpoints }
+        else if saved != nil {
+            let time = Self.storageTime(fraction:startFraction,in:range)
+            let channels: [VisualMotionChannel] = draft.tracks.hasIndependentPosition ? [.positionX,.positionY,.scale] : [.position,.scale]
+            let easings = channels.compactMap { channel -> String? in
+                guard let point = draft.tracks[channel]?.first(where: { abs($0.time-time) < 0.000001 }),
+                      MotionInterpolation.parts(point.easing).spatial == 0,
+                      MotionInterpolation.handles(point.easing) == nil else { return nil }
+                return MotionInterpolation.parts(point.easing).temporal
+            }
+            curve = easings.count == channels.count && Set(easings).count == 1
+                ? easings.first.flatMap(PanZoomCurve.init(rawValue:)) : nil
+        }
     }
 
     func minimumFraction(duration: Double) -> Double {
@@ -516,14 +699,37 @@ struct PanZoomSettings: Equatable {
     // 전용 시간축의 마름모는 다른 속성/수동 키/렌더러 보호 키가 아니라 A와 B입니다.
     // 저장 전의 기존 키를 보존하는 진입 상태에서도 두 구도 제어점이 같은 위치에 있습니다.
     func endpointTimelineTimes(in draft: VisualMotionDraft) -> [Double] {
-        [draft.globalTime(storageTime(end:false,draft:draft)),
+        guard !removed else { return [] }
+        return [draft.globalTime(storageTime(end:false,draft:draft)),
          draft.globalTime(storageTime(end:true,draft:draft))]
     }
 
-    mutating func choose(_ preset: VisualMotionPreset) {
-        let (a,b) = preset.endpoints
+    mutating func choose(_ preset: VisualMotionPreset, intensity: PanZoomIntensity = .normal) {
+        let (a,b) = preset.endpoints(intensity: intensity)
         first.position = a.position; first.scale = a.scale
         last.position = b.position; last.scale = b.scale
+        removed = false
+        if curve == nil { curve = .easeInOut }
+    }
+
+    mutating func choose(_ preset: PanZoomUserPreset) {
+        guard preset.isValid else { return }
+        first.position = preset.firstPosition; first.scale = preset.firstScale
+        last.position = preset.lastPosition; last.scale = preset.lastScale
+        curve = preset.curve; removed = false
+    }
+
+    mutating func exchangeEndpoints() {
+        let a = first; first = last; last = a
+        curve = curve?.reversed
+    }
+
+    mutating func remove(in draft: VisualMotionDraft) {
+        removed = true
+        let restored = applying(to: draft)
+        first = restored.tracks.value(at:storageTime(end:false,draft:restored),fallback:restored.fallback)
+        last = restored.tracks.value(at:storageTime(end:true,draft:restored),fallback:restored.fallback)
+        curve = nil
     }
 
     mutating func setFraction(_ value: Double, end: Bool, duration: Double) {
@@ -542,8 +748,14 @@ struct PanZoomSettings: Equatable {
         guard end > start, draft.storageRange.contains(start), draft.storageRange.contains(end) else { return draft }
         // 이전 슬라이더 결과가 아니라 진입 원본을 사용하고, 이전 저장 A/B는 이전 위치에 남기지 않습니다.
         updated.tracks = draft.original
+        if removed {
+            if let previous = draft.originalPan { updated.tracks.removePan(previous) }
+            updated.panRange = nil
+            return updated
+        }
         updated.tracks.replacePan(start:start,end:end,first:first,last:last,in:draft.storageRange,
-                                  preservingOutsideKeys:true,previousPan:draft.originalPan)
+                                  preservingOutsideKeys:true,previousPan:draft.originalPan,
+                                  easing:(curve ?? .easeInOut).rawValue)
         updated.panRange = VisualPanRange(start:start,end:end)
         return updated
     }

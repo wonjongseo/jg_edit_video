@@ -3225,3 +3225,26 @@
 "ui.unmute_track" = "트랙 전체 음소거 해제";
 
 "ui.timeline_focus_mode" = "타임라인 집중 모드";
+"ui.pan_zoom_up_left" = "왼쪽 위로 이동";
+"ui.pan_zoom_up_right" = "오른쪽 위로 이동";
+"ui.pan_zoom_down_left" = "왼쪽 아래로 이동";
+"ui.pan_zoom_down_right" = "오른쪽 아래로 이동";
+"ui.pan_zoom_zoom_in_left" = "확대 + 왼쪽";
+"ui.pan_zoom_zoom_in_right" = "확대 + 오른쪽";
+"ui.pan_zoom_zoom_in_up" = "확대 + 위쪽";
+"ui.pan_zoom_zoom_in_down" = "확대 + 아래쪽";
+"ui.pan_zoom_zoom_out_left" = "축소 + 왼쪽";
+"ui.pan_zoom_zoom_out_right" = "축소 + 오른쪽";
+"ui.pan_zoom_zoom_out_up" = "축소 + 위쪽";
+"ui.pan_zoom_zoom_out_down" = "축소 + 아래쪽";
+"ui.pan_zoom_combined" = "복합 이동";
+"ui.pan_zoom_gentle" = "약하게";
+"ui.pan_zoom_normal" = "보통";
+"ui.pan_zoom_strong" = "강하게";
+"ui.pan_zoom_remove" = "Pan & Zoom 제거";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom을 제거했습니다. 새 프리셋을 선택하면 다시 적용됩니다.";
+"ui.pan_zoom_save_current" = "현재 A/B 구도 저장";
+"ui.pan_zoom_empty_presets" = "저장된 구도가 없습니다.";
+"ui.pan_zoom_preset_limit" = "최대 50개까지 저장할 수 있습니다.";
+"ui.pan_zoom_custom_curve_hint" = "사용자 곡선입니다. 저장하거나 변경하려면 곡선을 선택하세요.";
+"ui.pan_zoom_custom_intensity_hint" = "직접 조절된 구도입니다. 강도는 기본 프리셋에만 적용됩니다.";

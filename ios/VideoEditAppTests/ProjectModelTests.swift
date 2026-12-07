@@ -1282,15 +1282,8 @@ final class ProjectModelTests: XCTestCase {
             XCTAssertFalse(reopened.hasChanges)
 
             // A/B 교환은 반대 방향 프리셋과 정확히 일치합니다.
-            let first = restored.first
-            restored.first = restored.last; restored.last = first
-            let opposite: VisualMotionPreset
-            switch preset {
-            case .zoomIn: opposite = .zoomOut
-            case .zoomOut: opposite = .zoomIn
-            case .panLeft: opposite = .panRight
-            case .panRight: opposite = .panLeft
-            }
+            restored.exchangeEndpoints()
+            let opposite = preset.reversed
             XCTAssertEqual(restored.selectedPreset,opposite)
 
             // 각 조절 채널의 수동 변경은 강조를 해제하고, 원래 값으로 복원하면 다시 강조합니다.
@@ -1316,6 +1309,96 @@ final class ProjectModelTests: XCTestCase {
             origin:10,rate:2,fallback:draft.fallback,tracks:customTracks)
         XCTAssertNil(PanZoomSettings(draft:custom).selectedPreset)
         XCTAssertFalse(custom.hasChanges)
+    }
+
+    func testQA78PanZoomExpandedPresetsCurvesIntensityAndCoverage() throws {
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"Pan Zoom",timelineStart:6,duration:5,
+            origin:10,rate:2,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        XCTAssertEqual(VisualMotionPreset.allCases.count,18)
+        XCTAssertEqual(VisualMotionPreset.allCases.filter{$0.category == .basic}.count,6)
+        XCTAssertEqual(VisualMotionPreset.allCases.filter{$0.category == .diagonal}.count,4)
+        XCTAssertEqual(VisualMotionPreset.allCases.filter{$0.category == .compound}.count,8)
+        XCTAssertEqual(VisualMotionPreset.panLeft.endpoints.0.position,CGPoint(x:0.75,y:0.5))
+        XCTAssertEqual(VisualMotionPreset.zoomIn.endpoints.1.scale,1.8,accuracy:0.000001)
+        for preset in VisualMotionPreset.allCases {
+            for intensity in PanZoomIntensity.allCases {
+                for curve in PanZoomCurve.allCases {
+                    var settings = PanZoomSettings(draft:draft)
+                    settings.choose(preset,intensity:intensity); settings.curve = curve
+                    settings.setFraction(0.2,end:false,duration:5)
+                    settings.setFraction(0.8,end:true,duration:5)
+                    let saved = settings.applying(to:draft)
+                    XCTAssertEqual(saved.panRange,VisualPanRange(start:12,end:18))
+                    XCTAssertEqual(saved.tracks.position?.first?.easing,curve.rawValue)
+                    XCTAssertEqual(saved.tracks.scale?.first?.easing,curve.rawValue)
+                    XCTAssertEqual(saved.tracks.position?.count,2)
+                    XCTAssertEqual(saved.tracks.scale?.count,2)
+                    let restored = VisualMotionDraft(target:draft.target,label:draft.label,timelineStart:6,duration:5,
+                        origin:10,rate:2,fallback:draft.fallback,tracks:saved.tracks,panRange:saved.panRange)
+                    var reopened = PanZoomSettings(draft:restored)
+                    XCTAssertEqual(reopened.selectedPreset,preset)
+                    XCTAssertEqual(reopened.selectedIntensity,intensity)
+                    XCTAssertEqual(reopened.curve,curve)
+                    // 각 보간 구간에서 기본 정규화 구도를 벗어나는 추가 여백이 없어야 합니다.
+                    for j in 0...20 {
+                        let value = saved.value(at:7+3*Double(j)/20)
+                        let edge = max(abs(Double(value.position.x)-0.5),abs(Double(value.position.y)-0.5))
+                        XCTAssertGreaterThanOrEqual(value.scale+0.000001,1+2*edge)
+                        XCTAssertLessThanOrEqual(value.scale,4)
+                    }
+                    reopened.exchangeEndpoints()
+                    XCTAssertEqual(reopened.selectedPreset,preset.reversed)
+                    XCTAssertEqual(reopened.selectedIntensity,intensity)
+                    XCTAssertEqual(reopened.curve,curve.reversed)
+                    XCTAssertEqual(preset.reversed.reversed,preset)
+                }
+            }
+        }
+    }
+
+    func testQA78PanZoomCustomPresetAndRemovalPreserveOtherKeys() throws {
+        var tracks = VisualMotionTracks()
+        let before = MotionPoint(time:9,x:0.43,y:0.41)
+        let after = MotionPoint(time:21,x:0.64,y:0.58)
+        tracks.position = [before,after]
+        tracks.rotation = [MotionPoint(time:14,x:22,y:0)]
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"Pan Zoom",timelineStart:6,duration:5,
+            origin:10,rate:2,fallback:VisualMotionValue(),tracks:tracks)
+        var settings = PanZoomSettings(draft:draft)
+        settings.choose(.panUpRight,intensity:.strong)
+        settings.first.position.x += 0.01; settings.curve = .easeOut
+        settings.setFraction(0.2,end:false,duration:5)
+        settings.setFraction(0.8,end:true,duration:5)
+        let custom = PanZoomUserPreset(name:"  QA custom  ",settings:settings)
+        XCTAssertTrue(custom.isValid)
+        XCTAssertEqual(custom.name,"QA custom")
+        let decoded = try JSONDecoder().decode(PanZoomUserPreset.self,from:JSONEncoder().encode(custom))
+        XCTAssertEqual(decoded,custom)
+        var reused = PanZoomSettings(draft:draft); reused.choose(decoded)
+        XCTAssertTrue(decoded.matches(reused))
+        XCTAssertEqual(reused.startFraction,0); XCTAssertEqual(reused.endFraction,1)
+        XCTAssertEqual(reused.curve,.easeOut)
+        XCTAssertNil(reused.selectedPreset)
+        let saved = settings.applying(to:draft)
+        XCTAssertEqual(saved.tracks.position?.filter{$0.panZoomSupport == true}.count,2)
+        let reopened = VisualMotionDraft(target:draft.target,label:draft.label,timelineStart:6,duration:5,
+            origin:10,rate:2,fallback:draft.fallback,tracks:saved.tracks,panRange:saved.panRange)
+        var removal = PanZoomSettings(draft:reopened)
+        removal.remove(in:reopened)
+        XCTAssertTrue(removal.removed)
+        XCTAssertNil(removal.selectedPreset)
+        XCTAssertFalse(decoded.matches(removal))
+        XCTAssertEqual(removal.endpointTimelineTimes(in:reopened),[])
+        let reset = removal.applying(to:reopened)
+        XCTAssertNil(reset.panRange)
+        XCTAssertEqual(reset.tracks,tracks)
+        XCTAssertFalse(reopened.hasChanges)
+        removal.choose(.zoomOutDown)
+        XCTAssertFalse(removal.removed)
+        XCTAssertEqual(removal.selectedPreset,.zoomOutDown)
+        var resetUnsaved = PanZoomSettings(draft:draft)
+        resetUnsaved.choose(.zoomIn); resetUnsaved.remove(in:draft)
+        XCTAssertFalse(resetUnsaved.applying(to:draft).hasChanges)
     }
 
     func testPanZoomDraftStoresSourceTimesAndKeepsOtherKeys() {

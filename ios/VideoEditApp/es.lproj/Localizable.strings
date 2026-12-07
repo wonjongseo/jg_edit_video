@@ -3225,3 +3225,26 @@
 "ui.unmute_track" = "Restaurar sonido de toda la pista";
 
 "ui.timeline_focus_mode" = "Modo de enfoque de la línea de tiempo";
+"ui.pan_zoom_up_left" = "Mover arriba a la izquierda";
+"ui.pan_zoom_up_right" = "Mover arriba a la derecha";
+"ui.pan_zoom_down_left" = "Mover abajo a la izquierda";
+"ui.pan_zoom_down_right" = "Mover abajo a la derecha";
+"ui.pan_zoom_zoom_in_left" = "Acercar + izquierda";
+"ui.pan_zoom_zoom_in_right" = "Acercar + derecha";
+"ui.pan_zoom_zoom_in_up" = "Acercar + arriba";
+"ui.pan_zoom_zoom_in_down" = "Acercar + abajo";
+"ui.pan_zoom_zoom_out_left" = "Alejar + izquierda";
+"ui.pan_zoom_zoom_out_right" = "Alejar + derecha";
+"ui.pan_zoom_zoom_out_up" = "Alejar + arriba";
+"ui.pan_zoom_zoom_out_down" = "Alejar + abajo";
+"ui.pan_zoom_combined" = "Combinado";
+"ui.pan_zoom_gentle" = "Suave";
+"ui.pan_zoom_normal" = "Normal";
+"ui.pan_zoom_strong" = "Fuerte";
+"ui.pan_zoom_remove" = "Quitar Pan & Zoom";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom eliminado. Elige un ajuste para volver a aplicarlo.";
+"ui.pan_zoom_save_current" = "Guardar encuadre A/B actual";
+"ui.pan_zoom_empty_presets" = "No hay encuadres guardados.";
+"ui.pan_zoom_preset_limit" = "Puedes guardar hasta 50 ajustes.";
+"ui.pan_zoom_custom_curve_hint" = "Curva personalizada. Selecciona una curva para guardar o cambiar.";
+"ui.pan_zoom_custom_intensity_hint" = "Encuadre personalizado. La intensidad solo se aplica a los ajustes integrados.";

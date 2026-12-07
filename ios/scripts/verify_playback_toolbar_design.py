@@ -11,12 +11,12 @@ section = playback.split('struct WorkspacePlaybackToolbarLayout: View', 1)[1]
 assert 'leading.frame(width: layout.sideWidth' in section
 assert 'center.frame(width: layout.centerWidth' in section
 assert 'trailing.frame(width: layout.sideWidth' in section
-assert section.index('time.frame(maxWidth: .infinity, alignment: .center)') > section.index('trailing.frame(')
-assert '.frame(height: 16)' in section
-assert 'workspaceTransportButtonHeight + 16' in layout and 'workspaceTransportButtonHeight + 18' in layout
-assert 'time: AnyView(workspaceTimeDisplay)' in playback
+# QA-78 supersedes the prior time row: the general transport must be exactly one row.
+assert 'let time: AnyView' not in section and 'time.frame(' not in section
+assert 'workspaceTimeDisplay' not in playback
+assert 'workspaceTransportButtonHeight }' in layout
 assert 'if !showKeys || layout.sideWidth' not in playback
-assert 'accessibilityIdentifier("editor.workspaceTimeDisplay")' in playback
+# Dedicated playback retains its own time text.
 assert 'timelineScopeDuration.timeLabel' in playback and 'playhead - timelineScopeStart' in playback
 assert 'emphasized: true' in playback and 'AppTheme.elevated : Color.clear, in: Circle()' in playback
 assert 'backward.frame.fill' in playback and 'forward.frame.fill' in playback
@@ -52,4 +52,4 @@ for preferred in (44, 48):
             if quick:
                 assert unit == preferred and keys == 2 * preferred
             checks += 1
-print(f'QA-72 재생바 세 영역·시간·아이콘·줌 대안 및 {checks}개 폭 산술 회귀: OK; 실제 SDK/기기 별도.')
+print(f'QA-72/78 재생바 세 영역·시간 제거·아이콘·줌 대안 및 {checks}개 폭 산술 회귀: OK; 실제 SDK/기기 별도.')

@@ -3225,3 +3225,26 @@
 "ui.unmute_track" = "Rétablir le son de toute la piste";
 
 "ui.timeline_focus_mode" = "Mode concentration sur la timeline";
+"ui.pan_zoom_up_left" = "Déplacer en haut à gauche";
+"ui.pan_zoom_up_right" = "Déplacer en haut à droite";
+"ui.pan_zoom_down_left" = "Déplacer en bas à gauche";
+"ui.pan_zoom_down_right" = "Déplacer en bas à droite";
+"ui.pan_zoom_zoom_in_left" = "Zoom avant + gauche";
+"ui.pan_zoom_zoom_in_right" = "Zoom avant + droite";
+"ui.pan_zoom_zoom_in_up" = "Zoom avant + haut";
+"ui.pan_zoom_zoom_in_down" = "Zoom avant + bas";
+"ui.pan_zoom_zoom_out_left" = "Zoom arrière + gauche";
+"ui.pan_zoom_zoom_out_right" = "Zoom arrière + droite";
+"ui.pan_zoom_zoom_out_up" = "Zoom arrière + haut";
+"ui.pan_zoom_zoom_out_down" = "Zoom arrière + bas";
+"ui.pan_zoom_combined" = "Combiné";
+"ui.pan_zoom_gentle" = "Léger";
+"ui.pan_zoom_normal" = "Normal";
+"ui.pan_zoom_strong" = "Fort";
+"ui.pan_zoom_remove" = "Retirer Pan & Zoom";
+"ui.pan_zoom_removed_hint" = "Pan & Zoom retiré. Choisissez un préréglage pour le réappliquer.";
+"ui.pan_zoom_save_current" = "Enregistrer le cadrage A/B actuel";
+"ui.pan_zoom_empty_presets" = "Aucun cadrage enregistré.";
+"ui.pan_zoom_preset_limit" = "Vous pouvez enregistrer jusqu’à 50 préréglages.";
+"ui.pan_zoom_custom_curve_hint" = "Courbe personnalisée. Choisissez une courbe pour enregistrer ou modifier.";
+"ui.pan_zoom_custom_intensity_hint" = "Cadrage personnalisé. L’intensité concerne uniquement les préréglages intégrés.";

@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## QA-78 — Pan & Zoom 확장 및 재생바 시간 제거 (v1.1.144)
+
+- iPhone/iPad/Mac Catalyst 공통 18종·강도·곡선·사용자 프리셋·제거 및 재생바 한 줄. 기존 출력/데이터 규약 유지. Android 전용 A/B 및 UI 동등 구현 사용자 보류, 변경 없음. SDK/기기 검수 별도.
+
 ## QA-76 — Pan & Zoom 프리셋 선택 표시 (v1.1.142)
 
 - iPhone/iPad/Mac Catalyst 공통 A/B 구도 기반 선택 강조·접근성 및 저장 재진입. 기존 데이터·화면 배치·최근 사용 유지. Android 동등 전용 A/B 편집 사용자 보류, 이번 변경 없음. 최적화 Apple SDK/실기기 검수 별도.

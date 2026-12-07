@@ -10,13 +10,13 @@ motion = (views / "EditorMotion.swift").read_text()
 model = (app / "Models/VisualMotionModels.swift").read_text()
 workflow = (root.parent / ".github/workflows/apple-localization.yml").read_text()
 
-assert "static let workspaceTimeBottomPadding: CGFloat = 6" in timeline
-assert "workspaceTransportButtonHeight + 18 + workspaceTimeBottomPadding" in timeline
-assert "workspaceTransportButtonHeight + 16 + workspaceTimeBottomPadding" in timeline
+# QA-78 supersedes QA-75's 16pt readout/6pt margin; preserve the cursor-key checks below.
+assert "workspaceTimeBottomPadding" not in timeline
+assert "static var transportHeight: CGFloat { workspaceTransportButtonHeight }" in timeline
+assert "static var compactTransportHeight: CGFloat { workspaceTransportButtonHeight }" in timeline
 assert "height - transport" in timeline
 layout = playback.split("struct WorkspacePlaybackToolbarLayout: View", 1)[1]
-assert ".frame(height: 16)\n                .padding(.bottom, EditorAdaptiveLayout.workspaceTimeBottomPadding)" in layout
-assert layout.index("time.frame(maxWidth: .infinity, alignment: .center)") > layout.index("trailing.frame(")
+assert "time.frame(" not in layout and "let time: AnyView" not in layout
 # 첫 키와 다음 키의 값 유지/보간은 실제 기존 렌더 모델을 사용합니다.
 assert "if time <= first.time { return CGPoint(x: first.x, y: first.y) }" in model
 assert "if time >= last.time { return CGPoint(x: last.x, y: last.y) }" in model
@@ -43,9 +43,9 @@ paste = model.split("mutating func pasteValues(", 1)[1].split("func times(for", 
 assert "anchor: origin" in paste
 tests = (root / "VideoEditAppTests/ProjectModelTests.swift").read_text()
 host = (root / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
-assert "toolbar.maxY - readout.maxY, 6, accuracy: 0.5" in host
+assert "XCTAssertEqual(toolbar.height, target, accuracy: 0.5)" in host and "XCTAssertNil(frames[\"time\"])" in host
 for name in ("testQA75PropertySliderCreatesOnlyCursorKeyAcrossTargets", "testQA75PropertySliderPreservesExistingAndHiddenKeysAndIndependentAxes"):
     assert "func " + name in tests
     assert workflow.count("-only-testing:VideoEditAppTests/ProjectModelTests/" + name) == 2
 assert "fix/playback-spacing-single-motion-key" in workflow
-print("QA-75 시간 하단 6pt·커서 단일 자동 키·기존 위치/곡선 보존 및 회귀 등록: OK (SDK 별도).")
+print("QA-75/78 시간 영역 제거·커서 단일 자동 키·기존 위치/곡선 보존 및 회귀 등록: OK (SDK 별도).")

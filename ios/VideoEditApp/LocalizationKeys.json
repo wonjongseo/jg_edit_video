@@ -12562,5 +12562,97 @@
   "ui.timeline_focus_mode": {
     "key": "ui.timeline_focus_mode",
     "member": "timelineFocusMode"
+  },
+  "ui.pan_zoom_up_left": {
+    "key": "ui.pan_zoom_up_left",
+    "member": "panZoomUpLeft"
+  },
+  "ui.pan_zoom_up_right": {
+    "key": "ui.pan_zoom_up_right",
+    "member": "panZoomUpRight"
+  },
+  "ui.pan_zoom_down_left": {
+    "key": "ui.pan_zoom_down_left",
+    "member": "panZoomDownLeft"
+  },
+  "ui.pan_zoom_down_right": {
+    "key": "ui.pan_zoom_down_right",
+    "member": "panZoomDownRight"
+  },
+  "ui.pan_zoom_zoom_in_left": {
+    "key": "ui.pan_zoom_zoom_in_left",
+    "member": "panZoomZoomInLeft"
+  },
+  "ui.pan_zoom_zoom_in_right": {
+    "key": "ui.pan_zoom_zoom_in_right",
+    "member": "panZoomZoomInRight"
+  },
+  "ui.pan_zoom_zoom_in_up": {
+    "key": "ui.pan_zoom_zoom_in_up",
+    "member": "panZoomZoomInUp"
+  },
+  "ui.pan_zoom_zoom_in_down": {
+    "key": "ui.pan_zoom_zoom_in_down",
+    "member": "panZoomZoomInDown"
+  },
+  "ui.pan_zoom_zoom_out_left": {
+    "key": "ui.pan_zoom_zoom_out_left",
+    "member": "panZoomZoomOutLeft"
+  },
+  "ui.pan_zoom_zoom_out_right": {
+    "key": "ui.pan_zoom_zoom_out_right",
+    "member": "panZoomZoomOutRight"
+  },
+  "ui.pan_zoom_zoom_out_up": {
+    "key": "ui.pan_zoom_zoom_out_up",
+    "member": "panZoomZoomOutUp"
+  },
+  "ui.pan_zoom_zoom_out_down": {
+    "key": "ui.pan_zoom_zoom_out_down",
+    "member": "panZoomZoomOutDown"
+  },
+  "ui.pan_zoom_combined": {
+    "key": "ui.pan_zoom_combined",
+    "member": "panZoomCombined"
+  },
+  "ui.pan_zoom_gentle": {
+    "key": "ui.pan_zoom_gentle",
+    "member": "panZoomGentle"
+  },
+  "ui.pan_zoom_normal": {
+    "key": "ui.pan_zoom_normal",
+    "member": "panZoomNormal"
+  },
+  "ui.pan_zoom_strong": {
+    "key": "ui.pan_zoom_strong",
+    "member": "panZoomStrong"
+  },
+  "ui.pan_zoom_remove": {
+    "key": "ui.pan_zoom_remove",
+    "member": "panZoomRemove"
+  },
+  "ui.pan_zoom_removed_hint": {
+    "key": "ui.pan_zoom_removed_hint",
+    "member": "panZoomRemovedHint"
+  },
+  "ui.pan_zoom_save_current": {
+    "key": "ui.pan_zoom_save_current",
+    "member": "panZoomSaveCurrent"
+  },
+  "ui.pan_zoom_empty_presets": {
+    "key": "ui.pan_zoom_empty_presets",
+    "member": "panZoomEmptyPresets"
+  },
+  "ui.pan_zoom_preset_limit": {
+    "key": "ui.pan_zoom_preset_limit",
+    "member": "panZoomPresetLimit"
+  },
+  "ui.pan_zoom_custom_curve_hint": {
+    "key": "ui.pan_zoom_custom_curve_hint",
+    "member": "panZoomCustomCurveHint"
+  },
+  "ui.pan_zoom_custom_intensity_hint": {
+    "key": "ui.pan_zoom_custom_intensity_hint",
+    "member": "panZoomCustomIntensityHint"
   }
 }
