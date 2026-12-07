@@ -25,7 +25,7 @@ assert "next.videoLayers == videoLayers && next.cues == cues" in model
 assert "return unchanged ? nil : next" in model
 assert "project.storeAudioCueSettings(cue)" in model and "case .compoundAudio(let group)" in model
 assert "hasContextualKeyframeControl && !compoundSelecting" in playback
-assert "timelineSettingsMenu(showZoom: !quickZoom)" in playback
+assert "timelineSettingsMenu(showZoom: !quickZoom," in playback
 assert "Menu(AppString.previewSettings.localized)" in editor
 settings = timeline.split("func timelineSettingsMenu(", 1)[1].split("// 실제 반환 타입", 1)[0]
 assert "showTimelineManager = true" not in settings

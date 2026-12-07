@@ -8356,6 +8356,30 @@ final class ProjectModelTests: XCTestCase {
         }
     }
 
+    func testQA72PlaybackToolbarWidthAndZoomFallback() {
+        for preferred: CGFloat in [44, 48] {
+            for precision in [false, true] {
+                let count: CGFloat = precision ? 3 : 1
+                for width in stride(from: 0, through: 1600, by: 1) {
+                    let available = CGFloat(width)
+                    let layout = EditorCenteredTransportLayout(width: available, precision: precision, preferredButtonWidth: preferred)
+                    XCTAssertEqual(layout.sideWidth + layout.centerWidth / 2, available / 2, accuracy: 0.001)
+                    XCTAssertEqual(layout.centerWidth + layout.sideWidth * 2, available, accuracy: 0.001)
+                    XCTAssertLessThanOrEqual(layout.historyButtonWidth * 2, layout.sideWidth + 0.001)
+                    XCTAssertGreaterThanOrEqual(layout.transportButtonWidth, 0)
+                    XCTAssertEqual(layout.showsQuickZoom, available >= preferred * (count + 4))
+                    if layout.showsQuickZoom {
+                        XCTAssertEqual(layout.transportButtonWidth, preferred, accuracy: 0.001)
+                        XCTAssertEqual(layout.historyButtonWidth, preferred, accuracy: 0.001)
+                    }
+                }
+            }
+        }
+        let invalid = EditorCenteredTransportLayout(width: .nan, precision: true)
+        XCTAssertEqual(invalid.centerWidth, 0)
+        XCTAssertFalse(invalid.showsQuickZoom)
+    }
+
     func testInlineBoundariesDoNotReserveAnExtraTimelineRow() {
         for landscape in [false, true] {
             let withStrip = EditorWorkspaceHeights.streamlined(available: 440, landscape: landscape, quick: true,

@@ -26,7 +26,67 @@ private struct EditorHomeRouteHost: View {
     }
 }
 
+private struct PlaybackToolbarFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 final class EditorPerformanceTests: XCTestCase {
+    @MainActor
+    func testQA72PlaybackToolbarRuntimeLayout() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+        // 실제 공통 SwiftUI 배치를 여러 폭과 선택 상태에서 독립 마운트합니다.
+        let cases: [(CGFloat, Bool, CGFloat)] = [(240, true, 44), (312, true, 44), (312, false, 44), (700, true, 48)]
+        for (width, selected, target) in cases {
+            let layout = EditorCenteredTransportLayout(width: width, precision: true, preferredButtonWidth: target)
+            let window = UIWindow(windowScene: scene)
+            let host = UIHostingController(rootView: AnyView(Color.clear))
+            window.rootViewController = host; window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+            var frames: [String: CGRect] = [:]
+            func probe(_ name: String, width: CGFloat, height: CGFloat) -> AnyView {
+                AnyView(Color.clear.frame(width: width, height: height)
+                    .background(GeometryReader { geo in
+                        Color.clear.preference(key: PlaybackToolbarFrames.self, value: [name: geo.frame(in: .named("playbackQA"))])
+                    }))
+            }
+            let lead = selected ? probe("keys", width: layout.historyButtonWidth * 2, height: target) : AnyView(Color.clear)
+            let center = probe("play", width: layout.transportButtonWidth, height: target)
+            let right = probe("settings", width: layout.showsQuickZoom ? target * 2 : min(target, layout.sideWidth), height: target)
+            let time = probe("time", width: 110, height: 16)
+            host.rootView = AnyView(WorkspacePlaybackToolbarLayout(layout: layout, buttonHeight: target,
+                leading: lead, center: center, trailing: right, time: time)
+                .frame(width: width, height: target + 16)
+                .coordinateSpace(name: "playbackQA")
+                .onPreferenceChange(PlaybackToolbarFrames.self) { frames = $0 })
+            for _ in 0..<30 {
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                if frames["play"] != nil && frames["time"] != nil && frames["settings"] != nil && (!selected || frames["keys"] != nil) { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertTrue(host.view.window === window)
+            let play = try XCTUnwrap(frames["play"])
+            let readout = try XCTUnwrap(frames["time"])
+            let settings = try XCTUnwrap(frames["settings"])
+            XCTAssertEqual(play.midX, width / 2, accuracy: 0.5)
+            XCTAssertEqual(readout.midX, play.midX, accuracy: 0.5)
+            XCTAssertEqual(readout.minY, play.maxY, accuracy: 0.5)
+            XCTAssertEqual(settings.midY, play.midY, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(settings.minX + 0.5, play.maxX)
+            if selected {
+                let keys = try XCTUnwrap(frames["keys"])
+                XCTAssertEqual(keys.midY, play.midY, accuracy: 0.5)
+                XCTAssertLessThanOrEqual(keys.maxX, play.minX + 0.5)
+            }
+            host.rootView = AnyView(Color.clear)
+            window.isHidden = true; window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+    }
+
     func testTutorialProgressRequiresActualEditsAndDistinctKeys() {
         let first = EditClip(fileName: "sample_a.mp4", sourceDuration: 3, end: 3)
         let second = EditClip(fileName: "sample_b.mp4", sourceDuration: 3, end: 3)

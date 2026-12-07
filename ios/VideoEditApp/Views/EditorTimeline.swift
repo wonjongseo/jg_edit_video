@@ -758,16 +758,17 @@ extension EditorView {
     }
 
     @inline(never)
-    var timelineZoomMenu: AnyView {
+    func timelineZoomMenu(buttonWidth: CGFloat = 44, buttonHeight: CGFloat = 44) -> AnyView {
         AnyView(Menu { timelineZoomActions() } label: {
-            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: "arrow.left.and.right").font(.system(size: min(buttonHeight > 44 ? 20 : 18, max(1, buttonWidth * 0.65)), weight: .semibold))
+                .frame(width: buttonWidth, height: buttonHeight).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(AppString.timelineZoomControls.localized)
-            .accessibilityIdentifier("editor.timeline.zoom"))
+            .accessibilityIdentifier("editor.timeline.zoom")
+            .editorPointerHelp(AppString.timelineZoomControls.rawValue))
     }
 
     @inline(never)
-    func timelineSettingsMenu(showZoom: Bool) -> AnyView {
+    func timelineSettingsMenu(showZoom: Bool, buttonWidth: CGFloat = 44, buttonHeight: CGFloat = 44) -> AnyView {
         AnyView(Menu {
             Section(AppString.timelineDisplaySettings.localized) {
                 Button { toggleTimelineFocus() } label: {
@@ -807,9 +808,10 @@ extension EditorView {
                 }.disabled(timelineHeaderInteractionBlocked || timelineViewportFrame.width + timelineHeaderActualWidth < TimelineTrackHeaderLayout.expandedWidth + TimelineTrackHeaderLayout.expandedMinimumViewport)
             }
         } label: {
-            Image(systemName: "slider.horizontal.3").font(.system(size: 15, weight: .semibold))
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(AppString.timelineAndTrackSettings.localized))
+            Image(systemName: "slider.horizontal.3").font(.system(size: min(buttonHeight > 44 ? 20 : 18, max(1, buttonWidth * 0.65)), weight: .semibold))
+                .frame(width: buttonWidth, height: buttonHeight).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(AppString.timelineAndTrackSettings.localized)
+            .editorPointerHelp(AppString.timelineAndTrackSettings.rawValue))
     }
 
     // 실제 반환 타입과 호출 스택을 모두 제한합니다. LazyVStack의 ID/레이아웃,

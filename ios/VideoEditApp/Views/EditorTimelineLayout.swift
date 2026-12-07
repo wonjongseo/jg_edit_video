@@ -776,8 +776,9 @@ enum EditorStandardPanelLayout {
 // Heights describe the usable area AFTER the project header and splitter handles.
 // In portrait the preview region includes the playback controls.
 enum EditorAdaptiveLayout {
-    static let transportHeight: CGFloat = 48
-    static let compactTransportHeight: CGFloat = 44
+    @MainActor static var workspaceTransportButtonHeight: CGFloat { EditorPlatformUI.isDesktop || EditorPlatformUI.isTablet ? 48 : 44 }
+    @MainActor static var transportHeight: CGFloat { workspaceTransportButtonHeight + 18 }
+    @MainActor static var compactTransportHeight: CGFloat { workspaceTransportButtonHeight + 16 }
     static let compactTimelineHeaderHeight: CGFloat = 44
     static let compactTimelineRulerHeight: CGFloat = 22
     static let compactTimelineTopPadding: CGFloat = 3
@@ -875,14 +876,19 @@ struct EditorCenteredTransportLayout {
     let sideWidth: CGFloat
     let historyButtonWidth: CGFloat
     let transportButtonWidth: CGFloat
+    let showsQuickZoom: Bool
 
-    init(width: CGFloat, precision: Bool) {
+    init(width: CGFloat, precision: Bool, preferredButtonWidth: CGFloat = 44) {
         let available = max(0, width.isFinite ? width : 0)
+        let preferred = max(0, preferredButtonWidth.isFinite ? preferredButtonWidth : 44)
         let count: CGFloat = precision ? 3 : 1
-        centerWidth = min(available, count * 44)
+        // 좁은 작업 영역에서 중앙 그룹만 우선 차지하지 않도록 동일 비율로 축소합니다.
+        let unit = min(preferred, available / (count + 4))
+        centerWidth = count * unit
         sideWidth = max(0, (available - centerWidth) / 2)
-        historyButtonWidth = min(44, sideWidth / 2)
-        transportButtonWidth = centerWidth / count
+        historyButtonWidth = min(preferred, sideWidth / 2)
+        transportButtonWidth = unit
+        showsQuickZoom = preferred > 0 && sideWidth >= preferred * 2
     }
 }
 
