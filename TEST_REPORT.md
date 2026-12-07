@@ -1,5 +1,12 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-62
+
+- 사용자 iPhone Development Lite에서 홈 프로젝트 탭→편집 도구 진입 중 EXC_BAD_ACCESS(code=2), `__chkstk_darwin` 및 인라인 도구 getter 보고. 원격 main `a43be1b` 기준 스택 소진 대응.
+- 이전 QA-61 run 47669216202 실제 XCTest 11건 중 10건 통과(편집기 mount 및 재진입 포함), RNNoise CAF/MOV 케이스 실패(Cocoa Code=4). 해당 파일 경로 보강 및 임시 디렉터리 잔존 확인 추가.
+- Linux 정적/7개 언어 3070키, RNNoise 번들 네이티브 추론, 회귀·네거티브 검사 통과. iPhone/iPad 최적화 홈 목적지 push/pop·툴바/타임라인 probe와 unsigned arm64 SDK 빌드 CI 등록. 현재 수정 커밋 Apple 실행 및 실제 기기 결과는 후속 검증 필요.
+- Sheets 03 탭 1/2/9, 19 탭 4/5 갱신 및 9열 값·WRAP·5개 상태 검증, 브라우저 렌더 미실시.
+
 ## 2026-12-07 — QA-61
 
 - 원격 main `fc77f03` 기준, Linux 기존 정적 회귀·신규 추종/설정 계약·7개 언어 3070키 엄격 검사 통과. XCTest 경계/병합 모델 및 최적화 iPad 설정 루트/하위 화면 mount 등록. Apple SDK·실행 결과는 해당 커밋 CI 확인 필요.

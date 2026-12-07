@@ -61,88 +61,129 @@ extension EditorView {
             mainLaneHeight: mainTimelineLaneHeight, hasTransitions: false)
     }
 
-    // 같은 뷰의 정체성을 유지하고 축/배치만 전환합니다. 프로젝트와 초안은 EditorView가 소유합니다.
-    func responsiveWorkspace(size: CGSize) -> some View {
-        // 폭이 충분한 iPad/Mac 창은 하단 전폭 타임라인을 사용합니다.
-        // 작은 분할 창과 iPhone 가로 화면은 기존 좌우 작업 공간을 유지합니다.
+    // 편집 상태 및 기존 레이아웃의 stable identity를 유지합니다. 화면의 여러
+    // 거대한 opaque 타입을 한 GeometryReader/ViewBuilder 스택에 올리지 않습니다.
+    @inline(never)
+    func responsiveWorkspace(size: CGSize) -> AnyView {
         let landscape = EditorAdaptiveLayout.isLandscape(size) && !EditorAdaptiveLayout.usesFullWidthTimeline(size, desktop: EditorPlatformUI.isDesktop, tablet: EditorPlatformUI.isTablet)
-        let axis = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        return VStack(spacing: 0) {
-            topBar.disabled(advancedVisualDraft != nil || textMode)
+        let bar = workspaceTopBar()
+        return AnyView(VStack(spacing: 0) {
+            bar
             GeometryReader { geometry in
-                let typing = textMode && textUsesSoftwareKeyboardLayout
-                let height = max(0, geometry.size.height)
-                let transport = min(landscape ? EditorAdaptiveLayout.compactTransportHeight : EditorAdaptiveLayout.transportHeight, height)
-                // 재생 컨트롤은 타임라인 쪽에 고정하고 나머지 세 영역만 독립적으로 조절합니다.
-                let budget = max(0, height - transport)
-                let heights = landscape
-                    ? workspaceLandscapeBase(height: budget).movingLower(by: usesSingleRowTools ? 0 : -workspaceLowerTranslation)
-                    : workspacePortraitBase(height: budget).movingUpper(by: workspaceUpperTranslation).movingLower(by: usesSingleRowTools ? 0 : -workspaceLowerTranslation)
-                let widths = workspaceLandscapeWidths(width: geometry.size.width).moving(by: workspaceSideTranslation)
-                let previewHeight = typing ? height * 0.27 : heights.preview
-                if !landscape, EditorAdaptiveLayout.usesWideInspector(geometry.size, desktop: EditorPlatformUI.isDesktop, tablet: EditorPlatformUI.isTablet), !usesSingleRowTools, !typing {
-                    // iPad landscape and larger Catalyst windows: preview and details share
-                    // the upper region, while every timeline lane keeps the full width.
-                    let upper = heights.preview + heights.work + EditorWorkspaceHeights.handleHeight
-                    VStack(spacing: 0) {
-                        HStack(spacing: 0) {
-                            AnyView(preview)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(GeometryReader { proxy in
-                                    Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
-                                })
-                                .frame(width: widths.preview, height: upper).clipped()
-                            workspaceSideHandle(width: geometry.size.width)
-                            standardToolPanel(height: upper)
-                                .frame(width: widths.editor, height: upper).clipped()
-                        }.frame(height: upper)
-                        playbackControls(showKeyframe: false, showTimelineSettings: true)
-                            .frame(height: transport).clipped()
-                        workspaceLowerHandle(height: budget, landscape: false)
-                        timelineContent(compact: false, streamlined: true)
-                            .frame(height: heights.timeline).clipped()
-                            .allowsHitTesting(advancedVisualDraft == nil && !textMode)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                } else {
-                axis {
-                    AnyView(preview)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(GeometryReader { proxy in
-                            Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
-                        })
-                        .frame(width: landscape ? widths.preview : nil, height: landscape ? height : previewHeight)
-                        .clipped()
-
-                    if landscape {
-                        workspaceSideHandle(width: geometry.size.width)
-                    } else if !typing {
-                        workspaceUpperHandle(height: budget)
-                    }
-
-                    VStack(spacing: 0) {
-                        if !typing {
-                            playbackControls(showKeyframe: false, compact: landscape, showTimelineSettings: true)
-                                .frame(height: transport).clipped()
-                        }
-                        standardToolPanel(height: typing ? (landscape ? height : height - previewHeight) : heights.work)
-                            .clipped()
-                        if !typing {
-                            if !usesSingleRowTools {
-                                workspaceLowerHandle(height: budget, landscape: landscape)
-                            }
-                            timelineContent(compact: landscape, streamlined: true)
-                                .frame(height: heights.timeline).clipped()
-                                .allowsHitTesting(advancedVisualDraft == nil && !textMode)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .frame(width: landscape ? widths.editor : nil, height: landscape ? height : nil, alignment: .top)
-                    .clipped()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
+                workspaceGeometryContent(size: geometry.size, landscape: landscape)
             }
+        })
+    }
+
+    @inline(never)
+    private func workspaceTopBar() -> AnyView {
+        AnyView(topBar.disabled(advancedVisualDraft != nil || textMode))
+    }
+
+    @inline(never)
+    private func workspaceGeometryContent(size: CGSize, landscape: Bool) -> AnyView {
+        let typing = textMode && textUsesSoftwareKeyboardLayout
+        let height = max(0, size.height)
+        let transport = min(landscape ? EditorAdaptiveLayout.compactTransportHeight : EditorAdaptiveLayout.transportHeight, height)
+        let budget = max(0, height - transport)
+        let singleRow = usesSingleRowTools
+        let heights = landscape
+            ? workspaceLandscapeBase(height: budget).movingLower(by: singleRow ? 0 : -workspaceLowerTranslation)
+            : workspacePortraitBase(height: budget).movingUpper(by: workspaceUpperTranslation).movingLower(by: singleRow ? 0 : -workspaceLowerTranslation)
+        let widths = workspaceLandscapeWidths(width: size.width).moving(by: workspaceSideTranslation)
+        let previewHeight = typing ? height * 0.27 : heights.preview
+        if !landscape, EditorAdaptiveLayout.usesWideInspector(size, desktop: EditorPlatformUI.isDesktop, tablet: EditorPlatformUI.isTablet), !singleRow, !typing {
+            return wideWorkspace(size: size, heights: heights, widths: widths, transport: transport, budget: budget)
         }
+        return standardWorkspace(size: size, landscape: landscape, typing: typing, singleRow: singleRow,
+            heights: heights, widths: widths, transport: transport, budget: budget, previewHeight: previewHeight)
+    }
+
+    @inline(never)
+    private func workspacePreviewContent(width: CGFloat?, height: CGFloat) -> AnyView {
+        let content = workspacePreviewBase()
+        return AnyView(content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: EditingPreviewSizeKey.self, value: proxy.size)
+            })
+            .frame(width: width, height: height).clipped())
+    }
+
+    @inline(never)
+    private func workspacePreviewBase() -> AnyView { AnyView(preview) }
+
+    @inline(never)
+    private func workspaceTransportContent(compact: Bool, height: CGFloat) -> AnyView {
+        AnyView(playbackControls(showKeyframe: false, compact: compact, showTimelineSettings: true)
+            .frame(height: height).clipped())
+    }
+
+    @inline(never)
+    private func workspaceTimelineContent(compact: Bool, height: CGFloat) -> AnyView {
+        let content = timelineContent(compact: compact, streamlined: true)
+        return AnyView(content.frame(height: height).clipped()
+            .allowsHitTesting(advancedVisualDraft == nil && !textMode))
+    }
+
+    @inline(never)
+    private func workspaceSideContent(width: CGFloat) -> AnyView { AnyView(workspaceSideHandle(width: width)) }
+
+    @inline(never)
+    private func workspaceUpperContent(height: CGFloat) -> AnyView { AnyView(workspaceUpperHandle(height: height)) }
+
+    @inline(never)
+    private func workspaceLowerContent(height: CGFloat, landscape: Bool) -> AnyView {
+        AnyView(workspaceLowerHandle(height: height, landscape: landscape))
+    }
+
+    @inline(never)
+    private func wideWorkspace(size: CGSize, heights: EditorWorkspaceHeights, widths: EditorWorkspaceWidths,
+                               transport: CGFloat, budget: CGFloat) -> AnyView {
+        let upper = heights.preview + heights.work + EditorWorkspaceHeights.handleHeight
+        let previewContent = workspacePreviewContent(width: widths.preview, height: upper)
+        let side = workspaceSideContent(width: size.width)
+        let panel = standardToolPanel(height: upper)
+        let controls = workspaceTransportContent(compact: false, height: transport)
+        let lower = workspaceLowerContent(height: budget, landscape: false)
+        let timeline = workspaceTimelineContent(compact: false, height: heights.timeline)
+        return AnyView(VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                previewContent
+                side
+                panel.frame(width: widths.editor, height: upper).clipped()
+            }.frame(height: upper)
+            controls
+            lower
+            timeline
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
+    }
+
+    @inline(never)
+    private func standardWorkspace(size: CGSize, landscape: Bool, typing: Bool, singleRow: Bool,
+                                   heights: EditorWorkspaceHeights, widths: EditorWorkspaceWidths,
+                                   transport: CGFloat, budget: CGFloat, previewHeight: CGFloat) -> AnyView {
+        let axis = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        let height = max(0, size.height)
+        let previewContent = workspacePreviewContent(width: landscape ? widths.preview : nil,
+            height: landscape ? height : previewHeight)
+        let handle = landscape ? workspaceSideContent(width: size.width) : (!typing ? workspaceUpperContent(height: budget) : nil)
+        let controls = typing ? nil : workspaceTransportContent(compact: landscape, height: transport)
+        let panel = standardToolPanel(height: typing ? (landscape ? height : height - previewHeight) : heights.work)
+        let lower = !typing && !singleRow ? workspaceLowerContent(height: budget, landscape: landscape) : nil
+        let timeline = typing ? nil : workspaceTimelineContent(compact: landscape, height: heights.timeline)
+        return AnyView(axis {
+            previewContent
+            if let handle { handle }
+            VStack(spacing: 0) {
+                if let controls { controls }
+                panel.clipped()
+                if let lower { lower }
+                if let timeline { timeline }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(width: landscape ? widths.editor : nil, height: landscape ? height : nil, alignment: .top)
+            .clipped()
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
     }
 
     func workspaceLandscapeWidths(width: CGFloat) -> EditorWorkspaceWidths {

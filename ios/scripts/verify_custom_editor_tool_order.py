@@ -48,8 +48,8 @@ assert "JSONDecoder().decode([String: [String]].self" in order and "JSONEncoder(
 assert "seen.insert(id).inserted" in order and "ordered + catalog.filter" in order
 assert '@AppStorage(EditorToolOrder.preferenceKey)' in editor
 assert '.onChange(of: toolOrderData, initial: true)' in editor
-assert "ForEach(toolOrder.items(.global))" in video and "chooseTool(title)" in video
-assert "selectedVideoDelete), selectedTrack == nil, let clip = selectedClip" in video
+assert "for item in toolOrder.items(.global)" in video and "ForEach(rows)" in video and "chooseTool(title)" in video
+assert "selectedVideoDelete), selectedTrack == nil, let clip" in video
 assert "ForEach(toolOrder.items(layer == nil ? .mainVideo : .pipVideo))" in video
 assert "clip.isStillImage || isLegacyPhotoCandidate(clip)" in video
 assert "performSharedVideoTool(tool, clip: clip, layer: layer)" in video

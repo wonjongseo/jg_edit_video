@@ -7,12 +7,12 @@
 | 항목 | 내용 |
 |---|---|
 | 제품명 | **FRAME** (변경하지 않는다) |
-| 문서 버전 | 1.1.127 |
+| 문서 버전 | 1.1.128 |
 | 최초 작성 / 최종 갱신 | 2026-12-07 (JST) |
 | 저장소 | https://github.com/wonjongseo/jg_edit_video.git |
 | 저장 위치 | 저장소 루트 `FRAME_SPEC.md` |
-| 구현 확인 기준 | 원격 main `fc77f03` (2026-12-07 JST) |
-| 추가 작업 기준 | `feat/apple-cursor-selection-settings` / QA-61, SDK 및 실기기 검증 별도 |
+| 구현 확인 기준 | 원격 main `a43be1b` (2026-12-07 JST) |
+| 추가 작업 기준 | `fix/apple-editor-workspace-stack` / QA-62, SDK 및 실기기 검증 별도 |
 | 작성 원칙 | 초기 요구사항 + 사용자와 합의한 변경 + 저장소 확인 결과. 후속 제안과 확정 사양을 구분 |
 | 기준 플랫폼 | 현재 iPhone 중심 iOS 코드; iPad·Mac·Android는 동일 기능·UX 의미로 확장 |
 | 배포 목표 | 글로벌 앱스토어/플레이스토어 상용 제품, Mac은 별도 배포 방식 검토 |
@@ -2041,3 +2041,12 @@ P1-52 v1.1.119: 상용 완료 규칙을 적용해 위 구현/잔여 기준을 �
 - 편집 환경: 타임라인(커서 추종 ON, 탭 자동 도구 OFF, 키프레임 스냅 ON/강도 기본), 미리보기(비율 잠금 ON), 도구(스크롤 기억 ON/도구 순서). 기존 설정 키/사용자 값 보존. 스냅 OFF일 때 강도 비활성. 도구 순서 초기화는 해당 하위 메뉴에서 별도.
 - 카테고리 기본값 초기화는 확인 후 해당 설정만 초기화. 일반 시스템 언어/다크, 템플릿 매번 묻기/타이틀 OFF, 내보내기 원본 화질, 튜토리얼 기본 스위치. 사용자 템플릿/프로젝트/원본/동기화/광고 동의/실습 진행은 삭제하지 않는다. 튜토리얼 진행 초기화는 별도 명령. 내보내기 기본 코덱/FPS 신규 옵션은 추가하지 않는다.
 - Apple 공통 구현 및 7개 언어, 경계 모델/설정 화면 mount XCTest 등록. Linux 정적 검사 통과; Apple SDK/최적화 iPad XCTest 및 iPhone/iPad/Mac 실제 터치/키보드/창 검증 별도. Android 사용자 보류 유지. QA 시트 4탭 3행 갱신/5행 추가 및 값·줄바꿈·드롭다운 API 읽기 검증.
+
+
+## QA-62 — Apple 홈→편집 진입 CPU 스택 회귀 및 RNNoise 작업 파일 (v1.1.128, PERF-001 / TL-001 / HOME-001 / P1-52-04)
+
+- 사용자 iPhone Development Lite(-O) 홈 프로젝트 진입 시 `__chkstk_darwin` → `EditorView.toolNavigation.getter [inlined]` → `generalToolPanel` → `toolPanel` → `standardToolPanel` → `responsiveWorkspace`, EXC_BAD_ACCESS(code=2), EditorVideoEditing.swift:1382 보고. 깊은 SwiftUI 제네릭/인라인 스택 소진 가능성이 유력하며 전체 크래시 로그·실기기 없이 확정하지 않는다. 광고/GPU/iCloud 콘솔 메시지만으로 원인을 판단하지 않는다.
+- 홈 목적지, 반응형/전용 작업 공간, 도구 선택 분기와 각 실제 패널을 순차 비인라인 AnyView 경계로 분리한다. 전체 도구는 작은 행 스냅샷, 단일 액션 콜백 및 독립 ScrollView/타일로 구성. 들어가지 않은 도구 타입/클로저를 한 스택에 동시에 생성하지 않는다. 단일 편집 상태 소유자, 기존 저장/Undo/원본, 도구 순서·적용 표시·튜토리얼·삭제 보호·가로 위치·반응형 레이아웃·커서 추종·광고 및 홈 백업 세션 의미는 변경하지 않는다.
+- QA-61 GitHub Actions 47669216202: 최적화 iPad에서 커서/설정/편집 진입/키프레임 테스트 통과, 11개 중 RNNoise CAF/MOV 회귀 1개 실패(Cocoa Code=4, rnnoise_decode CAF 제거 오류). RNNoise 호출별 소유 작업 디렉터리, 디코더 출력 예약, 작업 디렉터리 단위 정리로 해당 경로 보강; 기존 48kHz·채널·시간·취소/원본 보호를 유지. 동일 테스트에서 임시 디렉터리 잔존 검증.
+- 기존 진입 XCTest를 일반/복합 프로젝트, 실제 홈 목적지 NavigationStack push/pop, 7언어·툴바/타임라인 네이티브 probe·홀드/팬 단일 연결/제거·원본 바이트·홈 세션 종료로 강화. 최적화 Development Lite iPhone/iPad CI와 arm64 unsigned iPhone SDK 빌드, main 이후 지속 회귀 등록. 실기기 iPhone/iPad 재현·재검증 및 Catalyst/Release 실제 검증 전 크래시 해결 확정 금지. Android 사용자 보류 유지.
+- Google Sheets 03 편집 UI·재생 1/2/9번, 19 AI 소음·음성 분리 4/5번 갱신; 기존 9개 열·미검증·서식·드롭다운 유지, API 읽기 확인.

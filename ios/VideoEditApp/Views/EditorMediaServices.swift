@@ -1567,6 +1567,11 @@ actor NeuralSpeechRenderer {
                 let required = target * Int64(channels) * 4
                 try VideoExporter.checkAvailableSpace(destination.deletingLastPathComponent(), minimum: required + 64 * 1024 * 1024)
                 format = pcm
+                // 고유 작업 디렉터리에서만 파일을 예약합니다. CAF writer가 없는
+                // 대상의 제거를 시도해 Cocoa 4 오류를 내는 경로를 피합니다.
+                guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
+                    throw AudioPitchError.rendering
+                }
                 file = try AVAudioFile(forWriting: destination, settings: PCMFileSettings.interleavedFloat32(pcm),
                                        commonFormat: .pcmFormatFloat32, interleaved: false)
             }
@@ -1606,12 +1611,13 @@ actor NeuralSpeechRenderer {
 
     func render(source: URL, destination: URL, residual: Bool,
                 progress: @Sendable (Double) async -> Void) async throws {
-        let temporary = destination.deletingLastPathComponent().appendingPathComponent("rnnoise_input_\(UUID()).caf")
-        let decoded = destination.deletingLastPathComponent().appendingPathComponent("rnnoise_decode_\(UUID()).caf")
-        defer {
-            try? FileManager.default.removeItem(at: temporary)
-            try? FileManager.default.removeItem(at: decoded)
-        }
+        // 호출별 고유 작업 디렉터리만 소유합니다. 직접 CAF를 읽는 경우 생성되지
+        // 않는 decode 파일을 개별 삭제하지 않고, 오류/취소에도 소유 디렉터리만 제거합니다.
+        let work = destination.deletingLastPathComponent().appendingPathComponent("rnnoise_\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: work) }
+        let temporary = work.appendingPathComponent("input.caf")
+        let decoded = work.appendingPathComponent("decode.caf")
         let asset = AVURLAsset(url: source)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw AudioPitchError.unsupported }
         let trackRange = try await track.load(.timeRange)

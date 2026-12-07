@@ -21,11 +21,12 @@ for file in app.rglob("*.swift"):
 catalog = video.split("static let globalTools:", 1)[1].split("static let moreVisualTabs:", 1)[0]
 tools = re.findall(r'\("(?:[^"]+)",\s*\.([A-Za-z]+)\)', catalog)
 assert tools == ["trim", "audio", "text", "sticker", "videoLayer", "filters", "effects", "canvas"]
-nav = video.split("var toolNavigation: some View {", 1)[1].split("// MARK:", 1)[0]
-assert "ForEach(toolOrder.items(.global))" in nav
-assert "chooseTool(title)" in nav
-assert "EditorToolScrollMemoryBridge(memory: browseMemory, scope: EditorBrowseMemory.globalToolScope)" in nav
-assert "if rememberToolScroll" in nav
+nav = video.split("func toolNavigation() -> AnyView", 1)[1].split("// MARK:", 1)[0]
+view = video.split("private struct EditorGlobalToolNavigation: View", 1)[1].split("// 편집 상태는", 1)[0]
+assert "for item in toolOrder.items(.global)" in nav and "ForEach(rows)" in view
+assert "chooseTool(title)" in nav and "performGlobalTool($0)" in nav
+assert "EditorToolScrollMemoryBridge(memory: memory, scope: EditorBrowseMemory.globalToolScope)" in view
+assert "if rememberToolScroll" in view
 assert 'static let globalToolScope = "global.tools"' in browse
 assert "EditorToolScrollMemoryBridge(memory: memory, scope: scope)" in audio
 assert "configuration.scope" in browse and "configuration.mode" not in browse
