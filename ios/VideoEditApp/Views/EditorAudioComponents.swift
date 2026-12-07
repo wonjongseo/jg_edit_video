@@ -836,7 +836,7 @@ struct EditorSingleRowActions<Content: View>: View {
                                 .allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
-            }.id(scope)
+            }.tutorialTargetViewport().id(scope)
         }.padding(.leading, 4).frame(height: EditorToolbarMetrics.rowHeight)
             .background(AppTheme.background)
     }

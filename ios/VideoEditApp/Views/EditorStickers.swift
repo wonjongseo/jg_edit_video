@@ -207,9 +207,10 @@ extension EditorView {
                             stickerTab = tab
                             restartOverlayAnimationPreview()
                         }.frame(minWidth: EditorPlatformUI.control(74, 94)).id(tab.rawValue)
+                            .tutorialHighlight(tutorialTip == .stickers && tab == .collection)
                     }
                 }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
-            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.tabs"), anchor: .leading)
+            }.tutorialTargetViewport().editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.tabs"), anchor: .leading)
             Divider()
             if stickerTab == .collection {
                 stickerCollection

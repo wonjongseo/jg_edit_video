@@ -129,8 +129,8 @@ extension EditorView {
             workspaceKeyframeButtons(hasKey: hasKey,
                 canToggle: canOpen && draft.contains(playhead) && (hasKey || draft.panRange == nil),
                 canOpen: canOpen, buttonWidth: buttonWidth,
-                toggle: { offerTutorialTip(.motion); toggleGeneralVisualKeyframe() },
-                open: { offerTutorialTip(.motion); beginMotionEditor(target: draft.target) })
+                toggle: { toggleGeneralVisualKeyframe(); offerTutorialTip(.motion) },
+                open: { beginMotionEditor(target: draft.target); offerTutorialTip(.motion) })
         } else if let cue = selectedAudioCue, cue.locked != true, let range = audioRange(cue) {
             let hasKey = range.keyframe(at: playhead, cue: cue, frameDuration: motionFrameDuration) != nil
             let canOpen = !workspaceKeyframeBlocked
@@ -160,7 +160,7 @@ extension EditorView {
             }.disabled(!canToggle).opacity(canToggle ? 1 : 0.35)
                 .accessibilityLabel(hasKey ? AppString.deleteCurrentKeyframe.localized : AppString.addKeyframeAtCurrentPosition.localized)
                 .accessibilityIdentifier("editor.workspaceKeyframe")
-                .tutorialHighlight(tutorialHighlightsKeyframe)
+                .tutorialHighlight(canToggle && !hasKey && tutorialHighlightsKeyframe, priority: 10)
                 .accessibilityAction(named: Text(AppString.detailedKeyframeEditing.localized)) { if canOpen { open() } }
             Button(action: open) {
                 VStack(spacing: 1) {
@@ -172,7 +172,7 @@ extension EditorView {
             }.disabled(!canOpen).opacity(canOpen ? 1 : 0.35)
                 .accessibilityLabel(AppString.detailedKeyframeEditing.localized)
                 .accessibilityIdentifier("editor.workspaceKeyframeEdit")
-                .tutorialHighlight(tutorialHighlightsKeyEditor)
+                .tutorialHighlight(canOpen && tutorialHighlightsKeyEditor)
         }.buttonStyle(.plain)
     }
 

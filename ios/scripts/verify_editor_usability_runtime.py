@@ -54,7 +54,8 @@ assert audio.count("guard commitEditorChange(next) else { return }") == 2
 assert "compositionErrorDetails(error)" in audio
 assert ".upMirrored" in read("Views/Theme.swift") and ".downMirrored" in read("Views/Theme.swift")
 tutorial = read("Views/FrameTutorial.swift")
-assert "if practicing || (target.map { !layout.frame.intersects($0) } ?? false)" in tutorial
+assert "let showCard = !layout.frame.isNull && (target != nil || practicing)" in tutorial
+assert "bounds.contains($0) && !$0.intersects(target)" in tutorial
 assert "offerTutorialTip(.timeline)" not in read("Views/EditorPlayback.swift")
 motion = read("Views/EditorMotion.swift")
 for name in ["motionDetailPreview", "motionDetailPanel", "motionTransformControls", "motionCurveControls", "motionPropertyWorkspace", "motionPreviewGestureSurface"]:

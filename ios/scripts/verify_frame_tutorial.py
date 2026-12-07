@@ -50,8 +50,8 @@ assert "case .mosaic: return [.mosaic, .mosaicReview]" in swift
 assert "case .ungroup: return false" in swift
 assert "tutorialHighlights(item.command)" in video and "tutorialHighlights(item.command)" in layers
 assert "tutorialHighlightsKeyframe" in buttons and "tutorialHighlightsKeyEditor" in buttons
-assert ".allowsHitTesting(false).accessibilityHidden(true)" in theme
-assert "func tutorialHighlight(_ active: Bool) -> some View" in theme
+assert ".allowsHitTesting(false).accessibilityHidden(true)" in swift
+assert "func tutorialHighlight(_ active: Bool, priority: Int = 0) -> some View" in theme
 assert "var tutorialStep: TutorialStep?" in editor
 assert "func advanceTutorialAfterScrub(_ time: Double)" in editor and "func offerTutorialTip(_ topic: TutorialTopic)" in editor
 assert timeline.count("-> KeyPress.Result in") == 2
@@ -94,6 +94,32 @@ for name in ("FrameTutorial.swift", "EditorView.swift", "EditorTimeline.swift", 
     assert re.search(rf'{file_id} /\* {escaped} \*/ = \{{isa = PBXFileReference;[^}}]*path = {escaped};', pbx), name
     assert (views / name).is_file(), name
 
+
+# QA-67: requests are created after entering the actual destination, never on the old toolbar.
+assert "scope.route.accepts(topic)" in swift and "scope == current ? topic : nil" in swift
+assert "tutorialTipRequest?.topic(in: tutorialTipScope)" in editor
+assert ".onChange(of: tutorialTipScope)" in editor and ".onChange(of: tutorialInteractionActive)" in editor
+for entry, destination in (("beginMainClipSpeed", "mainClipTool = .speed"),
+                           ("beginCompoundAdjustment", "compoundAdjustment ="),
+                           ("beginAdvancedVisual", "advancedVisualDraft =")):
+    body = video.split("func " + entry + "(", 1)[1].split("\n    func ", 1)[0]
+    assert body.index(destination) < body.index("offerTutorialTip(.video)"), entry
+assert "case (.mainActions, .basic), (.mainSpeed, .video), (.compoundSpeed, .video), (.pipSpeed, .video)" in swift
+assert "case .video: return command == .video(.speed)" not in editor
+assert "target != nil || practicing" in swift and "visible.width * visible.height >= source.width * source.height * 0.75" in swift
+assert "!$0.intersects(target)" in swift and "?? .null" in swift
+assert "bounds.midX - neutralWidth / 2" in swift
+assert "target != nil || practicing" in swift and "highlightEnabled, !collapsed" in swift
+assert "tutorialTargetViewport()" in theme and ".viewports.append(anchor)" in theme
+assert "tutorialHighlightEnabled &&" not in editor + video + timeline + buttons
+for name in ("EditorSpeedPanel", "AdvancedEditorPanels", "EditorAudio", "EditorCanvas", "EditorColor",
+             "EditorEffects", "EditorText", "EditorMotion", "EditorStickers", "EditorSubtitleViews",
+             "ExportSheet", "EditorMosaicWorkspace", "EditorMulticamCreation"):
+    assert ".tutorialHighlight(" in (views / (name + ".swift")).read_text(), name
+for surface in ("caption", "export", "curve", "p1Options"):
+    assert "tutorialGuideOverlay(anchors, surface: ." + surface + ")" in editor
+assert "onTutorialExportStart(); exportTask" in export
+assert "testTutorialTipRouteAndVisibleTargetRegression" in (ios / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
 
 # Android: 실제 동작과 저장소를 분리하고 늦은 편집 콜백은 원래 프로젝트에만 전달한다.
 assert 'File(context.cacheDir, "FRAME-Tutorial-" + UUID.randomUUID())' in kt

@@ -11,6 +11,7 @@ struct ExportSheet: View {
     let library: ProjectLibrary
     let adsEnabled: Bool
     let tutorialHighlightStart: Bool
+    let onTutorialExportStart: () -> Void
     @State private var outputURL: URL?
     @State private var error: String?
     @State private var showShare = false
@@ -30,8 +31,9 @@ struct ExportSheet: View {
     @State private var finishingResult = false
     private enum ScrollAnchor: Hashable { case exportActions }
 
-    init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true, tutorialHighlightStart: Bool = false) {
+    init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true, tutorialHighlightStart: Bool = false, onTutorialExportStart: @escaping () -> Void = {}) {
         self.project = project; self.library = library; self.adsEnabled = adsEnabled; self.tutorialHighlightStart = tutorialHighlightStart
+        self.onTutorialExportStart = onTutorialExportStart
         _selectedQuality = State(initialValue: ExportQuality(rawValue: UserDefaults.standard.string(forKey: "defaultExportQuality") ?? ""))
     }
 
@@ -73,13 +75,14 @@ struct ExportSheet: View {
                         }.padding(14).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                         sourceInformation
                         geometryControls.disabled(controlsLocked)
+                            .tutorialHighlight(tutorialHighlightStart && !controlsLocked && outputURL == nil)
                         ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis)
                             .disabled(controlsLocked)
                         exportActions.id(ScrollAnchor.exportActions)
                     }.padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: 620)
                         .frame(maxWidth: .infinity)
                 }
-                .scrollIndicators(.visible)
+                .tutorialTargetViewport().scrollIndicators(.visible)
                 .onChange(of: exporter.isExporting) { _, exporting in
                     guard exporting else { return }
                     // 상세 영역이 생성된 다음 한 번만 이동하며 이후 수동 스크롤을 존중한다.
@@ -199,8 +202,8 @@ struct ExportSheet: View {
                 }
                 Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? AppString.savedToPhotos.localized : (saving ? AppString.savingToPhotos.localized : AppString.saveToPhotos.localized), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos || finishingResult)
             } else {
-                Button { exportTask = Task { await render(); exportTask = nil } } label: { Text(AppString.startExport.localized).font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
-                    .tutorialHighlight(tutorialHighlightStart)
+                Button { onTutorialExportStart(); exportTask = Task { await render(); exportTask = nil } } label: { Text(AppString.startExport.localized).font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
+                    .tutorialHighlight(tutorialHighlightStart && !controlsLocked && plan != nil, priority: 10)
             }
         }
     }

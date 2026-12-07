@@ -1116,29 +1116,40 @@ enum AdvancedTextArtwork {
 }
 
 // 튜토리얼 강조도 공통 화면 modifier에서 제공한다.
+struct TutorialTargetAnchor {
+    let anchor: Anchor<CGRect>
+    let priority: Int
+    var viewports: [Anchor<CGRect>] = []
+}
+
 struct TutorialTargetPreference: PreferenceKey {
-    static var defaultValue: [Anchor<CGRect>] { [] }
-    static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
+    static var defaultValue: [TutorialTargetAnchor] { [] }
+    static func reduce(value: inout [TutorialTargetAnchor], nextValue: () -> [TutorialTargetAnchor]) {
         value.append(contentsOf: nextValue())
     }
 }
 
 struct TutorialHighlight: ViewModifier {
     let active: Bool
+    let priority: Int
+    @Environment(\.isEnabled) private var enabled
     func body(content: Content) -> some View {
-        content.overlay {
-            if active {
-                RoundedRectangle(cornerRadius: 9).strokeBorder(AppTheme.accent, lineWidth: 2)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
-        .transformAnchorPreference(key: TutorialTargetPreference.self, value: .bounds) { values, anchor in
-            if active { values.append(anchor) }
+        content.transformAnchorPreference(key: TutorialTargetPreference.self, value: .bounds) { values, anchor in
+            if active && enabled { values.append(TutorialTargetAnchor(anchor: anchor, priority: priority)) }
         }
     }
 }
 
 // 기존 버튼의 ID와 현재 배치를 그대로 사용하며 사용자 입력을 가로채지 않는다.
 extension View {
-    func tutorialHighlight(_ active: Bool) -> some View { modifier(TutorialHighlight(active: active)) }
+    func tutorialHighlight(_ active: Bool, priority: Int = 0) -> some View {
+        modifier(TutorialHighlight(active: active, priority: priority))
+    }
+
+    // ScrollView의 콘텐츠 bounds가 아니라 실제 viewport에서 보이는지 검사한다.
+    func tutorialTargetViewport() -> some View {
+        transformAnchorPreference(key: TutorialTargetPreference.self, value: .bounds) { values, anchor in
+            for index in values.indices { values[index].viewports.append(anchor) }
+        }
+    }
 }

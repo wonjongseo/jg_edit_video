@@ -173,6 +173,7 @@ extension EditorView {
         .accessibilityValue(active && motionAutoKeyEnabled ? AppString.autoAddOn_e2d386.localized : AppString.autoAddOff_ea3539.localized)
         .accessibilityHint(enabled ? (active ? AppString.addOrDeleteAKeyframeAtTheCurrentTime.localized : AppString.openKeyframeEditingWithoutChangingExistingKeys.localized) : AppString.moveThePlayheadInsideTheSelectedClip.localized)
         .accessibilityIdentifier("editor.contextualKeyframe")
+        .tutorialHighlight(enabled && tutorialHighlightsKeyframe)
     }
 
     func toggleContextualMotionKey() {
@@ -1110,6 +1111,7 @@ extension EditorView {
             motionQuickControls
             HStack(spacing: 4) {
                 fxTabButton(AppString.adjustProperties.rawValue,icon:"slider.horizontal.3",active:motionTab == .properties) { motionTab = .properties }
+                    .tutorialHighlight((tutorialStep == .keyMotion || tutorialTip == .motion) && motionTab != .properties)
                 fxTabButton(AppString.keyframes.rawValue,icon:"diamond",active:motionTab == .keyframes) { motionTab = .keyframes }
                 fxTabButton(AppString.curve.rawValue,icon:"chart.line.uptrend.xyaxis",active:motionTab == .curve) { motionTab = .curve }
             }.padding(.horizontal, 8).padding(.bottom, 5)
@@ -1127,7 +1129,7 @@ extension EditorView {
                     else if motionTab == .curve { motionCurveControls }
                     else { motionPropertyWorkspace }
                 }.padding(12).frame(maxWidth: .infinity,alignment: .leading)
-            }.scrollIndicators(.visible).frame(maxHeight: .infinity)
+            }.tutorialTargetViewport().scrollIndicators(.visible).frame(maxHeight: .infinity)
                 .id(motionTab)
         }.background(AppTheme.surface)
             .onChange(of: motionTab) { _, _ in motionEditingBezier = false }
@@ -1245,6 +1247,8 @@ extension EditorView {
                      format: "%.0f%%", multiplier: 100, channel: channel, resetValue: 0) {
             change(EditorPositionCoordinates.stored($0))
         }
+        .tutorialHighlight(motionCanEdit && (tutorialStep == .keyMotion || tutorialTip == .motion) &&
+            label == AppString.horizontalPosition.rawValue, priority: 10)
     }
 
     func motionSlider(_ label: String,value: Double,range: ClosedRange<Double>,format: String,multiplier: Double = 1,

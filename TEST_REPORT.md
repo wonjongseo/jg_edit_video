@@ -1,5 +1,11 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-67
+
+- 기준 main cb26668. 속도(일반/병합/PIP) 진입·복귀, 팁 화면/선택 범위, 독립 시트, 노출 75%·우선순위·안전 배치·강조 OFF 및 명시적 실습 fallback 회귀 추가. 전체 정적 검사 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0. 7개 언어 정적 계약 통과.
+- Google Sheets 27번 튜토리얼 6/7/14/15/16행 F/G/I 갱신 및 재조회: 기존 H 상태, 셀 서식/검증 규칙 유지 확인. 실제 렌더링은 검증하지 않음.
+- Apple SDK/최적화 iPhone·iPad simulator/arm64 unsigned CI 실행 대상에 회귀 등록. 로컬 Xcode 없음; CI 실행 결과 및 실제 iPhone/iPad/Mac의 표시/동작은 별도 확인 필요(미검증). Android 변경 없음.
+
 ## 2026-12-07 — QA-65
 
 - 선행 커밋 41eddb1, CI 47751673007: 모자이크 엄격 좌표, 얼굴 순차 분석 정체 및 RNNoise CAF nilError(iPhone/iPad) 실패 확인. 동일 테스트 판정 유지, 경계·취소·EOF·기존 파일 보호 회귀 추가.

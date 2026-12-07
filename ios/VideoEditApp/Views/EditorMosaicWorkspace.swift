@@ -132,6 +132,7 @@ struct MosaicWorkspace:View {
     let onApply:(MosaicTrackSet?)->Bool
     let onReview:()->Void
     let onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?
+    let tutorialStep: TutorialStep?
     @Environment(\.scenePhase) private var scenePhase
     @State private var initialState:MosaicDraftSnapshot
     @State private var state:MosaicDraftSnapshot
@@ -158,8 +159,9 @@ struct MosaicWorkspace:View {
     @State private var gapToClear:MosaicTimeSpan?
     @State private var loader:MosaicFramePreview
 
-    init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void,onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?=nil) {
+    init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void,onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?=nil,tutorialStep:TutorialStep?=nil) {
         self.draft=draft;self.onCancel=onCancel;self.onApply=onApply;self.onReview=onReview;self.onApplyGroup=onApplyGroup
+        self.tutorialStep=tutorialStep
         _loader=State(initialValue:MosaicFramePreview(url:draft.url))
         var set=MosaicTrackSet(appearance:MosaicTrackSet.forClip(draft.clip).appearance)
         var owners:[UUID:UUID]=[:]
@@ -230,7 +232,7 @@ struct MosaicWorkspace:View {
                     } else {
                         VStack(spacing:12){preview(height:min(360,max(200,geo.size.height*0.45)));controls()}.padding(12)
                     }
-                }
+                }.tutorialTargetViewport()
             }
         }
         .background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
@@ -272,6 +274,7 @@ struct MosaicWorkspace:View {
                 }else{applied=onApply(clear ? nil:state.set)}
                 if !applied{error=AppString.projectChangedDuringAnalysisAnalyzeAgain.localized}
             }.disabled(busy || !state.dirty.isEmpty)
+                .tutorialHighlight(tutorialStep == .mosaic && !busy && !state.set.tracks.isEmpty && state.dirty.isEmpty, priority: 10)
         }
     }
 
@@ -281,6 +284,7 @@ struct MosaicWorkspace:View {
                 Text(AppString.mosaicManual.localized).tag(false)
                 Text(AppString.mosaicAutoDetect.localized).tag(true)
             }.pickerStyle(.segmented).disabled(busy)
+                .tutorialHighlight(tutorialStep == .mosaic && !busy && state.set.tracks.isEmpty)
             Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized)
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 .frame(maxWidth:.infinity,alignment:.leading)
@@ -300,6 +304,7 @@ struct MosaicWorkspace:View {
                 Button{playing.toggle();if playing{original=false;correcting=nil;onReview()}}label:{
                     Image(systemName:playing ? "pause.fill":"play.fill").frame(width:44,height:44)
                 }.disabled(busy || answer==nil).accessibilityLabel(AppString.mosaicReviewPlay.localized)
+                    .tutorialHighlight(tutorialStep == .mosaicReview && !busy && !playing && answer != nil, priority: 10)
                 Spacer()
                 Text(verbatim:(draft.clip.end-draft.clip.start).timeLabel).monospacedDigit()
             }
@@ -322,11 +327,13 @@ struct MosaicWorkspace:View {
                         Button{if state.set.tracks.isEmpty{analyze(automatic:true)}else{confirmAuto=true}}label:{
                             Label(AppString.mosaicAutoDetect.localized,systemImage:"person.crop.rectangle").frame(minHeight:44)
                         }.buttonStyle(.borderedProminent)
+                            .tutorialHighlight(tutorialStep == .mosaic && state.set.tracks.isEmpty, priority: 10)
                     }
                     if !autoMode || !state.dirty.isEmpty {
                         Button{analyze(automatic:false)}label:{
                             Text(AppString.mosaicAnalyze.localized).frame(minHeight:44)
                         }.buttonStyle(.borderedProminent).disabled(!canAnalyze)
+                            .tutorialHighlight(tutorialStep == .mosaic && canAnalyze, priority: 10)
                     }
                 }
                 if !state.dirty.isEmpty{Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)}

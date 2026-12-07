@@ -32,15 +32,18 @@ extension EditorView {
         if compoundInternalGroup != nil { leaveCompoundWorkspace() }
         if title == .guides { showCanvasBoundary.toggle(); return }
         if !isTutorialPractice { tutorialTip = nil }
-        switch title {
-        case .trim: offerTutorialTip(.basic)
-        case .text: offerTutorialTip(.text)
-        case .audio: offerTutorialTip(.audio)
-        case .videoLayer: offerTutorialTip(.layers)
-        case .sticker: offerTutorialTip(.stickers)
-        case .effects, .filters: offerTutorialTip(.effects)
-        case .canvas: offerTutorialTip(.canvas)
-        case .guides: break
+        // 실제 화면 전환이 성공한 이후에만 새 화면의 팁을 요청한다.
+        defer {
+            switch title {
+            case .trim: offerTutorialTip(.basic)
+            case .text: offerTutorialTip(.text)
+            case .audio: offerTutorialTip(.audio)
+            case .videoLayer: offerTutorialTip(.layers)
+            case .sticker: offerTutorialTip(.stickers)
+            case .effects, .filters: offerTutorialTip(.effects)
+            case .canvas: offerTutorialTip(.canvas)
+            case .guides: break
+            }
         }
         let previousRoute = captureToolReturnRoute()
         discardMainClipRotationDraft()
@@ -436,10 +439,10 @@ extension EditorView {
                 .disabled(project.duration <= 0)
         case .extra(.autoCaptions):
             mainClipAction(generatingCaptions ? AppString.generating.rawValue : AppString.autoCaptions.rawValue, icon: "captions.bubble") {
-                offerTutorialTip(.smart)
                 pendingCaptionLocale = nil; pendingCaptionRange = nil
                 captionLanguageTranslateAfter = false
                 showCaptionLanguagePicker = true
+                offerTutorialTip(.smart)
             }.disabled(generatingCaptions || project.duration <= 0)
         case .extra(.translateCaptions):
             if SubtitleTranslationSupport.isAvailable {

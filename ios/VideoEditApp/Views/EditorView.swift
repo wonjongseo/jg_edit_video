@@ -21,7 +21,7 @@ struct EditorView: View {
     @State var tutorialPractice: TutorialPracticeProgress?
     @State private var initialKeyframeOverlayID: UUID?
     private let motionRuntimeAppearance: (() -> Void)?
-    @State var tutorialTip: TutorialTopic?
+    @State var tutorialTipRequest: TutorialTipRequest?
     @State var tutorialGuideCollapsed = false
     @AppStorage(TutorialPreferences.highlights) var tutorialHighlightEnabled = true
     @State var browseMemory = EditorBrowseMemory()
@@ -626,7 +626,12 @@ struct EditorView: View {
     @inline(never)
     private func editorToolLifecycleContent(_ content: AnyView) -> AnyView {
         AnyView(content
-            .onChange(of: timelineThumbnailWorkBusy) { _, busy in
+            .onChange(of: tutorialTipScope) { _, scope in
+                if let request = tutorialTipRequest, request.topic(in: scope) == nil {
+                    tutorialTipRequest = nil
+                }
+            }
+            .onChange(of: tutorialInteractionActive) { _, busy in
                 if busy && !isTutorialPractice { tutorialTip = nil }
             }
             .onChange(of: audioTimelineTool) { _, tool in
@@ -1077,7 +1082,7 @@ struct EditorView: View {
             let action = p1PendingAction; p1PendingAction = nil; action?()
         }) { option in
             p1Settings(option)
-                .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in tutorialGuideOverlay(anchors) }
+                .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in tutorialGuideOverlay(anchors, surface: .p1Options) }
         }
         .sheet(item: $stabilizationSettingsClip) { clip in
             if let analysis=clip.stabilization {
@@ -1109,9 +1114,12 @@ struct EditorView: View {
             }
         }
         .sheet(item: $advancedTimeRequest) { request in
-            AdvancedTimePanel(request: request) { choice in
+            AdvancedTimePanel(request: request, tutorialCurveTarget: tutorialStep == .curve) { choice in
                 advancedTimeRequest = nil
                 startAdvancedTimeEdit(request, choice: choice)
+            }
+            .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in
+                tutorialGuideOverlay(anchors, surface: .curve)
             }
         }
         .sheet(isPresented: $showEditingTemplates) {
@@ -1252,9 +1260,12 @@ struct EditorView: View {
                                   useMixedAudio: $captionUseMixedAudio, shortSegments: $captionShortSegments,
                                   duration: project.duration, selectedRange: selectedClip.map {
                                       clipStart($0)..<(clipStart($0) + $0.duration)
-                                  }) { locale, range in
+                                  }, tutorialRangeTarget: tutorialTip == .smart) { locale, range in
                 pendingCaptionLocale = locale
                 pendingCaptionRange = range
+            }
+            .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in
+                tutorialGuideOverlay(anchors, surface: .caption)
             }
         }
         .sheet(item: $captionReview, onDismiss: {
@@ -1332,20 +1343,13 @@ struct EditorView: View {
             }
         }
         .sheet(isPresented: $showExport, onDismiss: {
-            if tutorialTip == .export { tutorialTip = nil }
+            if tutorialTipRequest?.topic == .export { tutorialTip = nil }
             if editorViewVisible { refreshPreview() }
         }) {
             ExportSheet(project: project, library: library, adsEnabled: !isTutorialPractice,
-                        tutorialHighlightStart: tutorialTip == .export && tutorialHighlightEnabled)
+                        tutorialHighlightStart: tutorialTip == .export, onTutorialExportStart: { tutorialTip = nil })
                 .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in
-                    if tutorialTip == .export && !isTutorialPractice {
-                        TutorialGuideOverlay(anchors: tutorialHighlightEnabled ? anchors : [], title: TutorialTopic.export.title,
-                            instruction: TutorialTopic.export.detail, progress: nil, gesture: .tap, completed: false,
-                            practicing: false, collapsed: $tutorialGuideCollapsed) {
-                            TutorialPreferences.mark(TutorialTopic.export.id, key: TutorialPreferences.seenTips)
-                            tutorialTip = nil
-                        }
-                    }
+                    tutorialGuideOverlay(anchors, surface: .export)
                 }
         })
     }
@@ -1471,7 +1475,6 @@ struct EditorView: View {
             })
             .onChange(of: selectedTrack) { _, value in
                 if value != nil { cursorAutoSelectedClipID = nil }
-                if !isTutorialPractice { tutorialTip = nil }
                 contextualOption = nil
                 if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }
             }
@@ -1674,7 +1677,7 @@ struct EditorView: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(AppString.moreProjectOptions.localized)
                 .accessibilityIdentifier("editor.projectMenu")
-            Button { finishMotionEditor(save:true, rebuild:false); guard motionDraft == nil else { return }; tutorialTip = nil; showExport = true; suspendPreviewForExport() } label: {
+            Button { finishMotionEditor(save:true, rebuild:false); guard motionDraft == nil else { return }; tutorialTip = nil; showExport = true; suspendPreviewForExport(); offerTutorialTip(.export) } label: {
                 Group {
                     if horizontalSizeClass == .compact && !EditorPlatformUI.isDesktop {
                         Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .bold)).frame(width: 44)
@@ -1763,26 +1766,70 @@ extension EditorView {
 extension EditorView {
     var isTutorialPractice: Bool { tutorialPractice != nil }
     var tutorialStep: TutorialStep? { tutorialPractice?.current }
+    // 편집기 화면 구성의 우선순위와 일치시키고, 시트의 앵커를 부모 화면과 섞지 않는다.
+    var tutorialRoute: TutorialRoute {
+        if showExport { return .export }
+        if showCaptionLanguagePicker { return .caption }
+        if let request = advancedTimeRequest { return request.action == .curve ? .curve : .covered }
+        if p1Options != nil { return .p1Options }
+        if showFullPreview || showEditorPreferences || showAddPicker || showMacAddImporter ||
+            showMusicPicker || showBackgroundPicker || showStickerImporter || showTextFontBrowser ||
+            showSubtitleImporter || showSubtitleExporter || showSubtitleTranslation || showSubtitleGroups ||
+            showTimelineManager || showEditingTemplates || smartEditRequest != nil || smartEditPlan != nil ||
+            mosaicTargetClip != nil || reframeKeyListClip != nil || stabilizationSettingsClip != nil ||
+            multicamPreviewClip != nil || captionReview != nil || speechGenerationItem != nil { return .covered }
+        if mosaicWorkspace != nil || multicamCreation != nil || cropEditingClip != nil ||
+            advancedProcessing != nil || transitionDraft != nil { return .other }
+        if canvasMode { return .canvas }
+        if textMode { return .textEditor }
+        if stickerMode { return .sticker }
+        if colorDraft != nil { return .color }
+        if effectDraft != nil { return .effects }
+        if audioMode { return audioTab == .home ? .audioHome : .audioOther }
+        if motionDraft != nil { return compoundStaticChannel == nil && panZoomSettings == nil ? .motion : .other }
+        if let adjustment = compoundAdjustment { return adjustment.isSpeed ? .compoundSpeed : .other }
+        if advancedVisualDraft != nil { return advancedVisualTab == .speed ? .pipSpeed : .other }
+        if contextualOption != nil || contextualMoreTrack != nil || showLayerManagementPanel ||
+            audioTimelineTool != nil || compoundSelecting { return .other }
+        if activeTool == .trim, selectedTrack == nil, selectedClipID != nil {
+            if mainClipTool == .speed, mainClipSpeedDraft != nil { return .mainSpeed }
+            if mainClipTool == .actions { return .mainActions }
+            if mainClipTool != nil { return .other }
+        }
+        if activeTool == .text, selectedTrack == nil { return .textCreation }
+        if activeTool == .videoLayer, selectedTrack == nil, inspectorOpen { return .layers }
+        return .general
+    }
+    var tutorialTipScope: TutorialTipScope {
+        TutorialTipScope(route: tutorialRoute, clip: selectedClipID, track: selectedTrack)
+    }
+    // 프리뷰 로딩/프로그램 seek는 화면 진입에 수반될 수 있으므로 팁을 폐기하지 않는다.
+    var tutorialInteractionActive: Bool {
+        timelineScrubActive || scrubStart != nil || timelineZoomGestureActive || trackClipGestureActive ||
+        mainMoveGestureActive || timelineHeldClip != nil || timelinePanTrim != nil || trimDragClipID != nil ||
+        clipDragID != nil || trackDrag != nil || trackRowDrag != nil || previewObjectMoveActive ||
+        previewObjectTransformActive
+    }
+    var tutorialTip: TutorialTopic? {
+        get { tutorialTipRequest?.topic(in: tutorialTipScope) }
+        nonmutating set {
+            tutorialTipRequest = newValue.flatMap { TutorialTipRequest(topic: $0, scope: tutorialTipScope) }
+        }
+    }
     func tutorialHighlights(_ command: EditorToolbarCommand) -> Bool {
-        guard tutorialHighlightEnabled else { return false }
         if let step = tutorialStep { return step.highlights(command) }
         switch tutorialTip {
         case .basic: return command == .video(.split)
-        case .video: return command == .video(.speed)
         case .text: return command == .extra(.addText)
-        case .smart: return command == .extra(.autoCaptions)
         case .layers: return command == .extra(.addPip)
-        case .stickers: return command == .extra(.changeSticker)
-        case .effects: return command == .primary(.effects)
-        case .canvas: return command == .primary(.canvas)
-        case .audio: return command == .primary(.audio)
         default: return false
         }
     }
-    var tutorialHighlightsKeyEditor: Bool { tutorialHighlightEnabled && (tutorialStep == .keyMotion || tutorialTip == .motion) }
+    var tutorialHighlightsKeyEditor: Bool { tutorialStep == .keyMotion || tutorialTip == .motion }
     var tutorialHighlightsKeyframe: Bool {
-        tutorialHighlightEnabled && (tutorialStep == .firstKey || tutorialStep == .secondKey)
+        tutorialStep == .firstKey || tutorialStep == .secondKey
     }
+    var tutorialHighlightsSpeedValue: Bool { tutorialTip == .video || tutorialStep == .speed }
 
     func advanceTutorialAfterSave(_ saved: Bool) {
         guard saved, var progress = tutorialPractice, progress.observeSave(project) else { return }
@@ -1809,15 +1856,17 @@ extension EditorView {
 
     func offerTutorialTip(_ topic: TutorialTopic) {
         guard !isTutorialPractice, !wantsPlayback, !timelineScrubActive, scrubStart == nil,
-              trackDrag == nil, timelineHeldClip == nil, timelinePanTrim == nil, tutorialTip != topic,
+              trackDrag == nil, timelineHeldClip == nil, timelinePanTrim == nil,
               TutorialPreferences.enabled(TutorialPreferences.tips),
-              !TutorialPreferences.contains(topic.id, in: UserDefaults.standard.string(forKey: TutorialPreferences.seenTips) ?? "") else { return }
+              !TutorialPreferences.contains(topic.id, in: UserDefaults.standard.string(forKey: TutorialPreferences.seenTips) ?? ""),
+              let request = TutorialTipRequest(topic: topic, scope: tutorialTipScope),
+              tutorialTipRequest != request else { return }
         tutorialGuideCollapsed = false
-        tutorialTip = topic
+        tutorialTipRequest = request
     }
 
     func tutorialActionTarget(_ key: String) -> Bool {
-        guard tutorialHighlightEnabled else { return false }
+        if tutorialTip == .basic, key == AppString.split.rawValue { return true }
         switch tutorialStep {
         case .merge: return key == AppString.p1MultiSelect.rawValue || key == AppString.p1Merge.rawValue
         case .ungroup: return key == AppString.p1Ungroup.rawValue || key == AppString.more_6e50be.rawValue
@@ -1832,21 +1881,25 @@ extension EditorView {
         }
     }
 
-    @ViewBuilder func tutorialGuideOverlay(_ anchors: [Anchor<CGRect>]) -> some View {
-        if !importing && advancedTask == nil && !audioBusy && !generatingCaptions && !textSoftwareKeyboardVisible && !showExport,
+    @ViewBuilder func tutorialGuideOverlay(_ anchors: [TutorialTargetAnchor], surface: TutorialRoute? = nil) -> some View {
+        let route = tutorialRoute
+        let ownsSurface = surface.map { $0 == route } ?? (!route.isPresentedSeparately && route != .covered)
+        if ownsSurface, !importing && advancedTask == nil && !audioBusy && !generatingCaptions && !textSoftwareKeyboardVisible,
+           !tutorialInteractionActive,
            !wantsPlayback && !timelineScrubActive && scrubStart == nil && trackDrag == nil &&
            timelineHeldClip == nil && timelinePanTrim == nil && !previewObjectMoveActive && !previewObjectTransformActive,
            scenePhase == .active,
-           let title = tutorialPractice?.lesson.title ?? tutorialTip?.title {
+           let title = tutorialPractice?.lesson.title ?? (tutorialTip == .video ? AppString.speed : tutorialTip?.title) {
             let practice = tutorialPractice
-            let instruction = practice.map { $0.current?.instruction ?? .tutorialPracticeComplete } ?? tutorialTip?.detail ?? title
+            let instruction = practice.map { $0.current?.instruction ?? .tutorialPracticeComplete } ??
+                (tutorialTip == .video ? AppString.tutorialStepSpeed : tutorialTip?.detail ?? title)
             let progress = practice.map { $0.complete ? AppString.tutorialCompleted.localized :
                 AppString.tutorialStep.localized + " \($0.index + 1)/\($0.lesson.steps.count)" }
-            TutorialGuideOverlay(anchors: tutorialHighlightEnabled ? anchors : [], title: title,
+            TutorialGuideOverlay(anchors: anchors, title: title,
                 instruction: instruction, progress: progress,
-                gesture: practice?.current?.gesture ?? (tutorialTip == .timeline ? .drag : .tap),
+                gesture: practice?.current?.gesture ?? (tutorialTip == .video || tutorialTip == .timeline ? .drag : .tap),
                 completed: practice?.complete == true,
-                practicing: practice != nil, collapsed: $tutorialGuideCollapsed) {
+                practicing: practice != nil, highlightEnabled: tutorialHighlightEnabled, collapsed: $tutorialGuideCollapsed) {
                     if practice != nil { dismiss() }
                     else if let topic = tutorialTip {
                         TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)

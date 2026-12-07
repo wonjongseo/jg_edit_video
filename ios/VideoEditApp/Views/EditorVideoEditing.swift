@@ -197,6 +197,7 @@ private struct EditorGlobalToolNavigation: View {
                 }
             }
         }
+        .tutorialTargetViewport()
         .accessibilityIdentifier("editor.globalToolNavigation")
     }
 }
@@ -447,7 +448,7 @@ extension EditorView {
 
     @inline(never)
     private func compoundSelectionContent() -> AnyView {
-        AnyView(ScrollView { compoundSelectionPanel })
+        AnyView(ScrollView { compoundSelectionPanel }.tutorialTargetViewport())
     }
 
     @inline(never)
@@ -457,7 +458,7 @@ extension EditorView {
 
     @inline(never)
     private func compoundGroupContent(_ group: UUID, more: Bool) -> AnyView {
-        if more { return AnyView(ScrollView { compoundGroupMore(group) }) }
+        if more { return AnyView(ScrollView { compoundGroupMore(group) }.tutorialTargetViewport()) }
         return AnyView(compoundGroupPanel(group))
     }
 
@@ -482,7 +483,7 @@ extension EditorView {
                     .padding(.top, EditorInlinePanelMetrics.contentTop)
                     .padding(.bottom, EditorInlinePanelMetrics.controlSpacing)
                 footer
-            }.scrollIndicators(.visible).id(tab)
+            }.tutorialTargetViewport().scrollIndicators(.visible).id(tab)
         })
     }
 
@@ -521,7 +522,7 @@ extension EditorView {
                     .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
                     .padding(.top, EditorInlinePanelMetrics.contentTop)
                     .padding(.bottom, EditorInlinePanelMetrics.buttonSpacing)
-            }.scrollIndicators(.visible).id(tool)
+            }.tutorialTargetViewport().scrollIndicators(.visible).id(tool)
         })
     }
 
@@ -559,7 +560,7 @@ extension EditorView {
     @inline(never)
     private func standardRoutedToolContent(_ content: AnyView, scroll: Bool) -> AnyView {
         if scroll {
-            return AnyView(ScrollView(.vertical) { content.frame(maxWidth: .infinity) }.scrollIndicators(.visible))
+            return AnyView(ScrollView(.vertical) { content.frame(maxWidth: .infinity) }.tutorialTargetViewport().scrollIndicators(.visible))
         }
         return AnyView(content.frame(maxWidth: .infinity))
     }
@@ -751,7 +752,7 @@ extension EditorView {
                                    applied: tool.isApplied(to: clip, layer: layer)) {
                         performSharedVideoTool(tool, clip: clip, layer: layer)
                     }.disabled(!canUseSharedVideoTool(tool, clip: clip, layer: layer))
-                        .tutorialHighlight(tutorialHighlights(item.command))
+                        .tutorialHighlight(canUseSharedVideoTool(tool, clip: clip, layer: layer) && tutorialHighlights(item.command))
                     }
                 default: EmptyView()
                 }
@@ -789,7 +790,6 @@ extension EditorView {
 
     func performSharedVideoTool(_ tool: SharedVideoTool, clip: EditClip, layer: VideoLayer?) {
         guard canUseSharedVideoTool(tool, clip: clip, layer: layer) else { return }
-        if tool == .speed { offerTutorialTip(.video) }
         if let layer {
             switch tool {
             case .split: splitContextualPIP(layer)
@@ -866,7 +866,7 @@ extension EditorView {
         }, onCurve: {
             discardMainClipSpeedDraft()
             beginAdvancedTime(.curve)
-        }, tutorialCurveHighlight: tutorialHighlightEnabled && tutorialStep == .curve)
+        }, tutorialCurveHighlight: tutorialStep == .curve, tutorialRateTarget: tutorialHighlightsSpeedValue)
     }
 
     func mainClipRotationControls(_ draft: ClipRotationDraft) -> some View {
@@ -904,7 +904,7 @@ extension EditorView {
                     prepare(); if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
                 mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedVideoTargets.contains { $0.derivedEditType == .curve }) { prepare(); beginAdvancedTime(.curve) }.disabled(!selectedVideoTargetsAllowAnalysis)
-                    .tutorialHighlight(tutorialHighlightEnabled && tutorialStep == .curve)
+                    .tutorialHighlight(tutorialStep == .curve)
                 mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedVideoTargets.contains { $0.derivedEditType == .reverse }) { prepare(); beginAdvancedTime(.reverse) }.disabled(!selectedVideoTargetsAllowAnalysis)
                 mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedVideoTargets.contains { $0.derivedEditType == .freeze }) { prepare(); beginAdvancedTime(.freeze) }.disabled(!selectedVideoTargetsAllowAnalysis)
             }.id("time")
@@ -1438,6 +1438,7 @@ extension EditorView {
             if playhead < clipStart(clip) || playhead >= clipStart(clip)+duration { playhead = clipStart(clip)+min(0.03,duration/2) }
         }
         refreshPreview()
+        if tab == .speed { offerTutorialTip(.video) }
     }
 
     // Reuse the keyframe editor's cached-source renderer for inexpensive visual changes.
@@ -1464,6 +1465,7 @@ extension EditorView {
         let time = min(max(start, start + duration - min(1.0 / 600, duration / 2)), max(start, playhead))
         return AdvancedVisualControls(draft: Binding(get: { advancedVisualDraft ?? draft }, set: { updateAdvancedVisualDraft($0) }),
                                       tab: $advancedVisualTab, time: draft.layer == nil ? time - start : time, resetOnly: resetOnly,
+                                      tutorialSpeedTarget: !resetOnly && tutorialHighlightsSpeedValue,
                                       selectAnimation: selectAdvancedAnimation)
     }
 
@@ -1652,6 +1654,7 @@ extension EditorView {
         pausePlayback()
         mainClipSpeedDraft = MainClipSpeedDraft(clip: clip)
         mainClipTool = .speed
+        offerTutorialTip(.video)
     }
 
     func commitMainClipSpeed() {
@@ -2004,7 +2007,7 @@ extension EditorView {
                     cancelCompoundSelection(); refreshPreview()
                 }.disabled(project.compoundSelectionRange(compoundSelection) == nil)
                     .accessibilityIdentifier("editor.compound.merge")
-                    .tutorialHighlight(tutorialActionTarget(AppString.p1Merge.rawValue))
+                    .tutorialHighlight(project.compoundSelectionRange(compoundSelection) != nil && tutorialActionTarget(AppString.p1Merge.rawValue))
                 mainClipAction(.p1Multicam, icon: "video.badge.plus") { beginMulticamCreation() }
                     .disabled(!canCreateMulticam).accessibilityIdentifier("editor.multicam.create")
             }
@@ -2119,6 +2122,7 @@ extension EditorView {
         compoundAdjustment = CompoundAdjustmentDraft(group: group, isSpeed: speed, original: members,
             range: range, value: speed ? first.groupRate : first.groupGain)
         mainClipTool = .speed
+        if speed { offerTutorialTip(.video) }
     }
 
     func updateCompoundAdjustment(_ value: Double) {
@@ -2167,7 +2171,8 @@ extension EditorView {
                     if draft.isSpeed {
                         EditorRateControls(rate: draft.value, range: draft.range,
                             presets: [0.25, 0.5, 1, 2, 3, 5, 10].filter { draft.range.contains($0) },
-                            nonlinear: draft.range == (0.25...10), change: updateCompoundAdjustment)
+                            nonlinear: draft.range == (0.25...10), tutorialRateTarget: tutorialHighlightsSpeedValue,
+                            change: updateCompoundAdjustment)
                         let old = draft.original.reduce(0.0) { $0+$1.duration }
                         Text(AppString.valueSValueS.format(old, old*(draft.original.first?.groupRate ?? 1)/draft.value))
                             .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
@@ -2178,7 +2183,7 @@ extension EditorView {
                 }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
                     .padding(.top, EditorInlinePanelMetrics.contentTop)
                     .padding(.bottom, EditorInlinePanelMetrics.buttonSpacing)
-            }.scrollIndicators(.visible)
+            }.tutorialTargetViewport().scrollIndicators(.visible)
         }.disabled(audioBusy).accessibilityIdentifier(draft.isSpeed ? "editor.compound.speed" : "editor.compound.volume")
     }
 
@@ -2308,7 +2313,7 @@ extension EditorView {
             }
             mosaicWorkspace=nil;refreshPreview()
             return true
-        },onReview:{advanceTutorialGesture(.mosaicReview,changed:true)},onApplyGroup:applyGroup).id(draft.id))
+        },onReview:{advanceTutorialGesture(.mosaicReview,changed:true)},onApplyGroup:applyGroup,tutorialStep:tutorialStep).id(draft.id))
     }
 
     func p1StabilizationAction(prepare: @escaping () -> Void) -> some View {
@@ -2338,6 +2343,7 @@ extension EditorView {
     @ViewBuilder
     func p1Settings(_ option: P1EditorOption) -> some View {
         P1EditorOptionsPanel(option: option, clip: selectedClip, canvasMode: canvasMode,
+            tutorialStep: tutorialStep,
             onCancel: { p1Options = nil },
             onConfirm: { blur, opticalFlow, fps, ratio, all, sync in
                 closeP1Options {
@@ -2589,7 +2595,7 @@ extension EditorView {
     @inline(never)
     func multicamCreationContent(_ draft: MulticamCreationDraft) -> AnyView {
         AnyView(MulticamCreationWorkspace(draft: draft, onCancel: { multicamCreation = nil },
-            onApply: { plan, reference in commitMulticamCreation(draft, plan: plan, reference: reference) })
+            onApply: { plan, reference in commitMulticamCreation(draft, plan: plan, reference: reference) }, tutorialTarget: tutorialStep == .multicam)
             .id(draft.id))
     }
 
@@ -3038,6 +3044,7 @@ struct P1EditorOptionsPanel<Actions: View>: View {
     let option: P1EditorOption
     let clip: EditClip?
     let canvasMode: Bool
+    var tutorialStep: TutorialStep? = nil
     let onCancel: () -> Void
     let onConfirm: (Bool, Bool, Int, String, Bool, Int) -> Void
     @ViewBuilder var actions: () -> Actions
@@ -3056,7 +3063,7 @@ struct P1EditorOptionsPanel<Actions: View>: View {
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: AppString.apply.rawValue) {
                     onConfirm(blur, opticalFlow, fps, ratio, all, sync)
-                }
+                }.tutorialHighlight(option == .stabilization && tutorialStep == .stabilization)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -3071,11 +3078,11 @@ struct P1EditorOptionsPanel<Actions: View>: View {
                             ForEach([48, 50, 60, 120], id: \.self) { value in
                                 Text(verbatim: "\(value) fps").tag(value) // l10n-ignore: universal frame rate unit
                             }
-                        }.pickerStyle(.segmented)
+                        }.pickerStyle(.segmented).tutorialHighlight(tutorialStep == .interpolation)
                     case .reframe:
                         Picker(AppString.p1AutoReframe.localized, selection: $ratio) {
                             ForEach(["9:16", "16:9", "1:1", "4:5"], id: \.self) { value in Text(verbatim: value).tag(value) }
-                        }.pickerStyle(.segmented)
+                        }.pickerStyle(.segmented).tutorialHighlight(tutorialStep == .reframe)
                         AllClipsScopeButton(isOn: all) { all.toggle() }
                     case .stabilization:
                         Text(AppString.p1StabilizationHint.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
@@ -3091,7 +3098,7 @@ struct P1EditorOptionsPanel<Actions: View>: View {
                     }
                     EditorActionGrid { actions() }
                 }.padding(12)
-            }
+            }.tutorialTargetViewport()
         }.background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
     }
 }

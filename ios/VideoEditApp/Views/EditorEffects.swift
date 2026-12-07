@@ -271,6 +271,7 @@ extension EditorView {
                 fxTabButton(AppString.findEffects.rawValue, icon: "sparkles", active: !effectAppliedTab) {
                     if effectAppliedTab { returnToEffectBrowser() }
                 }
+                .tutorialHighlight(tutorialTip == .effects)
                 fxTabButton(AppString.appliedEffectsValue.format( String(describing: effectDraft?.effects.count ?? 0)), icon: "square.stack", active: effectAppliedTab) {
                     showAppliedEffects()
                 }
@@ -299,6 +300,7 @@ extension EditorView {
                             ForEach(visibleEffectKinds, id: \.self) { kind in
                                 if let entry = VideoEffectCatalog.byID[kind] {
                                     effectRow(entry, viewportHeight: viewport.size.height).id(kind)
+                                        .tutorialHighlight(tutorialTip == .effects && kind == visibleEffectKinds.first, priority: 10)
                                 }
                             }
                             if visibleEffectKinds.isEmpty {
@@ -311,7 +313,7 @@ extension EditorView {
                             }
                         }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 7)
                     }
-                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.list", category: browseMemory.effect.searchVisible ? "search" : browseMemory.effect.category, search: browseMemory.effect.searchVisible ? browseMemory.effect.query : ""), validIDs: visibleEffectKinds)
+                    .tutorialTargetViewport().editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.list", category: browseMemory.effect.searchVisible ? "search" : browseMemory.effect.category, search: browseMemory.effect.searchVisible ? browseMemory.effect.query : ""), validIDs: visibleEffectKinds)
                     .coordinateSpace(name: EffectSampleThumbnail.viewport)
                     .scrollDismissesKeyboard(.interactively)
                 }

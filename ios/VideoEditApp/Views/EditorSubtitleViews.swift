@@ -821,6 +821,7 @@ struct CaptionLanguagePicker: View {
     @Binding var shortSegments: Bool
     let duration: Double
     let selectedRange: Range<Double>?
+    var tutorialRangeTarget = false
     let onSelect: (String, Range<Double>) -> Void
     @Environment(\.locale) private var displayLocale
     private enum Scope: String { case entire, selected, custom }
@@ -904,6 +905,7 @@ struct CaptionLanguagePicker: View {
                         if selectedRange != nil { Text(AppString.selectedClip.localized).tag(Scope.selected) }
                         Text(AppString.customTimeRange.localized).tag(Scope.custom)
                     }
+                    .tutorialHighlight(tutorialRangeTarget)
                     if scope == .custom {
                         HStack {
                             Text(AppString.startTimeS.localized)
@@ -947,6 +949,7 @@ struct CaptionLanguagePicker: View {
                     }
                 }
             }
+            .tutorialTargetViewport()
             .searchable(text: $search, prompt: Text(AppString.searchLanguages.localized))
             .navigationTitle(translateAfter ? AppString.autoCaptionsAndTranslation.localized : AppString.autoCaptions.localized)
             .tint(AppTheme.accent)

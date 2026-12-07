@@ -30,6 +30,7 @@ struct MulticamCreationWorkspace: View {
     let draft: MulticamCreationDraft
     let onCancel: () -> Void
     let onApply: (MulticamCreationPlan, Int?) -> Bool
+    let tutorialTarget: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var infos: [MulticamSourceInfo] = []
     @State private var players: [AVPlayer] = []
@@ -46,8 +47,9 @@ struct MulticamCreationWorkspace: View {
     @State private var issue: AppString?
 
     init(draft: MulticamCreationDraft, onCancel: @escaping () -> Void,
-         onApply: @escaping (MulticamCreationPlan, Int?) -> Bool) {
+         onApply: @escaping (MulticamCreationPlan, Int?) -> Bool, tutorialTarget: Bool = false) {
         self.draft = draft; self.onCancel = onCancel; self.onApply = onApply
+        self.tutorialTarget = tutorialTarget
         _offsets = State(initialValue: Array(repeating: 0, count: draft.clips.count))
     }
 
@@ -122,6 +124,7 @@ struct MulticamCreationWorkspace: View {
                         issue = .multicamApplyFailed
                     }
                 }.disabled(!canApply)
+                    .tutorialHighlight(tutorialTarget && method == .manual && canApply, priority: 5)
             }
             GeometryReader { geo in
                 ScrollView {
@@ -133,7 +136,7 @@ struct MulticamCreationWorkspace: View {
                     } else {
                         VStack(spacing: 16) { monitor; controls }.padding(12)
                     }
-                }
+                }.tutorialTargetViewport()
             }
         }
         .background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
@@ -239,6 +242,7 @@ struct MulticamCreationWorkspace: View {
             }.padding(8).frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(unavailable != nil || analysis != nil)
             .accessibilityAddTraits(method == value ? .isSelected : [])
+            .tutorialHighlight(tutorialTarget && value == .manual && method != .manual && unavailable == nil && analysis == nil, priority: 10)
     }
 
     private var manualControls: some View {
@@ -251,6 +255,7 @@ struct MulticamCreationWorkspace: View {
                         value: offsets[i], range: -30...30, step: 0.001, format: "%+.3f", resetValue: 0) {
                             offsets[i] = $0; changedOffsets()
                         }
+                        .tutorialHighlight(tutorialTarget && i == 1, priority: 10)
                     HStack {
                         Spacer()
                         Button { offsets[i] = max(-30, offsets[i] - 0.001); changedOffsets() } label: {

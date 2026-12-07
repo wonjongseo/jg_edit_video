@@ -115,6 +115,7 @@ extension EditorView {
         let range = item.interval(duration: project.duration)
         if !item.isVisible(at: playhead, duration: project.duration) || playhead >= project.duration { seek(to: range.lowerBound) }
         textFocused = tab == .input
+        offerTutorialTip(.text)
     }
 
     func updateTextDraft(_ change: (inout CanvasOverlay) -> Void) {
@@ -229,6 +230,7 @@ extension EditorView {
         .padding(12)
         .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityIdentifier("editor.textDictation.input")
+        .tutorialHighlight(!textDictation.isBusy && (tutorialStep == .text || tutorialTip == .text), priority: 10)
     }
 
     private var textDictationLanguageControls: some View {
@@ -312,7 +314,7 @@ extension EditorView {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
                 }
-                }.scrollIndicators(.visible)
+                }.tutorialTargetViewport().scrollIndicators(.visible)
             } else if let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
                 if textTab == .transform {
                     EditorResetRow { updateOverlayDraft { $0.resetOverlayTransform(includePosition: true) } }

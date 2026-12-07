@@ -122,6 +122,70 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(TutorialLesson.allCases.count, 12)
     }
 
+    func testTutorialTipRouteAndVisibleTargetRegression() throws {
+        let clip = UUID()
+        func scope(_ route: TutorialRoute, clip overrideClip: UUID? = nil, track: TrackKind? = nil) -> TutorialTipScope {
+            TutorialTipScope(route: route, clip: overrideClip ?? clip, track: track)
+        }
+        for route in [TutorialRoute.mainSpeed, .compoundSpeed, .pipSpeed] {
+            let current = scope(route)
+            let request = try XCTUnwrap(TutorialTipRequest(topic: .video, scope: current))
+            XCTAssertEqual(request.topic(in: current), .video)
+            XCTAssertNil(request.topic(in: scope(.mainActions)))
+            XCTAssertNil(request.topic(in: scope(.covered)))
+            XCTAssertNil(request.topic(in: scope(route, clip: UUID())))
+            XCTAssertNil(request.topic(in: scope(route, track: .pip(UUID()))))
+        }
+        for route in [TutorialRoute.general, .mainActions, .other, .covered, .export, .curve] {
+            XCTAssertNil(TutorialTipRequest(topic: .video, scope: scope(route)))
+        }
+        let destinations: [(TutorialTopic, TutorialRoute)] = [
+            (.basic, .mainActions), (.text, .textCreation), (.text, .textEditor),
+            (.audio, .audioHome), (.layers, .layers), (.stickers, .sticker),
+            (.effects, .effects), (.effects, .color), (.canvas, .canvas),
+            (.motion, .motion), (.smart, .caption), (.export, .export)
+        ]
+        for (topic, route) in destinations {
+            let request = try XCTUnwrap(TutorialTipRequest(topic: topic, scope: scope(route)))
+            XCTAssertNil(request.topic(in: scope(.covered)))
+        }
+        for route in [TutorialRoute.caption, .export, .curve, .p1Options] {
+            XCTAssertTrue(route.isPresentedSeparately)
+        }
+        XCTAssertFalse(TutorialRoute.mainSpeed.isPresentedSeparately)
+        let screen = CGRect(x: 0, y: 0, width: 320, height: 568)
+        let viewport = CGRect(x: 20, y: 450, width: 280, height: 100)
+        let control = CGRect(x: 32, y: 462, width: 220, height: 42)
+        let visible = try XCTUnwrap(TutorialVisibleTarget.resolve(control, within: [screen, viewport]))
+        XCTAssertTrue(viewport.contains(visible))
+        XCTAssertNil(TutorialVisibleTarget.resolve(control.offsetBy(dx: 200, dy: 0), within: [screen, viewport]))
+        XCTAssertNil(TutorialVisibleTarget.resolve(control.offsetBy(dx: 0, dy: -80), within: [screen, viewport]))
+        XCTAssertNil(TutorialVisibleTarget.resolve(control.offsetBy(dx: 0, dy: 75), within: [screen, viewport]))
+        XCTAssertNil(TutorialVisibleTarget.resolve(.zero, within: [screen]))
+        let button = TutorialVisibleTarget(rect: CGRect(x: 30, y: 450, width: 44, height: 44), priority: 0)
+        let slider = TutorialVisibleTarget(rect: visible, priority: 10)
+        XCTAssertEqual(TutorialVisibleTarget.preferred([button, slider])?.rect, visible)
+        XCTAssertTrue(TutorialGuideLayout(size: screen.size, target: screen, collapsed: false).frame.isNull)
+        let neutral = TutorialGuideLayout(size: screen.size, target: nil, collapsed: false).frame
+        XCTAssertTrue(screen.contains(neutral))
+        XCTAssertEqual(neutral.midX, screen.midX, accuracy: 0.01)
+        XCTAssertLessThan(neutral.minY, screen.midY)
+        for size in [CGSize(width: 320, height: 568), CGSize(width: 844, height: 390), CGSize(width: 1024, height: 768)] {
+            let bounds = CGRect(origin: .zero, size: size)
+            for x in [CGFloat(8), size.width / 2, size.width - 60] {
+                for y in [CGFloat(8), size.height / 2, size.height - 60] {
+                    let target = CGRect(x: x, y: y, width: 44, height: 44)
+                    for collapsed in [false, true] {
+                        let frame = TutorialGuideLayout(size: size, target: target, collapsed: collapsed).frame
+                        XCTAssertFalse(frame.isNull)
+                        XCTAssertTrue(bounds.contains(frame))
+                        XCTAssertFalse(frame.intersects(target))
+                    }
+                }
+            }
+        }
+    }
+
     func testTutorialResetPreservesOtherSettingsAndSemanticToolIDs() throws {
         let suite = "test.frame.tutorial." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

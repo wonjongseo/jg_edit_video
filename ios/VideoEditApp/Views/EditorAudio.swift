@@ -155,7 +155,7 @@ extension EditorView {
             } else {
                 ScrollView(.vertical) {
                     audioAddContent.padding(12)
-                }.frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively)
+                }.tutorialTargetViewport().frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively)
             }
         }.background(AppTheme.surface)
             .foregroundStyle(AppTheme.primaryText)
@@ -246,7 +246,7 @@ extension EditorView {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(audioBusy)
         .accessibilityLabel(tab.titleKey.localized + ", " + FrameLocalization.text(tab.subtitle))
-        .tutorialHighlight(tutorialHighlightEnabled && (tutorialStep == .noise || tutorialTip == .audio) && tab == .importFile)
+        .tutorialHighlight((tutorialStep == .noise || tutorialTip == .audio) && tab == .importFile && !audioBusy)
     }
 
     func audioIDs(_ value: String) -> [String] { value.split(separator: "|").map(String.init).map(AudioCatalog.canonicalID) }
@@ -789,6 +789,7 @@ extension EditorView {
             audioQuickLabel(title, icon: icon, selected: selected, destructive: destructive)
         }.buttonStyle(.plain).frame(maxWidth: .infinity)
             .accessibilityAddTraits(selected ? .isSelected : [])
+            .tutorialHighlight(tutorialActionTarget(title))
     }
 
     func audioLegacyTimelinePanel(_ file: String) -> some View {
@@ -1328,6 +1329,7 @@ extension EditorView {
             audioActionTile(AppString.importMusicFile.rawValue, icon: "music.note") {
                 pausePlayback(); stopAudioAudition(); audioImportKind = "music"; showMusicPicker = true
             }
+            .tutorialHighlight(tutorialStep == .noise, priority: 10)
             audioActionTile(AppString.importSoundEffectFile.rawValue, icon: "waveform") {
                 pausePlayback(); stopAudioAudition(); audioImportKind = "effect"; showMusicPicker = true
             }

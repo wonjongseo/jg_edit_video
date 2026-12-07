@@ -46,6 +46,7 @@ struct AdvancedVisualControls: View {
     @Binding var tab: AdvancedVisualTab
     var time: Double = 0
     var resetOnly = false
+    var tutorialSpeedTarget = false
     let selectAnimation: (ClipAnimationPreset) -> Void
 
     var body: some View {
@@ -150,7 +151,8 @@ struct AdvancedVisualControls: View {
                 }
 
             case .speed:
-                EditorRateControls(rate: draft.clip.speed, range: 0.25...2, presets: [0.25, 0.5, 1, 1.5, 2]) { draft.setLayerSpeed($0) }
+                EditorRateControls(rate: draft.clip.speed, range: 0.25...2, presets: [0.25, 0.5, 1, 1.5, 2],
+                    tutorialRateTarget: tutorialSpeedTarget) { draft.setLayerSpeed($0) }
 
             default:
                 EmptyView()
@@ -351,13 +353,14 @@ struct AdvancedTimePanel: View {
     @Environment(\.locale) private var frameDisplayLocale
     let request:AdvancedTimeRequest
     let apply:(AdvancedTimeChoice)->Void
+    let tutorialCurveTarget: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var curve:SpeedCurve
     @State private var freezeDuration=2.0
     @State private var selectedPoint=2
     @State private var reverseSettings = ReverseVideoSettings()
-    init(request:AdvancedTimeRequest,apply:@escaping (AdvancedTimeChoice)->Void) {
-        self.request=request;self.apply=apply
+    init(request:AdvancedTimeRequest,tutorialCurveTarget: Bool = false,apply:@escaping (AdvancedTimeChoice)->Void) {
+        self.request=request;self.apply=apply;self.tutorialCurveTarget=tutorialCurveTarget
         _curve=State(initialValue:SpeedCurve(rates:Array(repeating:min(4,max(0.25,request.clip.speed)),count:5)))
         _reverseSettings = State(initialValue: request.reverseRetry ?? ReverseVideoSettings())
     }
@@ -401,7 +404,7 @@ struct AdvancedTimePanel: View {
                     Text(AppString.confirmationCreatesANewEditedVideoWhilePreservingTheOriginal_38e7ef.localized)
                         .font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
                 }.padding(16)
-            }.background(AppTheme.background)
+            }.tutorialTargetViewport().background(AppTheme.background)
                 .navigationTitle(Text(request.action.titleKey.localized)).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction) { EditorHeaderActionButton(.cancel, label: AppString.cancelTimeEditing.rawValue) { dismiss() } }
@@ -426,7 +429,7 @@ struct AdvancedTimePanel: View {
                 Text(AppString.valueSValueS.format(request.clip.duration,curve.duration(from:request.clip.start,to:request.clip.end)))
                     .font(.system(size:14,weight:.bold,design:.monospaced)).foregroundStyle(AppTheme.accent)
             }
-            curveGraph.frame(height:200)
+            curveGraph.frame(height:200).tutorialHighlight(tutorialCurveTarget, priority: 10)
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack {
                     ForEach(SpeedCurve.presets.indices,id:\.self) { index in

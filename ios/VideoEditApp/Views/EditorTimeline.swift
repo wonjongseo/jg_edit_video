@@ -392,7 +392,9 @@ extension EditorView {
                 }.font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
             }
         }.padding(.top, compact ? EditorAdaptiveLayout.compactTimelineTopPadding : 3).background(AppTheme.surface).accessibilityIdentifier("editor.timeline")
-            .tutorialHighlight(tutorialHighlightEnabled && (tutorialStep == .scrub || tutorialStep == .zoom || tutorialStep == .reorder || tutorialTip == .timeline || (compoundSelecting && (tutorialStep == .merge || tutorialStep == .multicam))))
+            .tutorialHighlight(tutorialStep == .scrub || tutorialStep == .zoom || tutorialStep == .reorder ||
+                tutorialStep == .secondKey || tutorialTip == .timeline ||
+                (compoundSelecting && (tutorialStep == .merge || tutorialStep == .multicam)), priority: -1)
         )
     }
 

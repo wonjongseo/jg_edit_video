@@ -309,6 +309,7 @@ extension EditorView {
             canvasModeHeader
             HStack(spacing: 5) {
                 fxTabButton(AppString.aspectRatio_4f2b88.rawValue, icon: "rectangle", active: canvasTab == .ratio) { canvasTab = .ratio }
+                    .tutorialHighlight((tutorialTip == .canvas || tutorialStep == .reframe) && canvasTab != .ratio)
                 fxTabButton(AppString.scaleAndPosition.rawValue, icon: "arrow.up.left.and.arrow.down.right", active: canvasTab == .scaleAndPosition) { canvasTab = .scaleAndPosition }
                 fxTabButton(AppString.background_d643b2.rawValue, icon: "square.on.square", active: canvasTab == .background) { canvasTab = .background }
             }.padding(.horizontal, 8).padding(.vertical, 3)
@@ -319,7 +320,7 @@ extension EditorView {
                     else if canvasTab == .scaleAndPosition { canvasPlacementContent }
                     else { canvasBackgroundContent }
                 }.padding(.horizontal, 10).padding(.vertical, 7)
-            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "canvas.panel", category: canvasTab == .background ? "background:" + canvasBackgroundTab.rawValue : canvasTab.rawValue))
+            }.tutorialTargetViewport().editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "canvas.panel", category: canvasTab == .background ? "background:" + canvasBackgroundTab.rawValue : canvasTab.rawValue))
                 .scrollDismissesKeyboard(.interactively).frame(maxHeight: .infinity)
             if canvasTab != .ratio {
                 Divider()
@@ -376,7 +377,7 @@ extension EditorView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(74)), spacing: 6)], spacing: 6) {
                 ForEach(canvasRatios, id: \.0) { ratio, title in
                     canvasRatioCard(ratio, subtitle: title).id(ratio)
-                        .tutorialHighlight(tutorialHighlightEnabled && tutorialTip == .canvas && ratio == "9:16")
+                        .tutorialHighlight(tutorialTip == .canvas && ratio == "9:16", priority: 10)
                 }
                 if let custom = canvasDisplayRatio, !canvasRatios.contains(where: { $0.0 == custom }) {
                     canvasRatioCard(custom, subtitle: AppString.custom.rawValue).id(custom)

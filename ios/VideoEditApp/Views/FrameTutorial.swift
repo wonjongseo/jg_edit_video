@@ -106,6 +106,49 @@ enum TutorialTopic: String, CaseIterable, Identifiable {
     }
 }
 
+// 일반 팁은 진입 버튼이 아니라 실제로 열린 화면에 귀속된다.
+// 화면/선택이 달라지면 동일한 토픽이라도 이전 요청을 다시 표시하지 않는다.
+enum TutorialRoute: Equatable {
+    case general, mainActions, mainSpeed, compoundSpeed, pipSpeed
+    case textCreation, textEditor, audioHome, audioOther, layers, sticker, effects, color, canvas, motion
+    case caption, export, curve, p1Options, other, covered
+
+    func accepts(_ topic: TutorialTopic) -> Bool {
+        switch (self, topic) {
+        case (.mainActions, .basic), (.mainSpeed, .video), (.compoundSpeed, .video), (.pipSpeed, .video),
+             (.textCreation, .text), (.textEditor, .text), (.audioHome, .audio), (.layers, .layers),
+             (.sticker, .stickers), (.effects, .effects), (.color, .effects), (.canvas, .canvas),
+             (.general, .motion), (.mainActions, .motion), (.motion, .motion),
+             (.caption, .smart), (.export, .export): return true
+        default: return false
+        }
+    }
+
+    var isPresentedSeparately: Bool {
+        switch self { case .caption, .export, .curve, .p1Options: return true; default: return false }
+    }
+}
+
+struct TutorialTipScope: Equatable {
+    let route: TutorialRoute
+    let clip: UUID?
+    let track: TrackKind?
+}
+
+struct TutorialTipRequest: Equatable {
+    let topic: TutorialTopic
+    let scope: TutorialTipScope
+
+    init?(topic: TutorialTopic, scope: TutorialTipScope) {
+        guard scope.route.accepts(topic) else { return nil }
+        self.topic = topic; self.scope = scope
+    }
+
+    func topic(in current: TutorialTipScope) -> TutorialTopic? {
+        scope == current ? topic : nil
+    }
+}
+
 enum TutorialLesson: String, Identifiable, CaseIterable {
     case basic, speed, motion, gestures, compound, mosaic, reframe, stabilization, interpolation, multicam, noise, color
     var id: String { rawValue }
@@ -149,7 +192,7 @@ enum TutorialStep: String {
 
     var gesture: TutorialGesture {
         switch self {
-        case .scrub: return .drag
+        case .scrub, .speed, .curve, .keyMotion: return .drag
         case .zoom: return .pinch
         case .reorder: return .hold
         default: return .tap
@@ -479,27 +522,33 @@ struct TutorialPracticeHost: View {
 enum TutorialGesture: Hashable { case tap, drag, hold, pinch }
 
 struct TutorialGuideOverlay: View {
-    let anchors: [Anchor<CGRect>]
+    let anchors: [TutorialTargetAnchor]
     let title: AppString
     let instruction: AppString
     let progress: String?
     let gesture: TutorialGesture
     let completed: Bool
     let practicing: Bool
+    let highlightEnabled: Bool
     @Binding var collapsed: Bool
     let finish: () -> Void
 
     var body: some View {
         GeometryReader { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
-            let target = anchors.compactMap { anchor -> CGRect? in
-                let rect = proxy[anchor].intersection(bounds)
-                guard !rect.isNull, rect.width >= 18, rect.height >= 18 else { return nil }
-                return rect.insetBy(dx: -3, dy: -3).intersection(bounds)
-            }.min { $0.width * $0.height < $1.width * $1.height }
+            let candidates = anchors.compactMap { item -> TutorialVisibleTarget? in
+                guard let rect = TutorialVisibleTarget.resolve(proxy[item.anchor],
+                    within: [bounds] + item.viewports.map { proxy[$0] }) else { return nil }
+                return TutorialVisibleTarget(rect: rect, priority: item.priority)
+            }
+            let fitting = candidates.filter {
+                !TutorialGuideLayout(size: proxy.size, target: $0.rect, collapsed: collapsed).frame.isNull
+            }
+            let target = completed ? nil : TutorialVisibleTarget.preferred(fitting)?.rect
             let layout = TutorialGuideLayout(size: proxy.size, target: target, collapsed: collapsed)
+            let showCard = !layout.frame.isNull && (target != nil || practicing)
             ZStack {
-                if let target, !collapsed, !completed, practicing || !layout.frame.intersects(target) {
+                if let target, showCard, highlightEnabled, !collapsed, !completed {
                     Path { path in
                         path.addRect(bounds)
                         path.addRoundedRect(in: target, cornerSize: CGSize(width: 9, height: 9))
@@ -510,7 +559,7 @@ struct TutorialGuideOverlay: View {
                         .position(x: target.midX, y: target.midY)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                if let target, !collapsed, !completed, !layout.frame.intersects(target),
+                if let target, showCard, highlightEnabled, !collapsed, !completed,
                    layout.frame.maxY <= target.minY || layout.frame.minY >= target.maxY {
                     let above = layout.frame.maxY <= target.minY
                     Image(systemName: "triangle.fill")
@@ -521,12 +570,13 @@ struct TutorialGuideOverlay: View {
                                   y: above ? layout.frame.maxY + 4 : layout.frame.minY - 4)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                if practicing || (target.map { !layout.frame.intersects($0) } ?? false) {
+                if showCard {
                     card
                     .frame(width: layout.frame.width, height: layout.frame.height)
                     .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(AppTheme.accent.opacity(0.75), lineWidth: 1).allowsHitTesting(false) }
                     .position(x: layout.frame.midX, y: layout.frame.midY)
+                    .accessibilityIdentifier("tutorial.guideCard")
                 }
             }
         }
@@ -567,34 +617,71 @@ struct TutorialGuideOverlay: View {
     }
 }
 
-// 작은 창에서는 더 넓은 쪽에 표시하며, 좁은 경우 접기 버튼을 통해 작업 공간을 확보한다.
+// 스크롤 콘텐츠의 실제 노출 범위. 화면 밖/가려진 버튼을 작은 가짜 앵커로 사용하지 않는다.
+struct TutorialVisibleTarget {
+    let rect: CGRect
+    let priority: Int
+
+    static func resolve(_ source: CGRect, within viewports: [CGRect]) -> CGRect? {
+        guard !source.isNull, !source.isInfinite, source.width >= 18, source.height >= 18,
+              [source.minX, source.minY, source.maxX, source.maxY].allSatisfy(\.isFinite) else { return nil }
+        let visible = viewports.reduce(source) { $0.intersection($1) }
+        guard !visible.isNull, visible.width >= 18, visible.height >= 18,
+              visible.contains(CGPoint(x: source.midX, y: source.midY)),
+              visible.width * visible.height >= source.width * source.height * 0.75 else { return nil }
+        return viewports.reduce(visible.insetBy(dx: -3, dy: -3)) { $0.intersection($1) }
+    }
+
+    static func preferred(_ targets: [TutorialVisibleTarget]) -> TutorialVisibleTarget? {
+        targets.sorted {
+            if $0.priority != $1.priority { return $0.priority > $1.priority }
+            let lhs = $0.rect.width * $0.rect.height, rhs = $1.rect.width * $1.rect.height
+            if lhs != rhs { return lhs < rhs }
+            if $0.rect.minY != $1.rect.minY { return $0.rect.minY < $1.rect.minY }
+            return $0.rect.minX < $1.rect.minX
+        }.first
+    }
+}
+
+// 실제 대상 주변 네 방향을 검사한다. 대상과 겹치는 임의 좌표는 반환하지 않는다.
+// 실습 진행/완료 안내에 한해 앵커가 없으면 화살표 없는 중앙 상단 안내를 사용한다.
 struct TutorialGuideLayout {
     let frame: CGRect
     init(size: CGSize, target: CGRect?, collapsed: Bool) {
         let margin: CGFloat = 8
-        let width = max(1, min(360, size.width - margin * 2))
-        let top = target.map { max(0, $0.minY - margin * 2) } ?? max(0, size.height - margin * 2)
-        let bottom = target.map { max(0, size.height - $0.maxY - margin * 2) } ?? 0
-        let above = top >= bottom
-        let available = max(top, bottom)
-        if let target, available < 120, size.width > 360 {
-            let left = max(0, target.minX - margin * 2)
-            let right = max(0, size.width - target.maxX - margin * 2)
-            let side = max(left, right)
-            if side >= 210 {
-                let sideWidth = min(width, side)
-                let sideHeight = max(1, min(collapsed ? 44 : 160, size.height - margin * 2))
-                let x = left >= right ? target.minX - margin - sideWidth : target.maxX + margin
-                let y = min(max(margin, target.midY - sideHeight / 2), max(margin, size.height - margin - sideHeight))
-                frame = CGRect(x: x, y: y, width: sideWidth, height: sideHeight)
-                return
-            }
+        guard size.width.isFinite, size.height.isFinite, size.width >= 176, size.height >= 60 else {
+            frame = .null; return
         }
-        let height = max(1, min(collapsed ? 44 : 160, max(44, available), max(1, size.height - margin * 2)))
-        let x = min(max(target.map { $0.midX - width / 2 } ?? margin, margin), max(margin, size.width - margin - width))
-        let preferredY = target.map { above ? $0.minY - margin - height : $0.maxY + margin } ?? margin
-        let y = min(max(margin, preferredY), max(margin, size.height - height - margin))
-        frame = CGRect(x: x, y: y, width: width, height: height)
+        let bounds = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
+        let width = min(360, bounds.width)
+        let desiredHeight: CGFloat = collapsed ? 44 : 160
+        let minHeight: CGFloat = collapsed ? 44 : 96
+        guard let target else {
+            let neutralWidth = min(width, 320)
+            let height = min(collapsed ? 44 : 124, bounds.height)
+            let y = min(bounds.minY + 52, bounds.maxY - height)
+            frame = CGRect(x: bounds.midX - neutralWidth / 2, y: y, width: neutralWidth, height: height)
+            return
+        }
+        let x = min(max(target.midX - width / 2, bounds.minX), bounds.maxX - width)
+        var candidates: [CGRect] = []
+        let above = min(desiredHeight, target.minY - margin - bounds.minY)
+        let below = min(desiredHeight, bounds.maxY - target.maxY - margin)
+        if above >= minHeight { candidates.append(CGRect(x: x, y: target.minY - margin - above, width: width, height: above)) }
+        if below >= minHeight { candidates.append(CGRect(x: x, y: target.maxY + margin, width: width, height: below)) }
+        let sideHeight = min(desiredHeight, bounds.height)
+        let y = min(max(target.midY - sideHeight / 2, bounds.minY), bounds.maxY - sideHeight)
+        let left = min(width, target.minX - margin - bounds.minX)
+        let right = min(width, bounds.maxX - target.maxX - margin)
+        if sideHeight >= minHeight && left >= 200 {
+            candidates.append(CGRect(x: target.minX - margin - left, y: y, width: left, height: sideHeight))
+        }
+        if sideHeight >= minHeight && right >= 200 {
+            candidates.append(CGRect(x: target.maxX + margin, y: y, width: right, height: sideHeight))
+        }
+        frame = candidates.filter { bounds.contains($0) && !$0.intersects(target) }.max {
+            $0.width * $0.height < $1.width * $1.height
+        } ?? .null
     }
 }
 

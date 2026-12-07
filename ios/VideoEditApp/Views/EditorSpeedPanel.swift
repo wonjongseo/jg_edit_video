@@ -17,11 +17,12 @@ struct EditorSpeedPanel: View {
     let onRateChange: (Double) -> Void
     let onCurve: () -> Void
     var tutorialCurveHighlight = false
+    var tutorialRateTarget = false
 
     var body: some View {
         let _ = frameDisplayLocale
         VStack(spacing: 10) {
-            EditorRateControls(rate: draft.rate, range: 0.25...10, presets: [0.25, 0.5, 1, 2, 3, 5, 10], nonlinear: true, change: onRateChange)
+            EditorRateControls(rate: draft.rate, range: 0.25...10, presets: [0.25, 0.5, 1, 2, 3, 5, 10], nonlinear: true, tutorialRateTarget: tutorialRateTarget, change: onRateChange)
             Text(AppString.valueSValueS.format( draft.originalDuration, draft.proposedDuration))
                 .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
             HStack(alignment: .center, spacing: 10) {
@@ -50,6 +51,7 @@ struct EditorRateControls: View {
     let range: ClosedRange<Double>
     let presets: [Double]
     var nonlinear = false
+    var tutorialRateTarget = false
     let change: (Double) -> Void
 
     var body: some View {
@@ -63,9 +65,11 @@ struct EditorRateControls: View {
                         format: "%.2f×", multiplier: 1, resetValue: 1, onChange: change)
                 }
                 MainClipRateSlider(rate: rate, onChange: change)
+                    .tutorialHighlight(tutorialRateTarget, priority: 10)
             } else {
                 EditorLayerValueSlider(title: AppString.playbackSpeed.rawValue, value: rate, range: range, step: 0.05,
                     format: "%.2f×", resetValue: 1, change: change)
+                    .tutorialHighlight(tutorialRateTarget, priority: 10)
             }
             ScrollView(.horizontal) {
                 HStack(spacing: 10) {
