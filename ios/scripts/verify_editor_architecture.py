@@ -156,13 +156,13 @@ assert "panZoomReturnPosition = nil" in finish_motion
 print("QA-17r static Pan & Zoom entry cursor snapshot, exit restore and persistence check passed.")
 
 
-# QA-17s: 홈·타임라인에서 설정하고 모든 스냅 경로에 같은 강도를 전달한다.
+# QA-17s/73: 홈·편집기 편집 환경에서 설정하고 모든 스냅 경로에 같은 강도를 전달한다.
 assert 'static let preferenceKey = "editor.timeline.keyframeSnapStrength"' in snap_model
 assert "static let defaultValue: Self = .normal" in snap_model
 assert "preferredEnter = Self.enterDistance * strength.factor" in snap_model
 assert "preferredRelease = Self.releaseDistance * strength.factor" in snap_model
 assert "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in home and "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in editor
-assert 'Picker(AppString.keyframeSnapStrength.localized, selection: $keyframeSnapStrength)' in home and 'Picker(AppString.keyframeSnapStrength.localized, selection: $keyframeSnapStrength)' in timeline
+assert 'Picker(AppString.keyframeSnapStrength.localized, selection: $keyframeSnapStrength)' in home and 'Picker(AppString.keyframeSnapStrength.localized, selection: $keyframeSnapStrength)' not in timeline
 assert playback.count("strength: keyframeSnapStrength") == 2
 assert time_strip.count("strength: snapStrength") == 2
 assert "snapStrength: keyframeSnapStrength" in layers and "snapStrength: keyframeSnapStrength" in motion_view

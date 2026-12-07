@@ -12550,5 +12550,9 @@
   "ui.unmute_track": {
     "key": "ui.unmute_track",
     "member": "unmuteTrack"
+  },
+  "ui.timeline_focus_mode": {
+    "key": "ui.timeline_focus_mode",
+    "member": "timelineFocusMode"
   }
 }

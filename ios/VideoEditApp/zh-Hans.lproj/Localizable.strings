@@ -3221,3 +3221,5 @@
 "ui.track_controls" = "轨道控制";
 "ui.unlock_track" = "解锁整个轨道";
 "ui.unmute_track" = "取消整个轨道静音";
+
+"ui.timeline_focus_mode" = "时间线专注模式";

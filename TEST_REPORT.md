@@ -1,5 +1,11 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-73
+
+- 기준 main f203afd. 마지막 타임라인 표시 메뉴 중복 제거·집중 모드 상태 표시·줌 조건부 대안·기존 스냅 설정 및 헤더 경로 유지. Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3139 키 및 QA-73 메뉴 소유권/대체 경로 계약 통과. 기존 최적화 iPhone/iPad CI 회귀 실행 브랜치 등록.
+- Apple SDK 부재: Swift 컴파일·시뮬레이터/실기기 메뉴 및 7개 언어 실제 화면 인수 미실행. Android 보류.
+- Sheets 03 #4, 04 #1/#5, 15 #7, 26 #7 F/G/I 갱신 및 9열 값·기존 미검증 상태/드롭다운/WRAP 보존 재조회 확인. 네이티브 화면 렌더 검증 별도.
+
 ## 2026-12-07 — QA-72
 
 - 기준 main 02b0640 및 승인된 QA-71 d9afa3a. 일반 재생바 디자인 변경·중앙 정렬 및 시간 상시 표시, 아이콘/줌 fallback·키프레임 및 접근성 기존 동작 유지. Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3138 UI 키, QA-72 폭 산술 6404개 조합 통과.
